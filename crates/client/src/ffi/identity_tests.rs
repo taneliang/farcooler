@@ -39,11 +39,6 @@ fn nonsense_is_refused_rather_than_guessed_at() {
         unsafe { super::farcooler_client_public_key(junk.as_ptr(), out.as_mut_ptr(), out.len()) },
         0
     );
-    assert_eq!(
-        unsafe { super::farcooler_client_fingerprint(junk.as_ptr(), out.as_mut_ptr(), out.len()) },
-        0,
-        "a fingerprint of something that will not parse is nothing, not a guess"
-    );
 }
 
 /// Two notices saying the same thing are one notice.
@@ -169,29 +164,4 @@ fn a_dying_subscription_does_not_report_the_live_one_dead() {
 
     queue.closed(second);
     assert!(!queue.live);
-}
-
-/// The fingerprint a device shows belongs to the key it generated.
-///
-/// The whole point of the entry point: the string on the confirmation screen
-/// and the key in the offer have to be the same identity, and the only way
-/// to be sure is to derive one from the other.
-#[test]
-fn the_fingerprint_is_of_the_key_this_device_holds() {
-    let mut buf = vec![0u8; 4096];
-    let n = unsafe {
-        super::farcooler_client_generate_key(std::ptr::null(), buf.as_mut_ptr(), buf.len())
-    };
-    let pair: serde_json::Value = serde_json::from_slice(&buf[..n]).unwrap();
-    let public = CString::new(pair["public_key"].as_str().unwrap()).unwrap();
-
-    let mut out = vec![0u8; 128];
-    let n = unsafe {
-        super::farcooler_client_fingerprint(public.as_ptr(), out.as_mut_ptr(), out.len())
-    };
-    let shown = String::from_utf8_lossy(&out[..n]).into_owned();
-    assert!(shown.starts_with("SHA256:"), "{shown}");
-    // Base64 of 32 bytes, unpadded, behind the prefix — a person compares
-    // this against another screen character by character.
-    assert_eq!(shown.len(), "SHA256:".len() + 43, "{shown}");
 }

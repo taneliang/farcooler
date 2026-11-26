@@ -8,8 +8,7 @@
 //! The same discipline applies to the FFI declarations themselves: every
 //! `char*` in the Go header is `c_char` here, never a literal `i8`. `c_char`
 //! is `u8` on ARM Linux — `aarch64-unknown-linux-musl` (this crate's own
-//! release target) and `aarch64-linux-android` (the Android app's) both
-//! disagree with darwin's `i8` — so a hardcoded `i8` is exactly the bug this
+//! release target), which disagrees with darwin's `i8` — so a hardcoded `i8` is exactly the bug this
 //! file's errno comments warn against, one level up: darwin-only literals
 //! that a host build cannot catch.
 

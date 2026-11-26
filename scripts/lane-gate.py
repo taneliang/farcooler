@@ -35,7 +35,7 @@ into a lane report, and exits non-zero if any step failed.
 Nothing here is a second copy of CI. The commands are read out of ci.yml (and
 doc-comments.yml) at run time: each job's `run:` steps, in order, with the
 `${{ }}` expressions they use filled in. Steps that only install a toolchain on
-a CI runner (apt-get, brew, sdkmanager, the tmux build) are skipped, and so are
+a CI runner (apt-get, brew, the tmux build) are skipped, and so are
 a few steps that need the Linux toolchain the web job downloads; every skip is
 listed in the output with its reason. A new job in ci.yml that this script does
 not know fails the self-test.
@@ -48,14 +48,7 @@ inputs (Cargo.lock, the protocol crate, workflows, unknown paths) run everything
 The ov-1116 reverse crate closure narrows the default-host nextest run (ov-1268). Doctests, feature checks and
 clippy stay full, and CI on main still runs the whole Rust suite, so a miss is caught within one CI run.
 
-When enabled, the ios job runs the steps of .github/actions/ios-ui-build that compile: the
-Rust xcframeworks, the generated project, and `xcodebuild build-for-testing` of
-the FarCooler scheme, so a compile error in the app or FarCoolerUITests is red
-here as it is in CI (ov-812).
-
-Not run here, and said so in the output: the iOS UI smoke (a simulator; use
-scripts/ios-ui-tests.sh, one simulator at most) and the parts of the web job
-that download Linux binaries. A heavy job waits while the 1-minute load average
+The local gate skips the Linux-only Web downloads. A heavy job waits while the 1-minute load average
 is 20 or more.
 
 A change under services/web, crates/web or crates/client also runs CI's
@@ -106,22 +99,17 @@ from heavy_lock import LOCK_POLL, machine_lock  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Order is the order they run in: cheap and fast to fail first.
-ALL_JOBS = ["wire", "doc-comments", "relay", "site", "tunnel", "rust", "swift-tests", "swift", "ios", "android", "web"]
-# ov-1440: Remove ios and android from this set to restore local mobile checks.
-# Their CI definitions and local replay code are kept for that switch.
-DISABLED_JOBS = {"ios", "android"}
-JOBS = [job for job in ALL_JOBS if job not in DISABLED_JOBS]
-HEAVY = {"tunnel", "rust", "swift-tests", "swift", "ios", "android", "web"}
-APP_JOBS = {"rust", "swift-tests", "swift", "ios", "android", "tunnel"} - DISABLED_JOBS
+JOBS = ["wire", "doc-comments", "relay", "site", "tunnel", "rust", "swift-tests", "swift", "web"]
+HEAVY = {"tunnel", "rust", "swift-tests", "swift", "web"}
+APP_JOBS = {"rust", "swift-tests", "swift", "tunnel"}
 # ci.yml jobs this script covers under another name, or on purpose does not.
 CI_JOB_ALIASES = {
     "wire": "wire", "tunnel": "tunnel", "tunnel-helper": "tunnel", "rust": "rust", "swift": "swift", "swift-tests": "swift-tests",
     "rust-build": "rust", "rust-tests": "rust", "rust-macos-tests": "rust", "rust-macos-build": "rust",
-    "ios": "ios", "ios-ui-plan": "ios", "android": "android", "android-build": "android", "android-ui": "android", "relay": "relay", "site": "site", "web-tests": "web", "web-bundles": "web",
+    "relay": "relay", "site": "site", "web-tests": "web", "web-bundles": "web",
 }
 CI_JOBS_NOT_RUN = {
     "changes": "decides which jobs CI runs; this script does that from the diff",
-    "ios-ui": "a simulator run: scripts/ios-ui-tests.sh",
     "web": "joins the two Web jobs, which are run locally under one name",
 }
 
@@ -136,14 +124,6 @@ WEB_LINUX_ONLY = re.compile(
 # WEB_LINUX_ONLY by name and run here anyway; landing_policy.web_walks leaves
 # them to CI when the change touches nothing they walk.
 WEB_WALK = re.compile(r"test/browser/(csp|sleep)-check\.mjs|--example fake_daemon|\./build\.sh --channel canary --build")
-# The ios job's own steps build an archive; its plan job's checks are the cheap half.
-IOS_KEEP = re.compile(r"import-ios-certificate-test|generator-test|ios-ui-shards\.py|ios-ui-pick-simulator\.py|ios-ui-plan\.py --self-test")
-
-
-# The steps of ios-ui-build that compile. The rest check the runner's Xcode
-# label, install the watchOS platform (several GB, into the system Xcode) or
-# package the products for CI's UI shards.
-IOS_BUILD_KEEP = re.compile(r"build-ios-frameworks\.sh|generate-project\.py|^xcodebuild -project")
 
 
 class Step:
@@ -282,14 +262,6 @@ def parse_steps(block):
     return out
 
 
-def action_as_job(text):
-    """A composite action's lines shaped like a ci.yml job block, for parse_steps.
-
-    The action nests `steps:` two spaces in and a job nests it four, so every
-    line moves two to the right and the parser reads it unchanged."""
-    return ["  " + l for l in text.splitlines()]
-
-
 def expand(text, ctx):
     """Fill `${{ expr }}`. An expression this does not know is an error, never a blank."""
     def sub(m):
@@ -326,32 +298,20 @@ def steps_for(job, workflows, ctx):
             Step(job, "self-test", "./scripts/doc-comment-check.py --self-test\n"),
             Step(job, "this lane's commits", f"./scripts/doc-comment-check.py --base {base} --head HEAD\n"),
         ]
-    ids = ["ios-ui-plan", "ios"] if job == "ios" else [job]
-    if job == "android":
-        ids = ["android-build", "android-ui:first", "android-ui:rest", "android"]
+    ids = [job]
     if job == "tunnel":
         ids = ["tunnel", "tunnel-helper"]
     if job == "web":
         ids = ["web-tests", "web-bundles"]
     steps = []
-    for ci_spec in ids:
-        ci_id, _, shard = ci_spec.partition(":")
-        step_ctx = {**ctx, "matrix.shard": shard} if shard else ctx
+    for ci_id in ids:
         block = job_block(text, ci_id)
         if block is None:
             raise KeyError(f"ci.yml has no job {ci_id}")
-        parsed = [(None, *p) for p in parse_steps(block)]
-        if ci_id == "ios":
-            # The job's build is a composite action, which parse_steps never sees
-            # as it has no `run:` in the job itself; CI runs it first.
-            parsed = [(True, *p) for p in parse_steps(action_as_job(workflows["ios-ui-build"]))] + parsed
-        for from_action, name, run, wd, env in parsed:
+        for name, run, wd, env in parse_steps(block):
             skip = None
             hay = name + "\n" + run
-            if from_action:
-                if not IOS_BUILD_KEEP.search(run):
-                    skip = "checks the runner, installs the watchOS platform or packages products for CI's UI shards"
-            elif SETUP.search(hay):
+            if SETUP.search(hay):
                 skip = "installs a toolchain on a CI runner"
             elif job == "rust" and name == "macOS native Rust tests":
                 skip = "local gate runs the full Rust suite; the filtered Mac CI replay would duplicate it"
@@ -359,8 +319,6 @@ def steps_for(job, workflows, ctx):
                 skip = "the local Web jobs share the dependencies installed by web-tests"
             elif job == "web" and not WEB_WALK.search(run) and WEB_LINUX_ONLY.search(hay):
                 skip = "needs the Linux x86 wasm toolchain CI downloads; left to CI"
-            elif job == "ios" and not IOS_KEEP.search(run):
-                skip = "decides what CI runs, or builds the iOS archive; see scripts/ios-ui-tests.sh"
             if not skip:  # a skipped step is never run, so its expressions need no value
                 env = {k: expand(v, step_ctx) for k, v in env.items()}
                 run = expand(run, step_ctx)
@@ -474,17 +432,14 @@ def changed_files(repo, base):
     return sorted({f for _, f in changed_inputs(repo, base)})
 
 
-# Keep the family mapping for dormant jobs so restoring them only needs the
-# switch above. jobs_for filters this mapping and reviewed script users alike.
-FAMILY_JOBS = {"rust": {"rust"}, "apple": {"swift", "swift-tests", "ios"},
-               "android": {"android"}, "web": {"web"}, "relay": {"relay"}}
+FAMILY_JOBS = {"rust": {"rust"}, "apple": {"swift", "swift-tests"},
+               "web": {"web"}, "relay": {"relay"}}
 
 
-def jobs_for(files, site, ios_relevant, commands, families):
+def jobs_for(files, commands, families):
     """{job: [paths]}. CI families are the floor except reviewed script users.
 
-    Keep the site/ios inputs in this public API for gate_evidence's canonical
-    planner. Unknown scripts and workflows take CI's full fallback too.
+    Unknown scripts and workflows take CI's full fallback too.
     """
     reach = {"wire": [], "doc-comments": []}
 
@@ -576,53 +531,7 @@ def count_tests(output):
     ex = re.findall(r"Executed (\d+) tests?, with (\d+) failures?", output)
     if ex:
         parts.append(f"{ex[-1][0]} xctest")
-    if "BUILD SUCCESSFUL" in output:
-        parts.append("gradle ok")
     return ", ".join(parts)
-
-
-def jdk_major(home):
-    """The major version of the JDK at `home`, read from its `release` file; 0 when it is not one."""
-    try:
-        text = (pathlib.Path(home) / "release").read_text()
-    except OSError:
-        return 0
-    m = re.search(r'JAVA_VERSION="(?:1\.)?(\d+)', text)
-    return int(m.group(1)) if m else 0
-
-
-def jdk_candidates():
-    """Every JDK home this host has, best-known places first."""
-    homes = []
-    for prefix in ("/opt/homebrew/opt", "/usr/local/opt"):
-        homes += sorted(str(p) for p in pathlib.Path(prefix).glob("openjdk@*/libexec/openjdk.jdk/Contents/Home"))
-        homes += sorted(str(p) for p in pathlib.Path(prefix).glob("openjdk@*"))
-    try:
-        out = subprocess.run(["/usr/libexec/java_home", "-V"], capture_output=True, text=True, timeout=1)
-        homes += re.findall(r"\s(/\S.*?/Home)\s*$", out.stderr + out.stdout, re.M)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    homes += sorted(str(p) for p in pathlib.Path("/Library/Java/JavaVirtualMachines").glob("*/Contents/Home"))
-    homes += sorted(str(p) for p in pathlib.Path("/usr/lib/jvm").glob("*"))
-    return homes
-
-
-def java_home(version, homes=None):
-    """A JDK home whose major version is `version`, else the oldest one above it, else "".
-
-    `/usr/libexec/java_home -v 17` is not trusted: on this Mac, with only JDK 11
-    installed, it exits 0 and prints the JDK 11 path, so a gradle build ran on
-    11 and died (ov-802). Each candidate's own `release` file says what it is.
-    """
-    found = {}
-    for home in jdk_candidates() if homes is None else homes:
-        major = jdk_major(home)
-        if major and major not in found:
-            found[major] = home
-    if version in found:
-        return found[version]
-    newer = sorted(m for m in found if m > version)
-    return found[newer[0]] if newer else ""
 
 
 def node_check(path, major, arch, timeout=1):
@@ -638,21 +547,7 @@ def node_check(path, major, arch, timeout=1):
         return False
 
 
-def java_check(home, minimum, timeout=1):
-    """Verify the executable works and agrees with its JDK release metadata."""
-    major = jdk_major(home)
-    if major < minimum:
-        return False
-    try:
-        out = subprocess.run([str(pathlib.Path(home) / "bin/java"), "-version"],
-                             capture_output=True, text=True, timeout=timeout)
-        match = re.search(r'version "(?:1\.)?(\d+)', out.stderr + out.stdout)
-        return out.returncode == 0 and bool(match) and int(match.group(1)) == major
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candidates=None, jdk_homes=None):
+def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candidates=None):
     """Resolve only tools used by selected jobs, before any job starts."""
     system = system or sys.platform
     machine = machine or platform.machine()
@@ -679,59 +574,7 @@ def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candi
             raise ValueError(f"Node {major} for {arch} is required (PATH node: {current or 'missing'}); install a native Node {major} and put its bin directory on PATH (e.g. nvm install {major})")
         result["PATH"] = str(pathlib.Path(node).parent) + os.pathsep + env.get("PATH", "")
         print(f"lane-gate: Node {major} ({arch}): {node}", flush=True)
-    if "android" in chosen:
-        current = env.get("JAVA_HOME")
-        if not current:
-            java = shutil.which("java", path=env.get("PATH", ""))
-            current = str(pathlib.Path(java).resolve().parent.parent) if java else ""
-        homes = [current] if current else []
-        homes += jdk_candidates() if jdk_homes is None else jdk_homes
-        homes = list(dict.fromkeys(homes))
-        # Bound all probes together, including broken executables and duplicate homes.
-        deadline = time.monotonic() + 2
-        valid = []
-        for home in homes:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            if java_check(home, 17, min(0.5, remaining)):
-                valid.append(home)
-        jdk = current if current in valid else java_home(17, valid)
-        if not jdk:
-            raise ValueError(f"A working JDK 17 or newer is required (JAVA_HOME/PATH: {current or 'missing'}); install JDK 17 and set JAVA_HOME to its home")
-        capture = java_home(21, valid)
-        if not capture:
-            raise ValueError("A working JDK 21 or newer is required for Android capture tests; install JDK 21 and set JAVA_HOME to its home")
-        result["JAVA_HOME"] = jdk
-        result["CAPTURE_JDK"] = capture
-        print(f"lane-gate: JDK {jdk_major(jdk)}: {jdk}", flush=True)
-        print(f"lane-gate: capture JDK {jdk_major(capture)}: {capture}", flush=True)
-        sdk = env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT")
-        if not sdk and system == "darwin":
-            sdk = str(pathlib.Path.home() / "Library/Android/sdk")
-        if not sdk or not pathlib.Path(sdk).is_dir():
-            raise ValueError(f"Android SDK is missing ({sdk or 'ANDROID_HOME unset'}); install it and set ANDROID_HOME to the SDK directory")
-        ci = (repo / ".github/workflows/ci.yml").read_text()
-        packages = sorted(set(re.findall(r"'((?:ndk|platforms|build-tools);[^']+)'", ci)))
-        if {p.split(";")[0] for p in packages} != {"ndk", "platforms", "build-tools"}:
-            raise ValueError("cannot determine Android SDK packages from CI; check .github/workflows/ci.yml")
-        missing = [p for p in packages if not (pathlib.Path(sdk) / p.replace(";", "/")).is_dir()]
-        if missing:
-            raise ValueError("Android SDK is missing CI packages: " + ", ".join(missing) +
-                             "; install them with sdkmanager " + " ".join(f"'{p}'" for p in missing))
-        result["ANDROID_HOME"] = sdk
-        print(f"lane-gate: Android SDK: {sdk}", flush=True)
     return result
-
-
-def job_env(job):
-    """Local stand-ins for what a CI runner's setup actions provide."""
-    env = {}
-    if job == "android":
-        jdk17 = java_home(17)
-        if jdk17:
-            env["JAVA_HOME"] = jdk17
-    return env
 
 
 def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False):
@@ -790,12 +633,6 @@ def blocker(step, repo, env):
         return f"working directory {step.cwd or cwd} does not exist (an earlier step should have made it)"
     if re.search(r"\bcargo nextest\b", step.run) and not shutil.which("cargo-nextest", path=path):
         return f"cargo-nextest is not installed; install it with: {NEXTEST_HINT}"
-    if re.search(r"(^|\s)\./gradlew\b", step.run):
-        home = env.get("JAVA_HOME", "")
-        if jdk_major(home) < 17:
-            return "gradle needs JDK 17 and this host has none; install it with: brew install openjdk@17"
-        if "captureJdk" in step.run and jdk_major(env.get("CAPTURE_JDK", "")) < 21:
-            return "the Android capture tests need JDK 21 and this host has none; install it with: brew install openjdk@21"
     for tool, hint in (("go", "brew install go"), ("npm", "install Node"), ("swift", "install Xcode"), ("xcodebuild", "install Xcode"), ("cargo", "install Rust with rustup")):
         if re.search(rf"(^|&&|\|\||[;|(])[ \t]*(?:\./)?{tool}[ \t]", step.run, re.M) and not shutil.which(tool, path=path):
             return f"{tool} is not installed; {hint}"
@@ -922,10 +759,7 @@ def base_env(repo, tmp, ctx, strict_leaks=False):
 def make_ctx(repo, tmp, base):
     sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     return {"runner.temp": str(tmp), "github.sha": sha, "matrix.os": "local", "base": base,
-            "steps.jdk21.outputs.path": "", "runner.os": "macOS", "runner.arch": "ARM64",
-            # The local gate runs the Android checks itself; model CI's join as successful.
-            "needs.changes.result": "success", "needs.changes.outputs.android": "true",
-            "needs.android-build.result": "success", "needs.android-ui.result": "success"}
+            "runner.os": "macOS", "runner.arch": "ARM64"}
 
 
 def md(cell):
@@ -1069,14 +903,12 @@ def gate(args):
     validate_base(repo, args.base)
     if args.landing and not args.quick_only:
         args.base = landing_policy.fold_base(repo, args.base)
-    workflows = {"ci": (repo / ".github/workflows/ci.yml").read_text(),
-                 "ios-ui-build": (repo / ".github/actions/ios-ui-build/action.yml").read_text()}
+    workflows = {"ci": (repo / ".github/workflows/ci.yml").read_text()}
     # Use a placeholder while selecting families. Even gettempdir() probes
     # capacity by creating and unlinking a file; defer it until after admission.
     tmp = repo / ".lane-gate-plan"
     ctx = make_ctx(repo, tmp, args.base)
     changes = load_module("ci_changes", repo / "scripts" / "ci-changes.py")
-    ios_plan = load_module("ios_ui_plan", repo / "scripts" / "ios-ui-plan.py")
     # Admission checked the supplied engine base before consulting fold evidence.
     inputs = changed_inputs(repo, args.base, enforce_engine=False)
     files = sorted({f for _, f in inputs})
@@ -1085,7 +917,7 @@ def gate(args):
     import landing_policy
     landing_policy.workflow_checks(plans, files, Step)
     commands = {j: "\n".join(s.run for s in plans[j] if not s.skip) for j in JOBS}
-    reach = jobs_for(files, changes.SITE, lambda f: bool(ios_plan.RELEVANT.match(f)), commands, changes.families)
+    reach = jobs_for(files, commands, changes.families)
     only = {j for j in args.only.split(",") if j}
     skip = {j for j in args.skip.split(",") if j}
     for j in only | skip:
@@ -1144,7 +976,7 @@ def gate(args):
             print("lane-gate: no builds selected")
     if args.dry_run:
         if not args.quick_only:
-            prepare_build_plan(repo, args, chosen, plans, inputs, ctx, workflows)
+            prepare_build_plan(repo, args, chosen, plans, inputs)
         shutil.rmtree(tmp, ignore_errors=True)
         phases = [("quick checks", quick)] if quick else []
         if not args.quick_only:
@@ -1172,7 +1004,7 @@ def gate(args):
         failed = run_quick(quick, rows, repo, tmp, ctx, logdir, args)
         if not failed and not args.quick_only:
             try:
-                proposal = prepare_build_plan(repo, args, chosen, plans, inputs, ctx, workflows)
+                proposal = prepare_build_plan(repo, args, chosen, plans, inputs)
             except ValueError as e:
                 rows.append(("lane-gate", "toolchain or build planning", f"FAIL: {e}", "", ""))
                 failed = True
@@ -1208,12 +1040,9 @@ def gate(args):
     return 1 if failed else 0
 
 
-def prepare_build_plan(repo, args, chosen, plans, inputs, ctx, workflows):
+def prepare_build_plan(repo, args, chosen, plans, inputs):
     if not args.dry_run:
         args.toolchain_env = toolchain_preflight(chosen, repo, os.environ)
-        if "CAPTURE_JDK" in args.toolchain_env:
-            ctx["steps.jdk21.outputs.path"] = args.toolchain_env["CAPTURE_JDK"]
-            plans["android"] = steps_for("android", workflows, ctx)
     import landing_policy
     proposal = rust_proposal(repo, args, chosen, landing_policy)
     for step in plans["rust"] if "rust" in chosen else ():
@@ -1336,8 +1165,6 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
                 failed = run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args) or failed
             if failed and getattr(args, "fail_fast", False):
                 break
-    if "ios" in chosen:
-        rows.append(("ios", "iOS UI smoke", "not run here: use scripts/ios-ui-tests.sh", "", ""))
     return failed
 
 
@@ -1364,20 +1191,18 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         wait_for_load()
     env = base_env(repo, tmp, ctx, args.strict_leaks)
     selected = getattr(args, "toolchain_env", None)
-    if not quick:
-        env.update(selected if selected is not None else job_env(j))
+    if not quick and selected:
+        env.update(selected)
     if selected and "PATH" in selected:
         env["PATH"] = os.path.expanduser("~/.cargo/bin") + os.pathsep + env["PATH"]
     if getattr(args, "landing", False):
         env["GATE_DISK_REPO"] = str(repo)
         landing_policy.budget_worker(env, args.workers)
-        # Apple/Android also build host Rust binaries in this target. Mixing
+        # Swift jobs also build host Rust binaries in this target. Mixing
         # debug-info levels replaces shared outputs and defeats the handoff.
         env.update(hl.lean_cargo_env(repo))
     elif j in {"rust", "rust-lints"}:
         env.update(hl.prepare_lane_build(repo))
-    if j == "android" and not quick and ctx["steps.jdk21.outputs.path"]:
-        env["CAPTURE_JDK"] = ctx["steps.jdk21.outputs.path"]
     env.update(flaky_env(logdir))
     if not getattr(args, "quick_only", False):
         print(f"\n[{j}]", flush=True)
@@ -1491,14 +1316,8 @@ def _self_test():
 
     text = (ROOT / ".github/workflows/ci.yml").read_text()
     changes = load_module("ci_changes", ROOT / "scripts" / "ci-changes.py")
-    ios_plan = load_module("ios_ui_plan", ROOT / "scripts" / "ios-ui-plan.py")
-    ios_rel = lambda f: bool(ios_plan.RELEVANT.match(f))
-    from unittest import mock
-    with tempfile.TemporaryDirectory() as t, mock.patch.object(sys.modules[__name__], "jdk_candidates", side_effect=AssertionError("unexpected JDK discovery")):
-        ctx = make_ctx(ROOT, pathlib.Path(t), "origin/main")
-    expect("planning defers JDK discovery to preflight", ctx["steps.jdk21.outputs.path"], "")
-    ctx["steps.jdk21.outputs.path"] = ctx["steps.jdk21.outputs.path"] or "/jdk21"
-    wf = {"ci": text, "ios-ui-build": (ROOT / ".github/actions/ios-ui-build/action.yml").read_text()}
+    ctx = make_ctx(ROOT, ROOT / ".lane-gate-plan", "origin/main")
+    wf = {"ci": text}
 
     # A job added to ci.yml must be added here, or the script quietly under-gates.
     for job in job_ids(text):
@@ -1507,8 +1326,7 @@ def _self_test():
     for job in set(CI_JOB_ALIASES) | set(CI_JOBS_NOT_RUN):
         expect(f"lane-gate's {job} is still in ci.yml", job in job_ids(text), True)
 
-    # Keep the dormant mobile recipes testable without selecting or running them.
-    plans = {j: steps_for(j, wf, ctx) for j in ALL_JOBS}
+    plans = {j: steps_for(j, wf, ctx) for j in JOBS}
     for j in JOBS:
         expect(f"{j} has steps", len([s for s in plans[j] if not s.skip]) > 0, True)
 
@@ -1531,14 +1349,10 @@ def _self_test():
         ("swift-tests", "./apps/macos/test.sh"),
         ("swift", "apps/macos/build-app.sh"),
         ("swift", "python3 scripts/macos-bundle-native-test.py"),
-        ("android", "./gradlew testInstrumentedUnitTest"),
-        ("android", "-Pfarcooler.captures"),
         ("relay", "npm test"),
         ("site", "npm test"),
         ("web", "npm test"),
         ("tunnel", "go test -count=1 ./..."),
-        ("ios", "./scripts/generator-test.sh"),
-        ("ios", "./scripts/ios-ui-shards.py --check"),
         ("doc-comments", "--base origin/main --head HEAD"),
     ]:
         expect(f"{job} runs {needle}", has(job, needle), True)
@@ -1622,12 +1436,7 @@ def _self_test():
             expect(f"tunnel gates cgo={cgo} {command}",
                    has("tunnel", f"CGO_ENABLED={cgo} go {command}"), True)
     expect("the tunnel steps run in crates/tailcat/go", {s.cwd for s in plans["tunnel"]}, {"crates/tailcat/go"})
-    expect("the Android gradle steps run in apps/android", all(s.cwd == "apps/android" for s in plans["android"] if "gradlew" in s.run), True)
     expect("a ${{ }} is filled in", any("${{" in s.run for s in plans["web"]), False)
-    expect("changes job result expands locally", expand("${{ needs.changes.result }}", ctx), "success")
-    expect("Android join receives the changes result", any(s.env.get("CHANGES_RESULT") == "success" for s in plans["android"]), True)
-    expect("both Android UI shards are planned", all(any(f"-Pfarcooler.captureShard={shard}" in s.run for s in plans["android"]) for shard in ("first", "rest")), True)
-    expect("Android's JDK 21 reaches the capture step", any(s.env.get("CAPTURE_JDK") == ctx["steps.jdk21.outputs.path"] for s in plans["android"]), True)
     expect("the web job leaves the Linux downloads to CI", any(s.skip and "gh-download.sh" in s.run for s in plans["web"]), True)
 
     # A web check that runs here and reads a wasm directory needs a step here,
@@ -1739,15 +1548,6 @@ def _self_test():
         expect("a failed producer remains a failure", failed_build[3], False)
         expect("a missing input remains a failure", missing_dist[3], False)
 
-    # The iOS job compiles what CI's does (ov-812): the generated project's
-    # FarCooler scheme, build-for-testing, after the frameworks and the project.
-    ios_cmds = [s.run for s in plans["ios"] if not s.skip]
-    build = [i for i, r in enumerate(ios_cmds) if r.startswith("xcodebuild -project apps/ios/FarCooler.xcodeproj")]
-    expect("ios runs one xcodebuild of the project", len(build), 1)
-    if build:
-        expect("ios builds the FarCooler scheme for testing, as the action does", all(w in ios_cmds[build[0]] for w in ("-scheme FarCooler", "build-for-testing", "ARCHS=arm64", "generic/platform=iOS Simulator")), True)
-        expect("... after the frameworks and the generated project", [i for i, r in enumerate(ios_cmds) if "build-ios-frameworks.sh" in r or "generate-project.py" in r], [build[0] - 2, build[0] - 1])
-    expect("ios leaves the watchOS download and the packaging to CI", sum(1 for s in plans["ios"] if s.skip and ("downloadPlatform" in s.run or "ios-ui-products" in s.run)) >= 1, True)
 
     # What a step writes to $GITHUB_ENV reaches the steps after it, through run_jobs
     # as well as run_step: the swift job's APP_NAME was lost between them (ov-812).
@@ -1920,7 +1720,7 @@ def _self_test():
     commands = {j: "\n".join(s.run for s in plans[j] if not s.skip) for j in JOBS}
 
     def reaches(*paths):
-        return set(jobs_for(list(paths), changes.SITE, ios_rel, commands, changes.families))
+        return set(jobs_for(list(paths), commands, changes.families))
 
     always = {"wire", "doc-comments"}
     non_docs = always | {"site", "tunnel"}
@@ -1928,25 +1728,21 @@ def _self_test():
     expect("reviewed site-proof feeds only wire", reaches("scripts/site-proof.py"), always)
     expect("an unknown script: full fallback", reaches("scripts/nonexistent-lane-script.sh"), set(JOBS))
     expect("a script a job names reaches that job", "swift-tests" in reaches("scripts/swift-test-guard.sh"), True)
-    expect("scripts cannot restore paused coverage", "android" in reaches("scripts/swift-test-guard.sh"), False)
     expect("the nextest wrapper reaches rust", "rust" in reaches("scripts/tmux-leak-check.py"), True)
     expect("relay", reaches("services/relay/src/index.ts"), non_docs | {"relay"})
     expect("site", reaches("services/site/src/index.ts"), non_docs | {"site"})
     expect("common reaches web, site and relay", reaches("services/common/session.ts"), non_docs | {"web", "site", "relay"})
     expect("web", reaches("services/web/src/a.ts"), non_docs | {"web", "site"})
-    expect("Android Kotlin still reaches relay", reaches("apps/android/app/src/A.kt"), non_docs | {"relay"})
-    expect("iOS retains the Mac jobs", reaches("apps/ios/FarCooler/App.swift"), non_docs | {"swift", "swift-tests"})
     expect("macOS retains the Mac jobs", reaches("apps/macos/Sources/x.swift"), non_docs | {"swift", "swift-tests"})
     expect("AgentKit retains the Mac jobs", reaches("apps/shared/AgentKit/Sources/a.swift"), non_docs | {"swift", "swift-tests"})
     expect("tailcat reaches the tunnel", "tunnel" in reaches("crates/tailcat/go/a.go"), True)
     expect("a daemon change reaches every family (ci-changes.py)",
            reaches("crates/daemon/src/git.rs"), set(JOBS))
-    expect("the JNI crate retains Rust", reaches("crates/android/src/lib.rs"), non_docs | {"rust"})
     expect("the CLI crate reaches the Mac and Rust", reaches("crates/cli/src/main.rs"), non_docs | {"rust", "swift", "swift-tests"})
     expect("the lockfile reaches every app job", reaches("Cargo.lock") >= non_docs | APP_JOBS - {"tunnel"}, True)
     expect("ci.yml reaches every job", reaches(".github/workflows/ci.yml"), set(JOBS))
     expect("another workflow: full fallback", reaches(".github/workflows/canary.yml"), set(JOBS))
-    expect("an action: full fallback", reaches(".github/actions/ios-ui-shard/action.yml"), set(JOBS))
+    expect("an action: full fallback", reaches(".github/actions/example/action.yml"), set(JOBS))
     expect("an unknown path takes the safe side", reaches("mystery/file.txt") >= non_docs | APP_JOBS, True)
 
     # The diff: commits, uncommitted edits and untracked files all count.
@@ -1978,107 +1774,34 @@ def _self_test():
     expect("go packages are counted, a bare 'ok' line is not", count_tests("ok  \tpkg/a\t0.3s\nok  \tpkg/b\t(cached)\nok  \tpkg/c\t1.2s\nok something\n"), "2 go pkgs")
     expect("vitest is counted", count_tests(" Tests  42 passed (42)"), "42 vitest")
 
-    # A host missing a tool, a directory or a JDK is a named FAIL row, not a crash (ov-802).
+    # A host missing a tool, or a directory is a named FAIL row, not a crash (ov-802).
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
 
-        def fake_jdk(name, version):
-            (t / name).mkdir()
-            (t / name / "release").write_text(f'JAVA_VERSION="{version}"\n')
-            return str(t / name)
-
-        jdk11, jdk17, jdk21 = fake_jdk("j11", "11.0.12"), fake_jdk("j17", "17.0.9"), fake_jdk("j21", "21.0.1")
-        jdk8 = fake_jdk("j8", "1.8.0_292")
-        expect("jdk_major reads a release file", (jdk_major(jdk11), jdk_major(jdk8), jdk_major(str(t / "none"))), (11, 8, 0))
-        expect("JDK 17 is picked by its own version", java_home(17, [jdk11, jdk17, jdk21]), jdk17)
-        expect("only JDK 11 installed: no JDK 17 (java_home -v 17 said 11)", java_home(17, [jdk11]), "")
-        expect("a newer JDK stands in when there is no exact one", java_home(17, [jdk11, jdk21]), jdk21)
-        # Reject each broken PATH tool first, then prove macOS fallback is used.
-        bin11 = pathlib.Path(jdk11) / "bin"
-        bin17 = pathlib.Path(jdk17) / "bin"
-        bin21 = pathlib.Path(jdk21) / "bin"
-        for directory, version in ((bin11, "11.0.12"), (bin17, "17.0.9"), (bin21, "21.0.1")):
-            directory.mkdir()
-            # If accidentally executed, this exceeds the real probe deadline.
-            # The fixture must supply its result without launching this process.
-            (directory / "java").write_text(f"#!/bin/sh\nsleep 1\necho 'openjdk version \"{version}\"' >&2\n")
-            (directory / "java").chmod(0o755)
-        badbin, goodbin, sdk = t / "bad-node", t / "good-node", t / "sdk"
+        badbin, goodbin = t / "bad-node", t / "good-node"
         for directory, arch in ((badbin, "x64"), (goodbin, "arm64")):
             directory.mkdir()
             (directory / "node").write_text(f"#!/bin/sh\necho '24.1.0 {arch}'\n")
             (directory / "node").chmod(0o755)
-        sdk.mkdir()
-        for package in re.findall(r"'((?:ndk|platforms|build-tools);[^']+)'", text):
-            (sdk / package.replace(";", "/")).mkdir(parents=True, exist_ok=True)
-        # These are synthetic toolchains: avoid scheduling shell processes under load,
-        # while still exercising the real executable-output and version checks.
         from unittest import mock
         real_run = subprocess.run
         def fake_tool_run(args, *a, **kw):
             executable = pathlib.Path(args[0])
-            if executable in (bin11 / "java", bin17 / "java", bin21 / "java"):
-                version = {bin11: "11.0.12", bin17: "17.0.9", bin21: "21.0.1"}[executable.parent]
-                return subprocess.CompletedProcess(args, 0, "", f'openjdk version "{version}"\n')
             if executable in (badbin / "node", goodbin / "node"):
                 arch = "x64" if executable.parent == badbin else "arm64"
                 return subprocess.CompletedProcess(args, 0, f"24.1.0 {arch}\n", "")
-            if executable == t / "broken" / "bin/java":
-                return subprocess.CompletedProcess(args, 126, "", "Bad CPU type\n")
             return real_run(args, *a, **kw)
 
         with mock.patch.object(subprocess, "run", side_effect=fake_tool_run):
-            env = {"PATH": str(badbin), "JAVA_HOME": jdk11, "ANDROID_HOME": str(sdk)}
+            env = {"PATH": str(badbin)}
             try:
-                toolchain_preflight(["relay"], ROOT, env, "darwin", "arm64", [], [])
+                toolchain_preflight(["relay"], ROOT, env, "darwin", "arm64", [])
                 node_error = ""
             except ValueError as e:
                 node_error = str(e)
             expect("Intel node fails first with a fix", "Node 24 for arm64" in node_error and "nvm install" in node_error, True)
-            try:
-                toolchain_preflight(["android"], ROOT, env, "darwin", "arm64", [], [jdk11])
-                java_error = ""
-            except ValueError as e:
-                java_error = str(e)
-            expect("JDK 11 fails first with a fix", "JDK 17" in java_error and "JAVA_HOME" in java_error, True)
-            selected = toolchain_preflight(["relay", "android"], ROOT, env, "darwin", "arm64", [str(goodbin / "node")], [jdk11, jdk17, jdk21])
-            expect("native node and JDK 17 replace broken PATH tools", (selected["PATH"].split(os.pathsep)[0], selected["JAVA_HOME"], selected["ANDROID_HOME"]), (str(goodbin), jdk17, str(sdk)))
-            try:
-                toolchain_preflight(["android"], ROOT, {**env, "ANDROID_HOME": str(t / "missing")}, "darwin", "arm64", [], [jdk17, jdk21])
-                sdk_error = ""
-            except ValueError as e:
-                sdk_error = str(e)
-            expect("missing SDK fails with a fix", "ANDROID_HOME" in sdk_error, True)
-            broken = fake_jdk("broken", "17.0.9")
-            (pathlib.Path(broken) / "bin").mkdir()
-            broken_java = pathlib.Path(broken) / "bin/java"
-            broken_java.write_text("#!/bin/sh\necho 'Bad CPU type' >&2\nexit 126\n")
-            broken_java.chmod(0o755)
-            selected = toolchain_preflight(["android"], ROOT, {**env, "JAVA_HOME": broken}, "darwin", "arm64", [], [broken, jdk17, jdk21])
-            expect("unusable Java falls back to a working JDK", (selected["JAVA_HOME"], selected["CAPTURE_JDK"]), (jdk17, jdk21))
-            try:
-                toolchain_preflight(["android"], ROOT, {**env, "JAVA_HOME": jdk17}, "darwin", "arm64", [], [jdk17])
-                capture_error = ""
-            except ValueError as e:
-                capture_error = str(e)
-            expect("JDK 17 alone fails preflight with a capture install hint", "JDK 21" in capture_error and "install" in capture_error, True)
-            from unittest import mock
-            with mock.patch.dict(os.environ, {"JAVA_HOME": jdk17, "ANDROID_HOME": str(sdk)}), \
-                 mock.patch.object(sys.modules[__name__], "jdk_candidates", return_value=[jdk17]), \
-                 mock.patch.object(sys.modules[__name__], "JOBS", ALL_JOBS), \
-                 mock.patch.object(sys.modules[__name__], "jobs_for", return_value={"android": []}), \
-                 mock.patch.object(sys.modules[__name__], "run_jobs") as jobs, \
-                 mock.patch.object(sys.modules[__name__], "print_summary"):
-                status = main(["--worktree", str(ROOT), "--base", "HEAD", "--only", "android"])
-                expect("JDK 17-only gate fails before jobs run", (status, jobs.called), (1, False))
-            incomplete = t / "incomplete-sdk"
-            incomplete.mkdir()
-            try:
-                toolchain_preflight(["android"], ROOT, {**env, "ANDROID_HOME": str(incomplete)}, "darwin", "arm64", [], [jdk17, jdk21])
-                package_error = ""
-            except ValueError as e:
-                package_error = str(e)
-            expect("missing SDK versions name the install command", "sdkmanager" in package_error and "platforms;" in package_error, True)
+            selected = toolchain_preflight(["relay"], ROOT, env, "darwin", "arm64", [str(goodbin / "node")])
+            expect("native Node replaces the wrong PATH tool", selected["PATH"].split(os.pathsep)[0], str(goodbin))
         bindir = t / "bin"
         bindir.mkdir()
         empty = str(t / "empty")
@@ -2090,19 +1813,13 @@ def _self_test():
         expect("nextest missing is named, with the install command",
                "cargo-nextest is not installed" in blocker(nextest, t, {"PATH": empty}) and "cargo install cargo-nextest --locked --version" in blocker(nextest, t, {"PATH": empty}), True)
         expect("nextest present: nothing blocks", blocker(nextest, t, {"PATH": str(bindir)}), "")
-        gradle = Step("android", "g", "./gradlew assembleDebug\n")
-        expect("gradle on JDK 11 is named", "JDK 17" in blocker(gradle, t, {"PATH": empty, "JAVA_HOME": jdk11}), True)
-        expect("gradle on JDK 17 is fine", blocker(gradle, t, {"PATH": empty, "JAVA_HOME": jdk17}), "")
-        capture = Step("android", "c", "./gradlew test \\\n  -Pfarcooler.captureJdk=$CAPTURE_JDK\n")
-        expect("the capture task on a JDK 17 is named", "JDK 21" in blocker(capture, t, {"PATH": empty, "JAVA_HOME": jdk17, "CAPTURE_JDK": jdk17}), True)
-        expect("the capture task on a JDK 21 is fine", blocker(capture, t, {"PATH": empty, "JAVA_HOME": jdk17, "CAPTURE_JDK": jdk21}), "")
         goes = Step("tunnel", "go", "go test -count=1 ./...\n")
         expect("go missing is named", "go is not installed" in blocker(goes, t, {"PATH": empty}), True)
         expect("go in prose is not a command", blocker(Step("x", "y", "echo to go on\n"), t, {"PATH": empty}), "")
 
         logs = t / "logs"
         logs.mkdir()
-        gone = Step("android", "r", "true\n", cwd="apps/android/app/build/test-results/missing")
+        gone = Step("swift", "r", "true\n", cwd="missing")
         row = run_step_safely(gone, t, {"PATH": "/usr/bin:/bin"}, logs, t)
         expect("a missing working directory is a FAIL row, not a FileNotFoundError", (row[0].startswith("FAIL: working directory"), row[3]), (True, False))
         row = run_step_safely(Step("x", "ok", "true\n"), t, {"PATH": "/usr/bin:/bin"}, logs, t)

@@ -1,4 +1,4 @@
-# Every push to main, to internal TestFlight.
+# Publish a Mac canary after successful main CI.
 #
 # The channel that breaks first so the others do not. Nobody presses anything:
 # if it is on main, it is on someone's phone within the hour, which is the only
@@ -121,20 +121,20 @@ jobs:
       - run: ./scripts/gh-api-retry.sh --self-test
 
   # The wire lint, here, before anything ships. CI runs it too, but nothing
-  # here waited for CI: a renumbered field went red there and out to TestFlight
+  # here waited for CI: a renumbered field went red there and shipped
   # here in the same push, and then it was recorded as the baseline Canary owes
   # compatibility to, so every later lint passed against the break.
   #
   # A job of its own, though this workflow now waits for CI: it is the one
   # check that needs history and the baseline, which CI's own `wire` job
   # cannot see (CI's runs on a commit before the previous one has shipped).
-  # This takes seconds and needs no toolchain. `linux` and `ios` need it, and
+  # This takes seconds and needs no toolchain. the build jobs need it, and
   # `macos` needs `linux`, so no ship job starts until it passes.
   # proto-lint.py's self-test fails if either `needs` goes.
   #
   # AND EVERY PROTO SINCE THE BASELINE. canary-baseline.yml records the
   # baseline when a run ends, so while the previous push's run is still going
-  # (its Mac build, after its TestFlight upload) the baseline lacks what that
+  # (its Mac build) the baseline lacks what that
   # push shipped. `--since-baseline` checks this proto against each version on
   # main after the recorded commit as well, which is strict whatever the
   # recording's timing. It reads git history, hence the full checkout, and
@@ -157,29 +157,7 @@ jobs:
 
   # Wait while a push's CI is running (ov-301, owner's ruling of Oct 13).
   #
-  # Canary's two macOS jobs (`ios` and `macos`) run on the same five `xcode-27`
-  # runners as CI's, and Canary starts the moment one CI run ends, which is
-  # usually while the next push's CI is already queued. Measured, that put two
-  # Canary builds of 21 to 35 minutes in front of the next CI's iOS UI shards
-  # (a shard waited 36 minutes for a runner on Oct 12). So the two macOS jobs
-  # `needs:` this one, which polls from a Linux runner, costing no macOS time,
-  # until no CI run on main is queued or in progress, then lets them go.
-  #
-  # NEVER DROPS A BUILD. A failed poll counts as "idle" (each call has a 30 s
-  # timeout), the loop gives up after 60 minutes and goes anyway, and the job is
-  # `continue-on-error`, so even a failure of the job itself cannot skip `ios`
-  # and `macos` (they would otherwise be skipped, as `success()` is their
-  # implied condition). It is a scheduling hint, not a gate. A manual
-  # `workflow_dispatch` means "now" and does not wait. The side effect is that
-  # Canary ships later, by however long the next push's CI still has to run.
-  #
-  # ITS OWN CONCURRENCY GROUP. The `ios` and `macos` groups see runs in the
-  # order they leave this job, not the order Canary started, so without a group
-  # here an older run whose poll ticked later could enter `canary-ios` after a
-  # newer one and cancel its build. In `canary-quiet`, a newer run's wait cancels
-  # the older run's wait, whose `ios` and `macos` are then skipped: the older
-  # commit is superseded before it can reach either group. proto-lint.py's
-  # self-test fails if the group goes.
+  # Poll from Linux so waiting for main CI holds no Mac slot.
   quiet:
     name: Wait for CI to go quiet
     needs: [wire, plan]
@@ -240,420 +218,6 @@ jobs:
       channel: canary
       ref: ${{ needs.plan.outputs.sha }}
 
-  ios:
-    name: iOS (internal TestFlight)
-    # Xcode 27 on macOS 27. `macos-latest` is still macOS 26 with Xcode 26.6;
-    # Xcode 27 is only on this label, which GitHub calls a public preview.
-    # To go back, put `macos-latest` here again and drop the check step.
-    runs-on: xcode-27
-    needs: [wire, plan, quiet]
-    timeout-minutes: 45
-    concurrency:
-      group: canary-ios
-      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}
-    # Without the App Store key this cannot upload anything. Through `vars`, not
-    # `secrets`: the `secrets` context is unavailable in an `if`, so
-    # `secrets.X != ''` compares '' to '' and is ALWAYS false — it fails closed,
-    # which is exactly why it looks like it works.
-    if: needs.plan.outputs.build == 'true' && vars.CANARY_TESTFLIGHT == 'true'
-    steps:
-      # The label promises Xcode 27. This makes the log say which one, and
-      # stops the job if the image ever hands it a different major.
-      - name: Check the runner has Xcode 27
-        run: |
-          # Selected explicitly, not left to the runner's default: some xcode-27
-          # runners resolve xcrun to the Command Line Tools SDK (ov-1304). An Xcode is
-          # taken only when its own xcrun finds the platform, newest declared path first.
-          picked=""
-          xcrun --kill-cache || true
-          for dir in "${XCODE_27_DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null)" /Applications/Xcode*.app/Contents/Developer; do
-            [[ -d "$dir" ]] || continue
-            [[ "$(DEVELOPER_DIR="$dir" xcodebuild -version 2>/dev/null | head -1)" == "Xcode 27."* ]] || continue
-            if env -u SDKROOT DEVELOPER_DIR="$dir" xcrun --show-sdk-platform-path >/dev/null; then
-              picked="$dir"; unset SDKROOT; export DEVELOPER_DIR="$dir"
-              echo "DEVELOPER_DIR=$dir" >> "$GITHUB_ENV"
-              break
-            fi
-            echo "Skipping $dir: its xcrun finds no Apple platform"
-          done
-          [[ -n "${picked:-}" ]] || { echo "No usable Xcode 27 on this runner; set DEVELOPER_DIR."; env | grep -iE 'sdk|developer|xcode'; xcrun -v --show-sdk-platform-path; exit 1; }
-          xcodebuild -version
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          # `git rev-list --count HEAD` is the App Store build number, and a
-          # shallow clone makes it 1. scripts/version.sh refuses outright rather
-          # than emitting a plausible wrong answer, so this is not optional.
-          fetch-depth: 0
-      # The iOS targets are NOT installed by default, and their absence does not
-      # look like a missing target: cargo reports `can't find crate for std`,
-      # which reads as a broken toolchain. release.yml names them for the same
-      # reason; this job was archiving for the phone without them.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-      # --device links the real tailcat archive into farcooler-client, which
-      # needs a Go toolchain to build (see scripts/build-tailcat.sh). GitHub's
-      # macOS image happens to ship one, which is exactly the kind of
-      # unstated dependency that breaks on an image bump with an error that
-      # never mentions Go — pin it explicitly instead of relying on that.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          # setup-go looks for go.sum at the root unless told; without this
-          # it restored nothing and built the tunnel cold every run (ov-301).
-          cache-dependency-path: crates/tailcat/go/go.sum
-
-      # `--device`, because this job ARCHIVES. The default is simulator-only —
-      # fast, and right for the CI job that merely compiles — but an archive
-      # built against simulator slices fails at the linker, and the error names
-      # a missing symbol rather than a missing architecture.
-      - name: Build the Rust xcframeworks
-        run: ./scripts/build-ios-frameworks.sh --device
-
-      # The canary's own WorkOS project, through the same script the release
-      # builds use rather than a `vars.CANARY_…` written here. The channel is
-      # already fixed to canary at the top of this file, so both spellings pick
-      # the same value today — but one mechanism is what stops the next app
-      # build from being added with no client id at all, which is exactly how
-      # the iOS release job shipped without one.
-      #
-      # `vars`, not `secrets`, because a client id NAMES the app rather than
-      # authenticating as it — it is already committed in wrangler.toml. Making
-      # it a secret would be worse than pointless: GitHub masks a secret in the
-      # log, so a wrong client id would print as *** and read exactly like a
-      # right one, on the one axis whose failures are already invisible.
-      - name: The WorkOS client id for this channel
-        env:
-          LOCAL_WORKOS_CLIENT_ID: ${{ vars.LOCAL_WORKOS_CLIENT_ID }}
-          CANARY_WORKOS_CLIENT_ID: ${{ vars.CANARY_WORKOS_CLIENT_ID }}
-          PREVIEW_WORKOS_CLIENT_ID: ${{ vars.PREVIEW_WORKOS_CLIENT_ID }}
-          STABLE_WORKOS_CLIENT_ID: ${{ vars.STABLE_WORKOS_CLIENT_ID }}
-        run: ./scripts/workos-client-id.sh
-
-      - name: Generate the Xcode project
-        run: ./apps/ios/generate-project.py
-
-      # Imported, never created. Automatic signing creates a new Apple
-      # Development certificate when the keychain has none, and Apple caps how
-      # many an account may hold — see the script, which is the whole
-      # explanation. This step is what keeps `-allowProvisioningUpdates` below
-      # to making profiles.
-      - name: Import the signing certificate
-        env:
-          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-        run: ./scripts/import-ios-certificate.sh
-
-      # Several GB, and NOT optional. The FarCooler scheme embeds FarCoolerWatch
-      # through a target dependency, and xcodebuild refuses to build a scheme
-      # that embeds a watch app unless the watchOS Simulator platform is
-      # installed — even here, where the archive below targets a device and
-      # no simulator is ever launched. Worse, it refuses with no `error:`
-      # line at all, so the failure reads like a project-generation bug and
-      # is not one.
-      #
-      # Its own step, named for what it costs, so those minutes are visible in
-      # the job timing instead of hidden inside a build that merely looks slow.
-      # There is nothing to cache: -downloadPlatform installs into the runner's
-      # system Xcode, outside anything actions/cache can carry between runs. It
-      # is idempotent, so a runner image that already ships the platform pays
-      # seconds rather than minutes.
-      - name: Install the watchOS platform (several GB)
-        run: xcodebuild -downloadPlatform watchOS
-
-      # The canary's own bundle identifier — `com.farcooler.ios.canary`, which
-      # generate-project.py derives from the channel — so it installs alongside
-      # the preview and the stable app rather than replacing either.
-      #
-      # It follows that this is a SEPARATE App Store Connect record with its own
-      # internal tester group, and that its APNs topic is that identifier. The
-      # canary relay's APNS_TOPIC secret has to match, or every push is rejected
-      # and nothing says so.
-      - name: Archive and export
-        working-directory: apps/ios
-        env:
-          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
-          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
-          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.appstoreconnect/private_keys
-          # Key IDs are Apple-issued identifiers; keep the existing path expansion.
-          # shellcheck disable=SC2086
-          echo "$APP_STORE_KEY_P8" | base64 --decode \
-            > ~/.appstoreconnect/private_keys/AuthKey_$APP_STORE_KEY_ID.p8
-
-          # Four overrides, and all four are load-bearing. generate-project.py
-          # writes `CODE_SIGN_STYLE = Manual`, `CODE_SIGN_IDENTITY = "-"` and
-          # `CODE_SIGNING_REQUIRED = NO` into every target, which is exactly
-          # right for a checkout with no Apple account: it builds, ad-hoc
-          # signed, and runs in a simulator.
-          #
-          # None of it can archive. Manual signing names no profile, and the
-          # ad-hoc identity is refused outright — "Ad Hoc code signing is not
-          # allowed with SDK 'iOS 26.5'", for the app and the Live Activity
-          # extension both. The identity is the one that bites second: setting
-          # only the style and the team leaves `-` in place and the archive
-          # fails the same way with a different message.
-          #
-          # DEVELOPMENT, not Distribution, and that is not a typo. Automatic
-          # signing archives with a development identity and the EXPORT step is
-          # what re-signs for the App Store, using the method in
-          # ExportOptions.plist. Naming a distribution identity here instead
-          # produces "conflicting provisioning settings: automatically signed
-          # for development, but a conflicting code signing identity Apple
-          # Distribution has been manually specified" — Xcode asking for the
-          # value below in as many words.
-          # shellcheck disable=SC2086 # Apple key IDs are path-safe identifiers.
-          xcodebuild -project FarCooler.xcodeproj -scheme FarCooler \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -archivePath build/FarCooler.xcarchive archive \
-            -allowProvisioningUpdates \
-            -authenticationKeyID "$APP_STORE_KEY_ID" \
-            -authenticationKeyIssuerID "$APP_STORE_ISSUER_ID" \
-            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$APP_STORE_KEY_ID.p8 \
-            CODE_SIGN_STYLE=Automatic \
-            DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} \
-            CODE_SIGN_IDENTITY="Apple Development" \
-            CODE_SIGNING_REQUIRED=YES
-
-          # Up to three tries, because the xcode-27 preview runner has lost its
-          # network mid-export: on 2026-09-24 it failed with "The Internet
-          # connection appears to be offline", then "No profiles for
-          # 'com.farcooler.ios.canary' were found", because the profile could
-          # not be downloaded. The same workflow passed on the next push.
-          # Exporting only reads the archive and fetches profiles, so
-          # repeating it is safe. The upload below is deliberately not
-          # retried: if an upload landed and then reported an error, a second
-          # attempt would be refused as a duplicate build.
-          for attempt in 1 2 3; do
-            rm -rf build/export
-            # shellcheck disable=SC2086 # Apple key IDs are path-safe identifiers.
-            if xcodebuild -exportArchive \
-              -archivePath build/FarCooler.xcarchive \
-              -exportOptionsPlist ExportOptions.plist \
-              -exportPath build/export \
-              -allowProvisioningUpdates \
-              -authenticationKeyID "$APP_STORE_KEY_ID" \
-              -authenticationKeyIssuerID "$APP_STORE_ISSUER_ID" \
-              -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$APP_STORE_KEY_ID.p8
-            then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "::error::export failed three times"
-              exit 1
-            fi
-            echo "::warning::export attempt $attempt failed; retrying in 30s"
-            sleep 30
-          done
-
-      # Its own step, after the build, because this is the moment the build
-      # reaches the field. canary-baseline.yml records the wire from the steps
-      # of a run: a cancel or failure during the archive shipped nothing, and
-      # one during this step may have, so it counts. One step for both could
-      # not tell them apart. scripts/canary-shipped.py names this step.
-      - name: Upload to TestFlight
-        working-directory: apps/ios
-        env:
-          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
-          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-          # altool's own output is where the 90382 signal shows up, so it's
-          # captured to a file — still streamed to the log in full via tee —
-          # rather than left to a plain pass/fail exit. `set +e` around it so
-          # `set -euo pipefail` above doesn't end the script before the exit
-          # status is read.
-          altool_log="$RUNNER_TEMP/altool-upload.log"
-          set +e
-          xcrun altool --upload-app -f build/export/FarCooler.ipa -t ios \
-            --apiKey "$APP_STORE_KEY_ID" --apiIssuer "$APP_STORE_ISSUER_ID" \
-            2>&1 | tee "$altool_log"
-          altool_status=${PIPESTATUS[0]}
-          set -e
-
-          # 2026-09-28: run 36342565304 failed here with altool's own "Upload
-          # limit reached ... (90382)" — App Store Connect's daily cap on
-          # uploads for this app. That's not a code problem, so say so
-          # plainly instead of leaving it buried under hundreds of Swift
-          # warnings. The job still fails: see the note above on why this
-          # upload isn't retried.
-          if [ "$altool_status" -ne 0 ]; then
-            if grep -qE '90382|Upload limit reached' "$altool_log"; then
-              echo "::error::App Store Connect's daily upload limit for this app was reached (altool error 90382). It isn't a code problem, and no change here fixes it: the next push after the limit resets uploads normally."
-            fi
-            exit "$altool_status"
-          fi
-
-  # The Android canary, to Google Play's internal testing track (ov-814).
-  #
-  # The Play counterpart of the iOS job above: nobody presses anything, and a
-  # build on main reaches the owner's phone, which auto-updates from Play with
-  # no USB debugging and no sideloading.
-  #
-  # IT SKIPS UNTIL IT CAN WORK, VISIBLY. Two things have to exist before Play
-  # accepts an upload at all: the app has to have had its first bundle uploaded
-  # BY HAND (the Play Developer API refuses a package that has never had one),
-  # and the five secrets below have to be set. `vars.CANARY_PLAY` is the owner's
-  # statement that both are done, gated through `vars` for the reason the iOS
-  # job gives (the `secrets` context is unavailable in an `if`). The first step
-  # reads it and the secrets, writes a notice naming what is missing, and every
-  # later step runs only when it says ready. A job-level `if` would skip with no
-  # words at all, which is how a missing upload goes unnoticed for a month.
-  #
-  # SECRETS, each handed only to the step that uses it:
-  #   ANDROID_UPLOAD_KEYSTORE_B64      the upload keystore, base64    (Build)
-  #   ANDROID_UPLOAD_STORE_PASSWORD                                   (Build)
-  #   ANDROID_UPLOAD_KEY_ALIAS                                        (Build)
-  #   ANDROID_UPLOAD_KEY_PASSWORD                                     (Build)
-  #   PLAY_SERVICE_ACCOUNT_JSON        service account with release   (Upload)
-  #   GOOGLE_SERVICES_JSON_CANARY      optional, Firebase push        (Firebase)
-  #
-  # THE UPLOAD ACTION is r0adkll/upload-google-play, pinned to the commit of
-  # v1.1.5. Gradle Play Publisher was the alternative; it is a Gradle plugin, so
-  # it would put a third-party plugin and the service account's reach inside
-  # every build of the app, including the unsigned compile check in ci.yml, for
-  # one upload a push. This is a single step that sees the service account JSON
-  # and nothing else, and a pin by SHA means a moved tag cannot change what runs
-  # with that credential.
-  #
-  # versionCode IS THE iOS BUILD NUMBER: `git rev-list --count HEAD` through
-  # scripts/version.sh, from a full clone of the commit CI passed. Play refuses
-  # a versionCode it has already seen or one below the highest, and the group
-  # below cancels an older build still running when a newer commit arrives, so
-  # an older one cannot land last.
-  android:
-    name: Android (Play internal testing)
-    runs-on: ubuntu-latest
-    needs: [wire, plan, quiet]
-    timeout-minutes: 45
-    concurrency:
-      group: canary-android
-      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}
-    if: needs.plan.outputs.build == 'true'
-    # Booleans only, so a step's `if` can read them; the values stay in
-    # `secrets.*` on the step that needs them.
-    env:
-      PLAY_ENABLED: ${{ vars.CANARY_PLAY }}
-      HAS_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 != '' }}
-      HAS_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD != '' }}
-      HAS_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS != '' }}
-      HAS_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD != '' }}
-      HAS_PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
-      HAS_GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON_CANARY != '' }}
-    steps:
-      - name: Check the Play upload is set up
-        id: gate
-        run: |
-          missing=""
-          [ "$HAS_UPLOAD_KEYSTORE" = true ] || missing="$missing ANDROID_UPLOAD_KEYSTORE_B64"
-          [ "$HAS_UPLOAD_STORE_PASSWORD" = true ] || missing="$missing ANDROID_UPLOAD_STORE_PASSWORD"
-          [ "$HAS_UPLOAD_KEY_ALIAS" = true ] || missing="$missing ANDROID_UPLOAD_KEY_ALIAS"
-          [ "$HAS_UPLOAD_KEY_PASSWORD" = true ] || missing="$missing ANDROID_UPLOAD_KEY_PASSWORD"
-          [ "$HAS_PLAY_SERVICE_ACCOUNT" = true ] || missing="$missing PLAY_SERVICE_ACCOUNT_JSON"
-          if [ "$PLAY_ENABLED" != true ]; then
-            echo "::notice title=Android canary skipped::The repository variable CANARY_PLAY is not 'true'. Set it after the first bundle has been uploaded to Play by hand (apps/android/README.md, Play internal testing)."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          elif [ -n "$missing" ]; then
-            echo "::warning title=Android canary skipped::CANARY_PLAY is set but these secrets are missing:$missing"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/checkout@v4
-        if: steps.gate.outputs.ready == 'true'
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          # The build number is the commit count; a shallow clone makes it 1
-          # and version.sh refuses one outright.
-          fetch-depth: 0
-      - uses: actions/setup-java@v4
-        if: steps.gate.outputs.ready == 'true'
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: dtolnay/rust-toolchain@stable
-        if: steps.gate.outputs.ready == 'true'
-        with:
-          targets: aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
-        if: steps.gate.outputs.ready == 'true'
-      - uses: gradle/actions/setup-gradle@v4
-        if: steps.gate.outputs.ready == 'true'
-      # The same NDK ci.yml's Android job pins.
-      - name: Install the NDK
-        if: steps.gate.outputs.ready == 'true'
-        run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            'ndk;29.0.14206865' 'platforms;android-37.1' 'build-tools;37.0.0'
-      - uses: actions/setup-go@v5
-        if: steps.gate.outputs.ready == 'true'
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          cache-dependency-path: crates/tailcat/go/go.sum
-      - name: Build the Rust core and the tunnel for Android
-        if: steps.gate.outputs.ready == 'true'
-        run: ./scripts/build-android-libs.sh
-      # Firebase push, when the owner has added the canary project's config.
-      # Without it the build is complete and push is unavailable, which is the
-      # shape build.gradle.kts documents.
-      - name: Write google-services.json
-        if: steps.gate.outputs.ready == 'true' && env.HAS_GOOGLE_SERVICES == 'true'
-        env:
-          GOOGLE_SERVICES_JSON_CANARY: ${{ secrets.GOOGLE_SERVICES_JSON_CANARY }}
-        run: printf '%s' "$GOOGLE_SERVICES_JSON_CANARY" > apps/android/app/google-services.json
-      - name: The WorkOS client id for this channel
-        if: steps.gate.outputs.ready == 'true'
-        env:
-          LOCAL_WORKOS_CLIENT_ID: ${{ vars.LOCAL_WORKOS_CLIENT_ID }}
-          CANARY_WORKOS_CLIENT_ID: ${{ vars.CANARY_WORKOS_CLIENT_ID }}
-          PREVIEW_WORKOS_CLIENT_ID: ${{ vars.PREVIEW_WORKOS_CLIENT_ID }}
-          STABLE_WORKOS_CLIENT_ID: ${{ vars.STABLE_WORKOS_CLIENT_ID }}
-        run: ./scripts/workos-client-id.sh
-      # `-Pfarcooler.sign=true` makes Gradle sign with the upload key and fail
-      # naming anything missing; `bundleRelease` refuses to run without it.
-      - name: Build the signed release bundle
-        if: steps.gate.outputs.ready == 'true'
-        working-directory: apps/android
-        env:
-          ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
-          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          ./gradlew bundleRelease -Pfarcooler.sign=true \
-            "-Pfarcooler.workosClientId=${FARCOOLER_WORKOS_CLIENT_ID:-}"
-      # Upload only what is verifiably signed: the bundle must carry a
-      # certificate, and the application id and version code are logged so a
-      # run says what it sent.
-      - name: Check the bundle is signed
-        if: steps.gate.outputs.ready == 'true'
-        run: |
-          set -euo pipefail
-          aab=apps/android/app/build/outputs/bundle/release/app-release.aab
-          [ -f "$aab" ] || { echo "::error::no bundle at $aab"; exit 1; }
-          jarsigner -verify -certs "$aab" | tee "$RUNNER_TEMP/jarsigner.log"
-          grep -q 'jar verified' "$RUNNER_TEMP/jarsigner.log" || { echo "::error::the bundle is not signed"; exit 1; }
-          echo "versionCode $(./scripts/version.sh build), channel $(./scripts/version.sh channel)"
-      # The only step that sees the service account. scripts/canary-shipped.py
-      # is not taught about this job: Play is not part of the wire baseline.
-      - name: Upload to Play internal testing
-        if: steps.gate.outputs.ready == 'true'
-        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.farcooler.android.canary
-          releaseFiles: apps/android/app/build/outputs/bundle/release/app-release.aab
-          mappingFile: apps/android/app/build/outputs/mapping/release/mapping.txt
-          track: internal
-          status: completed
-
-  # The Mac app, as a disk image you can actually install.
-  #
   # It has no TestFlight — a Developer ID app is distributed directly — and it is
   # still NOT attached to a GitHub release, because a canary sitting beside the
   # stable download is the one place it must never appear. A workflow artifact
@@ -679,9 +243,8 @@ jobs:
     # reason — release.yml pays it too, and says why at length: the app carries
     # those binaries, so a Mac job that started before they existed would build
     # an app that silently cannot install to a Linux host.
-    # iOS may be disabled or fail; that must not suppress the Mac shipment.
     # Explicit wire/Linux success keeps the shipping gates despite !cancelled().
-    needs: [linux, plan, quiet, ios, wire]
+    needs: [linux, plan, quiet, wire]
     if: ${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.build == 'true' }}
     concurrency:
       group: canary-macos
@@ -739,8 +302,6 @@ jobs:
       # from the stub — every tunnel it was asked to serve failed with
       # `no_tailcat`.
       #
-      # Its own step in this job rather than borrowed from the iOS job's:
-      # jobs get separate runners, so nothing the iOS job installs is here.
       # Pinned by `go-version-file` for the reason that job's copy gives — the
       # macOS image happens to ship a Go, and an image bump that drops it fails
       # with an error that never mentions Go.

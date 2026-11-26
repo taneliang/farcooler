@@ -36,8 +36,7 @@ import Foundation
 /// # Why it is `internal`
 ///
 /// `RendezvousSection` is `public` and is drawn on macOS as well as iOS, and
-/// the Mac reads `Account.derpMap` nowhere at all — every reader is in
-/// `apps/ios/`. This notice sits in the same neighborhood and would inherit
+/// the Mac reads `Account.derpMap` nowhere at all — the readers were in the phone app. This notice sits in the same neighborhood and would inherit
 /// exactly that trap if it were shareable. It is not: the phone compiles
 /// AgentKit's sources into its own module and sees `internal`, while
 /// `apps/macos` imports AgentKit as a real module and cannot. The Mac has no
@@ -72,8 +71,7 @@ enum NodeKeyStatus: Equatable, Sendable {
     /// it, comes to.
     ///
     /// The three-way decision, here rather than in `NodeIdentity` for the
-    /// reason everything else in this file is here: `apps/ios` has no unit-test
-    /// target. `NodeIdentity.status()` keeps only the two effects — reading the
+    /// benefit of the host unit tests. `NodeIdentity.status()` keeps only the two effects — reading the
     /// Keychain and writing it — and `store` is that write, handed in as a
     /// closure so this stays a rule and not a second Keychain client.
     ///

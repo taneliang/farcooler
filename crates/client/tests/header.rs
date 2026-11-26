@@ -1,4 +1,4 @@
-//! The header is the contract Swift and Kotlin compile against, and nothing in
+//! The header is the contract Swift compiles against, and nothing in
 //! the compiler checks it against the Rust side. A function declared here but
 //! not exported fails at link time; one exported and NOT declared is invisible
 //! to every client, which is how a feature ships and nobody can call it.
@@ -13,8 +13,6 @@ const FFI: &str = concat!(
     include_str!("../src/ffi/teammate.rs"),
     include_str!("../src/ffi/device_keys.rs"),
     include_str!("../src/ffi/sealed_reply.rs"),
-    include_str!("../src/ffi/watch.rs"),
-    include_str!("../src/workflow_presentation/ffi.rs"),
     include_str!("../src/plan_view/ffi.rs"),
 );
 

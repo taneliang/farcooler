@@ -114,9 +114,7 @@ enum RunnerTrouble: Equatable {
         /// could not be reached. That is this device's own network, not the
         /// runner's.
         case rendezvous = "derp"
-        /// This build links no tunnel at all. On iOS that is the Simulator:
-        /// `build-ios-frameworks.sh` links the archive into the device slice
-        /// only. A device build always has one.
+        /// This build links no tunnel.
         case notInThisBuild = "no_tailcat"
         /// Deliberately generic upstream — a malformed token, a dead sshd
         /// whose errno differs by platform, and `EMFILE` all wear it — so the

@@ -99,9 +99,7 @@ cargo build --release --target "$TARGET" -p farcooler-cli
 # archive's objects into whichever crate it is attached to, so a global
 # `RUSTFLAGS` once duplicated a 47.6 MB archive into all 142 rlibs in the
 # dependency graph and produced a 6.4 GB artifact. That trap is gone from
-# Linux with the archive, but it is still live on the two platforms that do
-# link one — see `apps/macos/build-app.sh` and
-# `scripts/build-ios-frameworks.sh`, which both still carry it.
+# Linux with the archive, but it is still relevant to the Mac build in `apps/macos/build-app.sh`.
 cargo build --release --target "$TARGET" -p farcooler-daemon --bin farcoolerd \
   --bin farcooler-lfs-filter --features tailcat-helper
 

@@ -6,11 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // library: see `varsByEnvironment`.
 import wranglerToml from '../wrangler.toml?raw'
 
-// The Android app's own channel ids, as text. The relay now names them, and
-// nothing between the two languages would notice if either side moved — see
-// `spells both channels the way the Android app creates them`.
-import notifierKt from '../../../apps/android/app/src/main/java/com/farcooler/notify/Notifier.kt?raw'
-
 import worker, {
   ALERT_BODY_BUDGET,
   ALERT_TITLE_BUDGET,
@@ -1499,17 +1494,8 @@ describe('the Android push body', () => {
     expect(androidChannel(undefined)).toBe('agents.done')
   })
 
-  it('spells both channels the way the Android app creates them', async () => {
-    // The other end of a contract with no compiler across it. These two ids are
-    // `Notifier.CHANNEL_BLOCKED` and `CHANNEL_DONE`, created at launch by
-    // `createChannels`, and FCM DROPS a notification naming a channel the app
-    // has not created — so a typo here is not a wrong channel, it is a push
-    // that arrives nowhere at all and reports success.
-    expect(notifierKt).toContain('const val CHANNEL_BLOCKED = "agents.blocked"')
-    expect(notifierKt).toContain('const val CHANNEL_DONE = "agents.done"')
-    // And a device added to or removed from the account (ov-550 L2).
+  it('uses the account device channel for device notifications', () => {
     expect(androidChannel(undefined, 'device')).toBe('account.devices')
-    expect(notifierKt).toContain('const val CHANNEL_DEVICES = "account.devices"')
   })
 })
 
@@ -7178,10 +7164,9 @@ describe('a task notice', () => {
     expect(fcm(calls).data.terminal).toBeUndefined()
   })
 
-  it('names the five task channels the way the Android app creates them', () => {
+  it('keeps distinct channels for the five task events', () => {
     for (const event of ['decision', 'review', 'blocked', 'done', 'new']) {
       expect(androidChannel(undefined, 'task', event)).toBe(`tasks.${event}`)
-      expect(notifierKt).toContain(`"tasks.${event}"`)
     }
   })
 })

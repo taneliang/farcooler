@@ -123,8 +123,7 @@ class CompilerCacheTests(unittest.TestCase):
                 lane.run_jobs(["rust"], {}, [], ROOT, ROOT, {}, ROOT, args)
 
     def test_every_step_environment_off_and_on(self):
-        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text(),
-                     "ios-ui-build": (ROOT / ".github/actions/ios-ui-build/action.yml").read_text()}
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             for name in ("tools", "cache", "tmp"):
@@ -196,7 +195,7 @@ class CompilerCacheTests(unittest.TestCase):
 
 
 def selected(paths):
-    return set(lane.jobs_for(paths, changes.SITE, lambda _: False, {}, changes.families))
+    return set(lane.jobs_for(paths, {}, changes.families))
 
 
 def setUpModule():
@@ -233,12 +232,12 @@ class DiskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary).resolve()
             for name in ("landing-gate", "lane-gate.py", "landing_policy.py", "gate_disk.py",
-                         "ci-changes.py", "ios-ui-plan.py", "heavy_lock.py", "process_guard.py",
+                         "ci-changes.py", "heavy_lock.py", "process_guard.py",
                          "gate_evidence.py"):
                 target = repo / "scripts" / name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, target)
-            for name in (".github/workflows/ci.yml", ".github/actions/ios-ui-build/action.yml"):
+            for name in (".github/workflows/ci.yml",):
                 target = repo / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, target)
@@ -519,12 +518,12 @@ class LandingTests(unittest.TestCase):
         # Independent mapping: dropping any family-to-job edge must go red.
         jobs = {"rust": {"rust"}, "apple": {"swift", "swift-tests"},
                 "web": {"web"}, "relay": {"relay"}}
-        paths = ["apps/macos/a.swift", "apps/ios/a.swift", "apps/shared/a.swift",
-                 "apps/android/a.kt", "services/relay/a.ts", "services/relay/test/fixtures/a.json",
+        paths = ["apps/macos/a.swift", "apps/shared/a.swift",
+                 "services/relay/a.ts", "services/relay/test/fixtures/a.json",
                  "services/common/a.ts", "services/web/a.ts", "services/site/a.ts",
-                 "crates/android/src/lib.rs", "crates/cli/src/main.rs", "crates/web/src/lib.rs",
+                 "crates/cli/src/main.rs", "crates/web/src/lib.rs",
                  ".config/nextest.toml", "test/live_agents.rs", "scripts/swift-test-guard.sh",
-                 ".github/actions/ios-ui-build/action.yml", "unknown"]
+                 ".github/actions/example/action.yml", "unknown"]
         for path in paths:
             with self.subTest(path=path):
                 flags = changes.families([path])
@@ -534,9 +533,9 @@ class LandingTests(unittest.TestCase):
     def test_gate_covers_ci_job_conditions_including_unconditional_jobs(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("      non_docs: ${{ steps.changes.outputs.non_docs }}", workflow.splitlines())
-        for path in ["apps/android/a.kt", "apps/macos/a.swift", "services/site/a.ts",
+        for path in ["services/relay/a.ts", "apps/macos/a.swift", "services/site/a.ts",
                      "services/common/a.ts", "services/relay/a.ts", "scripts/unreviewed.py",
-                     "crates/android/src/lib.rs", "Cargo.lock", "docs/spike.md",
+                     "Cargo.lock", "docs/spike.md",
                      "reports/result.txt", ".claude/agent/reports/result.md"]:
             flags = changes.families([path])
             required = set()
@@ -577,35 +576,10 @@ class LandingTests(unittest.TestCase):
                 self.assertEqual(selected([path]), set(lane.JOBS))
 
     def test_mixed_group_unions_families(self):
-        self.assertEqual(selected(["apps/android/a.kt", "apps/macos/a.swift", "docs/spike.md"]),
+        self.assertEqual(selected(["services/relay/a.ts", "apps/macos/a.swift", "docs/spike.md"]),
                          {"wire", "doc-comments", "site", "tunnel", "relay", "swift", "swift-tests"})
         for path in ["docs/spike.md", "docs/second.md", ".claude/agent/reports/ov-1189/result.md", "reports/ov-1189/run.txt"]:
             self.assertEqual(selected([path]), {"wire", "doc-comments"})
-
-    def test_mobile_jobs_are_never_selected(self):
-        mobile_and_mac = [
-            "apps/ios/FarCooler/App.swift", "apps/ios/FarCoolerWatch/App.swift",
-            "apps/android/app/src/A.kt", "apps/shared/AgentKit/Sources/a.swift",
-            "apps/macos/Sources/a.swift",
-        ]
-        self.assertEqual(selected(mobile_and_mac),
-                         {"wire", "doc-comments", "site", "tunnel", "swift", "swift-tests", "relay"})
-        for path in [*mobile_and_mac, "scripts/build-android-libs.sh",
-                     ".github/actions/ios-ui-build/action.yml", "Cargo.lock"]:
-            with self.subTest(path=path):
-                self.assertTrue(selected([path]).isdisjoint({"ios", "android"}))
-
-    def test_mobile_workflow_jobs_are_paused(self):
-        for workflow, jobs in {
-            "ci": ("ios", "ios-ui-plan", "ios-ui", "android-build", "android-ui", "android"),
-            "nightly": ("ios", "ios-ui", "captures", "budget", "yield-ios", "yield-ui", "yield-captures"),
-        }.items():
-            text = (ROOT / f".github/workflows/{workflow}.yml").read_text()
-            for job in jobs:
-                with self.subTest(workflow=workflow, job=job):
-                    block = lane.job_block(text, job)
-                    self.assertIsNotNone(block)
-                    self.assertRegex("\n".join(block), r"(?m)^    if: \$\{\{ false(?: && \(.*\))? \}\}$")
 
     def test_crate_selector_is_used_and_never_filters_ci_rust_steps(self):
         shadow = load("rust-select")
@@ -709,7 +683,7 @@ class LandingTests(unittest.TestCase):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(text)
             git("init", "-q")
-            for name in ["landing-gate", "lane-gate.py", "ci-changes.py", "ios-ui-plan.py", "heavy_lock.py", "process_guard.py", "landing_policy.py", "gate_evidence.py", "gate_disk.py"]:
+            for name in ["landing-gate", "lane-gate.py", "ci-changes.py", "heavy_lock.py", "process_guard.py", "landing_policy.py", "gate_evidence.py", "gate_disk.py"]:
                 target = repo / "scripts" / name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, target)
@@ -723,9 +697,8 @@ class LandingTests(unittest.TestCase):
                 f"  {job}:\n    steps:\n      - run: {'true' if job == 'wire' else 'exit 92'}\n"
                 for job in lane.JOBS if job != "doc-comments") + "".join(
                 f"  {j}:\n    steps:\n      - run: exit 92\n"
-                for j in ("tunnel-helper", "android-build", "android-ui", "web-tests", "web-bundles")
-            ) + "  rust-build:\n    steps:\n      - name: Build the runtime binaries and test archive\n        run: ./scripts/rust-archive.sh x.tar.zst\n  rust-tests:\n    steps:\n      - name: Full Rust workspace shard\n        run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file x.tar.zst --partition hash:${{ matrix.shard }}/4\n" + "  ios-ui-plan:\n    steps: []\n")
-            write(".github/actions/ios-ui-build/action.yml", "runs:\n  steps: []\n")
+                for j in ("tunnel-helper", "web-tests", "web-bundles")
+            ) + "  rust-build:\n    steps:\n      - name: Build the runtime binaries and test archive\n        run: ./scripts/rust-archive.sh x.tar.zst\n  rust-tests:\n    steps:\n      - name: Full Rust workspace shard\n        run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file x.tar.zst --partition hash:${{ matrix.shard }}/4\n")
             git("add", ".")
             git("commit", "-qm", "base")
             base = git("rev-parse", "HEAD")
@@ -802,13 +775,13 @@ class LandingTests(unittest.TestCase):
                                       env={**engine, "FARCOOLER_BASE": sibling}, capture_output=True, text=True)
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn("not an ancestor of candidate HEAD", refused.stderr)
-            write("apps/android/a.kt", "code\n")
+            write("services/relay/a.ts", "code\n")
             git("add", ".")
             git("commit", "-qm", "third ticket")
             write("apps/macos/a.swift", "code\n")  # dirty fourth ticket also counts
             self.assertEqual(set(lane.changed_files(repo, base)), {
                 "docs/spike.md", "docs/second.md", ".claude/agent/reports/ov-1189/result.md",
-                "apps/android/a.kt", "apps/macos/a.swift"})
+                "services/relay/a.ts", "apps/macos/a.swift"})
             # --base still overrides the engine default, including in dry runs.
             dry = subprocess.run(["bash", str(repo / "scripts/landing-gate"), "--worktree", tmp,
                                   "--base", "HEAD", "--dry-run"], env=env,
@@ -817,10 +790,9 @@ class LandingTests(unittest.TestCase):
             self.assertIn("1 changed file(s) against HEAD; jobs: wire, doc-comments, site, tunnel, swift-tests, swift", dry.stdout)
             git("add", ".")
             git("commit", "-qm", "fourth ticket")
-            git("mv", "apps/android/a.kt", "docs/moved.kt")
-            self.assertIn(("D", "apps/android/a.kt"), lane.changed_inputs(repo, "HEAD"))
+            git("mv", "services/relay/a.ts", "docs/moved.ts")
+            self.assertIn(("D", "services/relay/a.ts"), lane.changed_inputs(repo, "HEAD"))
             self.assertIn("relay", selected(lane.changed_files(repo, "HEAD")))
-            self.assertNotIn("android", selected(lane.changed_files(repo, "HEAD")))
             with self.assertRaises(SystemExit):
                 lane.changed_files(repo, "missing-base")
 

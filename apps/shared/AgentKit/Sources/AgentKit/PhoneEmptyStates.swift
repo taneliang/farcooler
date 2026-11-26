@@ -34,8 +34,7 @@ public struct PhoneEmptyCopy: Equatable, Sendable {
 
 /// Every phone empty state that explains something, by name. Where each is
 /// drawn is in its screen's file; the words and their shape are here, where
-/// `PhoneEmptyStatesTests` reads them, because `apps/ios` has no unit tests CI
-/// runs and a paragraph is exactly what slips back in unnoticed.
+/// `PhoneEmptyStatesTests` reads them.
 public enum PhoneEmptyStates {
     /// No Orchestrator, in a workspace. The Mac's words, which name its job.
     public static let noOrchestrator = PhoneEmptyCopy(

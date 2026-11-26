@@ -1,16 +1,12 @@
 # Nightly Rust, macOS performance and daemon checks on main.
 #
-# ov-1440: Nightly iOS is paused. To resume, remove the leading `false &&`
-# in yield-ios, yield-ui, yield-captures, ios, ios-ui, captures and budget.
-# The shard definitions stay available.
-#
 # 11:23 UTC is 4:23 am Pacific in summer (PDT) and 3:23 am in winter (PST);
 # cron has no time zone, so the hour drifts by one when the clocks change. An
 # off-minute, because GitHub delays scheduled runs that start on the hour.
 # Scheduled workflows run on the default branch, which is main.
 #
 # WHEN IT GOES RED the `report` job files one GitHub issue labeled
-# `nightly-ui-red`, naming the failing classes and the commits since the last
+# `nightly-ui-red`, naming the failing jobs and the commits since the last
 # green night, or comments on the one already open; a green night closes it
 # (scripts/nightly-report.py). An issue, not a board card: the board is a local
 # tool on the owner's Mac and a runner cannot reach it.
@@ -29,28 +25,6 @@ on:
   schedule:
     - cron: "23 11 * * *"
   workflow_dispatch:
-    inputs:
-      shard:
-        description: UI shard or capture set (all runs the full Nightly)
-        type: choice
-        default: all
-        required: true
-        options:
-          - all
-          - shell
-          - agent
-          - phone
-          - phone2
-          - phone3
-          - phone4
-          - phone5
-          - phone6
-          - phone7
-          - pad
-          - captures
-          - captures2
-          - captures3
-          - captures4
 
 concurrency:
   # Never cancel a night for another; a manual run waits its turn.
@@ -134,60 +108,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   # Linux, outside background-macos: waiting here holds no Mac (ov-1226).
-  yield-ios:
-    name: Yield to main CI (build)
-    needs: [rust-macos]
-    if: ${{ false && (!cancelled()) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 100
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./scripts/ci-yield-to-main.py --self-test
-      - run: ./scripts/ci-yield-to-main.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  # Linux, outside background-macos: waiting here holds no Mac (ov-1226).
-  yield-ui:
-    name: Yield to main CI (UI)
-    needs: [ios]
-    if: ${{ false && (!cancelled()) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 100
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./scripts/ci-yield-to-main.py --self-test
-      - run: ./scripts/ci-yield-to-main.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  # Linux, outside background-macos: waiting here holds no Mac (ov-1226).
-  yield-captures:
-    name: Yield to main CI (captures)
-    needs: [ios-ui]
-    if: ${{ false && (!cancelled()) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 100
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./scripts/ci-yield-to-main.py --self-test
-      - run: ./scripts/ci-yield-to-main.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  # Linux, outside background-macos: waiting here holds no Mac (ov-1226).
   yield-perf:
     name: Yield to main CI (perf)
-    needs: [captures]
+    needs: [rust-macos]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 100
@@ -198,145 +121,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: ./scripts/ci-yield-to-main.py --self-test
       - run: ./scripts/ci-yield-to-main.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  # The iOS app and its UI test bundle, built once for every job below, as ci.yml's
-  # `ios` job does for the smoke set (the steps are the action's).
-  ios:
-    if: ${{ false && (success()) }}
-    name: iOS
-    needs: [yield-ios]
-    runs-on: xcode-27
-    concurrency:
-      group: background-macos
-      cancel-in-progress: false
-      queue: max
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/ios-ui-build
-
-  # With `captures` below, these are SHARDS in scripts/ios-ui-shards.py, whose
-  # `--check` fails when the matrix and the file disagree. The job name and
-  # the timeout are the ones the budget job reads. `pad` runs on an iPad
-  # simulator (ov-355). Seven phone shards of about 1,500 s
-  # of tests each (ov-722, Oct 30), so 31 minutes a job against a 45-minute
-  # timeout; the budget job goes red at 75% of it.
-  #
-  # `!cancelled()` and not the implied `success()`: a red `ios` job that still
-  # uploaded its products leaves the shards to run, and a build that produced
-  # nothing makes each fail on the download, saying so.
-  ios-ui:
-    name: iOS UI (${{ matrix.shard }})
-    needs: [ios, yield-ui]
-    if: ${{ false && (!cancelled() && (inputs.shard == '' || inputs.shard == 'all' || !startsWith(inputs.shard, 'captures'))) }}
-    runs-on: xcode-27
-    concurrency:
-      group: background-macos
-      cancel-in-progress: false
-      queue: max
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        shard: [shell, agent, phone, phone2, phone3, phone4, phone5, phone6, phone7, pad]
-        exclude:
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'shell' && 'shell' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'agent' && 'agent' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'phone' && 'phone' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'phone2' && 'phone2' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'phone3' && 'phone3' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'phone4' && 'phone4' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'phone5' && 'phone5' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'phone6' && 'phone6' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'phone7' && 'phone7' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'pad' && 'pad' || '__none__' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/ios-ui-shard
-        with:
-          shard: ${{ matrix.shard }}
-
-  # The capture classes (CAPTURES in scripts/ios-ui-shards.py): screenshots of the
-  # Plan's sections and of every shipped screen at its extremes, light and dark.
-  # They skip every method unless a folder is named, which the action does with
-  # `capture-out`. The images are uploaded and kept for a week. They assert
-  # almost nothing, so a red here means the harness did not draw.
-  # Three jobs (CAPTURE_SHARDS in the same file, which `--check` holds to this matrix):
-  # the four classes took 34 to 46 minutes as one job and were cancelled at the
-  # timeout on Oct 23 (ov-722); as two, the second took 35 minutes (78%) on Oct 24.
-  captures:
-    name: iOS UI ${{ matrix.shard }}
-    needs: [ios, ios-ui, yield-captures]
-    if: ${{ false && (!cancelled() && (inputs.shard == '' || inputs.shard == 'all' || startsWith(inputs.shard, 'captures'))) }}
-    runs-on: xcode-27
-    concurrency:
-      group: background-macos
-      cancel-in-progress: false
-      queue: max
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        shard: [captures, captures2, captures3, captures4]
-        exclude:
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'captures' && 'captures' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'captures2' && 'captures2' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'captures3' && 'captures3' || '__none__' }}
-          - shard: ${{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != 'captures4' && 'captures4' || '__none__' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/ios-ui-shard
-        with:
-          shard: ${{ matrix.shard }}
-          capture-out: ${{ runner.temp }}/captures
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: ios-ui-${{ matrix.shard }}
-          path: ${{ runner.temp }}/captures
-          retention-days: 7
-          if-no-files-found: warn
-
-  # Whether any shard runs close to the `ios-ui` timeout (ov-322): `phone` was
-  # cancelled at 40 minutes twice in one day as classes landed in it, and a
-  # cancelled shard reports no verdict. This reads what each shard took in the
-  # last nightly runs. It lags a night, since this run is not complete yet. It
-  # also reads the per-push smoke job's times from ci.yml's runs and warns when
-  # it passes 12 minutes.
-  budget:
-    # Waiting for the shared budget consumes no runner (ov-1190).
-    concurrency:
-      group: background-macos
-      cancel-in-progress: false
-      queue: max
-    if: ${{ false && (inputs.shard == '' || inputs.shard == 'all') }}
-    name: iOS UI shard budget
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # Each run's shard lists come from its own commit.
-          fetch-depth: 0
-      - run: python3 ./scripts/nightly-dispatch-test.py
-      - run: ./scripts/ios-ui-shards.py --check
-      - run: ./scripts/ios-ui-shard-budget.py --self-test
-      - run: ./scripts/ios-ui-shard-budget.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-      # No ci.yml job runs past 85% of its timeout (ov-1056): a cancelled job
-      # reports no verdict, so it arrives as a red main.
-      - run: ./scripts/ci-job-time-check.py --self-test
-      - run: ./scripts/ci-job-time-check.py
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -353,7 +137,6 @@ jobs:
       group: background-macos
       cancel-in-progress: false
       queue: max
-    if: ${{ inputs.shard == '' || inputs.shard == 'all' }}
     name: Claude rewake fields
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -392,9 +175,8 @@ jobs:
   # through `report`, which names it.
   mac-perf:
     name: Mac perf gates
-    needs: [captures, yield-perf]
-    # A failed shard must not suppress unrelated perf coverage.
-    if: ${{ !cancelled() && (inputs.shard == '' || inputs.shard == 'all') }}
+    needs: [yield-perf]
+    if: ${{ !cancelled() }}
     runs-on: xcode-27
     concurrency:
       group: background-macos
@@ -468,8 +250,7 @@ jobs:
   # logic; this is the one that catches the production waits working against
   # each other (`watch::timing::tests::the_production_waits_fit_together`
   # pins the values per push). Real tmux and perl, as ci.yml's Rust job has
-  # them. Ubuntu, so it never takes one of the five macOS runners the shards
-  # start on. `--run-ignored only` and a filter that names the one test; the
+  # them. Ubuntu, so it never takes a macOS runner slot. `--run-ignored only` and a filter that names the one test; the
   # step reads nextest's summary for exactly one test run and passed, so a
   # renamed test fails it rather than passing empty. The test takes about 5.2 minutes, inside
   # nextest's 10-minute terminate-after (.config/nextest.toml); the job's
@@ -481,7 +262,6 @@ jobs:
       group: background-macos
       cancel-in-progress: false
       queue: max
-    if: ${{ inputs.shard == '' || inputs.shard == 'all' }}
     name: Daemon production timing
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -538,8 +318,8 @@ jobs:
       cancel-in-progress: false
       queue: max
     name: Report
-    needs: [ios, ios-ui, captures, budget, claude-rewake, mac-perf, daemon-production-timing, rust-macos, yield-rust, yield-ios, yield-ui, yield-captures, yield-perf]
-    if: ${{ always() && (inputs.shard == '' || inputs.shard == 'all') }}
+    needs: [claude-rewake, mac-perf, daemon-production-timing, rust-macos, yield-rust, yield-perf]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

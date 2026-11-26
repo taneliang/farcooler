@@ -7,7 +7,7 @@ Far Cooler runs Claude Code, Codex, Cursor and opencode in real terminals on a
 *runner*: your Mac, or a Linux box you can SSH to. Each piece of work gets its
 own git worktree. An orchestrator agent keeps the task board, dispatches the
 agents and asks you when it needs a decision, and everything waiting on you
-reaches your Mac, your iPhone, your Apple Watch or your Android phone.
+shows up in Needs You.
 
 ![Far Cooler on the Mac: a workspace's plan, with the questions waiting on you, the work being built and the work in review, beside the orchestrator's terminal](docs/images/hero.png)
 
@@ -77,14 +77,11 @@ people with `farcooler member add`; see `farcooler member --help`.
 | | |
 | --- | --- |
 | **Mac** | The full workspace: the orchestrator's conversation, the board with its Unread section, every worktree's terminals, each branch's changes a commit at a time, and a read-only file viewer (Files) beside them. Terminals can be named, and a terminal that's listening on a port offers Open in Browser. Back and Forward in the toolbar retrace where you've been, Go to Anything (⌘P) finds the rest, and the Needs You tray stays in reach. It runs this Mac's own runner for you. |
-| **iPhone and iPad** | Needs You first, then the boards, agents and terminals of every runner. Notifications you can answer, Home Screen widgets and a Live Activity. When the runner is slow to answer, the app says so in a sentence instead of freezing, and keeps what you typed so you can try again. |
-| **Apple Watch** | What needs you, at a glance: allow or deny a permission ask, read what an agent did, and reply by dictation. A complication puts the agent that most needs you on your watch face. |
-| **Android** | Needs You, boards, agents and terminals, from the same Rust core as the other apps. A task's screen can start a message to the orchestrator about it, as the iPhone's can. |
 | **Command line** | `farcooler` does everything the apps do and more, on this machine or on any runner with `--runner you@box`. |
 
 Every task card says which agent is on it and when it starts, and an
 orchestrator's subagents show up as agents of their own. **Ask the
-Orchestrator** (a button on a task's screen on the Mac, a row on it on the phones) drafts a
+Orchestrator** (a button on a task's screen on the Mac) drafts a
 message about the task you're looking at.
 
 A few words carry the whole product. A **workspace** is one line of work in a
@@ -96,8 +93,6 @@ A **runner** is one `farcoolerd` daemon, for one Unix user on one host.
 ## Requirements
 
 - **Mac app:** macOS 26 or later. The canary build is for Apple silicon.
-- **iPhone and Apple Watch:** iOS 26 and watchOS 26 or later.
-- **Android:** Android 17 (API 37) or later.
 - **A Linux runner:** x86_64 or aarch64, with `tmux`, `git` and systemd user
   sessions, reachable over SSH. Everything installs into your home directory;
   no root needed. See [`docs/runners.md`](docs/runners.md).
@@ -126,12 +121,6 @@ A **runner** is one `farcoolerd` daemon, for one Unix user on one host.
    by Address…, then **Install** under Settings ▸ Runners. The Mac app carries
    the Linux binaries and installs them over SSH. From a terminal,
    `farcooler runner install you@box` does the same.
-6. **Add your phone** with Add Device or Runner… ▸ Scan Its Code…, with both
-   devices signed in to the same account. Or, on the phone, enter the runner's
-   address and add the key it shows to that runner's `~/.ssh/authorized_keys`.
-
-The iPhone and Android apps aren't publicly distributed yet. Until they are,
-build them from source; [CONTRIBUTING.md](CONTRIBUTING.md) has the steps.
 
 Canary, preview and stable builds install side by side, each with its own app,
 daemon, database and command (`farcooler-canary` for the canary), so trying a
@@ -171,8 +160,3 @@ conventions.
 
 Copyright © 2026 E-Liang Tan. Far Cooler is licensed under the
 [MIT License](LICENSE).
-
-The bundled Iosevka Nerd Font Mono files remain licensed under the SIL Open Font
-License 1.1; see
-[`apps/ios/FarCooler/Fonts/IOSEVKA-LICENSE.md`](apps/ios/FarCooler/Fonts/IOSEVKA-LICENSE.md).
-The Android app ships the same files under the same license.

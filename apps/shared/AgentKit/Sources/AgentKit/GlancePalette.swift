@@ -27,14 +27,10 @@ import SwiftUI
 //
 // **It is in AgentKit and not beside any view** because five binaries draw
 // these surfaces: the app, the widget extension, the notification service
-// extension, the watch app and the watch's complication. See the comment at
-// `apps/ios/generate-project.py:198-205` — "THREE targets, three binaries, one
-// file" — for why a shared file needs a build id per target rather than a copy
-// per target.
+// extension, the watch app and the watch's complication. A shared file can take the build ID from each target.
 //
 // **It must typecheck for `arm64_32-apple-watchos`.** The watch compiles
-// AgentKit one file at a time and never the package
-// (`apps/ios/generate-project.py:274-281`), so nothing here may reach for a
+// AgentKit one file at a time, so nothing here may reach for a
 // type the watch does not have: no `UIColor`, no `NSColor`, no asset catalog,
 // no dynamic color provider. That is the reason the conversion below is plain
 // arithmetic on `Double` and the reason light mode is a second literal rather

@@ -348,17 +348,6 @@ const char *farcooler_client_poll(void *handle);
  */
 const char *farcooler_client_next_event(void *handle);
 
-/*
- * Whether a dedicated event channel is up right now.
- *
- * Choose the fallback cadence with it: poll slowly while this is true, at the
- * old interval while it is false. False is not an error — a runner that cannot
- * carry the channel still works, at the latency it always had — and it goes
- * false on its own when a subscription dies, so a client degrades to polling
- * rather than to a frozen screen.
- */
-bool farcooler_client_events_live(void *handle);
-
 /* True once a session is established. */
 bool farcooler_client_connected(void *handle);
 
@@ -430,27 +419,6 @@ size_t farcooler_client_mint_node_key(uint8_t *out, size_t capacity);
  * `capacity`. Returns 0 if the private key could not be read.
  */
 size_t farcooler_client_public_key(const char *private_key, uint8_t *out, size_t capacity);
-
-/**
- * The SHA256 fingerprint of a public key, as a person reads it on screen:
- * `SHA256:tKvE1n0y…`, exactly what `ssh-keygen -lf` prints and what the
- * confirmation screen shows.
- *
- * Raw text, NOT JSON — the same contract farcooler_client_public_key above it
- * uses, because this is the same kind of thing: one derived line, or nothing.
- * Returns the bytes needed, writes nothing when that exceeds `capacity`, and
- * NULL asks for the size. 64 is ample. Returns 0 when the text is not a public
- * key; a device with no readable key has no fingerprint, and a guess would be a
- * string a person compares against another screen.
- *
- * The confirmation screen used to get this by calling
- * farcooler_client_ceremony_reply with its own offer and no runners, then
- * reading `target` out of the manifest. Both come from one computation in
- * `ceremony.rs`, so they cannot disagree — but the sentence telling a human
- * which device they are about to trust should not be a side effect of the
- * leg-two builder.
- */
-size_t farcooler_client_fingerprint(const char *public_key, uint8_t *out, size_t capacity);
 
 // The client id to enroll a device under, derived from its own key.
 //
@@ -654,12 +622,6 @@ size_t farcooler_client_ceremony_teammate_reply(const char *offer_json,
                                                 size_t budget_bytes, uint8_t *out,
                                                 size_t capacity);
 
-/* Device-signed teammate reply; authorities_json maps local runner ids to
- * {runner_key, signature} from ceremony.authority. A runner without one is
- * sent as pending (not enrolled). Never posts unsigned. */
-size_t farcooler_client_ceremony_seal_teammate(const char *offer_json, const char *manifest_json,
-    const char *private_key, const char *authorities_json, uint64_t held_ms, uint8_t *out, size_t capacity);
-
 /*
  * The reply, sealed for a device that can't scan it (ov-770). When the offer
  * the scan returned carries "reply_key", seal the reply built for it, post
@@ -678,17 +640,6 @@ size_t farcooler_client_ceremony_seal_teammate(const char *offer_json, const cha
  */
 size_t farcooler_client_ceremony_seal(const char *offer_json, const char *manifest_json,
                                       uint64_t held_ms, uint8_t *out, size_t capacity);
-
-/*
- * farcooler_client_ceremony_accept for a sealed reply: opened with `secret`,
- * the reply key's secret half, against the offer this device showed. Writes
- * {"manifest": {...}, "code": "<six characters>"}, the code from the opener's
- * HPKE exporter, or a refusal; one that won't open is {"error":"unopened"}.
- */
-size_t farcooler_client_ceremony_take_sealed(const char *sealed, const char *secret,
-                                             const char *expecting_json, bool already_taken,
-                                             uint64_t held_ms, uint8_t *out,
-                                             size_t capacity);
 
 /*
  * This device's Key A, proven to the team directory (ov-549): an SSH signature
@@ -723,25 +674,6 @@ size_t farcooler_client_device_certificate(const char *voucher, const char *acco
                                            const char *key_a, uint8_t *out,
                                            size_t capacity);
 
-/*
- * A phone's "Make a New Key" (ov-569): proof, by its NEW key (`new_private`,
- * the OpenSSH private text), that it moves its line on a runner from
- * `old_public` (its old Key A, an ssh-ed25519 public key line) to the new key.
- *
- * Writes {"publicKey", "clientId", "proof"}, the three fields client.rekey
- * takes, or {"error": "<word>"}: key (an unreadable key, a non-Ed25519 one,
- * or the same key twice) or signing. Never a private key. Same buffer contract
- * as farcooler_client_device_registration; 2048 is ample.
- */
-size_t farcooler_client_rekey_proof(const char *new_private, const char *old_public,
-                                    uint8_t *out, size_t capacity);
-
-/// The themes compiled into this build, as JSON. No session needed — a phone
-/// that has never connected still has to render something. Writes into `out`
-/// and returns the byte count; if `out` is NULL or too small, writes nothing
-/// and returns the size needed.
-size_t farcooler_client_builtin_themes(uint8_t *out, size_t capacity);
-
 /**
  * Start streaming a terminal's live output.
  *
@@ -757,19 +689,6 @@ size_t farcooler_client_builtin_themes(uint8_t *out, size_t capacity);
  * Returns false when the client has no ssh session to open a channel on.
  */
 bool farcooler_client_stream_start(void *handle, const char *terminal);
-
-/**
- * Start watching a running engine agent's terminal, read-only.
- *
- * Chunks arrive through `farcooler_client_poll` like a terminal stream's, under the name
- * `"watch:<workspace>/<item>"`, which is also what `farcooler_client_stream_stop` takes. The
- * first bytes are the pane's size as a `farcooler-size` marker. `{"stream": ..., "ended": true}`
- * means the agent's pane was reaped; with `"lost": true` the link dropped first. Nothing can be
- * written to the agent through this stream.
- *
- * Returns false when the client has no ssh session to open a channel on.
- */
-bool farcooler_client_watch_start(void *handle, const char *workspace, const char *item);
 
 /** Stop streaming. Safe when nothing is running for that terminal. */
 void farcooler_client_stream_stop(void *handle, const char *terminal);
@@ -834,44 +753,6 @@ void farcooler_client_stream_stop(void *handle, const char *terminal);
 size_t farcooler_client_ssh_config_write(const char *path, const char *entries_json,
                                          uint8_t *out, size_t capacity);
 
-/*
- * Paste a file into a terminal.
- *
- * The file is copied to the machine the terminal is on, written to a file the
- * daemon owns and expires, and its path is typed into the pane — which is how
- * an agent running there gets to look at it. Any type: an image, a PDF, a log.
- * Nothing about the transfer is ever written into the terminal; the path is the
- * only thing that reaches the pane.
- *
- * `name` is what the file was called where it came from, and may be empty. It
- * is sanitized on the far side but worth sending: a path ending in
- * `quarterly-report.pdf` tells the agent what it is looking at.
- *
- * Its own function rather than a `farcooler_client_call` method because the
- * payload is megabytes of binary, and the JSON boundary would mean base64 both
- * ways to describe something no client needs to look at.
- *
- * `data` is copied before this returns, so the caller may free it immediately.
- *
- * Progress arrives through `farcooler_client_poll` as
- * `{"ticket": 7, "progress": {"sent": 262144, "total": 1048576}}`, and the
- * answer once, as `{"ticket": 7, "ok": true, "result": {"path": "..."}}`.
- *
- * Returns a ticket, or 0 if the arguments could not be read.
- */
-uint64_t farcooler_client_paste_file(void *handle, const char *terminal,
-                                     const char *name, const char *mime,
-                                     const uint8_t *data, size_t len);
-
-/* Pure v2 workflow projection/action intent. No transport or authentication.
- * Host supplies authenticated capability context in the request DTO; user JSON
- * must not be treated as a grant. Stable response/error shape is shared with JNI
- * nativeWorkflowPresentation and WASM workflowPresentation. Returns required
- * UTF-8 byte length, no NUL; NULL/short out is untouched. NULL request returns 0.
- * See crates/client/src/workflow_presentation.rs for the typed versioned schema.
- */
-size_t farcooler_client_workflow_presentation(const char *request, uint8_t *out, size_t capacity);
-
 /* The plan's view model (ov-1016): `plan.get`'s answer, the app's context and the
  * workspace's workflow presentation in; the sections, landing cards, ticket cards,
  * agents and theme tiles out, every word already said. Pure: no transport, clock
@@ -881,9 +762,6 @@ size_t farcooler_client_workflow_presentation(const char *request, uint8_t *out,
  * returns 0. See crates/client/src/plan_view.rs.
  */
 size_t farcooler_client_plan_view(const char *request, uint8_t *out, size_t capacity);
-
-/* Shared wording for the two relay conflict cases. */
-size_t farcooler_client_ceremony_conflict_copy(const char *device, uint8_t *out, size_t capacity);
 
 #ifdef __cplusplus
 }

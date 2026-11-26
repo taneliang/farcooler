@@ -27,13 +27,13 @@ import Testing
             at: outer.appendingPathComponent(".git"), withIntermediateDirectories: true)
         try "gitdir: elsewhere\n".write(to: inner.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
         try FileManager.default.createDirectory(
-            at: outer.appendingPathComponent("apps/ios"), withIntermediateDirectories: true)
+            at: outer.appendingPathComponent("apps/example"), withIntermediateDirectories: true)
         try "stale".write(
-            to: outer.appendingPathComponent("apps/ios/Gone.swift"), atomically: true, encoding: .utf8)
+            to: outer.appendingPathComponent("apps/example/Gone.swift"), atomically: true, encoding: .utf8)
 
         let file = tests.appendingPathComponent("SomeTests.swift").path
         #expect(TestRepository.root(from: file)?.standardizedFileURL == inner.standardizedFileURL)
-        #expect(TestRepository.source("apps/ios/Gone.swift", from: file) == nil, "borrowed the outer checkout's file")
-        #expect(TestRepository.source("apps/ios/Gone.swift", from: outer.appendingPathComponent("x.swift").path) == "stale")
+        #expect(TestRepository.source("apps/example/Gone.swift", from: file) == nil, "borrowed the outer checkout's file")
+        #expect(TestRepository.source("apps/example/Gone.swift", from: outer.appendingPathComponent("x.swift").path) == "stale")
     }
 }

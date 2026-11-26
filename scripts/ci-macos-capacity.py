@@ -74,17 +74,6 @@ def widths(keys, texts):
                 or not re.fullmatch(r"matrix:\ninclude:(?:\n- arch: [^\n]+\ntarget: [^\n]+\nmusl_sha256: [^\n]+)+", strategy)):
             raise ValueError("unmodelled include matrix: " + strategy)
         return len(re.findall(r"^- arch:", strategy, re.M)), 0
-    # Exclusions can only reduce capacity. Validate this known targeted-shard
-    # form, then count the full scheduled matrix as the conservative bound.
-    if "\nexclude:" in strategy:
-        strategy, excludes = strategy.split("\nexclude:", 1)
-        axis = re.search(r"^shard: \[([^\]]+)\]$", strategy, re.M)
-        if not axis:
-            raise ValueError("unmodelled targeted matrix")
-        labels = [label.strip() for label in axis[1].split(",")]
-        expected = [f"- shard: ${{{{ inputs.shard != '' && inputs.shard != 'all' && inputs.shard != '{label}' && '{label}' || '__none__' }}}}" for label in labels]
-        if excludes.strip().splitlines() != expected:
-            raise ValueError("unmodelled matrix exclusions: " + excludes)
     axes = re.findall(r"^(?:os|shard|part): \[([^\]]+)\]$", strategy, re.M)
     known_strategy = all(re.fullmatch(
         r"(?:fail-fast: (?:false|true)|max-parallel: [1-9]\d*|matrix:|(?:os|shard|part): \[[^\]]+\])", line)
@@ -137,6 +126,16 @@ def check(texts):
             if workflow_lock and "group: background-macos" in child_groups:
                 problems.append(f"{name}/{job} would wait for its own workflow's lock")
             if name == "ci.yml":
+                waits_for = {
+                    "rust": {"rust-macos-build"},
+                    "rust-macos-tests": {"swift", "swift-tests"},
+                    "tunnel-helper": {"rust-tests"},
+                    "site": {"rust-tests"},
+                    "relay": {"rust-tests"},
+                }
+                missing = waits_for.get(job, set()) - proto.needs_of(keys.get("needs"))
+                if missing:
+                    problems.append(f"{name}/{job} must wait for {', '.join(sorted(missing))}")
                 if lock or workflow_lock or called_lock:
                     problems.append("landing CI must not wait on background-macos")
             elif name == RECORDER or name in RETRY_CONTROLLERS:
@@ -189,31 +188,26 @@ def main():
     if "--self-test" in sys.argv:
         cases = [
             ("Canary overlaps Nightly", "canary.yml", "  group: background-macos", "  group: canary"),
-            ("Canary's Macs overlap", "canary.yml", "needs: [linux, plan, quiet, ios, wire]", "needs: [linux, plan, quiet, wire]"),
-            ("Release's Macs overlap", "release.yml", "    needs: [macos]\n", ""),
             ("Nightly pending run replacement", "nightly.yml", "  queue: max\n", ""),
             ("Nightly pending shard replacement", "nightly.yml", "      queue: max\n", ""),
             ("Nightly cancels shipping", "nightly.yml", "      cancel-in-progress: false", "      cancel-in-progress: true"),
             ("Tunnel escapes", "tunnel-e2e.yml", "  group: background-macos", "  group: tunnel"),
-            ("Nightly iOS UI ignores main CI", "nightly.yml", "needs: [ios, yield-ui]", "needs: [ios]"),
-            ("Nightly perf ignores main CI", "nightly.yml", "needs: [captures, yield-perf]", "needs: [captures]"),
+            ("Nightly perf ignores main CI", "nightly.yml", "needs: [yield-perf]", "needs: []"),
             ("a second Nightly Mac", "nightly.yml", "    runs-on: ubuntu-latest", "    runs-on: xcode-27"),
         ]
         cases += [
             ("research workflow escapes", "ov1186-cache.yml", "group: background-macos", "group: research"),
             ("Nightly Rust Mac ignores main CI", "nightly.yml", "needs: [yield-rust]", "needs: []"),
-            ("Nightly Rust overlaps iOS", "nightly.yml", "needs: [rust-macos]", "needs: []"),
             ("platform checks overlap native archive", "ci.yml", "needs: [changes, rust-macos-build]", "needs: changes"),
             ("native shards overlap Swift build", "ci.yml", "needs: [changes, rust-macos-build, swift, swift-tests]", "needs: [changes, rust-macos-build, swift-tests]"),
             ("native shards overlap Swift tests", "ci.yml", "needs: [changes, rust-macos-build, swift, swift-tests]", "needs: [changes, rust-macos-build, swift]"),
-            ("short Linux checks overlap Rust/Android", "ci.yml", "needs: [changes, rust-tests, android]", "needs: changes"),
-            ("Android build and UI use separate Linux slots", "ci.yml", "needs: [changes, android-build]\n", "needs: changes\n"),
-            ("tunnel helper overlaps Rust/Android", "ci.yml", "needs: [changes, rust-tests, android]", "needs: [changes]"),
+            ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
+            ("tunnel helper overlaps Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: [changes]"),
             ("Doc comments outside the budget", "doc-comments.yml", "group: background-macos", "group: doc-comments"),
             ("Site outside the budget", "site.yml", "group: background-macos", "group: site"),
             ("Web outside the budget", "web.yml", "group: background-macos", "group: web"),
             ("Relay outside the budget", "relay.yml", "group: background-macos", "group: relay"),
-            ("Nightly Linux outside the budget", "nightly.yml", "  budget:\n    # Waiting for the shared budget consumes no runner (ov-1190).\n    concurrency:\n      group: background-macos\n      cancel-in-progress: false\n      queue: max\n", "  budget:\n"),
+            ("Nightly Linux outside the budget", "nightly.yml", "  report:\n    # Waiting for the shared budget consumes no runner (ov-1190).\n    concurrency:\n      group: background-macos\n      cancel-in-progress: false\n      queue: max\n", "  report:\n"),
             ("maintenance outside the budget", "openai-prices.yml", "group: background-macos", "group: prices"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
@@ -224,7 +218,7 @@ def main():
             if changed[name] == texts[name] or not check(changed)[0]:
                 problems.append("self-test did not reject " + label)
         nested = dict(texts)
-        nested["canary.yml"] = nested["canary.yml"].replace("group: canary-ios", "group: background-macos")
+        nested["canary.yml"] = nested["canary.yml"].replace("group: canary-macos", "group: background-macos")
         if not any("own workflow's lock" in p for p in check(nested)[0]):
             problems.append("parent/child lock deadlock escaped the model")
         # The review's simultaneous landing/Nightly/Canary/doc/site/web/relay
@@ -253,18 +247,6 @@ def main():
                 changed[name] = texts[name].replace(old, new)
                 if not any(name in p and expected in p for p in check(changed)[0]):
                     problems.append(f"self-test did not enforce {name}: {expected}")
-        # Scheduled/full runs retain every shard; targeted exclusions may only
-        # reduce that width, and changes to their shape require review.
-        targeted = proto.workflow_jobs(texts["nightly.yml"])["ios-ui"]
-        if widths(targeted, texts) != (1, 1):
-            problems.append("targeted Nightly matrix lost its conservative full-run bound")
-        malformed = dict(targeted, strategy=targeted["strategy"].replace("'__none__'", "'shell'", 1))
-        try:
-            widths(malformed, texts)
-        except ValueError:
-            pass
-        else:
-            problems.append("unreviewed Nightly exclusions escaped the model")
         # Exercise graph width independently of current hardcoded job counts.
         graph = {"a": {}, "b": {}, "c": {"needs": "[a, b]"}}
         if peak(graph, {"a": 2, "b": 1, "c": 4}) != 4:

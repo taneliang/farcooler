@@ -11,7 +11,7 @@
     /// `WatchLinkHost`, and the widget extension, through the fallback in
     /// `AnswerPermissionDelivery` below, which is the one that runs when a card
     /// is tapped somewhere that cannot deliver it. The extension can see
-    /// nothing under `apps/ios/FarCooler/`.
+    /// only the shared intent and delivery types.
     ///
     /// **`AddView.deviceKind` forwards to this rather than checking the idiom
     /// again.** One implementation, so the add flow and a lock screen card
@@ -183,7 +183,7 @@
     /// binaries: the app, which has `WatchLinkHost` and a `Connection`, and the
     /// widget extension, which has neither and must still be able to construct
     /// the intent to put it on a button. The extension cannot see anything
-    /// under `apps/ios/FarCooler/`, so the app installs itself here instead.
+    /// from the app target, so the app installs itself here instead.
     ///
     /// **Installed from `PushDelegate.application(_:didFinishLaunchingWithOptions:)`**,
     /// beside `WatchLinkHost.start()` and for the identical reason that call

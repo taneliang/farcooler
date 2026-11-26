@@ -19,7 +19,7 @@ import Testing
 //
 // Run by `swift test --package-path apps/shared/AgentKit`,
 // `.github/workflows/ci.yml:405`. Android mirrors these in
-// `apps/android/app/src/test/java/com/farcooler/model/RunnerRefusalTest.kt`,
+// the former Android test,
 // because Kotlin cannot import this.
 
 /// Every word here is one a runner can really send.

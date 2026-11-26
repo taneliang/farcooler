@@ -3,6 +3,3 @@
 [swift]
 prefix = "Wire"
 default_decorators = ["Equatable", "Sendable"]
-
-[kotlin]
-package = "com.farcooler.core.wire"

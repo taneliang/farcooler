@@ -228,7 +228,7 @@ public enum RunnerRefusal: String, CaseIterable, Sendable {
     /// The runner's word, read off one answer line from the client core.
     ///
     /// Two lines, and here rather than in `ClientCore.drain` for the reason the
-    /// sentences are here: `apps/ios` has no unit tests CI runs, so a field
+    /// sentences are here: a field
     /// name typed wrong in that loop is a mistake nothing catches — every
     /// sentence below silently reverts to the generic and every screen looks
     /// exactly as it did before this existed. `swift test --package-path

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""No new hand-drawn edge, fill, rule or glass in a Mac, iOS, Android or AgentKit view (ov-216, ov-256).
+"""No new hand-drawn edge, fill, rule or glass in a Mac or AgentKit view (ov-216, ov-256).
 
 The Mac app grew ten corner radii, eleven grays, forty-two dividers and five
 selection looks because every surface solved its own edge. The tokens now live
 in apps/shared/AgentKit/Sources/AgentKit/DesignTokens.swift (and anything under
 a `Style/` folder): `Radius`, `.control` / `.card` / `.floating`, `Surface`,
-`Separator`, `Fill`, `Tint`. This scans apps/macos/Sources, apps/ios (Swift) and
+`Separator`, `Fill`, `Tint`. This scans apps/macos/Sources and
 apps/shared/AgentKit/Sources, outside those files, for seven kinds of site:
 
   radius     a literal `cornerRadius:` (`RoundedRectangle(cornerRadius: 8)`,
@@ -18,16 +18,6 @@ apps/shared/AgentKit/Sources, outside those files, for seven kinds of site:
   fill       `.primary.opacity(`, `.accentColor.opacity(`, `.secondary.opacity(`,
              `.black/.white/.gray.opacity(`, `Color(white:`, and
              `GlancePalette.<ink>(…).opacity(`
-
-Kotlin under apps/android/app/src/main is scanned for two of them, outside the
-theme (Theme.kt, where the `Radius` tokens live):
-
-  radius     `RoundedCornerShape(12.dp)` (or any literal / arithmetic first
-             argument), `CornerSize(8.dp)`, `cornerRadius = 8.dp`, `radius = 4.dp`
-  separator  `Divider(`, `HorizontalDivider(`, `VerticalDivider(`
-
-A percent shape (`RoundedCornerShape(50)`) is a literal too: use a token or a
-named shape.
 
 A site that is right on purpose carries `// style-exempt: <reason>` on its line
 or the line above (a menu's `Divider()` is `// style-exempt: menu`).
@@ -51,16 +41,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCES = [
     ("apps/macos/Sources", ".swift", 100),
     ("apps/shared/AgentKit/Sources", ".swift", 10),
-    ("apps/ios", ".swift", 50),
-    ("apps/android/app/src/main", ".kt", 100),
 ]
 # Where the tokens are defined, so the only place a radius, a material or a gray
 # may be spelled out.
-TOKEN_FILES = {"DesignTokens.swift", "Theme.kt"}
-TEST_FILES = {"FixtureHostUITests.swift"}
+TOKEN_FILES = {"DesignTokens.swift"}
 TOKEN_DIRS = {"Style"}
 # UI-test targets and build output are not views.
-SKIP_DIRS = {"FarCoolerUITests", "build", ".build"}
+SKIP_DIRS = {"build", ".build"}
 MIN_FILES = sum(m for _, _, m in SOURCES)
 
 MATERIALS = r"(?:ultraThin|thin|regular|thick|ultraThick)Material"
@@ -78,20 +65,12 @@ RULES: dict[str, re.Pattern] = {
     "fill": re.compile(
         rf"\.{INK}\.opacity\(|\bColor\(white:|\bGlancePalette\.\w+\([^()]*\)\.opacity\("),
 }
-KOTLIN_RULES: dict[str, re.Pattern] = {
-    "radius": re.compile(
-        r"\bRoundedCornerShape\(\s*[\d(]"
-        r"|\b(?:Absolute)?RoundedCornerShape\(\s*\w+\s*=\s*[\d(]"
-        r"|\bCornerSize\(\s*[\d(]"
-        r"|\b(?:cornerRadius|radius)\s*=\s*\d[\d.]*f?\.dp\b"),
-    "separator": re.compile(r"\b(?:Horizontal|Vertical)?Divider\("),
-}
 EXEMPT = re.compile(r"//\s*style-exempt\s*:\s*\S")
 EMPTY_EXEMPT = re.compile(r"//\s*style-exempt\s*:?\s*$")
 
 # What to do about a new site, by rule.
 USE = {
-    "radius": "use Radius.small/.medium/.large via .control, .card or .floating (or .concentric); on Android, the Radius tokens in Theme.kt",
+    "radius": "use Radius.small/.medium/.large via .control, .card or .floating (or .concentric)",
     "material": "use .surface(.content/.floating, in:) (a frosted plane draws nothing)",
     "glass": "use .surface(.floating, in:), or one GlassEffectContainer of floating members",
     "separator": "use Spacing, or .separator(.grid/.split/.listEdge); a menu Divider is exempt; "
@@ -154,20 +133,16 @@ def files():
     for root, ext, _ in SOURCES:
         for path in sorted((ROOT / root).rglob("*" + ext)):
             rel = path.relative_to(ROOT)
-            if path.name in TOKEN_FILES | TEST_FILES or (TOKEN_DIRS | SKIP_DIRS) & set(rel.parts):
+            if path.name in TOKEN_FILES or (TOKEN_DIRS | SKIP_DIRS) & set(rel.parts):
                 continue
             yield path
-
-
-def rules_for(path: pathlib.Path) -> dict[str, re.Pattern]:
-    return KOTLIN_RULES if path.suffix == ".kt" else RULES
 
 
 def tree_counts() -> tuple[dict[str, dict[str, int]], int]:
     out, scanned = {}, 0
     for path in files():
         scanned += 1
-        counts = hits(path.read_text(encoding="utf-8"), rules_for(path))
+        counts = hits(path.read_text(encoding="utf-8"))
         if counts:
             out[str(path.relative_to(ROOT))] = dict(sorted(counts.items()))
     return out, scanned
@@ -253,41 +228,7 @@ def self_test() -> int:
         "Divider() // style-exempt: menu",
         ".background(.thickMaterial) // style-exempt: sheet scrim",
     ]
-    kotlin_red = [
-        ("radius", ".clip(RoundedCornerShape(12.dp))"),
-        ("radius", "shape = RoundedCornerShape(50),"),
-        ("radius", "RoundedCornerShape((28f * fraction).dp)"),
-        ("radius", "RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)"),
-        ("radius", "val s = CornerSize(4.dp)"),
-        ("radius", "Canvas { drawRoundRect(cornerRadius = 6.dp) }"),
-        ("separator", "HorizontalDivider()"),
-        ("separator", "HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)"),
-        ("separator", "VerticalDivider(Modifier.height(8.dp))"),
-        ("separator", "Divider(thickness = 1.dp)"),
-    ]
-    kotlin_green = [
-        ".clip(RoundedCornerShape(Radius.medium))",
-        ".clip(CircleShape)",
-        ".padding(vertical = 4.dp)",
-        "// RoundedCornerShape(12.dp) was the old look",
-        " * A HorizontalDivider() would draw a rule here.",
-        "val note = \"HorizontalDivider() is a word here\"",
-        "radius = size.ringRadius(attention).dp.toPx()",
-        "HorizontalDivider() // style-exempt: sheet grabber",
-        "val dividerColor = outlineVariant",
-    ]
     failed = 0
-    for rule, line in kotlin_red:
-        if not hits(line, KOTLIN_RULES).get(rule):
-            print(f"self-test: kotlin {rule} missed: {line!r}")
-            failed += 1
-    for line in kotlin_green:
-        if hits(line, KOTLIN_RULES):
-            print(f"self-test: kotlin wrongly caught {dict(hits(line, KOTLIN_RULES))}: {line!r}")
-            failed += 1
-    if hits("RoundedCornerShape(12.dp)", RULES):
-        print("self-test: a Swift rule matched Kotlin")
-        failed += 1
     for rule, line in red:
         if not hits(line).get(rule):
             print(f"self-test: {rule} missed: {line!r}")

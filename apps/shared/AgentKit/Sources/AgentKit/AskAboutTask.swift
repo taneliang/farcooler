@@ -12,9 +12,7 @@ import Foundation
 /// screen, off, and says what to do, so a person looking for it learns why it
 /// can't be used.
 ///
-/// Here rather than in the screens, because `apps/ios` has no unit tests CI
-/// runs and these are the rules with a person's words and a terminal in them.
-/// Android says the same sentences from `model/AskAboutTask.kt`.
+/// Here rather than in the screens, so the package can test the draft text and terminal selection.
 public enum AskAboutTask {
     /// The control's title.
     public static let title = "Ask the Orchestrator"

@@ -78,15 +78,6 @@ fn workflow_presentation_golden() {
         let input = serde_json::to_string(&request).unwrap();
         let output = json(&input);
         assert_eq!(output, json(&input));
-        #[cfg(feature = "native")]
-        unsafe {
-            let request = std::ffi::CString::new(input.as_str()).unwrap();
-            let bridge = crate::ffi::farcooler_client_workflow_presentation;
-            let needed = bridge(request.as_ptr(), std::ptr::null_mut(), 0);
-            let mut bytes = vec![0; needed];
-            assert_eq!(bridge(request.as_ptr(), bytes.as_mut_ptr(), bytes.len()), needed);
-            assert_eq!(bytes, output.as_bytes());
-        }
         serde_json::json!({"name": name, "request": request,
             "response": serde_json::from_str::<serde_json::Value>(&output).unwrap()})
     }).collect();
@@ -171,30 +162,12 @@ fn workflow_presentation_invalidated_inspection_and_rework() {
 }
 
 #[test]
-fn workflow_presentation_errors_and_c_buffer() {
+fn workflow_presentation_errors() {
     assert!(json("{}").contains("Invalid"));
     assert!(json("{\"schema\":99}").contains("Invalid"));
     let state = fixtures().remove(0).1;
     let mut broken = state.clone(); broken.items.get_mut("item").unwrap().stage = usize::MAX;
     assert_eq!(project(&broken, &auth(), STYLE), Err(Error::Invalid));
-    #[cfg(feature = "native")]
-    {
-        use crate::ffi::farcooler_client_workflow_presentation as bridge;
-        let request = std::ffi::CString::new(serde_json::to_string(&Request {
-            schema: SCHEMA, snapshot: state, capabilities: auth(), style: STYLE, selection: None }).unwrap()).unwrap();
-        let expected = json(request.to_str().unwrap());
-        unsafe {
-            let needed = bridge(request.as_ptr(), std::ptr::null_mut(), 0);
-            assert_eq!(needed, expected.len());
-            let mut short = vec![42; needed - 1];
-            assert_eq!(bridge(request.as_ptr(), short.as_mut_ptr(), short.len()), needed);
-            assert!(short.iter().all(|b| *b == 42));
-            let mut out = vec![0; needed];
-            assert_eq!(bridge(request.as_ptr(), out.as_mut_ptr(), out.len()), needed);
-            assert_eq!(out, expected.as_bytes());
-            assert_eq!(bridge(std::ptr::null(), std::ptr::null_mut(), 0), 0);
-        }
-    }
 }
 
 #[test]

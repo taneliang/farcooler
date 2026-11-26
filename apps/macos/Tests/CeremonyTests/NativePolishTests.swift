@@ -73,7 +73,7 @@ struct NativePolishTests {
         [
             turn(0, "turn:p1", ask, origin: "Typed", ms: 1_000),
             thinking(1, "think:1", ms: 2_000),
-            tool(2, "tool:b1", "Bash", "Map the conversation view code", input: "command: rg -n NativeRows apps\ndescription: Map the conversation view code", result: "apps/macos/Sources/FarCooler/NativeAgent/NativeRows.swift\napps/ios/FarCooler/NativeRows.swift", ms: 3_000),
+            tool(2, "tool:b1", "Bash", "Map the conversation view code", input: "command: rg -n NativeRows apps\ndescription: Map the conversation view code", result: "apps/macos/Sources/FarCooler/NativeAgent/NativeRows.swift", ms: 3_000),
             thinking(3, "think:2", ms: 4_000),
             tool(4, "tool:b2", "Bash", "Find the row source and paste handling", ms: 5_000),
             thinking(5, "think:3", ms: 6_000),

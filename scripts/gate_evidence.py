@@ -22,14 +22,14 @@ VERSION = "lane-gate-evidence-v2"
 TEMP = "@GATE_RUNNER_TEMP@"
 # Public execution knobs only. No ambient tokens, arbitrary env dump or config capture.
 PUBLIC_ENV = {
-    "HOME", "PATH", "LANG", "LC_ALL", "TERM", "TMPDIR", "JAVA_HOME",
-    "ANDROID_HOME", "ANDROID_NDK_HOME", "ANDROID_SDK_ROOT", "DEVELOPER_DIR",
-    "SDKROOT", "CARGO_HOME", "RUSTUP_HOME", "GRADLE_USER_HOME", "GOCACHE",
+    "HOME", "PATH", "LANG", "LC_ALL", "TERM", "TMPDIR",
+    "DEVELOPER_DIR",
+    "SDKROOT", "CARGO_HOME", "RUSTUP_HOME", "GOCACHE",
     "GOMODCACHE", "NPM_CONFIG_CACHE", "CARGO_TARGET_DIR",
 }
 DERIVED_ENV = {
     "CI", "RUNNER_TEMP", "RUNNER_OS", "GITHUB_SHA", "GITHUB_WORKSPACE",
-    "FC_LEAK_SHARED", "FC_LEAK_STRICT", "CAPTURE_JDK",
+    "FC_LEAK_SHARED", "FC_LEAK_STRICT",
     "CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG",
 }
 JOB_TOOLS = {
@@ -39,8 +39,6 @@ JOB_TOOLS = {
     "rust": ["cargo", "rustc", "cargo-nextest", "go", "git"],
     "swift-tests": ["swift", "xcodebuild", "cargo", "rustc", "git"],
     "swift": ["swift", "xcodebuild", "cargo", "rustc", "go", "git"],
-    "ios": ["swift", "xcodebuild", "cargo", "rustc", "go", "git"],
-    "android": ["cargo", "rustc", "go", "git"],
     "web": ["node", "npm", "cargo", "rustc"],
 }
 
@@ -147,25 +145,6 @@ def public_file(path):
             "executable": bool(path.stat().st_mode & 0o111)}
 
 
-def android_packages(plans):
-    import re
-    setup = "\n".join(s.run for s in plans["android"] if s.skip)
-    packages = re.findall(r"'((?:ndk|platforms|build-tools);[^']+)'", setup)
-    require({p.split(";")[0] for p in packages} == {"ndk", "platforms", "build-tools"},
-            "cannot determine Android SDK packages from CI")
-    return packages
-
-
-def android_environment(env, plans):
-    sdk = pathlib.Path(env.get("ANDROID_HOME", ""))
-    require(sdk.is_absolute(), "Android needs explicit ANDROID_HOME")
-    ndk = next(p.split(";", 1)[1] for p in android_packages(plans) if p.startswith("ndk;"))
-    pinned = (sdk / "ndk" / ndk).resolve()
-    require(not env.get("ANDROID_NDK_HOME") or pathlib.Path(env["ANDROID_NDK_HOME"]).resolve() == pinned,
-            "ANDROID_NDK_HOME differs from canonical CI NDK")
-    return {**env, "ANDROID_NDK_HOME": str(pinned)}
-
-
 def prerequisites(lane, repo, chosen, plans, environments, declaration):
     require(set(declaration) == {"schema", "jobs"} and declaration["schema"] == 1,
             "input declaration must have schema 1 and jobs")
@@ -198,34 +177,11 @@ def prerequisites(lane, repo, chosen, plans, environments, declaration):
                 output = subprocess.check_output(["xcrun", "--find", tool], cwd=repo, env=env, text=True).strip()
                 result[job]["tools"].append(public_file(output))
             result[job]["xcode_version"] = subprocess.check_output(["xcodebuild", "-version"], env=env, text=True)
-        if job == "android":
-            for key in ("JAVA_HOME", "CAPTURE_JDK"):
-                if key in env:
-                    for file in ("release", "bin/java", "bin/javac", "lib/modules"):
-                        result[job]["tools"].append(public_file(pathlib.Path(env[key]) / file))
         for step in plans[job]:
             if step.skip:
                 continue
             reason = lane.blocker(step, repo, {**env, **step.env})
             require(not reason, f"preflight {job}: {reason}")
-        if job == "android":
-            # Match SDK packages selected by canonical CI, not a separate version pin.
-            packages = android_packages(plans)
-            sdk = pathlib.Path(env.get("ANDROID_HOME", ""))
-            require(sdk.is_absolute(), "Android needs explicit ANDROID_HOME")
-            paths = []
-            for package in packages:
-                kind, version = package.split(";", 1)
-                suffixes = {"ndk": ["source.properties"], "platforms": ["android.jar"],
-                            "build-tools": ["source.properties", "aapt2", "zipalign", "apksigner"]}[kind]
-                paths.extend(public_file(sdk / kind / version / suffix) for suffix in suffixes)
-            result[job]["ci_sdk"] = paths
-            selected = subprocess.check_output(
-                ["bash", "--noprofile", "--norc", "-e", "-c", '. scripts/android-ndk.sh\nandroid_toolchain\n'
-                 'ndk_cc aarch64-linux-android\nprintf "%s\\n" "$TOOLCHAIN/bin/clang" "$TOOLCHAIN/bin/llvm-ar"'],
-                cwd=repo, env=env, text=True).splitlines()
-            require(len(selected) == 3, "cannot resolve actual selected NDK tools")
-            result[job]["selected_ndk_tools"] = [public_file(p) for p in selected]
     return result
 
 
@@ -239,8 +195,7 @@ def scope_for(lane, repo, base, inputs_path, strict_leaks=False):
     declaration = json.loads(declaration_bytes)
     base_sha = git(repo, "rev-parse", "--verify", base + "^{commit}").decode().strip()
     ctx = lane.make_ctx(repo, pathlib.Path(TEMP), base_sha)
-    workflows = {"ci": (repo / ".github/workflows/ci.yml").read_text(),
-                 "ios-ui-build": (repo / ".github/actions/ios-ui-build/action.yml").read_text()}
+    workflows = {"ci": (repo / ".github/workflows/ci.yml").read_text()}
     require(all(j in lane.CI_JOB_ALIASES or j in lane.CI_JOBS_NOT_RUN for j in lane.job_ids(workflows["ci"])),
             "CI has jobs the canonical runner does not cover")
     plans = {j: lane.steps_for(j, workflows, ctx) for j in lane.JOBS}
@@ -248,9 +203,7 @@ def scope_for(lane, repo, base, inputs_path, strict_leaks=False):
     policy = lane.load_module("v2_landing_policy", repo / "scripts/landing_policy.py")
     policy.workflow_checks(plans, files, lane.Step)
     changes = lane.load_module("v2_changes", repo / "scripts/ci-changes.py")
-    ios = lane.load_module("v2_ios", repo / "scripts/ios-ui-plan.py")
-    reach = lane.jobs_for(files, changes.SITE,
-                         lambda f: bool(ios.RELEVANT.match(f)),
+    reach = lane.jobs_for(files,
                          {j: "\n".join(s.run for s in steps if not s.skip) for j, steps in plans.items()},
                          changes.families)
     chosen = [j for j in lane.JOBS if j in reach]
@@ -259,14 +212,8 @@ def scope_for(lane, repo, base, inputs_path, strict_leaks=False):
     for job in chosen:
         env = lane.base_env(repo, pathlib.Path(TEMP), ctx, strict_leaks)
         env = {k: v for k, v in env.items() if k in PUBLIC_ENV | DERIVED_ENV}
-        env.update(lane.job_env(job))
         if job == "rust":
             env.update(lane.hl.lean_cargo_env(repo))  # no target trimming or mutation
-        if job == "android" and ctx["steps.jdk21.outputs.path"]:
-            env["CAPTURE_JDK"] = ctx["steps.jdk21.outputs.path"]
-        if job == "android":
-            # Bind actual discovery to CI even if a newer NDK is also installed.
-            env = android_environment(env, plans)
         environments[job] = env
     implementations = {}
     for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "heavy_lock.py"):

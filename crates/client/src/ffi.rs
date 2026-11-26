@@ -474,92 +474,6 @@ pub unsafe extern "C" fn farcooler_client_call(
     })
 }
 
-/// Paste an image into a terminal.
-///
-/// Its own function rather than a `farcooler_client_call` method because the
-/// payload is megabytes of binary: routing it through the JSON boundary would
-/// mean base64 in and base64 out, a third more bytes and two more copies, to
-/// describe something neither Swift nor Kotlin needs to look at.
-///
-/// Returns a ticket. Progress arrives on `farcooler_client_poll` as
-///
-/// ```text
-/// {"ticket": 7, "progress": {"sent": 262144, "total": 1048576}}
-/// ```
-///
-/// and the answer, once, as the usual `{"ticket": 7, "ok": true, "result":
-/// {"path": "..."}}`. The bytes are copied before this returns, so the caller
-/// may free them immediately.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn farcooler_client_paste_file(
-    handle: *mut c_void,
-    terminal: *const c_char,
-    name: *const c_char,
-    mime: *const c_char,
-    data: *const u8,
-    len: usize,
-) -> u64 {
-    guarded(0, || {
-        let Some(h) = (unsafe { as_handle(handle) }) else { return 0 };
-        let Some(terminal) = (unsafe { read_str(terminal) }) else { return 0 };
-        let name = unsafe { read_str(name) }.unwrap_or_default();
-        let mime = unsafe { read_str(mime) }.unwrap_or_else(|| "application/octet-stream".into());
-        if data.is_null() || len == 0 {
-            return 0;
-        }
-        let image = unsafe { std::slice::from_raw_parts(data, len) }.to_vec();
-
-        let ticket = h.take_ticket();
-        let slot = Arc::clone(&h.session);
-        let finished = Arc::clone(&h.finished);
-        let current = locked(&slot).clone();
-        // The terminal's input lane, taken in turn: keys typed after this
-        // paste wait for it. See `calls::Lanes`.
-        let turn = terminal.parse::<uuid::Uuid>().ok().map(|t| h.lanes.hold(h.runtime.handle(), t));
-
-        h.runtime.spawn(async move {
-            let held = match turn {
-                Some(turn) => turn.await.ok(),
-                None => None,
-            };
-            let outcome = match (current.as_deref(), terminal.parse::<uuid::Uuid>().ok()) {
-                (None, _) => Err(Lost::Already),
-                (Some(_), None) => {
-                    Err(Lost::Call(SessionError::Protocol("that is not a terminal id".into())))
-                }
-                (Some(session), Some(id)) => {
-                    let queue = Arc::clone(&finished);
-                    session
-                        .paste_file(id, &name, &mime, &image, |sent, total| {
-                            locked(&queue).push_back(
-                                json!({"ticket": ticket, "progress": {"sent": sent, "total": total}})
-                                    .to_string(),
-                            );
-                        })
-                        .await
-                        .map(|path| json!({ "path": path }))
-                        .map_err(Lost::Call)
-                }
-            };
-
-            drop(held);
-            // Same rule as `farcooler_client_call`: a dead link is every future
-            // call's problem, not just this one's.
-            let lost = match &outcome {
-                Err(Lost::Call(e)) => e.is_disconnect(),
-                Err(Lost::Already) => true,
-                Ok(_) => false,
-            };
-            if lost {
-                calls::forget(&slot, current.as_ref());
-            }
-            push_call(&finished, ticket, outcome, lost);
-        });
-
-        ticket
-    })
-}
-
 /// What an empty session slot says, on a call and on a stream alike.
 ///
 /// **The one English sentence the phones still match exactly** (ov-127):
@@ -682,11 +596,7 @@ pub unsafe extern "C" fn farcooler_client_generate_key(
 ///
 /// **It takes no path, and that is the decision this entry point exists to
 /// hold.** The Go functions underneath are path-based, because a runner has a
-/// home directory and writes `tailcat.key` at 0600. A phone does not: iOS
-/// keeps private keys in the Keychain, "not in UserDefaults and not in a file"
-/// (`apps/ios/FarCooler/Store.swift:7-8`), because the Keychain is the only
-/// iOS store that survives a backup restore. A path argument here would put a
-/// node private key on disk and quietly reverse that. The caller stores the
+/// home directory and writes `tailcat.key` at 0600. The caller stores the
 /// private half where its platform keeps secrets and passes the public half to
 /// `farcooler_client_ceremony_offer`.
 ///
@@ -695,7 +605,7 @@ pub unsafe extern "C" fn farcooler_client_generate_key(
 /// enrollment offers the same key.
 ///
 /// A build with no Go archive answers `{"error":"no_tailcat"}` and never an
-/// empty pair. Android is on that arm today. The caller's answer to it is an
+/// empty pair. The caller's answer to it is an
 /// offer carrying NO node key — the `v=1` path, which is tested — and never a
 /// blocked enrolment: a phone whose mint fails still enrols as a direct
 /// runner, which is what it could have done before this existed.
@@ -864,42 +774,6 @@ pub unsafe extern "C" fn farcooler_client_public_key(
     })
 }
 
-/// The `SHA256:…` fingerprint of a public key, as a person reads it on screen.
-///
-/// Its own entry point because the confirmation screen shows this string and had
-/// no way to ask for it: the app got one by building a throwaway reply to its own
-/// offer with no runners in it and reading `target` out of the JSON. That works,
-/// and it means the sentence telling a human which device they are about to trust
-/// is a side effect of the leg-two manifest builder.
-///
-/// The computation is `crate::ceremony`'s — the same one `manifest` addresses a
-/// reply with, which is `ssh-key`'s and not this project's. Two ways to compute
-/// one fingerprint is two fingerprints the day one of them changes, and the
-/// screen would be the one that is wrong.
-///
-/// Returns the number of bytes needed, exactly as
-/// `farcooler_client_public_key` beside it does, and 0 when the text is not a
-/// public key — a device with no readable key has no fingerprint, and a guess
-/// would be a string a person compares against a screen.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn farcooler_client_fingerprint(
-    public_key: *const c_char,
-    out: *mut u8,
-    capacity: usize,
-) -> usize {
-    guarded(0, || {
-        let Some(text) = (unsafe { read_str(public_key) }) else { return 0 };
-        let Some(fingerprint) = crate::ceremony::fingerprint(&text) else { return 0 };
-
-        let bytes = fingerprint.as_bytes();
-        if out.is_null() || bytes.len() > capacity {
-            return bytes.len();
-        }
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
-        bytes.len()
-    })
-}
-
 /// The client id to enroll a device under, derived from its own key.
 ///
 /// Nothing in the ceremony carries a client id, so without this each app invents
@@ -909,7 +783,7 @@ pub unsafe extern "C" fn farcooler_client_fingerprint(
 /// device the same way. So the format lives here, once, beside the fingerprint
 /// the confirmation screen shows.
 ///
-/// Same contract as `farcooler_client_fingerprint`: raw text, bytes needed
+/// Returns raw text, bytes needed
 /// returned, nothing written when short, NULL asks the size, 0 when the text is
 /// not a public key.
 #[unsafe(no_mangle)]
@@ -1351,45 +1225,6 @@ fn ssh_config_write(_path: &str, _entries_json: &str) -> String {
     json!({ "error": "missing" }).to_string()
 }
 
-/// The themes compiled into this build, as JSON, with no session required.
-///
-/// Session-free on purpose. A phone that has never reached a runner still needs
-/// a theme to render with — the whole point of the built-ins being built in —
-/// and every other call here needs a live ssh connection. Whatever a runner adds
-/// arrives separately, through the `themes` method, and is merged by the
-/// client on top of these.
-///
-/// Writes into `out` and returns the number of bytes. If `out` is null or too
-/// small, nothing is written and the needed size is returned — the same
-/// contract `farcooler_client_generate_key` uses.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn farcooler_client_builtin_themes(out: *mut u8, capacity: usize) -> usize {
-    guarded(0, || {
-        let items: Vec<Value> = farcooler_core::theme::built_in()
-            .iter()
-            .map(|t| {
-                json!({
-                    "name": t.name,
-                    "dark": t.dark,
-                    "background": t.background,
-                    "foreground": t.foreground,
-                    "cursor": t.cursor,
-                    "ansi": t.ansi,
-                })
-            })
-            .collect();
-        let payload =
-            json!({ "themes": items, "default": farcooler_core::theme::DEFAULT_THEME }).to_string();
-
-        let bytes = payload.as_bytes();
-        if out.is_null() || bytes.len() > capacity {
-            return bytes.len();
-        }
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
-        bytes.len()
-    })
-}
-
 /// Take the oldest fleet notice, or NULL if none is waiting.
 ///
 /// A second queue rather than a line on `farcooler_client_poll`, because the
@@ -1430,23 +1265,9 @@ pub unsafe extern "C" fn farcooler_client_next_event(handle: *mut c_void) -> *co
     })
 }
 
-/// Whether a dedicated event channel is up right now.
-///
-/// What a client uses to choose its fallback cadence: slowly while this is
-/// true, at the old interval while it is false. False rather than an error is
-/// the point — a runner reached over something that is not ssh, or one whose
-/// second channel could not be opened, still works, just at the latency it
-/// always had.
-///
-/// It goes false on its own when the channel dies, so a subscription that
-/// stopped without the session noticing degrades to polling instead of to a
-/// frozen screen.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn farcooler_client_events_live(handle: *mut c_void) -> bool {
-    guarded(false, || {
-        let Some(h) = (unsafe { as_handle(handle) }) else { return false };
-        locked(&h.events).live
-    })
+#[cfg(test)]
+unsafe fn events_live(handle: *mut c_void) -> bool {
+    unsafe { as_handle(handle) }.is_some_and(|h| locked(&h.events).live)
 }
 
 /// Take the oldest finished result, or NULL if none is ready.
@@ -3148,8 +2969,6 @@ mod tests {
 #[cfg(test)]
 pub(crate) mod phone_path_tests;
 mod route;
-mod watch;
-pub use watch::farcooler_client_watch_start;
 #[cfg(test)]
 mod board_reads_phone_tests;
 #[cfg(test)]
@@ -3188,9 +3007,9 @@ use reach::push_connect;
 mod teammate;
 pub use teammate::{farcooler_client_ceremony_scan_teammate, farcooler_client_ceremony_teammate_reply};
 mod sealed_reply;
-pub use sealed_reply::{farcooler_client_ceremony_conflict_copy, farcooler_client_ceremony_seal_teammate, farcooler_client_ceremony_seal, farcooler_client_ceremony_take_sealed};
+pub use sealed_reply::farcooler_client_ceremony_seal;
 mod device_keys;
-pub use device_keys::{farcooler_client_device_certificate, farcooler_client_device_registration, farcooler_client_rekey_proof};
+pub use device_keys::{farcooler_client_device_certificate, farcooler_client_device_registration};
 use board_reads_args::mark_read_of;
 mod calls;
 #[cfg(test)]
@@ -3219,10 +3038,6 @@ mod encoding_tests;
 
 #[cfg(test)]
 mod identity_tests;
-
-#[path = "workflow_presentation/ffi.rs"]
-mod workflow;
-pub use workflow::farcooler_client_workflow_presentation;
 
 #[path = "plan_view/ffi.rs"]
 mod plan_view;

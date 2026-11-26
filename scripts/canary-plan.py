@@ -196,8 +196,8 @@ def self_test():
     # The path rule, one case per line of the old paths-ignore.
     for path, want in [
         ("services/relay/src/lib.rs", False), ("docs/plan.md", False), ("README.md", False),
-        ("apps/ios/x/NOTES.md", False), ("proto/baseline/canary.proto", False),
-        ("apps/ios/App.swift", True), ("proto/farcooler.proto", True),
+        ("apps/macos/x/NOTES.md", False), ("proto/baseline/canary.proto", False),
+        ("apps/macos/App.swift", True), ("proto/farcooler.proto", True),
         (".github/workflows/canary.yml", True), ("crates/core/src/lib.rs", True),
         ("services/relayx/a.rs", True), ("scripts/docs/x.py", True), ("mdbook", True),
         # The site-only allowlist shared with ci-changes.py (ov-507).

@@ -11,7 +11,6 @@ system. Nothing else holds a literal:
 | --- | --- |
 | CLI, daemon | `CARGO_PKG_VERSION`, stamped with the commit sha into `FARCOOLER_BUILD` by `crates/protocol/build.rs` |
 | Mac app | `build-app.sh` stamps the **bundled** `Info.plist` from `scripts/version.sh` |
-| iOS app | `generate-project.py` sets `MARKETING_VERSION`; `Info.plist` says `$(MARKETING_VERSION)` |
 | Relay | Not versioned with the rest — see below |
 
 `scripts/version.sh` is the only implementation of "what version is this":
@@ -60,8 +59,8 @@ The names are the ones a developer-tool audience already knows: Rust ships
 | Channel | Who has it | How it is built |
 | --- | --- | --- |
 | `local` | you, on your own machine | `cargo build`, no CI |
-| `canary` | internal TestFlight | every push to `main`, automatically |
-| `preview` | external TestFlight | Promote → `preview`, tagged `v0.2.0-preview.N` |
+| `canary` | Mac canary users | every push to `main`, automatically |
+| `preview` | Mac preview users | Promote → `preview`, tagged `v0.2.0-preview.N` |
 | `stable` | everyone | Promote → `stable`, tagged `v0.2.0` |
 
 All four install side by side: separate bundle identifier, runtime directory,
@@ -112,7 +111,6 @@ would let a hand-made build pass itself off as a release.
 | --- | --- | --- |
 | macOS bundle id | `com.farcooler.FarCooler` | `com.farcooler.FarCooler.canary` |
 | macOS app | `Far Cooler.app` | `Far Cooler Canary.app` |
-| iOS home screen | Far Cooler | FC Canary |
 | login agent | `com.farcooler.daemon` | `com.farcooler.daemon.canary` |
 | icon | the bear | the bear, amber CANARY banner |
 
@@ -170,10 +168,7 @@ Nothing else needs incrementing. `build-app.sh` stamps the bundled plist,
 **Renaming a version in flight** costs one pull request and the next preview
 press: bump `Cargo.toml`, promote, and the counter restarts at `preview.1`
 because that build genuinely is the first preview of the new version. The abandoned tags stay
-where they are — they name builds that really did reach TestFlight. A rename
-must go *forward*; the button refuses a version sorting below one already
-tagged, because App Store Connect will not accept a build number below one it
-has, and that is unfixable afterwards.
+where they are. The promotion workflow requires versions to move forward.
 
 One workflow does both the tagging and the build, and that is load-bearing: a
 tag pushed with the default `GITHUB_TOKEN` does **not** trigger another
@@ -186,7 +181,6 @@ the tag points at** and attaches the results to a GitHub release:
 - Linux `x86_64` and `aarch64`, static musl, in the `dist/<arch>-linux/` layout
   `farcooler host install` already reads
 - `Far Cooler.app`, signed and notarised if the secrets are present
-- iOS to TestFlight
 
 Signing is conditional throughout. Without a Developer ID the Mac job still
 produces a working ad-hoc-signed app, which is what a contributor gets and what
@@ -243,7 +237,7 @@ where before it stopped at the container.
   turned on with `--features tailcat` and linked with a `-l static=tailcat`
   **scoped to a single `cargo rustc --bin` invocation** — never a global
   `RUSTFLAGS`, which attaches the archive to every crate rustc compiles and
-  once turned a 47.6 MB archive into a 6.4 GB artifact. **iOS and macOS.**
+  once turned a 47.6 MB archive into a 6.4 GB artifact. **macOS.**
 - **`helper.rs`** — a standalone Go **program**, built `CGO_ENABLED=0` by
   `scripts/build-tunnel-helper.sh` and shipped as `farcooler-tunnel` beside the
   daemon. The daemon spawns it when a tunnel is configured and talks to it over
@@ -254,8 +248,7 @@ Every platform that *serves* a tunnel has to pick one at release time, and for
 a while none of them did: `build-app.sh` built the daemon in the same plain
 `cargo build` as the CLI, and `linux-binaries.yml` restated its build inline
 rather than calling `scripts/build-linux.sh`. Both shipped a stub daemon on
-every channel, while iOS — which *dials* a tunnel rather than serving one — was
-wired correctly and made the feature look present.
+every channel.
 
 `build-app.sh` now builds `farcoolerd` through its own `cargo rustc` with the
 `darwin-arm64` archive linked, unconditionally, and `ci.yml` runs the bundled
@@ -343,7 +336,7 @@ Two things it deliberately does not do:
   and a descriptor cannot cross the helper's pipe as a word, so Linux dialing
   remains a later task with the fd-passing question still open. Nothing on
   Linux dials today: `farcooler-cli` does not link tailcat at all.
-- **It changes nothing on iOS or macOS.** Both still link the c-archive. It
+- **The Mac still links the c-archive.** It
   works there and it ships.
 
 A missing helper is reported as `no_tailcat`, the same word as a stub — which
@@ -602,44 +595,11 @@ Cloudflare.
 | Secret | Used by | Notes |
 | --- | --- | --- |
 | `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` | Mac release | Developer ID, base64 `.p12` |
-| `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | notarisation, and the iOS archive's `DEVELOPMENT_TEAM` | app-specific password |
-| `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY_P8` | TestFlight, from both the canary and the release workflow | base64 `.p8`, and the key must be **Admin** — see below |
-| `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD` | the iOS archive, in both workflows | base64 `.p12` of an Apple Development identity. Not optional, and the reason is below |
+| `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | Mac notarisation | app-specific password |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | relay deploy, and the Sparkle appcast publish | Four permissions for the relay, plus **R2 Object Read & Write** for the appcast — the last two relay permissions are the ones nobody expects, see below |
 | `CANARY_SPARKLE_KEY`, `PREVIEW_SPARKLE_KEY`, `STABLE_SPARKLE_KEY` | `sign_update`, in canary.yml and release.yml's `macos` job | base64 EdDSA private key, one per channel, from Sparkle's `generate_keys -x`. The matching public half is committed at `apps/macos/sparkle-public-keys.txt` — a fork can only sign its own updates, never impersonate another channel's |
 
 ### Credentials that need more than the obvious setup
-
-**The App Store Connect key must be Admin, not App Manager.** App Manager is
-enough to upload a build, which is what it looks like the key is for, and enough
-for cloud signing to create a DEVELOPMENT certificate — so the archive succeeds
-and the log even says `Apple Development: Created via API`. The export then asks
-for distribution assets and gets `Cloud signing permission error` followed by
-`No profiles for 'com.farcooler.ios.canary' were found`, because creating a
-DISTRIBUTION certificate is Admin-only. A key's role cannot be changed after
-creation; generate a new one and replace all three secrets.
-
-**The iOS certificate has to be supplied, because otherwise CI makes its own.**
-The archive signs with automatic signing and `-allowProvisioningUpdates`, which
-is what lets a runner have the provisioning profiles it cannot have been born
-with. Profiles are free. Certificates are not: Apple caps how many an account
-may hold, and a runner with an empty keychain has no Apple Development identity,
-so cloud signing creates one — signs a perfectly good build with it, uploads it,
-and is then destroyed along with the private key. Nothing looks wrong for about
-eleven runs. Then every archive fails with `Choose a certificate to revoke. Your
-account has reached the maximum number of certificates.` and, underneath it, `No
-profiles for 'com.farcooler.ios.canary' were found` — which is not a second
-problem but the same one, since no certificate means no profile either.
-
-`scripts/import-ios-certificate.sh` is the fix, and it runs before the archive in
-both workflows: automatic signing reuses an identity the keychain already has and
-only creates one when it finds none. To make the secret, open Keychain Access,
-find your **Apple Development** certificate, expand the arrow so the private key
-underneath it is selected too, and export both as a `.p12` — a certificate
-exported alone imports without complaint and yields no identity at all, which the
-script refuses rather than pass on. Then `base64 -i certificate.p12 | pbcopy`.
-The certificates already stranded in the portal by earlier runs are safe to
-revoke: their private keys went with the runners, so nothing can sign with them.
 
 **The Cloudflare token needs zone permissions as well as account ones.** Account
 → Workers Scripts → Edit and Account → D1 → Edit get the script uploaded and the
@@ -674,7 +634,6 @@ is set by default, so a fresh fork builds everything and ships nothing.
 | Variable | Set to | Without it |
 | --- | --- | --- |
 | `RELAY_DEPLOY` | `true` | the relay job skips, and every channel's relay stays where it is |
-| `CANARY_TESTFLIGHT` | `true` | the canary iOS job skips, and main reaches nobody's phone |
 | `SPARKLE_PUBLISH` | `true` | the signing and appcast-publish steps skip in both canary.yml and release.yml — a dmg still builds and (for stable/preview) still reaches the GitHub release, but no channel's app is ever told a newer build exists |
 | `LOCAL_`/`CANARY_`/`PREVIEW_`/`STABLE_WORKOS_CLIENT_ID` | that channel's `client_…` | the app for that channel builds without a sign-in button, and warns |
 
@@ -689,8 +648,7 @@ like a right one, on the axis whose failures are already the hardest to see.
 `promote.yml` runs its tag job in a GitHub environment named `promote`, which
 does not exist until someone creates it. Give it required reviewers: it is the
 pause that shows you the channel and the version you typed before a tag exists.
-A tag cannot be taken back once a build from it reaches App Store Connect, which
-will not accept that version again.
+Published tags identify the builds already distributed.
 
 ### Four WorkOS projects, one per channel
 

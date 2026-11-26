@@ -29,7 +29,7 @@
 #
 # One consequence worth naming here, since this file has a tag trigger and
 # relay.yml has none: pushing a `v*` tag BY HAND runs everything below — the
-# TestFlight upload, the GitHub release, the Sparkle appcast — and deploys no
+# the GitHub release and the Sparkle appcast — and deploys no
 # relay at all, so the stable app would move and the stable relay would not.
 # Promote is the path that moves both, and it is the only path anyone is meant
 # to take: scripts/release.sh stopped tagging for a different reason and closed
@@ -153,8 +153,6 @@ jobs:
       # from the stub — every tunnel it was asked to serve failed with
       # `no_tailcat`.
       #
-      # Its own step in this job rather than borrowed from the iOS job's:
-      # jobs get separate runners, so nothing the iOS job installs is here.
       # Pinned by `go-version-file` for the reason that job's copy gives — the
       # macOS image happens to ship a Go, and an image bump that drops it fails
       # with an error that never mentions Go.
@@ -485,179 +483,6 @@ jobs:
           name: macos
           path: '*.dmg'
 
-  ios:
-    name: iOS (TestFlight)
-    # Keep the independent iOS shipment even if the Mac build failed.
-    needs: [macos]
-    if: ${{ !cancelled() }}
-    # Xcode 27 on macOS 27. `macos-latest` is still macOS 26 with Xcode 26.6;
-    # Xcode 27 is only on this label, which GitHub calls a public preview.
-    # To go back, put `macos-latest` here again and drop the check step.
-    runs-on: xcode-27
-    timeout-minutes: 60
-    env:
-      HAS_APP_STORE_KEY: ${{ secrets.APP_STORE_KEY_ID != '' }}
-    steps:
-      # The label promises Xcode 27. This makes the log say which one, and
-      # stops the job if the image ever hands it a different major.
-      - name: Check the runner has Xcode 27
-        run: |
-          # Selected explicitly, not left to the runner's default: some xcode-27
-          # runners resolve xcrun to the Command Line Tools SDK (ov-1304). An Xcode is
-          # taken only when its own xcrun finds the platform, newest declared path first.
-          picked=""
-          xcrun --kill-cache || true
-          for dir in "${XCODE_27_DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null)" /Applications/Xcode*.app/Contents/Developer; do
-            [[ -d "$dir" ]] || continue
-            [[ "$(DEVELOPER_DIR="$dir" xcodebuild -version 2>/dev/null | head -1)" == "Xcode 27."* ]] || continue
-            if env -u SDKROOT DEVELOPER_DIR="$dir" xcrun --show-sdk-platform-path >/dev/null; then
-              picked="$dir"; unset SDKROOT; export DEVELOPER_DIR="$dir"
-              echo "DEVELOPER_DIR=$dir" >> "$GITHUB_ENV"
-              break
-            fi
-            echo "Skipping $dir: its xcrun finds no Apple platform"
-          done
-          [[ -n "${picked:-}" ]] || { echo "No usable Xcode 27 on this runner; set DEVELOPER_DIR."; env | grep -iE 'sdk|developer|xcode'; xcrun -v --show-sdk-platform-path; exit 1; }
-          xcodebuild -version
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          ref: ${{ inputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-      # --device links the real tailcat archive into farcooler-client, which
-      # needs a Go toolchain to build (see scripts/build-tailcat.sh). GitHub's
-      # macOS image happens to ship one, which is exactly the kind of
-      # unstated dependency that breaks on an image bump with an error that
-      # never mentions Go — pin it explicitly instead of relying on that.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-
-      # The xcframeworks are gitignored — they are build output — so CI has to
-      # build them before the project that links them. Without this the app
-      # links nothing and fails at the linker, which reads as a Swift error.
-      # --device, unlike CI's simulator-only build: this one is archived.
-      - name: Build the Rust xcframeworks
-        run: ./scripts/build-ios-frameworks.sh --device
-
-      # Before the project is generated, because generate-project.py bakes the
-      # client id into the target's build settings — a step that ran after it
-      # would set an environment variable nothing reads. This job shipped
-      # without one entirely until it was noticed, and the symptom was not a
-      # failed build: it was a TestFlight app with no sign-in button.
-      - name: The WorkOS client id for this channel
-        env:
-          LOCAL_WORKOS_CLIENT_ID: ${{ vars.LOCAL_WORKOS_CLIENT_ID }}
-          CANARY_WORKOS_CLIENT_ID: ${{ vars.CANARY_WORKOS_CLIENT_ID }}
-          PREVIEW_WORKOS_CLIENT_ID: ${{ vars.PREVIEW_WORKOS_CLIENT_ID }}
-          STABLE_WORKOS_CLIENT_ID: ${{ vars.STABLE_WORKOS_CLIENT_ID }}
-        run: ./scripts/workos-client-id.sh
-
-      - name: Generate the Xcode project
-        run: apps/ios/generate-project.py
-
-      # Several GB, and NOT optional. The FarCooler scheme embeds FarCoolerWatch
-      # through a target dependency, and xcodebuild refuses to build a scheme
-      # that embeds a watch app unless the watchOS Simulator platform is
-      # installed — even here, where both builds below target a device and
-      # no simulator is ever launched. Worse, it refuses with no `error:`
-      # line at all, so the failure reads like a project-generation bug and
-      # is not one.
-      #
-      # Its own step, named for what it costs, so those minutes are visible in
-      # the job timing instead of hidden inside a build that merely looks slow.
-      # There is nothing to cache: -downloadPlatform installs into the runner's
-      # system Xcode, outside anything actions/cache can carry between runs. It
-      # is idempotent, so a runner image that already ships the platform pays
-      # seconds rather than minutes.
-      - name: Install the watchOS platform (several GB)
-        run: xcodebuild -downloadPlatform watchOS
-
-      # Always, credentials or not. This is the step that catches a release
-      # broken for the phone, and a fork with no App Store account still
-      # deserves to find that out.
-      - name: Build for the device
-        run: |
-          xcodebuild -project apps/ios/FarCooler.xcodeproj \
-            -scheme FarCooler \
-            -destination 'generic/platform=iOS' \
-            -configuration Release \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      # Imported, never created, and for the reason the script gives at
-      # length: automatic signing below creates an Apple Development
-      # certificate whenever the keychain has none, and Apple caps how many an
-      # account may hold. Gated with the archive, so a fork still builds
-      # unsigned above and skips both.
-      - name: Import the signing certificate
-        if: env.HAS_APP_STORE_KEY == 'true'
-        env:
-          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-        run: ./scripts/import-ios-certificate.sh
-
-      - name: Archive and upload to TestFlight
-        if: env.HAS_APP_STORE_KEY == 'true'
-        env:
-          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
-          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
-          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
-        run: |
-          trap 'rm -f ~/.appstoreconnect/private_keys/*.p8' EXIT
-          mkdir -p ~/.appstoreconnect/private_keys
-          # Key IDs are Apple-issued identifiers; keep the existing path expansion.
-          # shellcheck disable=SC2086
-          echo "$APP_STORE_KEY_P8" | base64 --decode \
-            > ~/.appstoreconnect/private_keys/AuthKey_$APP_STORE_KEY_ID.p8
-
-          # shellcheck disable=SC2086 # Apple key IDs are path-safe identifiers.
-          xcodebuild -project apps/ios/FarCooler.xcodeproj \
-            -scheme FarCooler \
-            -destination 'generic/platform=iOS' \
-            -archivePath build/FarCooler.xcarchive \
-            -allowProvisioningUpdates \
-            -authenticationKeyID "$APP_STORE_KEY_ID" \
-            -authenticationKeyIssuerID "$APP_STORE_ISSUER_ID" \
-            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$APP_STORE_KEY_ID.p8 \
-            CODE_SIGN_STYLE=Automatic \
-            DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} \
-            CODE_SIGN_IDENTITY="Apple Development" \
-            CODE_SIGNING_REQUIRED=YES \
-            archive
-
-          # Up to three tries, for the same reason as canary.yml: the xcode-27
-          # preview runner has lost its network mid-export. Exporting is safe
-          # to repeat; the upload is not retried, since a second attempt after
-          # an upload that landed would be refused as a duplicate build.
-          for attempt in 1 2 3; do
-            rm -rf build/export
-            # shellcheck disable=SC2086 # Apple key IDs are path-safe identifiers.
-            if xcodebuild -exportArchive \
-              -archivePath build/FarCooler.xcarchive \
-              -exportOptionsPlist apps/ios/ExportOptions.plist \
-              -exportPath build/export \
-              -allowProvisioningUpdates \
-              -authenticationKeyID "$APP_STORE_KEY_ID" \
-              -authenticationKeyIssuerID "$APP_STORE_ISSUER_ID" \
-              -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$APP_STORE_KEY_ID.p8
-            then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "::error::export failed three times"
-              exit 1
-            fi
-            echo "::warning::export attempt $attempt failed; retrying in 30s"
-            sleep 30
-          done
-
-          xcrun altool --upload-app -f build/export/FarCooler.ipa -t ios \
-            --apiKey "$APP_STORE_KEY_ID" --apiIssuer "$APP_STORE_ISSUER_ID"
-
   publish:
     name: Publish the release
     needs: [linux, macos]
@@ -697,7 +522,7 @@ jobs:
           # scripts/version.sh build (needed below, for the appcast's
           # sparkle:version) is `git rev-list --count HEAD`, and the script
           # refuses outright on a shallow clone rather than returning the
-          # wrong count — the same reason the macos and ios jobs above pass
+          # wrong count — the same reason the macos job above pass
           # this.
           fetch-depth: 0
       - uses: actions/download-artifact@v4

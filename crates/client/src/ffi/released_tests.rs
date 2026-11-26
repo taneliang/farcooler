@@ -80,7 +80,7 @@ fn a_revoked_phone_hears_it_was_released() {
         .expect("the connect answered");
     assert!(answer.contains("\"ok\":true"), "got {answer}");
     let deadline = Instant::now() + Duration::from_secs(60);
-    while !unsafe { farcooler_client_events_live(handle) } {
+    while !unsafe { events_live(handle) } {
         assert!(Instant::now() < deadline, "the event channel never opened");
         std::thread::sleep(Duration::from_millis(5));
     }

@@ -100,34 +100,3 @@ struct FocusLedgerTests {
         #expect(again.memory == ["w1": .changes])
     }
 }
-
-/// `Connection` is the one place the ledger is adopted, remembered into and
-/// pruned: the iOS target has no unit tests, so these read its source. Each
-/// goes red when its call is removed, which is the restore going quietly dead.
-struct FocusLedgerWiringTests {
-    private func connection() throws -> String {
-        var root = URL(fileURLWithPath: #filePath)
-        for _ in 0..<6 { root.deleteLastPathComponent() }
-        return try String(contentsOf: root.appendingPathComponent("apps/ios/FarCooler/Connection.swift"), encoding: .utf8)
-    }
-
-    private func body(of signature: String, in source: String) throws -> String {
-        let start = try #require(source.range(of: signature), "no \(signature)")
-        let rest = source[start.upperBound...]
-        let end = rest.range(of: "\n    func ")?.lowerBound ?? rest.endIndex
-        return String(rest[..<end])
-    }
-
-    @Test func startAdoptsTheKeptChoices() throws {
-        #expect(try body(of: "func start(host: Runner) async", in: connection()).contains("adoptFocusMemory(runner:"))
-    }
-
-    @Test func aChoiceIsRememberedThroughTheLedger() throws {
-        #expect(try body(of: "func rememberFocus(", in: connection()).contains("focusLedger.remember("))
-    }
-
-    @Test func aFleetReadPrunesTheLedger() throws {
-        #expect(try connection().contains("pruneFocus(to: fleet)"))
-        #expect(try body(of: "private func pruneFocus(", in: connection()).contains("focusLedger.prune("))
-    }
-}

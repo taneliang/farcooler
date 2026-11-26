@@ -27,13 +27,12 @@ spec.loader.exec_module(lane)
 class LandingTests(unittest.TestCase):
     def script_reach(self, paths, extra_commands=None):
         changes = lane.load_module("script_ci_changes", ROOT / "scripts/ci-changes.py")
-        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text(),
-                     "ios-ui-build": (ROOT / ".github/actions/ios-ui-build/action.yml").read_text()}
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
         ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1324-plan"), "HEAD")
         commands = {j: "\n".join(s.run for s in lane.steps_for(j, workflows, ctx) if not s.skip)
                     for j in lane.JOBS}
         commands.update(extra_commands or {})
-        return set(lane.jobs_for(paths, changes.SITE, lambda _: True, commands, changes.families))
+        return set(lane.jobs_for(paths, commands, changes.families))
 
     def assert_script_map_complete(self, repo):
         # Include untracked additions and dotfiles, but not ignored build output.
@@ -47,7 +46,7 @@ class LandingTests(unittest.TestCase):
         self.assert_script_map_complete(ROOT)
         for path, users in policy.SCRIPT_USERS.items():
             with self.subTest(path=path):
-                self.assertTrue(users is None or (isinstance(users, set) and users and users <= set(lane.ALL_JOBS)))
+                self.assertTrue(users is None or (isinstance(users, set) and users and users <= set(lane.JOBS)))
 
     def test_new_script_or_workflow_fails_coverage_and_defaults_full(self):
         for path in ("scripts/new-unknown.py", ".github/workflows/new-unknown.yml"):
@@ -108,7 +107,7 @@ class LandingTests(unittest.TestCase):
         self.assertEqual(plans["wire"], [])
         policy.workflow_checks(plans, [".github/workflows/ci-runner-retry.yml"], lane.Step)
         self.assertEqual([s.run.strip() for s in plans["wire"]],
-                         ["./scripts/actionlint.sh", "./scripts/ios-ui-shards.py --check"])
+                         ["./scripts/actionlint.sh"])
 
     def test_quick_checks_precede_fixture_compilation(self):
         workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
@@ -296,8 +295,7 @@ class LandingTests(unittest.TestCase):
     def test_ci_unchanged_and_local_bundle_consumers_explicit(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = lane.make_ctx(ROOT, Path(tmp), "HEAD")
-            wf = {"ci": (ROOT / ".github/workflows/ci.yml").read_text(),
-                  "ios-ui-build": (ROOT / ".github/actions/ios-ui-build/action.yml").read_text()}
+            wf = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
             plans = {j: lane.steps_for(j, wf, ctx) for j in lane.JOBS}
         original = next(s.run for s in plans["rust"] if s.name == "Full Rust workspace (local)")
         self.assertIn("--no-fail-fast --archive-file target/rust-tests.tar.zst", original)
@@ -341,8 +339,7 @@ class LandingTests(unittest.TestCase):
         # A narrow proposal reaches the plain lane gate's nextest step, and CI's workflow is untouched.
         with tempfile.TemporaryDirectory() as tmp:
             ctx = lane.make_ctx(ROOT, Path(tmp), "HEAD")
-            wf = {"ci": (ROOT / ".github/workflows/ci.yml").read_text(),
-                  "ios-ui-build": (ROOT / ".github/actions/ios-ui-build/action.yml").read_text()}
+            wf = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
             steps = lane.steps_for("rust", wf, ctx)
         step = next(s for s in steps if s.name == "Full Rust workspace (local)")
         policy.apply_rust("rust", step, {"full": False, "packages": leaf})
@@ -402,8 +399,8 @@ class LandingTests(unittest.TestCase):
         self.assertEqual(saved["skipped_binaries"], narrow["skipped_binaries"])
 
     def test_parallelism_is_bounded_and_apple_is_serial(self):
-        self.assertEqual(policy.families(["rust", "swift-tests", "swift", "ios", "android"]),
-                         [["rust"], ["swift-tests", "swift", "ios"], ["android"]])
+        self.assertEqual(policy.families(["rust", "swift-tests", "swift", "web"]),
+                         [["rust"], ["swift-tests", "swift"], ["web"]])
         barrier = threading.Barrier(2, timeout=5)
         active = set()
         lock = threading.Lock()
@@ -417,10 +414,10 @@ class LandingTests(unittest.TestCase):
         args = argparse.Namespace(workers=2)
         with tempfile.TemporaryDirectory() as t:
             rows = []
-            failed = policy.run(["rust", "android"], {"rust": [], "android": []}, rows, ROOT, Path(t), {}, Path(t), args, job)
+            failed = policy.run(["rust", "web"], {"rust": [], "web": []}, rows, ROOT, Path(t), {}, Path(t), args, job)
         self.assertTrue(failed)
-        self.assertEqual(active, {"rust", "android"})
-        self.assertEqual([r[0] for r in rows], ["rust", "android", "landing"])
+        self.assertEqual(active, {"rust", "web"})
+        self.assertEqual([r[0] for r in rows], ["rust", "web", "landing"])
         self.assertEqual([r[1] for r in rows[:2]], ["test", "test"])
 
     def test_worker_exception_is_red_and_other_rows_survive(self):
@@ -437,7 +434,7 @@ class LandingTests(unittest.TestCase):
         self.assertEqual(rows[1][2], "pass")
 
     def test_landing_fail_fast_stops_queued_families_and_apple_jobs(self):
-        jobs = ["swift-tests", "swift", "ios", "wire"]
+        jobs = ["swift-tests", "swift", "wire"]
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()), \
                 patch("gate_disk.admit"):  # scheduler fixtures do not consume a gate disk budget
             t = Path(t)
@@ -496,7 +493,7 @@ class LandingTests(unittest.TestCase):
             for folder in ("scripts", ".github"):
                 shutil.copytree(ROOT / folder, repo / folder)
             (repo / "Cargo.toml").write_text('[workspace]\nresolver="2"\nmembers=["crates/*"]\n')
-            for folder, name, dependencies in (("android", "leaf", ""), ("consumer", "consumer", '\n[dependencies]\nleaf={path="../android"}\n'),
+            for folder, name, dependencies in (("web", "leaf", ""), ("consumer", "consumer", '\n[dependencies]\nleaf={path="../web"}\n'),
                                                 ("unrelated", "unrelated", "")):
                 root = repo / "crates" / folder
                 (root / "src").mkdir(parents=True)
@@ -516,10 +513,10 @@ class LandingTests(unittest.TestCase):
             git("add", "README.md", "Cargo.toml")
             git("commit", "-qm", "actual group base")
             base = git("rev-parse", "HEAD")
-            for path in ("crates/android/src/lib.rs", "README.md", "REPORT.md"):
+            for path in ("crates/web/src/lib.rs", "README.md", "REPORT.md"):
                 with (repo / path).open("a") as stream:
                     stream.write("// folded member\n")
-            git("add", "crates/android/src/lib.rs", "README.md", "REPORT.md")
+            git("add", "crates/web/src/lib.rs", "README.md", "REPORT.md")
             git("commit", "-qm", "three folded files")
             candidates = repo / ".git/green.ndjson"
             candidates.write_text(json.dumps({"head_sha": base}) + "\n")
@@ -527,7 +524,7 @@ class LandingTests(unittest.TestCase):
                    "CANDIDATES": str(candidates)}
             out = subprocess.run(["bash", "scripts/landing-gate", "--dry-run"], cwd=repo, env=env, capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, tunnel, rust\n", out.stdout)
+            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, tunnel, rust, web\n", out.stdout)
             self.assertIn("Rust coverage: nextest runs only consumer, leaf; 1 test binaries skipped", out.stdout)
             self.assertNotIn("nextest runs only consumer, leaf, unrelated", out.stdout)
             # ov-1318: the installed daemon still supplies its startup base.
@@ -550,7 +547,7 @@ class LandingTests(unittest.TestCase):
                                       env={**env, "FARCOOLER_BASE": given}, capture_output=True, text=True)
             corrected = plan(stale)
             self.assertEqual(corrected.returncode, 0, corrected.stdout + corrected.stderr)
-            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, tunnel, rust\n",
+            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, tunnel, rust, web\n",
                           corrected.stdout)
             self.assertIn("using fold base", corrected.stdout)
             correct = plan(base)

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""No count in parentheses in any app's copy (ov-101), Android copy in
-sentence case, and Apple control titles in title case (ov-204).
+"""No count in parentheses (ov-101), and title case for Apple controls (ov-204).
 
 Apple sets buttons, menu items, menus, navigation titles, section headers and
 labels in title case: "Add a Repository…", "Not on This Version". Articles,
@@ -8,8 +7,7 @@ coordinating conjunctions and prepositions of four letters or fewer stay
 lowercase unless first or last (APPLE_SMALL). The Swift check reads the first
 string argument of Button, Menu, Label, NavigationLink, Section, Tab,
 CommandMenu, CommandGroup, NSMenuItem(title:), .navigationTitle,
-`label: { Text("…") }` and, in the phone app, Toggle and Picker (the Mac's checkboxes
-read as sentences). A call split over lines is read. An .alert or
+`label: { Text("…") }`. A call split over lines is read. An .alert or
 .confirmationDialog title passes in title case or as a sentence in sentence
 case ("Camera access is off"), as the HIG has it. A string that reads as a
 sentence (it ends in punctuation, or holds a comma or a period inside) is body
@@ -20,17 +18,9 @@ label closure, which can't be told from body text. A name or wire value says
 A menu or Settings path in visible copy uses one glyph, ">" with spaces:
 "Settings > Devices", "System Settings > General > Login Items". Apple's own
 support pages write paths that way ("Go to Settings > Home Screen & App
-Library", support.apple.com/108324), so the apps do too, on the Mac, the
-phones and Android. A path joined with ▸, ›, →, -> or » between capitalized
+Library", support.apple.com/108324), and the Mac app does too. A path joined with ▸, ›, →, -> or » between capitalized
 names fails. Comments aren't checked; a literal that is not a path says
 `path ok: <reason>` on its line.
-
-Material 3 sets every label in sentence case, buttons, menu items and titles
-included: "Try again", "Needs you", "Mark all as read". Only proper nouns keep
-a capital (CASING_PROPER below). In a Kotlin string literal a capitalized
-word that isn't first, isn't after a sentence's end and isn't a proper noun is
-a hit. A literal that is a name or a wire value says `casing ok` in a comment
-on its line.
 
 The parentheses rule, from ov-101:
 
@@ -39,13 +29,11 @@ beside a header goes in the header's trailing slot (`SectionCount` on the
 Mac), tertiary, in tabular digits; a menu item's count goes in the menu's
 badge; a sentence says "3 things need you". Never "Finished (14)".
 
-This scans the user-facing sources of the Mac, the phones and the shared
+This scans the user-facing sources of the Mac and the shared
 Swift package for the shapes such a count takes:
 
   Swift   "Finished (\\(count))"        an interpolation leading the parentheses,
           "Unread (\\(n) new)"           words after it or not
-  Kotlin  "Finished ($count)"           a template leading them
-          "Finished (${items.size})"
   any     "Finished (%d)", "(%1$d new)" a format specifier leading them
 
 Lines inside a multi-line \"\"\" string count as string content.
@@ -80,16 +68,14 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # What's scanned: the apps' own sources, not their tests.
-SWIFT_ROOTS = ["apps/macos/Sources", "apps/ios", "apps/shared/AgentKit/Sources"]
-KOTLIN_ROOTS = ["apps/android/app/src/main"]
-SKIP_PARTS = {"Tests", "FarCoolerUITests", "test", "androidTest", ".build", "build"}
+SWIFT_ROOTS = ["apps/macos/Sources", "apps/shared/AgentKit/Sources"]
+SKIP_PARTS = {"Tests", "test", ".build", "build"}
 
 # An interpolation's expression, one level of parentheses deep.
 _EXPR = r"[^()]*(?:\([^()]*\)[^()]*)*"
 # A count leads the parentheses, and words may follow it: "(\(n))",
 # "(\(n) new)", "(\(a) of \(b))".
 SWIFT = re.compile(r"\(\\\(" + _EXPR + r"\)(?:[^()\"\\]|\\\(" + _EXPR + r"\))*\)")
-KOTLIN = re.compile(r"\(\$(?:\{[^{}]*\}|[A-Za-z_][A-Za-z0-9_.]*)(?:[^()\"$]|\$\{[^{}]*\}|\$[A-Za-z_]\w*)*\)")
 FORMAT = re.compile(r"\(%(?:\d+\$)?[,']?(?:l{0,2}[dui]|@|s)[^()\"%]*\)")
 # A line that matches without breaking the rule says why on the line: it isn't
 # a count, or it isn't drawn (a prompt written to an agent).
@@ -122,7 +108,6 @@ _APPLE_CALL = re.compile(
 # An alert's or dialog's title may be a sentence ("Camera access is off") or a
 # fragment ("Lost Connection to This Runner"): either casing passes.
 _APPLE_ALERT = re.compile(r'\.(?:alert|confirmationDialog)\(\s*' + _STR)
-_APPLE_TOGGLE = re.compile(r'(?<![\w.])(?:Toggle|Picker)\(\s*' + _STR)
 _INTERPOLATION = re.compile(r'\\\((?:[^()]|\([^()]*\))*\)')
 _LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 _WORD = re.compile(r"[A-Z][a-z]+(?:\u2019[a-z]+)?")
@@ -171,11 +156,11 @@ def apple_case_words(text: str) -> list[str]:
     return out
 
 
-def apple_hits(text: str, phone: bool = False) -> list[tuple[int, str]]:
+def apple_hits(text: str) -> list[tuple[int, str]]:
     """Calls are matched across the whole text, so a call split over lines is
     read; the exemption and the comment test use the line the string is on."""
     lines = text.splitlines()
-    patterns = [(_APPLE_CALL, False), (_APPLE_ALERT, True)] + ([(_APPLE_TOGGLE, False)] if phone else [])
+    patterns = [(_APPLE_CALL, False), (_APPLE_ALERT, True)]
     out = {}
     for pattern, alert in patterns:
         for match in pattern.finditer(text):
@@ -210,18 +195,6 @@ def path_hits(text: str) -> list[tuple[int, str]]:
             continue
         if any(_BAD_PATH.search(m.group(1)) for m in _LITERAL.finditer(line)):
             out.append((number, line.strip()))
-    return out
-
-
-def casing_hits(text: str) -> list[tuple[int, str]]:
-    out = []
-    for number, line in enumerate(text.splitlines(), 1):
-        if _CASING_OK.search(line) or not code(line):
-            continue
-        for match in _LITERAL.finditer(line):
-            if title_case_words(match.group(1)):
-                out.append((number, line.strip()))
-                break
     return out
 
 
@@ -286,7 +259,7 @@ def code(line: str) -> str:
 
 
 def hits(text: str, kind: str) -> list[tuple[int, str]]:
-    patterns = {"swift": [SWIFT, FORMAT], "kotlin": [KOTLIN, FORMAT], "xml": [FORMAT]}[kind]
+    patterns = [SWIFT, FORMAT]
     out = []
     # Inside a multi-line `"""` string, every line is string content.
     in_block = False
@@ -316,11 +289,6 @@ def files():
 
     for path in walk(SWIFT_ROOTS, {".swift"}):
         yield path, "swift"
-    for path in walk(KOTLIN_ROOTS, {".kt"}):
-        yield path, "kotlin"
-    for path in walk(KOTLIN_ROOTS, {".xml"}):
-        if path.parent.name.startswith("values"):
-            yield path, "xml"
 
 
 def scan() -> int:
@@ -329,13 +297,6 @@ def scan() -> int:
         for number, line in hits(path.read_text(encoding="utf-8"), kind):
             print(f"{path.relative_to(ROOT)}:{number}: a count in parentheses: {line}")
             found += 1
-    casing = 0
-    for path, kind in files():
-        if kind != "kotlin":
-            continue
-        for number, line in casing_hits(path.read_text(encoding="utf-8")):
-            print(f"{path.relative_to(ROOT)}:{number}: title case in Android copy: {line}")
-            casing += 1
     paths = 0
     for path, kind in files():
         for number, line in path_hits(path.read_text(encoding="utf-8")):
@@ -343,8 +304,6 @@ def scan() -> int:
             paths += 1
     trains = 0
     for path, kind in files():
-        if kind == "xml":
-            continue
         for number, line in train_hits(path.read_text(encoding="utf-8")):
             print(f"{path.relative_to(ROOT)}:{number}: train metaphor in copy: {line}")
             trains += 1
@@ -364,10 +323,7 @@ def scan() -> int:
             "and leaves Material alone. Regenerate the file with UPDATE_WORKFLOW_GOLDEN=1 cargo test -p farcooler-client workflow_label.")
     apple = 0
     for path, kind in files():
-        if kind != "swift":
-            continue
-        phone = "apps/ios" in path.as_posix()
-        for number, line in apple_hits(path.read_text(encoding="utf-8"), phone):
+        for number, line in apple_hits(path.read_text(encoding="utf-8")):
             print(f"{path.relative_to(ROOT)}:{number}: not title case in Apple copy: {line}")
             apple += 1
     if apple:
@@ -385,12 +341,6 @@ def scan() -> int:
         print(
             f"\n{paths} menu or Settings path(s) not joined with \" > \". Write \"Settings > Devices\", "
             f"as Apple does. A literal that is not a path says `path ok: <reason>` on its line.")
-    if casing:
-        print(
-            f"\n{casing} title-case Android string(s). Material uses sentence case "
-            "everywhere, buttons included: \"Try again\", never \"Try Again\". "
-            "A proper noun goes in CASING_PROPER (a phrase in CASING_PHRASES); a name or wire value says "
-            f"`{CASING_ALLOW}: <reason>` in a comment on its line.")
     if found:
         print(
             f"\n{found} parenthesized count(s). Put a header's count in its trailing slot "
@@ -398,9 +348,9 @@ def scan() -> int:
             "If one isn't a count, or isn't drawn, say so in a comment on its line: "
             f"{' or '.join(f'`{a}`' for a in ALLOWS)}.")
         return 1
-    if casing or apple or paths or trains or rust:
+    if apple or paths or trains or rust:
         return 1
-    print("copy-lint: no parenthesized counts, no title-case Android copy, no mis-cased Apple titles, no mis-cased Rust labels, one path glyph, no train metaphors")
+    print("copy-lint: no parenthesized counts, no mis-cased Apple titles, no mis-cased Rust labels, one path glyph, no train metaphors")
     return 0
 
 
@@ -411,16 +361,9 @@ def self_test() -> int:
         ("swift", 'Text("\\(title) (\\(items.count))")', True),
         ("swift", 'return "Needs You (\\(needs(you)))"', True),
         ("swift", 'String(format: "Unread (%d)", n)', True),
-        ("kotlin", 'Text("Finished ($count)")', True),
-        ("kotlin", 'Text("Tasks (${tasks.size})")', True),
-        ("kotlin", 'stringResource(R.string.x, "(%1$d)")', True),
-        ("xml", '<string name="unread">Unread (%d)</string>', True),
         ("swift", 'Text("Unread (\\(n) new)")', True),
         ("swift", 'Text("Retry (\\(attempt) of \\(limit))")', True),
         ("swift", 'let s = """\nUnread (\\(n))\n"""', True),
-        ("kotlin", 'Text("Unread ($n new)")', True),
-        ("kotlin", 'Text("Retry (${a} of ${b})")', True),
-        ("kotlin", 'val s = """\n    Unread ($n)\n"""', True),
         ("swift", 'String(format: "Unread (%1$d new)", n)', True),
         ("swift", 'String(format: "Lines (%1$,d)", n)', True),
         # Each must pass.
@@ -429,11 +372,8 @@ def self_test() -> int:
         ("swift", "/// never \"Finished (\\(n))\"", False),
         ("swift", "let x = f(\\(a))", False),
         ("swift", 'Text("\\(n) unchanged lines")', False),
-        ("kotlin", 'Text("$count things need you")', False),
-        ("kotlin", 'Text("Price (USD)")', False),
         ("swift", 'Text("Tasks (beta)")', False),
         ("swift", 'Text("Open in Terminal (⌘T)")', False),
-        ("xml", '<string name="x">%d things need you</string>', False),
     ]
     train_cases = [
         ('Text("No train is landing.")', True),
@@ -475,75 +415,48 @@ def self_test() -> int:
         ('// "Settings \u203a Runners" in a comment', False),
         ('"Settings \u203a Runners"  // path ok: quotes the old UI', False),
     ]
-    casing_cases = [
-        ('Text("Try Again")', True),
-        ('Text("Needs You")', True),
-        ('Text("New Task\u2026")', True),
-        ('"Show $hidden More"', True),
-        ('"$workspace Orchestrator"', True),
-        ('"Moved to In Review"', True),
-        ('"Review Code"', True),
-        ('"Ask Far"', True),
-        ('"Open Settings"', True),
-        ('"Update Cooler now"', True),
-        ('"Ask Claude Code"', False),
-        ('"Update Far Cooler now"', False),
-        ('Text("Try again")', False),
-        ('Text("Needs you")', False),
-        ('Text("Open on GitHub")', False),
-        ('Text("Update Far Cooler, then try again.")', False),
-        ('"Sign in. Then pick a runner."', False),
-        ('"Run: Claude Code"', False),
-        ('"Content-Type"', False),
-        ('"Moved to In Review"  // casing ok: a wire value', False),
-        ('// "Try Again" was the old copy', False),
-    ]
     apple_cases = [
-        ('Button("Add a repository…") {', False, True),
-        ('Button("Add a Repository…") {', False, False),
-        ('.navigationTitle("Not On This Version")', False, True),
-        ('Section("Not on This Version") {', False, False),
-        ('Menu("Use as Orchestrator") {', False, False),
-        ('CommandMenu("Move to layout")', False, True),
-        ('Label("Continue where you stopped", systemImage: "x")', False, True),
-        ('Button("Add This Device With a Code")', False, True),
-        ('Button("Show \\(n) lines")', False, True),
-        ('Button("Show \\(n) Lines")', False, False),
-        ('Button("Sign Out Everywhere")', False, False),
-        ('Button("Try again")', False, True),
-        ('Button("Try Again")', False, False),
-        ('Button("Allow Far Cooler to use the camera.")', False, False),
-        ('Toggle("When an agent needs you", isOn: $x)', True, True),
-        ('Toggle("When an Agent Needs You", isOn: $x)', True, False),
-        ('Toggle("Notify when an agent needs you", isOn: $x)', False, False),
-        ('Button("Add a repository…")  // casing ok: typed by the person', False, False),
-        ('// Button("Add a repository…")', False, False),
-        ('.alert("lost connection to this runner", isPresented: $x) {', False, True),
-        ('.alert("couldn’t verify your identity", isPresented: $x) {', False, True),
-        ('.confirmationDialog("remove this worktree?", isPresented: $x) {', False, True),
-        ('Button("Sign out")', False, True),
-        ('Button("Log out")', False, True),
-        ('Button("Clean up")', False, True),
-        ('Button("Clean Up")', False, False),
-        ('Button("Turn Off")', False, False),
-        ('Button { go() } label: { Text("add a repo") }', False, True),
-        ('Button { go() } label: { Text("Add a Repo") }', False, False),
-        ('.alert("Couldn’t Verify your identity", isPresented: $x) {', False, True),
-        ('.alert("Couldn’t verify your identity", isPresented: $x) {', False, False),
-        ('.alert("Lost Connection to This Runner", isPresented: $x) {', False, False),
-        ('.confirmationDialog("remove Worktree for Real", isPresented: $x) {', False, True),
-        ('.confirmationDialog("Remove this worktree?", isPresented: $x) {', False, False),
-        ('NSMenuItem(title: "close tab", action: nil, keyEquivalent: "")', False, True),
-        ('NSMenuItem(title: "Close Tab", action: nil, keyEquivalent: "")', False, False),
-        ('Picker("pick one", selection: $x) {', True, True),
-        ('Picker("Pick One", selection: $x) {', True, False),
-        ('Picker("Tiling prefix", selection: $x) {', False, False),
-        ('Tab("home page", systemImage: "x") {', False, True),
-        ('.navigationBarTitle("not title")', False, True),
-        ('Button(\n    "save changes"\n) {', False, True),
-        ('Button(\n    "Save Changes"\n) {', False, False),
-        ('Button("save")  // casing ok', False, True),
-        ('Button("save")  // casing ok: a typed name', False, False),
+        ('Button("Add a repository…") {', True),
+        ('Button("Add a Repository…") {', False),
+        ('.navigationTitle("Not On This Version")', True),
+        ('Section("Not on This Version") {', False),
+        ('Menu("Use as Orchestrator") {', False),
+        ('CommandMenu("Move to layout")', True),
+        ('Label("Continue where you stopped", systemImage: "x")', True),
+        ('Button("Add This Device With a Code")', True),
+        ('Button("Show \\(n) lines")', True),
+        ('Button("Show \\(n) Lines")', False),
+        ('Button("Sign Out Everywhere")', False),
+        ('Button("Try again")', True),
+        ('Button("Try Again")', False),
+        ('Button("Allow Far Cooler to use the camera.")', False),
+        ('Toggle("Notify when an agent needs you", isOn: $x)', False),
+        ('Button("Add a repository…")  // casing ok: typed by the person', False),
+        ('// Button("Add a repository…")', False),
+        ('.alert("lost connection to this runner", isPresented: $x) {', True),
+        ('.alert("couldn’t verify your identity", isPresented: $x) {', True),
+        ('.confirmationDialog("remove this worktree?", isPresented: $x) {', True),
+        ('Button("Sign out")', True),
+        ('Button("Log out")', True),
+        ('Button("Clean up")', True),
+        ('Button("Clean Up")', False),
+        ('Button("Turn Off")', False),
+        ('Button { go() } label: { Text("add a repo") }', True),
+        ('Button { go() } label: { Text("Add a Repo") }', False),
+        ('.alert("Couldn’t Verify your identity", isPresented: $x) {', True),
+        ('.alert("Couldn’t verify your identity", isPresented: $x) {', False),
+        ('.alert("Lost Connection to This Runner", isPresented: $x) {', False),
+        ('.confirmationDialog("remove Worktree for Real", isPresented: $x) {', True),
+        ('.confirmationDialog("Remove this worktree?", isPresented: $x) {', False),
+        ('NSMenuItem(title: "close tab", action: nil, keyEquivalent: "")', True),
+        ('NSMenuItem(title: "Close Tab", action: nil, keyEquivalent: "")', False),
+        ('Picker("Tiling prefix", selection: $x) {', False),
+        ('Tab("home page", systemImage: "x") {', True),
+        ('.navigationBarTitle("not title")', True),
+        ('Button(\n    "save changes"\n) {', True),
+        ('Button(\n    "Save Changes"\n) {', False),
+        ('Button("save")  // casing ok', True),
+        ('Button("save")  // casing ok: a typed name', False),
     ]
     rust_cases = [
         ({"apple": ["Cancel run"]}, True),
@@ -561,8 +474,8 @@ def self_test() -> int:
         if bool(rust_label_hits(labels)) != caught:
             print(f"self-test: {'missed' if caught else 'wrongly caught'} Rust label: {labels}")
             failed += 1
-    for line, phone, caught in apple_cases:
-        if bool(apple_hits(line, phone)) != caught:
+    for line, caught in apple_cases:
+        if bool(apple_hits(line)) != caught:
             print(f"self-test: {'missed' if caught else 'wrongly caught'} Apple casing: {line}")
             failed += 1
     for line, caught in train_cases:
@@ -572,10 +485,6 @@ def self_test() -> int:
     for line, caught in path_cases:
         if bool(path_hits(line)) != caught:
             print(f"self-test: {'missed' if caught else 'wrongly caught'} path glyph: {line}")
-            failed += 1
-    for line, caught in casing_cases:
-        if bool(casing_hits(line)) != caught:
-            print(f"self-test: {'missed' if caught else 'wrongly caught'} casing: {line}")
             failed += 1
     for kind, line, caught in cases:
         if bool(hits(line, kind)) != caught:

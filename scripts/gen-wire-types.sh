@@ -1,12 +1,12 @@
 #!/bin/bash
-# Regenerate the Swift, Kotlin and TypeScript wire types from the Rust view models (ov-1035).
+# Regenerate the Swift and TypeScript wire types from the Rust view models (ov-1035).
 #
 # The shared views (the plan, its column, the workflow runs) are built in Rust and cross the
-# C, JNI and wasm bridges as JSON. The types the apps decode that JSON into are generated
+# C and wasm bridges as JSON. The types the apps decode that JSON into are generated
 # from the `#[typeshare]` types in crates/client and crates/workflow, so a field is added in
-# Rust once and the three decoders cannot drift from it.
+# Rust once and the two decoders cannot drift from it.
 #
-#   scripts/gen-wire-types.sh          rewrite the three generated files
+#   scripts/gen-wire-types.sh          rewrite the two generated files
 #   scripts/gen-wire-types.sh --check  fail, naming the file, if any is out of date
 #
 # CI runs --check. The CLI is pinned: another version words its output differently.
@@ -15,7 +15,6 @@ cd "$(dirname "$0")/.."
 
 PINNED=1.13.4
 SWIFT=apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift
-KOTLIN=apps/android/app/src/main/java/com/farcooler/core/wire/WireTypes.kt
 TS=services/web/src/client/generated/wire-types.ts
 
 if ! command -v typeshare >/dev/null; then
@@ -51,7 +50,6 @@ generate() { # language, output
 }
 
 generate swift swift
-generate kotlin kotlin
 generate typescript ts
 
 status=0
@@ -68,6 +66,5 @@ install_one() { # generated, destination
 }
 [ "${1:-}" = "--check" ] && MODE=check
 install_one swift "$SWIFT"
-install_one kotlin "$KOTLIN"
 install_one ts "$TS"
 exit $status

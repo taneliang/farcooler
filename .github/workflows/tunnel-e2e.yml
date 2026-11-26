@@ -15,14 +15,6 @@
 # A red run here is a reason to look, not a verdict on any commit; it fails the
 # run and GitHub emails whoever last edited this schedule.
 #
-# There is no Android counterpart to the iOS `TunnelE2EHarness`, on purpose.
-# That harness needs a physical phone and a live runner to dial, and this
-# repository's Android CI has neither: the `android` job in ci.yml builds
-# `androidTest` and never runs it, because no emulator is provisioned. A
-# harness written here could not be run, so it could not be known to fail when
-# the tunnel breaks. Android's dial path (`Connection.kt`) is covered by build
-# and unit tests only.
-#
 # `workflow_dispatch` is for running it by hand on a branch that touches the
 # tunnel.
 name: Tunnel end to end

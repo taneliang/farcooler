@@ -41,12 +41,9 @@ SCRIPT_USERS = {
     '.github/workflows/web.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/actionlint.sh': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
     'scripts/actionlint/queue.patch': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
-    'scripts/android-ndk.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/appcast-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/appcast.py': {'wire'},  # wire appcast-test.sh executes feed generation; shipping feed generation is outside gate families.
-    'scripts/build-android-libs.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/build-derper.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/build-ios-frameworks.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/build-linux.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/build-mac-runner.sh': None,  # Full: release build wrapper run by canary.yml; no gate job executes it, so retain conservative fallback.
     'scripts/build-tailcat.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -83,7 +80,6 @@ SCRIPT_USERS = {
     'scripts/daemon-layers.json': {'wire'},  # wire daemon-layers reads layer membership and allowed dependencies.
     'scripts/daemon-layers.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/dependency-seed.py': {'wire'},  # ci.yml wire runs its self-test on fixture names; the seed build runs only from the engine's dependency_seed command.
-    'scripts/demo-host.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/device-keys-readiness.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/doc-comment-check.py': {'doc-comments', 'wire'},  # doc-comments executes checker; wire landing-gate-test exercises it against scratch commits.
     'scripts/engine-gate-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
@@ -138,7 +134,6 @@ SCRIPT_USERS = {
     'scripts/gate_sccache.py': None,  # Full: optional compiler wrapper applied to every gate family.
     'scripts/gate_evidence.py': None,  # Full: canonical evidence planner and execution attest every family.
     'scripts/gen-wire-types.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/generator-test.sh': {'ios'},  # ci.yml ios invokes this regression test; no other gate family calls it.
     'scripts/gh-api-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gh-download-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gh-download.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -147,18 +142,8 @@ SCRIPT_USERS = {
     'scripts/heavy_lock.py': None,  # Full: admission and process locks shared by every gate job.
     'scripts/icon-label.swift': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/icon-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/import-ios-certificate-test.sh': {'ios'},  # ci.yml ios invokes this regression test; no other gate family calls it.
-    'scripts/import-ios-certificate.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/install-git-hooks.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/install-mac-runner.sh': None,  # Full: shipped installer and updater trust root; retain conservative fallback.
-    'scripts/ios-agentkit-subset-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
-    'scripts/ios-ui-lease-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
-    'scripts/ios-ui-pick-simulator.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/ios-ui-plan.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/ios-ui-retry-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
-    'scripts/ios-ui-shard-budget.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/ios-ui-shards.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/ios-ui-tests.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/landing-benchmark-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
     'scripts/landing-benchmark.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/landing-gate': None,  # Full: entry wrapper chooses and admits the entire gate.
@@ -188,7 +173,6 @@ SCRIPT_USERS = {
     'scripts/manager-skill-pressure/scenarios.md': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/score.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/migration-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
-    'scripts/nightly-dispatch-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/nightly-report.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/notarytool-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/openai-prices.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
@@ -198,7 +182,6 @@ SCRIPT_USERS = {
     'scripts/package-mac-runner.sh': None,  # Full: release signing and packaging run by canary.yml; retain conservative fallback.
     'scripts/pixel-scale-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/plan-layer-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
-    'scripts/portal-app-groups.rb': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/process_guard.py': None,  # Full: lane-gate imports process control for every step.
     'scripts/process_guard_test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
     'scripts/proto-lint.py': {'wire'},  # wire runs lint; canary-shipped and canary-baseline-test also load it within wire.
@@ -313,10 +296,7 @@ def workflow_checks(plans, files, step_type):
     if "web" in plans:
         web_walks(plans["web"], files)
     if any(path.startswith(".github/workflows/") for path in files):
-        plans["wire"].extend([
-            step_type("wire", "Workflow lint", "./scripts/actionlint.sh\n"),
-            step_type("wire", "Workflow shard check", "./scripts/ios-ui-shards.py --check\n"),
-        ])
+        plans["wire"].append(step_type("wire", "Workflow lint", "./scripts/actionlint.sh\n"))
 
 
 # Wire is mostly source checks. These steps can compile tools or fixtures, or
@@ -329,8 +309,6 @@ DEFERRED_WIRE = {
     "python3 scripts/lane-gate-lifetime-test.py",
     "python3 scripts/gate-evidence-test.py",
     "python3 scripts/engine-gate-test.py",
-    "./scripts/ios-ui-retry-test.sh",
-    "./scripts/ios-ui-lease-test.sh",
     "./scripts/actionlint.sh",
 }
 QUICK_COMMANDS = {
@@ -341,9 +319,6 @@ QUICK_COMMANDS = {
               "./scripts/wait-for-unlock-test.sh", "./scripts/swift-test-guard-test.sh",
               "./scripts/test-leak-check.py --self-test",
               "./scripts/mac-capture-stop-test.sh", "./scripts/capture-duplicates-test.sh"},
-    "ios": {"./scripts/ios-ui-shards.py --check", "./scripts/ios-ui-shards.py --self-test",
-            "./scripts/ios-ui-pick-simulator.py --self-test", "./scripts/ios-ui-plan.py --self-test",
-            "./scripts/import-ios-certificate-test.sh"},
     "web": {"./scripts/web-client-tree-check.py --self-test", "./scripts/web-client-tree-check.py",
             "node scripts/size-gate.mjs --self-test"},
 }
@@ -609,12 +584,12 @@ def apply_rust(job, step, proposal):
 def families(chosen):
     groups = {}
     for job in chosen:
-        # swift build and tests mutate the same .build; iOS shares AgentKit.
-        family = "apple" if job in {"swift-tests", "swift", "ios"} else job
+        # swift build and tests mutate the same .build.
+        family = "apple" if job in {"swift-tests", "swift"} else job
         groups.setdefault(family, []).append(job)
     # Start the long critical paths first; light checks use the first freed
     # worker instead of delaying every heavy family by the wire suite.
-    priority = {"rust": 0, "apple": 1, "android": 2, "rust-lints": 3}
+    priority = {"rust": 0, "apple": 1, "rust-lints": 2}
     return [jobs for family, jobs in sorted(groups.items(), key=lambda item: priority.get(item[0], 4))]
 
 
@@ -662,8 +637,6 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             bad, job_rows = future.result()
             rows.extend(job_rows)
             failed = bad or failed
-    if "ios" in chosen:
-        rows.append(("ios", "iOS UI smoke", "not run here: CI; use scripts/ios-ui-tests.sh", "", ""))
     rows.append(("landing", "parallel families wall time", "FAIL" if failed else "pass",
                  f"{time.monotonic() - started:.2f}", ""))
     return failed

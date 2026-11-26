@@ -20,7 +20,6 @@ members = [
     "crates/rtc",
     "crates/daemon",
     "crates/cli",
-    "crates/android",
 ]
 
 [workspace.package]

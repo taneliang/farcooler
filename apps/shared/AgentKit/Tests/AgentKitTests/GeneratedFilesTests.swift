@@ -17,7 +17,7 @@ struct GeneratedFilesTests {
     func namesAtAnyDepth() {
         #expect(GeneratedFile.isGenerated("Cargo.lock"))
         #expect(GeneratedFile.isGenerated("crates/daemon/Cargo.lock"))
-        #expect(GeneratedFile.isGenerated("apps/ios/FarCooler.xcodeproj/project.pbxproj"))
+        #expect(GeneratedFile.isGenerated("example/App.xcodeproj/project.pbxproj"))
         #expect(GeneratedFile.isGenerated("go.sum"))
         #expect(GeneratedFile.isGenerated("apps/macos/Package.resolved"))
     }
@@ -83,7 +83,7 @@ struct GeneratedFilesTests {
         let files = [
             "Cargo.lock",
             "crates/daemon/src/a.rs",
-            "apps/ios/FarCooler.xcodeproj/project.pbxproj",
+            "example/App.xcodeproj/project.pbxproj",
             "crates/daemon/src/b.rs",
             "go.sum",
         ]
@@ -92,7 +92,7 @@ struct GeneratedFilesTests {
                 "crates/daemon/src/a.rs",
                 "crates/daemon/src/b.rs",
                 "Cargo.lock",
-                "apps/ios/FarCooler.xcodeproj/project.pbxproj",
+                "example/App.xcodeproj/project.pbxproj",
                 "go.sum",
             ])
     }

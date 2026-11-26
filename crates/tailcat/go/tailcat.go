@@ -393,13 +393,7 @@ func readPrivateFile(path string) ([]byte, error) {
 //
 // Split out of createIdentity so that a runner creating its key file and a
 // device minting a key for itself generate one in the same place, with the
-// same call. Where the private half then lives is the caller's business, and
-// the two callers disagree deliberately: a runner has a home directory and
-// writes tailcat.key at 0600, while a phone keeps its private keys in the
-// Keychain — "not in UserDefaults and not in a file"
-// (apps/ios/FarCooler/Store.swift:7-8), because that is the only iOS store
-// that survives a backup restore. Handing a phone a path would quietly
-// reverse that, which is why fc_tailcat_mint_node_key takes none.
+// same call. The caller chooses where to store the private key.
 func mintIdentity() identity {
 	return identity{priv: key.NewNode()}
 }

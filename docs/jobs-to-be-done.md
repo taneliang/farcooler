@@ -291,7 +291,7 @@ rather than rediscovering them.
 > question 1, which the same work narrowed rather than answered.
 
 As of 2026-08-20:
-`grep -rn "AppIntent\|Button(intent:" apps/ios --include=*.swift` returned
+The source scan of the former iOS app returned
 nothing. The Live Activity fired *precisely* when an agent blocked — that is its
 trigger — and offered no way to answer it. Same for every widget and the
 complication. Each could only deep-link into the app.
@@ -362,7 +362,7 @@ carries one.
 all render from `FleetSnapshot` via `SnapshotStore`. The real division is that
 **the Live Activity is per-run and the widgets are per-fleet** — which is
 correct, and which no document states. They were built in a single plan
-(`2026-08-17-glance-surfaces.md`) that specified the mechanism and never the
+that specified the mechanism and never the
 job, so nothing prevents the next change from blurring them.
 
 ---

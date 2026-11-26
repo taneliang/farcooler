@@ -5,7 +5,7 @@ import Testing
 
 // First run (ov-205): the Welcome rows, the "not installed" exit, which
 // harnesses a runner can start, and the words for all of it. Android mirrors
-// these in `apps/android/.../model/FirstRunTest.kt`.
+// these in the former Android test.
 
 // MARK: - Welcome rows
 

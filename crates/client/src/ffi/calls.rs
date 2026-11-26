@@ -64,69 +64,32 @@ pub(super) fn queue(
     }
 }
 
-/// Each terminal's input in the order the app sent it, a paste included.
+/// Each terminal's input in the order the client sent it.
 ///
 /// Keys alone keep their order by being queued for the wire synchronously
-/// (`queue`). A paste is several requests — chunks, then the path the runner
-/// types after the last — and the runner orders one pane's requests only as
-/// they arrive, so a key sent mid-upload would land between two chunks and be
-/// typed before the path. Before ov-147 the session lock held keys back for
-/// the whole paste, along with everything else.
-///
-/// So each terminal has a lane: one task taking that terminal's input jobs in
-/// the order `farcooler_client_call` and `farcooler_client_paste_file` were
-/// called. A key is queued for the wire when its turn comes, which is at once
-/// unless a paste is ahead of it; a paste holds the lane until it finishes.
-/// Only this terminal's input waits: other panes and other calls do not.
+/// (`queue`). Each lane sends input in the order calls arrived.
 ///
 /// One task per terminal a handle has sent input to, ended when the handle
 /// is freed.
 #[derive(Default)]
-pub(super) struct Lanes(Mutex<HashMap<uuid::Uuid, mpsc::UnboundedSender<Job>>>);
+pub(super) struct Lanes(Mutex<HashMap<uuid::Uuid, mpsc::UnboundedSender<InputJob>>>);
 
-pub(super) enum Job {
-    /// Queue a request for the wire, now that it is its turn.
-    Now(Box<dyn FnOnce() + Send>),
-    /// Hand over the lane, and wait until the sender given back is dropped.
-    Hold(oneshot::Sender<oneshot::Sender<()>>),
-}
+type InputJob = Box<dyn FnOnce() + Send>;
 
 impl Lanes {
-    fn send(&self, runtime: &tokio::runtime::Handle, terminal: uuid::Uuid, job: Job) {
+    fn send(&self, runtime: &tokio::runtime::Handle, terminal: uuid::Uuid, job: InputJob) {
         let mut lanes = locked(&self.0);
         let lane = lanes.entry(terminal).or_insert_with(|| {
-            let (tx, mut jobs) = mpsc::unbounded_channel::<Job>();
+            let (tx, mut jobs) = mpsc::unbounded_channel::<InputJob>();
             runtime.spawn(async move {
                 while let Some(job) = jobs.recv().await {
-                    match job {
-                        Job::Now(queue) => queue(),
-                        Job::Hold(turn) => {
-                            let (done, finished) = oneshot::channel();
-                            if turn.send(done).is_ok() {
-                                // Ends when the holder drops `done`, however
-                                // its paste ended.
-                                let _ = finished.await;
-                            }
-                        }
-                    }
+                    job();
                 }
             });
             tx
         });
         // The task outlives every sender, so this cannot fail.
         let _ = lane.send(job);
-    }
-
-    /// The lane for `terminal`, once the input sent before this has gone.
-    /// Hold what it resolves to for as long as the lane must wait.
-    pub(super) fn hold(
-        &self,
-        runtime: &tokio::runtime::Handle,
-        terminal: uuid::Uuid,
-    ) -> oneshot::Receiver<oneshot::Sender<()>> {
-        let (turn, held) = oneshot::channel();
-        self.send(runtime, terminal, Job::Hold(turn));
-        held
     }
 }
 
@@ -151,7 +114,7 @@ pub(super) fn queue_in_turn(
         let _ = tx.send(queued);
     };
     match terminal {
-        Some(terminal) => lanes.send(runtime, terminal, Job::Now(Box::new(job))),
+        Some(terminal) => lanes.send(runtime, terminal, Box::new(job)),
         // No terminal: `queue` refuses it at once, and there is no lane to wait in.
         None => job(),
     }

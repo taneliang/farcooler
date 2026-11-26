@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tell someone when the nightly iOS UI run goes red (ov-534).
+"""Tell someone when the nightly run goes red (ov-534).
 
 nightly.yml's last job runs this, whatever the other jobs did. It reads the
 run's own jobs, and:
@@ -34,25 +34,14 @@ import sys
 LABEL = "nightly-ui-red"
 WORKFLOW = "nightly.yml"
 OWN_JOB = "Report"
-FAILED = re.compile(r"Test Case '-\[FarCoolerUITests\.(\w+) (\w+)\]' failed")
-# A test the runner killed at its time allowance (TEST_TIME_LIMIT in
-# scripts/ios-ui-tests.sh) never prints "failed": the runner restarts, and the
-# job read as "did not finish" for five nights while one test overran (ov-703).
-EXCEEDED = re.compile(r"Test Case '-\[FarCoolerUITests\.(\w+) (\w+)\]' exceeded execution time allowance")
 # swift-testing, as the Mac perf gates print it: `✘ Test "<name>" failed after`.
 SWIFT_FAILED = re.compile(r'✘ Test "(.+?)" failed after')
-# The captures gate (scripts/capture-duplicates.sh, run by scripts/ios-ui-tests.sh after the tests): a group
-# of files with the same bytes under different names. Every test can pass and the job still go red on it, which
-# the report once called "ended without a test verdict" (ov-732). The group's files follow on indented lines.
-DUPLICATES = re.compile(r"capture-duplicates: these are the same bytes under different names")
-GROUP_FILE = re.compile(r"^(?:\S+Z )?  (\S+\.png)\s*$")
 BAD = ("failure", "cancelled", "timed_out")
 LOG_LIMIT = 40  # commits listed
-BUDGET_JOB = "iOS UI shard budget"
 
 
 def failing_tests(log):
-    """{class: [methods]} from an xcodebuild log, in order, each once."""
+    """{class: [methods]} from an Swift Testing log, in order, each once."""
     found = {}
 
     def add(cls, method):
@@ -61,28 +50,9 @@ def failing_tests(log):
             methods.append(method)
 
     for line in log.splitlines():
-        if m := FAILED.search(line):
-            add(*m.groups())
-        elif m := EXCEEDED.search(line):
-            add(m.group(1), f"{m.group(2)} (over its time allowance)")
-        elif m := SWIFT_FAILED.search(line):
+        if m := SWIFT_FAILED.search(line):
             add("swift test", m.group(1))
     return found
-
-
-def duplicate_groups(log):
-    """[[file, ...], ...] from the captures gate's output in a job log, one list per group of identical files."""
-    groups, current = [], None
-    for line in log.splitlines():
-        if DUPLICATES.search(line):
-            current = []
-            groups.append(current)
-        elif current is not None:
-            if m := GROUP_FILE.match(line):
-                current.append(m.group(1))
-            else:
-                current = None
-    return [g for g in groups if g]
 
 
 def classify(jobs):
@@ -90,43 +60,19 @@ def classify(jobs):
     return [j for j in jobs if j.get("conclusion") in BAD and j.get("name") != OWN_JOB]
 
 
-def body(run_url, sha, when, failures, silent, commits, previous, more=0, budget=False, gates=()):
+def body(run_url, sha, when, failures, silent, commits, previous, more=0):
     """The issue text, short paragraphs and bullets."""
-    lines = [f"The nightly iOS UI run on `{sha[:9]}` ({when}) went red: {run_url}", ""]
+    lines = [f"The nightly run on `{sha[:9]}` ({when}) went red: {run_url}", ""]
     if failures:
         lines += ["## Failing tests", ""]
         for job, classes in failures:
             for cls, methods in classes.items():
                 lines.append(f"- `{cls}` ({job}): " + ", ".join(f"`{m}`" for m in methods))
         lines.append("")
-    if gates:
-        lines += ["## Captures that show the same picture twice", ""]
-        for job, groups in gates:
-            lines += [f"- {job}: " + "; ".join(" = ".join(f"`{f}`" for f in g) for g in groups)]
-        lines += [
-            "",
-            "The tests passed; the captures gate (scripts/capture-duplicates.sh) failed the job. "
-            "Two names with the same bytes mean one of them was shot before its state was reached, "
-            "or the appearance flag (`-phone-appearance`) or the terminal theme (`-app.theme`) did not reach the app.",
-            "",
-        ]
     if silent:
         lines += ["## Jobs that ended without a test verdict", ""]
         lines += [f"- `{name}` ended {how}" for name, how in silent]
-        lines += [
-            "",
-            "A timeout or a cancel names no test. Open the job's log; a shard past 75% of its "
-            "timeout is the shard budget's warning (scripts/ios-ui-shard-budget.py).",
-            "",
-        ]
-    if budget:
-        lines += [
-            "## A shard is close to its timeout", "",
-            "The shard budget job went red: a shard took more than 75% of its job timeout. "
-            "Move classes between shards by their measured seconds in scripts/ios-ui-shards.py "
-            "before the next class lands and the shard is cancelled with no verdict. Its log "
-            "names the shard.", "",
-        ]
+        lines.append("")
     if previous:
         lines += [f"## Commits since the last green night (`{previous[:9]}`)", ""]
     else:
@@ -151,33 +97,23 @@ def plan(env, jobs, logs, previous, commits, open_issues, more=0):
             text = f"Green again: the nightly run on `{sha[:9]}` passed: {run_url}"
             return [("close", (open_issues[0], text))]
         return []
-    failures, silent, gates, budget = [], [], [], False
+    failures, silent = [], []
     for job in failed:
-        if job["name"] == BUDGET_JOB:
-            budget = True
-            continue
         unread = job["id"] not in logs
         classes = failing_tests(logs.get(job["id"], ""))
-        groups = duplicate_groups(logs.get(job["id"], ""))
-        if groups:
-            gates.append((job["name"], groups))
         if classes:
             failures.append((job["name"], classes))
-        elif not groups:
+        else:
             silent.append((job["name"], "as " + ("cancelled (a timeout looks the same)" if job["conclusion"] == "cancelled" else job["conclusion"])
                            + (" (its log could not be read)" if unread else "")))
     when = (env.get("NIGHTLY_DATE") or "")
-    text = body(run_url, sha, when or "tonight", failures, silent, commits, previous, more, budget, gates)
+    text = body(run_url, sha, when or "tonight", failures, silent, commits, previous, more)
     if open_issues:
         return [("comment", (open_issues[0], text))]
     names = sorted({cls for _, classes in failures for cls in classes})
-    head = f"Nightly iOS UI: {len(names)} failing" if names else "Nightly iOS UI: a job did not finish"
-    if not names and not silent and gates:
-        head = "Nightly iOS UI: captures show the same picture twice"
-    if not names and not silent and not gates and budget:
-        head = "Nightly iOS UI: a shard is close to its timeout"
+    head = f"Nightly: {len(names)} failing" if names else "Nightly: a job did not finish"
     if len(names) == 1:
-        head = f"Nightly iOS UI: {names[0]} failing"
+        head = f"Nightly: {names[0]} failing"
     return [("create", (head, text))]
 
 
@@ -194,7 +130,7 @@ def gh_json(*args):
 
 def job_log(repo, job_id, runner=sh):
     """A job's log. `gh api` refuses output with terminal escape sequences, which an
-    xcodebuild log carries, and prints nothing: the first nightly (run 38612973602)
+    Swift Testing log carries, and prints nothing: the first nightly (run 38612973602)
     named no test for that reason. The flag lifts the refusal; an older gh that
     lacks it never refused, so it is asked again without."""
     url = f"repos/{repo}/actions/jobs/{job_id}/logs"
@@ -249,7 +185,7 @@ def run_live():
     for what, payload in steps:
         if what == "create":
             sh("gh", "label", "create", LABEL, "-R", repo, "--color", "B60205", "--force",
-               "--description", "The nightly iOS UI run is red")
+               "--description", "The nightly run is red")
             title, text = payload
             print(sh("gh", "issue", "create", "-R", repo, "--label", LABEL, "--title", title, "--body", text))
         elif what == "comment":
@@ -270,19 +206,7 @@ def self_test():
         if got != want:
             failures.append(f"{what}: got {got!r}, want {want!r}")
 
-    log = (
-        "2026-10-15T11:40:01Z Test Case '-[FarCoolerUITests.PlanUITests testA]' failed (3.1 seconds).\n"
-        "2026-10-15T11:41:01Z Test Case '-[FarCoolerUITests.PlanUITests testB]' failed (3.1 seconds).\n"
-        "2026-10-15T11:41:02Z Test Case '-[FarCoolerUITests.PlanUITests testB]' failed (3.1 seconds).\n"
-        "2026-10-15T11:42:01Z Test Case '-[FarCoolerUITests.TaskScreenTests testC]' passed (3.1 seconds).\n"
-        "2026-10-15T11:43:01Z Test Case '-[FarCoolerUITests.ActionFailureTests testD]' failed (3.1 seconds).\n"
-    )
-    expect("failures are read, once each, and passes are not",
-           failing_tests(log), {"PlanUITests": ["testA", "testB"], "ActionFailureTests": ["testD"]})
-    expect("no failures in a clean log", failing_tests("Test Case '-[FarCoolerUITests.X y]' passed"), {})
-    expect("a test killed at its allowance is named", failing_tests(
-        "Test Case '-[FarCoolerUITests.ConversationCapturesUITests testCaptures]' exceeded execution time allowance of 6 minutes."),
-        {"ConversationCapturesUITests": ["testCaptures (over its time allowance)"]})
+    log = '✘ Test "Flinging up keeps up" failed after 18.169 seconds\n'
     expect("a swift-testing failure is named", failing_tests(
         '✘ Test "Flinging up keeps up" recorded an issue at A.swift:1:9\n✘ Test "Flinging up keeps up" failed after 18.169 seconds with 1 issue.\n'
         '✘ Suite ConversationScrollTests failed after 52.368 seconds with 1 issue.'),
@@ -290,55 +214,31 @@ def self_test():
 
     env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7", "GITHUB_SHA": "a" * 40}
     job = lambda i, name, conclusion: {"id": i, "name": name, "conclusion": conclusion}
-    red = [job(1, "iOS UI (phone)", "failure"), job(2, "iOS UI (shell)", "success"),
-           job(3, "iOS UI (agent)", "cancelled"), job(4, OWN_JOB, "failure")]
+    red = [job(1, "Mac performance", "failure"), job(2, "Claude rewake", "success"),
+           job(3, "Full Rust (macOS)", "cancelled"), job(4, OWN_JOB, "failure")]
     steps = plan(env, red, {1: log}, "b" * 40, ["abc123 one", "def456 two"], [])
     expect("a red night opens one issue", [s[0] for s in steps], ["create"])
     title, text = steps[0][1]
-    expect("the title names the failing classes' count", title, "Nightly iOS UI: 2 failing")
-    for needle in ("`PlanUITests` (iOS UI (phone)): `testA`, `testB`", "`ActionFailureTests`",
-                   "iOS UI (agent)` ended as cancelled", "abc123 one", "since the last green night (`bbbbbbbbb`)"):
+    expect("the title names the failing suite", title, "Nightly: swift test failing")
+    for needle in ("Flinging up keeps up", "Full Rust (macOS)` ended as cancelled", "abc123 one", "since the last green night (`bbbbbbbbb`)"):
         expect(f"the body has {needle!r}", needle in text, True)
     expect("the report job is not blamed", "Report" in text, False)
     again = plan(env, red, {1: log}, "b" * 40, [], [42])
     expect("a second red night comments on the open issue", [(s[0], s[1][0]) for s in again], [("comment", 42)])
     expect("an empty range is said", "main has not moved" in again[0][1][1], True)
-    green = [job(1, "iOS UI (phone)", "success"), job(4, OWN_JOB, "failure")]
+    green = [job(1, "Mac performance", "success"), job(4, OWN_JOB, "failure")]
     expect("a green night with no issue does nothing", plan(env, green, {}, None, [], []), [])
     closed = plan(env, green, {}, None, [], [42])
     expect("a green night closes the open issue", [(s[0], s[1][0]) for s in closed], [("close", 42)])
-    skipped = [job(1, "iOS UI (phone)", "skipped"), job(2, "iOS", "success")]
+    skipped = [job(1, "Mac performance", "skipped"), job(2, "Rust", "success")]
     expect("a skipped job is not a failure", plan(env, skipped, {}, None, [], []), [])
-    one = plan(env, [job(1, "iOS UI (phone)", "failure")], {1: "Test Case '-[FarCoolerUITests.PlanUITests testA]' failed"}, None, [], [])
-    expect("one class is named in the title", one[0][1][0], "Nightly iOS UI: PlanUITests failing")
-    expect("no earlier green night is said", "No earlier green nightly" in one[0][1][1], True)
     many = plan(env, red, {1: log}, "b" * 40, ["abc one"], [], 12)
     expect("a long range says how many more", "- and 12 more" in many[0][1][1], True)
-    over = plan(env, [job(1, BUDGET_JOB, "failure")], {}, None, [], [])
-    expect("a budget overrun is not 'a job did not finish'", over[0][1][0], "Nightly iOS UI: a shard is close to its timeout")
-    expect("and the body says what to do", "Move classes between shards" in over[0][1][1], True)
-    unread = plan(env, [job(1, "iOS UI (phone)", "failure")], {}, None, [], [])
+    unread = plan(env, [job(1, "Mac performance", "failure")], {}, None, [], [])
     expect("an unreadable log is said", "its log could not be read" in unread[0][1][1], True)
-    build = plan(env, [job(1, "iOS", "failure")], {1: "no tests ran"}, None, [], [])
-    expect("a build failure files an issue naming the job", ("`iOS` ended as failure" in build[0][1][1], build[0][1][0]),
-           (True, "Nightly iOS UI: a job did not finish"))
-
-    dup = (
-        "2026-10-24T16:00:00.1Z Test Suite 'All tests' passed\n"
-        "2026-10-24T16:00:01.0Z capture-duplicates: these are the same bytes under different names, so one of them shows the wrong state:\n"
-        "2026-10-24T16:00:01.0Z   device-sheet-1-dark.png\n"
-        "2026-10-24T16:00:01.0Z   device-sheet-large-dark.png\n"
-        "2026-10-24T16:00:01.1Z capture-duplicates: these are the same bytes under different names, so one of them shows the wrong state:\n"
-        "2026-10-24T16:00:01.1Z   a-light.png\n"
-        "2026-10-24T16:00:01.1Z   a-dark.png\n"
-        "2026-10-24T16:00:01.2Z capture-duplicates: 30 captures, 2 groups the same under different names (0 contrast pairs)\n")
-    expect("duplicate groups are read", duplicate_groups(dup),
-           [["device-sheet-1-dark.png", "device-sheet-large-dark.png"], ["a-light.png", "a-dark.png"]])
-    expect("a clean log has none", duplicate_groups("capture-duplicates: 30 captures, 0 groups the same"), [])
-    gate = plan(env, [job(1, "iOS UI captures", "failure")], {1: dup}, None, [], [])
-    expect("a duplicates failure names the gate", gate[0][1][0], "Nightly iOS UI: captures show the same picture twice")
-    expect("and the pair", "`device-sheet-1-dark.png` = `device-sheet-large-dark.png`" in gate[0][1][1], True)
-    expect("and is not 'without a test verdict'", "without a test verdict" in gate[0][1][1], False)
+    build = plan(env, [job(1, "Rust", "failure")], {1: "no tests ran"}, None, [], [])
+    expect("a build failure files an issue naming the job", ("`Rust` ended as failure" in build[0][1][1], build[0][1][0]),
+           (True, "Nightly: a job did not finish"))
 
     calls = []
 

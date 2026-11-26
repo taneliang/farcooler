@@ -134,7 +134,7 @@ jobs:
       # measurement.
       #
       # Pinned by `go-version-file` rather than trusted to the image, for the
-      # reason release.yml's iOS job gives at its own copy of this step: an
+      # reason release.yml gives at its own copy of this step: an
       # image bump that drops Go fails with an error that never mentions Go.
       - uses: actions/setup-go@v5
         with:

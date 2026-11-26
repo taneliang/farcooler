@@ -301,10 +301,7 @@ struct CommitFiles: Decodable, Equatable {
 ///
 /// ## The shape
 ///
-/// Built by `farcooler_client::changes_json::file_diff_json`, which is the same
-/// function the phones reach over the FFI — so this decodes the same bytes
-/// `apps/ios/FarCooler/Changes.swift` decodes, and the two clients cannot
-/// disagree about what a hunk is.
+/// Decodes the hunk DTO from `farcooler_client::changes_json::file_diff_json`.
 ///
 /// Hunks are flattened on the way in, exactly as the phone flattens them: this
 /// pane draws one list and finds its own gaps from the jump between two line
@@ -342,10 +339,6 @@ struct FileDiff {
     /// Nil when the file is genuinely unchanged, which is the case the pane
     /// still answers with "No textual changes".
     ///
-    /// The four sentences are the phone's own, verbatim from `ChangesStore.reason`
-    /// in `apps/ios/FarCooler/Changes.swift`: the situation is identical on both
-    /// screens, and a Mac that phrased a submodule differently would be two
-    /// products describing one fact.
     var unsupportedNote: String? {
         switch unsupported {
         case nil: return nil

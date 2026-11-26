@@ -27,8 +27,7 @@ import SwiftUI
 // again. A person seeing two of those within a minute of each other had no way
 // to tell they were about the same thing.
 //
-// **It must typecheck for `arm64_32-apple-watchos`**, for the reason given in
-// `apps/ios/generate-project.py:274-281`: the watch compiles AgentKit one file
+// **It must typecheck for `arm64_32-apple-watchos`**, because the watch compiles AgentKit one file
 // at a time and never the package. Plain SwiftUI shapes and `Double`
 // arithmetic only.
 //

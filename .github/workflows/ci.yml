@@ -8,9 +8,6 @@
 # Rust builds one archive per platform: four full Linux shards and two native
 # Mac shards, alongside platform and feature checks.
 #
-# ov-1440: Mobile CI is paused. In ios, ios-ui-plan, ios-ui, android-build,
-# android-ui and android, remove the leading `false &&` from each job's `if`
-# to resume. The job definitions and their status names are kept for reuse.
 name: CI
 
 on:
@@ -48,8 +45,7 @@ jobs:
   # family flags. Tunnel and site run for every non-doc change (ov-1189);
   # docs/report-only groups skip both here and in the landing gate.
   #
-  # Judged against the nearest green CI run on main, not `before`, exactly as
-  # `ios-ui-plan` does: a code push whose run was cancelled or went red must
+  # Judged against the nearest green CI run on main, not `before`, a code push whose run was cancelled or went red must
   # not be waved through by a site-only push on top of it. The allowlist, and
   # its self-test (run in `wire`), are in scripts/ci-changes.py.
   changes:
@@ -63,7 +59,6 @@ jobs:
       non_docs: ${{ steps.changes.outputs.non_docs }}
       rust: ${{ steps.changes.outputs.rust }}
       apple: ${{ steps.changes.outputs.apple }}
-      android: ${{ steps.changes.outputs.android }}
       web: ${{ steps.changes.outputs.web }}
       relay: ${{ steps.changes.outputs.relay }}
       # Main's push of a commit that already passed CI on its landing branch
@@ -74,7 +69,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # Main's successful CI runs, as in `ios-ui-plan`. When gh fails the step
+      # Main's successful CI runs. When gh fails the step
       # records why in CANDIDATES_ERROR and everything runs.
       - name: List the green CI runs
         if: github.event_name == 'push'
@@ -214,13 +209,7 @@ jobs:
       # parser pinned to the test name it must find in a saved real failure,
       # since a parser that stops matching just finds nothing.
       - run: ./scripts/ci-flake-tally-test.sh
-      # The one retry an iOS UI shard gets (ov-449): on a simulator or runner
-      # failure only, never on an assertion, and red if the retry fails too.
-      - run: ./scripts/ios-ui-retry-test.sh
-      # One simulator per run (ov-679): a lease per device, freed when its
-      # holder dies, and a wait with a message when none is free.
-      - run: ./scripts/ios-ui-lease-test.sh
-      # No count in parentheses in the Mac's, the phones' or the shared
+      # No count in parentheses in the Mac's or the shared
       # package's copy (ov-101): its own patterns first, against cases it
       # must catch and cases it must pass, then the tree.
       - run: ./scripts/copy-lint.py --self-test
@@ -288,8 +277,7 @@ jobs:
           ./scripts/plan-layer-lint.py --self-test
           ./scripts/plan-layer-lint.py
       # No new swallowed call to the host (ov-167): a `try?` on core.call or
-      # runCLI, or an ignored runCatching/attempt or empty catch in the Android
-      # app's Kotlin. Existing ones are listed, each with its reason,
+      # runCLI. Existing ones are listed, each with its reason,
       # in scripts/swallow-lint-allow.txt.
       - run: ./scripts/swallow-lint.py --self-test
       - run: ./scripts/swallow-lint.py
@@ -323,12 +311,6 @@ jobs:
       # (ov-519): only the start and the screens call startOrchestratorNow.
       - run: ./scripts/charter-intercept-lint.py --self-test
       - run: ./scripts/charter-intercept-lint.py
-      # The iOS targets compile a hand-kept subset of AgentKit
-      # (apps/ios/generate-project.py). A shared file that names a type from a
-      # file the phone or watch doesn't compile builds on the Mac and breaks only
-      # there (ov-339).
-      - run: ./scripts/ios-agentkit-subset-lint.py --self-test
-      - run: ./scripts/ios-agentkit-subset-lint.py
       # Two lanes can't both take a migration number or a rate-limit namespace id
       # (ov-553): relay `NNNN_*.sql` run without a gap or a repeat, the store's
       # `migration_NNNN_` labels never repeat or go backwards, and the relay's
@@ -338,7 +320,7 @@ jobs:
       - run: ./scripts/migration-lint.py
       # The app decoders are generated from the Rust view models (ov-1035): the CLI is pinned and
       # cached by version (the cargo install is skipped when it is already there), the script
-      # rewrites the Swift, Kotlin and TypeScript wire types, and a difference from what is
+      # rewrites the Swift and TypeScript wire types, and a difference from what is
       # checked in (or a generated file that is not checked in at all) fails the run.
       - uses: actions/cache@v4
         with:
@@ -352,8 +334,8 @@ jobs:
       - name: The generated wire types are current
         run: |
           ./scripts/gen-wire-types.sh
-          git diff --exit-code -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift apps/android/app/src/main/java/com/farcooler/core/wire services/web/src/client/generated
-          test -z "$(git status --porcelain -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift apps/android/app/src/main/java/com/farcooler/core/wire services/web/src/client/generated)"
+          git diff --exit-code -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift services/web/src/client/generated
+          test -z "$(git status --porcelain -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift services/web/src/client/generated)"
 
   # The tunnel itself, which is Go, and which nothing in this workflow ran until
   # now.
@@ -421,8 +403,7 @@ jobs:
       # build tags, so formatting was never the gap; type-checking was.
       #
       # Running only at 0 would swap one hole for the other, since that is the
-      # setting that ignores `exports_cgo.go` — the archive the Apple and
-      # Android apps link. Neither setting alone covers this package.
+      # setting that ignores `exports_cgo.go` — the archive the Mac app links. Neither setting alone covers this package.
       #
       # `-count=1` so a cached result from a previous run is never mistaken for
       # this commit passing.
@@ -436,8 +417,8 @@ jobs:
   tunnel-helper:
     name: Tunnel helper (Go)
     # Capacity only (ov-1256): these short Linux checks use the slots after
-    # Rust/Android, reserving four simultaneous shards plus background work.
-    needs: [changes, rust-tests, android]
+    # the Rust tests, reserving four simultaneous shards plus background work.
+    needs: [changes, rust-tests]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -644,7 +625,7 @@ jobs:
         if: runner.os == 'Linux'
 
       # The line above is `--workspace` at DEFAULT features, and that word is
-      # the whole gap these six lines close: every `tailcat` feature in this
+      # the whole gap these five lines close: every `tailcat` feature in this
       # workspace is off by default, so the code behind them had never been
       # linted by anything. Not "less often" — never, since the features were
       # added.
@@ -667,16 +648,6 @@ jobs:
       # `go` off PATH, the same standard `cargo check -p farcooler-daemon
       # --features tailcat` below is held to.
       #
-      # Five of the six lint source no other line here reaches: a
-      # `cfg(feature = ...)` or `cfg(not(feature = ...))` item that the default
-      # build never compiles. `farcooler-jni` is the exception and is kept
-      # anyway — it has no feature-gated source of its own TODAY, so today it
-      # only re-lints what `--workspace` already did, but `--features tailcat`
-      # is what `scripts/build-android-libs.sh` and
-      # `scripts/build-ios-frameworks.sh` both ship that crate with, and the
-      # first `cfg` anybody writes there would otherwise land unlinted the same
-      # way these findings did. Each of the six was watched to go red on a
-      # mutation behind its own feature while `--workspace` above stayed green.
       - run: cargo clippy -p farcooler-tailcat --features helper --all-targets -- -D warnings
         if: runner.os == 'Linux'
       - run: cargo clippy -p farcooler-tailcat --features linked --all-targets -- -D warnings
@@ -686,8 +657,6 @@ jobs:
       - run: cargo clippy -p farcooler-daemon --features tailcat --all-targets -- -D warnings
         if: runner.os == 'Linux'
       - run: cargo clippy -p farcooler-client --features tailcat --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-      - run: cargo clippy -p farcooler-jni --features tailcat --all-targets -- -D warnings
         if: runner.os == 'Linux'
 
       # The `linked` backend on the target it actually ships on. The clippy
@@ -706,7 +675,7 @@ jobs:
       # what shipped once before this step existed — `c_char` is `u8` on ARM
       # Linux and a hardcoded `i8` compiled cleanly on this job's own host
       # while failing on `aarch64-unknown-linux-musl`, this crate's own
-      # release target and the same architecture Android ships on. The
+      # release target. The
       # second invocation below is the one that catches that: the host arm
       # of this matrix is darwin or x86_64 Linux, neither of which disagrees
       # with `i8`.
@@ -862,7 +831,6 @@ jobs:
 
   rust-tests:
     name: Rust tests (${{ matrix.shard }}/4)
-    # No Android input: the old Android wait only reserved runner capacity.
     # Short service/helper jobs now yield those slots to all four shards.
     needs: [changes, rust-build]
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-build.result == 'success' }}
@@ -967,7 +935,7 @@ jobs:
   # Build every Mac test target once, then shard the maintained native set.
   rust-macos-build:
     name: Rust native test archive (macOS)
-    # Start with Swift/iOS; the platform-check matrix yields this first slot.
+    # Start with Swift; the platform-check matrix yields this first slot.
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: macos-latest
@@ -1005,7 +973,7 @@ jobs:
   rust-macos-tests:
     name: Rust native tests (macOS ${{ matrix.shard }}/2)
     # The archive is the only artifact dependency. Waiting for both Swift jobs
-    # reserves two Mac slots together, even if Rust checks/iOS are still busy.
+    # reserves two Mac slots together, even if Rust checks are still busy.
     # Failure/skipping of Swift must not suppress these independent tests.
     needs: [changes, rust-macos-build, swift, swift-tests]
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result == 'success' }}
@@ -1452,306 +1420,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  ios:
-    name: iOS
-    # The plan says whether the UI shards will want this job's products. Not
-    # `success()`: a misplaced UI test class fails the plan, and that must not
-    # also stop the app from being built and checked here.
-    needs: [changes, ios-ui-plan]
-    if: ${{ false && (!cancelled() && needs.changes.outputs.apple != 'false') }}
-    # Xcode 27 on macOS 27. `macos-latest` is still macOS 26 with Xcode 26.6;
-    # Xcode 27 is only on this label, which GitHub calls a public preview.
-    # To go back, put `macos-latest` here again and drop the check step.
-    runs-on: xcode-27
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/ios-ui-build
-        with:
-          package: ${{ needs.ios-ui-plan.outputs.run }}
-
-      - run: ./scripts/import-ios-certificate-test.sh
-
-      - run: ./scripts/generator-test.sh
-
-
-  # Whether `ios-ui` runs, and that its class lists are complete.
-  #
-  # On Linux and in seconds, so a push or PR that touches nothing the iOS app is
-  # built from does not hold an `xcode-27` runner (the pool canary and release
-  # draw on too) for the smoke set.
-  # The paths are what the app compiles (apps/ios, AgentKit under
-  # apps/shared), the crates the xcframeworks link (farcooler-client and its
-  # path dependencies core, fence, protocol, tailcat and transport, plus
-  # farcooler-vt, per `cargo metadata`), the .proto protocol compiles, the
-  # shared fixtures, and this job's own scripts and workflow.
-  #
-  # PUSHES TO MAIN FILTER TOO, comparing the push with the nearest ancestor whose
-  # CI run on main was green, not with its own `before`: this workflow cancels a
-  # run when the next push lands, so an iOS change whose run was cancelled (or
-  # went red) must still be tested by the next green-bound run. With no green
-  # ancestor in the history, or a range that cannot be computed, the smoke set
-  # still runs (scripts/ios-ui-plan.py). What is lost: nothing the nightly run
-  # does not catch. The full suite runs there on whatever is on main, whatever
-  # the paths say (ov-534).
-  #
-  # `ios-ui-shards.py --check` runs whatever the paths say: a UI test class
-  # placed in no shard and not in its LOCAL or CAPTURES list fails here, which is
-  # how a class added beside another in one file cannot quietly go unrun, and it
-  # holds this file and nightly.yml to the shape the tiers need.
-  ios-ui-plan:
-    name: iOS UI plan
-    needs: changes
-    if: ${{ false && (!cancelled() && needs.changes.outputs.proven != 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      run: ${{ steps.paths.outputs.run }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Every UI test class is placed
-        run: ./scripts/ios-ui-shards.py --check
-      - run: ./scripts/ios-ui-shards.py --self-test
-      - run: python3 scripts/ci-macos-capacity.py --self-test
-      - run: ./scripts/ios-ui-pick-simulator.py --self-test
-      - name: List the green CI runs
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          if gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100" \
-            --jq '.workflow_runs[] | {head_sha, created_at}' > "$RUNNER_TEMP/green.ndjson" 2> "$RUNNER_TEMP/gh.err"; then
-            echo "$(wc -l < "$RUNNER_TEMP/green.ndjson") green CI runs listed"
-          else
-            why="$(head -c 200 "$RUNNER_TEMP/gh.err" | tr '\n' ' ')"
-            echo "CANDIDATES_ERROR=${why:-gh exited non-zero}" >> "$GITHUB_ENV"
-          fi
-      - name: Decide whether the UI tests run
-        id: paths
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          AFTER: ${{ github.event.after }}
-          CANDIDATES: ${{ runner.temp }}/green.ndjson
-        run: ./scripts/ios-ui-plan.py
-      - run: ./scripts/ios-ui-plan.py --self-test
-
-  # The smoke set: the one iOS UI job a push runs (ov-534, owner, Oct 14).
-  #
-  # THREE TIERS. A push to main and a pull request run unit and integration
-  # tests everywhere (Rust, AgentKit, Mac, Android, wire, lints) and this one
-  # job, the SMOKE list in scripts/ios-ui-shards.py: nine tests across launch,
-  # the workspace screen, the composer, the Plan and Needs You, 184 s of tests
-  # by their seconds in main run 38563769221, so about 7.3 to 10.6 minutes as a
-  # job once the 252 to 452 s of download, boot and first launch are added. The
-  # train gate adds the UI classes a diff touches. The full suite, all five
-  # shards, and the capture classes run nightly (nightly.yml) against whatever
-  # is on main then, because things land on main at every hour and there is no
-  # last train to hang it on. A red night files a GitHub issue naming the
-  # classes and the commits since the last green night.
-  #
-  # It used to be five shards (25 to 34 minutes each, 271 app-launching test
-  # methods in 40 classes) on every push. Each launches the app on an in-app
-  # harness (`-phone-harness` and the like) and needs a simulator and nothing
-  # else; a live-runner test that slipped in would skip with "NO LIVE RUNNER:",
-  # and scripts/ios-ui-tests.sh turns that red.
-  #
-  # `!cancelled()` and not the implied `success()`: a red `ios` job that
-  # still uploaded its products (one of its script tests failed after the build)
-  # leaves this job to run, and a build that produced nothing makes it fail on
-  # the download, saying so, rather than skip.
-  ios-ui:
-    name: iOS UI (smoke)
-    needs: [changes, ios-ui-plan, ios]
-    if: ${{ false && (!cancelled() && needs.changes.outputs.apple != 'false' && needs.ios-ui-plan.outputs.run == 'true') }}
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/ios-ui-shard
-        with:
-          shard: smoke
-
-  android-build:
-    name: Android ${{ matrix.part }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        part: [unit tests, release build]
-    needs: changes
-    if: ${{ false && (!cancelled() && needs.changes.outputs.android != 'false') }}
-    runs-on: ubuntu-latest
-    # 40 (ov-1056): train 385 was cancelled at 25 after green runs of 16.6-24.3 min (last five on main, gh run view, Nov 9). Across them the Rust build for the phone went 1.7 to 2.8 min, Test 1.8 to 2.3, the release APK 2.4 to 3.8, and the Robolectric UI tests 9.1 to 12.8. 40 is 65% over the slowest.
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # `versionCode` is `git rev-list --count HEAD` through
-          # scripts/version.sh, which refuses a shallow clone outright rather
-          # than silently emitting 1 — so without this the Gradle configure step
-          # fails instead of stamping a build number that would go backwards.
-          fetch-depth: 0
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Install the NDK
-        if: matrix.part == 'release build'
-        run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            'ndk;29.0.14206865' 'platforms;android-37.1' 'build-tools;37.0.0'
-
-      - uses: actions/setup-go@v5
-        if: matrix.part == 'release build'
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          # The module lives under crates/, and setup-go looks for go.sum at
-          # the root by default: without this every run warned "Dependencies
-          # file is not found", restored nothing and built the tunnel cold
-          # (about a minute in each job that builds it; ov-301).
-          cache-dependency-path: crates/tailcat/go/go.sum
-
-      - name: Build the Rust core and the tunnel for Android
-        if: matrix.part == 'release build'
-        run: ./scripts/build-android-libs.sh
-
-      - name: Test
-        if: matrix.part == 'unit tests'
-        working-directory: apps/android
-        run: ./gradlew testInstrumentedUnitTest --configuration-cache
-
-      - name: Build, including the instrumented test bundle
-        if: matrix.part == 'release build'
-        working-directory: apps/android
-        run: ./gradlew assembleDebug assembleAndroidTest --configuration-cache
-
-
-      - name: Build the release APK
-        if: matrix.part == 'release build'
-        working-directory: apps/android
-        run: ./gradlew assembleRelease --configuration-cache
-
-  android-ui:
-    name: Android UI tests (${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        shard: [first, rest]
-    # When mobile CI resumes, share one Linux slot with the Android build.
-    needs: [changes, android-build]
-    if: ${{ false && (!cancelled() && needs.changes.outputs.android != 'false') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: android-host
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Install Android SDK
-        run: |
-          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            'platforms;android-37.1' 'build-tools;37.0.0'
-      - name: Build the Rust core for the host
-        run: cargo build -p farcooler-jni
-
-      - uses: actions/setup-java@v4
-        id: jdk21
-        with:
-          distribution: temurin
-          java-version: 21
-      - name: UI tests (Robolectric)
-        working-directory: apps/android
-        env:
-          CAPTURE_JDK: ${{ steps.jdk21.outputs.path }}
-        run: |
-          ./gradlew testInstrumentedUnitTest \
-            -Pfarcooler.captures \
-            -Pfarcooler.captureShard=${{ matrix.shard }} \
-            "-Pfarcooler.captureJdk=$CAPTURE_JDK" \
-            "-Pfarcooler.nativeLibDir=$GITHUB_WORKSPACE/target/debug" \
-            --max-workers=2 --configuration-cache
-      # Gradle prints no test count, and a filter that matches nothing passes.
-      # Read the result files, print the count, and fail on none, or on a
-      # missing `NativeAgentViewTest` or `AppearanceViewTest`, which must run.
-      - name: Count the UI tests that ran
-        if: success() || failure()
-        working-directory: apps/android/app/build/test-results/testInstrumentedUnitTest
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          python3 - <<'PY'
-          import glob, os, xml.etree.ElementTree as ET
-          total = failed = skipped = 0
-          classes = []
-          for f in sorted(glob.glob("TEST-com.farcooler.capture.*.xml")):
-              r = ET.parse(f).getroot()
-              n = int(r.get("tests"))
-              total += n
-              failed += int(r.get("failures")) + int(r.get("errors"))
-              skipped += int(r.get("skipped"))
-              classes.append(r.get("name").rsplit(".", 1)[-1])
-              print(f"{r.get('name')}: {n} tests")
-          print(f"UI tests that ran: {total} in {len(classes)} classes, {failed} failed, {skipped} skipped")
-          # AppearanceViewTest holds the Appearance setting's effect (ov-690).
-          required = ("AppearanceViewTest",) if os.environ["SHARD"] == "first" else ("NativeAgentViewTest",)
-          if total == 0 or any(c not in classes for c in required):
-              raise SystemExit("The capture/UI tests did not run; " + " and ".join(required) + " must.")
-          PY
-
-  # Preserve the existing required Android check: all matrix jobs must pass,
-  # unless the unchanged changes filter skipped them.
-  android:
-    name: Android
-    needs: [changes, android-build, android-ui]
-    if: ${{ false && (always()) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check Android jobs
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
-          BUILD_RESULT: ${{ needs.android-build.result }}
-          UI_RESULT: ${{ needs.android-ui.result }}
-        run: |
-          if [[ "$BUILD_RESULT" == success && "$UI_RESULT" == success ]] || \
-             [[ "$CHANGES_RESULT" == success && "$ANDROID_CHANGED" == false && \
-                "$BUILD_RESULT" == skipped && "$UI_RESULT" == skipped ]]; then
-            exit 0
-          fi
-          echo "Android build: $BUILD_RESULT; Android UI: $UI_RESULT"
-          exit 1
-
   relay:
     name: Relay
     # Capacity only: yield short Linux checks to Rust shards (ov-1256).
     runs-on: ubuntu-latest
-    needs: [changes, rust-tests, android]
+    needs: [changes, rust-tests]
     if: ${{ !cancelled() && needs.changes.outputs.relay != 'false' }}
     timeout-minutes: 5
     defaults:
@@ -1785,7 +1458,7 @@ jobs:
   site:
     name: Site
     # Capacity only: yield short Linux checks to Rust shards (ov-1256).
-    needs: [changes, rust-tests, android]
+    needs: [changes, rust-tests]
     if: ${{ !cancelled() && needs.changes.outputs.non_docs != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

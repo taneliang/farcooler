@@ -11,14 +11,8 @@
 3305 crates/client/src/ffi.rs
 3245 crates/store/src/tasks.rs
 3037 apps/macos/Sources/FarCooler/DaemonClient.swift
-2943 apps/ios/FarCooler/ChangesView.swift
 2605 apps/macos/Sources/FarCooler/ChangesPane.swift
-2506 apps/ios/FarCooler/TerminalView.swift
 2437 crates/daemon/src/rpc.rs
-2282 apps/ios/FarCooler/Connection.swift
-2281 apps/android/app/src/main/java/com/farcooler/net/Connection.kt
-2251 apps/ios/FarCooler/TerminalSession.swift
-2115 apps/android/app/src/main/java/com/farcooler/ui/ChangesScreen.kt
 1962 crates/client/src/session.rs
 1957 crates/core/src/feed.rs
 1856 apps/shared/AgentKit/Sources/AgentKit/FleetSnapshot.swift
@@ -26,7 +20,5 @@
 1800 crates/store/src/migrate.rs
 1752 crates/core/src/activity.rs
 1665 apps/macos/Sources/FarCooler/TaskBoard.swift
-1643 apps/android/app/src/main/java/com/farcooler/net/TerminalSession.kt
 1634 crates/daemon/src/hook_install.rs
 1623 apps/macos/Sources/FarCooler/ChangesModel.swift
-1605 apps/ios/FarCooler/Changes.swift

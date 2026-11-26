@@ -459,7 +459,7 @@ exec "$program" "$@"
 /// names ONE program by absolute path that every agent launch runs in place of
 /// the agent, with the agent's name and arguments after it — the same shape as
 /// the test stub. It exists for fixtures that must open a real agent PANE
-/// without ever starting a real agent: `scripts/demo-host.sh` and the client
+/// without ever starting a real agent: the client
 /// crate's real-daemon tests. Named by absolute path at the launch itself
 /// because resolving a bare `claude` goes through the pane's login shell,
 /// whose search order (`/etc/paths` first on macOS, then its own config) no

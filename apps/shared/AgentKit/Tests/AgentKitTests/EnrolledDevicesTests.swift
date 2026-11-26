@@ -6,7 +6,7 @@ import Testing
 // Who added each device, and what revoking one offers (ov-855).
 //
 // Run by `swift test --package-path apps/shared/AgentKit`. Android mirrors
-// these in `apps/android/app/src/test/java/com/farcooler/model/EnrolledDevicesTest.kt`.
+// these in the former Android test.
 
 private let answer = Data(
     """

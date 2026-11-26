@@ -31,13 +31,11 @@ class EvidenceTest(unittest.TestCase):
         self.repo.mkdir()
         self.scripts = self.repo / "scripts"
         self.scripts.mkdir()
-        for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "process_guard.py", "heavy_lock.py", "ci-changes.py", "ios-ui-plan.py", "gate-summary-check.py"):
+        for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "process_guard.py", "heavy_lock.py", "ci-changes.py", "gate-summary-check.py"):
             shutil.copyfile(ROOT / "scripts" / name, self.scripts / name)
-        (self.repo / ".github/actions/ios-ui-build").mkdir(parents=True)
-        (self.repo / ".github/actions/ios-ui-build/action.yml").write_text("runs:\n  steps:\n")
-        (self.repo / ".github/workflows").mkdir()
+        (self.repo / ".github/workflows").mkdir(parents=True)
         jobs = []
-        extra_jobs = ["ios-ui-plan", "android-build", "android-ui", "tunnel-helper",
+        extra_jobs = ["tunnel-helper",
                       "web-tests", "web-bundles"]
         for job in [j for j in evidence.load_lane().JOBS if j != "doc-comments"] + extra_jobs:
             jobs.append(f"  {job}:\n    steps:\n      - run: printf '{job} output\\n'\n")
@@ -346,48 +344,6 @@ class EvidenceTest(unittest.TestCase):
                                             self.repo, tmp, self.root / "socket.log")
         self.assertEqual(row["exit"], 23)
         self.assertEqual((self.root / "socket.log").read_text(), "raw error\n")
-
-    def test_android_public_sdk_ndk_metadata_preflight(self):
-        sdk = self.root / "sdk"
-        ndk = sdk / "ndk/29.0.14206865"
-        host = "darwin-x86_64" if sys.platform == "darwin" else "linux-x86_64"
-        bin_dir = ndk / "toolchains/llvm/prebuilt" / host / "bin"
-        public = [ndk / "source.properties", sdk / "platforms/android-37.1/android.jar",
-                  sdk / "build-tools/37.0.0/source.properties"]
-        public += [sdk / "build-tools/37.0.0" / n for n in ("aapt2", "zipalign", "apksigner")]
-        public += [bin_dir / n for n in ("aarch64-linux-android37-clang", "clang", "llvm-ar")]
-        for path in public:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("public fixture metadata\n")
-            path.chmod(0o755)
-        shutil.copyfile(ROOT / "scripts/android-ndk.sh", self.scripts / "android-ndk.sh")
-        lane = evidence.load_lane()
-        plans = {"android": [lane.Step("android", "SDK install", "sdkmanager 'ndk;29.0.14206865' 'platforms;android-37.1' 'build-tools;37.0.0'", skip="CI setup"),
-                             lane.Step("android", "native build", "./scripts/build-android-libs.sh")]}
-        env = evidence.android_environment({"PATH": self.env["PATH"], "ANDROID_HOME": str(sdk)}, plans)
-        self.assertEqual(env["ANDROID_NDK_HOME"], str(ndk))
-        with self.assertRaisesRegex(ValueError, "differs"):
-            evidence.android_environment({**env, "ANDROID_NDK_HOME": str(self.root / "another-ndk")}, plans)
-        declared = self.root / "declared-public-input"
-        declared.write_text("immutable SDK/native/cache fixture")
-        declaration = {"schema": 1, "jobs": {"android": {"tools": ["sh"], "sdk": [str(declared)],
-                                                       "cache": [str(declared)], "native": [str(declared)]}}}
-        # Isolate SDK discovery without invoking Rust/Go/JDK tools. Production
-        # mandatory-tool policy stays intact; this fixture never builds anything.
-        with patch.dict(evidence.JOB_TOOLS, {"android": ["sh"]}):
-            original = evidence.prerequisites(lane, self.repo, ["android"], plans, {"android": env}, declaration)
-            compiler = bin_dir / "clang"
-            compiler.write_text("different selected compiler")
-            changed = evidence.prerequisites(lane, self.repo, ["android"], plans, {"android": env}, declaration)
-            self.assertNotEqual(original, changed)
-            for path in (sdk / "platforms/android-37.1/android.jar", sdk / "build-tools/37.0.0/aapt2", bin_dir / "llvm-ar", declared):
-                with self.subTest(missing=str(path)):
-                    saved = path.read_bytes()
-                    path.unlink()
-                    with self.assertRaises((ValueError, subprocess.CalledProcessError)):
-                        evidence.prerequisites(lane, self.repo, ["android"], plans, {"android": env}, declaration)
-                    path.write_bytes(saved)
-                    path.chmod(0o755)
 
     def test_pending_capture_and_lock_refuse_old_green(self):
         self.green()

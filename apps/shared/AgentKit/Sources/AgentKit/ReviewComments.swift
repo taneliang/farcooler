@@ -4,7 +4,7 @@ import Foundation
 // What the reader wants to tell the agent about the diff, and how it gets
 // there.
 //
-// Written for the phone, in `apps/ios/FarCooler/ChangesReview.swift`, and moved
+// Written for the phone, and moved
 // here whole when the Mac's diff pane grew the same feature. The reasoning in
 // each doc comment below is the phone's and is kept as it was argued: comments
 // are ANCHORED so a sentence has a referent, they are BATCHED so an agent gets

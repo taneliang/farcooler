@@ -5,7 +5,7 @@ use std::path::Path;
 /// Failure is advisory: indexing must not prevent a run from starting.
 pub(super) async fn exclude_builds(tree: &Path) {
     for relative in ["target", "build", ".build", "crates/web/target", "apps/macos/.build", "apps/macos/build",
-        "apps/ios/build", "apps/shared/AgentKit/.build", "apps/android/build", "apps/android/app/build"] {
+        "apps/shared/AgentKit/.build"] {
         let probe = format!("{relative}/");
         if !crate::git::git(tree, &["check-ignore", "--quiet", "--no-index", &probe]).await.is_ok_and(|r| r.ok) { continue; }
         let mut path = tree.to_path_buf();

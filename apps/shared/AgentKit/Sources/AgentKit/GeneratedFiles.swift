@@ -2,7 +2,7 @@ import Foundation
 
 // Which changed files a tool wrote, and where they go in a review.
 //
-// Written for the phone in `apps/ios/FarCooler/Changes.swift` and moved here
+// Written for the phone  and moved here
 // whole when the Mac's diff pane needed the same answer. The reasoning in the
 // doc comments below is the phone's and is kept as it was argued; what changed
 // in the move is recorded where it changed.
@@ -105,9 +105,7 @@ public enum GeneratedFile {
         "Cargo.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb",
         "Gemfile.lock", "Podfile.lock", "poetry.lock", "uv.lock", "composer.lock",
         "go.sum", "Package.resolved", "flake.lock", "gradle.lockfile", "mix.lock",
-        // An .xcodeproj is generated state in this repository specifically —
-        // `apps/ios/generate-project.py` writes it — and it is the file that
-        // most often makes an iOS branch look twice its size.
+        // Project files from Xcode project generators.
         "project.pbxproj",
     ]
 

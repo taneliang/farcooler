@@ -221,8 +221,7 @@ public enum TaskDecisionActions {
 /// with no terminal or no status, which is a task notice or a push from a
 /// runner too old to send a status. Here rather than in the extension so
 /// AgentKit's tests can decode `test/fixtures/contracts/push/apns/` with the
-/// same code the extension runs (ov-121). Lives in this file because the
-/// extension already compiles it (`apps/ios/generate-project.py`).
+/// shared decoder (ov-121).
 public struct AgentPush: Equatable, Sendable {
     public let terminal: String
     public let status: String

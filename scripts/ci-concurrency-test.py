@@ -48,7 +48,7 @@ class RustSchedulingTests(unittest.TestCase):
         # prevent its consumers, not the result of Swift or Android checks.
         for job in ("rust", "rust-macos-tests", "relay", "site", "tunnel-helper"):
             self.assertIn("!cancelled()", jobs[job]["if"])
-            self.assertNotRegex(jobs[job]["if"], r"needs\.(?:swift|android)[^ ]*\.result")
+            self.assertNotRegex(jobs[job]["if"], r"needs\.swift[^ ]*\.result")
 
 
 class CapacityAndYieldTests(unittest.TestCase):

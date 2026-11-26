@@ -20,7 +20,7 @@ The rule:
 
 What counts: every tracked or untracked-but-not-ignored source file, except
 
-  - tests: a file under a tests/test/Tests/androidTest/*UITests directory, or
+  - tests: a file under a tests/test/Tests/directory, or
     named *Tests.swift, *Test.kt, *.test.ts. A test file is a flat list of
     independent cases that nobody reads top to bottom, and its length tracks
     coverage, which this check shouldn't push against. A Rust file's inline
@@ -47,7 +47,7 @@ MANIFEST = ROOT / "scripts" / "file-size-budget.txt"
 BUDGET = 1500
 
 SOURCE_SUFFIXES = {".rs", ".swift", ".kt", ".kts", ".ts", ".tsx", ".mts", ".cts"}
-TEST_DIRS = {"tests", "test", "Tests", "androidTest"}
+TEST_DIRS = {"tests", "test", "Tests"}
 TEST_SUFFIXES = ("Tests.swift", "Test.kt", ".test.ts", ".test.tsx", ".spec.ts")
 VENDOR_DIR = "vendor"
 
@@ -208,15 +208,10 @@ def self_test() -> int:
     for path, want in [
         ("crates/daemon/src/service.rs", True),
         ("apps/macos/Sources/FarCooler/ContentView.swift", True),
-        ("apps/android/app/src/main/java/com/farcooler/net/Connection.kt", True),
         ("services/relay/src/index.ts", True),
-        ("apps/android/app/build.gradle.kts", True),
         ("crates/daemon/tests/rpc_over_socket.rs", False),
         ("services/relay/test/relay.test.ts", False),
         ("apps/macos/Tests/CeremonyTests/BoardSidebarTests.swift", False),
-        ("apps/ios/FarCoolerUITests/Flow.swift", False),
-        ("apps/android/app/src/test/java/com/farcooler/X.kt", False),
-        ("apps/android/app/src/androidTest/java/com/farcooler/X.kt", False),
         ("apps/shared/AgentKit/Sources/AgentKit/FooTests.swift", False),
         ("vendor/claude-sdk.d.ts", False),
         ("crates/rtc/vendor/webrtc-0.21.1/src/peer_connection/mod.rs", False),

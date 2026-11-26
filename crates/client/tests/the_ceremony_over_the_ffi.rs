@@ -11,7 +11,7 @@ use std::ffi::CString;
 
 use farcooler_client::ffi::{
     farcooler_client_ceremony_accept, farcooler_client_ceremony_offer,
-    farcooler_client_ceremony_reply, farcooler_client_ceremony_scan, farcooler_client_fingerprint,
+    farcooler_client_ceremony_reply, farcooler_client_ceremony_scan,
     farcooler_client_mint_node_key,
 };
 use serde_json::Value;
@@ -496,8 +496,7 @@ fn minting_without_a_linked_tunnel_refuses_rather_than_returning_an_empty_pair()
 ///
 /// `cargo rustc`, not a global `RUSTFLAGS`: `-l static=` bundles the archive
 /// into whichever crate it is attached to, and applied to every crate in the
-/// graph it produces gigabytes of duplicated objects. See
-/// `scripts/build-ios-frameworks.sh`, where that was found by measuring one.
+/// graph it produces gigabytes of duplicated objects.
 #[test]
 #[cfg(feature = "tailcat")]
 fn a_linked_build_mints_a_pair_the_fence_and_the_ceremony_both_accept() {
@@ -548,57 +547,7 @@ fn minting_reports_the_size_before_it_writes() {
     assert_eq!(tiny, [0; 4], "a truncated key pair is worse than none");
 }
 
-/// The fingerprint on the confirmation screen is the one the reply is addressed
-/// to — the same string, from the same computation.
-///
-/// It has to be an entry point of its own. Without one the app got its
-/// `SHA256:…` by building a throwaway reply to its own offer with no runners in
-/// it and reading `target` out — which works, and means the screen showing a
-/// human which device they are about to trust depends on a side effect of the
-/// leg-two builder. Two ways to compute one fingerprint is two fingerprints the
-/// day one of them changes.
-#[test]
-fn the_fingerprint_entry_point_agrees_with_the_target_a_reply_is_addressed_to() {
-    let key = CString::new(KEY_A).unwrap();
-    let shown = text(|out, capacity| unsafe {
-        farcooler_client_fingerprint(key.as_ptr(), out, capacity)
-    });
-    assert!(shown.starts_with("SHA256:"), "{shown} is not what a person reads on screen");
-
-    let offer = an_offer("iPhone", "acct_1", KEY_A);
-    let reply: Value = serde_json::from_str(&a_reply(&offer)).expect("json");
-    assert_eq!(reply["target"], shown, "the screen and the reply name different devices");
-}
-
-/// Something that is not a public key has no fingerprint, and gets no guess.
-#[test]
-fn a_fingerprint_of_something_that_is_not_a_key_is_nothing() {
-    let junk = CString::new("not a key").unwrap();
-    let mut buffer = vec![0u8; 256];
-    let n =
-        unsafe { farcooler_client_fingerprint(junk.as_ptr(), buffer.as_mut_ptr(), buffer.len()) };
-    assert_eq!(n, 0, "an unreadable key must not produce a fingerprint");
-    assert_eq!(unsafe { farcooler_client_fingerprint(std::ptr::null(), std::ptr::null_mut(), 0) }, 0);
-}
-
-/// The buffer contract again, on the newest entry point: NULL asks the size,
-/// and a short buffer is written nothing.
-#[test]
-fn the_fingerprint_follows_the_same_buffer_contract() {
-    let key = CString::new(KEY_A).unwrap();
-    let needed =
-        unsafe { farcooler_client_fingerprint(key.as_ptr(), std::ptr::null_mut(), 0) };
-    assert!(needed > "SHA256:".len());
-
-    let mut tiny = [0u8; 8];
-    let again =
-        unsafe { farcooler_client_fingerprint(key.as_ptr(), tiny.as_mut_ptr(), tiny.len()) };
-    assert_eq!(again, needed);
-    assert_eq!(tiny, [0; 8], "a truncated fingerprint is a different fingerprint");
-}
-
-/// A UI bug must not take down the app, here as everywhere else at this
-/// boundary.
+/// Invalid arguments must be refused at the C boundary.
 #[test]
 fn null_arguments_are_survivable() {
     let mut buffer = vec![0u8; 1024];

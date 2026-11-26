@@ -8,7 +8,7 @@ import Foundation
 /// that exercises it is `FarCoolerUITests` — which CI builds and never
 /// executes (`.github/workflows/ci.yml`, "Build, including the UI test
 /// bundle"). Android's half of this same fix has had a unit test since the day
-/// it landed, `apps/android/app/src/test/java/com/farcooler/net/TerminalScrollbackTest.kt`,
+/// it landed,
 /// and the phone's half has had none: the one line that makes a polled pane
 /// scrollable at all was guarded on one platform out of two.
 ///
@@ -26,7 +26,7 @@ import Foundation
 /// **And the suite would not go red for either.** Every scroll assertion in
 /// `TerminalScrollTests` stands on a pane that HAS scrollback, so losing this
 /// ask does not fail one of them — it turns all of them into skips, and
-/// `scripts/ios-ui-tests.sh` only refuses a run in which NOTHING executed. That
+/// the former UI test wrapper refused a run only when no tests executed. That
 /// is this repo's own defining failure, and the reason the guard is a unit test
 /// in a package CI actually runs rather than a comment above the call site.
 public enum TerminalScreenAsk {

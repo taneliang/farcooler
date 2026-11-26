@@ -338,12 +338,10 @@ def canary_gate_problems(text):
     for job, keys in jobs.items():
         if job == gate:
             continue
-        # macOS waits for iOS only to share one runner. A failed/disabled iOS
-        # build may not hide the independent Mac shipment; wire and Linux must
-        # explicitly pass before bypassing the implicit success() condition.
+        # Keep the Mac shipment guarded by the wire and Linux results.
         mac_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.build == 'true' }}"
         safe_mac = (job == "macos" and keys.get("if") == mac_gate
-                    and {"wire", "linux", "plan", "ios"} <= needs_of(keys.get("needs")))
+                    and {"wire", "linux", "plan"} <= needs_of(keys.get("needs")))
         runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}"
         safe_runner = (job == "mac-runner" and keys.get("if") == runner_gate
                        and {"wire", "plan", "linux", "macos"} <= needs_of(keys.get("needs")))
@@ -520,7 +518,7 @@ def canary_trigger_problems(text):
         if step.startswith("- uses: actions/checkout") and not re.search(r"^ref: main$", step, re.M):
             problems.append("`plan`'s checkout must be `ref: main`")
     # A run that does not build must not cancel one that does.
-    for job in ("linux", "quiet", "ios", "macos"):
+    for job in ("linux", "quiet", "macos"):
         conc = jobs.get(job, {}).get("concurrency", "")
         if "cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}" not in conc:
             problems.append(f"`{job}`'s concurrency must cancel only when `needs.plan.outputs.build == 'true'`, so a skipped job cannot cancel a build")
@@ -878,9 +876,7 @@ def self_test():
     # And the gate check itself, against the ways a gate is lost while every
     # `needs` line still reads correctly, plus a valid spelling it must accept.
     gate_cases = [
-        ("ios's needs removed", "    runs-on: xcode-27\n    needs: [wire, plan, quiet]\n", "    runs-on: xcode-27\n    needs: plan\n", 1),
-        ("macos's needs removed", "    needs: [linux, plan, quiet, ios, wire]\n", "    needs: plan\n", 1),
-        ("always() on ios", "    if: needs.plan.outputs.build == 'true' && vars.CANARY_TESTFLIGHT == 'true'\n", "    if: always() && vars.CANARY_TESTFLIGHT == 'true'\n", 1),
+        ("macos's needs removed", "    needs: [linux, plan, quiet, wire]\n", "    needs: plan\n", 1),
         ("!cancelled() on linux", "  linux:\n    needs: [wire, plan]\n    if: needs.plan.outputs.build == 'true' || needs.plan.outputs.runner == 'true'\n", "  linux:\n    needs: [wire, plan]\n    if: ${{ !cancelled() }}\n", 1),
         ("|| true on the lint", "--channel canary --since-baseline\n", "--channel canary --since-baseline || true\n", 1),
         ("continue-on-error on the lint job", "  wire:\n    name: Wire compatibility\n", "  wire:\n    name: Wire compatibility\n    continue-on-error: true\n", 1),
@@ -889,7 +885,7 @@ def self_test():
         ("--since-baseline dropped", "--channel canary --since-baseline\n", "--channel canary\n", 1),
         ("a shallow checkout", "          fetch-depth: 0\n      - run: ./scripts/proto-lint.py --self-test\n",
          "      - run: ./scripts/proto-lint.py --self-test\n", 1),
-        ("needs as a flow list", "    needs: [linux, plan, quiet, ios, wire]\n", "    needs: [wire, linux, plan, quiet, ios]\n", 0),
+        ("needs as a flow list", "    needs: [linux, plan, quiet, wire]\n", "    needs: [wire, linux, plan, quiet]\n", 0),
         ("a new job that skips the lint", "\njobs:\n", "\njobs:\n  extra:\n    needs: plan\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: echo\n", 1),
     ]
     gate_cases.append(("Mac app ships after failed wire",
@@ -928,7 +924,6 @@ def self_test():
         ("github.sha in the release notes", "commit/${{ needs.plan.outputs.sha }}", "commit/${{ github.sha }}", 1),
         ("the macOS checkout's ref deleted", "          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: dtolnay/rust-toolchain@stable\n      - uses: Swatinem/rust-cache@v2\n\n      # Go, for the tunnel",
          "          fetch-depth: 0\n      - uses: dtolnay/rust-toolchain@stable\n      - uses: Swatinem/rust-cache@v2\n\n      # Go, for the tunnel", 1),
-        ("the iOS checkout's ref deleted", "          ref: ${{ needs.plan.outputs.sha }}\n          # `git rev-list", "          # `git rev-list", 1),
         ("the wire checkout's ref deleted", "          # The commit CI passed, not main's head.\n          ref: ${{ needs.plan.outputs.sha }}\n", "", 1),
         ("the linux call's ref deleted", "      channel: canary\n      ref: ${{ needs.plan.outputs.sha }}\n", "      channel: canary\n", 1),
         ("plan's checkout off main", "          ref: main\n          fetch-depth: 0\n      # Main's successful", "          fetch-depth: 0\n      # Main's successful", 1),
@@ -936,7 +931,6 @@ def self_test():
         ("head_branch dropped from the gate", "      github.event.workflow_run.head_branch == 'main' &&\n", "", 1),
         ("branches: [main] dropped", "    branches: [main]\n", "", 1),
         ("linux cancels unconditionally", "      group: canary-linux\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "      group: canary-linux\n      cancel-in-progress: true\n", 1),
-        ("ios cancels unconditionally", "      group: canary-ios\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "      group: canary-ios\n      cancel-in-progress: true\n", 1),
         ("macos cancels unconditionally", "      group: canary-macos\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "      group: canary-macos\n      cancel-in-progress: true\n", 1),
         ("quiet cancels unconditionally", "      group: canary-quiet\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "      group: canary-quiet\n      cancel-in-progress: true\n", 1),
         ("quiet loses its own group", "    concurrency:\n      group: canary-quiet\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "", 1),

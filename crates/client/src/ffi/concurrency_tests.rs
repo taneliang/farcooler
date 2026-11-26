@@ -178,46 +178,6 @@ fn a_keystroke_is_answered_while_a_slow_diff_is_outstanding() {
 }
 
 #[test]
-fn a_key_typed_during_a_paste_arrives_after_it() {
-    // The path a paste types is the end of the paste, and a key typed while
-    // the image uploads was typed after it. The runner keeps one pane's
-    // requests in order, but a paste is several: a key sent while the first
-    // chunk is with the runner would land between two chunks, ahead of the
-    // path.
-    let rig = rig();
-    let terminal = uuid::Uuid::now_v7();
-    let image = vec![7u8; farcooler_protocol::PASTE_CHUNK_BYTES * 2 + 1];
-    let pasted = unsafe {
-        farcooler_client_paste_file(
-            rig.handle,
-            std::ffi::CString::new(terminal.to_string()).unwrap().as_ptr(),
-            c"shot.png".as_ptr(),
-            c"image/png".as_ptr(),
-            image.as_ptr(),
-            image.len(),
-        )
-    };
-    until(&rig.stalls.pasting);
-    let typed = call(rig.handle, "terminal.write", json!({ "terminal": terminal.to_string(), "hex": "78" }));
-    rig.stalls.paste.notify_one();
-
-    let mut waiting = vec![pasted, typed];
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !waiting.is_empty() {
-        assert!(Instant::now() < deadline, "unanswered: {waiting:?}");
-        match unsafe { farcooler_client_poll(rig.handle).as_ref() } {
-            Some(line) => {
-                let line = unsafe { CStr::from_ptr(line) }.to_str().unwrap();
-                waiting.retain(|t| !is_for(line, *t));
-            }
-            None => std::thread::sleep(Duration::from_millis(2)),
-        }
-    }
-    assert_eq!(String::from_utf8(locked(&rig.stalls.typed).clone()).unwrap(), "<paste>x");
-    unsafe { farcooler_client_free(rig.handle) };
-}
-
-#[test]
 fn keys_arrive_in_the_order_they_were_sent() {
     // Calls no longer wait for each other, so nothing but the queueing in
     // `calls::queue` keeps two keys from racing to the wire.

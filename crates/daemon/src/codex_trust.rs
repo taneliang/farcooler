@@ -28,7 +28,7 @@
 //! `--trust` is per launch and per directory; this is not.
 //!
 //! **Only for the install an app runs.** A daemon with `FARCOOLER_HOME` set
-//! (a scratch daemon, `scripts/demo-host.sh`), one whose home isn't its
+//! (a scratch daemon), one whose home isn't its
 //! channel's default (every test), or one with `FARCOOLER_NO_CODEX_TRUST` set
 //! writes nothing. See `skip_reason`. Otherwise a test or a live check on a
 //! scratch repository would leave its entry in the owner's real config.
@@ -41,7 +41,7 @@
 //! the rest. With `CODEX_HOME` exported, such a daemon would write the real
 //! config. So a scratch daemon sets `FARCOOLER_HOME` (or
 //! `FARCOOLER_NO_CODEX_TRUST=1`), as the documented recipe and
-//! `scripts/demo-host.sh` do.
+//! the harness did.
 //!
 //! The config is the owner's file, so the write is as small and as careful as
 //! it can be:

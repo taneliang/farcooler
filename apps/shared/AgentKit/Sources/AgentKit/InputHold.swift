@@ -47,8 +47,7 @@ public enum WriteOutcome: Equatable, Sendable {
 /// - **It is bounded.** Held input is capped at `cap` bytes; past it the earliest
 ///   are kept and the line says so. It is dropped when the pane goes away.
 ///
-/// In AgentKit rather than in `TerminalSession` because `apps/ios` has no unit
-/// tests CI runs, and each rule above is a place a plausible edit goes wrong.
+/// In AgentKit rather than in `TerminalSession` so its rules can be exercised in the host unit tests.
 @MainActor
 public final class InputHold: ObservableObject {
     /// Why input is held.

@@ -108,13 +108,13 @@ fn connect_answers_before_subscribe_finishes() {
         .expect("connect waited for the event channel");
     assert!(answer.contains("\"ok\":true"), "got {answer}");
     assert!(unsafe { farcooler_client_connected(handle) }, "answered before the slot was filled");
-    assert!(!unsafe { farcooler_client_events_live(handle) }, "the channel is still held");
+    assert!(!unsafe { events_live(handle) }, "the channel is still held");
 
     // The channel still opens once the runner lets it, so nothing was traded
     // away for the early answer.
     second.notify_one();
     let deadline = Instant::now() + Duration::from_secs(60);
-    while !unsafe { farcooler_client_events_live(handle) } {
+    while !unsafe { events_live(handle) } {
         assert!(Instant::now() < deadline, "the event channel never opened");
         std::thread::sleep(Duration::from_millis(5));
     }

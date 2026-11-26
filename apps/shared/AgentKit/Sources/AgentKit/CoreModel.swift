@@ -27,7 +27,7 @@ import Foundation
 //
 //  1. So they can be TESTED. The iOS target's only test bundle is a UI-testing
 //     one, which cannot `@testable import` the app module, so nothing could
-//     reach these while they sat in `apps/ios/FarCooler/`. AgentKit has a real
+//     reach these when they were in the phone app. AgentKit has a real
 //     test target that runs on the host with no simulator, and
 //     `FleetDecodeTests` now decodes a fixture transcribed key-for-key from
 //     `Session::fleet` into these exact types. A field renamed on either end

@@ -13,21 +13,8 @@ one JSON object per line, every attempt included):
 
 It prints why, and writes `shipped=true` or `shipped=false` to $GITHUB_OUTPUT.
 
-WHY NOT THE RUN'S CONCLUSION. Canary cancels its run when the next push lands,
-so a run that already uploaded to TestFlight can end `cancelled`; and the iOS
-job fails on App Store Connect's upload limit while the Mac one ships, so a
-`failure` can have shipped too. The recording jobs used to live in canary.yml,
-and that same cancel took them down with the run, after the ship.
-
-WHAT COUNTS. A ship step that succeeded, in any attempt. And one that was
-CANCELLED or FAILED once it had started, because an upload cut off part way
-may still have landed, and altool can report an error for an upload App Store
-Connect kept (the upload step says as much). The API cannot tell those from
-the daily upload limit, which shipped nothing, so a failed upload counts as
-shipped too: recording a proto that never shipped only makes the baseline
-stricter, while missing one that did lets the next push break it unseen.
-"Started" is every step before it ending in success or skipped, so a run
-cancelled or failed during the build, which is most of them, records nothing.
+A run can end after publication succeeds or starts. Use the shipping steps
+from all attempts to decide whether to record a compatibility baseline.
 """
 
 import importlib.util
@@ -44,7 +31,6 @@ CANARY = ROOT / ".github" / "workflows" / "canary.yml"
 # the steps after which its build is in the field. The self-test checks each
 # against canary.yml, so a rename there fails CI rather than recording nothing.
 SHIP_STEPS = {
-    "iOS (internal TestFlight)": ["Upload to TestFlight"],
     "macOS (signed disk image)": [
         "Sign the dmg, upload it, and publish canary's appcast",
         "Upload the disk image",
@@ -116,11 +102,6 @@ def self_test():
     def step(n, name, conclusion):
         return {"number": n, "name": name, "conclusion": conclusion}
 
-    def ios(conclusion, archive, upload, attempt=1):
-        return {"name": "iOS (internal TestFlight)", "conclusion": conclusion, "run_attempt": attempt,
-                "steps": [step(1, "Set up job", "success"), step(2, "Archive and export", archive),
-                          step(3, "Upload to TestFlight", upload), step(4, "Complete job", "success")]}
-
     def mac(conclusion, build, sparkle, artifact):
         return {"name": "macOS (signed disk image)", "conclusion": conclusion,
                 "steps": [step(1, "Set up job", "success"), step(2, "Build Far Cooler.app", build),
@@ -130,25 +111,12 @@ def self_test():
     linux = {"name": "linux / Linux binaries (x86_64)", "conclusion": "success",
              "steps": [step(1, "Upload to TestFlight", "success")]}
     cases = [
-        ("both shipped", [ios("success", "success", "success"), mac("success", "success", "success", "success")], True),
-        ("iOS uploaded, then the run was cancelled before the Mac one",
-         [ios("success", "success", "success"), mac("cancelled", "cancelled", "skipped", "skipped")], True),
-        ("cancelled during the upload", [ios("cancelled", "success", "cancelled")], True),
-        ("uploaded, then cancelled before the job ended", [ios("cancelled", "success", "success")], True),
         ("Sparkle off, cancelled during the disk image upload", [mac("cancelled", "success", "skipped", "cancelled")], True),
-        ("cancelled during the build, later steps skipped", [ios("cancelled", "cancelled", "skipped")], False),
-        ("cancelled during the build, later steps cancelled", [ios("cancelled", "cancelled", "cancelled")], False),
-        ("a failed upload, which may have landed",
-         [ios("failure", "success", "failure"), mac("cancelled", "cancelled", "cancelled", "cancelled")], True),
-        ("a failed archive, and the Mac job cancelled in its build",
-         [ios("failure", "failure", "skipped"), mac("cancelled", "cancelled", "cancelled", "cancelled")], False),
-        ("the upload limit, and the Mac job shipped",
-         [ios("failure", "success", "failure"), mac("success", "success", "success", "success")], True),
+        ("a cancelled build never reached publication", [mac("cancelled", "cancelled", "skipped", "skipped")], False),
+        ("failed upload may have landed", [mac("failure", "success", "skipped", "failure")], True),
         ("Sparkle off, the disk image uploaded", [mac("success", "success", "skipped", "success")], True),
         ("Sparkle published, then cancelled in the artifact upload",
          [mac("cancelled", "success", "success", "cancelled")], True),
-        ("iOS job skipped for want of the key", [{"name": "iOS (internal TestFlight)", "conclusion": "skipped", "steps": []}], False),
-        ("a re-run attempt shipped", [ios("failure", "failure", "skipped"), ios("success", "success", "success", 2)], True),
         ("a job not in SHIP_STEPS, whatever its steps", [linux], False),
         ("a successful ship job the API listed without steps",
          [{"name": "macOS (signed disk image)", "conclusion": "success", "steps": []}], True),
@@ -169,9 +137,9 @@ def self_test():
 
     canary = CANARY.read_text()
     failures += [f"names: {p}" for p in name_problems(canary)]
-    renamed = canary.replace("- name: Upload to TestFlight\n", "- name: Upload\n", 1)
+    renamed = canary.replace("- name: Upload the disk image\n", "- name: Upload\n", 1)
     if renamed == canary or not name_problems(renamed):
-        failures.append("names: renaming the TestFlight upload step was not caught")
+        failures.append("names: renaming the disk image upload step was not caught")
 
     sha = "0123456789abcdef0123456789abcdef01234567"
     checks = len(cases) + 2

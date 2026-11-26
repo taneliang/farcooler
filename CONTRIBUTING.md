@@ -25,7 +25,6 @@ crates/
 ├── cli          the farcooler command
 ├── vt           the terminal emulator every client renders from, behind a C ABI
 ├── client       "talk to a runner": SSH, the protocol, and a C ABI over both
-├── android      a JNI shim over client and vt, and nothing else
 ├── agent-core   the event vocabulary agents' hooks are read into
 ├── agent-hooks  parsing agents' lifecycle hooks
 ├── review       diff parsing, and anchoring review comments to a moving diff
@@ -33,8 +32,6 @@ crates/
 ├── ffi-guard    the panic guard every function the apps call goes through
 └── tailcat      the tunnel, a Go library in crates/tailcat/go
 apps/macos       the Mac app, SwiftUI
-apps/ios         the iPhone, Apple Watch, widget and Live Activity targets
-apps/android     the Android app, Compose, over the same Rust cores through JNI
 apps/shared      AgentKit: logic the Apple apps must agree on, bit for bit
 services/relay   the push notification relay, a Cloudflare Worker
 proto/           the wire protocol's source of truth
@@ -43,8 +40,7 @@ docs/            design notes; start with farcooler-design.md
 ```
 
 The parts that must not differ between clients live in Rust, once, and each
-platform writes only a renderer. [`apps/android/README.md`](apps/android/README.md)
-explains what that means for the Kotlin side.
+platform writes its renderer.
 
 ## Prerequisites
 
@@ -54,15 +50,9 @@ explains what that means for the Kotlin side.
   also want `git-lfs` and `fish`; with `CI` set they fail rather than skip when
   one is missing.
 - **Go**, the version in `crates/tailcat/go/go.mod`, for the tunnel. Only the
-  Mac app bundle, the phone frameworks and the Linux release binaries need it;
+  Mac app bundle and the Linux release binaries need it;
   a plain `cargo build` doesn't.
-- **Xcode 27** with the macOS 26 and iOS 26 SDKs, for the Apple apps. The
-  watchOS platform is a separate download (`xcodebuild -downloadPlatform
-  watchOS`).
-- **JDK 17 or later**, the Android SDK with platform 37, and an NDK, for
-  Android. Gradle refuses an older JDK, and on macOS `/usr/libexec/java_home -v
-  17` can quietly hand back an older one, so set `JAVA_HOME` to the JDK's path
-  directly.
+- **Xcode 27** with the macOS SDK, for the Mac app.
 - **musl cross-compilers**, only to build Linux runner binaries on a Mac:
   `brew install FiloSottile/musl-cross/musl-cross`.
 
@@ -99,34 +89,6 @@ the script assembles a real bundle, with the CLI and the daemon it ships
 inside. It needs Go, for the tunnel the bundled daemon links. A build on your
 own machine is the `local` channel, so it's `Far Cooler Local.app`, and it
 installs beside a canary or stable app rather than over it.
-
-### iPhone and Apple Watch
-
-```sh
-./scripts/build-ios-frameworks.sh --device
-apps/ios/generate-project.py
-open apps/ios/FarCooler.xcodeproj
-```
-
-The project file is generated: add a new Swift file to
-`apps/ios/generate-project.py`, not to Xcode. For a simulator build, name a
-concrete simulator (`-destination 'platform=iOS Simulator,name=iPhone 17'`):
-the frameworks carry arm64 slices only, so a generic destination fails to
-link. A channel you've never built on your Apple ID needs its App Group set up
-once first; `scripts/portal-app-groups.rb` explains why and how.
-
-To try the app against a throwaway runner without touching your Mac's own,
-`./scripts/demo-host.sh` starts a private sshd and daemon for the booted
-simulator, and `./scripts/demo-host.sh stop` removes them.
-
-### Android
-
-```sh
-./scripts/build-android-libs.sh
-cd apps/android && ./gradlew installDebug
-```
-
-[`apps/android/README.md`](apps/android/README.md) has the details.
 
 ### Engine builders
 
@@ -202,8 +164,6 @@ how to build on the runner itself instead.
 | Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` |
 | AgentKit | `swift test --package-path apps/shared/AgentKit` |
 | Mac app | `apps/macos/test.sh` (builds the Rust cores the app links, then runs `swift test`; takes `swift test`'s arguments) |
-| iOS UI tests | `./scripts/ios-ui-tests.sh` |
-| Android | `cd apps/android && ./gradlew testInstrumentedUnitTest` |
 | Relay | `cd services/relay && npm ci && npm test` |
 | Tunnel | `cd crates/tailcat/go && gofmt -l . && go vet ./... && go test ./...`, once with `CGO_ENABLED=1` and once with `0` |
 
@@ -232,20 +192,6 @@ A few things that save time:
   tests can take those numbers and invalidate either fixture. Prefer nextest
   for parallel runs; its exclusive overrides cover both cases. Avoid running
   another PTY test suite alongside either runner.
-- Run the iOS UI suite through `scripts/ios-ui-tests.sh`, not a hand-written
-  `xcodebuild test`. A run in which every test skipped still prints `TEST
-  SUCCEEDED`; the script fails it.
-- CI runs the iOS UI tests in three tiers: every push runs a small smoke set
-  (`scripts/ios-ui-shards.py smoke`), and `.github/workflows/nightly.yml` runs
-  the whole suite on main every night, opening an issue labeled
-  `nightly-ui-red` when it goes red. Before landing a change to an iOS screen,
-  run its own classes and the smoke set locally. For a branch proof on Actions,
-  choose one shard or capture set explicitly, for example
-  `gh workflow run nightly.yml --ref MY_BRANCH -f shard=phone3`. Use
-  `-f shard=all` for a full run; the default and scheduled run are full.
-  Targeted runs do not update the nightly failure issue.
-- Android's unit-test task is `testInstrumentedUnitTest`. `testDebugUnitTest`
-  doesn't exist in this project.
 - A test that spawns a daemon needs a short temporary directory on macOS,
   for the same socket-path limit as above: `TMPDIR=/tmp/fc-t cargo test …`.
 
@@ -289,9 +235,8 @@ ci`), use `./scripts/lane-gate.py`. It reads the commands out of
 `.github/workflows/ci.yml`, picks the jobs from the paths you changed against
 `origin/main`, and prints a table (job, command, result, seconds, test counts)
 to paste into a report. `--dry-run` prints the plan, `--only` and `--skip` pick
-jobs, and it exits non-zero if any step fails. It leaves the iOS build and UI
-smoke to `./scripts/ios-ui-tests.sh`, and the web job's Linux downloads to CI;
-both are listed in its output.
+jobs, and it exits non-zero if any step fails. Its output lists the Linux-only Web
+downloads left to CI.
 
 The landing gate uses `FARCOOLER_BASE` under the workflow engine, so selection
 covers the combined diff of every folded ticket even if `origin/main` moves.
@@ -327,8 +272,7 @@ doc comment check on every commit. A doc comment you moved on purpose takes a
 - **Sign your commits**, and write the subject as `area: what changed`, as
   `git log` shows.
 - **No merge commits on `main`.** Pull requests land by squash.
-- **Never hand-edit generated files**: `apps/ios/FarCooler.xcodeproj` comes
-  from `apps/ios/generate-project.py`, and the protocol types from `proto/`.
+- **Regenerate protocol types** from `proto/` when the wire changes.
 
 ## Further reading
 

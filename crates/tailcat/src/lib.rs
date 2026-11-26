@@ -12,11 +12,7 @@
 use std::path::Path;
 
 // Three backends, and exactly one of them is compiled. `linked` is the Go
-// build linked into this process, which is what iOS, macOS and Android ship:
-// a static `c-archive` on the two Apple platforms, and a `c-shared`
-// `libtailcat.so` on Android, because `go build -buildmode=c-archive` refuses
-// GOOS=android outright. Both come from `go/exports_cgo.go` and export the
-// same symbols, so `linked.rs` declares one set for both. `helper` is a
+// build linked into this process, which the Mac ships as a static C archive. `helper` is a
 // standalone, cgo-free Go program the daemon spawns, which is what Linux
 // ships — see `helper.rs` for the musl segfault that makes the archive
 // unusable there.
@@ -129,11 +125,8 @@ pub struct NodeKeyPair {
 ///
 /// **It takes no path, and that is a decision rather than an omission.** The
 /// Go functions underneath are path-based — a runner has a home directory and
-/// writes `tailcat.key` at 0600 — but iOS keeps private keys in the Keychain
-/// on purpose, "not in UserDefaults and not in a file"
-/// (`apps/ios/FarCooler/Store.swift:7-8`), because the Keychain is the only
-/// iOS store that survives a backup restore. A path argument here would put a
-/// node private key in a file and quietly reverse that. Returning by value is
+/// writes `tailcat.key` at 0600 — but app callers may store private keys in their Keychain.
+/// Returning by value leaves storage to the caller and is
 /// also what the rest of this crate already expects: `dial` takes the client
 /// key as a string.
 ///

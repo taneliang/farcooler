@@ -6,7 +6,7 @@ import Testing
 
 /// The folded window's plan strip says what the phones' strip says (ov-343):
 /// for one plan and one count, the Mac row's words are `PlanStrip.text`, the
-/// line the phones draw (`Connection.planStrip` in apps/ios), whatever state
+/// line the former phone clients drew, whatever state
 /// the orchestrator is in. Plans are `plan --json`'s bytes, through
 /// `PlanModel.decode`, the parser both apps read with.
 @MainActor

@@ -86,11 +86,11 @@ struct AgentWatchTests {
         #expect(model.phase == .unavailable(gotPicture: false))
     }
 
-    /// The view and the model hold no way to type: the words for every input path are absent from both files.
-    @Test func theWatchFilesMentionNoInputPath() throws {
+    /// The shared watch model exposes no input path.
+    @Test func theWatchModelMentionsNoInputPath() throws {
         let here = URL(fileURLWithPath: #filePath)
         let root = (0..<6).reduce(here) { url, _ in url.deletingLastPathComponent() }
-        let files = ["apps/shared/AgentKit/Sources/AgentKit/AgentWatch.swift", "apps/ios/FarCooler/AgentWatchView.swift"]
+        let files = ["apps/shared/AgentKit/Sources/AgentKit/AgentWatch.swift"]
         for file in files {
             let text = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
                 .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")

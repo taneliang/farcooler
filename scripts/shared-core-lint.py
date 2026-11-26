@@ -5,7 +5,7 @@ model (ruling R-112, ov-1015). This keeps it there.
 A native app owns layout, gestures, platform services, text input and local view state. It does
 not own a string about runner data, a mapping from a wire word to copy, or a second copy of a
 screen's logic. Five rules, each run against the user-facing sources of the Mac and iPhone
-(apps/shared/AgentKit, apps/macos, apps/ios), Android (apps/android/.../main) and the web page
+(apps/shared/AgentKit and apps/macos) and the web page
 (services/web/src/client):
 
   1. rust-copy    A string the Rust client or the shared usage words produce (three words or
@@ -16,11 +16,11 @@ screen's logic. Five rules, each run against the user-facing sources of the Mac 
   2. wire-word    An app switches on a word a Rust `*_word` function returns (`case "running"`,
                   `"running" ->`, `=== 'running'`). The apps map wire words to copy no more:
                   ov-924 removed those maps for workflow runs.
-  3. twin         A new file in Android's model/ or notify/ folder or in the web client shares
+  3. twin         A new logic file in the web client shares
                   its base name with a logic file in AgentKit, or says in its header that it is a
                   twin, port, mirror or transcription of AgentKit.
   4. ratchet      The count of user-facing strings in any native file, views included (SwiftUI,
-                  Android ui/, macos, ios, the web client), may fall but not rise. A new file
+                  macOS and the web client), may fall but not rise. A new file
                   starts at zero.
 
   5. needs-aggregate  The retired Needs You merge/group reducers cannot return in their old
@@ -56,11 +56,10 @@ RUST_COPY_DIRS = ["crates/client/src"]
 RUST_COPY_FILES = ["crates/core/src/usage_words.rs", "crates/core/src/phrase.rs"]
 RUST_WORD_DIRS = ["crates/client/src"]
 RUST_LABELS = "crates/client/src/testdata/workflow-labels.json"
-NATIVE_ROOTS = ["apps/shared/AgentKit/Sources", "apps/macos/Sources", "apps/ios",
-                "apps/android/app/src/main", "services/web/src/client"]
-NATIVE_SUFFIXES = {".swift", ".kt", ".ts"}
-SKIP_PARTS = {"Tests", "FarCoolerUITests", "test", "androidTest", ".build", "build", "node_modules", "testdata"}
-UI_IMPORTS = re.compile(r"^\s*import\s+(SwiftUI|AppKit|UIKit)\b|^\s*import\s+androidx\.compose|^\s*import\s+android\.(view|widget)", re.M)
+NATIVE_ROOTS = ["apps/shared/AgentKit/Sources", "apps/macos/Sources", "services/web/src/client"]
+NATIVE_SUFFIXES = {".swift", ".ts"}
+SKIP_PARTS = {"Tests", "test", ".build", "build", "node_modules", "testdata"}
+UI_IMPORTS = re.compile(r"^\s*import\s+(SwiftUI|AppKit|UIKit)\b", re.M)
 WEB_VIEW = re.compile(r"-(view|column|list|tab)\.ts$")
 
 _PLATFORM_OK = re.compile(r"platform copy:\s*\S[^\n]{3,}")
@@ -160,7 +159,6 @@ def rule_rust_copy(rust: set[str], native: dict[str, str]) -> set[str]:
 
 _SWITCH = [
     re.compile(r'\bcase\s+"([a-z][a-z0-9_\-]*)"'),                      # Swift
-    re.compile(r'(?<![\w.])"([a-z][a-z0-9_\-]*)"\s*(?:,\s*"[^"]*"\s*)*->'),  # Kotlin when
     re.compile(r"===?\s*'([a-z][a-z0-9_\-]*)'|'([a-z][a-z0-9_\-]*)'\s*===?"),  # TypeScript
     re.compile(r"\bcase\s+'([a-z][a-z0-9_\-]*)'"),
 ]
@@ -188,14 +186,11 @@ def logic_files(native: dict[str, str]) -> dict[str, str]:
     out = {}
     for path, text in native.items():
         # The wire types are generated from the Rust ones (scripts/gen-wire-types.sh, ov-1035): the
-        # same type in three languages is the point, not a twin, and CI holds each to its source.
+        # same type in two languages is the point, not a twin, and CI holds each to its source.
         if GENERATED in text[:300]:
             continue
         if path.startswith("apps/shared/AgentKit/Sources") and path.endswith(".swift"):
             if not UI_IMPORTS.search(text):
-                out[path] = text
-        elif path.startswith("apps/android/app/src/main") and path.endswith(".kt"):
-            if "/model/" in path or "/notify/" in path:
                 out[path] = text
         elif path.startswith("services/web/src/client/") and path.endswith(".ts"):
             if not WEB_VIEW.search(path):
@@ -204,7 +199,7 @@ def logic_files(native: dict[str, str]) -> dict[str, str]:
 
 
 def base(path: str) -> str:
-    return re.sub(r"\.(swift|kt|ts)$", "", path.rsplit("/", 1)[-1]).replace("-", "").lower()
+    return re.sub(r"\.(swift|ts)$", "", path.rsplit("/", 1)[-1]).replace("-", "").lower()
 
 
 def rule_twin(native: dict[str, str]) -> set[str]:
@@ -227,8 +222,6 @@ def rule_needs_aggregate(native: dict[str, str]) -> set[str]:
     """
     targets = {
         "apps/shared/AgentKit/Sources/AgentKit/NeedsYou.swift": r"(?:func merge|func grouped)[^\n]*[\s\S]*?\n    }",
-        "apps/android/app/src/main/java/com/farcooler/model/NeedsYouItems.kt": r"fun merge[\s\S]*?(?=\n    /\*\*|\Z)",
-        "apps/android/app/src/main/java/com/farcooler/model/NeedsYou.kt": r"fun grouped[\s\S]*?(?=\n    /\*\*|\Z)",
         "services/web/src/client/needs.ts": r"export function groups[\s\S]*?\n}",
         "services/web/src/client/fleet.ts": r"private publish[\s\S]*?\n  }",
     }
@@ -400,42 +393,36 @@ def self_test() -> int:
 
     clean = {
         "apps/shared/AgentKit/Sources/AgentKit/Card.swift": 'import Foundation\nlet title = "Open a ticket"  // one string\n',
-        "apps/android/app/src/main/java/com/farcooler/ui/Screen.kt": 'import androidx.compose.ui.Modifier\nfun f() = "Nothing needs you right now"  // platform copy: the sample in the preview\n',
         "services/web/src/client/other.ts": "export const x = 1\n",
     }
     planted = {
-        "rust-copy": ("apps/android/app/src/main/java/com/farcooler/ui/Screen.kt",
-                      'import androidx.compose.ui.Modifier\nfun f() = "Nothing needs you right now"\n'),
+        "rust-copy": ("apps/macos/Sources/Farcooler/Screen.swift",
+                      'import SwiftUI\nlet s = "Nothing needs you right now"\n'),
         "wire-word-swift": ("apps/macos/Sources/Farcooler/Row.swift", 'switch s { case "awaiting_review": break\ndefault: break }\n'),
-        "wire-word-kotlin": ("apps/android/app/src/main/java/com/farcooler/ui/Row.kt", 'fun f(s: String) = when (s) { "awaiting_review" -> 1\nelse -> 0 }\n'),
         "wire-word-ts": ("services/web/src/client/row.ts", "export const f = (s: string) => s === 'awaiting_review'\n"),
-        "twin-name": ("apps/android/app/src/main/java/com/farcooler/model/Card.kt", "package x\n"),
+        "twin-name": ("services/web/src/client/card.ts", "export const x = 1\n"),
         "twin-header": ("services/web/src/client/thing.ts", "// The web port of AgentKit's Thing.swift\nexport const a = 1\n"),
-        "ratchet-android": ("apps/android/app/src/main/java/com/farcooler/model/Words.kt", 'val a = "Something went wrong here"\n'),
         "ratchet-web": ("services/web/src/client/words.ts", "export const a = 'Something went wrong here'\n"),
         "ratchet-agentkit": ("apps/shared/AgentKit/Sources/AgentKit/Words.swift", 'let a = "Something went wrong here"\n'),
         # Apple's title case is Rust's sentence case written again.
         "case-swiftui": ("apps/macos/Sources/Farcooler/Badge.swift", 'import SwiftUI\nlet v = Text("Queued in a Batch")\n'),
         # A two-word label is below the three-word floor but it is in Rust's label list.
-        "case-android-title": ("apps/android/app/src/main/java/com/farcooler/ui/Pill.kt", 'import androidx.compose.ui.Modifier\nfun f() = "Awaiting Approval"\n'),
-        "case-swift-sentence": ("apps/ios/Farcooler/Pill.swift", 'import SwiftUI\nlet t = Text("Cancel run")\n'),
-        "case-swift-sentence-rust": ("apps/ios/Farcooler/Empty.swift", 'import SwiftUI\nlet t = Text("Nothing Needs You Right Now")\n'),
-        "short-android-ui": ("apps/android/app/src/main/java/com/farcooler/ui/Chip.kt", 'import androidx.compose.ui.Modifier\nfun f() = "Awaiting approval"\n'),
-        "short-title-case": ("apps/ios/Farcooler/Row.swift", 'import SwiftUI\nlet b = Button("Cancel Run") {}\n'),
+        "case-swift-sentence": ("apps/macos/Sources/Farcooler/Pill.swift", 'import SwiftUI\nlet t = Text("Cancel run")\n'),
+        "case-swift-sentence-rust": ("apps/macos/Sources/Farcooler/Empty.swift", 'import SwiftUI\nlet t = Text("Nothing Needs You Right Now")\n'),
+        "short-title-case": ("apps/macos/Sources/Farcooler/Row.swift", 'import SwiftUI\nlet b = Button("Cancel Run") {}\n'),
         "template-literal": ("services/web/src/client/run-view.ts", "export const t = `Awaiting approval`\n"),
         "concatenated": ("services/web/src/client/run-view.ts", "export const t = 'Nothing needs ' + 'you right now'\n"),
         # Views are in the ratchet: a new sentence in a SwiftUI file, an Android ui file, a web view.
-        "ratchet-swiftui": ("apps/ios/Farcooler/Banner.swift", 'import SwiftUI\nlet t = Text("Something went wrong here")\n'),
-        "ratchet-android-ui": ("apps/android/app/src/main/java/com/farcooler/ui/Banner.kt", 'import androidx.compose.ui.Modifier\nval t = "Something went wrong here"\n'),
+        "ratchet-swiftui": ("apps/macos/Sources/Farcooler/Banner.swift", 'import SwiftUI\nlet t = Text("Something went wrong here")\n'),
         "ratchet-web-view": ("services/web/src/client/banner-view.ts", "export const t = 'Something went wrong here'\n"),
-        "exempt-grows": ("apps/ios/Farcooler/Plat.swift", 'import SwiftUI\nlet t = Text("Allow notifications please")  // platform copy: the system prompt\n'),
+        "exempt-grows": ("apps/macos/Sources/Farcooler/Plat.swift", 'import SwiftUI\nlet t = Text("Allow notifications please")  // platform copy: the system prompt\n'),
     }
-    expect = {"rust-copy": "rust-copy", "wire-word-swift": "wire-word", "wire-word-kotlin": "wire-word", "wire-word-ts": "wire-word",
-              "twin-name": "twin", "twin-header": "twin", "ratchet-android": "ratchet", "ratchet-web": "ratchet",
+    expect = {"rust-copy": "rust-copy", "wire-word-swift": "wire-word", "wire-word-ts": "wire-word",
+              "twin-name": "twin", "twin-header": "twin", "ratchet-web": "ratchet",
               "ratchet-agentkit": "ratchet",
-              "case-swiftui": "rust-copy", "case-swift-sentence-rust": "rust-copy", "case-android-title": "rust-copy", "case-swift-sentence": "rust-copy", "short-android-ui": "rust-copy", "short-title-case": "rust-copy",
+              "case-swiftui": "rust-copy", "case-swift-sentence-rust": "rust-copy", "case-swift-sentence": "rust-copy", "short-title-case": "rust-copy",
               "template-literal": "rust-copy", "concatenated": "rust-copy", "ratchet-swiftui": "ratchet",
-              "ratchet-android-ui": "ratchet", "ratchet-web-view": "ratchet", "exempt-grows": "exempt"}
+              "ratchet-web-view": "ratchet", "exempt-grows": "exempt"}
     failed = 0
     base_state = m(rust, clean)
     if compare(base_state, base_state):
@@ -452,8 +439,8 @@ def self_test() -> int:
             print(f"self-test: missed {name}: {hit}")
             failed += 1
     # A bare `platform copy` does not exempt; one with a reason does (already used in the clean tree).
-    bare = dict(clean); bare["apps/android/app/src/main/java/com/farcooler/ui/Screen.kt"] = \
-        'fun f() = "Nothing needs you right now"  // platform copy\n'
+    bare = dict(clean); bare["apps/macos/Sources/Farcooler/Screen.swift"] = \
+        'let s = "Nothing needs you right now"  // platform copy\n'
     if not compare(m(rust, bare), base_state):
         print("self-test: a bare `platform copy` exempted a line")
         failed += 1
@@ -463,7 +450,7 @@ def self_test() -> int:
     if compare(m(rust, quiet), base_state):
         print(f"self-test: a non-violation was caught: {compare(m(rust, quiet), base_state)}")
         failed += 1
-    # A generated file is the same type in three languages by design; the same file by hand is a twin.
+    # A generated file is the same type in two languages by design; the same file by hand is a twin.
     generated = dict(clean)
     generated["apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift"] = "// GENERATED by scripts/gen-wire-types.sh from the Rust types. DO NOT EDIT.\nstruct A {}\n"
     generated["services/web/src/client/generated/wire-types.ts"] = "// GENERATED by scripts/gen-wire-types.sh from the Rust types. DO NOT EDIT.\nexport interface A {}\n"
@@ -477,12 +464,12 @@ def self_test() -> int:
         print("self-test: a hand-written twin of a generated name was not caught")
         failed += 1
     # An exemption needs a reason of its own words, and a one-word label is not a violation.
-    reasonless = dict(clean); reasonless["apps/ios/Farcooler/Plat.swift"] = \
+    reasonless = dict(clean); reasonless["apps/macos/Sources/Farcooler/Plat.swift"] = \
         'import SwiftUI\nlet t = Text("Allow notifications please")  // platform copy: x\n'
     if "ratchet" not in " ".join(compare(m(rust, reasonless), base_state)):
         print("self-test: a one-letter reason exempted a line")
         failed += 1
-    single = dict(clean); single["apps/ios/Farcooler/One.swift"] = 'import SwiftUI\nlet t = Button("Approve") {}\n'
+    single = dict(clean); single["apps/macos/Sources/Farcooler/One.swift"] = 'import SwiftUI\nlet t = Button("Approve") {}\n'
     if any(h.startswith("rust-copy:") for h in compare(m(rust, single), base_state)):
         print("self-test: a one-word label was caught")
         failed += 1
