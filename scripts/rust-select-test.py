@@ -159,7 +159,7 @@ class DocsAndWorkflowTests(unittest.TestCase):
         self.assertTrue(full)
         self.assertEqual(reasons, ["full: M Cargo.lock", "full: M rust-toolchain.toml", "full: D crates/cli/src/lib.rs"])
 
-    WORKFLOW = "name: CI\non:\n  push:\nenv:\n  A: 1\njobs:\n  rust:\n    steps:\n      - run: cargo test\n  swift:\n    steps:\n      - run: swift test\n  android:\n    steps:\n      - run: gradle\n"
+    WORKFLOW = "name: CI\non:\n  push:\nenv:\n  A: 1\njobs:\n  rust:\n    steps:\n      - run: cargo test\n  swift:\n    steps:\n      - run: swift test\n  relay:\n    steps:\n      - run: vitest\n"
 
     def workflow(self, old, new):
         return self.choose(("M", shadow.CI_WORKFLOW), texts=lambda path: (old, new))
@@ -167,7 +167,7 @@ class DocsAndWorkflowTests(unittest.TestCase):
     def test_workflow_by_what_changed(self):
         base = self.WORKFLOW
         self.assertEqual(self.workflow(base, base.replace("swift test", "swift test --parallel"))[::2], ([], False))
-        self.assertEqual(self.workflow(base, base.replace("gradle", "gradle build"))[::2], ([], False))
+        self.assertEqual(self.workflow(base, base.replace("vitest", "vitest run"))[::2], ([], False))
         for old, new in [("cargo test", "cargo nextest run"), ("A: 1", "A: 2"), ("push:", "push:\n    branches: [main]")]:
             with self.subTest(change=new):
                 names, reasons, full = self.workflow(base, base.replace(old, new))
