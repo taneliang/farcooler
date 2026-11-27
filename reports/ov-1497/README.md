@@ -53,6 +53,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on base d9c0306c2.** ov-1509 added `AGENT_FILES` to Android's generated `Capability.kt`, which was the one conflict. The file stays deleted. The Swift and Rust halves of that change are kept, and it adds no other reference to a deleted path.
 - **New on base edf1f42fa.** ov-1434 edited five deleted files: `PlanScreens.kt`, `WorkflowRuns.kt`, `WorkflowRunsView.kt`, `PhonePlanColumn.swift` and `PlanBoardSections.swift`. All five stay deleted. The edits added Try Again to the phones' unreadable plan and workflow views. ov-1434's Mac, AgentKit, web and runner changes are kept. Two new comments that named the phone apps were reworded. So were older ones in `deadlines.rs` and `ssh.rs` that named Android code, and one in the web sleep check.
 - **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
+- **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
 
 ## Site pages: waiting for the owner
 
@@ -89,38 +90,36 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-On the branch rebased onto edf1f42fa, on this Mac. `origin/main` has since moved past that commit. This branch was not moved onto the newer commits.
+On the branch rebased onto 8d8a2f2b7, on this Mac. Since then `origin/main` has moved 16 commits further. This branch was not moved onto them. A trial merge (`git merge-tree`) reports one conflict with them, in `services/web/src/client/app.ts`.
 
 | Check | Result |
 | --- | --- |
-| Landing families `wire`, `doc-comments`, `tunnel`, `web` | Pass. `web` ran with Node 24, and leaves the Linux x86 wasm steps to CI |
-| `relay` and `site` steps, run by hand with Wrangler output in the scratch directory | Pass: 843 and 345 tests, type checks and dry-run deploys |
+| Landing families `wire`, `doc-comments`, `tunnel` | Pass |
+| Landing family `web`, with Node 24 | Pass. It leaves the Linux x86 wasm steps to CI |
+| `relay` steps, run by hand with Wrangler output in the scratch directory | Pass: 843 tests, type check and dry-run deploy |
 | Clippy (`-D warnings`): the workspace and six feature builds | Pass |
-| Rust workspace tests (`nextest --profile ci`, in three parts) | All pass, nine of them only on a rerun, explained below. 7,615 run, 45 skipped |
-| Tailcat feature tests, the `linked` checks (macOS and Linux musl) and doc tests | Pass |
-| Mac tests (`apps/macos/test.sh`) | Pass: 1,959 in the main bundle (floor 1,939), and the smaller bundles |
-| AgentKit tests (`swift test`, under its guard and leak check) | Pass: 2,047 tests |
-| Mac wrapper test and the Swift jobs' script self-tests | Pass |
+| Rust tests for `farcooler-client`, `farcooler-review`, `farcooler-ffi-guard` and `farcooler-tailcat` | Pass: 551 run, 2 skipped, under both leak checks |
+| AgentKit tests (`swift test`, under its guard and leak check) | Pass: 2,047 tests, the base's 2,054 minus the seven |
+| Mac tests (`apps/macos/test.sh`) | Pass: 1,953 in the main bundle (floor 1,939), and the smaller bundles |
 | `test-floor-check.py --no-drop` | **Fails** at the AgentKit floor, see the top |
 
-The nine reruns:
+Two setup problems came up, neither from the branch. The first Rust run failed the tests that start a daemon, because the new scratch target had no `farcoolerd` yet. After `cargo build --workspace --bins` all passed. The first `web` run picked up an Intel Node 20 from the shell path, and passed with Node 24 first on it.
 
-- **Four hook tests** failed in the first part because the shell was an engine agent pane. It exports `FARCOOLER_NATIVE_HOOK_SOCKET` and other workflow variables. All four passed with those variables removed, and the other parts ran without them.
-- **Five timing tests** failed at a load average near 40: two in `yielding`, one native retry, one native review recovery and `pane_echo_stays_under_100ms_during_cleanup` (105 ms). Four passed when rerun one at a time at a similar load. The latency test failed again there, then passed at a load near 17. Against this base the branch changes only comments in `crates/daemon`.
+Not run on this base:
 
-Not run:
-
+- The rest of the Rust workspace tests, the tailcat feature tests, the `linked` checks and doc tests. In the other crates this branch changes only comments, and the lockfile only loses packages. The last full run was on base edf1f42fa: 7,615 run and 45 skipped, all passing, nine of them only on a rerun. Four hook tests had inherited the agent pane's variables, and five timing tests failed under a load average near 40.
+- The `site` steps. The branch leaves `services/site` as it is on the base.
 - The Mac release bundle and its smoke tests, and the Linux x86 wasm asset, size and browser steps. The landing check leaves them to CI.
 - Hosted Actions and a single full landing verdict. The AgentKit floor would stop that verdict.
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,525 lines** and adds 675.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,487 lines** and adds 675.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |
 | `apps/ios` | 256 | 74,646 |
-| `apps/android` | 552 | 107,891 |
+| `apps/android` | 552 | 107,853 |
 | `crates/android` | 3 | 1,439 |
 | `scripts` | 18 | 6,797 |
 | `.github` | 2 | 1,491 |
