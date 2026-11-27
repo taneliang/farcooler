@@ -1,5 +1,21 @@
 # ov-1497 · Remove the native phone apps
 
+## Decision needed: the landing check rejects the lower AgentKit floor
+
+`lane-gate --landing` fails one step on this branch:
+
+```
+FAIL apps/shared/AgentKit/test-floor.txt: floor 2047 fell below the landing base (2054)
+```
+
+- **The drop is the removal itself.** Seven AgentKit tests only read phone source files or the deleted iOS project generator. They were three `FocusLedgerWiringTests`, one `HarnessWorkflowFixturesTests`, the two phone task-write guards in `PhoneFollowUpTests`, and the phone VoiceOver check in `ShellIdentityTests`. AgentKit now runs exactly 2,047 tests, which is 2,054 minus 7.
+- **The check has no way to allow it.** ov-1462 added `test-floor-check.py --no-drop`, so that settling a conflict can't lower a floor unnoticed. `lane-gate.py` runs it whenever a floor file changes. It fails first, so `swift-tests` stops there.
+- **Left as it is on purpose.** Seven filler tests, or a looser check, would make this branch pass by defeating the guard. Neither is in this ticket.
+
+The owner or orchestrator can land this one reviewed drop with owner authority, or file a ticket that lets the check accept a declared test removal. With the floor kept at 2,054, `swift-test-guard` would fail CI and the Mac tests, because only 2,047 tests exist.
+
+The Mac floor stays at the base's 1,939. An earlier commit lowered it to 1,938 for one removed phone check, but the suite runs 1,959 tests, so the drop wasn't needed.
+
 ## Inventory before deletion
 
 Inventory taken against 7a08f9c10, before the first removal.
@@ -34,6 +50,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **Android branches of the shared board view.** The `android` flag and everything behind it in `crates/client/src/task_board_view.rs`. AgentKit, the one remaining caller, never sends it.
 - **Script leftovers.** `version.sh app-name-short` (the iOS home screen label), the Gradle parser and fixture in the CI flake tally, the landing check's Gradle CPU budget, and a visual-tokens self-test that could no longer fail.
 - **New on the base.** The ov-1426 mobile board reorder: `BoardReorder.kt`, edits to the other phone files, a test that read the iOS project generator, and phone instructions in `docs/workflow-scheduling.md`.
+- **New on base d9c0306c2.** ov-1509 added `AGENT_FILES` to Android's generated `Capability.kt`, which was the one conflict. The file stays deleted. The Swift and Rust halves of that change are kept, and it adds no other reference to a deleted path.
 - **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
 
 ## Site pages: waiting for the owner
@@ -71,34 +88,37 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-All on the branch rebased onto 29c41d4de, on this Mac. The Mac and landing-family runs came before the last code commit, which removes the review C ABI. The Mac does not link that ABI.
+On the branch rebased onto d9c0306c2, on this Mac.
 
 | Check | Result |
 | --- | --- |
-| Mac tests (`apps/macos/test.sh`) | Pass: 4,065 Swift Testing and 16 XCTest cases, AgentKit's 2,047 included |
-| Mac release bundle, bundle smoke tests and tunnel link | Pass |
-| Rust, whole workspace (`cargo nextest run`) | 7,583 passed, 2 failed, 45 skipped. Both are covered below |
-| Clippy (`-D warnings`): the workspace and the `linked`, `tailcat` and `tailcat-helper` builds listed below; doc tests | Pass |
-| Landing families `wire`, `doc-comments`, `relay`, `site`, `tunnel`, `swift-tests`, `swift` | Pass |
-| Landing family `web` | Every step that runs locally passed. The `js`/`wasm` Go test needed a trimmed environment: this agent shell's was too large for Go's wasm runner |
-| Build-free landing checks, on the final tree | Pass |
+| Mac tests (`apps/macos/test.sh`) | Pass: 2,018 Swift Testing tests (1,959 in the main bundle, floor 1,939) |
+| AgentKit tests (`swift test`, under its guard and leak check) | Pass: 2,047 tests |
+| Landing families `wire`, `doc-comments`, `tunnel`, `web`, `swift` | Pass. `web` includes ov-1509's `chat-files-check` |
+| `relay` and `site` steps, run by hand with Wrangler output in the scratch directory | Pass: 843 and 345 tests, type checks and dry-run deploys |
+| Clippy (`-D warnings`): the workspace and the six feature builds below | Pass |
+| Rust tests: `client`, `review`, `ffi-guard`, `tailcat`, `protocol`, `core`, `workflow` | Pass: 1,666 run, 15 skipped |
+| Daemon: `agent_rows_over_every_transport` and the unit tests matching `subagent_rows`, `rows`, `diff`, `codex_trust`, `spotlight` | Pass: 6 and 67 |
+| Landing family `swift-tests` | **Fails** at the AgentKit floor, see the top. Its wrapper tests passed before the gate stopped, and both suites passed when run directly, as above |
 
-The feature Clippy runs were `farcooler-client`, `farcooler-daemon` and `farcooler-cli` with `tailcat`, `farcooler-tailcat` with `linked`, and `farcooler-daemon` with `tailcat-helper`. The full Clippy run was repeated after the review C ABI was removed; the feature builds and doc tests were not. That removal also ran the review and export-guard tests (36 passed) and the daemon's diff tests (21 passed).
+The feature Clippy runs were `farcooler-client`, `farcooler-daemon` and `farcooler-cli` with `tailcat`, `farcooler-tailcat` with `helper` and with `linked`, and `farcooler-daemon` with `tailcat-helper`.
 
-- **`every_export_is_guarded`** failed because it still expected the deleted JNI shim and the old number of client exports. Fixed. With the client floor one above the real count it fails, and at the real count it passes.
-- **`script_hooks_restart_mid_call_recovers_receipt_or_spends_one_retry`** is intermittent: it failed in the full run, then passed twice and failed once alone, at `script_hooks_tests.rs:91`. This branch does not change that test or its code. It was not run on the base.
-- **`rust-select-test.py`** used an `android` job as its example and failed. It now uses `relay`.
+Not run on this base:
 
-Not run: the Linux x86 wasm asset, size and browser steps that the landing check leaves to CI; the tailcat helper tests, the Linux cross-check and the other Rust CI steps outside the rows above; hosted Actions; and the single full landing verdict. The `rust` family ran as the separate commands above, not through `lane-gate`.
+- The rest of the Rust workspace. On 29c41d4de the whole suite ran with 7,583 passed, 2 failed and 45 skipped. One failure was an export guard that still counted the deleted JNI shim, since fixed. The other, `script_hooks_restart_mid_call_recovers_receipt_or_spends_one_retry`, is intermittent at `script_hooks_tests.rs:91`, in code this branch doesn't change. It wasn't run on the base alone.
+- Rust doc tests, the tailcat helper tests and the Linux cross-check.
+- The Mac release bundle and its smoke tests, which the landing check leaves to CI. They passed on 29c41d4de.
+- The Linux x86 wasm asset, size and browser steps, which the landing check also leaves to CI.
+- Hosted Actions and a single full landing verdict.
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,498 lines** and adds 668.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,499 lines** and adds 667.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |
 | `apps/ios` | 256 | 74,639 |
-| `apps/android` | 552 | 107,880 |
+| `apps/android` | 552 | 107,881 |
 | `crates/android` | 3 | 1,439 |
 | `scripts` | 18 | 6,797 |
 | `.github` | 2 | 1,491 |
