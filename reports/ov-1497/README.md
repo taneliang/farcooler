@@ -26,6 +26,28 @@ Inventory taken against 7a08f9c10, before the first removal.
 - **Go and wire generation.** `crates/tailcat/go/platform_android.go`, the iOS and Android cases in `scripts/build-tailcat.sh`, and Kotlin outputs in `scripts/gen-wire-types.sh`, `typeshare.toml` and `scripts/capability-names.py`.
 - **Docs and fixtures.** the iOS worktree actions, mobile reconnect, watch handoff, Watch That Unblocks, and glance surfaces specs and plan. The Site phone guide and four Android screenshots. The iOS test bridge in `test/ios-needs-you-bridge` and the visual regression fixtures in `test/fixtures/ios-fix`.
 
+### Found after the first pass
+
+These were added to the inventory before they were deleted, while the branch moved onto base 29c41d4de.
+
+- **The review core's C ABI.** `crates/review/src/ffi.rs`, its header, the `staticlib` crate type and `diff_texts` (reachable only through that ABI). The iOS framework script was the one consumer. The daemon uses the crate as a Rust library and the Mac does not link it.
+- **Android branches of the shared board view.** The `android` flag and everything behind it in `crates/client/src/task_board_view.rs`. AgentKit, the one remaining caller, never sends it.
+- **Script leftovers.** `version.sh app-name-short` (the iOS home screen label), the Gradle parser and fixture in the CI flake tally, the landing check's Gradle CPU budget, and a visual-tokens self-test that could no longer fail.
+- **New on the base.** The ov-1426 mobile board reorder: `BoardReorder.kt`, edits to the other phone files, a test that read the iOS project generator, and phone instructions in `docs/workflow-scheduling.md`.
+- **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
+
+## Site pages: waiting for the owner
+
+The public docs and the marketing page still describe the phone apps. `.github/workflows/site.yml` deploys `services/site` to www.farcooler.com on a push to main, and says the owner reviews the page before it lands. So this branch leaves `services/site` as it is on the base.
+
+[The removal patch](site-removal.patch) deletes the Phones page and the four Android screenshots, removes the "Coming soon: Far Cooler for iPhone and Android" section, and drops the phone instructions from the other docs pages. To apply it after review:
+
+```sh
+git apply reports/ov-1497/site-removal.patch
+```
+
+The first pass ran the Site tests with these edits in place and 341 passed. Check the wording about pushes and team access when you review it.
+
 ## Kept for stage 2
 
 - macOS app, AgentKit and the shared Swift sources and generator output. The desktop app builds and tests against them. Stage 2 waits on ov-1488.
@@ -33,10 +55,15 @@ Inventory taken against 7a08f9c10, before the first removal.
 - Rust native client, terminal renderer and shared FFI contracts and tests where used by Mac, plus the tunnel archive targets for Mac and Linux. The runner, CLI and browser remain supported. Runner cleanup recognizes older build paths and Android output manifests in existing worktrees, and its fixtures pin that persisted behavior.
 - Relay APNs and FCM delivery and registration contracts. They are outside this stage's behavior change. FCM also serves Web Push in ov-1470. Keep relay registration fixtures and the long-plan fixture consumed by the browser.
 - Shared protocol, presentation contracts, Mac capture tooling and TypeScript wire generation. They serve retained clients.
+- Phone-only code inside AgentKit, which now has no app that draws it: the `Shell*`, `Phone*`, `Glance*`, `Pad*` and `Watch*` sources, `AgentCardRows.swift` and `AnswerPermissionIntent.swift`, with their tests. The ticket keeps `apps/shared` for stage 2. Some of these names may also hold types the Mac uses, so check each file before removing it. Its `task_start_lines.json` fixture still carries `android` strings.
+- `Style::Material` in the shared client. It was Android's casing, but the core also uses it for sentence case in output that retained clients read (`workflow_presentation.rs`, `workflow_presentation/page.rs`). The label fixture and the `copy-lint` rule that check it stay with it.
+- `farcooler_client_mint_node_key` and `farcooler_client_ceremony_seal`: see above. `farcooler_client_stream_start` and `stream_stop`: the Rust diagnostic example. `farcooler_vt_sync_pending`: no app source called it before this change either.
+- `crates/daemon/src/workflow_runtime/spotlight.rs` and `crates/workflow/src/cleanup.rs` still name the old phone build folders. Older worktrees have them, and the runner's behavior must not change. `docs/workspaces.md` documents that default list.
+- Phone names in test data and in tools that read any repository's files: captured CI runs, synthetic paths in diff and cleanup tests, project detection for `build.gradle`, Kotlin support in the doc-comment and file-size checks, and Android job names in `ci-job-time-check`'s self-test. `device-keys-readiness.py` and the Mac's device list still name the platforms the relay records.
 
 ## For the owner
 
-ov-1470 supplies terminal-based browser enrollment with `farcooler enroll-browser` and Web Push for Needs You. This checkout predates that landing.
+ov-1470, now on the base, supplies browser enrollment from a runner's terminal with `farcooler enroll-browser`, and Web Push for Needs You.
 
 No replacement was identified for Apple Watch permissions and complications, Home Screen widgets, Live Activities, lock-screen and notification actions without opening the browser, Android notification channels, or the native device lock, Secure Enclave/Keystore identity, QR pairing, secondary-device approval of Mac admin actions, and platform-specific background reconnect experience. Native task-completion, agent-status and device-security pushes and the watch’s dictation and handoff are also distinct from Web Push for Needs You. Browser enrollment replaces onboarding for the browser, while native-to-native phone pairing and phone-only biometric and notification affordances disappear.
 
@@ -44,15 +71,37 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-- The retained Mac release bundle built with Xcode 27.2 in a scratch checkout. AgentKit passed 2,047 Swift Testing cases and 16 XCTest cases. The full Mac app test sweep was stopped after runner-read and view-layout tests hit their 120-second limits under host load above 60. The changed Mac tests and the timed-out suites passed all 16 tests on a serial rerun. The full Mac suite therefore has no green result from this run.
-- Rust client and ABI coverage passed 434 tests with two pre-existing ignored tests. The runner’s Spotlight build-folder test passed. Tunnel Go vet and tests passed with cgo enabled and disabled.
-- Relay passed 841 tests and Site passed 341. Both passed TypeScript checks and the Wrangler bundle dry run. Wire generation reproduced the checked-in Swift and TypeScript files.
-- Workflow lint, CI change classification and concurrency, Canary planning and baseline checks, Nightly reporting, landing policy, and evidence integrity tests passed. The landing dry run selected the nine retained jobs. The staged patch passed all 73 build-free landing checks.
-- Hosted Actions and the full landing verdict remain unverified for the local branch.
+All on the branch rebased onto 29c41d4de, on this Mac. The Mac and landing-family runs came before the last code commit, which removes the review C ABI. The Mac does not link that ABI.
+
+| Check | Result |
+| --- | --- |
+| Mac tests (`apps/macos/test.sh`) | Pass: 4,065 Swift Testing and 16 XCTest cases, AgentKit's 2,047 included |
+| Mac release bundle, bundle smoke tests and tunnel link | Pass |
+| Rust, whole workspace (`cargo nextest run`) | 7,583 passed, 2 failed, 45 skipped. Both are covered below |
+| Clippy (`-D warnings`): the workspace and the `linked`, `tailcat` and `tailcat-helper` builds listed below; doc tests | Pass |
+| Landing families `wire`, `doc-comments`, `relay`, `site`, `tunnel`, `swift-tests`, `swift` | Pass |
+| Landing family `web` | Every step that runs locally passed. The `js`/`wasm` Go test needed a trimmed environment: this agent shell's was too large for Go's wasm runner |
+| Build-free landing checks, on the final tree | Pass |
+
+The feature Clippy runs were `farcooler-client`, `farcooler-daemon` and `farcooler-cli` with `tailcat`, `farcooler-tailcat` with `linked`, and `farcooler-daemon` with `tailcat-helper`. The full Clippy run was repeated after the review C ABI was removed; the feature builds and doc tests were not. That removal also ran the review and export-guard tests (36 passed) and the daemon's diff tests (21 passed).
+
+- **`every_export_is_guarded`** failed because it still expected the deleted JNI shim and the old number of client exports. Fixed. With the client floor one above the real count it fails, and at the real count it passes.
+- **`script_hooks_restart_mid_call_recovers_receipt_or_spends_one_retry`** is intermittent: it failed in the full run, then passed twice and failed once alone, at `script_hooks_tests.rs:91`. This branch does not change that test or its code. It was not run on the base.
+- **`rust-select-test.py`** used an `android` job as its example and failed. It now uses `relay`.
+
+Not run: the Linux x86 wasm asset, size and browser steps that the landing check leaves to CI; the tailcat helper tests, the Linux cross-check and the other Rust CI steps outside the rows above; hosted Actions; and the single full landing verdict. The `rust` family ran as the separate commands above, not through `lane-gate`.
 
 ### Change size and CI time
 
-The patch deletes **857 tracked files**, including **19 binary files**, and removes **197,387 text lines** across deleted and edited files. Counts come from `git diff --diff-filter=D --name-only` and `git diff --numstat` against the ticket base.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,498 lines** and adds 668.
+
+| Directory | Files deleted | Lines removed |
+| --- | ---: | ---: |
+| `apps/ios` | 256 | 74,639 |
+| `apps/android` | 552 | 107,880 |
+| `crates/android` | 3 | 1,439 |
+| `scripts` | 18 | 6,797 |
+| `.github` | 2 | 1,491 |
 
 | CI measurement | Runner-minutes removed |
 | --- | ---: |
@@ -69,11 +118,20 @@ ov-1440 already disabled those jobs in the ticket base. Removing the Wire steps 
 git ls-files -- apps/ios apps/android crates/android
 # No output.
 
-git grep -lIE 'apps/(ios|android)|crates/android|farcooler-jni|\.github/actions/ios-ui|scripts/(android-ndk|build-android-libs|build-ios-frameworks|ios-ui-|import-ios-certificate|demo-host|portal-app-groups)|/docs/phones|src/ffi/watch\.rs|workflow_presentation/ffi\.rs' \
-  -- .github scripts Cargo.toml Cargo.lock apps/macos apps/shared services crates/client crates/tailcat \
-  ':!scripts/fixtures' ':!scripts/ov-1324-report.md' ':!scripts/ov-1326-report.md' \
+git grep -nIE 'apps/(ios|android)|crates/android|farcooler-jni|actions/ios-ui|scripts/(android-ndk|build-android-libs|build-ios-frameworks|ios-ui-|import-ios-certificate|demo-host|portal-app-groups|generator-test|ios-agentkit-subset-lint|nightly-dispatch-test)|src/ffi/watch\.rs|workflow_presentation/ffi\.rs|ios-needs-you-bridge|fixtures/ios-fix' \
+  -- . ':!reports' ':!.claude/agent/reports' ':!docs/superpowers' \
+  ':!test/fixtures/landing*' ':!scripts/fixtures' ':!scripts/ov-132*-report.md' \
   ':!scripts/rust-select-landings.json'
-# No matches. Git grep exit 1.
 ```
 
-Historical reports, mixed design specs and saved check logs retain old paths for their original revisions. The runner's backward-compatible cleanup policy and synthetic regression fixtures retain examples of old paths. The Mac and AgentKit source-reading tests no longer open the deleted app trees.
+The excluded paths are old reports, design specs, captured logs and replay data. They describe the revisions where they were written. Every remaining match is one of these, and none opens a deleted file:
+
+| Matches in | Why it stays |
+| --- | --- |
+| `build_cleanup.rs`, `spotlight.rs`, `crates/workflow/src/cleanup.rs`, `docs/workspaces.md` | The runner still handles build folders in older worktrees |
+| `build_cleanup_tests.rs`, `builder_resources/tests.rs`, `owned_directories/tests.rs`, `fold_trees_tests.rs`, `coding_verbs_tests.rs` | Tests of that cleanup, which create the folders themselves |
+| `gate_tests.rs`, `coding_native.rs` | The ov-1082 regression: its test creates the folder, and a comment tells the story |
+| `workflow_starter.rs` (test module), `crates/workflow/tests/ci_setup_failures.rs` and `groups.rs` | Step names from captured CI runs |
+| `crates/cli/src/plan_pr_diff_tests.rs`, `plan_pr_captures_tests.rs`, `review_agent.rs` (test) | Made-up paths fed to the diff classifiers |
+
+A second search looked for the bare name of every deleted file that no longer exists anywhere. After the fixes, its matches are test data (including `Store.swift` as part of a made-up Mac path), Gradle project detection in `survey.rs`, and `action.yml` for a made-up action. `services/site` has no match in either search.

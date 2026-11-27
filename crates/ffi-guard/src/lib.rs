@@ -4,8 +4,7 @@
 //! aborts the process — that is the defined behavior, not an accident — so
 //! without this, any panic anywhere under the boundary is `SIGABRT` in the
 //! app with nothing in the report but the signal. Much of what crosses the
-//! boundary is
-//! terminal output from a runner nobody here controls; a recoverable fault
+//! boundary is terminal output from a runner nobody here controls; a recoverable fault
 //! must not be able to close it.
 //!
 //! Two rules, and a test in `tests/every_export_is_guarded.rs` that holds the
