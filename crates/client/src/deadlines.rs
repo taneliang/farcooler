@@ -47,8 +47,8 @@ pub const ORDINARY: Duration = Duration::from_secs(30);
 /// The deadline for the foreground probe (ov-613). A round trip through DERP
 /// from a phone on cellular is a few hundred milliseconds; a runner that has
 /// not answered the one question it answers from memory in ten of those is on
-/// a link not worth waiting on. `LinkRevival.probeDeadline` in AgentKit and
-/// `LinkRevival.PROBE_DEADLINE_MS` on Android are this number.
+/// a link not worth waiting on. `LinkRevival.probeDeadline` in AgentKit is
+/// this number.
 pub const PROBE: Duration = Duration::from_millis(2500);
 
 /// The browser's foreground probe (ov-1513): long enough for a runner that is

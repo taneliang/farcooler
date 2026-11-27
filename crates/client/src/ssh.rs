@@ -790,10 +790,9 @@ pub(crate) mod tests {
 
     /// A word per failure, none shared, and each one snake_case.
     ///
-    /// The words are what `RunnerTrouble(word:)` in AgentKit and
-    /// `Connection.Failure.of(word)` on Android switch on (ov-127). Two
-    /// failures sharing one would give them one button; a word in another
-    /// shape would match neither table and land on "undiagnosed".
+    /// The words are what `RunnerTrouble(word:)` in AgentKit switches on
+    /// (ov-127). Two failures sharing one would give them one button; a word
+    /// in another shape would match nothing and land on "undiagnosed".
     #[test]
     fn every_ssh_error_has_a_word_of_its_own() {
         let mut seen = std::collections::HashSet::new();

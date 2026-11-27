@@ -178,7 +178,7 @@ const T10 = 600_000
 const CASES = [
   { name: 'idle-20s', ms: 0, dead: false, idle: 20000 },
   { name: 'bg-quick-alive', ms: 0, dead: false },
-  // Longer than the phones' 2.5 s probe, and longer than the page watched the
+  // Longer than the core's 2.5 s probe, and longer than the page watched the
   // link for: 20 s covers the page's whole check (two tries of 7 s).
   { name: 'busy-runner-5s', ms: 0, dead: false, slow: 5000, watch: 20_000 },
   { name: 'bg-1min-alive', ms: T1, dead: false },
