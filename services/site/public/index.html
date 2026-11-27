@@ -183,6 +183,9 @@
   /* Download */
   section.access { padding: 104px 0 112px; border-top: 1px solid var(--rule); }
   .access .head { text-align: center; max-width: 640px; margin: 0 auto; }
+  section.soon { padding: 56px 0; border-top: 1px solid var(--rule); text-align: center; }
+  .soon p { margin: 0 auto; max-width: 36em; font-size: 17px; line-height: 1.5; color: var(--text-2); text-wrap: balance; }
+  .soon .tag { white-space: nowrap; display: table; margin: 0 auto 10px; padding: 2px 10px; border-radius: 980px; background: var(--bg-alt); color: var(--text); font-size: 13px; font-weight: 600; }
   .reqs-line { text-align: center; color: var(--text-3); font-size: 15px; margin: 28px auto 0; max-width: 36em; text-wrap: balance; }
 
 
@@ -746,6 +749,7 @@
           <div class="t"><b>Team mode</b><span>55 of 60 done</span></div>
           <div class="meter" role="img" aria-label="55 of 60 cards done"><i style="width:91.7%"></i></div>
           <ul>
+            <li><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path class="fill" d="M8 1.5a6.5 6.5 0 0 1 0 13z"/></svg><span class="vh">In progress: </span><span>iPhone and Android: People is reachable <span class="k">ov-865</span></span></li>
             <li><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path class="fill" d="M8 1.5a6.5 6.5 0 0 1 0 13z"/></svg><span class="vh">In progress: </span><span>Mac: step-up works on a Mac that isn&rsquo;t the runner <span class="k">ov-858</span></span></li>
             <li><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/></svg><span class="vh">Not started: </span><span>Teams: a two-week trial at the owner&rsquo;s work <span class="k">ov-635</span></span></li>
           </ul>
@@ -836,6 +840,12 @@
         });
       })();
     </script>
+  </section>
+
+  <section class="soon">
+    <div class="wrap">
+      <p><span class="tag">Coming soon</span>Far Cooler for iPhone and Android. Read the plan and answer Needs You from anywhere.</p>
+    </div>
   </section>
 
   <section class="access" id="download">

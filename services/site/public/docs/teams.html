@@ -39,18 +39,20 @@
 <li><b>Member:</b> can work with agents and terminals.</li>
 <li><b>Viewer:</b> can see the board and progress, but not terminals. This is the one level that holds firm. Give it to someone you don’t fully trust.</li>
 </ul>
-<p>Only you can make someone an Admin. You or an Admin can make someone a Member or a Viewer. An Admin looks after Members, Viewers and themselves, never you or another Admin. To change a person’s access, open People in the runner’s settings on the Mac. Each person has an Access menu, and their devices sit beneath them. Each device says “Added by” whoever added it. Remove Device… takes one away. Limit to Viewer holds a single device, such as a shared iPad, below its person’s access. Changes take hold at once, even on a device that’s connected.</p>
+<p>Only you can make someone an Admin. You or an Admin can make someone a Member or a Viewer. An Admin looks after Members, Viewers and themselves, never you or another Admin. To change a person’s access, open People: on the Mac, in the runner’s settings; on the iPhone and Android, under Runner &gt; People. Each person has an Access menu, and their devices sit beneath them. Each device says “Added by” whoever added it. Remove Device… takes one away. Limit to Viewer holds a single device, such as a shared iPad, below its person’s access. Changes take hold at once, even on a device that’s connected.</p>
 <p>People also flags a device that has a shell on the runner. It says “Has a Shell,” because a shell can do everything. See the note at the bottom of this page.</p>
 
 <h2 id="stepup">Asking again before an admin action</h2>
 <p>Adding, removing and changing people and devices are admin actions. Each one asks for proof it’s really you, every time:</p>
 <ul>
+<li>On an iPhone or Android phone, Face ID or your passcode.</li>
 <li>On a Mac that isn’t the runner, Touch ID.</li>
 <li>In a browser, a passkey. A browser can only take access away: remove a device, or remove a person. It can’t add or raise anything.</li>
 </ul>
 <p>The proof covers that one action and nothing else, so a stolen session can’t reuse it. The runner’s own Mac doesn’t ask, because it is the runner. A device new to Far Cooler can’t do admin actions until you approve it from another device of yours that’s already trusted. Approving shows a six-digit code that the new device shows too. Only allow it if you’re holding that device and the codes match.</p>
 
 <h2 id="applock">The app lock</h2>
+<p>On the iPhone and Android, Far Cooler asks for Face ID or your passcode when you come back after five minutes away, and again when it opens fresh. Terminals and admin screens wait for it. This is what protects a phone left unlocked on a table, since a terminal reaches the whole runner. You can turn it off in Settings; turning it off asks first.</p>
 
 <h2>One orchestrator, a rep for each person</h2>
 <p>A workspace has one <b>lead</b>, who talks to its orchestrator directly. At first the lead is the runner’s owner, who can hand it on to a member. Only the owner or the lead can start or replace the workspace’s orchestrator.</p>
@@ -80,11 +82,11 @@
 <p>Routing decides the order, the grouping and the pushes. It doesn’t hide anything: every member sees every item. Any member can answer any item from an ordinary lane. The exceptions are an orchestrator’s questions, which go to its lead and you, and another member’s rep.</p>
 <p><b>Answering someone else’s item asks first.</b> Before an answer goes to an item that is another person’s, Far Cooler asks “This is for Bob. Answer for them?” and sends it only if you choose Answer. This covers an agent’s permission request, an agent’s question and a decision on a task, on the Mac, iPhone, iPad, Android and Apple Watch (where the alert names a first name so Answer stays on screen). Your own items and items that belong to nobody send straight away. A decision answered for someone shows on the task’s note as “Alice for Bob.”</p>
 <p><b>Buttons that can’t ask don’t appear.</b> A button on a lock screen or in a notification can’t show that question, so it doesn’t offer the answer. The agent’s Live Activity shows no buttons for a teammate’s ask; it says “This is for Bob. Tap the card to answer,” and you answer in the app. A notification button for someone else’s decision is refused the same way, and a Mac banner for a teammate’s decision has no answer buttons. Opening it takes you to the task, where the question is asked.</p>
-<p><b>An answered ask says who answered.</b> On a runner with members, an ask answered from a device reads “You answered,” “Bob answered,” “Alice answered for Bob” or “Alice answered for you” in the conversation, on the Mac. The runner names the person from the device that sent the answer, never from what anyone typed. An ask answered at the keyboard names no one.</p>
-<p><b>Pushes.</b> When an item belongs to a member with a Far Cooler account, that member’s registered devices get the push, and you aren’t buzzed for it. Your card still moves, without a sound. You still get the push for items that are yours or nobody’s, for pull request review requests, and for a member’s item when no push reached them: a member added by hand, a member whose devices have that kind of push off, or one whose push couldn’t be sent. A member gets at most one of these pushes every two minutes per runner. Members are pushed only about their own items; they see everyone’s in Needs You.</p>
+<p><b>An answered ask says who answered.</b> On a runner with members, an ask answered from a device reads “You answered,” “Bob answered,” “Alice answered for Bob” or “Alice answered for you” in the conversation, on the Mac, iPhone and Android. The runner names the person from the device that sent the answer, never from what anyone typed. An ask answered at the keyboard names no one.</p>
+<p><b>Pushes.</b> When an item belongs to a member with a Far Cooler account, that member’s phones get the push, and you aren’t buzzed for it. Your card still moves, without a sound. You still get the push for items that are yours or nobody’s, for pull request review requests, and for a member’s item when no push reached them: a member added by hand, a member whose devices have that kind of push off, or one whose push couldn’t be sent. A member gets at most one of these pushes every two minutes per runner. Tapping a push opens its item on the iPhone and Android. Members are pushed only about their own items; they see everyone’s in Needs You.</p>
 
 <h2>Whose pane is it?</h2>
-<p>Some marks and answers have to be filed under a person even when the call comes from a terminal on the runner instead of a device. A call from a device counts as that device’s teammate. A call from a pane counts as the person whose login the pane runs on. A rep’s pane is its member, and so is any other pane on a member’s login: their shell, their agents, an orchestrator they lead. So Bob typing <code>farcooler terminal agent-answer</code> in his own shell is Bob. A pane on a login whose member was removed is nobody’s and marks nothing. A pane on the runner’s own login, and the Mac app, count as you. It follows the login, not the keyboard, so you typing in Bob’s pane from the Mac app counts as Bob there.</p>
+<p>Some marks and answers have to be filed under a person even when the call comes from a terminal on the runner instead of a phone. A call from a device counts as that device’s teammate. A call from a pane counts as the person whose login the pane runs on. A rep’s pane is its member, and so is any other pane on a member’s login: their shell, their agents, an orchestrator they lead. So Bob typing <code>farcooler terminal agent-answer</code> in his own shell is Bob. A pane on a login whose member was removed is nobody’s and marks nothing. A pane on the runner’s own login, and the Mac app, count as you. It follows the login, not the keyboard, so you typing in Bob’s pane from the Mac app counts as Bob there.</p>
 
 <h2>What a member can see and do</h2>
 <ul>
@@ -111,10 +113,10 @@
 
 <h2>Removing a teammate from a runner</h2>
 <p>In People, Remove Device… does the same for one device. <code>farcooler member remove &lt;handle&gt;</code> takes their devices’ keys off the runner, stops their rep, and deletes their Claude login there. It also revokes every device they enrolled that was never bound to anyone. An Admin can do this too, for Members and Viewers. If one of their devices is still connected, it reads nothing: not the board, the plan, the charter or Needs You. It can’t change anything, and it gets no notifications.</p>
-<p>Taking a device off a teammate removes its key from the runner and disconnects it at once, the same as removing the teammate does. To move a device to another teammate, add it again with Add Teammate. A device taken off a teammate never becomes yours, even if it’s your own device, so only list a device under a teammate if it’s theirs.</p>
+<p>Taking a device off a teammate removes its key from the runner and disconnects it at once, the same as removing the teammate does. To move a device to another teammate, add it again with Add Teammate. A device taken off a teammate never becomes yours, even if it’s your own phone, so only list a device under a teammate if it’s theirs.</p>
 <p>What they wrote stays on the board, under their handle. Their name is looked up by that handle, so if you later add someone else with the same handle, their old notes show the new person’s name. Give a different person a different handle.</p>
 <p class="note"><b>One runner, one Unix account.</b> Everyone on a shared runner works as the same Unix user, so the rules above keep the team’s shape and stop mistakes, but they aren’t a security boundary. Share a runner only with people you’d trust with that account.</p>
-<nav class="pager" aria-label="Next and previous"><a href="/docs/agents">← Agents</a><a href="/docs/member-logins">Member Logins →</a></nav>
+<nav class="pager" aria-label="Next and previous"><a href="/docs/phones">← Phones and the Watch</a><a href="/docs/member-logins">Member Logins →</a></nav>
 </main>
 <nav class="toc" aria-label="Docs">
   <p class="toc-title">Start Here</p>
@@ -128,6 +130,7 @@
     <li><a href="/docs/lanes">Lanes and Landing</a></li>
     <li><a href="/docs/needs-you">Needs You and Rulings</a></li>
     <li><a href="/docs/agents">Agents</a></li>
+    <li><a href="/docs/phones">Phones and the Watch</a></li>
     <li><a href="/docs/teams" aria-current="page">Teams</a></li>
     <li><a href="/docs/member-logins">Member Logins</a></li>
   </ul>
