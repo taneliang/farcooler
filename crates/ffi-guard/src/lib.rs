@@ -3,8 +3,8 @@
 //! A panic unwinding out of an `extern "C"` or `extern "system"` function
 //! aborts the process — that is the defined behavior, not an accident — so
 //! without this, any panic anywhere under the boundary is `SIGABRT` in the
-//! Mac, iOS or Android app with nothing in the report but the signal. The app
-//! is a phone in someone's hand, and much of what crosses the boundary is
+//! app with nothing in the report but the signal. Much of what crosses the
+//! boundary is
 //! terminal output from a runner nobody here controls; a recoverable fault
 //! must not be able to close it.
 //!

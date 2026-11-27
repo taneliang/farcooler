@@ -13,25 +13,21 @@
 //!    an anchor carries the text it was about, and finding it again is a
 //!    computation, not a lookup.
 //!
-//! Both live in one crate, in Rust, behind one C ABI, because three clients
-//! render this and three implementations would disagree about what a hunk is —
-//! the same reason color resolution sits in `farcooler-vt` rather than in each
-//! renderer.
+//! Both live in one crate, in Rust, because every client renders this and two
+//! implementations would disagree about what a hunk is.
 //!
 //! ```text
 //!   git patch bytes ──> parse_unified ──> [Hunk] ──┐
-//!                            │                     ├──> resolve() ──> AnchorState
-//!                            └── refuses           │
-//!                                combined diffs    │
-//!   old text, new text ──> diff_texts ──> [Line] ──┘
+//!                            │                     └──> resolve() ──> AnchorState
+//!                            └── refuses
+//!                                combined diffs
 //! ```
 
 pub mod anchor;
-pub mod ffi;
 pub mod diff;
 
 pub use anchor::{Anchor, AnchorState, CaptureManifest, Resolution};
-pub use diff::{DiffError, FileDiff, Hunk, Line, LineKind, Truncation, diff_texts, parse_unified};
+pub use diff::{DiffError, FileDiff, Hunk, Line, LineKind, Truncation, parse_unified};
 
 /// Caps, shared by everything that produces a [`FileDiff`].
 ///

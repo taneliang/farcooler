@@ -9,9 +9,8 @@ license.workspace = true
 # the boundary comes back as a value rather than closing the app.
 #
 # Its own crate because the boundaries it guards do not otherwise share one:
-# `farcooler-vt` depends on nothing of ours, `farcooler-review` on core, the
-# client on half the workspace, and the JNI shim on the first and last of those.
-# Putting this in any of them would hang the terminal emulator's static archive
+# `farcooler-vt` depends on nothing of ours, and the client on half the
+# workspace. Putting this in any of them would hang the terminal emulator's static archive
 # off a crate it has no other use for.
 [dependencies]
 tracing.workspace = true
