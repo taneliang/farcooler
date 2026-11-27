@@ -51,6 +51,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **Script leftovers.** `version.sh app-name-short` (the iOS home screen label), the Gradle parser and fixture in the CI flake tally, the landing check's Gradle CPU budget, and a visual-tokens self-test that could no longer fail.
 - **New on the base.** The ov-1426 mobile board reorder: `BoardReorder.kt`, edits to the other phone files, a test that read the iOS project generator, and phone instructions in `docs/workflow-scheduling.md`.
 - **New on base d9c0306c2.** ov-1509 added `AGENT_FILES` to Android's generated `Capability.kt`, which was the one conflict. The file stays deleted. The Swift and Rust halves of that change are kept, and it adds no other reference to a deleted path.
+- **New on base edf1f42fa.** ov-1434 edited five deleted files: `PlanScreens.kt`, `WorkflowRuns.kt`, `WorkflowRunsView.kt`, `PhonePlanColumn.swift` and `PlanBoardSections.swift`. All five stay deleted. The edits added Try Again to the phones' unreadable plan and workflow views. ov-1434's Mac, AgentKit, web and runner changes are kept. Two new comments that named the phone apps were reworded. So were older ones in `deadlines.rs` and `ssh.rs` that named Android code, and one in the web sleep check.
 - **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
 
 ## Site pages: waiting for the owner
@@ -88,37 +89,38 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-On the branch rebased onto d9c0306c2, on this Mac.
+On the branch rebased onto edf1f42fa, on this Mac. `origin/main` has since moved past that commit. This branch was not moved onto the newer commits.
 
 | Check | Result |
 | --- | --- |
-| Mac tests (`apps/macos/test.sh`) | Pass: 2,018 Swift Testing tests (1,959 in the main bundle, floor 1,939) |
-| AgentKit tests (`swift test`, under its guard and leak check) | Pass: 2,047 tests |
-| Landing families `wire`, `doc-comments`, `tunnel`, `web`, `swift` | Pass. `web` includes ov-1509's `chat-files-check` |
+| Landing families `wire`, `doc-comments`, `tunnel`, `web` | Pass. `web` ran with Node 24, and leaves the Linux x86 wasm steps to CI |
 | `relay` and `site` steps, run by hand with Wrangler output in the scratch directory | Pass: 843 and 345 tests, type checks and dry-run deploys |
-| Clippy (`-D warnings`): the workspace and the six feature builds below | Pass |
-| Rust tests: `client`, `review`, `ffi-guard`, `tailcat`, `protocol`, `core`, `workflow` | Pass: 1,666 run, 15 skipped |
-| Daemon: `agent_rows_over_every_transport` and the unit tests matching `subagent_rows`, `rows`, `diff`, `codex_trust`, `spotlight` | Pass: 6 and 67 |
-| Landing family `swift-tests` | **Fails** at the AgentKit floor, see the top. Its wrapper tests passed before the gate stopped, and both suites passed when run directly, as above |
+| Clippy (`-D warnings`): the workspace and six feature builds | Pass |
+| Rust workspace tests (`nextest --profile ci`, in three parts) | All pass, nine of them only on a rerun, explained below. 7,615 run, 45 skipped |
+| Tailcat feature tests, the `linked` checks (macOS and Linux musl) and doc tests | Pass |
+| Mac tests (`apps/macos/test.sh`) | Pass: 1,959 in the main bundle (floor 1,939), and the smaller bundles |
+| AgentKit tests (`swift test`, under its guard and leak check) | Pass: 2,047 tests |
+| Mac wrapper test and the Swift jobs' script self-tests | Pass |
+| `test-floor-check.py --no-drop` | **Fails** at the AgentKit floor, see the top |
 
-The feature Clippy runs were `farcooler-client`, `farcooler-daemon` and `farcooler-cli` with `tailcat`, `farcooler-tailcat` with `helper` and with `linked`, and `farcooler-daemon` with `tailcat-helper`.
+The nine reruns:
 
-Not run on this base:
+- **Four hook tests** failed in the first part because the shell was an engine agent pane. It exports `FARCOOLER_NATIVE_HOOK_SOCKET` and other workflow variables. All four passed with those variables removed, and the other parts ran without them.
+- **Five timing tests** failed at a load average near 40: two in `yielding`, one native retry, one native review recovery and `pane_echo_stays_under_100ms_during_cleanup` (105 ms). Four passed when rerun one at a time at a similar load. The latency test failed again there, then passed at a load near 17. Against this base the branch changes only comments in `crates/daemon`.
 
-- The rest of the Rust workspace. On 29c41d4de the whole suite ran with 7,583 passed, 2 failed and 45 skipped. One failure was an export guard that still counted the deleted JNI shim, since fixed. The other, `script_hooks_restart_mid_call_recovers_receipt_or_spends_one_retry`, is intermittent at `script_hooks_tests.rs:91`, in code this branch doesn't change. It wasn't run on the base alone.
-- Rust doc tests, the tailcat helper tests and the Linux cross-check.
-- The Mac release bundle and its smoke tests, which the landing check leaves to CI. They passed on 29c41d4de.
-- The Linux x86 wasm asset, size and browser steps, which the landing check also leaves to CI.
-- Hosted Actions and a single full landing verdict.
+Not run:
+
+- The Mac release bundle and its smoke tests, and the Linux x86 wasm asset, size and browser steps. The landing check leaves them to CI.
+- Hosted Actions and a single full landing verdict. The AgentKit floor would stop that verdict.
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,499 lines** and adds 667.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,525 lines** and adds 675.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |
-| `apps/ios` | 256 | 74,639 |
-| `apps/android` | 552 | 107,881 |
+| `apps/ios` | 256 | 74,646 |
+| `apps/android` | 552 | 107,891 |
 | `crates/android` | 3 | 1,439 |
 | `scripts` | 18 | 6,797 |
 | `.github` | 2 | 1,491 |
