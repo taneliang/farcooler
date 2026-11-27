@@ -6,8 +6,8 @@
 # the answer_wake nextest failure (39778945810 attempt 2), the AgentKit row
 # budget and the Mac flick test (39773526744 attempts 1 and 2), the route_tests
 # flake (39733277521) and the LEAKED farcoolerd (39720153339). Only the
-# synthetic-* ones are written by hand: no failing XCTest or Gradle log has
-# been kept, so they follow those tools' documented output.
+# synthetic-* ones are written by hand: no failing XCTest log has been kept, so
+# they follow that tool's documented output.
 #
 # A parser that stops matching does not fail a build, it just finds no tests,
 # and the tally then calls every red job "unclassified"; so each format is
@@ -51,9 +51,6 @@ check "XCTest reads the Failing tests list and the failed cases, once each" \
   "test${tab}XCTest${tab}BoardTests.testColumnCount
 test${tab}XCTest${tab}PairingTests.testScanRetry" \
   "$($TALLY --parse-log $FX/synthetic-xctest.log)"
-check "Gradle reads a FAILED test line, not a FAILED task" \
-  "test${tab}Gradle${tab}com.farcooler.app.PairingViewModelTest > scan retries after a timeout" \
-  "$($TALLY --parse-log $FX/synthetic-gradle.log)"
 check "a leak check's LEAKED is a failure named without its pid" \
   "test${tab}leak${tab}LEAKED farcoolerd" \
   "$($TALLY --parse-log $FX/leaked-farcoolerd.log)"

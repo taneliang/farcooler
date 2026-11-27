@@ -2,8 +2,7 @@ import Foundation
 
 // Add Teammate with a person and an access (ov-856, §8 of the design): who
 // this device is on a runner, whether the runner already has the teammate,
-// what to offer, and the one request a step-up signs. Android's
-// `TeammateAccess.kt` holds the same rules and words.
+// what to offer, and the one request a step-up signs.
 
 /// A person a runner already has under the scanned account.
 public struct ExistingPerson: Equatable, Sendable {

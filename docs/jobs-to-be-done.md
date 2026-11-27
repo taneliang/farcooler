@@ -5,6 +5,11 @@ Scope: the Apple surfaces — Mac, phone, Live Activity, phone widgets, watch ap
 watch complication. Android mirrors the phone and inherits its jobs; the CLI
 serves a different person in a different place and is out of scope here.
 
+> **ov-1497 (2026-11-27):** the native phone and watch apps, with their Live
+> Activity, widgets and complication, were removed. The sections about them
+> record the jobs those surfaces did, so a replacement can be judged against
+> them. They describe nothing in the current tree.
+
 Companion to [`farcooler-design.md`](farcooler-design.md), which says what the
 *product* is for. This says what each *surface* is for, which that document has
 never said.
@@ -262,7 +267,6 @@ rather than rediscovering them.
 1. **The host decides; surfaces draw.** `glyph`, `headline`, `line`, `rank` and
    `feed` are derived once by the daemon. No client re-derives. This is what
    stops a watch, a widget and a Mac from disagreeing about one pane.
-   (`FleetSnapshotWriter.swift`, `FleetListView.swift`.)
 2. **Age is part of the value.** Every surface asks `confidence(in:at:)` rather
    than trusting `status`. `blocked` and `done` stay true at any age because only
    a person undoes them; `working` does not.

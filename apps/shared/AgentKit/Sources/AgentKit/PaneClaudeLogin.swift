@@ -9,7 +9,7 @@ import Foundation
 /// `{handle, name, owner}`.
 ///
 /// The words are here so the Mac and the iPhone say the same thing, and the
-/// tests pin them once. Android says them in `PaneClaudeLogin.kt`.
+/// tests pin them once.
 public struct PaneClaudeLogin: Equatable, Hashable, Sendable, Decodable {
     /// The member's handle; "" for the runner's owner.
     public let handle: String

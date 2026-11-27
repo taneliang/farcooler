@@ -6,7 +6,7 @@ import SwiftUI
 //
 // **It is in AgentKit and it used to be in the widget extension**, which is a
 // move rather than a copy: `FleetCard` and `CardRow` were `private struct`s in
-// `AgentActivityWidget.swift`, and everything they touch — `AgentCardLayout`,
+// the widget extension, and everything they touch — `AgentCardLayout`,
 // `GlanceMarkView`, `GlanceTraceView`, `GlancePalette`, `glanceType` — was
 // already here. Nothing about them was ActivityKit's.
 //
@@ -27,8 +27,8 @@ import SwiftUI
 // choose its own background has no business choosing an appearance either. So
 // every ink here resolves against `@Environment(\.colorScheme)`. The one place
 // forcing dark stays correct is the Dynamic Island, which is a black pill
-// whatever the phone is set to; that forcing is still in
-// `AgentActivityWidget.swift`, at each of the presentations it is true of.
+// whatever the phone is set to; that forcing belongs to the widget extension, at
+// each of the presentations it is true of.
 
 /// The card the design draws: header, two rows, tail.
 ///

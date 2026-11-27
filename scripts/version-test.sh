@@ -117,9 +117,8 @@ rm -rf "$dir"
 
 # --- FARCOOLER_TAG reaches the build scripts ------------------------------
 #
-# build-app.sh, generate-project.py and build.gradle.kts each ask this script
-# independently, so the promotion workflow sets one variable rather than
-# threading an argument through four callers — four places to forget it.
+# Each build script asks this script independently, so the promotion workflow
+# sets one variable rather than threading an argument through every caller.
 dir="$(scratch)"
 git -C "$dir" tag -a v0.2.0-preview.3 -m b
 git -C "$dir" tag -a v0.2.0 -m r
@@ -214,19 +213,6 @@ check "canary says so where a name is shown" \
   "Far Cooler Canary" "$(cd "$dir" && FARCOOLER_CHANNEL=canary ./scripts/version.sh app-name)"
 check "preview says so too" \
   "Far Cooler Preview" "$(cd "$dir" && FARCOOLER_CHANNEL=preview ./scripts/version.sh app-name)"
-check "the short name is short" \
-  "FC Canary" "$(cd "$dir" && FARCOOLER_CHANNEL=canary ./scripts/version.sh app-name-short)"
-check "stable's short name is still the real one" \
-  "Far Cooler" "$(cd "$dir" && FARCOOLER_CHANNEL=stable ./scripts/version.sh app-name-short)"
-
-# The reason app-name-short exists at all: iOS truncates a home screen label at
-# roughly twelve characters, and a name that truncates tells you nothing.
-for c in stable canary preview local; do
-  short="$(cd "$dir" && FARCOOLER_CHANNEL=$c ./scripts/version.sh app-name-short)"
-  check "$c's home screen label fits" "ok" \
-    "$([ "${#short}" -le 12 ] && echo ok || echo "too long: $short (${#short})")"
-done
-
 # And no two channels may answer the same thing, or two apps collide.
 suffixes="$(
   for c in stable canary preview local; do

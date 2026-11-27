@@ -6,8 +6,7 @@ import Foundation
 // runs in a worktree — Main's checkout — that another workspace may own. A tab
 // called after its program would read as one more terminal of that worktree's
 // in the bar, so it is called after the workspace it belongs to. The grouping
-// itself is `WorkspaceGrouping`'s, shared with the Mac and mirrored by
-// Android's `model/FleetLayout.kt`; what this file adds is what the phone
+// itself is `WorkspaceGrouping`'s, shared with the Mac; what this file adds is what the phone
 // draws from it, which is a rule a view body would otherwise decide and no
 // suite would read. See `ShellWorkspacesTests`.
 

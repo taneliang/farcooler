@@ -4,8 +4,7 @@ import Foundation
 // worktrees, with the worktrees no workspace owns in an Unclaimed group last.
 //
 // One rule, public, so the Mac (which decodes the CLI) and the iPhone (which
-// decodes the client core) group the same fleet the same way. Android's
-// `model/WorkspaceGroups.kt` mirrors it line for line.
+// decodes the client core) group the same fleet the same way.
 //
 // A runner without the `workstreams` capability has no workspaces. It gets
 // one implicit workspace per repository holding every worktree, which is the

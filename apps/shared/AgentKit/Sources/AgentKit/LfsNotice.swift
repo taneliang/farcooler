@@ -6,9 +6,7 @@ import Foundation
 // the runner makes it: an object missing from the runner's LFS store, or a
 // hydration that ran out of time, leaves the pointer file. The runner counts
 // them (`Worktree.lfs_pointers`) and the Changes screen of the worktree says so,
-// with a way to try again (`worktree.hydrate_lfs`). Android's `LfsNotice.kt`
-// holds the same decisions in Kotlin; the words differ only by each platform's
-// own capitalization.
+// with a way to try again (`worktree.hydrate_lfs`).
 
 /// What the Changes screen says about a worktree's pointer files, or nothing.
 public struct LfsNotice: Equatable, Sendable {

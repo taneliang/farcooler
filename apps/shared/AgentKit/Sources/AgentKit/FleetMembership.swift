@@ -21,15 +21,15 @@ import Foundation
 //   fleet with it" — and a reconcile that rebuilt everything on every runner
 //   list change would look correct while silently costing a reconnect per
 //   keystroke in the runner editor.
-// - **A runner whose details were EDITED is torn down and rebuilt.** Android's
-//   `FleetRepository.reconcile()` owns this sentence: correcting a mistyped
+// - **A runner whose details were EDITED is torn down and rebuilt.**
+//   Correcting a mistyped
 //   address is as much a change of runner as picking a different one, and
 //   reusing the connection would leave the old session running under new
 //   details.
 //
 // Generic over the runner type rather than importing one, because there isn't
-// one to import: `Runner` is declared in the iOS target's `Store.swift` and
-// this package cannot see it. `Identifiable & Equatable` is the whole surface
+// one to import: each app declares its own `Runner`, which this package
+// cannot see. `Identifiable & Equatable` is the whole surface
 // the rules above need — an id to key a connection by, and equality to answer
 // "are these the same details I dialed with".
 enum FleetMembership {

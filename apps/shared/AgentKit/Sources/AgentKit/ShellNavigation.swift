@@ -280,7 +280,7 @@ struct ShellFleet: Hashable {
     /// currently occupies, so a worktree that gains a terminal — which
     /// renumbers every index after it — moves the panes rather than rebuilding
     /// them. An index cached at mount time would silently start naming a
-    /// different tab, which is `Connection.swift:190-199`'s bug reached from
+    /// different tab, which is the iOS connection's old identity bug reached from
     /// the other direction: there a value changed under a stable identity,
     /// here an identity would change under a stable value.
     ///

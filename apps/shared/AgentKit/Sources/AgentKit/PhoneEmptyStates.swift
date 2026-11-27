@@ -7,8 +7,7 @@ import Foundation
 /// five-line paragraph under "No Workspace Selected" as "too many words", and
 /// nobody scans a paragraph. So an empty state says what the thing is for in one
 /// short line, then two or three rows, each an SF Symbol and a few words, then
-/// its button. Android says the same rows in sentence case with Material icons
-/// (`model/PhoneEmptyStates.kt`).
+/// its button.
 public struct PhoneEmptyCopy: Equatable, Sendable {
     /// One row: a symbol and a few words, sentence case with no period, since a
     /// row reads as an item in a list.

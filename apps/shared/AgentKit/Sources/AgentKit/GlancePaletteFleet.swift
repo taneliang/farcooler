@@ -5,7 +5,7 @@ extension GlancePalette {
     /// The tint for one rung of `FleetSnapshot.Glance`.
     ///
     /// **The single replacement for the two `glanceTint` functions** that used
-    /// to live in `FleetWidget.swift` and `WatchFleetWidget.swift`, each of
+    /// to live in the phone's widget and the watch's, each of
     /// which carried a comment explaining that it had to be a copy because a
     /// color is a SwiftUI type. It does not have to be a copy any more; it has
     /// to be in a SwiftUI file, and this is one.

@@ -32,7 +32,7 @@ Three consequences worth understanding before anything else:
   its own consequences, in [Security posture](#security-posture).
 
   The tunnel is called **Tailcat** in the apps, and it is the route they grant
-  first (ov-485). Every device, Mac, iPhone and Android, mints a node key and
+  first (ov-485). Every device mints a node key and
   offers it when it is added; a runner that answers the enrollment with a tunnel
   token is granted through Tailcat, and the address the granting device knows is
   kept beside it. A device dials one route at a time and never switches on its

@@ -17,8 +17,7 @@ public enum RunnerPlace: Equatable, Sendable {
 /// The words for first run and empty states (ov-205), on the Mac and iPhone.
 ///
 /// Apple casing: title case for titles, buttons, menu items and headers,
-/// sentence case with a period for body text. Android's sentence-case copy is
-/// `model/FirstRun.kt`. `FirstRunTests` reads every string here back against
+/// sentence case with a period for body text. `FirstRunTests` reads every string here back against
 /// the voice rules: no "!", no straight apostrophes, no spaced dash, no stock
 /// phrases.
 public enum FirstRunCopy {
@@ -185,7 +184,7 @@ public enum FirstRunCopy {
             "When an agent needs an answer or a review from you, it waits here. Until then, there’s nothing you need to do."
     }
 
-    /// The iPhone. Android says the same in sentence case (`FirstRun.kt`).
+    /// The iPhone.
     public enum Phone {
         public static let onboardingTitle = "Connect to Your Agents"
         public static let onboardingPrimary = "Connect This Device"

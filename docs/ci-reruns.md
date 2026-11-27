@@ -8,7 +8,7 @@ named jobs (ov-1113). The rule belongs to the definition's `policies` map:
   "flaky-ci": {
     "point": "ci.result",
     "step": "ci",
-    "rule": { "rerun_failed": { "jobs": ["iOS UI tests"], "times": 1 } }
+    "rule": { "rerun_failed": { "jobs": ["Rust (macos-latest)"], "times": 1 } }
   }
 }
 ```
@@ -40,7 +40,7 @@ including every page of jobs. A custom adapter writes the same receipt:
     "html_url": "https://github.com/owner/repository/actions/runs/73",
     "created_at": "2026-11-13T00:00:00Z"
   },
-  "failed_jobs": ["iOS UI tests"]
+  "failed_jobs": ["Rust (macos-latest)"]
 }
 ```
 

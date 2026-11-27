@@ -34,7 +34,7 @@ import SwiftUI
 // **The activity trace is in here too, at the bottom.** The spec's title is
 // "One mark, one graphic": §03's mark and §04's trace are the only two drawings
 // in the system, and they are here together because a third file would have to
-// be added to four separate lists in `generate-project.py` — the phone's, the
+// be added to the source list of every phone and watch target — the phone's, the
 // watch's, the complication's and the Live Activity extension's — and every one
 // of the five binaries that draws a mark also draws a trace. The two share
 // nothing but `GlancePalette` and that rule; if this file ever grows a third
@@ -64,7 +64,7 @@ public struct GlanceMark: Hashable, Sendable {
         /// **`reviewsWaiting` and `unreadDiff` are still fleet- and
         /// worktree-level and have no per-agent version.** `reviewsWaiting`
         /// is a fleet-wide scalar and `unreadDiff` is per WORKTREE;
-        /// `ShellScreen.swift:141-147` and `ShellNavigation.swift:116-124`
+        /// The shell screen and `ShellNavigation.swift:116-124`
         /// both refuse to invent a per-agent version, and that refusal stands
         /// — a ring meaning "this AGENT has unread changes" would be a fact
         /// nothing on the wire has an opinion about. The narrowing that let

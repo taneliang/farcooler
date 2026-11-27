@@ -5,8 +5,7 @@ import Foundation
 //
 // The terminal core (`farcooler_vt_word_at`) answers one question: the
 // whitespace-delimited word under a cell, soft wraps followed, and where the
-// cell sits in it. The words that are keys stay this file's and Kotlin's
-// (`TaskKeyLinks.kt`), through `matches(in:index:)`, so the fixture
+// cell sits in it. The words that are keys stay this file's, through `matches(in:index:)`, so the fixture
 // `test/fixtures/task-key-links.json` holds terminals as it holds Markdown.
 
 extension TaskKeyLinks {

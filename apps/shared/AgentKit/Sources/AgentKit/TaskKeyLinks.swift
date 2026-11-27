@@ -5,9 +5,8 @@ import SwiftUI
 // acceptance line or an agent's reply opens that task, where a link to the web
 // in the same text already opens.
 //
-// Which words are keys is decided here and once in Kotlin (`TaskKeyLinks.kt`),
-// against one set of cases, `test/fixtures/task-key-links.json`, which both
-// suites read. A word is a key only when it reads `<prefix>-<number>` with a
+// Which words are keys is decided here, against the cases in
+// `test/fixtures/task-key-links.json`. A word is a key only when it reads `<prefix>-<number>` with a
 // boundary on each side, its prefix is one of the runner's workspaces' task
 // prefixes, and a board the app has read has a task under it. So "utf-8",
 // "x-86" and a key nobody filed stay text: a link that opens nothing is worse

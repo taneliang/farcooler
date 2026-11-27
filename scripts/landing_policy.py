@@ -95,7 +95,6 @@ SCRIPT_USERS = {
     'scripts/fixtures/ci-flake-tally/nextest-route-tests.log': {'wire'},  # wire ci-flake-tally-test.sh passes saved fixtures through the tally parser.
     'scripts/fixtures/ci-flake-tally/swift-testing-flick.log': {'wire'},  # wire ci-flake-tally-test.sh passes saved fixtures through the tally parser.
     'scripts/fixtures/ci-flake-tally/swift-testing-row-budget.log': {'wire'},  # wire ci-flake-tally-test.sh passes saved fixtures through the tally parser.
-    'scripts/fixtures/ci-flake-tally/synthetic-gradle.log': {'wire'},  # wire ci-flake-tally-test.sh passes saved fixtures through the tally parser.
     'scripts/fixtures/ci-flake-tally/synthetic-xctest.log': {'wire'},  # wire ci-flake-tally-test.sh passes saved fixtures through the tally parser.
     'scripts/fixtures/landing-timing/mtimes.json': {'wire'},  # wire landing-timing --self-test reads this receipt/mtime/output fixture.
     'scripts/fixtures/landing-timing/wf1:12129828fe20f3749bab5dcf9fd21112d003b42aa0303768aea5e3ad7e1b1805.json': {'wire'},  # wire landing-timing --self-test reads this receipt/mtime/output fixture.
@@ -438,7 +437,7 @@ def budget_worker(env, workers):
     share = max(1, (os.cpu_count() or 1) // workers)
     # Cargo serializes writers to a shared profile. A per-family fraction
     # leaves that single active compiler underfed while other families test.
-    # Cap it at four, retaining room for Swift/Gradle and explicit user limits.
+    # Cap it at four, retaining room for Swift and explicit user limits.
     env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(4, os.cpu_count() or 1))))
     env.setdefault("GOMAXPROCS", str(share))
     # Most integration tests wait on I/O. Dividing this pool between compiler
@@ -446,7 +445,6 @@ def budget_worker(env, workers):
     # documented in nextest.toml. Keep CI's groups and stricter user limits.
     env.setdefault("NEXTEST_TEST_THREADS", str(min(6, os.cpu_count() or 1)))
     env["GOFLAGS"] = (env.get("GOFLAGS", "") + f" -p={share}").strip()
-    env["GRADLE_OPTS"] = (env.get("GRADLE_OPTS", "") + f" -Dorg.gradle.workers.max={share}").strip()
 
 
 def record_timing(logdir, job, step, result, started, ended):

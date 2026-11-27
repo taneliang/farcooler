@@ -4,8 +4,8 @@
 /// browser's window sends that size to the runner (`terminal.resize`), and
 /// nothing sent the Mac's size back: the Mac only resizes when its own view
 /// changes, so a pane opened here stayed browser-shaped on the Mac. The phone
-/// apps hand the pane back when they stop showing it (`releasePane` in
-/// TerminalSession.swift); this is the same rule.
+/// apps handed the pane back when they stopped showing it; this is the same
+/// rule.
 
 export interface Size {
   columns: number

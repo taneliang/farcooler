@@ -1,8 +1,8 @@
 #!/bin/bash
 # Build the tunnel helper a Linux runner spawns.
 #
-# This is the same Go package `build-tailcat.sh` turns into a C archive for iOS
-# and macOS, built the other way: as a standalone program, with cgo off. See
+# This is the same Go package `build-tailcat.sh` turns into a C archive for
+# macOS, built the other way: as a standalone program, with cgo off. See
 # `crates/tailcat/go/helper.go` for what it is and `crates/tailcat/src/helper.rs`
 # for how the daemon talks to it.
 #

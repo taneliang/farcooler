@@ -4,8 +4,7 @@ import Testing
 @testable import AgentKit
 
 /// The one grouping rule the Mac and the phone share, and the board notice
-/// that decides which workspace's board reads again. Android's
-/// `WorkspaceGroupsTest.kt` holds the same cases.
+/// that decides which workspace's board reads again.
 struct WorkspaceGroupsTests {
     let main = WorkspaceSummary(id: "m", name: "Main", taskPrefix: "ov", isMain: true, ordinal: 1)
     let billing = WorkspaceSummary(id: "b", name: "Billing", taskPrefix: "bil", isMain: false, ordinal: 0)

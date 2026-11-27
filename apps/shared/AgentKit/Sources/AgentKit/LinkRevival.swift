@@ -19,9 +19,8 @@ import os
 ///   after another. Now they go out together, and the boards are swept once
 ///   they are all in (`bringUp`).
 ///
-/// Here rather than in `Connection.swift` because CI compiles that file and never
-/// runs it: the decisions need somewhere a fake clock and a fake core reach.
-/// Android's `LinkRevival.kt` keeps the same rules.
+/// Here rather than in an app's connection class: the decisions need somewhere
+/// a fake clock and a fake core reach.
 public enum LinkRevival {
     /// How long the foreground probe waits. `deadlines::PROBE` in
     /// `crates/client/src/deadlines.rs` is the same number, and empties the

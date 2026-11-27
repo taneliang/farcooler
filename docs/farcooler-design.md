@@ -39,6 +39,10 @@ Revised again during `/plan-eng-review` on 2026-07-26. The load-bearing changes:
 > `workspace.remove_worktree` is now `worktree.remove`. The protobuf field
 > numbers did not change, so the rename never reached the bytes.
 
+> **Phone apps removed, 2026-11-27 (ov-1497).** The native iOS, watchOS and
+> Android apps are gone. What this document and the notes below say about them
+> is history. The web client and Web Push reach a person away from the Mac.
+
 > **Scope note, 2026-08-21.** Four constraints below are now contradicted by the
 > shipped product, and the contradiction is deliberate in every case:
 >

@@ -12,10 +12,8 @@ import Testing
 /// from the `json!` block in `stack_json` (`crates/client/src/session.rs`),
 /// every key it emits, with the types that function writes.
 ///
-/// Android has had this test since the same call reached that phone
-/// (`StackTest.kt`); this is the iOS side of it, and it exists at all because
-/// `CoreModel.swift` lives in AgentKit — the app target's only test bundle is a
-/// UI-testing one, which cannot reach these types.
+/// It exists at all because `CoreModel.swift` lives in AgentKit, where a unit
+/// test can reach these types.
 struct StackDecodeTests {
     static let stackJSON = """
     {
@@ -115,9 +113,8 @@ struct StackDecodeTests {
 
 /// What the branch header says about a pull request, and how loudly.
 ///
-/// Pure and out here rather than assembled in a SwiftUI body, for the reason
-/// Android's `Stack.kt` gives at the same place: a sentence built inside a view
-/// is a sentence nothing can check.
+/// Pure and out here rather than assembled in a SwiftUI body: a sentence built
+/// inside a view is a sentence nothing can check.
 struct PullRequestRowTests {
     private func pr(
         state: String = "open",

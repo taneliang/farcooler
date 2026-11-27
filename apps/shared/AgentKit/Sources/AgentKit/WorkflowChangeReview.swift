@@ -9,7 +9,7 @@ import Foundation
 /// gains an Approve button from a guess.
 ///
 /// The shape is pinned by `crates/client/src/testdata/workflow-change-question.txt`, written by the daemon's
-/// own producer; the Android twin is `WorkflowChangeReview.kt`.
+/// own producer.
 public struct WorkflowChangeReview: Equatable, Sendable {
     public struct Part: Equatable, Sendable {
         public let title: String

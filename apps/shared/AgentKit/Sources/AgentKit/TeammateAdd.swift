@@ -2,8 +2,7 @@ import Foundation
 
 // Adding a teammate's device, from the Mac and from the iPhone (ov-525,
 // ov-854): who the directory says they are, what they may do, and what to say
-// about each runner. The Mac and the iPhone show the same sentences, and
-// Android's `TeammateAdd.kt` holds the same words.
+// about each runner. The Mac and the iPhone show the same sentences.
 
 /// Who the team directory says a teammate is (ov-525): the account their
 /// code named, and the email and team the DIRECTORY has for it. Nothing here
@@ -281,8 +280,7 @@ public enum TeammateRefusalCopy {
 }
 
 /// The call a phone makes to a runner for one Add Teammate (ov-854), in one
-/// place so the iPhone's call and its test read the same words. Android sends
-/// the same names from `TeammateAdd.kt`.
+/// place so the iPhone's call and its test read the same words.
 ///
 /// **One call, not `client.enroll` and then a bind.** `teammate.enroll` is the
 /// client core's: it writes the key `for_teammate` (so the runner holds it

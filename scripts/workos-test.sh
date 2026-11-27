@@ -102,8 +102,8 @@ check "a missing stable id warns" "1" "$noisy"
 quiet="$(bare 2>&1 >/dev/null | wc -l | tr -d ' ')"
 check "a missing local id is silent" "0" "$quiet"
 
-# Under Actions the id reaches later steps through GITHUB_ENV — build-app.sh and
-# generate-project.py both read it from the environment — so the file it writes
+# Under Actions the id reaches later steps through GITHUB_ENV — build-app.sh
+# reads it from the environment — so the file it writes
 # is part of the contract, not an implementation detail.
 env_file="$(mktemp)"
 (cd "$dir" && GITHUB_ENV="$env_file" PREVIEW_WORKOS_CLIENT_ID=id-preview \

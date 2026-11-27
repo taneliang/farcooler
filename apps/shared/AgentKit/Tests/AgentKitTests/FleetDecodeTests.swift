@@ -7,8 +7,8 @@ import Testing
 /// actually renders.
 ///
 /// The fleet payload is built in one place — the `json!` block in
-/// `Session::fleet`, `crates/client/src/session.rs:254-375` — and `Connection`
-/// decodes it with a plain `JSONDecoder` (`Connection.swift:584`). Those two
+/// `Session::fleet`, `crates/client/src/session.rs:254-375` — and the phone
+/// decoded it with a plain `JSONDecoder`. Those two
 /// facts are why `is_main_checkout` could be wrong for as long as the phone had
 /// it: `JSONDecoder` ignores keys nobody declared and leaves an OPTIONAL whose
 /// key never arrived as nil. Not a throw, not a warning, not a log line — a
@@ -18,11 +18,9 @@ import Testing
 /// So the spelling is what is tested. The JSON below is transcribed key-for-key
 /// from that `json!` block, and every assertion is that a value put on the wire
 /// came out the other side under the name this app reads it by. A field renamed
-/// on either end fails here rather than going quiet on a phone. Android has had
-/// exactly this test since `231f81a` (`FleetDecodeTest.kt`); this is the phone's,
-/// and it is the reason `CoreModel.swift` moved into AgentKit at all — the iOS
-/// target's only test bundle is a UI-testing one, which cannot `@testable
-/// import` the app module, so nothing on that side could reach these types.
+/// on either end fails here rather than going quiet on a phone. It is the reason
+/// `CoreModel.swift` moved into AgentKit at all: an app target's UI-testing
+/// bundle cannot `@testable import` the app module.
 ///
 /// Values are deliberately non-default. `false` where the default is `false`,
 /// or `0` where a missing number would read as `0`, is a test that passes when

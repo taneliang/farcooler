@@ -15,7 +15,6 @@ out the failing tests:
     nextest        FAIL [  7.4s] (3481/5333) crate path::to::test
     swift-testing  ✘ Test "name" failed after 46.8 seconds
     XCTest         the `Failing tests:` list, or Test Case '-[Suite test]' failed
-    Gradle         pkg.FooTest > name FAILED
     leak checks    tmux-leak-check: LEAKED farcoolerd 77743
 
 A job attempt that failed with no test in its log is an infrastructure failure
@@ -47,7 +46,6 @@ CARGO_TEST = re.compile(r"^\s*test (\S+) \.\.\. FAILED\s*$")
 PANICKED = re.compile(r"thread '([^']+)'.* panicked at")
 SWIFT = re.compile(r'^✘ Test "(.+?)" (failed after|recorded an issue)')
 XC_CASE = re.compile(r"^Test Case '-\[(?:\S+\.)?(\S+) (\S+)\]' failed")
-GRADLE = re.compile(r"^([\w.$]+) > (.+) FAILED\s*$")
 LEAK = re.compile(r"LEAKED ([A-Za-z][\w.-]*(?: [A-Za-z][\w.-]*)*?)(?= \d|$| \()")
 
 # Ordered: the first match names the cause. "Not acquired" and "lost" come from
@@ -107,8 +105,6 @@ def parse_log(text, annotations=""):
             (swift_failed if m.group(2) == "failed after" else swift_issue).append(m.group(1))
         elif (m := XC_CASE.match(body)):
             add("XCTest", f"{m.group(1)}.{m.group(2)}")
-        elif (m := GRADLE.match(body)):
-            add("Gradle", f"{m.group(1)} > {m.group(2)}")
         elif "leak-check" in body and (m := LEAK.search(body)):
             add("leak", f"LEAKED {m.group(1)}")
         elif (m := CARGO_TEST.match(line)):

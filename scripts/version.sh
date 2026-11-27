@@ -17,8 +17,8 @@
 #   ./scripts/version.sh channel    local|canary|preview|stable
 #   ./scripts/version.sh display    0.1.0 (preview 3)   what a human is shown
 #
-# Five more take the same optional tag — `scheme`, `app-suffix`, `app-name`,
-# `app-name-short` and `feed-url` — each defined next to the reasoning for its
+# Four more take the same optional tag — `scheme`, `app-suffix`, `app-name`
+# and `feed-url` — each defined next to the reasoning for its
 # mapping rather than summarized up here, because the reasoning is the part that
 # stops someone copying the mapping into a build script.
 #
@@ -123,9 +123,8 @@ channel() {
   # An argument, else `FARCOOLER_TAG`, else the tag on HEAD.
   #
   # The environment variable is how the promotion workflow reaches the build
-  # scripts. `build-app.sh`, `generate-project.py` and `build.gradle.kts` each
-  # ask this script independently, so threading an argument to all of them would
-  # mean four places to forget it — and the whole point is that a promoted
+  # scripts. Each build script asks this script independently, so threading an
+  # argument to all of them would mean several places to forget it — and the whole point is that a promoted
   # commit must not be able to report the wrong channel.
   #
   # This is not the flag the comment above argues against. Nobody types it: the
@@ -178,7 +177,7 @@ display() {
 # sends a sign-in back to.
 #
 # Every channel used to answer `farcooler`, which is a collision rather than a
-# shared name: iOS hands a `farcooler://` callback to whichever app claimed it,
+# shared name: the OS hands a `farcooler://` callback to whichever app claimed it,
 # so with canary and stable both installed, signing into one could deliver the
 # code to the other — where it fails, because the code was issued against a
 # different WorkOS environment and belongs to a different account namespace.
@@ -187,9 +186,9 @@ display() {
 # identifier: it is what already-registered redirect URIs say, and renaming it
 # would sign out everyone who has the app.
 #
-# Here rather than in each build script because four of them need the answer —
-# generate-project.py, build-app.sh, build.gradle.kts and the tests — and a
-# mapping written four times is a mapping that disagrees with itself.
+# Here rather than in each build script because build-app.sh and the tests both
+# need the answer, and a mapping written twice is a mapping that disagrees with
+# itself.
 scheme() {
   case "$(channel "$1")" in
     stable) echo farcooler ;;
@@ -199,17 +198,14 @@ scheme() {
 
 # What a channel's app is CALLED, and what its identifier is suffixed with.
 #
-# Three answers rather than one, because three different things need naming: an
-# identifier (`com.farcooler.FarCooler.canary`), a name a person reads in the
-# Dock and the menu bar, and a shorter one for an iOS home screen, which
-# truncates a label at roughly twelve characters — `Far Cooler Canary` arrives
-# there as `Far Cooler C…`, which tells nobody anything.
+# Two answers rather than one, because two different things need naming: an
+# identifier (`com.farcooler.FarCooler.canary`) and a name a person reads in the
+# Dock and the menu bar.
 #
-# Here rather than in the build scripts for the same reason as `scheme`: three
-# mappings copied into build-app.sh and generate-project.py are three mappings
-# that drift.
+# Here rather than in the build scripts for the same reason as `scheme`:
+# mappings copied into a build script are mappings that drift.
 #
-# Stable is bare on all three. It is what every existing install already answers
+# Stable is bare on both. It is what every existing install already answers
 # to, and renaming it orphans people instead of updating them.
 app_suffix() {
   case "$(channel "$1")" in
@@ -222,13 +218,6 @@ app_name() {
   case "$(channel "$1")" in
     stable) echo "Far Cooler" ;;
     *)      echo "Far Cooler $(channel "$1" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')" ;;
-  esac
-}
-
-app_name_short() {
-  case "$(channel "$1")" in
-    stable) echo "Far Cooler" ;;
-    *)      echo "FC $(channel "$1" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')" ;;
   esac
 }
 
@@ -253,10 +242,9 @@ case "${1:-marketing}" in
   scheme) scheme "${2:-}" ;;
   app-suffix) app_suffix "${2:-}" ;;
   app-name) app_name "${2:-}" ;;
-  app-name-short) app_name_short "${2:-}" ;;
   feed-url) feed_url "${2:-}" ;;
   *)
-    echo "usage: version.sh [marketing|build|channel [tag]|display [tag]|scheme [tag]|app-suffix [tag]|app-name [tag]|app-name-short [tag]|feed-url [tag]]" >&2
+    echo "usage: version.sh [marketing|build|channel [tag]|display [tag]|scheme [tag]|app-suffix [tag]|app-name [tag]|feed-url [tag]]" >&2
     exit 1
     ;;
 esac

@@ -3,8 +3,8 @@ import Foundation
 // The shapes the client core returns — the FFI's, and ONLY the FFI's.
 //
 // Every type here decodes something `crates/client/src/session.rs` builds with
-// `json!` and hands back across the C ABI in `ClientCore.swift`. The phone is
-// the only client that reads that producer. The Mac shells out to `farcooler
+// `json!` and hands back across the C ABI. The native phone apps (removed in ov-1497)
+// were the clients that read that producer. The Mac shells out to `farcooler
 // … --json` and decodes the CLI's output into its own `Worktree`, `Terminal`
 // and `Fleet` in `apps/macos/Sources/FarCooler/Model.swift`, and the two
 // producers do not agree: `Session::fleet` sends `isMainCheckout` where the CLI
@@ -42,10 +42,6 @@ import Foundation
 //     `Terminal` are declared once per app and the declarations DISAGREE —
 //     and moving these here does not unify them and must not be read as
 //     trying to. The access level is the enforcement.
-//
-// On iOS there is no `import AgentKit` to write: `generate-project.py` compiles
-// AgentKit's sources straight into the app module, so this file is part of
-// "Far Cooler" exactly as it was when it sat next to `Connection.swift`.
 
 struct Fleet: Decodable {
     var runtimeHealthy: Bool
@@ -972,11 +968,10 @@ struct StackResponse: Decodable {
 // ---- what a pull request says on the branch header, where a test can read it
 // ----
 //
-// Free of SwiftUI and out here rather than assembled inside a view body, for
-// the reason Android's `Stack.kt` gives at the same place: there is no test
-// bundle that can reach into a rendered row, so a sentence built inside one is
-// a sentence nothing can check. The iOS app's only test bundle is a UI-testing
-// one; AgentKit's runs on the host, which is why these live in this file.
+// Free of SwiftUI and out here rather than assembled inside a view body: there
+// is no test bundle that can reach into a rendered row, so a sentence built
+// inside one is a sentence nothing can check. AgentKit's tests run on the host,
+// which is why these live in this file.
 
 /// How much the pull-request row should raise its voice.
 ///

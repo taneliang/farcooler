@@ -10,8 +10,7 @@ import Foundation
 // cards that were opened (their latest note). A hover is a dictionary lookup,
 // never a read of the runner. A key that isn't on a board this runner's app
 // has read, or a link to another runner's task, has no card, and shows
-// nothing: a card for the wrong task is worse than none. Kotlin's
-// `TaskKeyCards.kt` is the same rules.
+// nothing: a card for the wrong task is worse than none.
 
 /// One task, as its key's hovercard draws it.
 public struct TaskKeyCard: Equatable, Hashable, Sendable {

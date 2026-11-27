@@ -744,9 +744,8 @@ public struct FleetSnapshot: Codable, Sendable, Equatable {
     /// The terminals whose last turn this phone knows ended badly.
     ///
     /// For the Live Activity, whose push carries a status per row and no
-    /// outcome: the relay forwards `failed` only to the notification, and the
-    /// notification service writes it here (`NotificationService.swift`) as the
-    /// app does on every poll. A `done` row whose terminal is in this set is a
+    /// outcome: the relay forwards `failed` only to the notification, and a phone's
+    /// notification service writes it here, as its app does on every poll. A `done` row whose terminal is in this set is a
     /// failed turn, drawn as one (ov-125).
     ///
     /// Gated on `done` here as well as at the reader, so a terminal that has

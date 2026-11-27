@@ -61,9 +61,8 @@ permissions:
 env:
   # The tag being built, for scripts/version.sh.
   #
-  # Set once here rather than per job, because build-app.sh,
-  # generate-project.py and build.gradle.kts each ask that script
-  # independently. Empty for a push-triggered build, where the tag on HEAD is
+  # Set once here rather than per job, because each build script asks that
+  # script independently. Empty for a push-triggered build, where the tag on HEAD is
   # unambiguous; only promotion, which puts two tags on one commit, needs to
   # say which one it means.
   FARCOOLER_TAG: ${{ inputs.tag }}

@@ -79,7 +79,7 @@ fi
 # linked into a musl binary segfaults inside Go's runtime startup before it can
 # log a line — measured, reproduced with a five-line Go program, and not fixed
 # by any thread stack size. `scripts/build-tunnel-helper.sh` carries the
-# numbers. iOS and macOS still link the archive; it works there and it ships.
+# numbers. macOS still links the archive; it works there and it ships.
 ./scripts/build-tunnel-helper.sh "$ARCH"
 
 echo "==> Building $TARGET"

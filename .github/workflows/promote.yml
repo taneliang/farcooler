@@ -50,8 +50,7 @@ jobs:
     timeout-minutes: 10
     # A GitHub environment with required reviewers pauses here with the inputs
     # visible. The typed version above catches being wrong; this catches being
-    # fast. A tag cannot be taken back once a build from it reaches TestFlight —
-    # App Store Connect will not accept that version again.
+    # fast. A published tag identifies builds already distributed.
     environment: promote
     outputs:
       tag: ${{ steps.pick.outputs.tag }}

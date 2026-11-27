@@ -6,7 +6,7 @@ import Foundation
 // Compact width (a Split View, Slide Over, or a phone) keeps the phone's
 // segments, strip and sheet.
 //
-// The rules are here, so `swift test` reads them; `PadWorkspace.swift` draws.
+// The rules are here, so `swift test` reads them; the app's view only draws.
 
 enum PadLayout: Equatable, Sendable {
     /// The phone's screen: Orchestrator, Themes and Board, one at a time.

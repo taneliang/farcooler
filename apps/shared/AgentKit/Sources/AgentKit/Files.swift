@@ -1,12 +1,12 @@
 import Foundation
 
 // A worktree's files, and a runner's extra read-only folders, as the Mac's
-// Files tab and both phones read them (ov-189, ov-232, ov-259).
+// Files tab reads them (ov-189, ov-232, ov-259).
 //
 // One copy of the wire shapes, the path rules and the sentences, because three
 // screens that disagree about where a link leads, or what "too large" says, are
-// the same file shown three ways. Android keeps a Kotlin port in
-// `model/Files.kt`, pinned to this one by `test/fixtures/files-lines.json`.
+// the same file shown different ways. `test/fixtures/files-lines.json` pins the
+// line rules.
 
 /// One name in a directory, as `farcooler files ls --json` and the client
 /// core's `worktree.list_dir` say it (`farcooler_client::files_json::dir_json`).

@@ -21,10 +21,7 @@ import Foundation
 /// this that can be wrong without anybody noticing — a duration that says `0s`,
 /// an agent named twice, a sentence that claims something is running when it is
 /// not — and a sentence assembled inside a SwiftUI body is a sentence no test
-/// can read back. `ShellCloseTests` reads all of it. Android says the same
-/// three sentences from `model/ShellClose.kt`, which is a port of this file and
-/// is tested the same way; the two phones may differ in GESTURE and must not
-/// differ in what they tell somebody they are about to lose.
+/// can read back. `ShellCloseTests` reads all of it.
 public enum ShellClose {
     /// The sheet a running pane earns, or nil for one that has already exited.
     public struct Question: Equatable {

@@ -46,7 +46,7 @@ SOURCES = [
 # may be spelled out.
 TOKEN_FILES = {"DesignTokens.swift"}
 TOKEN_DIRS = {"Style"}
-# UI-test targets and build output are not views.
+# Build output is not a view.
 SKIP_DIRS = {"build", ".build"}
 MIN_FILES = sum(m for _, _, m in SOURCES)
 
@@ -73,8 +73,7 @@ USE = {
     "radius": "use Radius.small/.medium/.large via .control, .card or .floating (or .concentric)",
     "material": "use .surface(.content/.floating, in:) (a frosted plane draws nothing)",
     "glass": "use .surface(.floating, in:), or one GlassEffectContainer of floating members",
-    "separator": "use Spacing, or .separator(.grid/.split/.listEdge); a menu Divider is exempt; "
-                 "on Android, the theme's separator",
+    "separator": "use Spacing, or .separator(.grid/.split/.listEdge); a menu Divider is exempt",
     "stroke": "drop it: .surface supplies the edge; a state stroke (drop target) is exempt",
     "shadow": "drop it: .surface(.floating) draws its own",
     "fill": "use Fill.inset, Fill.hover, Fill.selection or Tint.attentionFill",
@@ -263,9 +262,6 @@ def self_test() -> int:
         if sum(1 for f in seen if f.startswith(root + "/")) < fewest:
             print(f"self-test: the scan sees fewer than {fewest} {ext} files under {root}")
             failed += 1
-    if any("UITests" in f or f.endswith("Theme.kt") for f in seen):
-        print("self-test: the scan reads a UI-test target or the theme")
-        failed += 1
     print("visual-tokens-lint self-test: " + ("ok" if not failed else f"{failed} failed"))
     return 1 if failed else 0
 

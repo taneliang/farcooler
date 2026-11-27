@@ -114,8 +114,7 @@ would let a hand-made build pass itself off as a release.
 | login agent | `com.farcooler.daemon` | `com.farcooler.daemon.canary` |
 | icon | the bear | the bear, amber CANARY banner |
 
-All of it derives from `scripts/version.sh` — `app-suffix`, `app-name`,
-`app-name-short` — for the reason the CLI's name and the URL scheme do: a rule
+All of it derives from `scripts/version.sh` — `app-suffix` and `app-name` — for the reason the CLI's name and the URL scheme do: a rule
 written once cannot disagree with itself. Stable keeps every bare name, because
 that is what existing installs answer to.
 
@@ -161,9 +160,8 @@ naming a version `Cargo.toml` disagreed with would have the binary and the plist
 reporting different releases to each other, which is the exact failure the one
 number rule exists to prevent.
 
-Nothing else needs incrementing. `build-app.sh` stamps the bundled plist,
-`generate-project.py` fills in `MARKETING_VERSION`, and `build.gradle.kts` reads
-`versionCode`/`versionName` — all from `version.sh`, all at build time.
+Nothing else needs incrementing. `build-app.sh` stamps the bundled plist from
+`version.sh` at build time.
 
 **Renaming a version in flight** costs one pull request and the next preview
 press: bump `Cargo.toml`, promote, and the counter restarts at `preview.1`
@@ -576,7 +574,6 @@ longer has, rather than check the baseline alone.
 | `wire` | that a client already in the field can still talk to this — the proto lint, its own self-tests, what `version.sh` answers, that the four channels stay four WorkOS projects, and that `appcast.py` emits a feed Sparkle can actually read |
 | `rust` (Linux + macOS) | clippy at -D warnings and tests, against a real tmux — a fake one would agree with whatever this code believed |
 | `swift` | the full `build-app.sh`, a check that the bundle's stamp matches the workspace, a run of the bundled `farcoolerd` to prove the tunnel is linked into it, and that each channel's icon renders (byte-identical for stable) |
-| `ios` | project generation then build, so a file added to AgentKit cannot compile locally and be missing from the app |
 | `relay` | typecheck, `vitest` inside workerd against a real D1, and a `wrangler deploy --dry-run` |
 
 GitHub Actions specifically because this repo is public: public repos get

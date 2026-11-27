@@ -2,8 +2,7 @@ import Foundation
 
 // What the owner can do with an open ruling (ov-333), and the words each
 // action leaves for the orchestrator. The rules live here, where a test
-// reaches them, because the Mac and the iPhone offer the same three
-// (Android says the same sentences from `model/PlanRulings.kt`).
+// reaches them, because the Mac and the iPhone offer the same three.
 //
 //   Keep     the owner's own mark, instant, like read state. It changes
 //            nothing in the plan, so it never reaches the orchestrator: the

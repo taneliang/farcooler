@@ -1,5 +1,5 @@
 //! Every word an agent conversation says (ov-1049; ruling R-112). AgentKit
-//! (`AgentConversation`, `ConversationItems`), Android (`AgentConversation.kt`)
+//! (`AgentConversation`, `ConversationItems`), the former Android app
 //! and the web (`chat-copy.ts`) each wrote them; this is the one copy. An app
 //! asks once per agent, through the plan view's bridge, for a table: what the
 //! composer says for each word the runner refuses a send, a Stop or an answer

@@ -19,7 +19,7 @@
 #   LOCAL_WORKOS_CLIENT_ID=… ./scripts/workos-client-id.sh
 #
 # Under Actions it appends FARCOOLER_WORKOS_CLIENT_ID to $GITHUB_ENV, for every
-# later step in that job: `build-app.sh` and `generate-project.py` both read it
+# later step in that job: `build-app.sh` reads it
 # from the environment. Run by hand it prints the id, so `export
 # FARCOOLER_WORKOS_CLIENT_ID=$(./scripts/workos-client-id.sh)` builds locally
 # against whichever project you have.

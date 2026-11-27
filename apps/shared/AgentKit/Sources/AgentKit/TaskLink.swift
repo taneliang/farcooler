@@ -3,9 +3,8 @@ import Foundation
 // Which task a pane is shown under.
 //
 // Every pane header names its task ("bil-9 Invoice PDF export"): the Mac's task
-// column and a worktree layout's group bar, the iPhone's pane bar, and
-// Android's top bar. The rule is stated once here and once in Kotlin
-// (`TaskLink.kt`), against one set of cases, so the three agree about one pane.
+// column and a worktree layout's group bar, and the iPhone's pane bar. The rule
+// is stated once here, so they agree about one pane.
 // See spec §3.2 of `docs/superpowers/specs/2026-09-28-workspace-ui-design.md`.
 //
 // A DISPLAY rule, and only that. A person's shell in a task's worktree is shown
@@ -53,8 +52,7 @@ public enum TaskLink {
     /// Never for an orchestrator: it leads its workspace rather than working
     /// one task, and "an orchestrator is never a task's agent" (spec §2.2).
     /// Without this, an orchestrator in a main checkout with one open task
-    /// would wear that task's chip. Android's `TaskLink.kt` makes the same
-    /// exception (coordinator ruling, ov-55).
+    /// would wear that task's chip (coordinator ruling, ov-55).
     ///
     /// The pane's own task when it was dispatched for one, whatever its
     /// worktree holds: a second agent sent to the same lane for another task

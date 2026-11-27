@@ -743,7 +743,7 @@ public enum GlancePermissionStore {
     ///
     /// Through `SnapshotStore` rather than beside it: there are four channels
     /// and each has its own group, the key is stamped into every target's
-    /// Info.plist by `generate-project.py`, and a second reader of that key is
+    /// Info.plist by its build, and a second reader of that key is
     /// a second place for the four-way list to drift.
     private static func container() -> URL? {
         guard let group = SnapshotStore.groupIdentifier else { return nil }

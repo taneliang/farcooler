@@ -6,8 +6,8 @@
 #
 # A WORKFLOW OF ITS OWN, run when a Canary run ends, rather than jobs inside
 # canary.yml. Canary cancels its run when the next push lands, and that cancels
-# every job in it, so recording jobs there were cancelled AFTER the TestFlight
-# upload or the Mac app had already shipped. The baseline then lagged what was
+# every job in it, so recording jobs there were cancelled AFTER a
+# build had already shipped. The baseline then lagged what was
 # in the field, and a later break against the shipped proto linted clean. A
 # job-level concurrency group cannot protect them: the workflow-level cancel
 # takes the whole run. This one is not in Canary's run, so nothing cancels it.

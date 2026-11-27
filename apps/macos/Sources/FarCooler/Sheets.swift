@@ -444,10 +444,7 @@ struct RemoveRepositorySheet: View {
 /// line of `farcooler` stderr arrived on screen as the same kind of thing, and
 /// the second one read as a sentence this app had written.
 ///
-/// The same two fields as the phone's `SheetFailure` in `FleetView.swift`,
-/// deliberately: one shape for one idea, so the two apps cannot drift into
-/// disagreeing about how a failed sheet reads. See `f9f37eb` for the class of
-/// bug that is.
+/// See `f9f37eb` for the class of bug that is.
 struct SheetFailure {
     /// Far Cooler talking. Always present, because a sheet that stays open
     /// owes the reader a sentence about the step it was on.

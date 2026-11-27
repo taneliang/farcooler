@@ -30,14 +30,8 @@ export async function relayTestConfig({ isolated }: { isolated: boolean }) {
   const migrations = await readD1Migrations(fileURLToPath(new URL('./migrations', import.meta.url)))
 
   return {
-    // The suite reads two files outside this package: `wrangler.toml` beside it,
-    // and the Android app's `Notifier.kt` four directories up. Vite refuses an
-    // import above the project root unless told otherwise, and the second one is
-    // worth telling it about — the relay now names Android's notification
-    // channel ids, and FCM DROPS a notification whose channel the app never
-    // created, so a drift between the two languages is a push that arrives
-    // nowhere and reports success. Nothing but a test that reads both would see
-    // it.
+    // The suite reads shared fixtures from the repository's `test/fixtures`.
+    // Vite refuses an import above the project root unless told otherwise.
     server: { fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] } },
     test: {
       ...(isolated ? { exclude: [...configDefaults.exclude, SIGNAL_SUITE] } : { include: [SIGNAL_SUITE] }),

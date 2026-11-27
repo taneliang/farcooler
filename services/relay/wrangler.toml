@@ -47,7 +47,7 @@ account_id = "d72ad6117724860cb086e8a92f9151f2"
 # The hostname every stable client is compiled to reach.
 #
 # In the file rather than bound in the dashboard, which is where it lived
-# before: `crates/daemon/src/push.rs`, `Account.swift` and `Account.kt` all
+# before: `crates/daemon/src/push.rs` and the apps all
 # default to this, and those defaults ship inside App Store binaries that cannot
 # be told a new one for days. A hostname that load-bearing should not be a click
 # that exists in no diff and no backup.

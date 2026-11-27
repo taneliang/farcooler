@@ -49,7 +49,7 @@ pub fn board(raw: &Value, scope: &str) -> Value {
         "unread": floor.map(|_| format!("{unread} unread")),
         "markAll": (write && unread > 0).then(|| json!({"label":"Mark Board Read", "through":through})),
         "columns": STATUSES.iter().zip(columns).map(|(status, rows)| json!({
-            "title": status.apple, "rows": rows,
+            "title": status.title, "rows": rows,
         })).collect::<Vec<_>>(),
     })
 }
@@ -73,7 +73,7 @@ pub fn ticket(
     json!({
         "task": {"id":value["id"], "key":value["key"], "title":value["title"]},
         "back": "Back to Board", "activity": "Activity and Notes",
-        "status": STATUSES.iter().find(|s| value["status"] == s.wire).map(|s| s.apple),
+        "status": STATUSES.iter().find(|s| value["status"] == s.wire).map(|s| s.title),
         "mark": (write && shared_reads).then(|| movement(value)),
         "agent": agent.filter(|_| write).map(|id| json!({"id":id, "label":"Open Agent"})),
         "worktree": tree.map(|id| json!({"id":id, "label":"Open Worktree"})),

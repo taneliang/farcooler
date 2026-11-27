@@ -44,7 +44,7 @@ public struct ClaudeLogin: Equatable, Sendable, Decodable {
 /// A member signing in to Claude on a runner from their own device (ov-584):
 /// the page the runner hands over and the check on it, and every sentence the
 /// sheet and the People section say, so the Mac and the iPhone say the same
-/// things and the tests pin them once. Android says them in `ClaudeSignIn.kt`.
+/// things and the tests pin them once.
 public enum ClaudeSignIn {
     // MARK: - The page
 

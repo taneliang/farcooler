@@ -3,8 +3,7 @@ import Testing
 
 @testable import AgentKit
 
-// Which task a pane's header names. Android's `TaskLinkTest.kt` states the same
-// cases, so the phones and the Mac agree about one pane.
+// Which task a pane's header names.
 
 /// A pane with only what the two rules read.
 private struct Pane: TaskLinkPane, TaskBoardPane {
@@ -105,8 +104,7 @@ func thePhonesFleetNamesAPanesTaskFromOpenTasks() throws {
 }
 
 // Which task an agent's own notifications fold into: the runner's
-// `task_link::task_of`, less the main checkout (ov-107). Android's
-// `TaskLinkTest.kt` states the same cases.
+// `task_link::task_of`, less the main checkout (ov-107).
 
 @Test("An agent's notices fold into the task it was opened for, where that task is known")
 func anAgentsNoticesFoldIntoTheTaskItWasOpenedFor() {

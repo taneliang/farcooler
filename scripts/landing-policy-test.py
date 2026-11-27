@@ -74,7 +74,6 @@ class LandingTests(unittest.TestCase):
             "scripts/doc-comment-check.py": always,
             "scripts/web-client-tree-check.py": always | {"web"},
             "scripts/swift-build-cache.py": always | {"swift", "swift-tests"},
-            "scripts/generator-test.sh": always,
             "scripts/quarantine-test.py": always | {"rust"},
             "scripts/lane-gate.py": set(lane.JOBS),
             "scripts/landing_policy.py": set(lane.JOBS),
@@ -205,7 +204,6 @@ class LandingTests(unittest.TestCase):
         command = ('test "$CARGO_BUILD_JOBS" = 4 && test "$GOMAXPROCS" = 2 && '
                    'test "$GIT_OPTIONAL_LOCKS" = 0 && '
                    'test "$NEXTEST_TEST_THREADS" = 6 && test "$GOFLAGS" = "-p=2" && '
-                   'test "$GRADLE_OPTS" = "-Dorg.gradle.workers.max=2" && '
                    'test "$CARGO_PROFILE_DEV_DEBUG" = 0\n')
         args = argparse.Namespace(workers=4, strict_leaks=False, no_load_wait=True, landing=True)
         with tempfile.TemporaryDirectory() as temporary, patch.object(policy.os, "cpu_count", return_value=10), \
@@ -219,13 +217,12 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(rows[0][2], "pass")
         with patch.object(policy.os, "cpu_count", return_value=10):
             env = {"CARGO_BUILD_JOBS": "1", "GOMAXPROCS": "1", "NEXTEST_TEST_THREADS": "1",
-                   "GOFLAGS": "-mod=readonly", "GRADLE_OPTS": "-Dkeep=true"}
+                   "GOFLAGS": "-mod=readonly"}
             policy.budget_worker(env, 4)
             self.assertEqual(env["CARGO_BUILD_JOBS"], "1")
             self.assertEqual(env["GOMAXPROCS"], "1")
             self.assertEqual(env["NEXTEST_TEST_THREADS"], "1")
             self.assertEqual(env["GOFLAGS"], "-mod=readonly -p=2")
-            self.assertEqual(env["GRADLE_OPTS"], "-Dkeep=true -Dorg.gradle.workers.max=2")
 
     def test_git_reads_keep_the_watched_index_stable_and_real_writes_work(self):
         with tempfile.TemporaryDirectory() as temporary:

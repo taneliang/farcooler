@@ -46,7 +46,7 @@ pub(crate) fn advance(from_seq: u64, epoch: u64, first: bool, batch: &AgentEvent
 
 /// The JSON line for a batch, for `--follow` and the one-shot command alike.
 ///
-/// `AgentStream.swift`'s `Batch`/`EventFrame` decode with the stock
+/// The apps' `Batch`/`EventFrame` decode with the stock
 /// `JSONDecoder`, with no snake_case conversion configured, so these keys
 /// must be exactly `events`/`seq`/`payloadJson`/`epoch`. Renaming any of them
 /// here does not fail to compile; it makes the Mac app silently drop every

@@ -8,7 +8,6 @@ import Foundation
 ///
 /// Emphasis, code, links, headings, quotes and list markers go; the words
 /// stay. Only the first line is kept, for text that does still have lines.
-/// Android has the same rules in `PlainLine.kt`.
 public enum PlainLine {
     public static func of(_ text: String) -> String {
         guard let first = text.split(whereSeparator: \.isNewline).first(where: { !$0.allSatisfy(\.isWhitespace) }) else {

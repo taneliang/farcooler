@@ -16,7 +16,7 @@ public enum SnapshotStore {
     /// The Info.plist key each target carries, filled from the
     /// `FARCOOLER_APP_GROUP` build setting. Read rather than hardcoded because
     /// there are four channels and each has its own group; a literal here would
-    /// be a second list to keep in step with `generate-project.py`.
+    /// be a second list to keep in step with the build.
     private static let infoKey = "FarCoolerAppGroup"
 
     private static let fileName = "fleet.json"

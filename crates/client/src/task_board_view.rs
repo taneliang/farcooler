@@ -20,21 +20,20 @@ const REORDER_FAILED: &str = "Couldn’t reorder this ticket.";
 #[derive(Clone, Copy)]
 struct Status {
     wire: &'static str,
-    apple: &'static str,
-    android: &'static str,
+    title: &'static str,
     finished: bool,
     active: bool,
     holds_blocks: bool,
 }
 
 const STATUSES: [Status; 7] = [
-    Status { wire: "needs_decision", apple: "Needs Decision", android: "Needs decision", finished: false, active: false, holds_blocks: false },
-    Status { wire: "backlog", apple: "Backlog", android: "Backlog", finished: false, active: false, holds_blocks: true },
-    Status { wire: "todo", apple: "To Do", android: "To do", finished: false, active: false, holds_blocks: true },
-    Status { wire: "in_progress", apple: "In Progress", android: "In progress", finished: false, active: true, holds_blocks: true },
-    Status { wire: "in_review", apple: "In Review", android: "In review", finished: false, active: true, holds_blocks: false },
-    Status { wire: "done", apple: "Done", android: "Done", finished: true, active: false, holds_blocks: false },
-    Status { wire: "cancelled", apple: "Canceled", android: "Canceled", finished: true, active: false, holds_blocks: false },
+    Status { wire: "needs_decision", title: "Needs Decision", finished: false, active: false, holds_blocks: false },
+    Status { wire: "backlog", title: "Backlog", finished: false, active: false, holds_blocks: true },
+    Status { wire: "todo", title: "To Do", finished: false, active: false, holds_blocks: true },
+    Status { wire: "in_progress", title: "In Progress", finished: false, active: true, holds_blocks: true },
+    Status { wire: "in_review", title: "In Review", finished: false, active: true, holds_blocks: false },
+    Status { wire: "done", title: "Done", finished: true, active: false, holds_blocks: false },
+    Status { wire: "cancelled", title: "Canceled", finished: true, active: false, holds_blocks: false },
 ];
 
 #[derive(Serialize)]
@@ -47,10 +46,10 @@ struct StatusView {
 }
 
 impl Status {
-    fn view(self, android: bool) -> StatusView {
+    fn view(self) -> StatusView {
         StatusView {
             wire: self.wire,
-            title: if android { self.android } else { self.apple },
+            title: self.title,
             finished: self.finished,
             holds_blocks: self.holds_blocks,
             action: (self.wire == "needs_decision").then_some("Answer to unblock this"),
@@ -93,7 +92,7 @@ fn clock(status: Status, now: f64, since: f64, created: Option<f64>, updated: Op
         days => format!("Hasn’t moved in {days} days"),
     });
     let time_note = if status.finished {
-        Some(format!("{} {}", status.apple, age(now - since)))
+        Some(format!("{} {}", status.title, age(now - since)))
     } else if stale_note.is_none() {
         created.map(|created| match updated.filter(|updated| *updated > created) {
             Some(updated) => format!("Updated {}", age(now - updated)),
@@ -127,7 +126,7 @@ pub(crate) fn order_view(tasks: &[farcooler_protocol::v1::Task], may_reorder: bo
         let rows: Vec<_> = tasks.iter().filter(|task| crate::tasks_json::status_word(task.status) == status.wire)
             .map(|task| json!({"task": crate::session::uuid_of(&task.id), "key": task.key, "title": task.title}))
             .collect();
-        json!({"title": status.apple, "rows": rows, "draggable": may_reorder && rows.len() > 1})
+        json!({"title": status.title, "rows": rows, "draggable": may_reorder && rows.len() > 1})
     }).collect::<Vec<_>>();
     json!({"sections": sections, "dragTitle": REORDER_DRAG_TITLE, "failure": REORDER_FAILED})
 }
@@ -217,24 +216,10 @@ struct BoardRow {
     waiting_on: Vec<String>,
 }
 
-// Android historically reads JSON primitives as text and skips incomplete
-// rows. Apple requires strings and rejects a malformed required field.
-fn android_text(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(_) | Value::Bool(_) => Some(value.to_string()),
-        _ => None,
-    }
-}
-
-fn integer(value: &Value, android: bool) -> Option<i64> {
+fn integer(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| {
-        if android {
-            value.as_str()?.parse().ok()
-        } else {
-            let n = value.as_f64()?;
-            (n.fract() == 0.0 && n >= i64::MIN as f64 && n < -(i64::MIN as f64)).then_some(n as i64)
-        }
+        let n = value.as_f64()?;
+        (n.fract() == 0.0 && n >= i64::MIN as f64 && n < -(i64::MIN as f64)).then_some(n as i64)
     })
 }
 
@@ -247,57 +232,23 @@ fn parse<T: serde::de::DeserializeOwned>(value: &Value) -> Option<T> {
 }
 
 impl BoardRow {
-    fn read(row: &Value, identity: RowIdentity, android: bool) -> Option<Self> {
-        let text = |key: &str| if android { android_text(&row[key]) } else { row[key].as_str().map(str::to_owned) };
-        let millis = |key: &str| integer(&row[key], android).filter(|at| *at > 0);
-        let text_list = |key: &str| {
-            if android {
-                Some(row[key].as_array().into_iter().flatten().filter_map(android_text).collect())
-            } else {
-                array(&row[key], |item| item.as_str().map(str::to_owned))
-            }
-        };
-        let status_since = integer(&row["status_since"], android);
+    /// A malformed required field rejects the row.
+    fn read(row: &Value, identity: RowIdentity) -> Option<Self> {
+        let text = |key: &str| row[key].as_str().map(str::to_owned);
+        let millis = |key: &str| integer(&row[key]).filter(|at| *at > 0);
+        let text_list = |key: &str| array(&row[key], |item| item.as_str().map(str::to_owned));
+        let status_since = integer(&row["status_since"]);
         let intent = text("intent");
         let worktree_id = text("worktree_id");
-        if !android && ((status_since.is_none() && !row["status_since"].is_null())
+        if (status_since.is_none() && !row["status_since"].is_null())
             || (intent.is_none() && !row["intent"].is_null())
-            || (worktree_id.is_none() && !row["worktree_id"].is_null()))
+            || (worktree_id.is_none() && !row["worktree_id"].is_null())
         {
             return None;
         }
-        let acceptance = if android {
-            row["acceptance"].as_array().into_iter().flatten().filter_map(|item| Some(AcceptanceLine {
-                id: android_text(&item["id"])?,
-                text: android_text(&item["text"]).unwrap_or_default(),
-                met: item["met"].as_bool().or_else(|| item["met"].as_str()?.parse().ok()).unwrap_or(false),
-            })).collect()
-        } else {
-            array(&row["acceptance"], parse)?
-        };
-        let wait = if android {
-            let wait = &row["wait"];
-            android_text(&wait["kind"]).map(|kind| Wait {
-                kind, line: android_text(&wait["line"]), event: android_text(&wait["event"]),
-                position: integer(&wait["position"], true).filter(|n| i32::try_from(*n).is_ok()),
-                until: integer(&wait["until"], true),
-            })
-        } else {
-            parse(&row["wait"])
-        };
-        let workers = if android {
-            row["workers"].as_array().into_iter().flatten().filter(|worker| worker.is_object()).map(|worker| Worker {
-                harness: android_text(&worker["harness"]).unwrap_or_default(),
-                state: android_text(&worker["state"]).unwrap_or_default(),
-                started_at: integer(&worker["started_at"], true),
-                ended_at: integer(&worker["ended_at"], true),
-                doing: android_text(&worker["doing"]),
-                orchestrator_terminal: android_text(&worker["orchestrator_terminal"]),
-                model: android_text(&worker["model"]),
-            }).collect()
-        } else {
-            array(&row["workers"], parse).unwrap_or_default()
-        };
+        let acceptance = array(&row["acceptance"], parse)?;
+        let wait: Option<Wait> = parse(&row["wait"]);
+        let workers: Vec<Worker> = array(&row["workers"], parse).unwrap_or_default();
         let waiting_on = if STATUSES.iter().any(|status| status.wire == identity.status && status.holds_blocks) {
             text_list("waiting_on").unwrap_or_default()
         } else {
@@ -305,7 +256,7 @@ impl BoardRow {
         };
         Some(Self {
             identity, status_since: status_since.unwrap_or_default(), intent: intent.unwrap_or_default(),
-            labels: text_list("labels")?, constraints: if android { Vec::new() } else { text_list("constraints")? },
+            labels: text_list("labels")?, constraints: text_list("constraints")?,
             acceptance, worktree_id, created_at: millis("created_at"), updated_at: millis("updated_at"),
             workspace: text("workspace"), wait: wait.and_then(Wait::readable),
             workers: workers.into_iter().map(Worker::view).collect(), waiting_on,
@@ -314,26 +265,15 @@ impl BoardRow {
 }
 
 /// Keep repeated IDs and the runner's order within a column.
-fn board(tasks: &[Value], android: bool) -> Option<Board<BoardRow, RowIdentity>> {
+fn board(tasks: &[Value]) -> Option<Board<BoardRow, RowIdentity>> {
     let mut columns = columns();
     let mut unreadable = Vec::new();
     for task in tasks {
-        let identity = if android {
-            let text = |key: &str| android_text(&task[key]);
-            (|| Some(RowIdentity { id: text("id")?, key: text("key")?, title: text("title")?, status: text("status")? }))()
-        } else {
-            parse(task)
-        };
-        let Some(identity) = identity else {
-            if android { continue; }
-            return None;
-        };
+        let identity: RowIdentity = parse(task)?;
         if let Some(column) = columns.iter_mut().find(|column| column.status == identity.status) {
-            column.rows.push(BoardRow::read(task, identity, android)?);
-        } else if android {
-            unreadable.push(identity);
+            column.rows.push(BoardRow::read(task, identity)?);
         } else {
-            unreadable.push(BoardRow::read(task, identity, false)?.identity);
+            unreadable.push(BoardRow::read(task, identity)?.identity);
         }
     }
     Some(Board { columns, unreadable })
@@ -417,59 +357,53 @@ struct HistoryCalendar {
 }
 
 impl HistoryCalendar {
-    fn period(&self, at: f64, android: bool) -> usize {
+    fn period(&self, at: f64) -> usize {
         if self.tomorrow.is_some_and(|end| (self.today..end).contains(&at)) {
             0
         } else if self.yesterday.is_some_and(|start| (start..self.today).contains(&at)) {
             1
         } else if self.week_start.zip(self.week_end)
-            .is_some_and(|(start, end)| at >= start && (at < end || (!android && at == end))) {
+            .is_some_and(|(start, end)| at >= start && at <= end) {
             2
         } else {
             3
         }
     }
 
-    fn groups(&self, stamps: &[f64], android: bool) -> [Vec<usize>; 4] {
+    fn groups(&self, stamps: &[f64]) -> [Vec<usize>; 4] {
         let mut indices: Vec<_> = (0..stamps.len()).collect();
         indices.sort_by(|&a, &b| stamps[b].total_cmp(&stamps[a]));
         let mut groups: [Vec<usize>; 4] = Default::default();
         for index in indices {
-            groups[self.period(stamps[index], android)].push(index);
+            groups[self.period(stamps[index])].push(index);
         }
         groups
     }
 }
 
-fn area(title: &str, android: bool) -> Option<&str> {
+fn area(title: &str) -> Option<&str> {
     let (prefix, _) = title.split_once(": ")?;
-    // Foundation's whitespaces set excludes line breaks. Kotlin trims those too.
-    let area = if android {
-        prefix.trim()
-    } else {
-        prefix.trim_matches(|c: char| c == '\t' || (c.is_whitespace() && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')))
-    };
-    let length = if android { area.encode_utf16().count() } else { area.graphemes(true).count() };
+    // Foundation's whitespaces set excludes line breaks.
+    let area = prefix.trim_matches(|c: char| c == '\t' || (c.is_whitespace() && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')));
+    let length = area.graphemes(true).count();
     (length > 0 && length <= 16 && !area.contains(['.', ',', ';', '!', '?', '(', ')'])).then_some(area)
 }
 
-fn areas(titles: &[&str], android: bool) -> Vec<String> {
+fn areas(titles: &[&str]) -> Vec<String> {
     let mut counts = HashMap::new();
     for title in titles {
-        if let Some(area) = area(title, android) {
-            let (count, _) = counts.entry(area_key(area, android)).or_insert((0, area));
+        if let Some(area) = area(title) {
+            let (count, _) = counts.entry(area_key(area)).or_insert((0, area));
             *count += 1;
         }
     }
     let mut counts: Vec<_> = counts.into_iter().collect();
-    counts.sort_by(|(a, (n, _)), (b, (m, _))| m.cmp(n).then_with(|| {
-        if android { a.encode_utf16().cmp(b.encode_utf16()) } else { a.cmp(b) }
-    }));
+    counts.sort_by(|(a, (n, _)), (b, (m, _))| m.cmp(n).then_with(|| a.cmp(b)));
     counts.into_iter().map(|(_, (_, area))| area.to_owned()).collect()
 }
 
-fn area_key(area: &str, android: bool) -> String {
-    if android { area.to_owned() } else { area.nfc().collect() }
+fn area_key(area: &str) -> String {
+    area.nfc().collect()
 }
 
 #[derive(serde::Deserialize)]
@@ -480,20 +414,8 @@ struct SearchRow<'a> {
     title: &'a str,
 }
 
-fn search_terms(query: &str, android: bool) -> Vec<&str> {
-    // Kotlin's Regex("\\s+") uses the ASCII whitespace class.
-    query.split(|c: char| if android { matches!(c, ' ' | '\t'..='\r') } else { c.is_whitespace() })
-        .filter(|part| !part.is_empty()).collect()
-}
-
-fn android_search_text(text: &str) -> String {
-    // Java's case-insensitive substring comparison uses simple upper then lower case.
-    text.chars().map(|c| {
-        let mut upper = c.to_uppercase();
-        let first = upper.next().unwrap_or(c);
-        let simple = if upper.next().is_some() { c } else { first };
-        simple.to_lowercase().next().unwrap_or(simple)
-    }).collect()
+fn search_terms(query: &str) -> Vec<&str> {
+    query.split_whitespace().collect()
 }
 
 #[cfg(target_vendor = "apple")]
@@ -526,15 +448,14 @@ fn apple_matches(text: &str, terms: &[&str]) -> bool {
 }
 
 fn search(
-    rows: &[SearchRow<'_>], query: &str, selected: Option<&str>, note_hits: &[Value], android: bool,
+    rows: &[SearchRow<'_>], query: &str, selected: Option<&str>, note_hits: &[Value],
 ) -> Vec<usize> {
-    let terms = search_terms(query, android);
-    let android_terms: Vec<_> = if android { terms.iter().map(|word| android_search_text(word)).collect() } else { Vec::new() };
+    let terms = search_terms(query);
     let note_hits: HashSet<_> = note_hits.iter().filter_map(Value::as_str).collect();
-    let selected = selected.map(|area| area_key(area, android));
+    let selected = selected.map(area_key);
     rows.iter().enumerate().filter_map(|(index, row)| {
         if let Some(selected) = &selected
-            && area(row.title, android).is_none_or(|area| area_key(area, android) != *selected)
+            && area(row.title).is_none_or(|area| area_key(area) != *selected)
         {
             return None;
         }
@@ -542,13 +463,7 @@ fn search(
             return Some(index);
         }
         let text = format!("{} {}", row.key, row.title);
-        let matches = if android {
-            let text = android_search_text(&text);
-            android_terms.iter().all(|term| text.contains(term))
-        } else {
-            apple_matches(&text, &terms)
-        };
-        matches.then_some(index)
+        apple_matches(&text, &terms).then_some(index)
     }).collect()
 }
 
@@ -635,13 +550,13 @@ fn agents_words(count: i64) -> Option<String> {
     counted_words(count, "An agent is on 1 task", |n| format!("Agents are on {n} tasks"))
 }
 
-fn agent_title(kind: &str, count: i64, android: bool) -> Option<String> {
+fn agent_title(kind: &str, count: i64) -> Option<String> {
     match (kind, count) {
-        ("no_agent", _) => Some(if android { "No agent" } else { "No Agent" }.into()),
+        ("no_agent", _) => Some("No Agent".into()),
         ("agents", 1) => Some("Agent".into()),
         ("subagents", 1) => Some("Subagent".into()),
-        ("agents", n) => Some(format!("{n} {}", if android { "agents" } else { "Agents" })),
-        ("subagents", n) => Some(format!("{n} {}", if android { "subagents" } else { "Subagents" })),
+        ("agents", n) => Some(format!("{n} Agents")),
+        ("subagents", n) => Some(format!("{n} Subagents")),
         _ => None,
     }
 }
@@ -786,8 +701,8 @@ fn present(asked: &Value) -> Option<Value> {
         "settings" => json!({
             "day": DAY, "done_floor": DONE_FLOOR, "section_limit": SECTION_LIMIT, "live_states": LIVE_STATES,
         }),
-        "statuses" => json!(STATUSES.map(|status| status.view(asked["android"] == true))),
-        "board" => json!(board(asked["tasks"].as_array()?, asked["android"] == true)?),
+        "statuses" => json!(STATUSES.map(Status::view)),
+        "board" => json!(board(asked["tasks"].as_array()?)?),
         "reorder_drag_title" => json!(REORDER_DRAG_TITLE),
         "reorder_failed" => json!(REORDER_FAILED),
         "clock" => {
@@ -796,13 +711,7 @@ fn present(asked: &Value) -> Option<Value> {
                 asked["created"].as_f64(), asked["updated"].as_f64()))
         }
         "age" => json!(age(asked["seconds"].as_f64()?)),
-        "first_look" => {
-            if asked["android"] == true {
-                json!(asked["now"].as_i64()?.wrapping_sub(DAY as i64 * 1000))
-            } else {
-                json!(asked["now"].as_f64()? - DAY)
-            }
-        }
+        "first_look" => json!(asked["now"].as_f64()? - DAY),
         "read_mark" => newest_stamp(asked["stamps"].as_array()?)?,
         "prune_marks" => {
             let floor = &asked["floor"];
@@ -835,40 +744,32 @@ fn present(asked: &Value) -> Option<Value> {
             json!(cut(&rows, asked["finished"] == true, asked["all"] == true,
                 asked["filtering"] == true, asked["keeping"].as_str(), &asked["reads"]))
         }
-        "show_more" => {
-            let word = if asked["android"] == true { "more" } else { "More" };
-            json!(format!("Show {} {word}", asked["count"].as_i64()?))
-        }
+        "show_more" => json!(format!("Show {} More", asked["count"].as_i64()?)),
         "history_title" => {
             let status = STATUSES.iter().find(|status| asked["status"] == status.wire)?;
-            json!(format!("All {}", status.view(asked["android"] == true).title))
+            json!(format!("All {}", status.title))
         }
         "history_period" | "history_groups" => {
             let calendar: HistoryCalendar = serde_json::from_value(asked["calendar"].clone()).ok()?;
-            let android = asked["android"] == true;
             if let Some(at) = asked["at"].as_f64() {
-                json!(calendar.period(at, android))
+                json!(calendar.period(at))
             } else {
                 let stamps: Vec<f64> = serde_json::from_value(asked["stamps"].clone()).ok()?;
-                json!(calendar.groups(&stamps, android))
+                json!(calendar.groups(&stamps))
             }
         }
-        "history_area" => json!(area(asked["title"].as_str()?, asked["android"] == true)),
+        "history_area" => json!(area(asked["title"].as_str()?)),
         "history_areas" => {
             let titles: Vec<&str> = serde::Deserialize::deserialize(&asked["titles"]).ok()?;
-            json!(areas(&titles, asked["android"] == true))
+            json!(areas(&titles))
         }
-        "search_empty" => json!(search_terms(asked["query"].as_str()?, asked["android"] == true).is_empty()),
+        "search_empty" => json!(search_terms(asked["query"].as_str()?).is_empty()),
         "search" => {
             let rows: Vec<SearchRow<'_>> = serde::Deserialize::deserialize(&asked["rows"]).ok()?;
             json!(search(&rows, asked["query"].as_str()?, asked["area"].as_str(),
-                asked["note_hits"].as_array().map_or(&[], Vec::as_slice), asked["android"] == true))
+                asked["note_hits"].as_array().map_or(&[], Vec::as_slice)))
         }
-        "period_titles" => if asked["android"] == true {
-            json!(["Today", "Yesterday", "This week", "Earlier"])
-        } else {
-            json!(["Today", "Yesterday", "This Week", "Earlier"])
-        },
+        "period_titles" => json!(["Today", "Yesterday", "This Week", "Earlier"]),
         "menu_titles" => {
             let titles = asked["titles"].as_array()?;
             let shorts = asked["shorts"].as_array()?;
@@ -901,7 +802,7 @@ fn present(asked: &Value) -> Option<Value> {
         "show_agents" => json!(show_agents(asked)),
         "workers" => json!(worker_view(asked["workers"].as_array()?, &asked["missing_stamp"])),
         "agent_presence" => agent_presence(asked)?,
-        "agent_title" => json!(agent_title(asked["kind"].as_str()?, asked["count"].as_i64()?, asked["android"] == true)),
+        "agent_title" => json!(agent_title(asked["kind"].as_str()?, asked["count"].as_i64()?)),
         "closed_pane" => json!("That agent’s pane has closed."),
         "overview_spoken" => {
             let parts = [
@@ -929,9 +830,6 @@ mod tests {
         let request = json!({"op": "history_groups", "calendar": calendar,
             "stamps": [-46, 101, -45, 76, 122, 101, 123, 100, 75]});
         assert_eq!(present(&request), Some(json!([[4, 1, 5, 7], [3], [6, 8, 2], [0]])));
-        let mut android = request;
-        android["android"] = json!(true);
-        assert_eq!(present(&android), Some(json!([[4, 1, 5, 7], [3], [8, 2], [6, 0]])));
     }
 
     #[test]
@@ -941,9 +839,8 @@ mod tests {
             "Which area?: Unknown", "Longer than sixteen: Words", " : Empty", "No prefix",
         ]});
         assert_eq!(present(&request), Some(json!(["Mac", "Android", "Rust"])));
-        assert_eq!(area("  Café: Fix", false), Some("Café"));
-        assert_eq!(area("👋👋👋👋👋👋👋👋👋: Fix", false), Some("👋👋👋👋👋👋👋👋👋"));
-        assert_eq!(area("👋👋👋👋👋👋👋👋👋: Fix", true), None);
+        assert_eq!(area("  Café: Fix"), Some("Café"));
+        assert_eq!(area("👋👋👋👋👋👋👋👋👋: Fix"), Some("👋👋👋👋👋👋👋👋👋"));
     }
 
     #[test]
@@ -955,13 +852,6 @@ mod tests {
         ]);
         let request = json!({"op": "search", "query": "CAFE board", "area": "Mac", "rows": rows, "note_hits": ["b", "c"]});
         assert_eq!(present(&request), Some(json!([0, 1])));
-        let mut android = request;
-        android["android"] = json!(true);
-        assert_eq!(present(&android), Some(json!([1])));
-        android["query"] = json!("CAFÉ ov-1");
-        assert_eq!(present(&android), Some(json!([0, 1])));
-        android["query"] = json!("  ");
-        assert_eq!(present(&android), Some(json!([0, 1])));
     }
 
     #[cfg(target_vendor = "apple")]
@@ -992,9 +882,10 @@ mod tests {
     fn columns_keep_empty_columns_duplicates_and_unreadable_rows() {
         let row = |status, title| json!({"id": "same", "key": "ov-1", "title": title, "status": status});
         let view = board(&[
-            row("done", "First"), row("new", "Unknown"), Value::Null,
+            row("done", "First"), row("new", "Unknown"),
             row("done", "Second"), row("needs_decision", "Decision"),
-        ], true).unwrap();
+        ]).unwrap();
+        assert!(board(&[row("done", "First"), Value::Null]).is_none(), "an unreadable row rejects the board");
         assert_eq!(view.columns.iter().map(|c| c.status).collect::<Vec<_>>(),
             ["needs_decision", "backlog", "todo", "in_progress", "in_review", "done", "cancelled"]);
         assert_eq!(view.columns[0].rows[0].identity.title, "Decision");
@@ -1004,14 +895,14 @@ mod tests {
     }
 
     #[test]
-    fn wire_rows_preserve_platform_tolerance_and_hide_inapplicable_blockers() {
+    fn wire_rows_reject_what_is_incomplete_and_hide_inapplicable_blockers() {
         let mut row = json!({
             "id": "a", "key": "ov-1", "title": "Check compatibility", "status": "todo",
             "created_at": 0, "updated_at": "1000", "waiting_on": ["ov-2"],
             "wait": {"kind": "unknown"}, "workers": [{"harness": "codex", "state": "new_state"}],
         });
-        let apple = board(&[row.clone()], false).unwrap();
-        let card = &apple.columns[2].rows[0];
+        let view = board(&[row.clone()]).unwrap();
+        let card = &view.columns[2].rows[0];
         assert_eq!(card.created_at, None);
         assert_eq!(card.updated_at, None);
         assert_eq!(card.waiting_on, ["ov-2"]);
@@ -1019,14 +910,8 @@ mod tests {
         assert_eq!(card.workers[0].state, "unobserved");
 
         row["status"] = json!("done");
-        row["workers"] = json!([{"ended_at": 500}]);
-        let android = board(&[row.clone(), json!({"id": "incomplete"})], true).unwrap();
-        let card = &android.columns[5].rows[0];
-        assert_eq!(card.updated_at, Some(1000));
-        assert!(card.waiting_on.is_empty());
-        assert_eq!(card.workers[0].harness, "");
-        assert_eq!(card.workers[0].ended_at, Some(500));
-        assert!(board(&[row, json!({"id": "incomplete"})], false).is_none());
+        assert!(board(&[row.clone()]).unwrap().columns[5].rows[0].waiting_on.is_empty());
+        assert!(board(&[row, json!({"id": "incomplete"})]).is_none());
     }
 
     #[test]
@@ -1191,23 +1076,20 @@ mod tests {
         assert_eq!(view["sections"][1]["rows"][1]["key"], "ov-1");
         assert_eq!(view["sections"][1]["draggable"], true);
         assert_eq!(order_view(&tasks, false)["sections"][1]["draggable"], false);
-        for android in [false, true] {
-            let request = json!({"schema": 1, "task_board": {"op": "reorder_drag_title", "android": android}});
-            assert_eq!(project(&request), Some(view["dragTitle"].clone()));
-        }
+        let request = json!({"schema": 1, "task_board": {"op": "reorder_drag_title"}});
+        assert_eq!(project(&request), Some(view["dragTitle"].clone()));
         assert_eq!(project(&json!({"schema": 1, "task_board": {"op": "reorder_failed"}})), Some(view["failure"].clone()));
     }
 
     #[test]
-    fn board_words_preserve_boundaries_and_platform_case() {
+    fn board_words_preserve_boundaries_and_case() {
         for (seconds, expected) in [(-1.0, "just now"), (60.0, "1m ago"), (360.0 * DAY, "11mo ago"), (365.0 * DAY, "1y ago")] {
             assert_eq!(age(seconds), expected);
         }
         assert_eq!(waiting(0), None);
         assert_eq!(waiting(1).as_deref(), Some("1 task is waiting on you"));
         assert_eq!(waiting(2).as_deref(), Some("2 tasks are waiting on you"));
-        assert_eq!(STATUSES[0].view(false).title, "Needs Decision");
-        assert_eq!(STATUSES[0].view(true).title, "Needs decision");
+        assert_eq!(STATUSES[0].view().title, "Needs Decision");
         assert!(acceptance(&[]).is_none());
         let progress = acceptance(&[json!(true), json!(false)]).unwrap();
         assert_eq!((progress.met, progress.total), (1, 2));

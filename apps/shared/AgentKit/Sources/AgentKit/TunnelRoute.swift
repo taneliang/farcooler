@@ -10,8 +10,7 @@ import Foundation
 /// is reached one way at a time, and the screens say which.
 ///
 /// Shared by the Mac and the iPhone, so the sentence and the buttons are one
-/// thing; Android's `DirectRoute.kt` says the same words, and copy-lint reads
-/// both. The rule for WHICH failures offer the address lives with each app's
+/// thing. The rule for WHICH failures offer the address lives with each app's
 /// failure vocabulary (`RunnerTrouble.failedBeforeTheRunner` on the phone), but
 /// the offer itself is built only here.
 public enum TunnelRoute {

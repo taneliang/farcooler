@@ -16,8 +16,8 @@ import SwiftUI
 // So a surface that wants amber asks `GlancePalette.amber` for it. It does not
 // write `Color.orange`, and it does not write `oklch(0.78 0.16 70)` a second
 // time. Three copies of that rule already existed when this file was written —
-// `glanceTint` in `FleetWidget.swift`, its acknowledged copy in
-// `WatchFleetWidget.swift`, and `ShellMarkView`'s four literals in
+// `glanceTint` in the phone's widget, its acknowledged copy in
+// the watch's, and `ShellMarkView`'s four literals in
 // `ShellBar.swift` — and the comment beside each of the first two said, in
 // so many words, that a color is a SwiftUI type and `FleetSnapshot.swift` has
 // no business importing SwiftUI. That is still true (see

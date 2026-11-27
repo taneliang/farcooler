@@ -8,8 +8,8 @@ import Foundation
 /// which is the whole reason the channel exists at all: a beta and a release
 /// that call themselves `0.2.0` make a report impossible to act on.
 ///
-/// Read from the bundle rather than compiled in, because `build-app.sh` and
-/// `generate-project.py` stamp it from `scripts/version.sh` at build time and
+/// Read from the bundle rather than compiled in, because `build-app.sh`
+/// stamps it from `scripts/version.sh` at build time and
 /// a constant here would be a second place to forget.
 public enum AppVersion {
     /// `0.2.0` — the semver, matching the daemon's and the CLI's.

@@ -18,10 +18,8 @@ import Foundation
 /// header and its "Show N lines" label. Both ran on the main thread, inside
 /// the scroll.
 ///
-/// The Android port already fixed this and the two Apple surfaces never did:
-/// `ui/Markdown.kt` wraps the same parse in `remember(text)` and
-/// `ui/AgentRows.kt` wraps the same diff in `remember(diff)`. Compose has
-/// `remember` per composition; SwiftUI's equivalents do not fit here — `@State`
+/// Compose has `remember` per composition for this; SwiftUI's equivalents do
+/// not fit here — `@State`
 /// cannot be seeded from the value that determines it without an extra render,
 /// and `body` is not allowed to write view state at all. A memo outside the
 /// view is the version that works for both.

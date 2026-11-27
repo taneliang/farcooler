@@ -11,8 +11,7 @@ import Foundation
 /// `draftHold`, which every fleet read and terminal event carries.
 ///
 /// The phones and the Mac read the same JSON: the FFI's `{"held": …}` and a
-/// fleet row's `draftHold`, and the Mac's CLI prints the same shape. Android
-/// says the same sentences from `model/HeldDraft.kt`.
+/// fleet row's `draftHold`, and the Mac's CLI prints the same shape.
 public struct DraftHold: Hashable, Sendable, Decodable {
     public enum State: String, Hashable, Sendable {
         case waiting, sent, withdrawn, expired, failed
