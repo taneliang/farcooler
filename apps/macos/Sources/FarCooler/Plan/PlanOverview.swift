@@ -77,7 +77,7 @@ struct PlanOverviewView: View {
                     view: view, model: model, statuses: statuses, plan: plan, selected: selected, keyed: keyed,
                     defaults: defaults, onOpen: onOpen)
             } else {
-                // The core couldn't read the plan: say so, as the phones and the web do.
+                // The core couldn't read the plan: say so, as the web does.
                 VStack(alignment: .leading, spacing: 0) {
                     PlanNotice(title: PlanWords.couldntRead, detail: nil).identified("plan-unreadable")
                     Button(PlanWords.tryAgain) { Task { await plan.tryAgain() } }

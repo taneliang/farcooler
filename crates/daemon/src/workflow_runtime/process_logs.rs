@@ -372,7 +372,7 @@ mod tests {
                     assert_eq!(view["landings"][0]["members"][0]["id"], "item-000");
                     assert_eq!(view["landings"][1]["id"], failed);
                     let plan = farcooler_client::plan_json::with_workflow_state(&Plan::default(), workspace, Some(async { Ok(raw.clone()) })).await.unwrap();
-                    // These are the shared Plan models consumed by iPhone, Android and web.
+                    // The shared Plan models the clients read, rendered in both label styles.
                     for style in ["apple", "material"] {
                         let input = serde_json::json!({"schema": 1, "plan": plan, "context": {"style": style}});
                         let rendered: serde_json::Value = serde_json::from_str(
