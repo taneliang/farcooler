@@ -1865,7 +1865,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
-    timeout-minutes: 30
+    # 18 to 27 minutes over 17 green main runs before the Engine view's check,
+    # which compiles the daemon's tests too (ov-1532). scripts/ci-job-time-check.py
+    # wants 25% over the slowest.
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: services/web
