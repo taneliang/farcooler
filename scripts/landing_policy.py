@@ -208,6 +208,8 @@ SCRIPT_USERS = {
     'scripts/reap-orphan-daemons.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/reap-stale-tmux.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/release.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/rtc-direct.sh': {'rust'},  # Manual only, no CI caller; builds and runs farcooler-rtc's ignored direct_paths test, which rust compiles.
+    'scripts/rtc-paths.sh': {'rust'},  # Manual only, no CI caller; builds turnsrv and runs farcooler-rtc's ignored relayed_paths tests, which rust compiles.
     'scripts/runloop-spin-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/runner-upgrade-e2e.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/rust-archive.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
