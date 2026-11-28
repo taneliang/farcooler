@@ -45,7 +45,7 @@ jobs:
   # family flags. Tunnel and site run for every non-doc change (ov-1189);
   # docs/report-only groups skip both here and in the landing gate.
   #
-  # Judged against the nearest green CI run on main, not `before`, a code push whose run was cancelled or went red must
+  # Judged against the nearest green CI run on main, not `before`: a code push whose run was cancelled or went red must
   # not be waved through by a site-only push on top of it. The allowlist, and
   # its self-test (run in `wire`), are in scripts/ci-changes.py.
   changes:
