@@ -106,7 +106,7 @@ pub enum ClientCmd {
     #[command(hide = true)]
     SetNodeKey {
         /// This device's tailcat node public key: 43 characters of unpadded
-        /// base64-URL, as `runner mint-node-key` printed it.
+        /// base64-URL.
         #[arg(long)]
         node_key: String,
     },

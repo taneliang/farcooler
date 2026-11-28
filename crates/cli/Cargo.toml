@@ -9,18 +9,6 @@ license.workspace = true
 name = "farcooler"
 path = "src/main.rs"
 
-[features]
-# Off by default, exactly as it is for `farcooler-client` and
-# `farcooler-daemon`: a plain `cargo build` links no Go archive, so
-# `farcooler runner pipe` answers with the one error that names what is
-# missing rather than pretending. The Mac bundle turns it on
-# (`apps/macos/build-app.sh`, `cargo rustc --features tailcat`), because the
-# Mac dials tunnels with `runner pipe` and mints its node key with
-# `runner mint-node-key`. `scripts/build-linux.sh` still builds it off: a
-# Linux CLI cannot dial (docs/releasing.md), and the archive is 47.6 MB.
-default = []
-tailcat = ["farcooler-tailcat/linked"]
-
 [dependencies]
 farcooler-agent-core.workspace = true
 farcooler-agent-hooks.workspace = true
@@ -37,9 +25,6 @@ farcooler-daemon.workspace = true
 # but a second stringifier for `agent:<uuid>` is a second thing to drift.
 farcooler-store.workspace = true
 farcooler-transport.workspace = true
-# The tunnel, for `runner pipe`. Stubbed by default — see the `tailcat`
-# feature above.
-farcooler-tailcat.workspace = true
 bytes.workspace = true
 libc.workspace = true
 rustix = { version = "1", features = ["fs"] }

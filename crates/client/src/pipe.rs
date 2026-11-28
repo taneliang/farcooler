@@ -9,6 +9,11 @@
 //! conversation view the route the config gives `ssh`, with nothing about the
 //! tunnel copied into the app.
 //!
+//! **The CLI no longer has this command** (ov-1537): it reaches a runner over
+//! plain `ssh` and has no tunnel in it. What spawns this serves the Mac app
+//! alone, and goes when the app does. With this tree's CLI beside the app, the
+//! child exits at once on an unrecognized subcommand.
+//!
 //! **Not a general ProxyCommand.** [`argv_is_a_runner_pipe`] is the only shape
 //! the core will spawn, so a config line, a pasted JSON or a bug upstream can
 //! name a program but never a different subcommand, and the id is held to the

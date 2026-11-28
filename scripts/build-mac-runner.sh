@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the native Mac runner and CLI with tunnel support.
+# Build the native Mac runner, with tunnel support, and its CLI.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -9,4 +9,4 @@ archive="${FARCOOLER_TAILCAT_OUTPUT_DIR:-$PWD/dist/tailcat/$target}"
 FARCOOLER_TAILCAT_OUTPUT_DIR="$archive" ./scripts/build-tailcat.sh "$target"
 FARCOOLER_BUNDLE_TAILCAT_DIR="$archive" \
     cargo build --release --locked -p farcooler-cli -p farcooler-daemon --bins \
-    --features farcooler-cli/tailcat,farcooler-daemon/tailcat
+    --features farcooler-daemon/tailcat

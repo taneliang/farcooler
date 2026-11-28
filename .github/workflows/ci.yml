@@ -644,7 +644,7 @@ jobs:
         if: runner.os == 'Linux'
 
       # The line above is `--workspace` at DEFAULT features, and that word is
-      # the whole gap these seven lines close: every `tailcat` feature in this
+      # the whole gap these six lines close: every `tailcat` feature in this
       # workspace is off by default, so the code behind them had never been
       # linted by anything. Not "less often" — never, since the features were
       # added.
@@ -653,12 +653,9 @@ jobs:
       # tailcat-helper --all-targets` failed with two `await_holding_lock`
       # errors in `tests/a_pairing_gives_the_runner_a_tunnel.rs` — a
       # `std::sync::MutexGuard` held across four `.await`s, which is a deadlock
-      # the moment tokio resumes that task on another thread — and `cargo
-      # clippy -p farcooler-cli --features tailcat --all-targets` failed with a
-      # `dead_code`. Both files are ones CI already BUILDS: the four
-      # `cargo nextest run --features tailcat-helper` lines below run that daemon
-      # test, and `apps/macos/build-app.sh` ships the CLI at `--features
-      # tailcat`. Only the lint was blind.
+      # the moment tokio resumes that task on another thread. That file is one
+      # CI already BUILDS: the four `cargo nextest run --features
+      # tailcat-helper` lines below run it. Only the lint was blind.
       #
       # `-p` per crate rather than one `--workspace --features …`: clippy lints
       # only the packages it is asked for, so `-p farcooler-daemon --features
@@ -670,7 +667,7 @@ jobs:
       # `go` off PATH, the same standard `cargo check -p farcooler-daemon
       # --features tailcat` below is held to.
       #
-      # Six of the seven lint source no other line here reaches: a
+      # Five of the six lint source no other line here reaches: a
       # `cfg(feature = ...)` or `cfg(not(feature = ...))` item that the default
       # build never compiles. `farcooler-jni` is the exception and is kept
       # anyway — it has no feature-gated source of its own TODAY, so today it
@@ -678,7 +675,7 @@ jobs:
       # is what `scripts/build-android-libs.sh` and
       # `scripts/build-ios-frameworks.sh` both ship that crate with, and the
       # first `cfg` anybody writes there would otherwise land unlinted the same
-      # way these findings did. Each of the seven was watched to go red on a
+      # way these findings did. Each of the six was watched to go red on a
       # mutation behind its own feature while `--workspace` above stayed green.
       - run: cargo clippy -p farcooler-tailcat --features helper --all-targets -- -D warnings
         if: runner.os == 'Linux'
@@ -689,8 +686,6 @@ jobs:
       - run: cargo clippy -p farcooler-daemon --features tailcat --all-targets -- -D warnings
         if: runner.os == 'Linux'
       - run: cargo clippy -p farcooler-client --features tailcat --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-      - run: cargo clippy -p farcooler-cli --features tailcat --all-targets -- -D warnings
         if: runner.os == 'Linux'
       - run: cargo clippy -p farcooler-jni --features tailcat --all-targets -- -D warnings
         if: runner.os == 'Linux'
@@ -1267,15 +1262,6 @@ jobs:
 
       - name: Check the bundled daemon has the tunnel linked
         run: scripts/tunnel-smoke.sh "apps/macos/build/$APP_NAME.app/Contents/Resources/farcoolerd"
-
-      - name: Check the bundled CLI has the tunnel linked
-        run: |
-          set -euo pipefail
-          out="$("apps/macos/build/$APP_NAME.app/Contents/Resources/farcooler" runner mint-node-key)"
-          echo "$out" | grep -q '"public_key"' || {
-            echo "the bundled CLI minted no key: $(echo "$out" | grep -o '"error":"[a-z_]*"')"
-            exit 1
-          }
 
       - name: Check the bundle is stamped with this commit's version
         run: |

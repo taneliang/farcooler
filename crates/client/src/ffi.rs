@@ -691,9 +691,8 @@ pub unsafe extern "C" fn farcooler_client_generate_key(
 /// `farcooler_client_ceremony_offer`.
 ///
 /// **Once per DEVICE, not once per runner.** The node key is the device's
-/// identity, and `RunnerStore` (`crates/cli/src/runner_pipe.rs`) already holds
-/// it that way for the desktop — once, rather than inside each
-/// `Reach::Tailcat`. A second enrolment offers the same key.
+/// identity, held once rather than inside each `Reach::Tailcat`. A second
+/// enrollment offers the same key.
 ///
 /// A build with no Go archive answers `{"error":"no_tailcat"}` and never an
 /// empty pair. Android is on that arm today. The caller's answer to it is an

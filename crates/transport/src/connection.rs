@@ -814,8 +814,7 @@ enum Ending {
     /// The client stopped sending — an EOF, a half-close, a broken frame. Its
     /// requests were received and are all run, queued ones included, and
     /// answered while the write side still takes answers. A client that sends
-    /// its request and then closes its write half (`runner_pipe`) still gets
-    /// its answer.
+    /// its request and then closes its write half still gets its answer.
     NoMoreRequests,
     /// The connection cannot be written to. Everything received is still run,
     /// for its effects, and nothing is answered.

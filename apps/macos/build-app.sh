@@ -140,16 +140,15 @@ echo "==> Building the tunnel archive"
   exit 1
 }
 
-# The daemon serves tunnels; the CLI dials them and mints the Mac's node key.
-# Both must link the real archive, including Security.framework for Go's system
-# certificate verification. The filter uses no tunnel code. These are the same
-# release targets and linker inputs as the former per-binary cargo rustc calls.
+# The daemon serves tunnels, so it links the real archive, with
+# Security.framework for Go's system certificate verification. The CLI has no
+# tunnel code since `runner pipe` went (ov-1537), and neither does the filter.
 # The archive directory is scoped to this command so other builds keep their
 # existing linkage (including the plain builds used by Rust and Mac tests).
 echo "==> Building the CLI, daemon and LFS filter (release)"
 (cd "$ROOT" && FARCOOLER_BUNDLE_TAILCAT_DIR="$ROOT/dist/tailcat/$TAILCAT_TARGET" \
   cargo build --release -p farcooler-cli -p farcooler-daemon --bins \
-  --features farcooler-cli/tailcat,farcooler-daemon/tailcat) || {
+  --features farcooler-daemon/tailcat) || {
   echo "    the Rust build failed; refusing to bundle a stale binary"
   exit 1
 }

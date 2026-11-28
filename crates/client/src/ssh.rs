@@ -416,10 +416,8 @@ fn translate(other: russh::Error, destination: &Destination, verdict: &KeyVerdic
 /// platforms) and `EMFILE` alike, so the word is deliberately generic and the
 /// apps own the sentence.
 ///
-/// Public because the CLI dials the same tunnel for `farcooler runner pipe`
-/// and has to render the same two outcomes. A second copy of "connection
-/// refused means the tunnel worked and sshd did not" is a second dialect, and
-/// the one that drifts is whichever copy is not the one being read.
+/// Public so that "connection refused means the tunnel worked and sshd did
+/// not" is said in one place for every caller that dials.
 #[cfg(feature = "native")]
 pub fn tunnel_error(error: TunnelError) -> SshError {
     match error {

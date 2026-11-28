@@ -35,8 +35,6 @@ mod program_field_tests;
 mod remote;
 mod runner_cmd;
 mod runner_install;
-mod node_key;
-mod runner_pipe;
 #[cfg(target_os = "macos")]
 mod standalone_runner;
 mod runner_proof;
@@ -1208,16 +1206,7 @@ async fn run() -> Fallible {
             standalone_runner::activate(runner, build, &payload, migrate_app.as_deref(), wait).await
         }
         Command::RunnerCmd(RunnerCmd::Status { target }) => runner_install::status(&target).await,
-        Command::RunnerCmd(RunnerCmd::Pipe { id }) => runner_pipe::run(&id).await,
-        Command::RunnerCmd(RunnerCmd::MintNodeKey) => node_key::mint(),
-        Command::RunnerCmd(RunnerCmd::StoreNodeKey) => node_key::store(),
         Command::RunnerCmd(RunnerCmd::KeepFirstKey { hash }) => runner_install::keep_first_key(&hash),
-        Command::RunnerCmd(RunnerCmd::StoreRunners) => node_key::store_runners(),
-        Command::RunnerCmd(RunnerCmd::ForgetRunners) => node_key::forget_runners(),
-        Command::RunnerCmd(RunnerCmd::PinnedKey { id }) => node_key::pinned_key(&id),
-        Command::RunnerCmd(RunnerCmd::KnownHost { id, host, key_type, key, .. }) => {
-            node_key::known_host(&id, &host, key_type.as_deref(), key.as_deref())
-        }
         Command::RunnerCmd(RunnerCmd::SignRegistration(a)) => match runner {
             Some(target) => runner_proof::forward(target, false, &a).await,
             None => runner_proof::print(false, false, a),

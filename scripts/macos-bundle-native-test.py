@@ -32,7 +32,8 @@ strip = false
         for package in ("cli", "daemon"):
             directory = root / package
             (directory / "src").mkdir(parents=True)
-            shutil.copyfile(ROOT / f"crates/{package}/build.rs", directory / "build.rs")
+        # Only the daemon links the archive: the CLI has no tunnel code.
+        shutil.copyfile(ROOT / "crates/daemon/build.rs", root / "daemon/build.rs")
         (root / "daemon/Cargo.toml").write_text('''[package]
 name = "farcooler-daemon"
 version = "0.1.0"
@@ -50,8 +51,6 @@ path = "src/filter.rs"
 name = "farcooler-cli"
 version = "0.1.0"
 edition = "2024"
-[features]
-tailcat = []
 [dependencies]
 farcooler-daemon = { path = "../daemon" }
 [[bin]]
@@ -64,10 +63,12 @@ pub fn answer() -> i32 {
     #[cfg(feature = "tailcat")] { unsafe { tailcat_fixture() } }
     #[cfg(not(feature = "tailcat"))] { 0 }
 }
+pub fn plain() -> i32 { 7 }
 ''')
-        for package in ("cli", "daemon"):
-            (root / package / "src/main.rs").write_text(
-                'fn main() { println!("{}", farcooler_daemon::answer()); }\n')
+        # The CLI uses the same library in the same graph, and nothing of the
+        # tunnel in it, so it has to link with no archive.
+        (root / "cli/src/main.rs").write_text('fn main() { println!("{}", farcooler_daemon::plain()); }\n')
+        (root / "daemon/src/main.rs").write_text('fn main() { println!("{}", farcooler_daemon::answer()); }\n')
         (root / "daemon/src/filter.rs").write_text('fn main() { println!("filter"); }\n')
         archive_dir = root / "archive with spaces"
         archive_dir.mkdir()
@@ -87,16 +88,17 @@ pub fn answer() -> i32 {
         # CI forces ANSI color; compiler-command assertions need plain output.
         command = ["cargo", "build", "--color", "never", "--offline", "--message-format=json", "--release", "-p", "farcooler-cli",
                    "-p", "farcooler-daemon", "--bins", "--features",
-                   "farcooler-cli/tailcat,farcooler-daemon/tailcat", "-vv"]
+                   "farcooler-daemon/tailcat", "-vv"]
         log = run(command, cwd=root, env=env)
         compiles = [line for line in log.splitlines() if "Running `" in line and "--crate-name farcooler_daemon " in line]
         assert len(compiles) == 1, log
         assert "-C opt-level=3" in compiles[0], log
         assert "link-arg" not in compiles[0], compiles
         products = root / "target/release"
-        for binary in ("farcooler", "farcoolerd"):
-            assert run([str(products / binary)], cwd=root).strip() == "41"
-            assert "_tailcat_fixture" in run(["nm", "-gU", str(products / binary)], cwd=root)
+        assert run([str(products / "farcoolerd")], cwd=root).strip() == "41"
+        assert "_tailcat_fixture" in run(["nm", "-gU", str(products / "farcoolerd")], cwd=root)
+        assert run([str(products / "farcooler")], cwd=root).strip() == "7"
+        assert "_tailcat_fixture" not in run(["nm", "-gU", str(products / "farcooler")], cwd=root)
         assert run([str(products / "farcooler-lfs-filter")], cwd=root).strip() == "filter"
         assert "_tailcat_fixture" not in run(["nm", "-gU", str(products / "farcooler-lfs-filter")], cwd=root)
         # Cargo's artifact names/layout vary by toolchain; use its public output.
@@ -109,19 +111,18 @@ pub fn answer() -> i32 {
         assert "fixture.o" not in run(["ar", "t", str(libraries[0])], cwd=root)
         repeat = run(command, cwd=root, env=env)
         assert "--crate-name farcooler_daemon " not in repeat, repeat
-        print("ok: one optimized library build; only CLI/daemon link the archive; repeat is fresh")
+        print("ok: one optimized library build; only the daemon links the archive; repeat is fresh")
 
         archive(42)
         run(command, cwd=root, env=env)
-        for binary in ("farcooler", "farcoolerd"):
-            assert run([str(products / binary)], cwd=root).strip() == "42"
-        print("ok: changed archive relinks both binaries")
+        assert run([str(products / "farcoolerd")], cwd=root).strip() == "42"
+        print("ok: changed archive relinks the daemon")
 
         plain = dict(os.environ)
         plain.pop("FARCOOLER_BUNDLE_TAILCAT_DIR", None)
         run(command[:command.index("--features")], cwd=root, env=plain)
-        for binary in ("farcooler", "farcoolerd"):
-            assert run([str(products / binary)], cwd=root).strip() == "0"
+        assert run([str(products / "farcoolerd")], cwd=root).strip() == "0"
+        assert run([str(products / "farcooler")], cwd=root).strip() == "7"
         print("ok: plain builds retain their original linkage without the bundle environment")
 
         for args, overrides, message in (

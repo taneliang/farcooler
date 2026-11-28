@@ -138,8 +138,7 @@ pub struct NodeKeyPair {
 /// key as a string.
 ///
 /// Once per DEVICE, not once per runner. The node key is the device's
-/// identity — `RunnerStore` (`crates/cli/src/runner_pipe.rs`) already holds it
-/// that way for the desktop, once rather than inside each `Reach::Tailcat`.
+/// identity, held once rather than inside each `Reach::Tailcat`.
 ///
 /// Minting is not serving: this touches no server and needs none running.
 pub fn mint_node_key() -> Result<NodeKeyPair, TunnelError> {
