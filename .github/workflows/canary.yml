@@ -1,7 +1,7 @@
 # Publish a Mac canary after successful main CI.
 #
 # The channel that breaks first so the others do not. Nobody presses anything:
-# if it is on main, it is on someone's phone within the hour, which is the only
+# if it is on main, it is on someone's Mac within the hour, which is the only
 # way a bug gets found before it reaches an external tester.
 #
 # WHY THIS IS NOT A TAG. Preview and stable derive their channel from one —
@@ -218,7 +218,7 @@ jobs:
       channel: canary
       ref: ${{ needs.plan.outputs.sha }}
 
-  # It has no TestFlight — a Developer ID app is distributed directly — and it is
+  # A Developer ID app is distributed directly, and it is
   # still NOT attached to a GitHub release, because a canary sitting beside the
   # stable download is the one place it must never appear. A workflow artifact
   # instead: it hangs off the run rather than the repository's front page,

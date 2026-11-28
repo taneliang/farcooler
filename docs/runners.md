@@ -255,8 +255,9 @@ the computer the installer ran on. Changes to who has access ask a phone for Fac
 ID or a fingerprint, and the runner only trusts a phone's admin key when someone
 it can believe is present approves it: Far Cooler on the runner's own Mac, with
 Touch ID, or another of your devices it already trusts. A Linux runner has
-neither, so on your phone open the runner's People, tap Allow Admin Actions,
-then Enter First-Key Code. It works once, and only until a device of yours
+neither, so the code is for a device with no other device to approve it. Only the
+native phone apps could enter it, and they've been removed. No app can enter the
+code now, although the installer still prints it. The code works once, and only until a device of yours
 allows admin actions there; from then on, that device approves the next.
 
 The runner keeps only the code's hash, and never a second one. So the installer

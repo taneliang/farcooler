@@ -505,8 +505,8 @@ relay in one press when something is actually broken.
 ## The wire has the same rule
 
 The relay is not the only thing that must serve something older than itself. An
-App Store review takes days and `farcooler host install` takes one command, so a
-phone weeks behind talking to a daemon updated this morning is the ordinary
+app updates when its user lets it and `farcooler host install` takes one command,
+so an app weeks behind talking to a daemon updated this morning is the ordinary
 case.
 
 **Additive only, same as the relay.** Tags are never reused, fields are reserved
@@ -535,7 +535,7 @@ once it ships in a stable release, **one preview** in preview — that is where 
 protocol's shape is still being discovered, and carrying every exploratory field
 to 1.0 is worse than a tester having to update. In canary a field is frozen
 **from the moment a Canary build carrying it ships**, because that build is on
-the owner's phones within the hour and the next push's daemon has to decode it.
+the owner's Mac within the hour and the next push's daemon has to decode it.
 Local freezes nothing.
 
 Removing a field means reserving its number (`reserved 4;`, and its name if you

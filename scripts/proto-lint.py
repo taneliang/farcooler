@@ -40,8 +40,8 @@ repository has no second opinion: a wire break is invisible until an app in the
 field decodes it.
 
 Canary is the third, and ships more than the other two together: every push to
-main reaches the owner's phones and Macs, so a field renumbered between two
-pushes is a Canary phone and a newer Canary daemon disagreeing with no error.
+main reaches the owner's Macs, so a field renumbered between two
+pushes is a Canary app and a newer Canary daemon disagreeing with no error.
 `canary-baseline.yml` writes `proto/baseline/canary.proto` when a Canary run
 that shipped ends, through scripts/canary-baseline.sh, with a first comment
 line naming the commit it came from. The parser strips comments, so that line is invisible here.
