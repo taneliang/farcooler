@@ -225,6 +225,7 @@
    "shared_logins",
    "stream_end",
    "test_support",
+   "web_door",
    "web_pane",
    "workspace_home",
    "workspace_ops"

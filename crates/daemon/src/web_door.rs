@@ -75,7 +75,8 @@ pub fn start(service: &crate::service::Service) -> Door {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::FenceEnrollment;
+    use std::path::PathBuf;
     use farcooler_fence::{Grant, Placement};
     use farcooler_protocol::v1::Scope;
 

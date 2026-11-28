@@ -26,7 +26,8 @@ What counts: every tracked or untracked-but-not-ignored source file, except
     coverage, which this check shouldn't push against. A Rust file's inline
     `#[cfg(test)] mod tests` does count: it's in the file you open to change
     the code, and moving it to a sibling tests.rs is itself a split.
-  - vendor/: copied in from upstream, not written here.
+  - a vendor/ directory at any depth (vendor/, crates/rtc/vendor/): copied
+    in from upstream, not written here.
 
   ./scripts/file-size-budget.py              check the tree; exit 1 on a breach
   ./scripts/file-size-budget.py --update     lower grandfathered ceilings to
@@ -48,7 +49,7 @@ BUDGET = 1500
 SOURCE_SUFFIXES = {".rs", ".swift", ".kt", ".kts", ".ts", ".tsx", ".mts", ".cts"}
 TEST_DIRS = {"tests", "test", "Tests", "androidTest"}
 TEST_SUFFIXES = ("Tests.swift", "Test.kt", ".test.ts", ".test.tsx", ".spec.ts")
-SKIP_PREFIXES = ("vendor/",)
+VENDOR_DIR = "vendor"
 
 HEADER = """\
 # Source files over the 1,500-line budget when it landed (ov-169), each with a
@@ -73,9 +74,9 @@ def counted(path: str) -> bool:
     p = pathlib.PurePosixPath(path)
     if p.suffix not in SOURCE_SUFFIXES:
         return False
-    if path.startswith(SKIP_PREFIXES):
-        return False
     parts = p.parts[:-1]
+    if VENDOR_DIR in parts:
+        return False
     if any(part in TEST_DIRS or part.endswith("UITests") for part in parts):
         return False
     if p.name.endswith(TEST_SUFFIXES):
@@ -218,6 +219,9 @@ def self_test() -> int:
         ("apps/android/app/src/androidTest/java/com/farcooler/X.kt", False),
         ("apps/shared/AgentKit/Sources/AgentKit/FooTests.swift", False),
         ("vendor/claude-sdk.d.ts", False),
+        ("crates/rtc/vendor/webrtc-0.21.1/src/peer_connection/mod.rs", False),
+        ("crates/rtc/src/vendored.rs", True),
+        ("crates/vendors/src/lib.rs", True),
         ("scripts/copy-lint.py", False),
         ("docs/README.md", False),
     ]:
