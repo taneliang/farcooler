@@ -1,0 +1,8 @@
+# The public half of the key that signs the standalone runner manifest, which
+# covers the Mac and Linux archives. CANARY_SPARKLE_KEY is the private half,
+# and scripts/sign-mac-runner-manifest.swift refuses to sign with any other.
+# install-mac-runner.sh pins the same key in SSH wire format. Committed on
+# purpose: changing whose code a runner installs has to show in a diff.
+#
+#   <channel> <public key>
+canary smRRRWWUuaCI8HjhrzBifwUWypSNdkl7uOBDyjlj4j4=

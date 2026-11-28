@@ -43,11 +43,11 @@ stage="$(/usr/bin/mktemp -d "$base/.download.XXXXXXXX")"
 trap 'rm -r "$stage"' EXIT
 fetch "$feed/$arch/latest" "$stage/index"
 
-# A single object is the publication boundary. The first line is the signed
-# manifest and the remaining lines are its armored OpenSSH signature.
-head -n 1 "$stage/index" > "$stage/manifest"
-tail -n +2 "$stage/index" > "$stage/manifest.sig"
-# The canary public key from apps/macos/sparkle-public-keys.txt in SSH wire format.
+# A single object is the publication boundary: the signed manifest, one line per
+# platform, then its armored OpenSSH signature.
+sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' "$stage/index" > "$stage/manifest"
+sed -n '/^-----BEGIN SSH SIGNATURE-----$/,$p' "$stage/index" > "$stage/manifest.sig"
+# The canary public key from scripts/mac-runner-public-keys.txt in SSH wire format.
 printf '%s\n' 'canary ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILJkUUVllLmgiPB44a8wYn8FFsqUjXZJe7jgQ8o5Y+I+' > "$stage/allowed"
 if ! /usr/bin/ssh-keygen -Y verify -I canary -n runner@farcooler.com \
     -f "$stage/allowed" -s "$stage/manifest.sig" < "$stage/manifest" >/dev/null; then
@@ -55,7 +55,13 @@ if ! /usr/bin/ssh-keygen -Y verify -I canary -n runner@farcooler.com \
     exit 1
 fi
 
-IFS=' ' read -r format channel machine build checksum extra < "$stage/manifest"
+# Exactly one line is this Mac's. None or several leaves a line the checks refuse.
+awk -v arch="$arch" '$3 == arch' "$stage/manifest" > "$stage/entry"
+if [[ "$(/usr/bin/wc -l < "$stage/entry")" -ne 1 ]]; then
+    : > "$stage/entry"
+fi
+format='' channel='' machine='' build='' checksum='' extra=''
+IFS=' ' read -r format channel machine build checksum extra < "$stage/entry" || true
 if [[ "$format" != runner-v1 || "$channel" != canary || "$machine" != "$arch" ||
       ! "$build" =~ ^[1-9][0-9]{0,15}$ || ! "$checksum" =~ ^[0-9a-f]{64}$ || -n "$extra" ]]; then
     echo "The signed runner manifest does not describe a canary build for this Mac." >&2

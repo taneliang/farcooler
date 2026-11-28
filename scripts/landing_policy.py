@@ -174,7 +174,8 @@ SCRIPT_USERS = {
     'scripts/mac-capture-stop-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
     'scripts/mac-capture.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/mac-runner-handoff-test.py': None,  # Full: manual real-launchd fixture; no gate job executes it, so retain conservative fallback.
-    'scripts/mac-runner-package-test.py': None,  # Full: signed-package verifier run by canary.yml; retain conservative fallback.
+    'scripts/mac-runner-package-test.py': None,  # Full: signed-package verifier run by ci.yml and canary.yml; retain conservative fallback.
+    'scripts/mac-runner-public-keys.txt': None,  # Full: runner manifest trust anchor; retain conservative fallback.
     'scripts/macos-bundle-native-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-entitlements-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-rust-tests.json': None,  # Full: transitive gate users not established; retain conservative fallback.

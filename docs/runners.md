@@ -112,8 +112,9 @@ Use the log at
 `~/Library/Logs/com.farcooler.FarCoolerCanary/farcoolerd.log`
 if the job fails to start. Rerun the installer to retry registration or
 apply a newer canary build.
-The standalone runner follows the canary feed. Intel artifact publication
-and other channels are outside this rollout.
+The standalone runner follows the canary feed. Intel Mac artifact publication
+and other channels are outside this rollout. The same feed carries the
+[Linux runners](#download-the-canary-linux-runners).
 
 ### Move the Mac app's canary runner to standalone
 
@@ -158,7 +159,7 @@ ssh you@box 'sudo apk add tmux git'               # Alpine
 
 ## Installing
 
-Build the Linux binaries, then push them:
+Download the canary binaries (below), or build them and push them:
 
 ```bash
 ./scripts/build-linux.sh x86_64      # or aarch64
@@ -177,6 +178,49 @@ the result:
 ssh you@box 'git clone <repo> farcooler && cd farcooler && cargo build --release'
 farcooler runner install you@box --from /path/to/checkout/target/release
 ```
+
+### Download the canary Linux runners
+
+Canary publishes static binaries for x86_64 and aarch64 Linux under the
+[Mac runner's](#standalone-mac-runner-canary) signed manifest. On your Mac,
+from a trusted Far Cooler checkout, run this with `slug` set to the host's
+architecture. It stops at the first check that fails.
+
+```sh
+(
+  set -eu
+  slug=x86_64-linux   # or aarch64-linux
+  feed=https://updates.farcooler.com/canary/runner
+  checkout="$PWD"
+  mkdir "farcooler-$slug"
+  cd "farcooler-$slug"
+  curl -fsS -o index "$feed/arm64/latest"
+  sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' index > manifest
+  sed -n '/^-----BEGIN SSH SIGNATURE-----$/,$p' index > manifest.sig
+  grep -o "canary ssh-ed25519 [A-Za-z0-9+/=]*" "$checkout/scripts/install-mac-runner.sh" > allowed
+  ssh-keygen -Y verify -I canary -n runner@farcooler.com \
+    -f allowed -s manifest.sig < manifest
+  line="$(awk -v s="$slug" '$1 == "runner-v1" && $2 == "canary" && $3 == s' manifest)"
+  build="$(echo "$line" | awk '{ print $4 }')"
+  sum="$(echo "$line" | awk '{ print $5 }')"
+  curl -fsS -o runner.tar.gz "$feed/$slug/$build-$sum.tar.gz"
+  echo "$sum  runner.tar.gz" | shasum -a 256 -c -
+  tar -xzf runner.tar.gz
+)
+```
+
+The archive unpacks to a folder named for the architecture, holding
+`farcooler`, `farcoolerd`, `farcooler-lfs-filter` and `farcooler-tunnel`.
+Give that folder to `--from`, using the canary CLI. It installs the files on
+the host under their canary names, and verifies each one's SHA-256 there:
+
+```sh
+farcooler-canary runner install you@box --from farcooler-x86_64-linux/x86_64-linux
+```
+
+Use the canary CLI only: any other channel's `farcooler` would install these
+canary binaries under its own channel's names. To update the host, download
+into a new folder and run `runner install` again.
 
 ### What `runner install` actually does
 

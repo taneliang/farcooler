@@ -49,6 +49,8 @@ SHIP_STEPS = {
         "Sign the dmg, upload it, and publish canary's appcast",
         "Upload the disk image",
     ],
+    # Its daemons speak the commit's wire too, and it ships when the apps don't.
+    "Standalone Mac runner": ["Publish the standalone Mac runner"],
 }
 
 
@@ -151,6 +153,13 @@ def self_test():
         ("a successful ship job the API listed without steps",
          [{"name": "macOS (signed disk image)", "conclusion": "success", "steps": []}], True),
         ("no jobs at all", [], False),
+        ("only the standalone runners published",
+         [{"name": "Standalone Mac runner", "conclusion": "success",
+           "steps": [step(1, "Publish the standalone Mac runner", "success")]}], True),
+        ("the runner failed before publishing",
+         [{"name": "Standalone Mac runner", "conclusion": "failure",
+           "steps": [step(1, "Sign and package the standalone Mac runner", "failure"),
+                     step(2, "Publish the standalone Mac runner", "skipped")]}], False),
     ]
     failures = []
     for what, jobs, want in cases:

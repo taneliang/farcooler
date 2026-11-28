@@ -986,6 +986,11 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
+      # The standalone runner's packaging script and installer, run against a
+      # fixture key. Here because only Canary ran them, so a script that could
+      # not package passed CI (ov-1544). Before the Rust build: seconds.
+      - name: Test the standalone runner package
+        run: python3 scripts/mac-runner-package-test.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

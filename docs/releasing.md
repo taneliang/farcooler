@@ -379,15 +379,18 @@ installed last month — that Mac has to find out on its own, which is Sparkle,
 wired in per channel.
 
 The standalone Mac job builds, Developer ID-signs, and notarizes the CLI,
-daemon, and LFS filter from green main. It publishes under
-`canary/runner/<arch>/`, including green commits skipped by the app build
-filter. CI uploads the SHA-256-addressed archive before
-replacing the one `latest` object containing the manifest and its detached
-OpenSSH signature. The manifest uses the existing `CANARY_SPARKLE_KEY` in
-the `runner@farcooler.com` signature namespace. The bootstrap pins the
-committed canary public key. The standalone feed uses the existing R2
-credentials and publishes independently of the `SPARKLE_PUBLISH` appcast
-switch. See [the Mac runner install instructions](runners.md#standalone-mac-runner-canary).
+daemon, and LFS filter from green main, and publishes them with the two Linux
+archives from `linux-binaries.yml`. It publishes green commits skipped by the
+app build filter too, so the Linux job builds for those as well. CI uploads
+each SHA-256-addressed archive under `canary/runner/<platform>/` (`arm64`,
+`x86_64-linux`, `aarch64-linux`) before replacing the one
+`canary/runner/arm64/latest` object, which holds the manifest (one line per
+archive) and its detached OpenSSH signature. The manifest uses the existing
+`CANARY_SPARKLE_KEY` in the `runner@farcooler.com` signature namespace. Its
+public half is committed at `scripts/mac-runner-public-keys.txt`, and the
+bootstrap pins it. The standalone feed uses the existing R2 credentials and
+publishes independently of the `SPARKLE_PUBLISH` appcast switch. CI runs
+`scripts/mac-runner-package-test.py` on macOS. See [the Mac runner install instructions](runners.md#standalone-mac-runner-canary).
 
 **What a person sees.** Every shipping channel — stable, preview, canary —
 checks once a day (`SUScheduledCheckInterval` is `86400`) and asks before

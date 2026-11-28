@@ -344,9 +344,9 @@ def canary_gate_problems(text):
         mac_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.build == 'true' }}"
         safe_mac = (job == "macos" and keys.get("if") == mac_gate
                     and {"wire", "linux", "plan", "ios"} <= needs_of(keys.get("needs")))
-        runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.plan.outputs.runner == 'true' }}"
+        runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}"
         safe_runner = (job == "mac-runner" and keys.get("if") == runner_gate
-                       and {"wire", "plan", "macos"} <= needs_of(keys.get("needs")))
+                       and {"wire", "plan", "linux", "macos"} <= needs_of(keys.get("needs")))
         if re.search(r"\b(always|cancelled|failure)\(\)", keys.get("if", "")) and not (safe_mac or safe_runner):
             problems.append(f"`{job}`'s `if` uses a status function, so it can run after the lint failed")
         seen, todo = set(), [job]
@@ -881,7 +881,7 @@ def self_test():
         ("ios's needs removed", "    runs-on: xcode-27\n    needs: [wire, plan, quiet]\n", "    runs-on: xcode-27\n    needs: plan\n", 1),
         ("macos's needs removed", "    needs: [linux, plan, quiet, ios, wire]\n", "    needs: plan\n", 1),
         ("always() on ios", "    if: needs.plan.outputs.build == 'true' && vars.CANARY_TESTFLIGHT == 'true'\n", "    if: always() && vars.CANARY_TESTFLIGHT == 'true'\n", 1),
-        ("!cancelled() on linux", "  linux:\n    needs: [wire, plan]\n    if: needs.plan.outputs.build == 'true'\n", "  linux:\n    needs: [wire, plan]\n    if: ${{ !cancelled() }}\n", 1),
+        ("!cancelled() on linux", "  linux:\n    needs: [wire, plan]\n    if: needs.plan.outputs.build == 'true' || needs.plan.outputs.runner == 'true'\n", "  linux:\n    needs: [wire, plan]\n    if: ${{ !cancelled() }}\n", 1),
         ("|| true on the lint", "--channel canary --since-baseline\n", "--channel canary --since-baseline || true\n", 1),
         ("continue-on-error on the lint job", "  wire:\n    name: Wire compatibility\n", "  wire:\n    name: Wire compatibility\n    continue-on-error: true\n", 1),
         ("continue-on-error on a lint step", "      - run: ./scripts/proto-lint.py --channel canary --since-baseline\n", "      - run: ./scripts/proto-lint.py --channel canary --since-baseline\n        continue-on-error: true\n", 1),
@@ -896,7 +896,10 @@ def self_test():
                        "needs.wire.result == 'success' && needs.linux.result",
                        "needs.linux.result", 1))
     gate_cases.append(("Mac runner ships after failed wire",
-                       "needs.wire.result == 'success' && needs.plan.outputs.runner",
+                       "needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner",
+                       "needs.linux.result == 'success' && needs.plan.outputs.runner", 1))
+    gate_cases.append(("Mac runner ships without the Linux archives",
+                       "needs.linux.result == 'success' && needs.plan.outputs.runner",
                        "needs.plan.outputs.runner", 1))
     for what, old, new, want in gate_cases:
         count += 1

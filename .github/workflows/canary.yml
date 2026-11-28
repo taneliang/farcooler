@@ -227,9 +227,11 @@ jobs:
   # commit on main carries no tag, so nothing can derive the channel from one,
   # and the Linux binaries would otherwise be stamped `local` and write the
   # Local channel's runtime directory on every host they reached.
+  # The standalone runner feed publishes these too, so they also build for a
+  # commit that ships only the runner.
   linux:
     needs: [wire, plan]
-    if: needs.plan.outputs.build == 'true'
+    if: needs.plan.outputs.build == 'true' || needs.plan.outputs.runner == 'true'
     concurrency:
       group: canary-linux
       cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}
@@ -1064,9 +1066,10 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     # Serialize Mac jobs on the shared slot. A skipped or failed app job
-    # does not withhold a runner build whose source passed CI.
-    needs: [plan, wire, macos]
-    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.plan.outputs.runner == 'true' }}
+    # does not withhold a runner build whose source passed CI. The Linux
+    # archives share the runner's signed manifest, so they must have built.
+    needs: [plan, wire, linux, macos]
+    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1131,12 +1134,19 @@ jobs:
       - name: Test the standalone runner package verifier
         run: python3 scripts/mac-runner-package-test.py
 
+      - name: Fetch the Linux runner archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/linux-runners
+
       - name: Sign and package the standalone Mac runner
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
           scripts/package-mac-runner.sh "$CARGO_TARGET_DIR/release" \
-            "$RUNNER_TEMP/standalone-mac-runner"
+            "$RUNNER_TEMP/linux-runners" "$RUNNER_TEMP/standalone-mac-runner"
 
       - name: Publish the standalone Mac runner
         env:
@@ -1145,12 +1155,16 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/standalone-mac-runner"
-          prefix="farcooler-updates/canary/runner/$(uname -m)"
-          archive=("$out"/*.tar.gz)
-          test "${#archive[@]}" -eq 1
-          npx --yes wrangler@4 r2 object put "$prefix/$(basename "${archive[0]}")" \
-            --file "${archive[0]}" --content-type application/gzip --remote
-          npx --yes wrangler@4 r2 object put "$prefix/latest" \
+          prefix=farcooler-updates/canary/runner
+          # The Mac archive and both Linux ones, each under its platform.
+          # `latest` goes last: it is what makes them the current build.
+          archives=("$out"/*/*.tar.gz)
+          test "${#archives[@]}" -eq 3
+          for archive in "${archives[@]}"; do
+            npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
+              --file "$archive" --content-type application/gzip --remote
+          done
+          npx --yes wrangler@4 r2 object put "$prefix/$(uname -m)/latest" \
             --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
 
       - name: Upload the standalone runner
