@@ -4,10 +4,10 @@ The web client now reaches a runner over a WebRTC data channel, signaled through
 
 ## Read this before landing
 
-- **Land this after, or with, ov-1534 and ov-1535.** `web.yml` deploys canary on a push to `main`. The cutover is clean, so this page can't connect without the new relay deployed and a runner that answers WebRTC.
+- **Land this after, or with, ov-1535.** The relay side (ov-1534, ov-1541) is now on this branch's base; the runner side is not. `web.yml` deploys canary on a push to `main`. The cutover is clean, so this page can't connect without the new relay deployed and a runner that answers WebRTC.
 - **CI's new walk has never run on Linux.** `rtc-walk.mjs` now runs in Chromium, WebKit and Firefox in `web-bundles`. All three passed on this Mac. I had no Linux or Docker to try it, and I couldn't confirm that Playwright's WebKit on Linux supports data channels. If that leg fails in CI, `--engines` narrows it.
 - **TURN over TLS on port 443 against Cloudflare is not proven.** The walk uses a local TURN server, with TLS on a loopback port and a throwaway certificate. It runs in Chromium only: WebKit and Firefox have no switch to block UDP, and they refuse that certificate. This needs one check with the real key.
-- **The deployed relay was not exercised.** `rtc-stub.mjs` plays the relay. I compared the page's request and response shapes with `signal.ts` on ov-1534 (`eb8c51b0e`) by reading it.
+- **The deployed relay was not exercised, and no walk runs the real `signal.ts`.** `rtc-stub.mjs` plays the relay. I compared the page's request and response shapes with the landed `signal.ts` by reading it (see the rebase section).
 
 ## Acceptance
 
@@ -84,6 +84,34 @@ The committed walks use a stand-in for the runner's WebRTC end (a headless Chrom
 - Playwright's WebKit adds an inline style to take a screenshot. The walk ignores that one violation only while it takes the shot. CI takes none.
 - WebKit reports a `style-src-attr` violation for any `<select>`, even on a page with nothing else. The walk ignores that one.
 - On macOS, Playwright's Firefox starts with `CFFIXED_USER_HOME` set (ov-1502 could not start it). The folders it makes deny deletion, so cleanup now strips those rules first.
+
+## Rebase onto `2f3d729c0`
+
+The one textual conflict was `sleep-check.mjs`. ov-1530 lowered its screen wait to a documented 30 s in code this branch had moved. The constant and its comment now live in `walk-parts.mjs`, and every screen wait in both files uses it.
+
+The base also brought ov-1541, which changed what the relay tells a browser. The page got both cases wrong, and each now has a test that failed first:
+
+| The relay now | The page said | It now says |
+|---|---|---|
+| Refuses a `poll` with 404 once the device loses access (or 401 once the sign-in ends) | `signaling`, after three polls: "Far Cooler's server didn't respond" | `not_enrolled` or `signed_out`, at the first |
+| Ends a session with `runner_revoked` | `no_path`: the two couldn't reach each other over this network | `runner_offline` |
+
+The stub relay sends neither, so only the unit tests cover them.
+
+Rerun on this Mac on the rebased branch:
+
+| Check | Result |
+|---|---|
+| `npm test`, both typechecks | 343 and 50 tests pass |
+| Canary bundle build and size gate | pass; no file in `dist/` is named for Tailcat |
+| `sleep-check.mjs` as CI runs it | 8 of 8 |
+| `sleep-check.mjs`, three engines, with `--turnsrv` | 24 of 24 |
+| `rtc-walk.mjs`, three engines plus UDP-blocked | every case passed, no CSP violations |
+| `csp-check.mjs` fake daemon, join and workday walks | pass, no CSP violations |
+| `actionlint`, `web-client-tree-check.py` | pass |
+| `landing-policy-test.py`, `lane-gate.py --self-test` | pass with the engine's `FARCOOLER_*` variables unset. With them set, the landing-policy tests fail on "engine requires FARCOOLER_BASE" |
+
+The landing gate runs `csp-check` and `sleep-check` for a web change. It leaves `rtc-walk.mjs` to CI. The sizes and connect times above were not measured again, and neither was the one-off run against ov-1535's Rust peer.
 
 ## Left for later tickets
 
