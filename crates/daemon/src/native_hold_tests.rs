@@ -444,3 +444,27 @@ print(pid.value)
     assert_ne!(row.parent, lineage.me);
     assert!(lineage.look(leader).unwrap().strays.iter().all(|child| child.pid != pid));
 }
+
+/// A client that sees the hold's socket can connect to it (ov-1539): `listen`
+/// links the file into place only once it accepts. With `UnixListener::bind`
+/// the file appeared before listen(2), and a client racing it was refused.
+#[test]
+fn a_hold_socket_accepts_from_the_moment_it_appears() {
+    let dir = farcooler_core::scratch::dir("hold-listen");
+    for round in 0..300 {
+        let socket = dir.join(format!("{round}.sock"));
+        let watch = socket.clone();
+        let client = std::thread::spawn(move || {
+            while !watch.exists() { std::hint::spin_loop(); }
+            UnixStream::connect(&watch).map(drop)
+        });
+        let listener = super::listen(&socket).unwrap();
+        let connected = client.join().unwrap();
+        drop(listener);
+        std::fs::remove_file(&socket).unwrap();
+        assert!(connected.is_ok(), "round {round}: a client that saw the socket was refused: {connected:?}");
+    }
+    assert!(super::listen(&dir.join("taken")).is_ok());
+    assert!(super::listen(&dir.join("taken")).is_err(), "a socket already there is not replaced");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
