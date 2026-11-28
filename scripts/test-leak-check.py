@@ -198,7 +198,36 @@ def leaks(base, before, grace=GRACE_SECONDS, system=None):
         time.sleep(0.25)
 
 
-def report(temp, prefs, sys_new=(), sys_folder=""):
+def described(base, name, limit=20):
+    """When TMPDIR entry `name` was made and last changed, and what it holds: the leak check deletes it, and a
+    `.tmpXXXXXX` folder (any `tempfile::tempdir()`) names no test, so these are what a reader can trace it by. The
+    birth time against the timestamped nextest lines narrows it to the tests running then (ov-1539)."""
+    path = os.path.join(base, name)
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return [f"  {name}: gone before it could be read"]
+    when = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{int(t % 1 * 1000):03d}Z"
+    made = getattr(st, "st_birthtime", None)
+    lines = [f"  {name}: made {when(made) if made else 'at an unknown time'}, last changed {when(st.st_mtime)}"]
+    inside = []
+    for root, dirs, files in os.walk(path):
+        dirs.sort()
+        for entry in sorted(dirs) + sorted(files):
+            inside.append(os.path.relpath(os.path.join(root, entry), path))
+        if len(inside) > limit:
+            break
+    lines += [f"    {entry}" for entry in inside[:limit]]
+    if len(inside) > limit:
+        lines.append("    ... and more")
+    return lines
+
+
+def report(temp, prefs, sys_new=(), sys_folder="", base=None):
+    if base and temp:
+        print("test-leak-check: what TMPDIR held, before it is deleted:", file=sys.stderr)
+        for name in temp[:10]:
+            print("\n".join(described(base, name)), file=sys.stderr)
     for title, names, where in (
         ("temp entries", temp, "TMPDIR"),
         ("temp entries", list(sys_new), f"{sys_folder} (the system temporary folder, which Swift uses instead of TMPDIR)"),
@@ -372,7 +401,7 @@ def run(command, grace=GRACE_SECONDS):
         if passed:
             print(f"test-leak-check: note: ignored {len(passed)} entries as a build tool's scratch: {', '.join(passed[:40])}{' ...' if len(passed) > 40 else ''}")
         if temp or prefs or sys_new:
-            report(temp, prefs, sys_new, folder)
+            report(temp, prefs, sys_new, folder, base)
             if rc == 0:
                 # Last, so it is what a reader of a failed step sees: a FLAKY line above reads as the cause (ov-1517).
                 print(
@@ -455,6 +484,14 @@ def self_test():
          "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123','.local','state','gh'); os.makedirs(d); open(os.path.join(d,'device-id'),'w').close()", 1)
     case("another file in a .tmp directory",
          "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123'); os.makedirs(d); open(os.path.join(d,'x'),'w').close()", 1)
+    # It says what a leftover held and when it was made, since it deletes it (ov-1539).
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        run([sys.executable, "-c", "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123','sub'); "
+             "os.makedirs(d); open(os.path.join(d,'held.sock'),'w').close()"], grace=0.5)
+    shown = said.getvalue()
+    if not re.search(r"\.tmpAbC123: made \S+Z, last changed \S+Z", shown) or "sub/held.sock" not in shown:
+        failures.append(f"a leftover's contents and times are reported: {shown!r}")
     # A runner's own tmux config (ov-1091). The runner and its engine agents
     # write `farcooler-<install>.tmux.conf` into the TMPDIR they were started
     # with, which is never the private one a run gets: the Swift arm below

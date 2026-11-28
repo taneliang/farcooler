@@ -1177,6 +1177,12 @@ async fn pane_ps(args: &[&str]) -> std::result::Result<std::process::Output, Hel
     let stalled = STALLED_PS.try_with(|(field, pid_file)| {
         args.contains(field).then(|| pid_file.clone())
     }).ok().flatten();
+    // A test that stalls `ps` times the real deadline; any other gets the
+    // test budget, so a slow `ps` on a loaded runner can't refuse its send.
+    #[cfg(test)]
+    let deadline = if stalled.is_some() { PROCESS_READ_DEADLINE } else { crate::process_reads::deadline(PROCESS_READ_DEADLINE) };
+    #[cfg(not(test))]
+    let deadline = PROCESS_READ_DEADLINE;
     let mut command = tokio::process::Command::new("ps");
     command.args(args);
     #[cfg(test)]
@@ -1185,7 +1191,7 @@ async fn pane_ps(args: &[&str]) -> std::result::Result<std::process::Output, Hel
         command.args(["-c", "echo $$ > \"$1\"; exec /bin/sleep 30", "ps"]).arg(pid_file);
     }
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
-    tokio::time::timeout(PROCESS_READ_DEADLINE, async { command.output().await })
+    tokio::time::timeout(deadline, async { command.output().await })
         .await
         .map_err(|_| Held::ProcessUnreadable)?
         .map_err(|_| Held::ProcessUnreadable)

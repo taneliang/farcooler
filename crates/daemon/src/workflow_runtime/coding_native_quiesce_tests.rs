@@ -140,8 +140,9 @@ async fn a_killed_hold_refuses_settlement_while_a_detached_command_writes() {
     let size = || std::fs::metadata(dir.path().join("work")).map_or(0, |m| m.len());
     let at = size();
     assert!(runtime.quiesce_native(&owner).await.is_err(), "a hold that cannot answer proves nothing ended");
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(size() > at, "and the detached command was still writing");
+    // Waits on the write, not 200 ms of a loaded runner's clock (ov-1539).
+    assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
+        Duration::from_millis(10), || size() > at).await, "and the detached command was still writing");
     assert!(runtime.native_hold_socket(&owner.binding).exists(), "the killed hold's socket is still there");
     assert!(alive(writer), "the runner signalled nothing");
     farcooler_tmux::reap_server(host.0.socket());
