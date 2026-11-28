@@ -67,7 +67,7 @@ const POLL_GAP_MS = 250
 /// Failed polls in a row before the dial gives up on the relay.
 const POLL_FAILURES = 3
 
-/// The word for a refusal from the relay's `open` or `send`.
+/// The word for a refusal from the relay's `open`, `send` or `poll`.
 function refused(status: number): string {
   switch (status) {
     case 404:
@@ -83,8 +83,9 @@ function refused(status: number): string {
   }
 }
 
-/// The word for a session the runner ended before it opened
-/// (crates/rtc's `reason`).
+/// The word for a session ended before it opened: by the runner (crates/rtc's
+/// `reason`), or by the relay when the runner's token was revoked
+/// (signal.ts's `runner_revoked`), which leaves it no runner to reach.
 function endedWord(reason: unknown): string {
   switch (reason) {
     case 'not_enrolled':
@@ -92,6 +93,8 @@ function endedWord(reason: unknown): string {
       return 'not_enrolled'
     case 'busy':
       return 'busy'
+    case 'runner_revoked':
+      return 'runner_offline'
     case 'no_sshd':
       return 'no_sshd'
     default:
@@ -269,6 +272,9 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
       while (signaling()) {
         const reply = await call('rtc/poll', { runner: target.runner, session, after: cursor, wait: POLL_WAIT_S })
         if (!signaling()) return
+        // The relay checks the device again at every poll (ov-1541), so these
+        // two are its answer, not a miss.
+        if (reply.status === 404 || reply.status === 401) return fail(refused(reply.status))
         if (reply.status !== 200 || !Array.isArray(reply.body?.messages)) {
           if (++misses >= POLL_FAILURES) return fail('signaling')
           await sleep(POLL_GAP_MS * misses)

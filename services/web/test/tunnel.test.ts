@@ -241,6 +241,9 @@ describe('dialing a runner', () => {
     ['revoked', 'not_enrolled'],
     ['busy', 'busy'],
     ['no_sshd', 'no_sshd'],
+    // The relay's own two reasons: this device lost access, or the runner's
+    // token did, which leaves the relay with no runner to reach (ov-1541).
+    ['runner_revoked', 'runner_offline'],
     ['bad_offer', 'no_path'],
     ['timeout', 'no_path'],
   ])('a runner that ends the session with %s is %s', async (reason, word) => {
@@ -249,6 +252,28 @@ describe('dialing a runner', () => {
     t.relay.say({ type: 'end', reason })
     await expect(t.dialing).rejects.toThrow(new Error(word))
     expect(t.peer().closed).toBe(true)
+  })
+
+  it.each([
+    [404, 'not_enrolled'],
+    [401, 'signed_out'],
+  ])('a poll the relay refuses with %i is %s at once, not a network miss', async (status, word) => {
+    const relay = fakeRelay()
+    let polls = 0
+    const t = start({ ...relay, call: async (route: string, body: any) => (route === 'rtc/poll' ? (polls++, { status, body: null }) : relay.call(route, body)) })
+    await vi.advanceTimersByTimeAsync(5_000)
+    await expect(t.dialing).rejects.toThrow(new Error(word))
+    expect(polls).toBe(1)
+    expect(t.peer().closed).toBe(true)
+  })
+
+  it('keeps polling through two failed polls, and gives up on the third as signaling', async () => {
+    const relay = fakeRelay()
+    let polls = 0
+    const t = start({ ...relay, call: async (route: string, body: any) => (route === 'rtc/poll' ? (polls++, { status: 502, body: null }) : relay.call(route, body)) })
+    await vi.advanceTimersByTimeAsync(5_000)
+    await expect(t.dialing).rejects.toThrow(new Error('signaling'))
+    expect(polls).toBe(3)
   })
 
   it('gives up with no_answer when the runner says nothing, and ends the session', async () => {
