@@ -1,0 +1,6 @@
+        FAIL [   0.399s] (1/1) farcooler-daemon workflow_runtime::admission_tests::workflow_held_queue_orchestrator_proof_changes_refuse_without_writes
+    thread 'workflow_runtime::admission_tests::workflow_held_queue_orchestrator_proof_changes_refuse_without_writes' (166214302) panicked at crates/daemon/src/workflow_runtime/admission_tests.rs:120:9:
+      left: Unreadable
+     right: Agent(Some(01a22457-e249-7d31-a693-ba8ff993ed7d))
+     Summary [   0.409s] 1 test run: 0 passed, 1 failed, 3557 skipped
+        FAIL [   0.399s] (1/1) farcooler-daemon workflow_runtime::admission_tests::workflow_held_queue_orchestrator_proof_changes_refuse_without_writes

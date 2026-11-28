@@ -1,0 +1,6 @@
+        FAIL [   0.731s] (1/1) farcooler-daemon workflow_runtime::admission_tests::workflow_held_queue_orchestrator_proof_changes_refuse_without_writes
+    orchestrator change=0
+    thread 'workflow_runtime::admission_tests::workflow_held_queue_orchestrator_proof_changes_refuse_without_writes' (166230746) panicked at crates/daemon/src/workflow_runtime/admission_tests.rs:47:9:
+    changed authority committed: Response { request_id: b"\x01\xa2$Xo\xae\x7f\xd0\xb6\xb9\xb4\xabx\x8b,W", outcome: Some(Result(Result { value: Some(WorkflowReply(WorkflowReply { schema: 1, json: "{\"receipt\":{\"actor\":{\"orchestrator\":true,\"pane\":\"01a22458-6ee1-7bb2-a4a3-3b5c6c6ea2eb\",\"person\":\"owner\"},\"effects\":[\"wf1:7f851361493e69757760a5eb17d57da8ccdf683aafebc269681f2c35f0b1ec37\"],\"id\":\"wire:orchestrator:e\",\"result\":{\"Ok\":1}},\"schema\":1}" })) })) }
+     Summary [   0.743s] 1 test run: 0 passed, 1 failed, 3557 skipped
+        FAIL [   0.731s] (1/1) farcooler-daemon workflow_runtime::admission_tests::workflow_held_queue_orchestrator_proof_changes_refuse_without_writes

@@ -1,0 +1,6 @@
+        FAIL [   0.086s] (1/1) farcooler-daemon native_hold::tests::a_hold_socket_accepts_from_the_moment_it_appears
+    round 0: a client that saw the socket was refused: Err(Os { code: 61, kind: ConnectionRefused, message: "Connection refused" })
+        FAIL [   0.032s] (1/1) farcooler-daemon native_hold::tests::a_hold_socket_accepts_from_the_moment_it_appears
+    round 0: a client that saw the socket was refused: Err(Os { code: 61, kind: ConnectionRefused, message: "Connection refused" })
+        FAIL [   0.033s] (1/1) farcooler-daemon native_hold::tests::a_hold_socket_accepts_from_the_moment_it_appears
+    round 11: a client that saw the socket was refused: Err(Os { code: 61, kind: ConnectionRefused, message: "Connection refused" })
