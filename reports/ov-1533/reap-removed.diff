@@ -1,0 +1,12 @@
+diff --git a/crates/daemon/src/workflow_runtime/coding_native.rs b/crates/daemon/src/workflow_runtime/coding_native.rs
+index b02fa9208..939fcf226 100644
+--- a/crates/daemon/src/workflow_runtime/coding_native.rs
++++ b/crates/daemon/src/workflow_runtime/coding_native.rs
+@@ -674,7 +674,6 @@ impl Exec {
+                 }
+             } else {
+                 self.capture_native_output(binding, &tmux, &owner.pane).await?;
+-                self.quiesce_native(&owner).await?;
+             }
+             // A refusal written before the runner stopped is a failed launch, so keep it across recovery.
+             let failure = if completed.is_none() { self.quarantine_reason(binding) } else { None };

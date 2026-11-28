@@ -66,7 +66,11 @@ def hook(event, sid=session, cwd=os.getcwd(), **extra):
 hook('sessionStart' if agent == 'cursor' else 'SessionStart')
 prompt = pathlib.Path(os.environ['TEST_LAUNCHED_PROMPT_FILE']).read_text() if 'TEST_LAUNCHED_PROMPT_FILE' in os.environ else os.environ['TEST_LAUNCHED_PROMPT']
 hook('beforeSubmitPrompt' if agent == 'cursor' else 'UserPromptSubmit', prompt=prompt)
-pathlib.Path(os.environ['STARTED']).write_text(str(os.getpid()))
+# Tests wait for this file to exist and then read the pid, so it appears with the pid already in it. Writing it in
+# place created it empty first, and a read in that gap failed on a slow machine (ov-1533).
+staged = pathlib.Path(os.environ['STARTED'] + '.' + str(os.getpid()))
+staged.write_text(str(os.getpid()))
+os.replace(staged, os.environ['STARTED'])
 if mode == 'commit-then-interrupt' and pathlib.Path('result.txt').exists():
     hook('Stop', last_assistant_message='The work is already committed.')
     time.sleep(30)
