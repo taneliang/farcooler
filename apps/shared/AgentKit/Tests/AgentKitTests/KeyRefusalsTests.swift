@@ -9,6 +9,15 @@ struct KeyRefusalsTests {
     /// The backoff's spacing: about two, four and eight seconds apart.
     private static let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     private static let dials = [0.0, 2, 6, 14, 44].map { t0.addingTimeInterval($0) }
+    /// A host key that changed or isn't verified is put to a person, never read
+    /// as the runner releasing this device (ov-820).
+    @Test func aChangedOrUnverifiedHostKeyIsTold() {
+        #expect(KeyRefusals.showsHostKeyTrouble("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @"))
+        #expect(KeyRefusals.showsHostKeyTrouble("Host key verification failed.\r\n"))
+        #expect(!KeyRefusals.showsHostKeyTrouble("me@box: Permission denied (publickey)."))
+        #expect(!KeyRefusals.showsHostKeyTrouble("ssh: connect to host box port 22: Connection refused"))
+    }
+
     // MARK: - The count
 
     @Test func aRunnerThatNeverLetThisDeviceInIsAStrangersRefusalEveryTime() {

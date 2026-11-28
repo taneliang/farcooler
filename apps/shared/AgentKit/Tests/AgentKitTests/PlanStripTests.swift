@@ -36,6 +36,17 @@ struct PlanStripTests {
         #expect(PlanStrip(plan: plan, needsYou: 0, orchestrator: .idle).parts.first == "Visual polish Building")
     }
 
+    @Test("with a band, VoiceOver hears the state, the band's lines, then what needs you")
+    func bandIsSpoken() {
+        let band = PlanGlanceSentence(now: "2 building", next: "Alpha")
+        func spoken(_ needsYou: Int, _ band: PlanGlanceSentence?) -> String {
+            PlanStrip(orchestrator: .working, needsYou: needsYou, now: [], next: "Alpha", band: band).bandAccessibilityLabel
+        }
+        #expect(spoken(2, band) == "Orchestrator, working. 2 building. Next: Alpha. 2 need you.")
+        #expect(spoken(0, band) == "Orchestrator, working. 2 building. Next: Alpha.")
+        #expect(spoken(2, nil) == "Orchestrator, working. 2 need you, next: Alpha.")
+    }
+
     @Test("with no plan, no asks and no tickets there's nothing to draw")
     func emptyIsNotDrawn() throws {
         let strip = PlanStrip(plan: .empty, needsYou: 0, orchestrator: .working)
