@@ -17,23 +17,23 @@ export function connectFailure(word: string, runner: string): string {
     case 'runner_offline':
       return `${runner} isn’t connected to your account right now. Check that it’s on and online and that Far Cooler is running on it, then try again.`
     case 'signaling':
-      return 'Far Cooler’s server didn’t respond. Check your connection, then try again.'
+      return 'Far Cooler’s server didn’t respond. Check your connection, then try again.' // platform copy: this page's own request to the relay failed
     case 'signed_out':
-      return 'Your sign-in has ended. Reload the page to sign in again.'
+      return 'Your sign-in has ended. Reload the page to sign in again.' // platform copy: the web sign-in
     case 'busy':
       return `${runner} has had too many connection attempts at once. Wait a minute, then try again.`
     case 'no_path':
-      return `This browser and ${runner} couldn’t reach each other over this network, directly or through a relay. Check both connections, or try another network.`
+      return `This browser and ${runner} couldn’t reach each other over this network, directly or through a relay. Check both connections, or try another network.` // platform copy: this browser's network path
     case 'no_relay':
-      return `This browser and ${runner} couldn’t reach each other directly, and no relay is available right now. Try another network, or try again in a few minutes.`
+      return `This browser and ${runner} couldn’t reach each other directly, and no relay is available right now. Try another network, or try again in a few minutes.` // platform copy: this browser's network path
     case 'no_sshd':
       return `${runner} couldn’t reach its own SSH server. On ${runner}, turn on SSH (Remote Login on a Mac), then try again.`
     case 'not_enrolled':
       return `${runner} doesn’t list this browser yet. If you just added it, wait a minute, then try again. Otherwise use Add Runner and run its command on ${runner}.`
     case 'device_pending':
-      return 'Your account hasn’t approved this browser yet. Approve it from a device you already use, then try again.'
+      return 'Your account hasn’t approved this browser yet. Approve it from a device you already use, then try again.' // platform copy: this browser's enrollment
     case 'device_unlisted':
-      return `This browser isn’t one of your account’s devices, so it can’t reach ${runner}. Sign out, then add this browser again.`
+      return `This browser isn’t one of your account’s devices, so it can’t reach ${runner}. Sign out, then add this browser again.` // platform copy: this browser's enrollment
     case 'runner_too_old':
       return `${runner} needs a newer Far Cooler to show terminals here. Update it, then try again.`
     case 'still_attaching':

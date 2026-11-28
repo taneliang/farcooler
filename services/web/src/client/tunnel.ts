@@ -180,7 +180,7 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
       return over ? Promise.resolve(null) : new Promise(resolve => (waiting = resolve))
     },
     write(bytes) {
-      if (over || channel.readyState !== 'open') return
+      if (over || channel.readyState !== 'open') return // platform copy: RTCDataChannel's own state, not a runner word
       try {
         // `slice` copies: the caller's bytes may be a view into wasm memory.
         for (let at = 0; at < bytes.length; at += CHUNK) channel.send(bytes.slice(at, at + CHUNK))
@@ -245,7 +245,7 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
     pc.onconnectionstatechange = () => {
       // `disconnected` can come back by itself; the wasm client's probe
       // decides how long that may take (crates/web/src/liveness.rs).
-      if (pc.connectionState !== 'failed' && pc.connectionState !== 'closed') return
+      if (pc.connectionState !== 'failed' && pc.connectionState !== 'closed') return // platform copy: RTCPeerConnection's own states, not runner words
       if (openedAt === null) fail(noPath())
       else finish()
     }
@@ -283,7 +283,7 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
         misses = 0
         cursor = reply.body.cursor
         for (const message of reply.body.messages) {
-          if (message.type === 'answer' && !answered) {
+          if (message.type === 'answer' && !answered) { // platform copy: the signaling contract's WebRTC message type, not a runner word
             String(message.sdp)
               .split('\n')
               .filter(line => line.startsWith('a=candidate:'))
