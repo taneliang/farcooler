@@ -58,6 +58,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
 - **New on landing base eb8c51b0e.** The one conflict was in `scripts/lane-gate.py`. ov-1530 made the landing check run the web sleep check, on lines next to the removed iOS gate code. All of ov-1530 is kept: the sleep check runs in the landing check, and the docstring no longer says it's left to CI. ov-1530, ov-1531 and ov-1534 add no reference to the phone apps, a deleted path or a deleted file's name.
 - **New on base fc43d18c5.** ov-1541 changed the relay and `ci.yml`. It conflicted nowhere and adds no reference to the phone apps or a deleted path.
+- **New on landing base d48528f94.** ov-1488 added the standalone Mac runner. The landing step reported cherry-pick conflicts in `Cargo.lock`, `scripts/landing_policy.py` and `scripts/proto-lint.py`. All of ov-1488 is kept. Compared with the candidate on fc43d18c5, the removal's changes to `Cargo.lock` and `landing_policy.py` are identical. In `proto-lint.py`, ov-1488's `mac-runner` gate and its two self-test cases are kept, and the `macos` job's needs still drop `ios`. A later commit also rewords phone comments in `proto-lint.py`, `canary.yml` and `docs/releasing.md`, and updates the first-key section of `docs/runners.md`. The path search and the search for deleted file names add no new match.
 
 ## Site pages: waiting for the owner
 
@@ -91,26 +92,30 @@ ov-1470, now on the base, supplies browser enrollment from a runner's terminal w
 
 **Adding a teammate has no browser path yet, and ov-1490 says this blocks removing the phone app for teams.** A Member's browser can't approve even their own second browser or remove a device, and no browser can approve a teammate's. Don't use `farcooler join` for a teammate: it enrolls their browser as one of yours. The Mac app can still add a teammate's device, but I didn't test whether that covers a teammate who only has a browser. The browser's teammate comparison screen still says "phone". It waits on the ov-778 decision. Weigh this before landing.
 
+**A runner's first-key code can't be entered any more.** `farcooler runner install` still prints the code. Only the phone apps could enter it: it's how a device allows admin actions on a runner when no other trusted device can approve it, such as on a Linux runner. The Mac app doesn't offer it. AgentKit keeps the entry view, which no app shows now. `docs/runners.md` says this. Decide whether the browser or CLI needs a way to enter it, or whether the installer should stop printing it. This branch changes neither, because the runner and CLI must behave as before.
+
 No replacement was identified for Apple Watch permissions and complications, Home Screen widgets, Live Activities, lock-screen and notification actions without opening the browser, Android notification channels, or the native device lock, Secure Enclave/Keystore identity, pairing between native apps, a phone's approval of Mac admin actions, and platform-specific background reconnect experience. Native task-completion, agent-status and device-security pushes and the watch’s dictation and handoff are also distinct from Web Push for Needs You. Browser enrollment replaces onboarding for the browser. Phone-only biometric and notification features disappear. Installing Far Cooler on a Mac still needs the Mac app (ov-1490).
 
 No credentials or store settings are changed by this patch. Retire the phone bundle IDs, provisioning profiles, App Groups, TestFlight groups, Play internal track and Android upload key when appropriate. Review `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY_P8`, `CANARY_TESTFLIGHT`, `CANARY_PLAY`, `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON` and `GOOGLE_SERVICES_JSON_CANARY` for retirement. The Mac still uses `APPLE_TEAM_ID` and its notarization credentials. Relay push credentials need a separate dependency review.
 
 ## Verification
 
-On this Mac. The latest base is fc43d18c5, which adds one commit, ov-1541, to eb8c51b0e. It changes only the relay's source and tests and the relay job in `ci.yml`.
+On this Mac. The latest base is d48528f94, the landing base, which adds ov-1488 to fc43d18c5. `origin/main` has since gained one commit, ov-1533. A trial merge with it has no conflicts, but no check ran on that merge.
 
-**Rerun on the rebased branch, base fc43d18c5.** The quick checks, the `wire`, `doc-comments` and `relay` families, the landing check's self-test and the test floor check all pass. `relay` includes ov-1541's signaling tests and its dry run of each relay environment. `wire` includes `actionlint` and the landing check's tests. `lane-gate.py` ran with `--only`, so its verdict is partial.
+**Run on base d48528f94.** The quick checks, the `wire`, `doc-comments`, `tunnel` and `rust` families and the test floor check pass. `wire` includes `actionlint`, `gen-wire-types` and the landing check's own tests. `lane-gate.py` ran with `--only`, so each verdict is partial. `rust` ran with `--full-rust`, including all Clippy runs, feature builds and doctests. 7,707 of 7,708 tests passed on the first run and 47 were skipped. The other one, `service::launch_prompt_tests::tmux_refuses_a_long_prompt_inline_and_takes_it_through_the_file`, failed once and passed when rerun alone. This branch doesn't change that test. The `FLAKY 2/3` and leftover lines in the logs come from the self-tests, which plant them.
 
-**Carried over from eb8c51b0e.** The other six families ran there, before this rebase. ov-1541 changes no Rust, Swift, web, Site or tunnel file, and a search found no code in them that reads a file it changed, so they weren't run again. The web and Site tests read the relay's `wrangler.toml`, which ov-1541 leaves alone.
+**Carried over from earlier bases.** ov-1488 changes nothing under `apps/`, `services/web` or `services/site`, and no Swift test opens a file it changed, so those families weren't run again.
 
 | Families | Last run on | Result |
 | --- | --- | --- |
-| `wire`, `doc-comments`, `relay` | fc43d18c5 | Pass |
-| `site`, `tunnel` | eb8c51b0e | Pass |
+| `wire`, `doc-comments`, `tunnel`, `rust` (`--full-rust`) | d48528f94 | Pass, with the one flaky test above |
+| `relay` | fc43d18c5 | Pass, including ov-1541's signaling tests and a dry run of each relay environment. ov-1488 doesn't change the relay |
+| `site` | eb8c51b0e | Pass |
 | `web` | eb8c51b0e | Pass, including the canary build, the `csp-check` walks and ov-1530's sleep check. The gate leaves the Linux x86 wasm steps to CI |
-| `rust`, `rust-lints` (`--full-rust`) | eb8c51b0e | Pass: 7,699 tests passed and 47 were skipped, with no flaky test. Doctests, feature builds and all Clippy runs passed. The `FLAKY` and leftover lines in two logs come from the leak checker's self-test, which plants them |
 | `swift-tests`, `swift` | eb8c51b0e | Pass: 4,066 Swift Testing tests and 16 XCTest tests. The gate leaves the release bundle and its checks to CI |
-| `test-floor-check.py --no-drop` | fc43d18c5 | Pass: AgentKit 2,054 and Mac 1,939, both at the base's floor |
+| `test-floor-check.py --no-drop` | d48528f94 | Pass: AgentKit 2,054 and Mac 1,939, both at the base's floor |
+
+ov-1488's `mac-runner-handoff-test.py` is a manual test that drives the real `launchd`, and `mac-runner-package-test.py` checks a signed release package. Neither is a landing check, and neither was run.
 
 The checks ran with the repository's Node 24 (arm64) first on `PATH`, and without this build session's `FARCOOLER_*` variables, except `FARCOOLER_SCRATCH` and `FARCOOLER_BASE`.
 
@@ -120,15 +125,15 @@ Not run: the release bundle and its smoke tests, the Linux x86 wasm steps and ho
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,498 lines** and adds 799.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,507 lines** and adds 809.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |
 | `apps/ios` | 256 | 74,646 |
 | `apps/android` | 552 | 107,853 |
 | `crates/android` | 3 | 1,439 |
-| `scripts` | 18 | 6,795 |
-| `.github` | 2 | 1,491 |
+| `scripts` | 18 | 6,797 |
+| `.github` | 2 | 1,493 |
 
 | CI measurement | Runner-minutes removed |
 | --- | ---: |
