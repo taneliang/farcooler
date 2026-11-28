@@ -14,6 +14,15 @@ notices.
                process (the owner's app, another lane) cannot cause a false one.
                Anything but a build tool's own scratch (`TemporaryDirectory.*`,
                `*.lock`, `swift-*`, `clang*`) is a test's.
+  Whose it is  A leftover is a bare name like `.tmpFm8MJh`, which says nothing, so
+               each Rust test gets a TMPDIR of its own inside the run's, and the
+               report names the test (ov-1529). Cargo and nextest start every
+               test binary through the target runner this script exports; it
+               makes the folder, records whose it is and `exec`s the binary, so
+               the PID and signals are the test's. What the test's children
+               make, however late, lands in the same folder. Under `cargo test`
+               one binary is one process, so the report names the binary. A
+               runner the caller set is left alone, and then nothing is named.
   Preferences  A defaults domain named "x" lives in the real
                ~/Library/Preferences/x.plist, which cannot be redirected, and
                cfprefsd keeps writing it after the suite is "removed". Swift
@@ -59,6 +68,7 @@ whole root when the process ends. A deliberate use carries a
 import contextlib
 import io
 import os
+import platform
 import re
 import uuid as _uuid
 import shutil
@@ -103,20 +113,102 @@ def new_plists(before):
     return sorted(n for n in plists() - before if UUID.search(n))
 
 
-def left_in(base):
-    try:
-        names = os.listdir(base)
-    except OSError:
-        return []
-    return sorted(n for n in names if not NOISE.search(n))
+def runner_variable():
+    """The variable Cargo and nextest read this host's target runner from."""
+    machine = {"arm64": "aarch64", "AMD64": "x86_64"}.get(platform.machine(), platform.machine())
+    system = "apple-darwin" if sys.platform == "darwin" else "unknown-linux-gnu"
+    return f"CARGO_TARGET_{machine}_{system}_RUNNER".upper().replace("-", "_")
 
 
-def tool_scratch(base):
-    """The entries of `base` that `NOISE` lets pass."""
+RUNNER_NAME = "fcl-test-runner.sh"
+# `exec` keeps the PID and the signals the test runner's. Listing is not a test.
+# macOS drops DYLD_* when /bin/sh starts, and nextest passes a copy for a
+# wrapper like this one to put back.
+RUNNER = r'''#!/bin/sh
+if [ -n "${NEXTEST_DYLD_FALLBACK_LIBRARY_PATH:-}" ]; then
+  export DYLD_FALLBACK_LIBRARY_PATH="$NEXTEST_DYLD_FALLBACK_LIBRARY_PATH"
+fi
+case " $* " in *" --list "*) exec "$@" ;; esac
+name=$$
+while [ -e "$FC_LEAK_BASE/$name" ]; do name=$name+; done
+if mkdir "$FC_LEAK_BASE/$name" 2>/dev/null; then
+  if [ -n "${NEXTEST_TEST_NAME:-}" ]; then
+    who="test ${NEXTEST_BINARY_ID:-} $NEXTEST_TEST_NAME"
+  else
+    who="`printf '%s' "$*" | tr '\t\n' '  ' | cut -c1-300`"
+    who="\`$who\`"
+  fi
+  printf '%s\t%s\n' "$name" "$who" >> "$FC_LEAK_OWNERS"
+  TMPDIR="$FC_LEAK_BASE/$name/"
+  export TMPDIR
+fi
+exec "$@"
+'''
+
+
+def own_folders(owners):
+    """{folder name: who it was made for}, as the runner has recorded so far."""
+    if not owners:
+        return {}
     try:
-        return sorted(n for n in os.listdir(base) if NOISE.search(n))
+        with open(owners, encoding="utf-8", errors="replace") as f:
+            return dict(line.rstrip("\n").split("\t", 1) for line in f if "\t" in line)
     except OSError:
-        return []
+        return {}
+
+
+def listing(base, owners=None):
+    """(name, path, who) for each entry of the run's TMPDIR, looking into the tests' own folders.
+
+    `who` is None for an entry made outside every test's folder."""
+    mine = own_folders(owners)
+    found = []
+    for folder, who in [(base, None)] + [(os.path.join(base, n), w) for n, w in mine.items()]:
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        found += [(n, os.path.join(folder, n), who) for n in names if not (folder == base and n in mine)]
+    return sorted(found, key=lambda e: (e[0], e[2] or ""))
+
+
+def left_in(base, owners=None):
+    return [e for e in listing(base, owners) if not NOISE.search(e[0])]
+
+
+def tool_scratch(base, owners=None):
+    """The names under `base` that `NOISE` lets pass."""
+    return [e[0] for e in listing(base, owners) if NOISE.search(e[0])]
+
+
+def holds(path, limit=12):
+    """Up to `limit` paths inside a leftover folder: often enough to see what made it."""
+    inside = []
+    for folder, dirs, files in os.walk(path):
+        dirs.sort()
+        shown = sorted(files) + [d + os.sep for d in dirs if not os.listdir(os.path.join(folder, d))]
+        inside += [os.path.relpath(os.path.join(folder, n), path) + (os.sep if n.endswith(os.sep) else "") for n in shown]
+        if len(inside) > limit:
+            return inside[:limit] + ["..."]
+    return inside
+
+
+def describe(entry, attributing):
+    """The report's lines for one leftover in TMPDIR."""
+    name, path, who = entry
+    if who:
+        line = f"{name}  made by {who}"
+    elif attributing:
+        line = f"{name}  made outside every test's own folder"
+    else:
+        line = name
+    if not os.path.isdir(path) or os.path.islink(path):
+        return [line]
+    try:
+        inside = holds(path)
+    except OSError:
+        return [line]
+    return [line, "  holds: " + (", ".join(inside) if inside else "nothing")]
 
 
 def system_temp():
@@ -183,7 +275,7 @@ def is_strict():
     return bool(os.environ.get("CI")) and not os.environ.get("FC_LEAK_SHARED")
 
 
-def leaks(base, before, grace=GRACE_SECONDS, system=None):
+def leaks(base, before, grace=GRACE_SECONDS, system=None, owners=None):
     """(temp entries, new plists, whether the plists fail the run, new system temp entries) after `grace` seconds.
 
     `system` is (folder, names before) for a Swift run on macOS, else None.
@@ -191,14 +283,14 @@ def leaks(base, before, grace=GRACE_SECONDS, system=None):
     deadline = time.time() + grace
     strict = is_strict()
     while True:
-        temp, prefs = left_in(base), new_plists(before)
+        temp, prefs = left_in(base, owners), new_plists(before)
         sys_new = new_system_entries(*system) if system else []
         if not (temp or prefs or sys_new) or time.time() >= deadline:
             return temp, prefs, strict, sys_new
         time.sleep(0.25)
 
 
-def report(temp, prefs, sys_new=(), sys_folder=""):
+def report(temp, prefs, sys_new=(), sys_folder="", attributing=False):
     for title, names, where in (
         ("temp entries", temp, "TMPDIR"),
         ("temp entries", list(sys_new), f"{sys_folder} (the system temporary folder, which Swift uses instead of TMPDIR)"),
@@ -208,7 +300,8 @@ def report(temp, prefs, sys_new=(), sys_folder=""):
             continue
         print(f"test-leak-check: the run left {len(names)} {title} in {where}:", file=sys.stderr)
         for name in names[:40]:
-            print(f"  {name}", file=sys.stderr)
+            for line in describe(name, attributing) if isinstance(name, tuple) else [name]:
+                print(f"  {line}", file=sys.stderr)
         if len(names) > 40:
             print(f"  ... and {len(names) - 40} more", file=sys.stderr)
     print(
@@ -345,11 +438,24 @@ def run(command, grace=GRACE_SECONDS):
     # A trailing slash, as the system's own temporary directory has: code that
     # joins with `NSTemporaryDirectory() + "name"` relies on it.
     env = dict(os.environ, TMPDIR=base + os.sep)
+    # Outside TMPDIR, so the runner and its records are not leftovers. Cargo
+    # splits the variable at spaces, so the path must have none.
+    meta = tempfile.mkdtemp(prefix="fcl-meta-", dir="/tmp")
+    owners = None
     try:
+        variable = runner_variable()
+        # An outer run's runner is replaced, so this run's tests land in this run's folder.
+        if env.get(variable, "").endswith(RUNNER_NAME) or variable not in env:
+            runner = os.path.join(meta, RUNNER_NAME)
+            owners = os.path.join(meta, "owners")
+            with open(runner, "w") as f:
+                f.write(RUNNER)
+            os.chmod(runner, 0o755)
+            env.update({variable: runner, "FC_LEAK_BASE": base, "FC_LEAK_OWNERS": owners})
         # CI nests the tmux checker here. Its lifetime pipe alone cannot
         # notice this outer wrapper dying while that checker is still alive.
         rc = process_guard.run(command, env=env).returncode
-        temp, prefs, strict, sys_new = leaks(base, before, grace, system)
+        temp, prefs, strict, sys_new = leaks(base, before, grace, system, owners)
         if sys_new and not strict:
             print(
                 f"test-leak-check: note: {len(sys_new)} new entries appeared in {folder}, which another run on this Mac "
@@ -368,11 +474,11 @@ def run(command, grace=GRACE_SECONDS):
         # What it let pass as a tool's own scratch, so the next CI log shows
         # which of the NOISE patterns match anything and the broad ones
         # (`swift-`, `clang`, `*.lock`) can be tightened to what they match.
-        passed = tool_scratch(base)
+        passed = tool_scratch(base, owners)
         if passed:
             print(f"test-leak-check: note: ignored {len(passed)} entries as a build tool's scratch: {', '.join(passed[:40])}{' ...' if len(passed) > 40 else ''}")
         if temp or prefs or sys_new:
-            report(temp, prefs, sys_new, folder)
+            report(temp, prefs, sys_new, folder, attributing=bool(own_folders(owners)))
             if rc == 0:
                 # Last, so it is what a reader of a failed step sees: a FLAKY line above reads as the cause (ov-1517).
                 print(
@@ -385,6 +491,7 @@ def run(command, grace=GRACE_SECONDS):
         return rc
     finally:
         shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(meta, ignore_errors=True)
 
 
 def self_test():
@@ -415,6 +522,48 @@ def self_test():
             run([sys.executable, "-c", script], grace=0.5)
         if ("FAILED on leftovers alone" in said.getvalue()) != want:
             failures.append(f"a command that {name}: wrong leftovers-alone line in {said.getvalue()!r}")
+
+    # Whose leftover it is (ov-1529). The command plays cargo: it starts each
+    # "test" through the runner this script exports, as `cargo nextest` does.
+    def as_cargo(tests):
+        return (
+            "import os, subprocess, sys\n"
+            f"runner = os.environ.get({runner_variable()!r}, '').split()\n"
+            f"for binary_id, name, body in {tests!r}:\n"
+            "    env = dict(os.environ, NEXTEST_BINARY_ID=binary_id, NEXTEST_TEST_NAME=name)\n"
+            "    subprocess.run(runner + [sys.executable, '-c', body, name, '--exact'], env=env, check=True)\n"
+            # Cargo is still running other tests when a late child writes.
+            "import time; time.sleep(0.6)\n"
+        )
+
+    make = "import tempfile; d = tempfile.mkdtemp(prefix='.tmp'); open(d + '/planted-inside', 'w').close(); print(d)"
+    tidy = "import tempfile, os; os.rmdir(tempfile.mkdtemp(prefix='.tmp'))"
+    # A child that outlives its test and writes late still has that test's TMPDIR.
+    late = ("import subprocess, sys; subprocess.Popen([sys.executable, '-c', "
+            "\"import os, time; time.sleep(0.2); open(os.path.join(os.environ['TMPDIR'], 'late'), 'w').close()\"])")
+    saved_runner = os.environ.pop(runner_variable(), None)
+    for what, tests, want_rc, wanted, unwanted in (
+        ("a test that leaves a folder",
+         [("crate::bin", "mod::tidy_one", tidy), ("crate::bin", "mod::leaky_one", make)],
+         1, ["made by test crate::bin mod::leaky_one", "planted-inside"], ["tidy_one"]),
+        ("a test whose child writes after it ended", [("crate::bin", "mod::late_writer", late)],
+         1, ["late  made by test crate::bin mod::late_writer"], []),
+        ("tests that clean up", [("crate::bin", "mod::tidy_one", tidy)], 0, [], ["made by"]),
+        ("a test with no nextest names, as under cargo test", [("", "", make)], 1, ["made by `", " -c "], []),
+    ):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            rc = run([sys.executable, "-c", as_cargo(tests)], grace=1.5)
+        text = said.getvalue()
+        if (rc != 0) != bool(want_rc) or any(w not in text for w in wanted) or any(w in text for w in unwanted):
+            failures.append(f"{what}: exit {rc}, said {text!r}")
+    # A runner the caller already set is theirs.
+    os.environ[runner_variable()] = "env"
+    case("a caller's own runner is kept",
+         f"import os; raise SystemExit(0 if os.environ[{runner_variable()!r}] == 'env' else 4)", 0)
+    del os.environ[runner_variable()]
+    if saved_runner is not None:
+        os.environ[runner_variable()] = saved_runner
 
     clean = "import os; d=os.path.join(os.environ['TMPDIR'],'farcooler-x'); os.mkdir(d); os.rmdir(d)"
     case("a run that cleans up", clean, 0)

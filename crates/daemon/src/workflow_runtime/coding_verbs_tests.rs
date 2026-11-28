@@ -40,7 +40,7 @@ const GATE: &str = r#"elif stage == 'gate':
         pathlib.Path(os.environ['MARKER']).write_text('x')
         d = os.environ['SCRATCH']
         g = lambda *a: subprocess.check_call(['/usr/bin/git', '-C', d, *a])
-        subprocess.check_call(['/usr/bin/git', 'clone', '-q', '-b', 'main', os.environ['REMOTE'], d])
+        subprocess.check_call(['/usr/bin/git', 'clone', '-q', '-c', 'maintenance.auto=false', '-b', 'main', os.environ['REMOTE'], d])
         pathlib.Path(d, 'other.txt').write_text('other lander')
         g('add', 'other.txt'); g('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'other lander'); g('push', '-q', 'origin', 'HEAD:refs/heads/main')
     if mode == 'path-join':
@@ -97,6 +97,7 @@ pub(super) async fn lander_with(mode: &str, configure: impl FnOnce(&mut CodingCo
     std::fs::write(&script, text).unwrap();
     let bare = dir.path().join("private-remote.git"); std::fs::create_dir(&bare).unwrap();
     adapters::git(&bare, &["init", "--bare", "--quiet"]).await.unwrap();
+    super::coding_tests::no_background_git(&bare).await;
     let repo = runtime.repository();
     // Initial private remote population is test setup, never an external push.
     let status = tokio::process::Command::new("/usr/bin/git").current_dir(&repo)
@@ -268,7 +269,7 @@ async fn a_conflict_returns_the_ticket_to_build_with_paths_and_frees_the_target(
     // Someone lands a different `shared.txt` first.
     let other = dir.path().join("other");
     let landing = runtime.coding.as_ref().unwrap().landing.clone().unwrap();
-    for args in [vec!["clone", "-q", "-b", "main", landing.repository.to_str().unwrap(), other.to_str().unwrap()]] {
+    for args in [vec!["clone", "-q", "-c", "maintenance.auto=false", "-b", "main", landing.repository.to_str().unwrap(), other.to_str().unwrap()]] {
         assert!(tokio::process::Command::new("/usr/bin/git").args(args).status().await.unwrap().success());
     }
     std::fs::write(other.join("shared.txt"), "someone else's").unwrap();
@@ -1107,7 +1108,7 @@ async fn a_fold_conflict_isolates_all_bad_tickets_and_keeps_the_healthy_batch_to
     let other = dir.path().join("other");
     let remote = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.clone();
     assert!(tokio::process::Command::new("/usr/bin/git")
-        .args(["clone", "-q", "-b", "main", remote.to_str().unwrap(), other.to_str().unwrap()])
+        .args(["clone", "-q", "-c", "maintenance.auto=false", "-b", "main", remote.to_str().unwrap(), other.to_str().unwrap()])
         .status().await.unwrap().success());
     for item in ["bad-one", "bad-two"] {
         let candidate = before.items[item].candidate.as_ref().unwrap();

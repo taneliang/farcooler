@@ -29,6 +29,33 @@ async fn a_batched_push_template_sends_tickets_that_queue_together_in_one_push()
     assert_eq!(outbox(&runtime, StageKind::Run), 2, "and one gate judged the pair");
 }
 
+/// Git ends a commit, and `receive-pack` a push, by starting `git maintenance run --auto --detach`, which can
+/// still be making `objects/maintenance.lock` while the test removes its folder. The removal then fails with
+/// "Directory not empty", `TempDir` ignores that, and the leak check fails the whole job (ov-1529).
+#[tokio::test]
+async fn the_lander_fixtures_repositories_start_no_background_git() {
+    let (dir, runtime) = lander("pass").await;
+    let (repo, bare) = (runtime.repository(), dir.path().join("private-remote.git"));
+    let trace = dir.path().join("trace.jsonl");
+    for args in [&["-c", "user.name=T", "-c", "user.email=t@localhost", "commit", "--quiet", "--allow-empty", "-m", "more"][..],
+        &["-c", "core.hooksPath=/dev/null", "push", "--quiet", bare.to_str().unwrap(), "HEAD:refs/heads/traced"]] {
+        let status = std::process::Command::new("/usr/bin/git").current_dir(&repo).env("GIT_TRACE2_EVENT", &trace).args(args).status().unwrap();
+        assert!(status.success());
+    }
+    // The runner's fetch from the remote, which runs in its private landing repository.
+    let url = bare.to_str().unwrap();
+    let (program, mut environment) = runtime.exec.landing_environment(url).await.unwrap();
+    environment.insert("GIT_TRACE2_EVENT".into(), trace.to_string_lossy().into_owned());
+    let status = std::process::Command::new(program).current_dir(runtime.exec.landing_repository().await.unwrap()).env_clear().envs(environment)
+        .args(["-c", "protocol.file.allow=always", "fetch", "--quiet", url, "+refs/heads/main:refs/farcooler/read/traced"]).status().unwrap();
+    assert!(status.success());
+    let started = std::fs::read_to_string(&trace).unwrap();
+    assert!(started.contains("refs/farcooler/read/traced"), "the trace must cover the runner's fetch");
+    assert!(started.contains("receive-pack"), "the trace must cover the push into the bare repository");
+    let background: Vec<_> = started.lines().filter(|l| l.contains(r#""event":"child_start""#) && l.contains(r#""maintenance""#)).collect();
+    assert!(background.is_empty(), "{background:#?}");
+}
+
 #[tokio::test]
 async fn a_per_ticket_push_template_lands_each_ticket_on_its_own() {
     let (_dir, mut runtime) = lander("pass").await;

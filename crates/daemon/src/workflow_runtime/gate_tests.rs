@@ -430,6 +430,7 @@ sys.exit(int(sys.argv[2]))
     // Reviews resolve their base against the landing target even though these tests never run the group.
     let bare = dir.path().join("remote.git"); std::fs::create_dir(&bare).unwrap();
     adapters::git(&bare, &["init", "--bare", "--quiet"]).await.unwrap();
+    super::coding_tests::no_background_git(&bare).await;
     let status = tokio::process::Command::new("/usr/bin/git").current_dir(&config.repository)
         .args(["-c", "core.hooksPath=/dev/null", "push", "--quiet", bare.to_str().unwrap(),
             &format!("{}:refs/heads/main", config.base)]).status().await.unwrap();

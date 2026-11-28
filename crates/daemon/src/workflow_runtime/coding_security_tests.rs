@@ -42,8 +42,10 @@ async fn workflow_coding_security_push_conserves_submodule_destination() {
     let repo = runtime.repository();
     let secondary = dir.path().join("secondary.git"); std::fs::create_dir(&secondary).unwrap();
     git(&secondary, &["init", "--bare", "--quiet"]).await;
+    super::coding_tests::no_background_git(&secondary).await;
     let sub = dir.path().join("sub"); std::fs::create_dir(&sub).unwrap();
     git(&sub, &["init", "--quiet"]).await;
+    super::coding_tests::no_background_git(&sub).await;
     git(&sub, &["commit", "--allow-empty", "-m", "seed"]).await;
     git(&sub, &["remote", "add", "origin", secondary.to_str().unwrap()]).await;
     git(&sub, &["push", "-u", "origin", "HEAD"]).await;

@@ -90,6 +90,7 @@ async fn hub_with(mode: &str, gh_mode: &str, timeout_ms: u64) -> (tempfile::Temp
     let (dir, runtime) = configured(false, mode).await;
     let bare = dir.path().join("private-remote.git"); std::fs::create_dir(&bare).unwrap();
     adapters::git(&bare, &["init", "--bare", "--quiet"]).await.unwrap();
+    super::coding_tests::no_background_git(&bare).await;
     let repo = runtime.repository();
     let status = tokio::process::Command::new("/usr/bin/git").current_dir(&repo)
         .args(["-c", "core.hooksPath=/dev/null", "push", bare.to_str().unwrap(), "HEAD:refs/heads/main"]).status().await.unwrap();
@@ -97,6 +98,7 @@ async fn hub_with(mode: &str, gh_mode: &str, timeout_ms: u64) -> (tempfile::Temp
     // Where pull requests live is not the landing transport: GitHub is a repository of its own.
     let remote = dir.path().join("github-remote.git"); std::fs::create_dir(&remote).unwrap();
     adapters::git(&remote, &["init", "--bare", "--quiet"]).await.unwrap();
+    super::coding_tests::no_background_git(&remote).await;
     let status = tokio::process::Command::new("/usr/bin/git").current_dir(&repo)
         .args(["-c", "core.hooksPath=/dev/null", "push", remote.to_str().unwrap(), "HEAD:refs/heads/main"]).status().await.unwrap();
     assert!(status.success());

@@ -7,11 +7,22 @@ fn main_workflow_draft() -> (Definition, CodingConfig) {
         serde_json::from_value(bundle["adapter"]["config"].clone()).unwrap())
 }
 
+/// Stops git from starting `git maintenance run --auto --detach` after a commit, a fetch or a push into `repo`. The
+/// detached child can lock `objects/` while the test removes its folder, which then stays in TMPDIR (ov-1529). It is
+/// the repository's own config because git drops `GIT_CONFIG_COUNT` for the receiving side of a local push, and the
+/// fixtures run their adapters with a cleared environment.
+pub(super) async fn no_background_git(repo: &Path) {
+    for (key, value) in [("maintenance.auto", "false"), ("gc.auto", "0"), ("receive.autogc", "false")] {
+        adapters::git(repo, &["config", key, value]).await.unwrap();
+    }
+}
+
 pub(super) async fn configured(review: bool, mode: &str) -> (tempfile::TempDir, Runtime) {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("selected"); std::fs::create_dir(&repo).unwrap();
     adapters::git(&repo, &["init", "--quiet"]).await.unwrap();
     adapters::git(&repo, &["config", "commit.gpgsign", "false"]).await.unwrap();
+    no_background_git(&repo).await;
     let fast_checks = if mode == "fast-checks" {
         let (definition, config) = main_workflow_draft();
         definition.validate().unwrap();

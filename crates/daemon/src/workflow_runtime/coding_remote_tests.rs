@@ -281,7 +281,7 @@ async fn a_hook_named_in_the_shared_config_after_the_guard_listing_runs_on_neith
     }
     // Into the shared repository: objects only, no ref, so no event fires.
     let private = r.runtime.landing_repository().await.unwrap();
-    plain_git(&private, &["fetch", "-q", shared.to_str().unwrap(), &format!("{head}:refs/heads/staged")]);
+    plain_git(&private, &["-c", "maintenance.auto=false", "fetch", "-q", shared.to_str().unwrap(), &format!("{head}:refs/heads/staged")]);
     assert!(!marker.exists(), "set-up ran it");
     assert!(r.runtime.import(&head, &environment, &program).await.unwrap());
     assert!(!marker.exists(), "the import ran it");
@@ -403,7 +403,7 @@ async fn move_remote(r: &Remote) -> (String, String) {
     let config = r.runtime.coding.clone().unwrap();
     let other = r._dir.path().join("elsewhere");
     // The bare's HEAD names whatever branch git defaults to (`master` on CI's runners), not `main`: clone `main` by name.
-    plain_git(r._dir.path(), &["clone", "--quiet", "--branch", "main", r.bare.to_str().unwrap(), other.to_str().unwrap()]);
+    plain_git(r._dir.path(), &["clone", "--quiet", "-c", "maintenance.auto=false", "--branch", "main", r.bare.to_str().unwrap(), other.to_str().unwrap()]);
     std::fs::write(other.join("landed-elsewhere.txt"), "newer main\n").unwrap();
     plain_git(&other, &["add", "landed-elsewhere.txt"]);
     plain_git(&other, &["-c", "user.name=T", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "newer main"]);

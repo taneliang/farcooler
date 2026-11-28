@@ -130,6 +130,10 @@ impl Exec {
         let mut pins = crate::git::guard_pins(&private).await.map_err(|_| Error::Refused("landing guard pins unavailable"))?;
         let scheme = if url.starts_with("https://") { "https" } else { "ssh" };
         pins.push((format!("protocol.{scheme}.allow").into(), "always".into()));
+        // A test removes the runtime root as soon as it ends, and maintenance detached by the last fetch here can
+        // keep the folder alive (ov-1529). This repository's config must stay as git made it, so it's a pin.
+        #[cfg(test)]
+        pins.push(("maintenance.auto".into(), "false".into()));
         crate::git_guard::apply(&mut command, &pins);
         let mut environment: std::collections::BTreeMap<String, String> = command.get_envs()
             .filter_map(|(k, v)| v.map(|v| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))).collect();
@@ -515,6 +519,7 @@ mod tests {
         let (dir, mut runtime) = configured(false, "pass").await;
         let bare = dir.path().join("private-remote.git"); std::fs::create_dir(&bare).unwrap();
         adapters::git(&bare, &["init", "--bare", "--quiet"]).await.unwrap();
+        super::super::coding_tests::no_background_git(&bare).await;
         let repo = runtime.repository();
         // Initial private remote population is test setup, never an external push.
         let status = tokio::process::Command::new("/usr/bin/git").current_dir(&repo)
