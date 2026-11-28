@@ -56,6 +56,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on landing base 45a6fa704.** The one conflict was in `scripts/lane-gate.py`: ov-1508 added the gate's browser walks on lines next to the removed iOS gate code. All of ov-1508 is kept. A follow-up commit uses the job context for web steps, since only the removed Android jobs had per-shard contexts. ov-1508 and ov-1525 add no reference to the phone apps or a deleted path.
 - **New on base 064d45cba.** ov-1515 conflicted nowhere and adds no reference to the phone apps or a deleted path.
 - **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
+- **New on landing base eb8c51b0e.** The one conflict was in `scripts/lane-gate.py`. ov-1530 made the landing check run the web sleep check, on lines next to the removed iOS gate code. All of ov-1530 is kept: the sleep check runs in the landing check, and the docstring no longer says it's left to CI. ov-1530, ov-1531 and ov-1534 add no reference to the phone apps, a deleted path or a deleted file's name.
 
 ## Site pages: waiting for the owner
 
@@ -94,22 +95,23 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-On this Mac, on base 064d45cba, which includes ov-1515. The rebase onto it had no conflicts, and ov-1515 adds no reference to the phone apps. `lane-gate.py --landing` ran in three groups, each with `--only`, so there are three partial verdicts and no single one. Together they cover every family the diff reaches against the run's base, 29c41d4de. All three ran on the same code, and every step that ran passed.
+On this Mac, on landing base eb8c51b0e, which includes ov-1530, ov-1531 and ov-1534. All checks ran on commit c9ca9cb65. Only this report changed after it. `lane-gate.py --landing` ran in four groups, each with `--only`, so there are four partial verdicts and no single one. Together they cover all nine families the diff reaches, and every step that ran passed. The landing check's self-test passes too.
 
-The checks ran with the repository's Node 24 (arm64) first on `PATH`, and without this build session's `FARCOOLER_*` variables, except `FARCOOLER_BASE` and `FARCOOLER_SCRATCH`.
+The checks ran with the repository's Node 24 (arm64) first on `PATH`, and without this build session's `FARCOOLER_*` variables, except `FARCOOLER_SCRATCH` and `FARCOOLER_BASE`, set to eb8c51b0e. Build output went to the worktree's default `target` folder, because two CI steps read `./target/debug`.
 
 | Families | Result |
 | --- | --- |
-| `wire`, `doc-comments`, `relay`, `site`, `tunnel`, `web` | Pass, including ov-1508's canary build and `csp-check` walks. The gate leaves the Linux x86 wasm steps and the sleep walk to CI |
-| `rust`, `rust-lints` (`--full-rust`) | Pass: 7,676 tests passed and 46 were skipped, with no flaky test. Doctests, feature builds and all Clippy runs passed |
+| `wire`, `doc-comments`, `relay`, `site`, `tunnel` | Pass. `relay` includes ov-1534's signaling tests |
+| `web` | Pass, including the canary build, the `csp-check` walks and ov-1530's sleep check. The gate leaves the Linux x86 wasm steps to CI |
+| `rust`, `rust-lints` (`--full-rust`) | Pass: 7,699 tests passed and 47 were skipped, with no flaky test. Doctests, feature builds and all Clippy runs passed. The `FLAKY` and leftover lines in two logs come from the leak checker's self-test, which plants them |
 | `swift-tests`, `swift` | Pass: 4,066 Swift Testing tests and 16 XCTest tests. The gate leaves the release bundle and its checks to CI |
 | `test-floor-check.py --no-drop` | Pass: AgentKit 2,054 and Mac 1,939, both at the base's floor |
 
-**This Mac's default `node` fails the check.** The first `node` on this shell's `PATH` is an Intel Node 20, and this Mac has no Rosetta. With it, `--quick-only` stops in the `web` family with `Bad CPU type in executable`. With Node 24 first, the quick checks pass. The earlier Rust failure (the quarantined npm Codex launcher test) had the same cause, and the test passed in this run. A landing step that inherits that `PATH` would fail on any branch that reaches `web`. This build couldn't read why the last one was turned back: the ticket has no review note, and the workflow's logs refuse an agent caller.
+**Why earlier rounds came back.** The ticket has no review note, and the workflow's logs refuse an agent caller, so this build couldn't read the reason. This round, the branch no longer applied to main: ov-1530 had changed the same lines of `lane-gate.py`. That's fixed above. `lane-gate.py` is a busy file, so this can happen again if another change to it lands first.
 
-Two earlier tries at `rust` in this round failed because of how this session ran them, not because of the branch. The first set `CARGO_TARGET_DIR`, but two CI steps read `./target/debug`. The second reused that output after moving it, so tests looked for `farcoolerd` at the old path. That second try also had one flaky test, which passed when rerun alone and passed in the clean run: `farcooler-client ffi::rows_phone_tests::an_app_pages_follows_and_pages_again_after_a_restart`. The passing run started from a clean build in the default `target` folder.
+**An Intel `node` also fails the check.** In fix round 1, the first `node` on the shell's `PATH` was an Intel Node 20, and this Mac has no Rosetta. With it, `--quick-only` stopped in the `web` family with `Bad CPU type in executable`. The same cause failed the quarantined npm Codex launcher test in `rust`. With Node 24 first, both passed. A landing step that inherits that `PATH` would fail on any branch that reaches `web`.
 
-Not run: the release bundle and its smoke tests, the Linux x86 wasm steps, the sleep walk and hosted Actions. CI has not run on this branch.
+Not run: the release bundle and its smoke tests, the Linux x86 wasm steps and hosted Actions. CI has not run on this branch.
 
 ### Change size and CI time
 
