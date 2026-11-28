@@ -1,20 +1,16 @@
 # ov-1497 · Remove the native phone apps
 
-## Decision needed: the landing check rejects the lower AgentKit floor
+## The test floor: fixed in fix round 1
 
-`lane-gate --landing` fails one step on this branch:
+Earlier rounds left the landing check failing. Removing seven phone tests had lowered AgentKit's floor from 2,054 to 2,047, and the check rejects any drop. The floor is back at 2,054. The check itself is unchanged.
 
-```
-FAIL apps/shared/AgentKit/test-floor.txt: floor 2047 fell below the landing base (2054)
-```
+- **Two tests shouldn't have been deleted.** The task-write guard read AgentKit as well as the iOS app, and AgentKit stays. The guard and its planted-write check are back in `TaskWriteGuardTests.swift`. The old guard read only the files the phone targets compiled. The new one reads every AgentKit source.
+- **Five tests only read phone files** (three focus-ledger wiring checks, the iOS harness fixture check and the iPhone VoiceOver scan). Five new tests take their place. They cover code the Mac app runs: the changed-host-key check, the FYI that isn't counted, the plan strip's VoiceOver words, and two cases of reading a Rust core answer from a buffer. This follows ov-1412, which met the same check by adding real tests. They don't replace the phone behavior the old five covered.
+- **Each can fail.** With the host-key, FYI-count, VoiceOver and buffer code broken, and a task write planted in a source, each new or restored test that reads that code failed. Dropping a method from the guard's list failed the planted-write test. The buffer break also failed two older phone-board tests. All breaks were reverted.
 
-- **The drop is the removal itself.** Seven AgentKit tests only read phone source files or the deleted iOS project generator. They were three `FocusLedgerWiringTests`, one `HarnessWorkflowFixturesTests`, the two phone task-write guards in `PhoneFollowUpTests`, and the phone VoiceOver check in `ShellIdentityTests`. AgentKit now runs exactly 2,047 tests, which is 2,054 minus 7.
-- **The check has no way to allow it.** ov-1462 added `test-floor-check.py --no-drop`, so that settling a conflict can't lower a floor unnoticed. `lane-gate.py` runs it whenever a floor file changes. It fails first, so `swift-tests` stops there.
-- **Left as it is on purpose.** Seven filler tests, or a looser check, would make this branch pass by defeating the guard. Neither is in this ticket.
+The ticket's constraint limits edits under `apps/shared` to removing references to deleted phone code. Restoring the guard fits that. **The five new tests go beyond it.** They add tests only, with no change to product code, and were the way to get a green landing check without weakening it. Drop them only if the lower floor is landed with owner authority instead.
 
-The owner or orchestrator can land this one reviewed drop with owner authority, or file a ticket that lets the check accept a declared test removal. With the floor kept at 2,054, `swift-test-guard` would fail CI and the Mac tests, because only 2,047 tests exist.
-
-The Mac floor stays at the base's 1,939. An earlier commit lowered it to 1,938 for one removed phone check, but the suite runs 1,959 tests, so the drop wasn't needed.
+The Mac floor stays at the base's 1,939.
 
 ## Inventory before deletion
 
@@ -37,7 +33,7 @@ Inventory taken against 7a08f9c10, before the first removal.
 - **Composite actions.** `.github/actions/ios-ui-build` and `.github/actions/ios-ui-shard`.
 - **CI IDs.** `ios`, `ios-ui-plan`, `ios-ui`, `android-build`, `android-ui`, `android`. Nightly IDs: `ios`, `ios-ui`, `captures`, `budget`, `yield-ios`, `yield-ui`, `yield-captures`. Canary IDs: `ios`, `android`. Release ID: `ios`. Local families: `ios` and `android`. The Nightly reporter keeps its existing issue label for the retained jobs.
 - **Scripts under `scripts/`.** `android-ndk.sh`, `build-android-libs.sh`, `build-ios-frameworks.sh`, `demo-host.sh`, `generator-test.sh`, `import-ios-certificate.sh`, `import-ios-certificate-test.sh`, `ios-agentkit-subset-lint.py`, `ios-ui-lease-test.sh`, `ios-ui-pick-simulator.py`, `ios-ui-plan.py`, `ios-ui-retry-test.sh`, `ios-ui-shard-budget.py`, `ios-ui-shards.py`, `ios-ui-tests.sh`, `nightly-dispatch-test.py`, and `portal-app-groups.rb`.
-- **Phone checks in retained suites.** Swift source scans for the focus ledger, task start/write guards, VoiceOver text, harness fixture membership, and the app half of the watch input guard. Rust scanned both phone trees and the deleted Xcode generator for routes. The shared Rust route/dispatch tests and Swift model coverage still run.
+- **Phone checks in retained suites.** Swift source scans for the focus ledger, the iOS halves of the task start and task write guards (the AgentKit half of the write guard stays), VoiceOver text, harness fixture membership, and the app half of the watch input guard. Rust scanned both phone trees and the deleted Xcode generator for routes. The shared Rust route/dispatch tests and Swift model coverage still run.
 - **C exports removed from `crates/client`.** Built-in themes, event-channel liveness, key fingerprint, file paste, agent watch start, native rekey proof, native workflow presentation, sealed reply opening, signed teammate seal, and relay conflict copy. The Rust session, browser workflow projection and enrollment protocol stay. Terminal stream start and stop serve the Rust diagnostic example. The normal seal and its browser round-trip test stay. Automatic approval review blocked removal of the plain seal and native node-key mint ABI exports due to potential Mac enrollment dependencies. Both exports remain.
 - **Go and wire generation.** `crates/tailcat/go/platform_android.go`, the iOS and Android cases in `scripts/build-tailcat.sh`, and Kotlin outputs in `scripts/gen-wire-types.sh`, `typeshare.toml` and `scripts/capability-names.py`.
 - **Docs and fixtures.** the iOS worktree actions, mobile reconnect, watch handoff, Watch That Unblocks, and glance surfaces specs and plan. The Site phone guide and four Android screenshots. The iOS test bridge in `test/ios-needs-you-bridge` and the visual regression fixtures in `test/fixtures/ios-fix`.
@@ -56,6 +52,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on landing base ee3ddac43.** ov-1491, ov-1516 and ov-1522 add no reference to the phone apps or a deleted path. The one conflict was in `scripts/landing_policy.py`: ov-1516 added the `dependency-seed.py` row beside the `demo-host.sh` row that this branch removes. The new row is kept, and the `demo-host.sh` row stays removed.
 - **New on landing base 7890c43aa.** The one conflict was in `crates/client/src/web_board.rs`. ov-1487 removed the web ticket forms on lines next to this branch's `status.apple` to `status.title` rename. The resolution keeps ov-1487's removal, with no form, version or Start Ticket fields, and keeps the rename. ov-1487, ov-1495 and ov-1523 add no reference to the phone apps or a deleted file.
 - **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
+- **New on landing base 5960d575a.** ov-1519, ov-1524 and ov-1505 conflicted nowhere and add no reference to the phone apps or a deleted path.
 - **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
 
 ## Site pages: waiting for the owner
@@ -95,36 +92,24 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-On the branch rebased onto landing base 7890c43aa, on this Mac. The checks ran without this build session's `FARCOOLER_*` variables, except `FARCOOLER_BASE`. With them set, the gate applies engine rules inside `landing-policy-test.py`, and some held-permission tests in `farcooler-client` fail. The real-daemon tests need `farcooler-daemon` built first; in an empty target directory they fail at once until it is.
+On the branch rebased onto main at 5960d575a, on this Mac. `lane-gate.py --landing` ran in groups of families, each with `--only`, so there is no single full verdict. The first four rows ran on a2926b900. The one commit after it, ov-1505, changes only Rust in the daemon and store. The checks ran without this build session's `FARCOOLER_*` variables, except `FARCOOLER_BASE` and `FARCOOLER_SCRATCH`.
 
-| Check | Result |
+| Families | Result |
 | --- | --- |
-| Landing families `wire` and `doc-comments` | Pass. `wire` includes the gate's own tests and the workflow lint |
-| `landing-policy-test.py`, run directly | Pass |
-| Landing family `web`, with Node 24 | Pass. The Linux x86 wasm steps are left to CI, including the CSP and sleep browser walks |
-| `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| Rust: `farcooler-client`, `farcooler-review`, `farcooler-ffi-guard`, `farcooler-ceremony`, `farcooler-tailcat` | Pass: 672 tests, 3 skipped |
-| `test-floor-check.py --no-drop --base 7890c43aa` | **Fails** at the AgentKit floor, see the top. The Mac floor passes at 1,939 |
-| The saved site patch | Still applies |
+| `wire`, `doc-comments` | Pass, including the gate's own tests and the workflow lint |
+| `relay`, `site`, `tunnel`, `web` (Node 24) | Pass. The gate leaves the Linux x86 wasm steps to CI, including the CSP and sleep browser walks |
+| `swift-tests` | Pass: 4,066 Swift tests. AgentKit ran 2,054 (floor 2,054). The Mac bundles ran 1,982 and 30 |
+| `swift` | Pass. The gate leaves the release bundle and its checks to CI |
+| `rust`, `rust-lints` (on 5960d575a, full selection) | One failure, below. Of 7,646 tests, 7,645 passed and 46 were skipped. Every other step passed, including doctests, feature builds and all Clippy runs |
+| `test-floor-check.py`, with and without `--no-drop` | Pass for both floors |
 
-Run on the earlier landing base ee3ddac43 and not repeated. The commits from there to 7890c43aa change nothing under `apps/`.
+**The Rust failure is this Mac's setup.** `the_native_launch_refuses_the_quarantined_binary_behind_an_npm_codex_launcher` starts the `node` it finds first. In this shell that failed with `Bad CPU type in executable`: this Mac has Intel Node installs under nvm and no Rosetta. The test passes on its own with the repository's Node 24 (arm64) first on `PATH`. The branch doesn't change the test or the code it covers; its daemon edits are comments. The whole `rust` family was not run again with Node 24.
 
-| Check | Result |
-| --- | --- |
-| Mac tests (`apps/macos/test.sh`) | Pass: 1,953 in the main bundle (floor 1,939), and the smaller bundles. No leftover processes |
-| AgentKit tests, under `swift-test-guard.sh` | Pass: 2,047 tests, the old floor of 2,054 minus the seven |
-| The CLI test that parses `Enrollment.swift`'s comment | Pass: 8 tests |
-
-Not run on this base:
-
-- The rest of the Rust workspace tests, including the daemon's, the tailcat feature builds and tests, and doc tests. In Rust files outside the crates tested above, this branch's changes since the last full run are comments. That run, on base edf1f42fa, had 7,615 tests run and 45 skipped, all passing, nine of them only on a rerun. The daemon and CLI changes on the later bases are their own.
-- The `relay`, `site` and `tunnel` families. The commits since ee3ddac43 change nothing under them. The `relay` steps passed on base 33b4c71ef (849 tests). The branch leaves `services/site` as it is on the base.
-- The Mac release bundle and its smoke tests, and the Linux x86 wasm asset, size and browser steps. The landing check leaves them to CI.
-- Hosted Actions and a single full landing verdict. The AgentKit floor would stop that verdict.
+Not run: the release bundle and its smoke tests, the Linux x86 wasm steps and hosted Actions. CI has not run on this branch.
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,501 lines** and adds 686.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,500 lines** and adds 799.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |
