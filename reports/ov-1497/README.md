@@ -53,6 +53,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on landing base 7890c43aa.** The one conflict was in `crates/client/src/web_board.rs`. ov-1487 removed the web ticket forms on lines next to this branch's `status.apple` to `status.title` rename. The resolution keeps ov-1487's removal, with no form, version or Start Ticket fields, and keeps the rename. ov-1487, ov-1495 and ov-1523 add no reference to the phone apps or a deleted file.
 - **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
 - **New on landing base 5960d575a.** ov-1519, ov-1524 and ov-1505 conflicted nowhere and add no reference to the phone apps or a deleted path.
+- **New on landing base 45a6fa704.** The one conflict was in `scripts/lane-gate.py`: ov-1508 added the gate's browser walks on lines next to the removed iOS gate code. All of ov-1508 is kept. A follow-up commit uses the job context for web steps, since only the removed Android jobs had per-shard contexts. ov-1508 and ov-1525 add no reference to the phone apps or a deleted path.
 - **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
 
 ## Site pages: waiting for the owner
@@ -92,16 +93,19 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-On the branch rebased onto main at 5960d575a, on this Mac. `lane-gate.py --landing` ran in groups of families, each with `--only`, so there is no single full verdict. The first four rows ran on a2926b900. The one commit after it, ov-1505, changes only Rust in the daemon and store. The checks ran without this build session's `FARCOOLER_*` variables, except `FARCOOLER_BASE` and `FARCOOLER_SCRATCH`.
+On this Mac. `lane-gate.py --landing` ran in groups of families, each with `--only`, so there is no single full verdict. The branch moved with main during the run, and each row names the base it ran on. The checks ran without this build session's `FARCOOLER_*` variables, except `FARCOOLER_BASE` and `FARCOOLER_SCRATCH`.
 
-| Families | Result |
-| --- | --- |
-| `wire`, `doc-comments` | Pass, including the gate's own tests and the workflow lint |
-| `relay`, `site`, `tunnel`, `web` (Node 24) | Pass. The gate leaves the Linux x86 wasm steps to CI, including the CSP and sleep browser walks |
-| `swift-tests` | Pass: 4,066 Swift tests. AgentKit ran 2,054 (floor 2,054). The Mac bundles ran 1,982 and 30 |
-| `swift` | Pass. The gate leaves the release bundle and its checks to CI |
-| `rust`, `rust-lints` (on 5960d575a, full selection) | One failure, below. Of 7,646 tests, 7,645 passed and 46 were skipped. Every other step passed, including doctests, feature builds and all Clippy runs |
-| `test-floor-check.py`, with and without `--no-drop` | Pass for both floors |
+| Families | Base | Result |
+| --- | --- | --- |
+| `wire`, `doc-comments` | 45a6fa704 | Pass, including the gate's own tests and the workflow lint |
+| `web` (Node 24) | 45a6fa704 | Pass, including ov-1508's canary build and `csp-check` walks. The gate leaves the Linux x86 wasm steps and the sleep walk to CI |
+| `relay`, `site`, `tunnel` | a2926b900 | Pass. Nothing under them changed up to 45a6fa704 |
+| `swift-tests` | a2926b900 | Pass: 4,066 Swift tests. AgentKit ran 2,054 (floor 2,054). The Mac bundles ran 1,982 and 30. Nothing under `apps/` changed on main up to 45a6fa704 |
+| `swift` | a2926b900 | Pass. The gate leaves the release bundle and its checks to CI |
+| `rust`, `rust-lints` (full selection) | 5960d575a | One failure, below. Of 7,646 tests, 7,645 passed and 46 were skipped. Every other step passed, including doctests, feature builds and all Clippy runs |
+| `test-floor-check.py --no-drop` | 45a6fa704 | Pass for both floors |
+
+The `rust` family was not run again on 45a6fa704. ov-1508 changes two daemon files there, and this branch doesn't edit either. ov-1515, which landed after these runs, is not in the branch. It applies cleanly, commit by commit, and was not tested with it.
 
 **The Rust failure is this Mac's setup.** `the_native_launch_refuses_the_quarantined_binary_behind_an_npm_codex_launcher` starts the `node` it finds first. In this shell that failed with `Bad CPU type in executable`: this Mac has Intel Node installs under nvm and no Rosetta. The test passes on its own with the repository's Node 24 (arm64) first on `PATH`. The branch doesn't change the test or the code it covers; its daemon edits are comments. The whole `rust` family was not run again with Node 24.
 
@@ -109,7 +113,7 @@ Not run: the release bundle and its smoke tests, the Linux x86 wasm steps and ho
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,500 lines** and adds 799.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,498 lines** and adds 799.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |
