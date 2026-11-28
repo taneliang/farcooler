@@ -320,8 +320,8 @@ def steps_for(job, workflows, ctx):
             elif job == "web" and not WEB_WALK.search(run) and WEB_LINUX_ONLY.search(hay):
                 skip = "needs the Linux x86 wasm toolchain CI downloads; left to CI"
             if not skip:  # a skipped step is never run, so its expressions need no value
-                env = {k: expand(v, step_ctx) for k, v in env.items()}
-                run = expand(run, step_ctx)
+                env = {k: expand(v, ctx) for k, v in env.items()}
+                run = expand(run, ctx)
             step = Step(job, name, run, wd, env, skip)
             step.walk = job == "web" and not skip and bool(WEB_WALK.search(run))
             steps.append(step)
