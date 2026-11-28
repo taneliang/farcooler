@@ -1,7 +1,7 @@
 // The node key survives storage eviction (src/client/vault.ts, ov-779): what
 // the passkey's PRF output derives, the sealed copy at the relay, and the
 // restore after the site's storage was cleared. The passkey, the relay and the
-// Tailcat module are played by the test.
+// node key's derivation are played by the test.
 
 import { describe, expect, it } from 'vitest'
 
@@ -17,7 +17,7 @@ const HANDLE = new Uint8Array(32).fill(9)
 const prfBytes = (fill: number) => new Uint8Array(32).fill(fill)
 
 /// What `nodeKeyFromSeed` answers: a stand-in that is a function of the seed
-/// alone, as the Go one is (crates/tailcat/go, TestASeedGivesTheSameUsableNodeKeyEveryTime).
+/// alone, as the real one is (crates/web, nodekey.rs).
 const nodeKey = (seed: Uint8Array) => ({ priv: `priv-${b64url(seed)}`, pub: `pub-${b64url(seed)}` })
 
 function enrolled(over: Partial<Device> = {}): Device {

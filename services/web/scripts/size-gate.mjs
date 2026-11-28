@@ -6,8 +6,7 @@
 // Two limits:
 // - What a browser downloads, as brotli, summed over every file in dist/: at
 //   most 5.5 MB. A `.br` file counts as it is; anything else is compressed
-//   here at quality 11 to measure it. The Go Tailcat module alone is about
-//   4.4 MB of that (spike-761).
+//   here at quality 11 to measure it.
 // - Any one file as stored: at most 24 MiB, under Workers Static Assets' 25 MiB
 //   per file. That is why a wasm module is stored only as its .br.
 

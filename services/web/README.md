@@ -45,20 +45,27 @@ from a fresh read, and the runner decides who may send it.
 `test/browser/engine-check.mjs` over the page the core made from that read. Give
 the check a second argument, a folder, to write captures there.
 
-## Adding a Tailcat relay host
+## Connecting to a runner
 
-The CSP names Tailcat's relays one by one, not as `*.ipn.dev`, so a relay that
-appears in https://tailcat.dev/derpmap.json is blocked until its host is listed:
-connects to runners homed there fail with a false "didn't answer".
+`src/client/tunnel.ts` opens a WebRTC data channel to the runner and SSH runs
+over it; `runner-dial.ts` works out which of the account's runners to ask.
+Signaling is this origin's `/api/relay/rtc/{open,send,poll}`, and the ICE
+servers come with each session from the relay. A connection that dies is dialed
+again as a new session, with no reload. The runner line says "Connected
+directly" or "Connected through a relay".
 
-1. Add the host to `DERP_HOSTS` (space separated) in every environment of
-   `wrangler.toml`: the top-level `[vars]` and `[env.canary.vars]`.
-2. Update the host list in `test/config.test.ts`.
-3. Run `scripts/derp-hosts-check.py` from the repo root; it exits 0 when the
-   map and both lists agree.
+`TURN_HOSTS` in `wrangler.toml` (top-level `[vars]` and `[env.canary.vars]`)
+is listed in the shell's `connect-src`. No browser engine holds an ICE server
+to that directive, so the list records where the page's traffic can go.
 
-A daily workflow (`.github/workflows/derp-hosts.yml`) runs that check and opens
-an issue when the map and `DERP_HOSTS` differ.
+`test/browser/rtc-walk.mjs` walks the direct, relayed and changed-network paths
+in Chromium, WebKit and Firefox against a stub relay (`rtc-stub.mjs`) and a
+local TURN server (`test/turnsrv`, in Go):
+
+```sh
+(cd test/turnsrv && go build -o "$TMPDIR/turnsrv" .)
+node test/browser/rtc-walk.mjs --turnsrv "$TMPDIR/turnsrv" --fake-daemon <fake_daemon>
+```
 
 ## Saved recovery copies
 
