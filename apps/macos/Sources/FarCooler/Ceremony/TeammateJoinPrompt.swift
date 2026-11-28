@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// What a reply from a teammate's runner admin says, and the words this Mac
-/// asks with before joining it (ov-543). The phone asks the same question in
-/// the same words (`CeremonyStore.joinTitle` on iOS), and so does Android.
+/// asks with before joining it (ov-543). The browser asks the same question in
+/// the web client's `joinTitle` and `joinDetail`.
 ///
 /// **`granted_by` is unauthenticated.** The reply proves nothing about who
 /// made it, so the sentence says what "this code says" and never states it as

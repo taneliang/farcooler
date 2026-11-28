@@ -355,8 +355,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     return JSON.parse(mergeRunnerGrants(JSON.stringify(known), JSON.stringify(added)))
   }
 
-  /// Another account's runners: asked about, never joined silently, as a phone
-  /// asks (apps/ios/FarCooler/Ceremony/JoinView.swift, TeammateJoinPrompt).
+  /// Ask before joining another account’s runners.
   function confirmJoin(session: S, from: string, runners: Granted[]): void {
     $('join-title').textContent = joinTitle(runners.map(r => r.label))
     $('join-detail').textContent = joinDetail(from)

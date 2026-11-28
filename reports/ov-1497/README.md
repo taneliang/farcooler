@@ -52,6 +52,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on the base.** The ov-1426 mobile board reorder: `BoardReorder.kt`, edits to the other phone files, a test that read the iOS project generator, and phone instructions in `docs/workflow-scheduling.md`.
 - **New on base d9c0306c2.** ov-1509 added `AGENT_FILES` to Android's generated `Capability.kt`, which was the one conflict. The file stays deleted. The Swift and Rust halves of that change are kept, and it adds no other reference to a deleted path.
 - **New on base edf1f42fa.** ov-1434 edited five deleted files: `PlanScreens.kt`, `WorkflowRuns.kt`, `WorkflowRunsView.kt`, `PhonePlanColumn.swift` and `PlanBoardSections.swift`. All five stay deleted. The edits added Try Again to the phones' unreadable plan and workflow views. ov-1434's Mac, AgentKit, web and runner changes are kept. Two new comments that named the phone apps were reworded. So were older ones in `deadlines.rs` and `ssh.rs` that named Android code, and one in the web sleep check.
+- **New on landing base 33b4c71ef.** ov-1490 moved the browser's enrollment code from `app.ts` to a new `enrolling.ts`. The one conflict was this branch's reworded comment on `confirmJoin`. The base's `app.ts` is kept, and the new wording is in `enrolling.ts`. ov-1520 conflicted nowhere. Comments that cited iOS symbols by name, which the path searches can't see, now point at code that exists or are gone: three Mac ceremony files, the web's `copy.ts` and one in `crates/ceremony`.
 - **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
 - **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
 
@@ -82,39 +83,42 @@ The first pass ran the Site tests with these edits in place and 341 passed. Chec
 
 ## For the owner
 
-ov-1470, now on the base, supplies browser enrollment from a runner's terminal with `farcooler enroll-browser`, and Web Push for Needs You.
+ov-1470, now on the base, supplies browser enrollment from a runner's terminal with `farcooler enroll-browser`, and Web Push for Needs You. ov-1490, also on the base, adds `farcooler join`, and lets a browser approve another browser and remove devices. See [its matrix](../ov-1490/README.md).
 
-No replacement was identified for Apple Watch permissions and complications, Home Screen widgets, Live Activities, lock-screen and notification actions without opening the browser, Android notification channels, or the native device lock, Secure Enclave/Keystore identity, QR pairing, secondary-device approval of Mac admin actions, and platform-specific background reconnect experience. Native task-completion, agent-status and device-security pushes and the watch’s dictation and handoff are also distinct from Web Push for Needs You. Browser enrollment replaces onboarding for the browser, while native-to-native phone pairing and phone-only biometric and notification affordances disappear.
+**Adding a teammate has no browser path yet, and ov-1490 says this blocks removing the phone app for teams.** A Member's browser can't approve even their own second browser or remove a device, and no browser can approve a teammate's. Don't use `farcooler join` for a teammate: it enrolls their browser as one of yours. The Mac app can still add a teammate's device, but I didn't test whether that covers a teammate who only has a browser. The browser's teammate comparison screen still says "phone". It waits on the ov-778 decision. Weigh this before landing.
+
+No replacement was identified for Apple Watch permissions and complications, Home Screen widgets, Live Activities, lock-screen and notification actions without opening the browser, Android notification channels, or the native device lock, Secure Enclave/Keystore identity, pairing between native apps, a phone's approval of Mac admin actions, and platform-specific background reconnect experience. Native task-completion, agent-status and device-security pushes and the watch’s dictation and handoff are also distinct from Web Push for Needs You. Browser enrollment replaces onboarding for the browser. Phone-only biometric and notification features disappear. Installing Far Cooler on a Mac still needs the Mac app (ov-1490).
 
 No credentials or store settings are changed by this patch. Retire the phone bundle IDs, provisioning profiles, App Groups, TestFlight groups, Play internal track and Android upload key when appropriate. Review `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY_P8`, `CANARY_TESTFLIGHT`, `CANARY_PLAY`, `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON` and `GOOGLE_SERVICES_JSON_CANARY` for retirement. The Mac still uses `APPLE_TEAM_ID` and its notarization credentials. Relay push credentials need a separate dependency review.
 
 ## Verification
 
-On the branch rebased onto 8d8a2f2b7, on this Mac. Since then `origin/main` has moved 16 commits further. This branch was not moved onto them. A trial merge (`git merge-tree`) reports one conflict with them, in `services/web/src/client/app.ts`.
+On the branch rebased onto landing base 33b4c71ef, on this Mac.
 
 | Check | Result |
 | --- | --- |
-| Landing families `wire`, `doc-comments`, `tunnel` | Pass |
-| Landing family `web`, with Node 24 | Pass. It leaves the Linux x86 wasm steps to CI |
-| `relay` steps, run by hand with Wrangler output in the scratch directory | Pass: 843 tests, type check and dry-run deploy |
-| Clippy (`-D warnings`): the workspace and six feature builds | Pass |
-| Rust tests for `farcooler-client`, `farcooler-review`, `farcooler-ffi-guard` and `farcooler-tailcat` | Pass: 551 run, 2 skipped, under both leak checks |
-| AgentKit tests (`swift test`, under its guard and leak check) | Pass: 2,047 tests, the base's 2,054 minus the seven |
+| Landing families `wire`, `doc-comments`, `web`, with Node 24 | Pass. `web` leaves the Linux x86 wasm steps to CI, including the main and sleep browser walks |
+| Repo lints: copy, shared core, daemon layers, plan layer, file size, visual tokens, migrations, web client tree, test leak, quarantine and others from CI's static job | Pass |
+| `relay` steps, run by hand with Wrangler output in the scratch directory | Pass: 849 tests, type check and dry-run deploy |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
+| Rust: `farcooler-ceremony`, and the CLI test that parses `Enrollment.swift`'s comment | Pass: 8 CLI tests, and 107 in the crate (1 skipped) |
+| AgentKit tests (through `apps/macos/test.sh`) | Pass: 2,047 tests, the old floor of 2,054 minus the seven |
 | Mac tests (`apps/macos/test.sh`) | Pass: 1,953 in the main bundle (floor 1,939), and the smaller bundles |
-| `test-floor-check.py --no-drop` | **Fails** at the AgentKit floor, see the top |
+| `test-floor-check.py --no-drop --base 33b4c71ef` | **Fails** at the AgentKit floor, see the top |
 
-Two setup problems came up, neither from the branch. The first Rust run failed the tests that start a daemon, because the new scratch target had no `farcoolerd` yet. After `cargo build --workspace --bins` all passed. The first `web` run picked up an Intel Node 20 from the shell path, and passed with Node 24 first on it.
+The gate's `--landing` mode only accepts the engine's pinned base, which is older than the landing base. So the family run compared against that older base, which covers more files, not fewer.
 
 Not run on this base:
 
-- The rest of the Rust workspace tests, the tailcat feature tests, the `linked` checks and doc tests. In the other crates this branch changes only comments, and the lockfile only loses packages. The last full run was on base edf1f42fa: 7,615 run and 45 skipped, all passing, nine of them only on a rerun. Four hook tests had inherited the agent pane's variables, and five timing tests failed under a load average near 40.
+- The rest of the Rust workspace tests, including `farcooler-client`, `farcooler-review` and the daemon's, the tailcat feature builds and tests, and doc tests. Apart from the removal verified earlier, the rebase and this fix change only comments in Rust. On base 8d8a2f2b7, the client, review, FFI guard and tailcat tests passed (551 run, 2 skipped), as did the six feature Clippy builds. The last full run was on base edf1f42fa: 7,615 run and 45 skipped, all passing, nine of them only on a rerun.
 - The `site` steps. The branch leaves `services/site` as it is on the base.
 - The Mac release bundle and its smoke tests, and the Linux x86 wasm asset, size and browser steps. The landing check leaves them to CI.
+- ov-1490's join walk, which needs a real daemon and a canary web build.
 - Hosted Actions and a single full landing verdict. The AgentKit floor would stop that verdict.
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,487 lines** and adds 675.
+Against the base, leaving out this report folder, the branch deletes **856 tracked files** (15 binary), removes **198,501 lines** and adds 686.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |

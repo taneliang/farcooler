@@ -240,7 +240,7 @@ pub struct RunnerEntry {
     /// the granting Mac, CLI or phone (each through `client.enroll`) already
     /// tried. Access follows only when somebody runs the ceremony again from a
     /// device that CAN reach this runner. Both join screens read this to decide
-    /// what not to add and what to say: see `Joined` in each `JoinView.swift`.
+    /// what not to add and what to say: see `Joined` in the Mac's `JoinView.swift`.
     pub pending: bool,
     /// Why `pending`, when the granting device knows (ov-828): `too_old`,
     /// `no_passkeys`, `not_allowed`, `not_owner`, `read_only`, `not_connected`

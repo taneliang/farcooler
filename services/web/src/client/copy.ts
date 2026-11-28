@@ -111,13 +111,13 @@ export function unreachable(why: string, runner: string, cause = ''): string {
   }
 }
 
-/// The headline for joining a teammate's runners, as the phone words it
-/// (CeremonyStore.joinTitle): one runner by name, or several.
+/// The headline for joining a teammate's runners, as the Mac words it
+/// (TeammateJoinCopy.title): one runner by name, or several.
 export function joinTitle(labels: string[]): string {
   return labels.length === 1 ? `Join Your Teammate’s Runner “${labels[0]}”?` : 'Join Your Teammate’s Runners?'
 }
 
-/// What joining means, under it (CeremonyStore.joinDetail).
+/// What joining means, under it (TeammateJoinCopy.detail).
 export function joinDetail(from: string): string {
   return `This code says ${from} added this device to their runners. Work there runs on the Claude account signed in on each runner, so its usage and limits are shared. Join only if you were adding this device with them just now.`
 }

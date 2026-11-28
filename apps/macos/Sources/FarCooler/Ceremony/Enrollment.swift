@@ -385,13 +385,12 @@ enum Enrollment {
     /// enrollment: there is no queue, no reconnect hook, and by design there
     /// will not be one. So that sentence left somebody waiting for a write that
     /// is never attempted — the worst shape a failure can take, because it asks
-    /// for patience instead of action. iOS states the rule above
-    /// `CeremonyStore.note(about:outcomes:)` ("It deliberately does NOT say the
-    /// key will be written later"); this is the Mac's half of it. What is left
+    /// for patience instead of action. The rule: it deliberately does NOT say
+    /// the key will be written later. What is left
     /// is what is true — those runners do not have the key — followed by the
     /// one thing that changes it.
     ///
-    /// **A Mac, where iOS says "a device".** Granting is a Mac-and-CLI
+    /// **It says "a Mac", not "a device".** Granting is a Mac-and-CLI
     /// capability by design: `client.enroll` is served at `Scope::HostAdmin`
     /// (`crates/daemon/src/rpc.rs`) and a phone is enrolled at `control`, so
     /// sending somebody to their phone here would be sending them to a second
@@ -457,8 +456,7 @@ enum Enrollment {
     /// Chosen from the RECORDS, not from whether a transcript exists: the
     /// records are what the new device is being handed, so a sentence disagreeing
     /// with them is the screen and the code saying different things about the
-    /// same runners. iOS makes the same choice in
-    /// `CeremonyStore.note(about:outcomes:)`.
+    /// same runners.
     ///
     /// Neither sentence promises a retry, because nothing retries. See
     /// ``couldNotReachAll``.

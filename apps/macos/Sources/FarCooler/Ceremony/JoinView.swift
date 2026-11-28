@@ -427,8 +427,7 @@ struct Joined {
     /// It NAMES them, which the granting side deliberately does not: over there
     /// the sentence sits beside the list the person just ticked, and here that
     /// list is exactly what is missing — "which ones" is the question. What it
-    /// does not do is guess WHY, for the reason
-    /// `CeremonyStore.note(about:outcomes:)` on iOS gives: a runner asleep, a
+    /// does not do is guess WHY: a runner asleep, a
     /// daemon never installed and a fence that could not be rewritten look
     /// identical from here, and a screen that guesses is how somebody ends up
     /// loosening an sshd setting that was never the problem.
