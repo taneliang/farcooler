@@ -1,0 +1,343 @@
+//! A stand-in browser and relay for the door's tests.
+//!
+//! The browser is a second webrtc-rs peer that offers, as a page would, a data
+//! channel labelled `ssh`. The relay is a router in this process: it hands the
+//! browser's offer and candidates to [`Door::handle`] as the parsed messages
+//! the real relay's frames become, and the door's answers back. Both sides
+//! gather on 127.0.0.1 only ([`Network::Loopback`]), because this Mac's
+//! firewall holds incoming UDP to an unsigned test binary on its LAN address
+//! (reports/ov-1502, problem 2).
+
+#![allow(dead_code)]
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bytes::BytesMut;
+use farcooler_rtc::door::{Config, Door, Enrollment, Network, Path};
+use farcooler_rtc::signal::{Device, Inbound, Outbound};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use webrtc::data_channel::{DataChannel, DataChannelEvent};
+use webrtc::peer_connection::{
+    MediaEngine, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
+    RTCIceCandidateInit, RTCIceServer, RTCIceTransportPolicy, RTCPeerConnectionIceEvent, RTCSessionDescription,
+    Registry, SettingEngineBuilder, register_default_interceptors,
+};
+
+pub const FINGERPRINT: &str = "SHA256:enrolled-device-key";
+pub const CLIENT_ID: &str = "dev-1";
+
+/// Which fingerprints are enrolled, changeable mid-test to stand for a revoke.
+#[derive(Default)]
+pub struct Enrolled(pub Mutex<HashMap<String, String>>);
+
+impl Enrolled {
+    pub fn one() -> Arc<Enrolled> {
+        let e = Enrolled::default();
+        e.0.lock().unwrap().insert(FINGERPRINT.into(), CLIENT_ID.into());
+        Arc::new(e)
+    }
+    pub fn revoke_all(&self) {
+        self.0.lock().unwrap().clear();
+    }
+}
+
+#[async_trait::async_trait]
+impl Enrollment for Enrolled {
+    async fn enrolled(&self, fingerprints: &[String]) -> Option<String> {
+        let map = self.0.lock().unwrap();
+        fingerprints.iter().find_map(|f| map.get(f).cloned())
+    }
+}
+
+/// The door, its enrollment, and the router standing in for the relay.
+pub struct Rig {
+    pub door: Door,
+    pub enrolled: Arc<Enrolled>,
+    pub paths: mpsc::UnboundedReceiver<(String, Path)>,
+    routes: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Outbound>>>>,
+}
+
+impl Rig {
+    pub fn new(sshd: SocketAddr, tweak: impl FnOnce(&mut Config)) -> Rig {
+        // RUST_LOG=farcooler_rtc=debug shows the door's own lines.
+        let _ = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).with_test_writer().try_init();
+        let (paths_tx, paths) = mpsc::unbounded_channel();
+        let mut config = Config::new(sshd);
+        config.network = Network::Loopback;
+        config.paths = Some(paths_tx);
+        tweak(&mut config);
+        let enrolled = Enrolled::one();
+        let (out_tx, mut out) = mpsc::channel::<Outbound>(256);
+        let door = Door::new(config, enrolled.clone(), out_tx);
+        let routes: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Outbound>>>> = Arc::default();
+        let r = routes.clone();
+        tokio::spawn(async move {
+            while let Some(msg) = out.recv().await {
+                let session = match &msg {
+                    Outbound::Answer { session, .. } | Outbound::Candidate { session, .. } | Outbound::End { session, .. } => session.clone(),
+                };
+                if let Some(tx) = r.lock().unwrap().get(&session) {
+                    let _ = tx.send(msg);
+                }
+            }
+        });
+        Rig { door, enrolled, paths, routes }
+    }
+
+    /// What the door sends for `session`, from now on.
+    pub fn route(&self, session: &str) -> mpsc::UnboundedReceiver<Outbound> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.routes.lock().unwrap().insert(session.to_string(), tx);
+        rx
+    }
+
+    pub async fn ice_servers(&self, session: &str, urls: &[String], user: &str, pass: &str) {
+        self.door
+            .handle(Inbound::IceServers {
+                session: session.into(),
+                urls: urls.to_vec(),
+                username: Some(user.into()),
+                credential: Some(pass.into()),
+                ttl: Some(3600),
+                stun_only: None,
+            })
+            .await;
+    }
+
+    pub async fn offer(&self, session: &str, sdp: &str, fingerprints: &[&str]) {
+        self.door
+            .handle(Inbound::Offer {
+                session: session.into(),
+                sdp: sdp.into(),
+                device: Device { id: "dk_1".into(), account: "user_1".into(), fingerprints: fingerprints.iter().map(|s| s.to_string()).collect() },
+            })
+            .await;
+    }
+
+    pub async fn end(&self, session: &str) {
+        self.door.handle(Inbound::End { session: session.into(), reason: "closed".into() }).await;
+    }
+
+    /// Wait for the door's path report for `session`.
+    pub async fn path(&mut self, session: &str) -> Path {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match tokio::time::timeout(left, self.paths.recv()).await {
+                Ok(Some((s, p))) if s == session => return p,
+                Ok(Some(_)) => continue,
+                _ => panic!("the door never reported a path for {session}"),
+            }
+        }
+    }
+}
+
+enum BrowserEvent {
+    Candidate(RTCIceCandidateInit),
+}
+
+struct BrowserHandler(mpsc::UnboundedSender<BrowserEvent>);
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for BrowserHandler {
+    async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+        if let Ok(init) = event.candidate.to_json() {
+            let _ = self.0.send(BrowserEvent::Candidate(init));
+        }
+    }
+}
+
+/// The page's peer: an offer with one `ssh` data channel.
+pub struct Browser {
+    pub pc: Arc<dyn PeerConnection>,
+    pub dc: Arc<dyn DataChannel>,
+    pub offer: String,
+    events: Option<mpsc::UnboundedReceiver<BrowserEvent>>,
+}
+
+impl Browser {
+    pub async fn new(ice: Vec<RTCIceServer>, relay_only: bool) -> Browser {
+        Browser::build(ice, relay_only, Network::Loopback).await
+    }
+
+    /// A browser that gathers on every interface, as a real one does.
+    pub async fn on_interfaces(ice: Vec<RTCIceServer>) -> Browser {
+        Browser::build(ice, false, Network::Interfaces).await
+    }
+
+    async fn build(ice: Vec<RTCIceServer>, relay_only: bool, network: Network) -> Browser {
+        let mut media = MediaEngine::default();
+        let registry = register_default_interceptors(Registry::new(), &mut media).unwrap();
+        let mut rtc = RTCConfigurationBuilder::new().with_ice_servers(ice);
+        if relay_only {
+            rtc = rtc.with_ice_transport_policy(RTCIceTransportPolicy::Relay);
+        }
+        let loopback = network == Network::Loopback;
+        let settings = SettingEngineBuilder::new()
+            .with_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled)
+            .with_include_loopback_candidate(loopback)
+            .build();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let pc = PeerConnectionBuilder::new()
+            .with_configuration(rtc.build())
+            .with_media_engine(media)
+            .with_interceptor_registry(registry)
+            .with_setting_engine(settings)
+            .with_handler(Arc::new(BrowserHandler(tx)))
+            .with_runtime(webrtc::runtime::default_runtime().unwrap())
+            .with_udp_addrs(vec![if loopback { "127.0.0.1:0" } else { "0.0.0.0:0" }])
+            .build()
+            .await
+            .expect("the browser's peer connection");
+        let pc: Arc<dyn PeerConnection> = Arc::new(pc);
+        let dc = pc.create_data_channel("ssh", None).await.expect("the ssh data channel");
+        let offer = pc.create_offer(None).await.expect("an offer");
+        pc.set_local_description(offer).await.expect("set the offer");
+        let offer = pc.local_description().await.expect("the offer").sdp;
+        Browser { pc, dc, offer, events: Some(rx) }
+    }
+
+    /// Offer through `rig` as `session`, trickle both ways, and return when
+    /// the data channel is open, or the door's `end` reason if it ended it.
+    pub async fn connect(&mut self, rig: &Rig, session: &str, timeout: Duration) -> Result<Duration, String> {
+        let started = Instant::now();
+        let mut from_door = rig.route(session);
+        rig.offer(session, &self.offer, &[FINGERPRINT]).await;
+        let door = rig.door.clone();
+        let mut events = self.events.take().expect("connect once");
+        let s = session.to_string();
+        tokio::spawn(async move {
+            while let Some(BrowserEvent::Candidate(c)) = events.recv().await {
+                door.handle(Inbound::Candidate { session: s.clone(), candidate: c.candidate, sdp_mid: c.sdp_mid, sdp_mline_index: c.sdp_mline_index }).await;
+            }
+        });
+        let pc = self.pc.clone();
+        let (ended_tx, mut ended) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(msg) = from_door.recv().await {
+                match msg {
+                    Outbound::Answer { sdp, .. } => {
+                        pc.set_remote_description(RTCSessionDescription::answer(sdp).unwrap()).await.expect("the answer applies");
+                    }
+                    Outbound::Candidate { candidate, sdp_mid, sdp_mline_index, .. } => {
+                        let _ = pc.add_ice_candidate(RTCIceCandidateInit { candidate, sdp_mid, sdp_mline_index, ..Default::default() }).await;
+                    }
+                    Outbound::End { reason, .. } => {
+                        let _ = ended_tx.send(reason);
+                    }
+                }
+            }
+        });
+        let opened = async {
+            loop {
+                match self.dc.poll().await {
+                    Some(DataChannelEvent::OnOpen) => return Ok(started.elapsed()),
+                    Some(_) => continue,
+                    None => return Err("the channel ended before it opened".to_string()),
+                }
+            }
+        };
+        tokio::select! {
+            r = opened => r,
+            Some(reason) = ended.recv() => Err(format!("the door ended it: {reason}")),
+            _ = tokio::time::sleep(timeout) => Err("timed out".into()),
+        }
+    }
+
+    /// A TCP port on loopback whose one connection is spliced to the channel,
+    /// for a real `ssh` client to dial.
+    pub async fn tcp_port(&self) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dc = self.dc.clone();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let (mut rd, mut wr) = tcp.into_split();
+            let out = dc.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 16 * 1024];
+                loop {
+                    match rd.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if out.send(BytesMut::from(&buf[..n])).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+            while let Some(ev) = dc.poll().await {
+                match ev {
+                    DataChannelEvent::OnMessage(m) => {
+                        if wr.write_all(&m.data).await.is_err() {
+                            break;
+                        }
+                    }
+                    DataChannelEvent::OnClose => break,
+                    _ => {}
+                }
+            }
+        });
+        port
+    }
+
+    /// Keystroke echo through the channel: one byte out, wait for it back.
+    /// The door must be splicing to [`echo_server`]. Returns each round trip.
+    pub async fn echoes(&self, n: usize) -> Vec<Duration> {
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = Instant::now();
+            self.dc.send(BytesMut::from(&[b'a' + (i % 26) as u8][..])).await.expect("send a keystroke");
+            loop {
+                match tokio::time::timeout(Duration::from_secs(5), self.dc.poll()).await {
+                    Ok(Some(DataChannelEvent::OnMessage(_))) => break,
+                    Ok(Some(_)) => continue,
+                    _ => panic!("no echo for keystroke {i}"),
+                }
+            }
+            out.push(t.elapsed());
+        }
+        out
+    }
+}
+
+/// A TCP echo server, standing in for sshd and the pty.
+pub async fn echo_server() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let _ = s.set_nodelay(true);
+                let mut buf = [0u8; 4096];
+                loop {
+                    match s.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => {
+                            if s.write_all(&buf[..n]).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+pub fn median(mut d: Vec<Duration>) -> Duration {
+    d.sort();
+    d[d.len() / 2]
+}
+
+/// Whether anything answers on a TCP address, for sshd's readiness.
+pub async fn answers(addr: SocketAddr) -> bool {
+    TcpStream::connect(addr).await.is_ok()
+}

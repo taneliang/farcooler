@@ -1,0 +1,344 @@
+//! TURN over TCP and TLS for the runner, which webrtc-rs 0.21.1 lacks.
+//!
+//! webrtc-rs skips every `turns:` and `?transport=tcp` server
+//! (`webrtc-0.21.1/src/peer_connection/transport/turn_relayer.rs:272-279`): its
+//! TURN client is sans-IO and only the UDP sockets drive it. A runner on a
+//! network that blocks UDP (a GCP machine, a corporate network) would have no
+//! path at all. So each such server gets a [`Shim`]: a UDP socket on loopback
+//! that the library is pointed at as an ordinary `turn:127.0.0.1:<port>`
+//! server, and that carries every datagram to the real server over TCP or TLS,
+//! framed as RFC 8656 section 12.5 asks. The library's TURN client runs
+//! unchanged; it never knows the hop to the server is a stream.
+//!
+//! Why this rather than patching webrtc-rs or using libdatachannel is in
+//! `reports/ov-1535/report.md`.
+//!
+//! What it exposes: a UDP port on 127.0.0.1 only, bound when a session's offer
+//! is answered and closed when the session ends. Only this machine can reach
+//! it. It opens at most [`MAX_FLOWS`] connections, and connects to exactly the
+//! one server it was made for. Each sender gets its own connection, because a
+//! TURN allocation belongs to the five-tuple its client used.
+
+use std::collections::HashMap;
+use std::io;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpStream, UdpSocket};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+/// How many senders (TURN allocations) one shim carries.
+pub const MAX_FLOWS: usize = 8;
+/// How long the TCP connect and TLS handshake may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The largest frame either side may carry: a STUN message or ChannelData is
+/// bounded by its 16-bit length.
+const MAX_FRAME: usize = 4 + 65535 + 3;
+
+/// How the shim reaches its server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wire {
+    Tcp,
+    Tls,
+}
+
+impl Wire {
+    pub fn word(self) -> &'static str {
+        match self {
+            Wire::Tcp => "tcp",
+            Wire::Tls => "tls",
+        }
+    }
+}
+
+/// Where a shim connects, and how it checks a TLS server.
+#[derive(Clone)]
+pub struct Server {
+    pub host: String,
+    pub port: u16,
+    pub wire: Wire,
+    pub tls: Arc<rustls::ClientConfig>,
+}
+
+/// One loopback TURN port. Dropping it closes the port and every connection.
+pub struct Shim {
+    local: SocketAddr,
+    task: JoinHandle<()>,
+}
+
+impl Shim {
+    /// The loopback address to hand webrtc-rs as a `turn:` server.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local
+    }
+
+    pub async fn start(server: Server) -> io::Result<Shim> {
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await?);
+        let local = socket.local_addr()?;
+        let task = tokio::spawn(run(socket, server));
+        Ok(Shim { local, task })
+    }
+}
+
+impl Drop for Shim {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn run(socket: Arc<UdpSocket>, server: Server) {
+    // Each flow's task is aborted when this map drops it, so aborting this
+    // task (dropping the [`Shim`]) closes every connection at once.
+    let mut flows: HashMap<SocketAddr, (mpsc::Sender<Vec<u8>>, Flows)> = HashMap::new();
+    let mut buf = vec![0u8; 65536];
+    loop {
+        // No check on the sender's address: the socket is bound to 127.0.0.1,
+        // which only this machine can send to. Another local process could
+        // send here too, but every flow it opened would still need this
+        // session's TURN credentials, and there are at most MAX_FLOWS.
+        let Ok((n, from)) = socket.recv_from(&mut buf).await else { continue };
+        flows.retain(|_, (_, task)| !task.0.iter().all(|t| t.is_finished()));
+        if !flows.contains_key(&from) {
+            if flows.len() >= MAX_FLOWS {
+                continue;
+            }
+            let (tx, rx) = mpsc::channel(256);
+            let task = tokio::spawn(flow(socket.clone(), from, server.clone(), rx));
+            flows.insert(from, (tx, Flows(vec![task])));
+        }
+        if let Some((tx, _)) = flows.get(&from) {
+            // A full queue drops the datagram, as a congested UDP path would.
+            let _ = tx.try_send(buf[..n].to_vec());
+        }
+    }
+}
+
+struct Flows(Vec<JoinHandle<()>>);
+impl Drop for Flows {
+    fn drop(&mut self) {
+        for t in &self.0 {
+            t.abort();
+        }
+    }
+}
+
+async fn flow(socket: Arc<UdpSocket>, client: SocketAddr, server: Server, mut rx: mpsc::Receiver<Vec<u8>>) {
+    let connected = tokio::time::timeout(CONNECT_TIMEOUT, connect(&server)).await;
+    let stream = match connected {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, host = %server.host, port = server.port, wire = server.wire.word(), "TURN server unreachable");
+            return;
+        }
+        Err(_) => {
+            tracing::warn!(host = %server.host, port = server.port, wire = server.wire.word(), "TURN server connect timed out");
+            return;
+        }
+    };
+    let (mut rd, mut wr) = tokio::io::split(stream);
+    let reader = tokio::spawn(async move {
+        let mut frames = Deframer::default();
+        let mut chunk = vec![0u8; 16 * 1024];
+        loop {
+            let n = match rd.read(&mut chunk).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => n,
+            };
+            frames.push(&chunk[..n]);
+            loop {
+                match frames.next_frame() {
+                    Ok(Some(frame)) => {
+                        let _ = socket.send_to(&frame, client).await;
+                    }
+                    Ok(None) => break,
+                    Err(NotTurn) => return,
+                }
+            }
+        }
+    });
+    let _guard = Flows(vec![reader]);
+    while let Some(datagram) = rx.recv().await {
+        let Some(framed) = frame_for_stream(&datagram) else { continue };
+        if wr.write_all(&framed).await.is_err() {
+            return;
+        }
+    }
+}
+
+trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+
+async fn connect(server: &Server) -> io::Result<Box<dyn Stream>> {
+    let tcp = TcpStream::connect((server.host.as_str(), server.port)).await?;
+    tcp.set_nodelay(true)?;
+    match server.wire {
+        Wire::Tcp => Ok(Box::new(tcp)),
+        Wire::Tls => {
+            let name = rustls::pki_types::ServerName::try_from(server.host.clone())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a TLS server name"))?;
+            let tls = tokio_rustls::TlsConnector::from(server.tls.clone()).connect(name, tcp).await?;
+            Ok(Box::new(tls))
+        }
+    }
+}
+
+/// A rustls client config that trusts the public web roots.
+pub fn public_roots() -> Arc<rustls::ClientConfig> {
+    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    with_roots(roots)
+}
+
+/// A rustls client config that trusts `roots`, on the `ring` provider.
+pub fn with_roots(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Arc::new(config)
+}
+
+/// Whether a datagram is ChannelData rather than STUN: a channel number in
+/// 0x4000-0x4FFF (RFC 8656 section 12). STUN starts with two zero bits.
+fn is_channel_data(first: u8) -> bool {
+    (0x40..=0x4f).contains(&first)
+}
+
+/// A datagram from the TURN client, as it goes on the stream: STUN as is,
+/// ChannelData padded to a multiple of four (RFC 8656 section 12.5). `None`
+/// for anything that is neither, or whose length field disagrees with it.
+pub fn frame_for_stream(datagram: &[u8]) -> Option<Vec<u8>> {
+    if datagram.len() < 4 {
+        return None;
+    }
+    let declared = u16::from_be_bytes([datagram[2], datagram[3]]) as usize;
+    if is_channel_data(datagram[0]) {
+        let body = 4 + declared;
+        if datagram.len() < body {
+            return None;
+        }
+        let mut out = datagram[..body].to_vec();
+        out.resize(body.div_ceil(4) * 4, 0);
+        Some(out)
+    } else if datagram[0] & 0xc0 == 0 {
+        (datagram.len() == 20 + declared).then(|| datagram.to_vec())
+    } else {
+        None
+    }
+}
+
+/// The server's stream is not TURN framing, so the connection must close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotTurn;
+
+/// Splits the server's stream back into datagrams.
+#[derive(Default)]
+pub struct Deframer {
+    buf: Vec<u8>,
+}
+
+impl Deframer {
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    /// The next whole datagram, `Ok(None)` until one has arrived, or `Err`
+    /// when the stream is not TURN framing and the connection must close.
+    pub fn next_frame(&mut self) -> Result<Option<Vec<u8>>, NotTurn> {
+        if self.buf.len() < 4 {
+            return Ok(None);
+        }
+        let declared = u16::from_be_bytes([self.buf[2], self.buf[3]]) as usize;
+        let (datagram, on_wire) = if is_channel_data(self.buf[0]) {
+            (4 + declared, (4 + declared).div_ceil(4) * 4)
+        } else if self.buf[0] & 0xc0 == 0 {
+            (20 + declared, 20 + declared)
+        } else {
+            return Err(NotTurn);
+        };
+        if on_wire > MAX_FRAME {
+            return Err(NotTurn);
+        }
+        if self.buf.len() < on_wire {
+            return Ok(None);
+        }
+        let frame = self.buf[..datagram].to_vec();
+        self.buf.drain(..on_wire);
+        Ok(Some(frame))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stun(body_len: u16) -> Vec<u8> {
+        let mut m = vec![0x00, 0x01];
+        m.extend_from_slice(&body_len.to_be_bytes());
+        m.extend_from_slice(&[0x21, 0x12, 0xa4, 0x42]);
+        m.extend_from_slice(&[7u8; 12]);
+        m.extend(std::iter::repeat_n(9u8, body_len as usize));
+        m
+    }
+
+    fn channel_data(len: u16) -> Vec<u8> {
+        let mut m = vec![0x40, 0x00];
+        m.extend_from_slice(&len.to_be_bytes());
+        m.extend(std::iter::repeat_n(5u8, len as usize));
+        m
+    }
+
+    #[test]
+    fn channel_data_is_padded_on_the_stream_and_unpadded_off_it() {
+        let cd = channel_data(5);
+        let framed = frame_for_stream(&cd).unwrap();
+        assert_eq!(framed.len(), 12, "4 header + 5 data, padded to 12");
+        let mut d = Deframer::default();
+        d.push(&framed);
+        assert_eq!(d.next_frame(), Ok(Some(cd)));
+        assert_eq!(d.next_frame(), Ok(None));
+    }
+
+    #[test]
+    fn frames_split_and_joined_anyhow_come_out_whole_and_in_order() {
+        let a = stun(8);
+        let b = channel_data(3);
+        let c = stun(0);
+        let mut wire = frame_for_stream(&a).unwrap();
+        wire.extend(frame_for_stream(&b).unwrap());
+        wire.extend(frame_for_stream(&c).unwrap());
+        for cut in 1..wire.len() {
+            let mut d = Deframer::default();
+            let mut out = Vec::new();
+            for part in [&wire[..cut], &wire[cut..]] {
+                d.push(part);
+                while let Some(f) = d.next_frame().unwrap() {
+                    out.push(f);
+                }
+            }
+            assert_eq!(out, vec![a.clone(), b.clone(), c.clone()], "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn a_stream_that_is_not_turn_closes() {
+        let mut d = Deframer::default();
+        d.push(b"SSH-2.0-OpenSSH_10.2\r\n");
+        assert_eq!(d.next_frame(), Err(NotTurn));
+        let mut d = Deframer::default();
+        d.push(&[0xff, 0, 0, 0]);
+        assert_eq!(d.next_frame(), Err(NotTurn));
+    }
+
+    #[test]
+    fn a_datagram_whose_length_lies_is_not_sent() {
+        let mut s = stun(8);
+        s.pop();
+        assert_eq!(frame_for_stream(&s), None);
+        assert_eq!(frame_for_stream(&[0x80, 0, 0, 0]), None);
+        assert_eq!(frame_for_stream(&channel_data(4)[..6]), None);
+    }
+}

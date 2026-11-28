@@ -64,6 +64,11 @@ farcooler-review.workspace = true
 # serves nothing but fails with one named error rather than silently opening
 # an empty allowlist to the world. See `allowlist::start_tunnel`.
 farcooler-tailcat.workspace = true
+# Web sessions over WebRTC (ov-1535): the browser's data channel, spliced to
+# sshd on loopback. `async-trait` is for its `Enrollment` hook, and is already
+# in the lock through webrtc-rs.
+farcooler-rtc.workspace = true
+async-trait = "0.1"
 sha2 = "0.10"
 # Step-up (ov-856): the runner checks a device's ECDSA P-256 signature, and a
 # passkey's, with the RustCrypto crates the web client already signs with,

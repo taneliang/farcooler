@@ -6,12 +6,19 @@
 its examples, tests and dev-dependencies (their sources are not copied), and
 used through `[patch.crates-io]` in the workspace `Cargo.toml`.
 
-It carries one change, in its own commit so `git log -p` on this folder shows
-it alone: `PeerConnectionDriver::poll_writes` drains the TURN relayer again
-after the core's packets are handed to it. Upstream drains the relayer first
-(step 1.b) and only then passes the core's writes to it (step 1.c), so a packet
-bound for a relayed candidate sat in the TURN client until the driver next
-woke. Measured through a loopback TURN server: a keystroke's echo took 202 ms
-on every relayed path before the change.
+It carries one fix, in `src/peer_connection/driver.rs`, kept out of the
+pristine copy's commit so `git log -p` on this folder shows it alone. Upstream,
+a relayed packet waited for the driver's next wake, about 200 ms on an idle
+connection, in both directions:
+
+- **Out.** `poll_writes` drains the TURN relayer first (step 1.b) and only
+  then hands it the core's packets (step 1.c). The fix drains it again after
+  1.c.
+- **In.** `handle_read` unwrapped a packet from the TURN server but left it
+  for `poll_reads`, which runs after `poll_writes`, so the reply waited for
+  the next wake. The fix hands it to the core at once, as a direct UDP read is.
+
+Measured through a loopback TURN server: a keystroke's echo took 202 ms on
+every relayed path before the fix, and 0.2 ms after.
 
 Drop this copy and the patch once upstream releases the fix.

@@ -1,0 +1,46 @@
+[package]
+name = "farcooler-rtc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "farcooler_rtc"
+path = "src/lib.rs"
+
+# The runner's end of a web session (ov-1535): answer a WebRTC offer the relay
+# carries, and splice the data channel to this runner's own sshd on loopback.
+#
+# Its own crate so the daemon's other tests do not rebuild webrtc-rs, and so
+# the network entry to the runner is one small tree a review can read whole.
+#
+# `webrtc` is pinned exactly: 0.21.1 is the version the ov-1502 spike measured,
+# and its TURN client is the thing `turn_tcp.rs` is written against.
+#
+# TLS is rustls on `ring`, the provider the rest of the lock already builds
+# (through reqwest), so this adds no second crypto backend.
+[dependencies]
+webrtc = "=0.21.1"
+# For `MulticastDnsMode`, which `webrtc` does not re-export. The same version
+# `webrtc` itself links, so no second copy is built.
+rtc = "=0.21.1"
+async-trait = "0.1"
+bytes.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+tracing.workspace = true
+webpki-roots = "1"
+
+[dev-dependencies]
+hmac = "0.12"
+sha1 = "0.10"
+crc32fast = "1"
+tempfile = "3"
+tracing-subscriber.workspace = true

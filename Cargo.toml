@@ -17,6 +17,7 @@ members = [
     "crates/review",
     "crates/client",
     "crates/daemon-contracts",
+    "crates/rtc",
     "crates/daemon",
     "crates/cli",
     "crates/android",
@@ -45,6 +46,7 @@ farcooler-review = { path = "crates/review" }
 farcooler-client = { path = "crates/client" }
 farcooler-daemon-contracts = { path = "crates/daemon-contracts" }
 farcooler-daemon = { path = "crates/daemon" }
+farcooler-rtc = { path = "crates/rtc" }
 
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "process", "sync", "time", "signal", "fs"] }
 # The only HTTPS client in the workspace, and it exists for exactly one call:
@@ -97,3 +99,10 @@ debug = "line-tables-only"
 # rust-cache like any dependency.
 [profile.dev.package."*"]
 opt-level = 2
+
+# webrtc-rs 0.21.1 with one fix: its driver drained the TURN client before
+# handing it the packets to relay, so every relayed packet waited for the next
+# wake, about 200 ms (ov-1535). The pristine copy and the fix are separate
+# commits; see crates/rtc/vendor/README.md.
+[patch.crates-io]
+webrtc = { path = "crates/rtc/vendor/webrtc-0.21.1" }

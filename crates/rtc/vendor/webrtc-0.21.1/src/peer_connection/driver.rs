@@ -1216,6 +1216,21 @@ where
     async fn handle_read(&mut self, msg: TaggedBytesMut) -> Result<()> {
         if self.turn_relayer.is_turn_message(&msg) {
             self.turn_relayer.handle_read(msg)?;
+            // (farcooler, ov-1535) Hand the unwrapped packet to the core now, as
+            // a direct UDP read is, so the loop's next poll_writes sends its
+            // reply. Left to poll_reads (3.a), which runs after poll_writes, a
+            // reply to a relayed ICE check or SCTP packet waited for the next
+            // wake: relayed round trips read 200 to 400 ms on loopback.
+            let mut relayed = Vec::new();
+            while let Some(message) = self.turn_relayer.poll_read() {
+                relayed.push(message);
+            }
+            if !relayed.is_empty() {
+                let mut core = self.inner.core.lock().await;
+                for message in relayed {
+                    core.handle_read(message)?;
+                }
+            }
         } else if self.stun_gatherer.is_stun_message(&msg) {
             self.stun_gatherer.handle_read(msg)?;
         } else {
@@ -1950,6 +1965,22 @@ where
         }
 
         // 1.b turn_relayer poll_write()
+        self.flush_turn_relayer_writes().await;
+
+        // 1.c peer_connection poll_write() - Send all outgoing packets, coalescing
+        // consecutive same-destination datagrams into single UDP GSO syscalls.
+        let writes = Self::drain_core_writes(self.inner.clone()).await;
+        self.flush_writes(writes).await;
+
+        // 1.d (farcooler, ov-1535) 1.c handed every packet bound for a relayed
+        // candidate to its TURN client; send those now. Without this they waited
+        // for the driver's next wake, about 200 ms on an idle connection.
+        self.flush_turn_relayer_writes().await;
+
+        Ok(())
+    }
+
+    async fn flush_turn_relayer_writes(&mut self) {
         while let Some(msg) = self.turn_relayer.poll_write() {
             let four_tuple: FourTuple = FourTuple::from(&msg.transport);
             if let Err(err) = self.handle_write(msg).await {
@@ -1968,13 +1999,6 @@ where
                 }
             }
         }
-
-        // 1.c peer_connection poll_write() - Send all outgoing packets, coalescing
-        // consecutive same-destination datagrams into single UDP GSO syscalls.
-        let writes = Self::drain_core_writes(self.inner.clone()).await;
-        self.flush_writes(writes).await;
-
-        Ok(())
     }
 
     /// Send a drained batch of outgoing packets, coalescing maximal runs of

@@ -53,7 +53,7 @@ impl Quiet {
             return false;
         };
         // What each process used since the last look; a new one's whole time. One that has ended takes nothing back.
-        self.used += cpu.iter().map(|(pid, time)| time.saturating_sub(before.get(pid).copied().unwrap_or_default())).sum();
+        self.used += cpu.iter().map(|(pid, time)| time.saturating_sub(before.get(pid).copied().unwrap_or_default())).sum::<Duration>();
         let quiet = now.saturating_sub(self.since);
         // An idle terminal program still wakes now and then: up to 2% of one core, or three seconds in all.
         if output != self.output || self.used > (quiet / 50).max(Duration::from_secs(3)) {

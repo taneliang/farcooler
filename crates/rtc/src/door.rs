@@ -1,0 +1,553 @@
+//! The runner's door: answer an offer from an enrolled device, and splice its
+//! data channel to sshd on loopback.
+//!
+//! What listens, and when (the ticket's third acceptance item):
+//!
+//! - Nothing before an offer. The relay link is an outbound WebSocket.
+//! - An offer is checked first: its fingerprints must match one of our
+//!   `authorized_keys` lines ([`Enrollment`]). A miss is answered `end
+//!   not_enrolled` and binds nothing.
+//! - A checked offer gets one peer connection: one UDP socket, bound to
+//!   0.0.0.0 on an ephemeral port. ICE answers only STUN checks that carry this
+//!   session's random ufrag and are signed with its password; DTLS then
+//!   accepts only the certificate whose fingerprint the offer carried.
+//! - mDNS is off, so no multicast socket is opened, and no ICE-TCP listener
+//!   is configured.
+//! - TURN over TCP or TLS adds one UDP port on 127.0.0.1 per such server
+//!   (`turn_tcp.rs`).
+//! - Every one of those closes when the session ends: the browser's `end`,
+//!   the SSH stream ending, the device's line going ([`Config::recheck`]), the
+//!   connection failing, or no data channel within [`Config::open_timeout`].
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bytes::BytesMut;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use webrtc::data_channel::{DataChannel, DataChannelEvent};
+use webrtc::peer_connection::{
+    MediaEngine, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
+    RTCIceCandidateInit, RTCIceTransportPolicy, RTCPeerConnectionIceEvent, RTCPeerConnectionState,
+    RTCSessionDescription, RTCStatsReportEntry, Registry, SettingEngineBuilder, StatsSelector,
+    register_default_interceptors,
+};
+
+use crate::ice;
+use crate::signal::{Inbound, Outbound, reason};
+
+/// Whether a device may open a session here.
+#[async_trait::async_trait]
+pub trait Enrollment: Send + Sync + 'static {
+    /// The enrolled device, by its `client_id`, whose `authorized_keys` line
+    /// carries one of these fingerprints; `None` when no line of ours does.
+    /// Read fresh on every call: a revoke must reach the next check.
+    async fn enrolled(&self, fingerprints: &[String]) -> Option<String>;
+}
+
+/// Which addresses a session gathers on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Network {
+    /// Every interface, as a runner does.
+    Interfaces,
+    /// 127.0.0.1 alone, host candidate included. For tests on a machine whose
+    /// firewall holds incoming UDP to an unsigned binary.
+    Loopback,
+}
+
+#[derive(Clone)]
+pub struct Config {
+    /// sshd on loopback, where the data channel is delivered.
+    pub sshd: SocketAddr,
+    /// The most sessions at once. An offer past it is answered `end busy`.
+    pub max_sessions: usize,
+    /// From the offer to an open data channel.
+    pub open_timeout: Duration,
+    /// How often a live session re-checks that its device is still enrolled.
+    pub recheck: Duration,
+    /// How a TLS TURN server's certificate is checked.
+    pub tls: Arc<rustls::ClientConfig>,
+    pub network: Network,
+    /// Gather and use relayed candidates only. For tests and the probe, which
+    /// need to prove a relayed path.
+    pub relay_only: bool,
+    /// Told each session's path once it connects, beside the log line. For
+    /// tests and the probe.
+    pub paths: Option<mpsc::UnboundedSender<(String, Path)>>,
+}
+
+impl Config {
+    pub fn new(sshd: SocketAddr) -> Config {
+        Config {
+            sshd,
+            max_sessions: 16,
+            open_timeout: Duration::from_secs(30),
+            recheck: Duration::from_secs(10),
+            tls: crate::turn_tcp::public_roots(),
+            network: Network::Interfaces,
+            relay_only: false,
+            paths: None,
+        }
+    }
+}
+
+/// How long an `ice_servers` waits for its offer.
+const PENDING_TTL: Duration = Duration::from_secs(60);
+/// How many sessions may hold `ice_servers` with no offer yet.
+const MAX_PENDING: usize = 64;
+/// How many remote candidates a session takes.
+const MAX_REMOTE_CANDIDATES: usize = 64;
+/// How long sshd's loopback connect may take.
+const SSHD_CONNECT: Duration = Duration::from_secs(5);
+/// The most of sshd's output a session holds that the browser has not yet
+/// acknowledged. Past it the splice stops reading sshd, so TCP pushes back on
+/// sshd. Without a limit webrtc-rs never blocks a send, and a browser that
+/// stalls (a dead network, a suspended tab) would have the runner buffer
+/// sshd's output until ICE gave up.
+const SEND_BUFFER: usize = 1024 * 1024;
+
+struct IceServers {
+    urls: Vec<String>,
+    username: Option<String>,
+    credential: Option<String>,
+    at: Instant,
+}
+
+enum Cmd {
+    Candidate(RTCIceCandidateInit),
+    /// The browser ended it; nothing is sent back.
+    PeerEnded(String),
+}
+
+struct Live {
+    cmds: mpsc::Sender<Cmd>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+struct Inner {
+    config: Config,
+    enrollment: Arc<dyn Enrollment>,
+    out: mpsc::Sender<Outbound>,
+    sessions: Mutex<HashMap<String, Live>>,
+    pending: Mutex<HashMap<String, IceServers>>,
+}
+
+/// One per runner. Cheap to clone.
+#[derive(Clone)]
+pub struct Door {
+    inner: Arc<Inner>,
+}
+
+impl Door {
+    /// A door whose answers, candidates and ends go to `out`.
+    pub fn new(config: Config, enrollment: Arc<dyn Enrollment>, out: mpsc::Sender<Outbound>) -> Door {
+        Door {
+            inner: Arc::new(Inner {
+                config,
+                enrollment,
+                out,
+                sessions: Mutex::new(HashMap::new()),
+                pending: Mutex::new(HashMap::new()),
+            }),
+        }
+    }
+
+    /// How many sessions are up.
+    pub fn live(&self) -> usize {
+        self.inner.sessions.lock().unwrap().len()
+    }
+
+    /// End every session, as the runner stops.
+    pub fn close_all(&self) {
+        let live: Vec<Live> = self.inner.sessions.lock().unwrap().drain().map(|(_, l)| l).collect();
+        for l in live {
+            l.task.abort();
+        }
+    }
+
+    /// Act on one message from the relay.
+    pub async fn handle(&self, msg: Inbound) {
+        match msg {
+            Inbound::IceServers { session, urls, username, credential, .. } => {
+                if self.inner.sessions.lock().unwrap().contains_key(&session) {
+                    return;
+                }
+                let mut pending = self.inner.pending.lock().unwrap();
+                pending.retain(|_, p| p.at.elapsed() < PENDING_TTL);
+                if pending.len() >= MAX_PENDING && !pending.contains_key(&session) {
+                    return;
+                }
+                pending.insert(session, IceServers { urls, username, credential, at: Instant::now() });
+            }
+            Inbound::Offer { session, sdp, device } => self.offer(session, sdp, device.fingerprints).await,
+            Inbound::Candidate { session, candidate, sdp_mid, sdp_mline_index } => {
+                if candidate.is_empty() {
+                    return;
+                }
+                let init = RTCIceCandidateInit { candidate, sdp_mid, sdp_mline_index, ..Default::default() };
+                if let Some(live) = self.inner.sessions.lock().unwrap().get(&session) {
+                    let _ = live.cmds.try_send(Cmd::Candidate(init));
+                }
+            }
+            Inbound::End { session, reason } => {
+                if let Some(live) = self.inner.sessions.lock().unwrap().get(&session) {
+                    let _ = live.cmds.try_send(Cmd::PeerEnded(reason));
+                }
+            }
+        }
+    }
+
+    async fn offer(&self, session: String, sdp: String, fingerprints: Vec<String>) {
+        let inner = &self.inner;
+        if inner.sessions.lock().unwrap().contains_key(&session) {
+            return;
+        }
+        let ice = inner.pending.lock().unwrap().remove(&session);
+        let Some(client_id) = inner.enrollment.enrolled(&fingerprints).await else {
+            tracing::info!(session = %session, "refused a web session offer from a device not enrolled here");
+            // `try_send`, never `send().await`: the relay link calls this and is
+            // also the only reader of `out`, so waiting on a full queue here
+            // would stall the link for good.
+            let _ = inner.out.try_send(Outbound::End { session, reason: reason::NOT_ENROLLED.into() });
+            return;
+        };
+        let (cmds, rx) = mpsc::channel(MAX_REMOTE_CANDIDATES + 4);
+        {
+            let mut sessions = inner.sessions.lock().unwrap();
+            if sessions.contains_key(&session) {
+                return;
+            }
+            if sessions.len() >= inner.config.max_sessions {
+                drop(sessions);
+                let _ = inner.out.try_send(Outbound::End { session, reason: reason::BUSY.into() });
+                return;
+            }
+            let run = Session {
+                inner: inner.clone(),
+                id: session.clone(),
+                client_id,
+                fingerprints,
+                started: Instant::now(),
+            };
+            let task = tokio::spawn(run.run(sdp, ice, rx));
+            sessions.insert(session, Live { cmds, task });
+        }
+    }
+}
+
+enum Event {
+    Candidate(RTCIceCandidateInit),
+    State(RTCPeerConnectionState),
+    Channel(Arc<dyn DataChannel>),
+}
+
+struct Handler(mpsc::UnboundedSender<Event>);
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for Handler {
+    async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+        if let Ok(init) = event.candidate.to_json() {
+            let _ = self.0.send(Event::Candidate(init));
+        }
+    }
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        let _ = self.0.send(Event::State(state));
+    }
+    async fn on_data_channel(&self, dc: Arc<dyn DataChannel>) {
+        let _ = self.0.send(Event::Channel(dc));
+    }
+}
+
+struct Session {
+    inner: Arc<Inner>,
+    id: String,
+    client_id: String,
+    fingerprints: Vec<String>,
+    started: Instant,
+}
+
+/// How a session ended: what to tell the relay, if anything, and why.
+struct Ending {
+    reason: String,
+    tell_peer: bool,
+}
+
+impl Session {
+    async fn run(self, sdp: String, ice: Option<IceServers>, cmds: mpsc::Receiver<Cmd>) {
+        let mut path = None;
+        let ending = self.serve(sdp, ice, cmds, &mut path).await;
+        let held = self.started.elapsed();
+        match &path {
+            Some(p) => tracing::info!(
+                session = %self.id, device = %self.client_id, reason = %ending.reason,
+                path = %p.kind, wire = %p.wire, rtt_ms = p.rtt_ms, held_s = held.as_secs(),
+                "web session ended"
+            ),
+            None => tracing::info!(
+                session = %self.id, device = %self.client_id, reason = %ending.reason, held_s = held.as_secs(),
+                "web session ended before it connected"
+            ),
+        }
+        self.inner.sessions.lock().unwrap().remove(&self.id);
+        if ending.tell_peer {
+            let _ = self.inner.out.send(Outbound::End { session: self.id.clone(), reason: ending.reason }).await;
+        }
+    }
+
+    async fn serve(&self, sdp: String, ice: Option<IceServers>, mut cmds: mpsc::Receiver<Cmd>, path: &mut Option<Path>) -> Ending {
+        let end = |r: &str| Ending { reason: r.to_string(), tell_peer: true };
+        let config = &self.inner.config;
+        let plan = match &ice {
+            Some(i) => ice::plan(&i.urls, i.username.as_deref(), i.credential.as_deref(), &config.tls).await,
+            None => ice::plan(&[], None, None, &config.tls).await,
+        };
+        let (events_tx, mut events) = mpsc::unbounded_channel();
+        let pc = match build(config, &plan, events_tx).await {
+            Ok(pc) => pc,
+            Err(error) => {
+                tracing::warn!(%error, session = %self.id, "could not make a peer connection");
+                return end(reason::FAILED);
+            }
+        };
+        // Whatever happens below, the connection and its sockets close here.
+        let _close = CloseOnDrop(pc.clone());
+
+        // webrtc-rs gives its own candidates an empty sdpMid, which a browser
+        // refuses; a data-only session has one m-line, so name the offer's.
+        let mid = sdp.lines().find_map(|l| l.trim().strip_prefix("a=mid:")).unwrap_or("0").to_string();
+        let offer = match RTCSessionDescription::offer(sdp) {
+            Ok(offer) => offer,
+            Err(_) => return end(reason::BAD_OFFER),
+        };
+        if let Err(error) = pc.set_remote_description(offer).await {
+            tracing::info!(%error, session = %self.id, "refused an offer");
+            return end(reason::BAD_OFFER);
+        }
+        let answer = match pc.create_answer(None).await {
+            Ok(a) => a,
+            Err(_) => return end(reason::BAD_OFFER),
+        };
+        if pc.set_local_description(answer).await.is_err() {
+            return end(reason::BAD_OFFER);
+        }
+        let Some(local) = pc.local_description().await else { return end(reason::FAILED) };
+        let _ = self.inner.out.send(Outbound::Answer { session: self.id.clone(), sdp: local.sdp }).await;
+
+        let open_by = tokio::time::Instant::now() + config.open_timeout;
+        let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + config.recheck, config.recheck);
+        let (spliced_tx, mut spliced) = mpsc::channel::<&'static str>(1);
+        let mut splicing = false;
+        let mut remote_candidates = 0usize;
+        let mut log_path_at: Option<tokio::time::Instant> = None;
+
+        loop {
+            tokio::select! {
+                cmd = cmds.recv() => match cmd {
+                    Some(Cmd::Candidate(init)) => {
+                        remote_candidates += 1;
+                        if remote_candidates > MAX_REMOTE_CANDIDATES {
+                            continue;
+                        }
+                        if let Err(error) = pc.add_ice_candidate(init).await {
+                            tracing::debug!(%error, session = %self.id, "skipped a remote candidate");
+                        }
+                    }
+                    Some(Cmd::PeerEnded(r)) => return Ending { reason: format!("peer: {r}"), tell_peer: false },
+                    None => return Ending { reason: "runner stopping".into(), tell_peer: false },
+                },
+                event = events.recv() => match event {
+                    Some(Event::Candidate(init)) => {
+                        let _ = self.inner.out.send(Outbound::Candidate {
+                            session: self.id.clone(),
+                            candidate: init.candidate,
+                            sdp_mid: init.sdp_mid.filter(|m| !m.is_empty()).or_else(|| Some(mid.clone())),
+                            sdp_mline_index: init.sdp_mline_index.or(Some(0)),
+                        }).await;
+                    }
+                    Some(Event::State(RTCPeerConnectionState::Connected)) => {
+                        log_path_at = Some(tokio::time::Instant::now() + Duration::from_millis(500));
+                    }
+                    Some(Event::State(RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed)) => {
+                        return end(reason::FAILED);
+                    }
+                    Some(Event::State(_)) => {}
+                    Some(Event::Channel(dc)) => {
+                        let label = dc.label().await.unwrap_or_default();
+                        if splicing || label != "ssh" {
+                            tracing::info!(session = %self.id, label = %label, "closed a data channel that is not the session's ssh");
+                            let _ = dc.close().await;
+                            continue;
+                        }
+                        let tcp = match tokio::time::timeout(SSHD_CONNECT, TcpStream::connect(config.sshd)).await {
+                            Ok(Ok(tcp)) => tcp,
+                            _ => {
+                                tracing::warn!(session = %self.id, sshd = %config.sshd, "sshd did not answer on loopback");
+                                let _ = dc.close().await;
+                                return end(reason::NO_SSHD);
+                            }
+                        };
+                        splicing = true;
+                        let done = spliced_tx.clone();
+                        tokio::spawn(async move {
+                            splice(dc, tcp).await;
+                            let _ = done.send(reason::CLOSED).await;
+                        });
+                    }
+                    None => return end(reason::FAILED),
+                },
+                Some(r) = spliced.recv() => return end(r),
+                _ = tokio::time::sleep_until(open_by), if !splicing => return end(reason::TIMEOUT),
+                _ = tokio::time::sleep_until(log_path_at.unwrap_or(open_by)), if log_path_at.is_some() => {
+                    log_path_at = None;
+                    *path = selected_path(&*pc, &plan.via).await;
+                    if let (Some(p), Some(tell)) = (path.as_ref(), &config.paths) {
+                        let _ = tell.send((self.id.clone(), p.clone()));
+                    }
+                    match path {
+                        Some(p) => tracing::info!(
+                            session = %self.id, device = %self.client_id, path = %p.kind, wire = %p.wire,
+                            rtt_ms = p.rtt_ms, connect_ms = self.started.elapsed().as_millis() as u64,
+                            "web session connected"
+                        ),
+                        None => tracing::info!(session = %self.id, "web session connected; no selected pair to report"),
+                    }
+                }
+                _ = recheck.tick() => {
+                    if self.inner.enrollment.enrolled(&self.fingerprints).await.as_deref() != Some(self.client_id.as_str()) {
+                        return end(reason::REVOKED);
+                    }
+                    if path.is_some() {
+                        // Keep the round trip current for the line logged at the end.
+                        if let Some(p) = selected_path(&*pc, &plan.via).await {
+                            *path = Some(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct CloseOnDrop(Arc<dyn PeerConnection>);
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        let pc = self.0.clone();
+        tokio::spawn(async move {
+            let _ = pc.close().await;
+        });
+    }
+}
+
+async fn build(config: &Config, plan: &ice::Plan, events: mpsc::UnboundedSender<Event>) -> webrtc::error::Result<Arc<dyn PeerConnection>> {
+    let mut media = MediaEngine::default();
+    let registry = register_default_interceptors(Registry::new(), &mut media)?;
+    let mut rtc = RTCConfigurationBuilder::new().with_ice_servers(plan.servers.clone());
+    if config.relay_only {
+        rtc = rtc.with_ice_transport_policy(RTCIceTransportPolicy::Relay);
+    }
+    let mut settings = SettingEngineBuilder::new().with_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled);
+    let bind = match config.network {
+        Network::Interfaces => "0.0.0.0:0",
+        Network::Loopback => {
+            settings = settings.with_include_loopback_candidate(true);
+            "127.0.0.1:0"
+        }
+    };
+    let runtime = webrtc::runtime::default_runtime().ok_or_else(|| webrtc::error::Error::Other("no async runtime".into()))?;
+    let pc = PeerConnectionBuilder::new()
+        .with_configuration(rtc.build())
+        .with_media_engine(media)
+        .with_interceptor_registry(registry)
+        .with_setting_engine(settings.build())
+        .with_handler(Arc::new(Handler(events)))
+        .with_runtime(runtime)
+        .with_udp_addrs(vec![bind])
+        .with_data_channel_send_buffer_limit(SEND_BUFFER)
+        .build()
+        .await?;
+    Ok(Arc::new(pc))
+}
+
+/// Data channel to sshd and back, until either side ends.
+async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream) {
+    let _ = tcp.set_nodelay(true);
+    let (mut rd, mut wr) = tcp.into_split();
+    let out = dc.clone();
+    let mut to_peer = tokio::spawn(async move {
+        let mut buf = vec![0u8; 16 * 1024];
+        loop {
+            match rd.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if out.send(BytesMut::from(&buf[..n])).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    loop {
+        tokio::select! {
+            ev = dc.poll() => match ev {
+                Some(DataChannelEvent::OnMessage(m)) => {
+                    if wr.write_all(&m.data).await.is_err() {
+                        break;
+                    }
+                }
+                Some(DataChannelEvent::OnClose) | None => break,
+                Some(_) => {}
+            },
+            _ = &mut to_peer => break,
+        }
+    }
+    to_peer.abort();
+    let _ = dc.close().await;
+}
+
+/// The path a connected session took, as logged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Path {
+    /// `host`, `srflx`, `prflx` or `relay`: the runner's end of the pair,
+    /// or the browser's when the runner's is a host or peer-reflexive one
+    /// and the browser's is relayed, so a relay on either side reads `relay`.
+    pub kind: String,
+    /// `udp`, or for the runner's own relay, how it reaches its TURN server.
+    pub wire: String,
+    /// The ICE round trip on the selected pair.
+    pub rtt_ms: f64,
+}
+
+async fn selected_path(pc: &dyn PeerConnection, via: &HashMap<u16, ice::Url>) -> Option<Path> {
+    let report = pc.get_stats(Instant::now(), StatsSelector::None).await;
+    let selected = report.transport().map(|t| t.selected_candidate_pair_id.clone()).filter(|id| !id.is_empty());
+    let pair = report
+        .candidate_pairs()
+        .find(|p| Some(&p.stats.id) == selected.as_ref())
+        .or_else(|| report.candidate_pairs().find(|p| p.nominated))?;
+    // webrtc-rs 0.21.1 names a candidate's entry `RTCLocalIceCandidate_<id>`
+    // while the pair refers to it as `<id>`; take either.
+    let find = |prefix: &str, id: &str| report.get(id).or_else(|| report.get(&format!("{prefix}{id}")));
+    let local = match find("RTCLocalIceCandidate_", &pair.local_candidate_id) {
+        Some(RTCStatsReportEntry::LocalCandidate(c)) => c,
+        _ => return None,
+    };
+    let remote = match find("RTCRemoteIceCandidate_", &pair.remote_candidate_id) {
+        Some(RTCStatsReportEntry::RemoteCandidate(c)) => Some(c),
+        _ => None,
+    };
+    let local_kind = local.candidate_type.to_string();
+    let remote_kind = remote.map(|c| c.candidate_type.to_string()).unwrap_or_default();
+    let kind = if local_kind == "relay" || remote_kind == "relay" { "relay".to_string() } else { local_kind.clone() };
+    let wire = if local_kind == "relay" {
+        // A shim's relay names 127.0.0.1:<port> as its server; say what it stands for.
+        let port = local.url.rsplit(':').next().and_then(|p| p.split('?').next()).and_then(|p| p.parse::<u16>().ok());
+        port.and_then(|p| via.get(&p)).map(|u| u.wire()).unwrap_or("udp").to_string()
+    } else {
+        "udp".to_string()
+    };
+    Some(Path { kind, wire, rtt_ms: pair.current_round_trip_time * 1000.0 })
+}

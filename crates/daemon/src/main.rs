@@ -362,6 +362,12 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
         }
     });
 
+    // Web sessions over WebRTC (ov-1535): an outbound socket to the relay, and
+    // nothing listening until an enrolled device's offer arrives through it.
+    // Beside the tunnel above until the web client moves over (ov-1536), and
+    // the tunnel is deleted then.
+    let _web_door = farcooler_daemon::web_door::start(&service);
+
     // One watcher for the runner, shared by every connection. Deriving activity
     // once and pushing it is the whole point: N clients must not mean N
     // processes reading the same screens.

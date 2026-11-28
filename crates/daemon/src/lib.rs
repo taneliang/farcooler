@@ -105,6 +105,7 @@ mod stream_end;
 pub mod service;
 pub mod sessions;
 pub mod tunnel_gate;
+pub mod web_door;
 pub mod shared_logins;
 pub mod session_projectors;
 pub mod stack;
