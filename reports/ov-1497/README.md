@@ -53,6 +53,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on base d9c0306c2.** ov-1509 added `AGENT_FILES` to Android's generated `Capability.kt`, which was the one conflict. The file stays deleted. The Swift and Rust halves of that change are kept, and it adds no other reference to a deleted path.
 - **New on base edf1f42fa.** ov-1434 edited five deleted files: `PlanScreens.kt`, `WorkflowRuns.kt`, `WorkflowRunsView.kt`, `PhonePlanColumn.swift` and `PlanBoardSections.swift`. All five stay deleted. The edits added Try Again to the phones' unreadable plan and workflow views. ov-1434's Mac, AgentKit, web and runner changes are kept. Two new comments that named the phone apps were reworded. So were older ones in `deadlines.rs` and `ssh.rs` that named Android code, and one in the web sleep check.
 - **New on landing base 33b4c71ef.** ov-1490 moved the browser's enrollment code from `app.ts` to a new `enrolling.ts`. The one conflict was this branch's reworded comment on `confirmJoin`. The base's `app.ts` is kept, and the new wording is in `enrolling.ts`. ov-1520 conflicted nowhere. Comments that cited iOS symbols by name, which the path searches can't see, now point at code that exists or are gone: three Mac ceremony files, the web's `copy.ts` and one in `crates/ceremony`.
+- **New on landing base ee3ddac43.** ov-1491, ov-1516 and ov-1522 add no reference to the phone apps or a deleted path. The one conflict was in `scripts/landing_policy.py`: ov-1516 added the `dependency-seed.py` row beside the `demo-host.sh` row that this branch removes. The new row is kept, and the `demo-host.sh` row stays removed.
 - **References to deleted files** in comments and live docs (AgentKit, a Mac sheet, `docs/workspaces.md`, `docs/releasing.md`, `docs/runners.md` and others). Only comment lines changed in Mac and AgentKit sources.
 - **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
 
@@ -93,27 +94,25 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-On the branch rebased onto landing base 33b4c71ef, on this Mac.
+On the branch rebased onto landing base ee3ddac43, on this Mac. Rust and Swift checks ran without this build session's `FARCOOLER_*` variables, except `FARCOOLER_BASE` where the gate needs it. With them set, the gate applies engine rules inside `landing-policy-test.py` (3 of 26 tests fail), and four held-permission tests in `farcooler-client` fail. All of them pass without the variables.
 
 | Check | Result |
 | --- | --- |
-| Landing families `wire`, `doc-comments`, `web`, with Node 24 | Pass. `web` leaves the Linux x86 wasm steps to CI, including the main and sleep browser walks |
-| Repo lints: copy, shared core, daemon layers, plan layer, file size, visual tokens, migrations, web client tree, test leak, quarantine and others from CI's static job | Pass |
-| `relay` steps, run by hand with Wrangler output in the scratch directory | Pass: 849 tests, type check and dry-run deploy |
+| Landing families `wire` and `doc-comments` | Pass. `wire` includes the gate's own tests and the workflow lint |
+| `landing-policy-test.py`, run directly | Pass: 26 tests |
+| Landing family `web`, with Node 24 | Pass. The Linux x86 wasm steps are left to CI, including the CSP and sleep browser walks |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| Rust: `farcooler-ceremony`, and the CLI test that parses `Enrollment.swift`'s comment | Pass: 8 CLI tests, and 107 in the crate (1 skipped) |
-| AgentKit tests (through `apps/macos/test.sh`) | Pass: 2,047 tests, the old floor of 2,054 minus the seven |
-| Mac tests (`apps/macos/test.sh`) | Pass: 1,953 in the main bundle (floor 1,939), and the smaller bundles |
-| `test-floor-check.py --no-drop --base 33b4c71ef` | **Fails** at the AgentKit floor, see the top |
-
-The gate's `--landing` mode only accepts the engine's pinned base, which is older than the landing base. So the family run compared against that older base, which covers more files, not fewer.
+| Rust: `farcooler-client`, `farcooler-review`, `farcooler-ffi-guard`, `farcooler-ceremony`, `farcooler-tailcat` | Pass: 673 tests, 3 skipped |
+| The CLI test that parses `Enrollment.swift`'s comment | Pass: 8 tests |
+| Mac tests (`apps/macos/test.sh`) | Pass: 1,953 in the main bundle (floor 1,939), and the smaller bundles. No leftover processes |
+| AgentKit tests, under `swift-test-guard.sh` | Pass: 2,047 tests, the old floor of 2,054 minus the seven |
+| `test-floor-check.py --no-drop --base ee3ddac43` | **Fails** at the AgentKit floor, see the top |
 
 Not run on this base:
 
-- The rest of the Rust workspace tests, including `farcooler-client`, `farcooler-review` and the daemon's, the tailcat feature builds and tests, and doc tests. Apart from the removal verified earlier, the rebase and this fix change only comments in Rust. On base 8d8a2f2b7, the client, review, FFI guard and tailcat tests passed (551 run, 2 skipped), as did the six feature Clippy builds. The last full run was on base edf1f42fa: 7,615 run and 45 skipped, all passing, nine of them only on a rerun.
-- The `site` steps. The branch leaves `services/site` as it is on the base.
+- The rest of the Rust workspace tests, including the daemon's, the tailcat feature builds and tests, and doc tests. In Rust files outside the crates tested above, this branch's changes since the last full run are comments. That run, on base edf1f42fa, had 7,615 tests run and 45 skipped, all passing, nine of them only on a rerun. The new base's daemon and CLI changes are its own.
+- The `relay`, `site` and `tunnel` families. The new base changes nothing under them. The `relay` steps passed on base 33b4c71ef (849 tests). The branch leaves `services/site` as it is on the base, and the saved site patch still applies.
 - The Mac release bundle and its smoke tests, and the Linux x86 wasm asset, size and browser steps. The landing check leaves them to CI.
-- ov-1490's join walk, which needs a real daemon and a canary web build.
 - Hosted Actions and a single full landing verdict. The AgentKit floor would stop that verdict.
 
 ### Change size and CI time
