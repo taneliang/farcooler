@@ -206,6 +206,9 @@ export function softPasskey({ spki, pkcs8, id, origin, rpId }) {
 /// failed walk.
 export function removeScratch(path) {
   try {
+    // The home Firefox fills on macOS has the system's folders in it, each
+    // with an access rule against deleting it.
+    if (process.platform === 'darwin') spawnSync('/bin/chmod', ['-RN', path])
     rmSync(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   } catch (e) {
     console.warn(`left ${path} behind: ${e.code ?? e.message}`)

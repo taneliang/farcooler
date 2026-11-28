@@ -30,7 +30,7 @@
 //   callbacks still run during the pause, which a real freeze does not allow.
 // - A dead path: the splice behind the data channel drops every byte both ways
 //   without closing anything, as a path that stopped carrying does.
-// - Lid closed: a freeze and a dead tunnel and the browser offline for the
+// - Lid closed: a freeze and a dead path and the browser offline for the
 //   whole sleep, then `online`. An approximation: a real lid close also stops
 //   the network stack and the radio, and the OS's TCP timers.
 // - A busy runner (ov-1513): the fake daemon answers each probe 5 s late, with
@@ -39,7 +39,7 @@
 // Every case that ends a link also expects the page's line saying why.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -166,7 +166,7 @@ async function typesThrough(page, tag, pane = LIVE) {
   return false
 }
 
-// A woken tab asks at once (reconnect.ts `recheck`) and gives a dead tunnel
+// A woken tab asks at once (reconnect.ts `recheck`) and gives a dead path
 // two tries of 7 s before saying so (wire.rs `check`, ov-1513): 14 s and some
 // slack.
 const NOTICE_WITHIN_MS = 17_000
@@ -237,7 +237,7 @@ async function run(engine, s, c, n) {
   await setVisible(page, true)
   out.slept = `${((woke - start) / 1000).toFixed(1)} s real, ${c.ms / 60000} min on the page's clock`
   // What it settles to without a touch, within a few seconds past the probes.
-  // A dead tunnel is waited on until the page says so, past both of its
+  // A dead path is waited on until the page says so, past both of its
   // check's tries; a live one is watched for `watch` and must stay up.
   const watch = c.dead ? NOTICE_WITHIN_MS + 2000 : (c.watch ?? 10_000)
   let after

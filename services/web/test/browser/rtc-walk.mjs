@@ -32,8 +32,8 @@
 // (macOS's firewall holds incoming UDP to an unsigned binary, ov-1502): their
 // direct case accepts a relayed path, and says so. CI names none.
 //
-// No CSP violation is allowed (but for one WebKit raises by itself, see
-// `open`), and the TURN servers here are not in the policy: no engine holds an
+// No CSP violation is allowed (but for what WebKit raises by itself, see
+// `open` and `shoot`), and the TURN servers here are not in the policy: no engine holds an
 // ICE server to connect-src.
 
 import { execFileSync } from 'node:child_process'
@@ -119,17 +119,18 @@ async function open(engine, options) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await context.route(`${origin}/**`, serve)
   const violations = []
+  const s = { engine, browser, context, violations, errors: [], enrolled: false, shooting: false }
   // WebKit reports a style-src-attr violation for any <select> under this
   // policy, its own doing: a page holding nothing but one gets it too.
   const webkits = v => engine === 'webkit' && v.startsWith('style-src-attr ') && v.endsWith(' on SELECT')
-  await context.exposeFunction('reportViolation', v => webkits(v) || violations.push(v))
+  const shooting = v => engine === 'webkit' && s.shooting && v.startsWith('style-src-elem inline ')
+  await context.exposeFunction('reportViolation', v => webkits(v) || shooting(v) || violations.push(v))
   await context.addInitScript(() => document.addEventListener('securitypolicyviolation', e => window.reportViolation(`${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber} on ${e.target?.tagName ?? 'the page'}`)))
   await context.addInitScript(softPasskey, { ...(await passkeyParts()), origin, rpId: HOST })
-  const page = await context.newPage()
-  const errors = []
-  page.on('pageerror', e => errors.push(`page error: ${e.message}`))
+  const page = (s.page = await context.newPage())
+  page.on('pageerror', e => s.errors.push(`page error: ${e.message}`))
   if (process.env.RTC_DEBUG) page.on('console', m => console.log(`  [${engine} ${m.type()}] ${m.text()}`))
-  return { engine, browser, context, page, violations, errors, enrolled: false }
+  return s
 }
 
 /// From a loaded page, Connect to a live pane. Returns how long that took
@@ -178,9 +179,19 @@ async function terminalAndChat(page, tag) {
   await waitFor('the agent to get the message', () => existsSync(composed) && readFileSync(composed, 'utf8').includes(`chat-${tag}`))
 }
 
+/// Playwright's WebKit adds an inline style to take a screenshot, which the
+/// policy refuses. What it raises then is its own, not the page's.
+async function shoot(s, path) {
+  s.shooting = true
+  await s.page.screenshot({ path })
+  await sleepMs(300)
+  s.shooting = false
+}
+
 /// The runner line at 320 and 1280 wide: whole, on the screen, and the page no
 /// wider than the window.
-async function layout(page, name, text) {
+async function layout(s, name, text) {
+  const { page } = s
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: width < 700 ? 640 : 800 })
     await sleepMs(300)
@@ -194,7 +205,7 @@ async function layout(page, name, text) {
     assert((await health(page)) === text, `at ${width} the runner line says "${await health(page)}"`)
     assert(box.height > 0 && box.left >= 0 && box.right <= width, `at ${width} the runner line is off the screen: ${JSON.stringify(box)}`)
     assert(box.cut <= 0 && box.page <= 0, `at ${width} the runner line or the page overflows: ${JSON.stringify(box)}`)
-    if (shots) await page.screenshot({ path: join(shots, `${name}-${width}.png`) })
+    if (shots) await shoot(s, join(shots, `${name}-${width}.png`))
     if (folded) await more.click()
   }
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -227,7 +238,7 @@ async function engineRun(engine) {
       })()
       const accepted = relayedDirect.includes(engine) ? [DIRECT, RELAY] : [DIRECT]
       assert(accepted.includes(said), `the runner line says "${said}", with a direct pair available`)
-      await layout(page, `${engine}-direct`, said)
+      await layout(s, `${engine}-direct`, said)
       await terminalAndChat(page, `${engine}-direct`)
       return `${said}; a terminal and a chat worked; Connect to live pane ${times.join(', ')} ms${said === RELAY ? ' (no direct pair connected on this machine)' : ''}`
     })
@@ -237,7 +248,7 @@ async function engineRun(engine) {
         use = { browser: [kind], standInRelayOnly: true }
         const ms = await connect(s)
         await pathSays(page, RELAY)
-        if (kind === 'udp') await layout(page, `${engine}-relay`, RELAY)
+        if (kind === 'udp') await layout(s, `${engine}-relay`, RELAY)
         await terminalAndChat(page, `${engine}-relay-${kind}`)
         return `${RELAY}; a terminal and a chat worked; Connect to live pane ${ms} ms`
       })
@@ -323,10 +334,11 @@ try {
   removeScratch(scratch)
 }
 if (flag('--json')) writeFileSync(flag('--json'), JSON.stringify(results, null, 2))
-// The reports carry no element, so WebKit's own (below) can't be told apart
-// there; every style-src-attr violation is judged from the page's event, which
-// does name it.
-for (const r of reports.csp) if (!r.includes('"effectiveDirective":"style-src-attr"')) failures.push(`CSP report: ${r.slice(0, 300)}`)
+// The reports carry no element and no time, so WebKit's own (see `open` and
+// `shoot`) can't be told apart there; those two kinds are judged from the
+// page's events, which can.
+const judgedOnThePage = ['style-src-attr', ...(shots ? ['style-src-elem'] : [])]
+for (const r of reports.csp) if (!judgedOnThePage.some(d => r.includes(`"effectiveDirective":"${d}"`))) failures.push(`CSP report: ${r.slice(0, 300)}`)
 if (failures.length) {
   for (const f of failures) console.error(`rtc-walk: ${f}`)
   process.exit(1)
