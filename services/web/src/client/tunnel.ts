@@ -99,8 +99,17 @@ function endedWord(reason: unknown): string {
   }
 }
 
-/// The path a connection's stats say its bytes take, or null.
-export function pathOf(report: RTCStatsReport): Path | null {
+/// The `address port` a candidate line offers as a relay, or null for a line
+/// of another type.
+function relayAddress(line: string): string | null {
+  const field = line.replace(/^a=/, '').trim().split(' ')
+  return field[6] === 'typ' && field[7] === 'relay' ? `${field[4]} ${field[5]}` : null
+}
+
+/// The path a connection's stats say its bytes take, or null. `relays` are the
+/// relayed addresses the runner signaled: a browser that reaches one before its
+/// candidate arrives calls it `prflx`, and Firefox goes on calling it that.
+export function pathOf(report: RTCStatsReport, relays: ReadonlySet<string> = new Set()): Path | null {
   const rows: any[] = []
   report.forEach((row: any) => rows.push(row))
   const get = (id: unknown): any => (typeof id === 'string' ? (report as unknown as Map<string, any>).get(id) : undefined)
@@ -110,7 +119,7 @@ export function pathOf(report: RTCStatsReport): Path | null {
   const pair = get(selected) ?? pairs.find(p => p.selected) ?? pairs.find(p => p.nominated && p.state === 'succeeded')
   const ends = [get(pair?.localCandidateId), get(pair?.remoteCandidateId)]
   if (!ends[0] || !ends[1]) return null
-  return ends.some(end => end.candidateType === 'relay') ? 'relay' : 'direct'
+  return ends.some(end => end.candidateType === 'relay' || relays.has(`${end.address} ${end.port}`)) ? 'relay' : 'direct'
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -142,6 +151,13 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
   const pc = deps.peer({ iceServers: [server] })
   const channel = pc.createDataChannel(LABEL)
   channel.binaryType = 'arraybuffer'
+
+  /// The runner's relayed addresses, from its answer and its candidates.
+  const relays = new Set<string>()
+  const noteRelay = (line: string) => {
+    const address = relayAddress(line)
+    if (address) relays.add(address)
+  }
 
   const queue: Uint8Array[] = []
   let waiting: ((bytes: Uint8Array | null) => void) | null = null
@@ -179,7 +195,10 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
     },
     async path() {
       if (over) return null
-      return await pc.getStats().then(pathOf, () => null)
+      return await pc.getStats().then(
+        report => pathOf(report, relays),
+        () => null,
+      )
     },
   }
 
@@ -259,6 +278,10 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
         cursor = reply.body.cursor
         for (const message of reply.body.messages) {
           if (message.type === 'answer' && !answered) {
+            String(message.sdp)
+              .split('\n')
+              .filter(line => line.startsWith('a=candidate:'))
+              .forEach(noteRelay)
             try {
               await pc.setRemoteDescription({ type: 'answer', sdp: message.sdp })
             } catch {
@@ -268,6 +291,7 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
             if (openedAt === null) wait(OPEN_WAIT_MS, noPath)
             for (const candidate of early.splice(0)) await add(candidate)
           } else if (message.type === 'candidate' && message.candidate) {
+            noteRelay(message.candidate)
             const candidate = { candidate: message.candidate, sdpMid: message.sdpMid, sdpMLineIndex: message.sdpMLineIndex }
             if (answered) await add(candidate)
             else early.push(candidate)

@@ -5,13 +5,15 @@
 //
 //   node test/browser/sleep-check.mjs --fake-daemon BINARY [--dist dist]
 //        [--engines chromium,webkit,firefox] [--cases a,b,c] [--no-clock]
-//        [--json FILE] [--split]
+//        [--json FILE] [--split] [--turnsrv BINARY]
 //
 // Every engine signs with the same software passkey (a P-256 key made here and
 // handed to the page as `navigator.credentials`), because only Chromium has a
-// virtual authenticator. A "touch" is one `credentials.get`. The tunnel dial is
-// the same WebSocket splice csp-check.mjs uses, so this measures the page, not
-// the DERP path (that needs a live relay: the second half of ov-840).
+// virtual authenticator. A "touch" is one `credentials.get`. The page dials as
+// it does in production, over a WebRTC data channel signaled through a stub
+// relay (rtc-stub.mjs); a reconnect is a new signaling session and a new peer
+// connection, with no reload. --turnsrv (services/web/test/turnsrv) gives both
+// ends a relay too, for a machine where an engine's direct pair can't connect.
 //
 // How a sleep is simulated, and what each part is and is not:
 //
@@ -26,8 +28,8 @@
 //   too, but headless Chromium does not stop a visible page's timers with it
 //   (measured: a 100 ms timer still ticked), so it adds nothing. Network
 //   callbacks still run during the pause, which a real freeze does not allow.
-// - A dead tunnel: the splice drops every byte both ways without closing
-//   anything, as a relay that forgot the tunnel does.
+// - A dead path: the splice behind the data channel drops every byte both ways
+//   without closing anything, as a path that stopped carrying does.
 // - Lid closed: a freeze and a dead tunnel and the browser offline for the
 //   whole sleep, then `online`. An approximation: a real lid close also stops
 //   the network stack and the radio, and the OS's TCP timers.
@@ -36,17 +38,16 @@
 //
 // Every case that ends a link also expects the page's line saying why.
 
-import { execFileSync, spawnSync } from 'node:child_process'
-import { webcrypto } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createConnection, createServer } from 'node:net'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
-import { chromium, firefox, webkit } from 'playwright-core'
+import { startRtc, startTurn } from './rtc-stub.mjs'
+import { enroll, launch, passkeyParts, removeScratch, router, SCREEN_WITHIN_MS, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
 
 const args = process.argv.slice(2)
 const flag = name => {
@@ -59,13 +60,13 @@ if (!fakeDaemon) throw new Error('--fake-daemon BINARY is required')
 const engineNames = (flag('--engines') ?? 'chromium,webkit,firefox').split(',')
 const only = flag('--cases')?.split(',')
 const jsonOut = flag('--json')
+const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
 const split = args.includes('--split')
-const ENGINES = { chromium, webkit, firefox }
 
 const toml = readFileSync('wrangler.toml', 'utf8')
 const canary = toml.slice(toml.indexOf('[env.canary.vars]'))
 const setting = name => canary.match(new RegExp(`^${name} = "([^"]*)"`, 'm'))?.[1] ?? ''
-const env = { DERP_HOSTS: setting('DERP_HOSTS'), DERP_MAP_ORIGIN: setting('DERP_MAP_ORIGIN') }
+const env = { TURN_HOSTS: setting('TURN_HOSTS') }
 const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
 const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
 const origin = `https://${HOST}`
@@ -76,203 +77,27 @@ await build({ entryPoints: ['test/browser/shell-server.ts'], bundle: true, platf
 const { shellHandler } = await import(pathToFileURL(bundled).href)
 const handle = shellHandler(path => (existsSync(join(dist, path)) ? readFileSync(join(dist, path)) : null), env, { csp: [] })
 
-async function serve(route) {
-  const request = route.request()
-  const method = request.method()
-  const body = method === 'GET' || method === 'HEAD' ? undefined : (request.postDataBuffer() ?? undefined)
-  const response = await handle(new Request(request.url(), { method, headers: request.headers(), body }))
-  const headers = {}
-  response.headers.forEach((value, key) => (headers[key] = value))
-  let bytes = Buffer.from(await response.arrayBuffer())
-  if (headers['content-encoding'] === 'br') {
-    bytes = brotliDecompressSync(bytes)
-    delete headers['content-encoding']
-    delete headers['content-length']
-  }
-  await route.fulfill({ status: response.status, headers, body: bytes })
-}
-
-// --- The runner: a real sshd, the fake daemon behind it (csp-check.mjs's).
 const me = execFileSync('/usr/bin/id', ['-un']).toString().trim()
-const dir = join(scratch, 'sshd')
-execFileSync('/bin/mkdir', [dir])
-execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'host', '-f', join(dir, 'host')])
-const hostKey = execFileSync('/usr/bin/ssh-keygen', ['-lf', join(dir, 'host.pub')]).toString().split(' ')[1]
-const port = await new Promise(done => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = probe.address()
-    probe.close(() => done(port))
-  })
-})
-const keys = join(dir, 'authorized_keys')
-const pidFile = join(dir, 'sshd.pid')
-const typedLog = join(dir, 'typed')
-writeFileSync(keys, '')
-writeFileSync(
-  join(dir, 'sshd_config'),
-  [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(dir, 'host')}`, `AuthorizedKeysFile ${keys}`, `PidFile ${pidFile}`, 'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'MaxSessions 10', 'LogLevel DEBUG1', ''].join('\n'),
-)
-const started = spawnSync('/usr/sbin/sshd', ['-f', join(dir, 'sshd_config'), '-E', join(dir, 'sshd.log')])
-if (started.status !== 0) throw new Error(`sshd did not start: ${started.stderr}`)
-let sshdPid = 0
-for (let i = 0; i < 200 && !sshdPid; i++) {
-  sshdPid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) || 0 : 0
-  if (!sshdPid) await new Promise(r => setTimeout(r, 50))
-}
-if (!sshdPid) throw new Error('sshd wrote no pid')
-const typed = () =>
-  (existsSync(typedLog) ? readFileSync(typedLog, 'utf8') : '')
-    .split('\n')
-    .filter(Boolean)
-    .map(hex => Buffer.from(hex, 'hex').toString())
-    .join('')
-
-// --- The passkey: one P-256 key for every engine.
-const keyPair = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])
-const spki = Array.from(Buffer.from(await webcrypto.subtle.exportKey('spki', keyPair.publicKey)))
-const pkcs8 = Array.from(Buffer.from(await webcrypto.subtle.exportKey('pkcs8', keyPair.privateKey)))
-const credentialId = Array.from(webcrypto.getRandomValues(new Uint8Array(16)))
-
-/// `navigator.credentials` made of that key. Counts each sign-in in `__touches`.
-function softPasskey({ spki, pkcs8, id, origin, rpId }) {
-  const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  globalThis.__touches = 0
-  let key
-  const privateKey = async () => (key ??= await crypto.subtle.importKey('pkcs8', new Uint8Array(pkcs8), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']))
-  const der = raw => {
-    const int = part => {
-      let i = 0
-      while (i < part.length - 1 && part[i] === 0) i++
-      let v = Array.from(part.slice(i))
-      if (v[0] & 0x80) v = [0, ...v]
-      return [2, v.length, ...v]
-    }
-    const body = [...int(raw.slice(0, 32)), ...int(raw.slice(32))]
-    return new Uint8Array([0x30, body.length, ...body])
-  }
-  Object.defineProperty(navigator, 'credentials', {
-    configurable: true,
-    value: {
-      create: async () => ({
-        rawId: new Uint8Array(id).buffer,
-        response: { getPublicKey: () => new Uint8Array(spki).buffer, getPublicKeyAlgorithm: () => -7 },
-      }),
-      get: async options => {
-        globalThis.__touches++
-        const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)))
-        const authenticatorData = new Uint8Array(37)
-        authenticatorData.set(rpHash)
-        authenticatorData[32] = 0x01
-        authenticatorData[36] = globalThis.__touches & 0xff
-        const clientDataJSON = new TextEncoder().encode(JSON.stringify({ type: 'webauthn.get', challenge: b64url(options.publicKey.challenge), origin, crossOrigin: false }))
-        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataJSON))
-        const signed = new Uint8Array([...authenticatorData, ...hash])
-        const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await privateKey(), signed))
-        return {
-          rawId: new Uint8Array(id).buffer,
-          response: { authenticatorData: authenticatorData.buffer, clientDataJSON: clientDataJSON.buffer, signature: der(raw).buffer },
-        }
-      },
-    },
-  })
-}
-
-/// The tunnel dial, swapped for the splice (csp-check.mjs's `swapDial`).
-function swapDial() {
-  let real
-  Object.defineProperty(globalThis, 'fcTailcat', {
-    configurable: true,
-    get: () => real,
-    set: value => {
-      real = {
-        mintNodeKey: () => value.mintNodeKey(),
-        dial: () =>
-          new Promise((resolve, reject) => {
-            const ws = new WebSocket(`wss://${location.host}/test-tunnel`)
-            ws.binaryType = 'arraybuffer'
-            const queue = []
-            let waiting = null
-            let closed = false
-            ws.onmessage = e => {
-              if (globalThis.__debugWs) console.log(`ws message ${e.data.byteLength} at ${Date.now()}`)
-              const bytes = new Uint8Array(e.data)
-              if (waiting) {
-                waiting(bytes)
-                waiting = null
-              } else queue.push(bytes)
-            }
-            ws.onclose = e => {
-              if (globalThis.__debugWs) console.log(`ws closed code=${e.code} clean=${e.wasClean} at ${Date.now()}`)
-              closed = true
-              if (waiting) waiting(null)
-            }
-            ws.onerror = () => reject(new Error('io'))
-            ws.onopen = () =>
-              resolve({
-                read: () => (queue.length ? Promise.resolve(queue.shift()) : closed ? Promise.resolve(null) : new Promise(r => (waiting = r))),
-                write: bytes => ws.send(bytes.slice()),
-                close: () => {
-                  if (globalThis.__debugWs) console.log(`page closes the socket at ${Date.now()}`)
-                  ws.close()
-                },
-              })
-          }),
-      }
-    },
-  })
-}
+const sshd = await scratchSshd(scratch, fakeDaemon)
+const dir = sshd.dir
+const typed = sshd.typed
+const turn = turnsrv ? await startTurn(turnsrv) : null
+const relayed = () => (turn ? [turn.urls.udp] : [])
+const rtc = await startRtc({ ice: { browser: relayed, runner: relayed } })
+const reach = await rtc.runner('studio', sshd.port)
+const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync)
+const passkey = await passkeyParts()
 
 const sleepMs = n => new Promise(r => setTimeout(r, n))
-
-// The ceiling on waiting for a screen while connecting. A passing run does not
-// spend it: it only decides how long a screen that never comes takes to fail.
-// Measured Nov 28, 2026 (ov-1530, M-series Mac, load 6 to 8, three runs of
-// CI's command): the slowest of 63 such waits took 785 ms, and a whole run
-// 134 to 138 s. CI's step took 139 to 143 s on Linux in six green runs (its
-// waits were not timed one by one). 30 s leaves room for a loaded machine.
-// It was 90 s from the script's first commit, with no reason given. A run that
-// ends in this timeout is waiting for a screen the page no longer shows, as
-// when Add Runner became a new browser's first screen (ov-1523).
-const SCREEN_WITHIN_MS = 30_000
-
-const device = page =>
-  page.evaluate(async () => {
-    const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
-    const d = await new Promise(r => (db.transaction('device').objectStore('device').get('this').onsuccess = e => r(e.target.result)))
-    db.close()
-    return d
-  })
-const edit = (page, change) =>
-  page.evaluate(async change => {
-    const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
-    const store = () => db.transaction('device', 'readwrite').objectStore('device')
-    const d = await new Promise(r => (store().get('this').onsuccess = e => r(e.target.result)))
-    Object.assign(d, change)
-    await new Promise(r => (store().put(d, 'this').onsuccess = r))
-    db.close()
-  }, change)
-const statusSays = (page, text, timeout = SCREEN_WITHIN_MS) =>
-  page.waitForFunction(t => !document.getElementById('status')?.hidden && document.getElementById('status')?.textContent?.includes(t), text, { timeout })
 const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"]'
 
 const SIDE_LIVE = '#side-stage .terminal-host:not([hidden])[data-attached="true"]'
 
-/// One browser and context: the tunnel splice with a switch for the dead tunnel.
+/// One browser and context, with a switch for the dead path.
 async function open(engine) {
-  const browser = await ENGINES[engine].launch(engine === 'chromium' ? { executablePath: process.env.CHROME_PATH } : {})
+  const browser = await launch(engine, scratch)
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await context.route(`${origin}/**`, serve)
-  const tunnels = new Set()
-  await context.routeWebSocket(`wss://${HOST}/test-tunnel`, ws => {
-    const tcp = createConnection({ host: '127.0.0.1', port })
-    const t = { dead: false }
-    tunnels.add(t)
-    tcp.on('data', data => !t.dead && ws.send(data))
-    tcp.on('close', () => !t.dead && ws.close())
-    tcp.on('error', () => !t.dead && ws.close())
-    ws.onMessage(data => !t.dead && tcp.write(typeof data === 'string' ? Buffer.from(data) : data))
-    ws.onClose(() => tcp.destroy())
-  })
   const errors = []
   const page = await context.newPage()
   page.on('pageerror', e => errors.push(`page error: ${e.message}`))
@@ -280,9 +105,7 @@ async function open(engine) {
   const endings = []
   page.on('console', m => m.text().includes('link ended') && endings.push(m.text()))
   if (process.env.SLEEP_DEBUG) page.on('console', m => console.log(`  [${engine} console ${m.type()}] ${m.text()}`))
-  await context.addInitScript(softPasskey, { spki, pkcs8, id: credentialId, origin, rpId: HOST })
-  if (process.env.SLEEP_DEBUG) await context.addInitScript(() => (globalThis.__debugWs = true))
-  await context.addInitScript(swapDial)
+  await context.addInitScript(softPasskey, { ...passkey, origin, rpId: HOST })
   if (!args.includes('--no-clock')) await page.clock.install()
   return {
     browser,
@@ -290,10 +113,8 @@ async function open(engine) {
     page,
     errors,
     endings,
-    /// Every tunnel open now goes silent; ones dialed after are fine.
-    blackhole() {
-      for (const t of tunnels) t.dead = true
-    },
+    /// Every path open now goes silent; ones dialed after are fine.
+    blackhole: () => reach.blackhole(),
     close: () => browser.close(),
   }
 }
@@ -303,19 +124,7 @@ async function open(engine) {
 async function connected(s, first) {
   const { page } = s
   await page.goto(origin)
-  if (first) {
-    await statusSays(page, 'Make a passkey')
-    await page.click('#status-action')
-    // A new browser opens on Add Runner (ov-1490). The offer this check
-    // enrolls comes from the screen that waits for another device.
-    await page.waitForSelector('#runner-add:not([hidden])', { timeout: SCREEN_WITHIN_MS })
-    await page.click('#join-from-device')
-    await page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: SCREEN_WITHIN_MS })
-    const offer = JSON.parse((await device(page)).offer)
-    writeFileSync(keys, `restrict,command="cd '${dir}' && '${fakeDaemon}' typed" ${offer.key_a}\n`)
-    await edit(page, { runners: [{ id: 'r1', label: 'studio', user: me, host_key: hostKey, token: 'test', why: '' }] })
-    await page.reload()
-  }
+  if (first) await enroll(page, { sshd, rtc, me })
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
   await page.waitForSelector('.app[data-screen="work"] .terminal-choice', { timeout: SCREEN_WITHIN_MS })
@@ -507,8 +316,10 @@ try {
     }
   }
 } finally {
-  spawnSync('/bin/kill', [String(sshdPid)])
-  rmSync(scratch, { recursive: true, force: true })
+  sshd.stop()
+  await rtc.close()
+  await turn?.stop()
+  removeScratch(scratch)
 }
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify(results, null, 2))
 for (const r of results) if (r.noticedMs > NOTICE_WITHIN_MS) Object.assign(r, { result: 'slow to notice', detail: `${r.detail}; the notice took ${r.noticedMs} ms, over ${NOTICE_WITHIN_MS}` })

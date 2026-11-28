@@ -371,6 +371,36 @@ describe('which path the connection is on', () => {
     expect(pathOf(report(['t', { type: 'transport' }]))).toBeNull()
   })
 
+  // Firefox can reach the runner's TURN address before the runner's relay
+  // candidate arrives. It then calls that remote `prflx` and keeps calling it
+  // that (seen in test/browser/rtc-walk.mjs), though the bytes are relayed.
+  const seenFirst = report(pair('p', 'l', 'r', { selected: true }), candidate('l', 'host'), ['r', { id: 'r', type: 'remote-candidate', candidateType: 'prflx', address: '203.0.113.9', port: 50123 }] as const)
+  const relayLine = 'candidate:1 1 udp 41885439 203.0.113.9 50123 typ relay raddr 0.0.0.0 rport 0'
+
+  it('is a relay when the runner signaled that remote address as its relay, however the browser met it', async () => {
+    for (const how of ['trickled', 'in the answer'] as const) {
+      const t = start()
+      await settle()
+      t.relay.say({ type: 'answer', sdp: how === 'in the answer' ? `v=0\r\na=${relayLine}\r\n` : 'v=0 answer' })
+      if (how === 'trickled') t.relay.say({ type: 'candidate', candidate: relayLine, sdpMid: '0', sdpMLineIndex: 0 })
+      await vi.advanceTimersByTimeAsync(300)
+      t.peer().channels[0]!.open()
+      const conn = await t.dialing
+      t.peer().stats = seenFirst as unknown as Map<string, any>
+      expect(await conn.path(), how).toBe('relay')
+    }
+  })
+
+  it('stays direct for a peer-reflexive address no relay candidate names', async () => {
+    const { conn, peer, relay } = await connected()
+    // Another port on the TURN host, and a host candidate at the very address.
+    relay.say({ type: 'candidate', candidate: relayLine.replace('50123', '50124'), sdpMid: '0', sdpMLineIndex: 0 })
+    relay.say({ type: 'candidate', candidate: relayLine.replace('typ relay', 'typ host'), sdpMid: '0', sdpMLineIndex: 0 })
+    await vi.advanceTimersByTimeAsync(300)
+    peer().stats = seenFirst as unknown as Map<string, any>
+    expect(await conn.path()).toBe('direct')
+  })
+
   it('is asked of the connection', async () => {
     const { conn, peer } = await connected()
     expect(await conn.path()).toBeNull()

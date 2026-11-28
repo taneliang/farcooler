@@ -23,7 +23,7 @@
 // different fake camera (the passkey is carried across by the DevTools
 // WebAuthn domain, as a person's would stay in their authenticator):
 //
-// - boot (both wasm modules, a node key minted in Go), Make Passkey, the
+// - boot (the wasm module, a node key), Make Passkey, the
 //   enrollment screen with the passkey's sk-ecdsa line in the code, and no
 //   unsigned camera fallback;
 // - a stored code past the ceremony's window is replaced, another account's
@@ -36,10 +36,9 @@
 //   key and whose forced command is crates/web's fake daemon
 //   (`cargo build --example fake_daemon`); the runner gets the keystrokes and
 //   sshd logs ECDSA-SK; eight reconnects cost one touch each; the same runner
-//   with its pin altered is refused without a touch. The page's tunnel dial
-//   is swapped, by this harness only, for a WebSocket spliced to that sshd;
-//   everything above the dial is the page's own: SSH in wasm, the passkey's
-//   assertion, the pinned host key, terminal.list, xterm;
+//   with its pin altered is refused without a touch. The page dials as it
+//   does in production: a WebRTC data channel, signaled through a stub relay,
+//   to a runner end that splices it to that sshd (rtc-stub.mjs, ov-1536);
 // - one runner with several workspaces (ov-871, ov-1445): a picker scopes the terminals,
 //   Needs You and the plan to one workspace at a time and remembers the pick;
 //   a card opens its detail from a Needs You item and from a plan card, where a
@@ -56,12 +55,6 @@
 //   (canary.farcooler.com for canary): Chromium refuses it (ov-767
 //   acceptance 2);
 // - Sign Out deletes the passkey's id, the runners and the passkey's sealed copy at the relay.
-//
-// What the swapped dial leaves out is Tailcat's own traffic: the DERP
-// WebSocket and its `/derp/probe` fetch, which the CSP must allow too. CI
-// can't depend on a public relay, so that path was checked by hand through a
-// real tunnel (ov-764 lane report), and it is what the owner's live check
-// exercises.
 //
 // Chromium comes from playwright-core; set PLAYWRIGHT_BROWSERS_PATH to where
 // `npx playwright-core install chromium-headless-shell` put it.
@@ -81,6 +74,7 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 
 import { scrolling, typing } from './measure.mjs'
+import { startRtc } from './rtc-stub.mjs'
 import { filledButtons } from './shell-audit.mjs'
 import { joinWalk, startJoinStub } from './join-walk.mjs'
 
@@ -91,7 +85,7 @@ const flag = name => {
 }
 const dist = resolve(flag('--dist') ?? 'dist')
 const fakeDaemon = flag('--fake-daemon') && resolve(flag('--fake-daemon'))
-// Use two actual Rust runner services and tmux, behind the same SSH splice.
+// Use two actual Rust runner services and tmux, behind the same data channel.
 const workdayRunner = flag('--workday-runner') && resolve(flag('--workday-runner'))
 const workdayCli = flag('--workday-cli') && resolve(flag('--workday-cli'))
 const joining = args.includes('--join')
@@ -109,12 +103,11 @@ if (workstationOnly && !fakeDaemon) throw new Error('--workstation-only needs --
 // Slow the page's CPU by this factor (Chromium's own throttling), to run the
 // walk on a slow machine. A slow link is --tunnel-delay, which CI uses.
 const throttle = Number(flag('--cpu-throttle') ?? 1)
-// Delay each tunnel message by this many ms each way, for a slow network.
+// Delay each message to and from sshd by this many ms each way, for a slow network.
 const delay = Number(flag('--tunnel-delay') ?? 0)
 // The scratch sshd's MaxSessions. Below 10, the walk is the low-limit check
 // alone (ov-846): panes learn the limit from the first refusal.
 const maxSessions = Number(flag('--max-sessions') ?? 10)
-const later = send => (delay > 0 ? setTimeout(send, delay) : send())
 // The sidebar's workspace picker is a Base UI select (ov-1510): its options
 // exist only while its list is open, and the picked workspace's id is on the
 // trigger as data-value.
@@ -170,11 +163,11 @@ const shoot = async (page, name, focus) => {
   await page.setViewportSize(size)
 }
 
-// The canary channel's DERP settings, from wrangler.toml.
+// The canary channel's TURN hosts, from wrangler.toml.
 const toml = readFileSync('wrangler.toml', 'utf8')
 const canary = toml.slice(toml.indexOf('[env.canary.vars]'))
 const setting = name => canary.match(new RegExp(`^${name} = "([^"]*)"`, 'm'))?.[1] ?? ''
-const env = { DERP_HOSTS: setting('DERP_HOSTS'), DERP_MAP_ORIGIN: setting('DERP_MAP_ORIGIN') }
+const env = { TURN_HOSTS: setting('TURN_HOSTS') }
 
 // The app host this bundle signs for: crates/web's rpId(), from the channel
 // stamped into it (Channel::app_host). A local build is canary's.
@@ -208,6 +201,9 @@ let meDelay = 0
 const handle = shellHandler(read, env, reports, { meDelay: () => meDelay })
 /// The relay's join, ceremony-reply and runner-list routes, for the join walk.
 const joinStub = joining ? await startJoinStub() : null
+/// Signaling, and the runner end of each data channel.
+const rtc = await startRtc({ delay })
+const CONNECTED = /^Connected directly$/
 
 /// Answer a routed request with the Worker's own handler.
 async function serve(route) {
@@ -215,7 +211,7 @@ async function serve(route) {
   const method = request.method()
   const body = method === 'GET' || method === 'HEAD' ? undefined : (request.postDataBuffer() ?? undefined)
   const asked = new Request(request.url(), { method, headers: request.headers(), body })
-  let response = (joinStub && (await joinStub.page(asked.clone()))) || (await handle(asked))
+  let response = await rtc.fetch(asked, async r => (joinStub && (await joinStub.page(r.clone()))) || (await handle(r)))
   // Chromium takes a fulfilled redirect to the network, where these hosts
   // don't resolve, so the one redirect the shell makes (Sign Out's 303) is
   // followed here.
@@ -345,6 +341,7 @@ exec "$WORKDAY_REAL_TMUX" "$@"
   const typedLog = join(dir, 'typed')
   const command = `cd '${dir}' && '${fakeDaemon}' typed ${name}`
   let enrolled = ''
+  const reach = await rtc.runner(name, port)
   return {
     name,
     dir,
@@ -352,12 +349,17 @@ exec "$WORKDAY_REAL_TMUX" "$@"
     port,
     core,
     runtime,
-    sockets: new Set(),
+    /// The open connections from the data channel to sshd.
+    sockets: reach.sockets,
     hostKey,
     log,
     /// The Key A line the phone's enrollment has the daemon write, in the
     /// fence's shape: restricted, with the daemon as its forced command.
-    enroll: keyA => (enrolled = keyA) && writeFileSync(keys, `restrict,command="${command}" ${keyA}\n`),
+    enroll: keyA => {
+      rtc.trust(keyA)
+      enrolled = keyA
+      writeFileSync(keys, `restrict,command="${command}" ${keyA}\n`)
+    },
     typed: () =>
       (existsSync(typedLog) ? readFileSync(typedLog, 'utf8') : '')
         .split('\n')
@@ -419,20 +421,6 @@ async function launch(video, secret, { prf = false, dir = profile } = {}) {
   const context = await chromium.launchPersistentContext(dir, { executablePath: process.env.CHROME_PATH, args, permissions: ['camera'], viewport: { width: 1280, height: 800 } })
   await context.route(`${origin}/**`, serve)
   await context.route(`https://${SIBLING}/**`, serve)
-  if (runner) {
-    // The path names the runner by the token its enrollment carries.
-    await context.routeWebSocket(url => url.host === HOST && url.pathname.startsWith('/test-tunnel/'), ws => {
-      const token = new URL(ws.url()).pathname.split('/').pop()
-      const target = token === 'test2' && second ? second : runner
-      const tcp = createConnection({ host: '127.0.0.1', port: target.port })
-      target.sockets.add(tcp)
-      tcp.on('data', data => later(() => ws.send(data)))
-      tcp.on('close', () => { target.sockets.delete(tcp); later(() => ws.close()) })
-      tcp.on('error', () => ws.close())
-      ws.onMessage(data => later(() => tcp.write(typeof data === 'string' ? Buffer.from(data) : data)))
-      ws.onClose(() => tcp.destroy())
-    })
-  }
   await context.exposeFunction('reportViolation', v => violations.push(v))
   await context.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', e =>
@@ -444,7 +432,6 @@ async function launch(video, secret, { prf = false, dir = profile } = {}) {
   // new tab: carry the secret across as the person's own tab would hold it, so
   // the stored code is still the one the fake camera's reply answers.
   if (secret) await context.addInitScript(s => sessionStorage.getItem('fc-reply-secret') ?? sessionStorage.setItem('fc-reply-secret', s), secret)
-  if (runner) await context.addInitScript(swapDial)
   if (runner) await context.addInitScript(refusable)
   const page = context.pages()[0] ?? (await context.newPage())
   if (throttle > 1) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: throttle })
@@ -457,49 +444,6 @@ function watch(page) {
   page.on('pageerror', e => errors.push(`page error: ${workdayRunner ? e.stack : e.message}`))
   page.on('console', m => {
     if (m.type() === 'error') errors.push(`console: ${m.text()}`)
-  })
-}
-
-/// The page's tunnel dial, swapped for a WebSocket to /test-tunnel. Installed
-/// before the page's own script runs, by trapping the global the Go module sets.
-function swapDial() {
-  let real
-  Object.defineProperty(globalThis, 'fcTailcat', {
-    configurable: true,
-    get: () => real,
-    set: value => {
-      real = {
-        mintNodeKey: () => value.mintNodeKey(),
-        // The real Go derivation: the eviction walk checks its node key.
-        nodeKeyFromSeed: seed => value.nodeKeyFromSeed(seed),
-        dial: token =>
-          new Promise((resolve, reject) => {
-            const ws = new WebSocket(`wss://${location.host}/test-tunnel/${token}`)
-            ws.binaryType = 'arraybuffer'
-            const queue = []
-            let waiting = null
-            let closed = false
-            ws.onmessage = e => {
-              const bytes = new Uint8Array(e.data)
-              if (waiting) {
-                waiting(bytes)
-                waiting = null
-              } else queue.push(bytes)
-            }
-            ws.onclose = () => {
-              closed = true
-              if (waiting) waiting(null)
-            }
-            ws.onerror = () => reject(new Error('io'))
-            ws.onopen = () =>
-              resolve({
-                read: () => (queue.length ? Promise.resolve(queue.shift()) : closed ? Promise.resolve(null) : new Promise(r => (waiting = r))),
-                write: bytes => ws.send(bytes.slice()),
-                close: () => ws.close(),
-              })
-          }),
-      }
-    },
   })
 }
 
@@ -869,7 +813,7 @@ async function panes(page) {
       const load = __fc.load[__fc.load.length - 1] ?? 0
       return { ms: __fc.echoes[n] - down, underLoad: performance.now() - load < 250, chunks: __fc.load.length }
     }, n)
-    // The tunnel's own delay (--tunnel-delay, both ways) is the network's.
+    // The delay asked for (--tunnel-delay, both ways) is the network's.
     samples.push({ ms: got.ms - 2 * delay, underLoad: got.underLoad })
     await page.waitForTimeout(40 + Math.floor(Math.random() * 40))
   }
@@ -1377,7 +1321,7 @@ async function remoteWorkday({ context, page, passkeys }) {
     await statusSays(tab, `Connect to ${label}`)
     await tab.click('#status-action')
     await tab.locator('#work:not([hidden])').waitFor(wait)
-    await tab.locator('#runner-health').filter({ hasText: /^Connected$/ }).waitFor(wait)
+    await tab.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
     await tab.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor(wait)
   }
 
@@ -1424,7 +1368,7 @@ async function remoteWorkday({ context, page, passkeys }) {
   writeFileSync(inventoryUnavailable, '')
   try {
     await page.locator('#runtime-health').filter({ hasText: /^Runner degraded\. Check tmux on this runner\.$/ }).waitFor(wait)
-    await page.locator('#runner-health').filter({ hasText: /^Connected$/ }).waitFor(wait)
+    await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
   } finally {
     unlinkSync(inventoryUnavailable)
   }
@@ -1513,7 +1457,7 @@ async function remoteWorkday({ context, page, passkeys }) {
   await page.locator(LIVE).waitFor({ state: 'detached', ...wait })
   await page.locator('.chat-host[data-attached]').first().waitFor({ state: 'detached', ...wait })
   await page.getByRole('button', { name: 'Reconnect', exact: true }).click()
-  await page.locator('#runner-health').filter({ hasText: /^Connected$/ }).waitFor(wait)
+  await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
   await page.waitForSelector(LIVE, wait)
   assert(page.url() === terminalUrl, 'reconnect retained the selected terminal')
   await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
@@ -1772,10 +1716,10 @@ try {
     const registered = (await device(page)).registered
     await edit(page, { registered: null, offer: null, offerShownAt: null, runners: [{ id: 'cosmo', label: 'Cosmo', user: 'u', host_key: 'SHA256:x', token: 't', why: '' }] })
     meDelay = 13_000
-    // Both wasm modules download while the account is checked, not after it
+    // The wasm module downloads while the account is checked, not after it
     // (ov-869). The stub relay holds the account for 13 s and serves the wasm
-    // at once, so a start that loads them after the account asks for them
-    // only at 13 s or later.
+    // at once, so a start that loads it after the account asks for it only at
+    // 13 s or later.
     const wasmAsked = []
     page.on('request', request => /\.wasm$/.test(new URL(request.url()).pathname) && wasmAsked.push(Date.now()))
     const reloaded = Date.now()
@@ -1792,7 +1736,7 @@ try {
         () => false,
       )
     if (!slow) failures.push(`a slow start showed no way forward by ten seconds: ${JSON.stringify(await page.textContent('#status'))}`)
-    else if (wasmAsked.length < 2 || Math.max(...wasmAsked) - reloaded > 6_000) failures.push(`the wasm modules were not both asked for while the account was checked: ${wasmAsked.map(at => at - reloaded)} ms after the reload`)
+    else if (wasmAsked.length < 1 || Math.max(...wasmAsked) - reloaded > 6_000) failures.push(`the wasm module was not asked for while the account was checked: ${wasmAsked.map(at => at - reloaded)} ms after the reload`)
     else console.log(`csp-check: a slow start offered Reload and Sign Out and Start Again after ${Math.round((Date.now() - reloaded) / 1000)} s`)
     await shoot(page, 'slow-start')
     meDelay = 0
@@ -2000,6 +1944,7 @@ try {
   for (const context of extraContexts) await context.close().catch(() => {})
   for (const dir of extraProfiles) rmSync(dir, { recursive: true, force: true })
   joinStub?.close()
+  await rtc.close()
   await session?.context.close()
   // By pid, never by pattern: this machine may run other sshds.
   for (const r of [runner, second]) {

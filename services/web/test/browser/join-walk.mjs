@@ -190,7 +190,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
     await statusSays(page, `Connect to ${label}`)
     await page.click('#status-action')
     await page.waitForSelector('.app[data-screen="work"] .terminal-choice', wait)
-    await page.locator('#runner-health').filter({ hasText: /^Connected$/ }).waitFor(wait)
+    await page.locator('#runner-health').filter({ hasText: /^Connected directly$/ }).waitFor(wait)
     await page.waitForFunction(() => document.getElementById('space-picker')?.dataset.value, null, wait)
     if (capture) await shot(page, capture)
   }
@@ -290,7 +290,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   const asked = Date.now()
   await sheet.getByRole('button', { name: /^Confirm Remove / }).click()
   await sheet.locator('#device-result').filter({ hasText: 'can no longer open studio' }).waitFor(wait)
-  await b.locator('#runner-health').filter({ hasNotText: /^Connected$/ }).waitFor({ timeout: 15_000 })
+  await b.locator('#runner-health').filter({ hasNotText: /^Connected/ }).waitFor({ timeout: 15_000 })
   console.log(`join: the removed browser lost its connection ${Date.now() - asked} ms after Confirm Remove`)
   await shot(a, 'removed')
   assert(lines().length === 1, 'the removed browser’s line is gone')
@@ -298,7 +298,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   await reconnect.waitFor(wait)
   await reconnect.click()
   await b.locator('#link-detail, #status-detail').filter({ hasText: /rejected|didn’t accept|removed|passkey|key/i }).first().waitFor(wait)
-  assert((await b.textContent('#runner-health')) !== 'Connected', 'the removed browser can’t sign in again')
+  assert(!(await b.textContent('#runner-health')).startsWith('Connected'), 'the removed browser can’t sign in again')
   await shot(b, 'removed-browser')
 
   // The runner's audit log holds each approval and removal.

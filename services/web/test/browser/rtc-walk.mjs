@@ -1,0 +1,334 @@
+#!/usr/bin/env node
+// Which way a web session reaches its runner (ov-1536), in Chromium, WebKit
+// and Firefox: the real bundle under the shell's CSP, a real WebRTC data
+// channel signaled through a stub relay (rtc-stub.mjs), a real sshd, and
+// crates/web's fake daemon behind it. sleep-check.mjs is the same path through
+// sleep and a dead link.
+//
+//   node test/browser/rtc-walk.mjs --fake-daemon BINARY --turnsrv BINARY
+//        [--dist dist] [--engines chromium,webkit,firefox]
+//        [--relayed-direct firefox] [--screenshots DIR] [--json FILE]
+//
+// In each engine, signed in with a passkey, a terminal and an agent's chat
+// are opened, typed into and answered, on:
+//
+// - **direct**: both ends are handed a TURN server and still connect to each
+//   other, and the page says "Connected directly";
+// - **relay**: the runner end is held to relayed candidates, so no direct pair
+//   exists, and the page says "Connected through a relay". Over TURN/UDP, then
+//   with the browser handed only TURN/TCP.
+// - **network change**: the relay a session is on goes away. The page says the
+//   link dropped, and one Reconnect brings the pane back over a new session,
+//   with no reload.
+//
+// And in Chromium alone, which can be told to send no UDP
+// (`disable_non_proxied_udp`): with only TURN over TLS it connects through the
+// relay, and with only TURN over UDP it does not (so the block is real). The
+// TLS certificate is a throwaway one the browser is told to accept; a real
+// TURN server on 443 needs a key this walk doesn't have. WebKit and Firefox
+// take no such flag and refuse the certificate.
+//
+// --relayed-direct names engines whose direct pair this machine can't connect
+// (macOS's firewall holds incoming UDP to an unsigned binary, ov-1502): their
+// direct case accepts a relayed path, and says so. CI names none.
+//
+// No CSP violation is allowed (but for one WebKit raises by itself, see
+// `open`), and the TURN servers here are not in the policy: no engine holds an
+// ICE server to connect-src.
+
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { brotliDecompressSync } from 'node:zlib'
+
+import { build } from 'esbuild'
+
+import { startRtc, startTurn } from './rtc-stub.mjs'
+import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
+
+const args = process.argv.slice(2)
+const flag = name => {
+  const at = args.indexOf(name)
+  return at >= 0 ? args[at + 1] : undefined
+}
+const dist = resolve(flag('--dist') ?? 'dist')
+const fakeDaemon = flag('--fake-daemon') && resolve(flag('--fake-daemon'))
+const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
+if (!fakeDaemon || !turnsrv) throw new Error('--fake-daemon BINARY and --turnsrv BINARY are required')
+const engineNames = (flag('--engines') ?? 'chromium,webkit,firefox').split(',')
+const relayedDirect = (flag('--relayed-direct') ?? '').split(',')
+const shots = flag('--screenshots')
+if (shots) mkdirSync(shots, { recursive: true })
+
+const toml = readFileSync('wrangler.toml', 'utf8')
+const canary = toml.slice(toml.indexOf('[env.canary.vars]'))
+const env = { TURN_HOSTS: canary.match(/^TURN_HOSTS = "([^"]*)"/m)?.[1] ?? '' }
+const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
+const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
+const origin = `https://${HOST}`
+
+const scratch = mkdtempSync(join(tmpdir(), 'fc-rtc-'))
+const bundled = join(scratch, 'shell-server.mjs')
+await build({ entryPoints: ['test/browser/shell-server.ts'], bundle: true, platform: 'node', format: 'esm', outfile: bundled, logLevel: 'error' })
+const { shellHandler } = await import(pathToFileURL(bundled).href)
+const reports = { csp: [] }
+const handle = shellHandler(path => (existsSync(join(dist, path)) ? readFileSync(join(dist, path)) : null), env, reports)
+
+// A certificate for the TLS listener, made here and thrown away with the walk.
+const cert = join(scratch, 'turn-cert.pem')
+const key = join(scratch, 'turn-key.pem')
+execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2', '-subj', '/CN=turn.test', '-addext', 'subjectAltName=DNS:turn.test,IP:127.0.0.1', '-keyout', key, '-out', cert], { stdio: 'ignore' })
+
+const me = execFileSync('/usr/bin/id', ['-un']).toString().trim()
+const sshd = await scratchSshd(scratch, fakeDaemon)
+// The agent's workspace is listed once this file is there (fake_daemon).
+writeFileSync(join(sshd.dir, 'billing'), '')
+
+let turn = await startTurn(turnsrv, { cert, key })
+/// What each side is handed, and how the runner end gathers, for the case
+/// running now. The runner end uses TURN over UDP, as the runner does.
+let use = { browser: [], standInRelayOnly: false }
+const rtc = await startRtc({
+  ice: { browser: () => use.browser.map(kind => turn.urls[kind]), runner: () => [turn.urls.udp] },
+  standInPolicy: () => (use.standInRelayOnly ? 'relay' : 'all'),
+})
+await rtc.runner('studio', sshd.port)
+const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync)
+
+const sleepMs = n => new Promise(r => setTimeout(r, n))
+const LIVE = '#terminal .terminal-host:not(.chat-host):not([hidden])[data-attached="true"]'
+const CHAT = '.chat-host:not([hidden])'
+const DIRECT = 'Connected directly'
+const RELAY = 'Connected through a relay'
+const assert = (ok, message) => {
+  if (!ok) throw new Error(message)
+}
+const waitFor = async (what, ready, ms = 20_000) => {
+  const until = Date.now() + ms
+  while (!(await ready())) {
+    assert(Date.now() < until, `timed out waiting for ${what}`)
+    await sleepMs(100)
+  }
+}
+
+/// A browser with one enrolled passkey for the engine's whole run.
+async function open(engine, options) {
+  const browser = await launch(engine, scratch, options)
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await context.route(`${origin}/**`, serve)
+  const violations = []
+  // WebKit reports a style-src-attr violation for any <select> under this
+  // policy, its own doing: a page holding nothing but one gets it too.
+  const webkits = v => engine === 'webkit' && v.startsWith('style-src-attr ') && v.endsWith(' on SELECT')
+  await context.exposeFunction('reportViolation', v => webkits(v) || violations.push(v))
+  await context.addInitScript(() => document.addEventListener('securitypolicyviolation', e => window.reportViolation(`${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber} on ${e.target?.tagName ?? 'the page'}`)))
+  await context.addInitScript(softPasskey, { ...(await passkeyParts()), origin, rpId: HOST })
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(`page error: ${e.message}`))
+  if (process.env.RTC_DEBUG) page.on('console', m => console.log(`  [${engine} ${m.type()}] ${m.text()}`))
+  return { engine, browser, context, page, violations, errors, enrolled: false }
+}
+
+/// From a loaded page, Connect to a live pane. Returns how long that took
+/// from the click: signaling, ICE, DTLS, SSH, the passkey and the attach.
+async function connect(s) {
+  const { page } = s
+  await page.goto(origin)
+  if (!s.enrolled) {
+    await enroll(page, { sshd, rtc, me })
+    s.enrolled = true
+  }
+  await statusSays(page, 'Connect to studio')
+  // The page opens where it was left, which after a case is the agent's chat.
+  await page.evaluate(() => localStorage.clear())
+  const at = Date.now()
+  await page.click('#status-action')
+  await page.waitForSelector(LIVE, { timeout: 60_000 }).catch(async e => {
+    const shown = await page.evaluate(() => [...document.querySelectorAll('#status:not([hidden]), #link-note:not([hidden]), #pane-note:not([hidden])')].map(x => x.textContent?.trim()).join(' | '))
+    throw new Error(`no live pane; on screen: ${shown}; ${e.message.split('\n')[0]}`)
+  })
+  return Date.now() - at
+}
+
+async function health(page) {
+  return (await page.textContent('#runner-health'))?.trim()
+}
+const pathSays = (page, want) => waitFor(`the runner line to say "${want}"`, async () => (await health(page)) === want)
+
+/// A terminal takes a keystroke the runner gets, and the agent's chat shows
+/// its reply and delivers a message.
+async function terminalAndChat(page, tag) {
+  await page.locator('#space-picker').click()
+  await page.getByRole('option', { name: /^Main/ }).click()
+  await page.locator('.terminal-choice').first().click()
+  await page.waitForSelector(LIVE, { timeout: 60_000 })
+  await page.locator(`${LIVE} .xterm`).click()
+  await page.keyboard.type(`term-${tag}`)
+  await waitFor('the runner to get the keystrokes', () => sshd.typed().includes(`term-${tag}`))
+  await page.locator('#space-picker').click()
+  await page.getByRole('option', { name: /^Billing/ }).click()
+  await page.locator('.terminal-choice', { hasText: 'billing agent' }).click()
+  await page.waitForSelector(`${CHAT} .bubble`, { timeout: 30_000 })
+  await page.fill(`${CHAT} .chat-input`, `chat-${tag}`)
+  await page.press(`${CHAT} .chat-input`, 'Enter')
+  const composed = join(sshd.dir, 'composed')
+  await waitFor('the agent to get the message', () => existsSync(composed) && readFileSync(composed, 'utf8').includes(`chat-${tag}`))
+}
+
+/// The runner line at 320 and 1280 wide: whole, on the screen, and the page no
+/// wider than the window.
+async function layout(page, name, text) {
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: width < 700 ? 640 : 800 })
+    await sleepMs(300)
+    const more = page.locator('#rail-more')
+    const folded = await more.isVisible()
+    if (folded) await more.click()
+    const box = await page.locator('#runner-health').evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return { left: r.left, right: r.right, height: r.height, cut: el.scrollWidth - el.clientWidth, page: document.documentElement.scrollWidth - innerWidth }
+    })
+    assert((await health(page)) === text, `at ${width} the runner line says "${await health(page)}"`)
+    assert(box.height > 0 && box.left >= 0 && box.right <= width, `at ${width} the runner line is off the screen: ${JSON.stringify(box)}`)
+    assert(box.cut <= 0 && box.page <= 0, `at ${width} the runner line or the page overflows: ${JSON.stringify(box)}`)
+    if (shots) await page.screenshot({ path: join(shots, `${name}-${width}.png`) })
+    if (folded) await more.click()
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
+const results = []
+const failures = []
+async function step(engine, name, run) {
+  try {
+    const detail = await run()
+    results.push({ engine, case: name, ok: true, detail })
+    console.log(`rtc-walk: ${engine} ${name}: ${detail}`)
+  } catch (e) {
+    failures.push(`${engine} ${name}: ${String(e.message).split('\n')[0]}`)
+    console.error(`rtc-walk: ${failures.at(-1)}`)
+  }
+}
+
+async function engineRun(engine) {
+  const s = await open(engine)
+  const { page } = s
+  try {
+    await step(engine, 'direct', async () => {
+      use = { browser: ['udp', 'tcp'], standInRelayOnly: false }
+      const times = [await connect(s)]
+      for (let i = 0; i < 4; i++) times.push(await connect(s))
+      const said = await (async () => {
+        await waitFor('the runner line to name a path', async () => (await health(page)) !== 'Connected')
+        return await health(page)
+      })()
+      const accepted = relayedDirect.includes(engine) ? [DIRECT, RELAY] : [DIRECT]
+      assert(accepted.includes(said), `the runner line says "${said}", with a direct pair available`)
+      await layout(page, `${engine}-direct`, said)
+      await terminalAndChat(page, `${engine}-direct`)
+      return `${said}; a terminal and a chat worked; Connect to live pane ${times.join(', ')} ms${said === RELAY ? ' (no direct pair connected on this machine)' : ''}`
+    })
+
+    for (const kind of ['udp', 'tcp']) {
+      await step(engine, `relay over TURN/${kind.toUpperCase()}`, async () => {
+        use = { browser: [kind], standInRelayOnly: true }
+        const ms = await connect(s)
+        await pathSays(page, RELAY)
+        if (kind === 'udp') await layout(page, `${engine}-relay`, RELAY)
+        await terminalAndChat(page, `${engine}-relay-${kind}`)
+        return `${RELAY}; a terminal and a chat worked; Connect to live pane ${ms} ms`
+      })
+    }
+
+    await step(engine, 'network change', async () => {
+      use = { browser: ['udp'], standInRelayOnly: true }
+      await connect(s)
+      await pathSays(page, RELAY)
+      await page.evaluate(() => (window.__sameLoad = true))
+      const offers = rtc.seen.offers
+      const at = Date.now()
+      // The relay this session is on goes, and another takes its place, as
+      // when the network under a session changes.
+      await turn.stop()
+      turn = await startTurn(turnsrv, { cert, key })
+      await page.waitForSelector('#link-note:not([hidden])', { timeout: 90_000 })
+      const noticed = Date.now() - at
+      const button = page.locator('#link-action')
+      await button.waitFor({ state: 'visible', timeout: 30_000 })
+      assert((await health(page)) !== RELAY, 'a lost link still named a path')
+      await button.click()
+      await page.waitForSelector(LIVE, { timeout: 60_000 })
+      await pathSays(page, RELAY)
+      assert(await page.evaluate(() => window.__sameLoad === true), 'the page reloaded')
+      assert(rtc.seen.offers > offers, 'no new session was signaled')
+      await page.locator(`${LIVE} .xterm`).click()
+      await page.keyboard.type(`after-${engine}`)
+      await waitFor('input after reconnecting', () => sshd.typed().includes(`after-${engine}`))
+      return `the page noticed in ${noticed} ms; one Reconnect brought the pane back on a new session, with no reload`
+    })
+    for (const v of s.violations) failures.push(`${engine} CSP violation: ${v}`)
+    for (const e of s.errors) failures.push(`${engine} ${e}`)
+  } finally {
+    await s.browser.close()
+  }
+}
+
+/// Chromium sending no UDP of its own.
+async function udpBlocked() {
+  const options = { args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--ignore-certificate-errors'] }
+  const s = await open('chromium', options)
+  const { page } = s
+  try {
+    await step('chromium', 'UDP blocked, TURN over TLS', async () => {
+      use = { browser: ['tls'], standInRelayOnly: false }
+      const ms = await connect(s)
+      await pathSays(page, RELAY)
+      await terminalAndChat(page, 'tls')
+      return `${RELAY}; a terminal and a chat worked; Connect to live pane ${ms} ms`
+    })
+    // The control: with only TURN/UDP there is no way through, so the case
+    // above did not simply go over UDP.
+    await step('chromium', 'UDP blocked, only TURN over UDP', async () => {
+      use = { browser: ['udp'], standInRelayOnly: false }
+      await page.goto(origin)
+      await statusSays(page, 'Connect to studio')
+      await page.click('#status-action')
+      await statusSays(page, 'couldn’t reach each other', 60_000)
+      const said = (await page.textContent('#status-detail'))?.trim()
+      return `no connection, and the page says "${said}"`
+    })
+    for (const v of s.violations) failures.push(`chromium CSP violation: ${v}`)
+    for (const e of s.errors) failures.push(`chromium ${e}`)
+  } finally {
+    await s.browser.close()
+  }
+}
+
+try {
+  for (const engine of engineNames) {
+    try {
+      await engineRun(engine)
+    } catch (e) {
+      failures.push(`${engine} could not run: ${String(e.message).split('\n')[0]}`)
+    }
+  }
+  if (engineNames.includes('chromium')) await udpBlocked()
+} finally {
+  await rtc.close()
+  await turn.stop()
+  sshd.stop()
+  removeScratch(scratch)
+}
+if (flag('--json')) writeFileSync(flag('--json'), JSON.stringify(results, null, 2))
+// The reports carry no element, so WebKit's own (below) can't be told apart
+// there; every style-src-attr violation is judged from the page's event, which
+// does name it.
+for (const r of reports.csp) if (!r.includes('"effectiveDirective":"style-src-attr"')) failures.push(`CSP report: ${r.slice(0, 300)}`)
+if (failures.length) {
+  for (const f of failures) console.error(`rtc-walk: ${f}`)
+  process.exit(1)
+}
+console.log('rtc-walk: every case passed, with no CSP violations')

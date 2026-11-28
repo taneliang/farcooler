@@ -32,7 +32,7 @@ export interface ShellOptions {
   meDelay?: () => number
 }
 
-export function shellHandler(dist: (path: string) => Uint8Array | null, env: Pick<WebEnv, 'DERP_HOSTS' | 'DERP_MAP_ORIGIN'>, reports: Reports, options: ShellOptions = {}) {
+export function shellHandler(dist: (path: string) => Uint8Array | null, env: Pick<WebEnv, 'TURN_HOSTS'>, reports: Reports, options: ShellOptions = {}) {
   const assets = {
     async fetch(input: URL | string): Promise<Response> {
       const bytes = dist(new URL(input).pathname)
