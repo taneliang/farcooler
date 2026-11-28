@@ -191,8 +191,9 @@ mod tests {
             assert_eq!(clock.now(), at, "quiet-period accounting is frozen too");
             order(Control::Pause).await; // idempotent; doesn't reset the clock
             order(Control::Resume).await;
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            assert!(std::fs::read(&ticks).unwrap().len() > paused.len(), "the same process resumed");
+            // Waits on the tick, not 100 ms of a loaded runner's clock (ov-1539).
+            assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
+                Duration::from_millis(10), || std::fs::read(&ticks).unwrap().len() > paused.len()).await, "the same process resumed");
         };
         let (outcome, ()) = tokio::join!(turn, steer);
         farcooler_tmux::reap_server(tmux.socket());

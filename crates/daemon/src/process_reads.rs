@@ -15,6 +15,25 @@ pub(crate) struct Lane {
     width: usize,
     name: &'static str,
     deadline: Duration,
+    /// A lane a test made to time its own deadline, which `budget` leaves as it is.
+    exact: bool,
+}
+
+/// How long a unit test's process read may take, in place of the production
+/// deadline (ov-1539). The deadlines bound a read the kernel holds while
+/// another process finishes exec; on a loaded 3-core CI runner a read that
+/// is merely slow missed them too, and a caller seat came back `Unreadable`
+/// or a send `process_unreadable`, failing tests about something else. A test
+/// that checks what a missed deadline does stalls the read on purpose
+/// (`StalledRead`, `STALLED_PS`) or makes its own lane (`Lane::exact`).
+#[cfg(test)]
+pub(crate) const TEST_DEADLINE: Duration = Duration::from_secs(20);
+
+/// `production`, or `TEST_DEADLINE` in a unit test build.
+pub(crate) fn deadline(production: Duration) -> Duration {
+    #[cfg(test)]
+    let production = production.max(TEST_DEADLINE);
+    production
 }
 
 pub(crate) static TOPOLOGY: Lane = Lane::new("process-topology", 4, Duration::from_millis(200));
@@ -131,8 +150,19 @@ impl Lane {
             available: Mutex::new(0),
             free_sync: Condvar::new(),
             free_async: Notify::const_new(),
-            width, name, deadline,
+            width, name, deadline, exact: false,
         }
+    }
+
+    /// This lane with its deadline kept in tests too, for a test that times it.
+    #[cfg(test)]
+    const fn exact(mut self) -> Self {
+        self.exact = true;
+        self
+    }
+
+    fn budget(&self) -> Duration {
+        if self.exact { self.deadline } else { deadline(self.deadline) }
     }
 
     fn workers(&self) -> Option<&mpsc::SyncSender<Job>> {
@@ -163,7 +193,7 @@ impl Lane {
     /// For checks that must stay synchronous at a commit or signal boundary.
     /// A timed-out read keeps its worker occupied until the kernel returns.
     pub(crate) fn read<T: Send + 'static>(&'static self, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-        let until = Instant::now() + self.deadline;
+        let until = Instant::now() + self.budget();
         let workers = self.workers()?;
         let mut available = self.available.lock().unwrap();
         let place = loop {
@@ -185,8 +215,9 @@ impl Lane {
     }
 
     pub(crate) async fn read_async<T: Send + 'static>(&'static self, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-        let until = Instant::now() + self.deadline;
-        let deadline = tokio::time::Instant::now() + self.deadline;
+        let budget = self.budget();
+        let until = Instant::now() + budget;
+        let deadline = tokio::time::Instant::now() + budget;
         let workers = self.workers()?;
         let place = loop {
             // Listen before checking capacity so a release cannot be missed.
@@ -284,7 +315,7 @@ mod tests {
 
     #[tokio::test]
     async fn width_plus_one_concurrent_reads_all_succeed() {
-        static LANE: Lane = Lane::new("test-overflow", 2, Duration::from_secs(2));
+        static LANE: Lane = Lane::new("test-overflow", 2, Duration::from_secs(2)).exact();
         let (started, mut running) = tokio::sync::mpsc::unbounded_channel();
         let (release_sync, hold_sync) = mpsc::channel();
         let (release_async, hold_async) = mpsc::channel();
@@ -317,7 +348,7 @@ mod tests {
 
     #[tokio::test]
     async fn busy_lane_expires_waiters_without_running_their_reads() {
-        static LANE: Lane = Lane::new("test-stuck", 1, Duration::from_millis(100));
+        static LANE: Lane = Lane::new("test-stuck", 1, Duration::from_millis(100)).exact();
         let (started, running) = tokio::sync::oneshot::channel();
         let (release, hold) = mpsc::channel();
         let stuck = tokio::spawn(LANE.read_async(move || {

@@ -193,6 +193,11 @@ def holds(path, limit=12):
     return inside
 
 
+def utc_timestamp(timestamp):
+    seconds = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(timestamp))
+    return f"{seconds}.{int(timestamp % 1 * 1000):03d}Z"
+
+
 def describe(entry, attributing):
     """The report's lines for one leftover in TMPDIR."""
     name, path, who = entry
@@ -202,13 +207,20 @@ def describe(entry, attributing):
         line = f"{name}  made outside every test's own folder"
     else:
         line = name
-    if not os.path.isdir(path) or os.path.islink(path):
-        return [line]
     try:
-        inside = holds(path)
+        stat = os.lstat(path)
     except OSError:
         return [line]
-    return [line, "  holds: " + (", ".join(inside) if inside else "nothing")]
+    birth = getattr(stat, "st_birthtime", None)
+    made = utc_timestamp(birth) if birth is not None else "an unknown time"
+    lines = [line, f"  created {made}, last changed {utc_timestamp(stat.st_mtime)}"]
+    if os.path.isdir(path) and not os.path.islink(path):
+        try:
+            inside = holds(path)
+        except OSError:
+            return lines
+        lines.append("  holds: " + (", ".join(inside) if inside else "nothing"))
+    return lines
 
 
 def system_temp():
@@ -613,6 +625,14 @@ def self_test():
          "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123','.local','state','gh'); os.makedirs(d); open(os.path.join(d,'device-id'),'w').close()", 1)
     case("another file in a .tmp directory",
          "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123'); os.makedirs(d); open(os.path.join(d,'x'),'w').close()", 1)
+    # It says what a leftover held and when it was made, since it deletes it (ov-1539).
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        run([sys.executable, "-c", "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123','sub'); "
+             "os.makedirs(d); open(os.path.join(d,'held.sock'),'w').close()"], grace=0.5)
+    shown = said.getvalue()
+    if not re.search(r"\.tmpAbC123\n\s+created \S+Z, last changed \S+Z", shown) or "sub/held.sock" not in shown:
+        failures.append(f"a leftover's contents and times are reported: {shown!r}")
     # A runner's own tmux config (ov-1091). The runner and its engine agents
     # write `farcooler-<install>.tmux.conf` into the TMPDIR they were started
     # with, which is never the private one a run gets: the Swift arm below

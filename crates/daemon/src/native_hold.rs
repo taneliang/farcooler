@@ -99,6 +99,20 @@ const RELAYED: &str = "FARCOOLER_NATIVE_HOLD_RELAYED";
 /// whose parent the hold never saw (macOS). Release builds never read it.
 const BLIND: &str = "FARCOOLER_NATIVE_HOLD_BLIND_FOR_TEST";
 
+/// Listen on `socket`, which appears only once it accepts. `UnixListener::bind`
+/// names the file at bind(2) and listens a moment later, so a client that saw
+/// the file in between was refused (`ECONNREFUSED`, macOS CI, ov-1539). So bind
+/// a side name in the same folder, listen, and link it into place: the link
+/// fails as bind did when `socket` exists, and replaces nothing.
+pub(crate) fn listen(socket: &Path) -> std::io::Result<UnixListener> {
+    let side = socket.with_file_name(format!(".hold-{}", std::process::id()));
+    let _ = std::fs::remove_file(&side);
+    let listener = UnixListener::bind(&side)?;
+    let published = std::fs::hard_link(&side, socket);
+    let _ = std::fs::remove_file(&side);
+    published.map(|()| listener)
+}
+
 /// Run the hold: listen on `socket`, start `argv` in its own group, and answer until the group has ended.
 pub fn serve(socket: &Path, argv: &[String]) -> i32 {
     // A launcher can ignore SIGCHLD across exec. Restore normal child
@@ -118,7 +132,7 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
     }
     // Owner-only from the moment it exists; restored before the agent inherits the mask.
     let mask = unsafe { libc::umask(0o177) };
-    let listener = UnixListener::bind(socket);
+    let listener = listen(socket);
     unsafe { libc::umask(mask); }
     let listener = match listener {
         Ok(listener) => listener,
