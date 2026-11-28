@@ -57,6 +57,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on base 064d45cba.** ov-1515 conflicted nowhere and adds no reference to the phone apps or a deleted path.
 - **New on base 8d8a2f2b7.** ov-1412 retired the old landing rows and edited seven deleted Android tests: `PlanSectionsViewTest.kt`, `PlanViewSlotsViewTest.kt`, `SidebarListsViewTest.kt`, `PlanLandingTest.kt`, `PlanLandingsTest.kt`, `PlanTest.kt` and `PlanViewTest.kt`. These were the only conflicts, and all seven stay deleted. ov-1412's Mac, AgentKit, Rust, web and fixture changes are kept. The new commits add no reference to a deleted path.
 - **New on landing base eb8c51b0e.** The one conflict was in `scripts/lane-gate.py`. ov-1530 made the landing check run the web sleep check, on lines next to the removed iOS gate code. All of ov-1530 is kept: the sleep check runs in the landing check, and the docstring no longer says it's left to CI. ov-1530, ov-1531 and ov-1534 add no reference to the phone apps, a deleted path or a deleted file's name.
+- **New on base fc43d18c5.** ov-1541 changed the relay and `ci.yml`. It conflicted nowhere and adds no reference to the phone apps or a deleted path.
 
 ## Site pages: waiting for the owner
 
@@ -81,6 +82,7 @@ The first pass ran the Site tests with these edits in place and 341 passed. Chec
 - `Style::Material` in the shared client. It was Android's casing, but the core also uses it for sentence case in output that retained clients read (`workflow_presentation.rs`, `workflow_presentation/page.rs`). The label fixture and the `copy-lint` rule that check it stay with it.
 - `farcooler_client_mint_node_key` and `farcooler_client_ceremony_seal`: see above. `farcooler_client_stream_start` and `stream_stop`: the Rust diagnostic example. `farcooler_vt_sync_pending`: no app source called it before this change either.
 - `crates/daemon/src/workflow_runtime/spotlight.rs` and `crates/workflow/src/cleanup.rs` still name the old phone build folders. Older worktrees have them, and the runner's behavior must not change. `docs/workspaces.md` documents that default list.
+- Some comments in kept code, mostly AgentKit, still describe how the phone apps behaved, and a few speak of the iOS target as if it exists (`CeremonyReach.swift`, `ShellIdentity.swift`, `TerminalScreenAsk.swift`). The path search below doesn't flag them. Review them when stage 2 removes or keeps their code.
 - Phone names in test data and in tools that read any repository's files: captured CI runs, synthetic paths in diff and cleanup tests, project detection for `build.gradle`, Kotlin support in the doc-comment and file-size checks, and Android job names in `ci-job-time-check`'s self-test. `device-keys-readiness.py` and the Mac's device list still name the platforms the relay records.
 
 ## For the owner
@@ -95,19 +97,22 @@ No credentials or store settings are changed by this patch. Retire the phone bun
 
 ## Verification
 
-On this Mac, on landing base eb8c51b0e, which includes ov-1530, ov-1531 and ov-1534. All checks ran on commit c9ca9cb65. Only this report changed after it. `lane-gate.py --landing` ran in four groups, each with `--only`, so there are four partial verdicts and no single one. Together they cover all nine families the diff reaches, and every step that ran passed. The landing check's self-test passes too.
+On this Mac. The latest base is fc43d18c5, which adds one commit, ov-1541, to eb8c51b0e. It changes only the relay's source and tests and the relay job in `ci.yml`.
 
-The checks ran with the repository's Node 24 (arm64) first on `PATH`, and without this build session's `FARCOOLER_*` variables, except `FARCOOLER_SCRATCH` and `FARCOOLER_BASE`, set to eb8c51b0e. Build output went to the worktree's default `target` folder, because two CI steps read `./target/debug`.
+**Rerun on the rebased branch, base fc43d18c5.** The quick checks, the `wire`, `doc-comments` and `relay` families, the landing check's self-test and the test floor check all pass. `relay` includes ov-1541's signaling tests and its dry run of each relay environment. `wire` includes `actionlint` and the landing check's tests. `lane-gate.py` ran with `--only`, so its verdict is partial.
 
-| Families | Result |
-| --- | --- |
-| `wire`, `doc-comments`, `relay`, `site`, `tunnel` | Pass. `relay` includes ov-1534's signaling tests |
-| `web` | Pass, including the canary build, the `csp-check` walks and ov-1530's sleep check. The gate leaves the Linux x86 wasm steps to CI |
-| `rust`, `rust-lints` (`--full-rust`) | Pass: 7,699 tests passed and 47 were skipped, with no flaky test. Doctests, feature builds and all Clippy runs passed. The `FLAKY` and leftover lines in two logs come from the leak checker's self-test, which plants them |
-| `swift-tests`, `swift` | Pass: 4,066 Swift Testing tests and 16 XCTest tests. The gate leaves the release bundle and its checks to CI |
-| `test-floor-check.py --no-drop` | Pass: AgentKit 2,054 and Mac 1,939, both at the base's floor |
+**Carried over from eb8c51b0e.** The other six families ran there, before this rebase. ov-1541 changes no Rust, Swift, web, Site or tunnel file, and a search found no code in them that reads a file it changed, so they weren't run again. The web and Site tests read the relay's `wrangler.toml`, which ov-1541 leaves alone.
 
-**Why earlier rounds came back.** The ticket has no review note, and the workflow's logs refuse an agent caller, so this build couldn't read the reason. This round, the branch no longer applied to main: ov-1530 had changed the same lines of `lane-gate.py`. That's fixed above. `lane-gate.py` is a busy file, so this can happen again if another change to it lands first.
+| Families | Last run on | Result |
+| --- | --- | --- |
+| `wire`, `doc-comments`, `relay` | fc43d18c5 | Pass |
+| `site`, `tunnel` | eb8c51b0e | Pass |
+| `web` | eb8c51b0e | Pass, including the canary build, the `csp-check` walks and ov-1530's sleep check. The gate leaves the Linux x86 wasm steps to CI |
+| `rust`, `rust-lints` (`--full-rust`) | eb8c51b0e | Pass: 7,699 tests passed and 47 were skipped, with no flaky test. Doctests, feature builds and all Clippy runs passed. The `FLAKY` and leftover lines in two logs come from the leak checker's self-test, which plants them |
+| `swift-tests`, `swift` | eb8c51b0e | Pass: 4,066 Swift Testing tests and 16 XCTest tests. The gate leaves the release bundle and its checks to CI |
+| `test-floor-check.py --no-drop` | fc43d18c5 | Pass: AgentKit 2,054 and Mac 1,939, both at the base's floor |
+
+The checks ran with the repository's Node 24 (arm64) first on `PATH`, and without this build session's `FARCOOLER_*` variables, except `FARCOOLER_SCRATCH` and `FARCOOLER_BASE`.
 
 **An Intel `node` also fails the check.** In fix round 1, the first `node` on the shell's `PATH` was an Intel Node 20, and this Mac has no Rosetta. With it, `--quick-only` stopped in the `web` family with `Bad CPU type in executable`. The same cause failed the quarantined npm Codex launcher test in `rust`. With Node 24 first, both passed. A landing step that inherits that `PATH` would fail on any branch that reaches `web`.
 
