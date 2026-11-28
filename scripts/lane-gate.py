@@ -62,6 +62,8 @@ A change under services/web, crates/web or crates/client also runs CI's
 csp-check walks (ov-1508): the fake daemon one, the join walk and the two-runner
 workday, and its sleep-check (ov-1530). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
 Chromium and a committed tree, and their canary daemon builds in target/web-walks.
+Every web run also checks the Engine view (ov-1532): a daemon test writes the
+page, and engine-check.mjs drives it in Chromium.
 
 Only one heavy job runs on this Mac at a time (ov-831). Ten lanes each running a
 full gate pushed the load past 190 and made timing tests fail for no reason, so a
@@ -1681,6 +1683,12 @@ def _self_test():
     # Every csp-check and sleep-check CI runs is one this gate runs: a walk added to ci.yml must not be skipped in silence.
     expect("no csp-check or sleep-check in CI is left to CI",
            [s.label() for s in walked if s.skip and re.search(r"(csp|sleep)-check\.mjs", s.run)], [])
+    # The Engine view's check runs for every web change (ov-1532): its page first, then the browser, both CI's.
+    for path in ("services/web/src/client/engine-view.ts", "services/relay/src/a.ts"):
+        engine = running(web_plan(path), "test/browser/engine-check.mjs")
+        expect(f"{path} runs the Engine view's check over a freshly made page",
+               [all(text in s.run for text in ('rm -f "$fixture"', "--lib ov1486_a_board",
+                                               'engine-check.mjs "$fixture"')) for s in engine], [True])
 
     # --landing gives each job its own RUNNER_TEMP, below the one the plan filled
     # ${{ runner.temp }} from. What the planned wasm step writes must be what

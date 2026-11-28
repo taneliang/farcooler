@@ -43,7 +43,11 @@ from a fresh read, and the runner decides who may send it.
 
 `npm run test:engine` has a real runner read a 340-item board, then runs
 `test/browser/engine-check.mjs` over the page the core made from that read. Give
-the check a second argument, a folder, to write captures there.
+the check a second argument, a folder, to write captures there. CI's "Web
+bundles and browser checks" job and the landing check for web changes run both
+halves (ov-1532). The check's presses answer from a stand-in session; the
+runner's side of each press is tested in
+`crates/daemon/src/workflow_runtime/engine_view_tests.rs`.
 
 ## Connecting to a runner
 

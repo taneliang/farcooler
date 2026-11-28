@@ -2008,6 +2008,18 @@ jobs:
           TMPDIR="$RUNNER_TEMP" node test/browser/csp-check.mjs \
             --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
             --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+      # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
+      # Its presses answer from a stand-in session, not a runner. The old page
+      # is removed first, so a renamed test that writes none turns this red.
+      - name: Check the Engine view in Chrome
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/engine-fixture.json"
+          rm -f "$fixture"
+          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
+          node test/browser/engine-check.mjs "$fixture"
 
   # Keep the existing Web check green only when both jobs pass, or when
   # Changes explicitly skipped Web, as it did for the original job.
