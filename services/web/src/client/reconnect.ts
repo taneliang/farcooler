@@ -151,6 +151,11 @@ export class Reconnector<R extends Linked, C> {
     return this.runner
   }
 
+  /// The connection under `current`.
+  get connection(): C | null {
+    return this.activeTunnel
+  }
+
   /// Whether the connection `runner` was on has been lost.
   hasLost(runner: object): boolean {
     return this.gone.has(runner)

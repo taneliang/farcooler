@@ -4,7 +4,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Connection {
-    Up,
+    /// Connected. `path` is which way the bytes go, once the browser's
+    /// connection says (ov-1536); absent from a client that can't tell.
+    Up {
+        #[serde(default)]
+        path: Option<Path>,
+    },
     Reconnecting { tunnel: Tunnel },
     Connecting,
     Failed,
@@ -16,6 +21,16 @@ pub enum Tunnel {
     Dialing,
     Ready,
     Failed,
+}
+
+/// How a web session's connection reaches its runner.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Path {
+    /// Browser to runner, with nothing between them.
+    Direct,
+    /// Through a TURN server, which sees only encrypted bytes.
+    Relay,
 }
 
 #[derive(Serialize)]
@@ -30,7 +45,14 @@ pub fn health(runner: &str, connection: Connection) -> Health {
     let retry = Some("Reconnect");
     let reconnecting = || Some(format!("Reconnecting to {runner}…"));
     let (state, title, detail, action) = match connection {
-        Connection::Up => ("Connected", None, None, None),
+        Connection::Up { path } => {
+            let state = match path {
+                Some(Path::Direct) => "Connected directly",
+                Some(Path::Relay) => "Connected through a relay",
+                None => "Connected",
+            };
+            (state, None, None, None)
+        }
         Connection::Reconnecting { tunnel } => {
             let detail = match tunnel {
                 Tunnel::Failed => format!("Far Cooler couldn’t reach {runner} yet. Select Reconnect to try again, then touch your passkey."),
@@ -126,7 +148,7 @@ mod tests {
 
     #[test]
     fn a_drop_and_a_failed_reconnect_keep_recovery_within_the_client() {
-        assert_eq!(health("build", Connection::Up).state, "Connected");
+        assert_eq!(health("build", Connection::Up { path: None }).state, "Connected");
         let lost = health(
             "build",
             Connection::Reconnecting {
@@ -137,6 +159,17 @@ mod tests {
         assert_eq!(lost.action, Some("Reconnect"));
         assert_eq!(health("build", Connection::Failed).state, "Unavailable");
         assert_eq!(health("build", Connection::Connecting).action, None);
+    }
+
+    /// ov-1536: the line that says "Connected" says which way, in plain
+    /// words, once the browser knows.
+    #[test]
+    fn a_connected_runner_says_which_path_it_is_on() {
+        let up = |json: &str| health("build", serde_json::from_str(json).unwrap()).state;
+        assert_eq!(up(r#"{"kind":"up"}"#), "Connected");
+        assert_eq!(up(r#"{"kind":"up","path":"direct"}"#), "Connected directly");
+        assert_eq!(up(r#"{"kind":"up","path":"relay"}"#), "Connected through a relay");
+        assert_eq!(up(r#"{"kind":"up","path":null}"#), "Connected");
     }
 
     #[test]

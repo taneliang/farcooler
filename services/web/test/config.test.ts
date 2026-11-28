@@ -67,11 +67,12 @@ describe("the web client's wrangler.toml", () => {
     expect(web.vars.canary.WEB_ACCOUNTS).toBe('')
   })
 
-  it("names Tailcat's relays one by one, never a wildcard over its domain", () => {
+  it('names Cloudflare’s TURN host, and nothing of Tailcat’s', () => {
     for (const env of ['production', 'canary']) {
-      const hosts = web.vars[env].DERP_HOSTS.split(/\s+/)
-      expect(hosts, env).toEqual(['tc301a.ipn.dev', 'tc302a.ipn.dev', 'tc303a.ipn.dev', 'tc304a.ipn.dev'])
+      expect(web.vars[env].TURN_HOSTS, env).toBe('turn.cloudflare.com')
+      expect(Object.keys(web.vars[env]).filter(k => k.startsWith('DERP')), env).toEqual([])
     }
+    expect(webToml).not.toMatch(/ipn\.dev|tailcat\.dev/)
   })
 
   it('gives each rate limit a namespace no other Worker holds', () => {

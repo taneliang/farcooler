@@ -271,9 +271,6 @@ jobs:
       - run: ./scripts/claude-prices.py --self-test
       # The same for OpenAI's page; the page itself is checked daily by openai-prices.yml.
       - run: ./scripts/openai-prices.py --self-test
-      # The DERP-hosts check's parser, on maps written in the test. The live map
-      # is checked daily by derp-hosts.yml, which no push waits on.
-      - run: ./scripts/derp-hosts-check.py --self-test
       # No source file grows past 1,500 lines (ov-169); the ones already past
       # it are grandfathered in scripts/file-size-budget.txt, each with a
       # ceiling of its size then plus max(2%, 50 lines). The rule against its
@@ -1849,10 +1846,6 @@ jobs:
           workspaces: |
             crates/web
             .
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          cache-dependency-path: crates/tailcat/go/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -1879,8 +1872,6 @@ jobs:
           fi
           /usr/sbin/sshd -V 2>&1 | head -1
       - run: cargo test --locked --manifest-path ../../crates/web/Cargo.toml
-      - run: GOOS=js GOARCH=wasm go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" .
-        working-directory: crates/tailcat/go
       - run: npx tsc --noEmit -p tsconfig.client.json
 
   web-bundles:
@@ -1909,10 +1900,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/web
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          cache-dependency-path: crates/tailcat/go/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

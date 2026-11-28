@@ -23,7 +23,7 @@ export const FILES: Record<string, BodyInit> = {
   '/index.html': SHELL,
   '/version.json': '{"build":"abc","channel":"canary","files":{}}',
   '/a/app.0123456789abcdef.js': JS,
-  '/a/tailcat.0123456789abcdef.wasm.br': WASM,
+  '/a/farcooler_web.0123456789abcdef.wasm.br': WASM,
   '/a/icon.0123456789abcdef.svg': '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
   '/a/app-icon-512.0123456789abcdef.webp': 'RIFF',
   '/a/app.0123456789abcdef.webmanifest': '{"name":"Far Cooler"}',
@@ -45,8 +45,7 @@ export function envWith(over: Partial<WebEnv> = {}): WebEnv {
     APP_WORKOS_CLIENT_ID: 'client_TEST',
     WEB_CLIENT: 'owner',
     WEB_ACCOUNTS: OWNER,
-    DERP_MAP_ORIGIN: 'https://tailcat.dev',
-    DERP_HOSTS: 'tc301a.ipn.dev tc302a.ipn.dev',
+    TURN_HOSTS: 'turn.cloudflare.com',
     ...over,
   }
 }

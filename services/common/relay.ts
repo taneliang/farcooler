@@ -173,6 +173,12 @@ export class Caller {
     return await this.call(`/v1/join/${route}`, body)
   }
 
+  /// WebRTC signaling with a runner (ov-1536, services/relay/src/signal.ts).
+  /// The relay decides who may signal which runner. A poll waits there.
+  async rtc(route: 'open' | 'send' | 'poll', body: Record<string, unknown>): Promise<Answer> {
+    return await this.call(`/v1/rtc/${route}`, body)
+  }
+
   /// A browser's sealed copies (ov-779): every one its account keeps.
   async vaults(): Promise<Answer> {
     return await this.call('/v1/web/vault', {}, 'GET')
@@ -201,7 +207,12 @@ export class Caller {
         this.signedOut = true
         return { kind: 'signed-out' }
       }
-      if (response.status >= 500) return { kind: 'unreachable' }
+      if (response.status >= 500) {
+        // Signaling's one 503 that isn't the relay failing: it answered, and
+        // the runner has no connection to it (signal.ts).
+        const offline = response.status === 503 && path.startsWith('/v1/rtc/') && (await response.json<{ error?: unknown }>().catch(() => null))?.error === 'runner_offline'
+        return offline ? { kind: 'refused', status: 503, error: 'runner_offline' } : { kind: 'unreachable' }
+      }
       // The relay's per-account limit on directory/me (ov-815), or any other
       // route's: "wait a minute", not "unreachable".
       if (response.status === 429) return { kind: 'limited' }

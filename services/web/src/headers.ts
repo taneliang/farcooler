@@ -5,7 +5,8 @@
 /// - The Worker's own pages (sign-in, "Not available yet", errors) run no
 ///   script at all, under the site's /app policy.
 /// - The client shell runs this origin's script and wasm, and connects to this
-///   origin, Tailcat's DERP map and the DERP relays, and nothing else.
+///   origin (signaling is its /api/relay) and the TURN servers, and nothing
+///   else.
 
 import type { WebEnv } from './env'
 
@@ -29,34 +30,32 @@ export const BASE_HEADERS: Record<string, string> = {
 export const PAGE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https://api.workos.com; frame-ancestors 'none'; base-uri 'none'"
 
-/// A hostname, optionally with `*.` in front. Nothing that could end a CSP
-/// source or start a new directive gets through.
-const HOST = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/
-/// An https origin with no path.
-const ORIGIN = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/
+/// A hostname. Nothing that could end a CSP source or start a new directive
+/// gets through, and no wildcard.
+const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/
 
-/// The client shell's policy. `wasm-unsafe-eval` compiles the wasm modules and
+/// The client shell's policy. `wasm-unsafe-eval` compiles the wasm module and
 /// is not `unsafe-eval`; Trusted Types refuse any string-to-script sink but
-/// through the one policy named `fc`. A DERP host or map origin that isn't
-/// shaped like one is left out, never passed through.
+/// through the one policy named `fc`. A TURN host that isn't shaped like one
+/// is left out, never passed through.
 ///
-/// Each DERP host is allowed twice: `wss://` for the relay connection itself,
-/// and `https://` because Tailcat's js build also fetches the relay's
-/// `/derp/probe` to measure it (found in Chromium through a real tunnel, ov-764;
-/// plan-763 §1 listed only `wss://`).
+/// The data channel to a runner (tunnel.ts) is WebRTC, which `connect-src`
+/// does not govern: no engine holds an ICE server to it (the browser walk
+/// relays through a TURN server the policy doesn't name, with no violation).
+/// The TURN hosts are named so the policy still lists where the page's
+/// connections go. Signaling is `'self'`.
 export function shellCsp(env: WebEnv): string {
-  const derp = (env.DERP_HOSTS ?? '')
+  const turn = (env.TURN_HOSTS ?? '')
     .split(/\s+/)
     .filter(h => HOST.test(h))
-    .flatMap(h => [`https://${h}`, `wss://${h}`])
-  const map = ORIGIN.test(env.DERP_MAP_ORIGIN ?? '') ? [env.DERP_MAP_ORIGIN!] : []
+    .map(h => `https://${h}`)
   return [
     "default-src 'none'",
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    ['connect-src', "'self'", ...map, ...derp].join(' '),
+    ['connect-src', "'self'", ...turn].join(' '),
     "worker-src 'self'",
     "manifest-src 'self'",
     "form-action 'self' https://api.workos.com",

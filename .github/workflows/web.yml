@@ -33,7 +33,7 @@ on:
     # The client carries wasm built from the crates below.
     paths: ['services/web/**', 'services/common/**', '.github/workflows/web.yml',
             'crates/web/**', 'crates/ceremony/**', 'crates/protocol/**',
-            'proto/**', 'crates/tailcat/go/**']
+            'proto/**']
   workflow_dispatch:
     inputs:
       environment:
@@ -74,10 +74,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          cache-dependency-path: crates/tailcat/go/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

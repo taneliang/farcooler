@@ -14,8 +14,6 @@ export interface WebEnv extends AppEnv {
   WEB_CLIENT?: string
   /// Account ids, separated by commas or spaces. Read only for "owner".
   WEB_ACCOUNTS?: string
-  /// The origin the page fetches Tailcat's DERP map from.
-  DERP_MAP_ORIGIN?: string
-  /// The DERP relays' hostnames, separated by spaces; `*.` allowed in front.
-  DERP_HOSTS?: string
+  /// The TURN servers' hostnames, separated by spaces, for the shell's CSP.
+  TURN_HOSTS?: string
 }

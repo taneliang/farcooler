@@ -27,7 +27,6 @@ SCRIPT_USERS = {
     '.github/workflows/ci-runner-retry.yml': {'wire'},  # Workflow lint and retry replay cover the primary controller.
     '.github/workflows/ci.yml': None,  # Full: steps_for derives every gate command from this workflow.
     '.github/workflows/claude-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
-    '.github/workflows/derp-hosts.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/doc-comments.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/linux-binaries.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/nightly.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -85,7 +84,6 @@ SCRIPT_USERS = {
     'scripts/daemon-layers.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/dependency-seed.py': {'wire'},  # ci.yml wire runs its self-test on fixture names; the seed build runs only from the engine's dependency_seed command.
     'scripts/demo-host.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/derp-hosts-check.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/device-keys-readiness.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/doc-comment-check.py': {'doc-comments', 'wire'},  # doc-comments executes checker; wire landing-gate-test exercises it against scratch commits.
     'scripts/engine-gate-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
@@ -562,12 +560,6 @@ def apply_local(plans):
         for step in steps:
             if step.skip:
                 continue
-            if job == "web" and "GOOS=js GOARCH=wasm go test" in step.run:
-                # Go/Wasm reserves only 8 KiB for argv + env. A developer's
-                # App Store session is unrelated to this test and can exhaust
-                # that space before any test starts; CI doesn't supply it.
-                # Its runtime has no OS threads, unlike the host Go builders.
-                step.env = {**step.env, "FASTLANE_SESSION": "", "GOMAXPROCS": "1"}
             if job == "swift" and (step.name == "Build Far Cooler.app"
                                    or "apps/macos/build/$APP_NAME.app" in step.run
                                    or step.name == "Resolve this channel's app name"):

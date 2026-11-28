@@ -3,17 +3,17 @@
 //   dist/index.html        the shell, naming each hashed file below
 //   dist/version.json      { build, channel, files }, which an open tab polls
 //   dist/a/<name>.<hash>.<ext>
-//   dist/a/<name>.<hash>.wasm.br   a wasm module, as brotli only (src/assets.ts)
+//   dist/a/<name>.<hash>.wasm.br   the wasm module, as brotli only (src/assets.ts)
 //   dist/a/app-icon-<size>.<hash>.png|webp, app.<hash>.webmanifest   the app icon
 //
 // A hash is the first 16 hex digits of the file's SHA-256, so a name never
 // changes content and the Worker can cache it for a year.
 //
-// The wasm modules come from WEB_WASM_DIR, which crates/web/build.sh fills
+// The wasm module comes from WEB_WASM_DIR, which crates/web/build.sh fills
 // (built for the same --channel): farcooler_web.wasm and its wasm-bindgen glue
-// farcooler_web.js, tailcat.wasm and Go's wasm_exec.js. The two .wasm files are
-// hashed first so app.js can name them (__WASM__); the two .js files are
-// bundled into app.js, so the page loads nothing it didn't name at boot.
+// farcooler_web.js. The .wasm file is hashed first so app.js can name it
+// (__WASM__); the .js is bundled into app.js, so the page loads nothing it
+// didn't name at boot.
 //
 // Vite bundles app.js (React, Base UI and React Router with the rest; ov-1510)
 // as ONE module: no chunk is ever loaded later, for the same reason the wasm
@@ -62,8 +62,8 @@ function emit(name, ext, bytes) {
 }
 
 const wasmDir = process.env.WEB_WASM_DIR
-const WASM = ['farcooler_web', 'tailcat']
-const GLUE = ['farcooler_web.js', 'wasm_exec.js']
+const WASM = ['farcooler_web']
+const GLUE = ['farcooler_web.js']
 const missing = wasmDir ? [...WASM.map(n => `${n}.wasm`), ...GLUE].filter(f => !existsSync(join(wasmDir, f))) : ['WEB_WASM_DIR']
 if (missing.length) {
   console.error(`build: missing ${missing.join(', ')}; run crates/web/build.sh --channel ${channel} --out <dir> and set WEB_WASM_DIR=<dir>`)
@@ -75,8 +75,7 @@ for (const name of WASM) {
   const br = brotliCompressSync(raw, {
     params: {
       [constants.BROTLI_PARAM_QUALITY]: 11,
-      // Tailcat benefits from the standard Brotli window of 16 MiB.
-      [constants.BROTLI_PARAM_LGWIN]: name === 'tailcat' ? 24 : 22,
+      [constants.BROTLI_PARAM_LGWIN]: 22,
       [constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
     },
   })
@@ -114,11 +113,11 @@ const bundled = await build({
   logLevel: 'warn',
   mode: 'production',
   esbuild: { jsx: 'automatic' },
-  resolve: { alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js'), 'fc-go-runtime': resolve(wasmDir, 'wasm_exec.js') } },
+  resolve: { alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') } },
   define: {
     __BUILD__: JSON.stringify(buildId),
     __CHANNEL__: JSON.stringify(channel),
-    __WASM__: JSON.stringify({ web: files['farcooler_web.wasm'], tailcat: files['tailcat.wasm'] }),
+    __WASM__: JSON.stringify({ web: files['farcooler_web.wasm'] }),
     __ICONS__: JSON.stringify({ mark: files['app-icon-64.png'] }),
   },
   build: {

@@ -43,15 +43,23 @@ import { withHeaders } from './headers'
 ///   account's own copy. The relay keeps it per account; it is sealed under a key
 ///   only the passkey can give back, so neither the relay nor this Worker can
 ///   read it.
+/// - `rtc/open`, `rtc/send` and `rtc/poll` (ov-1536): signaling for the WebRTC
+///   connection to a runner. The relay takes them only from a session, `open`
+///   and `send` only for the caller's own trusted device on a runner that
+///   device's key is on, and `poll` only from the account that opened the
+///   session (services/relay/src/signal.ts). A runner's WebSocket is not here.
 ///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/
 
 const MAX_BODY = 16 * 1024
+/// The routes that take more: a sealed copy, and an offer with its SDP (the
+/// relay's own most is 32 KiB of SDP).
+const LARGE: Record<string, number> = { 'web/vault/save': 32 * 1024, 'rtc/send': 34 * 1024 }
 
 function json(body: unknown, status: number, cookies: string[] = []): Response {
   return withHeaders(JSON.stringify(body), status, { 'cache-control': 'no-store', 'content-type': 'application/json' }, cookies)
@@ -68,14 +76,18 @@ export async function api(request: Request, url: URL, env: Configured & WebEnv):
   const caller = new Caller(env, tokens, visitorOf(request))
   const cookies = () => (caller.renewed && !caller.signedOut ? [sessionCookie(caller.tokens)] : [])
 
-  const me = await caller.directory('me')
+  // Signaling is about a dozen calls a dial, and the relay limits
+  // directory/me per account (ov-815). It checks the session on every rtc
+  // route itself, so with every account admitted there is nothing to ask first.
+  const anyone = route.startsWith('rtc/') && env.WEB_CLIENT === 'everyone'
+  const me: Answer = anyone ? { kind: 'ok', body: null } : await caller.directory('me')
   if (me.kind !== 'ok') return failure(me, caller)
-  if (!admitted(env, me.body?.user?.id)) return json({ error: 'not found' }, 404, cookies())
+  if (!anyone && !admitted(env, me.body?.user?.id)) return json({ error: 'not found' }, 404, cookies())
 
   let answer: Answer = me
   if (route !== 'directory/me') {
     const text = await request.text()
-    if (text.length > (route === 'web/vault/save' ? 32 * 1024 : MAX_BODY)) return json({ error: 'too large' }, 413, cookies())
+    if (text.length > (LARGE[route] ?? MAX_BODY)) return json({ error: 'too large' }, 413, cookies())
     let body: unknown
     try {
       body = text ? JSON.parse(text) : {}
@@ -97,6 +109,8 @@ export async function api(request: Request, url: URL, env: Configured & WebEnv):
         // The account is the session's, never the page's word.
         answer = await caller.postReply({ ceremony, account: me.body.user.id, sealed })
       }
+    } else if (kind === 'rtc') {
+      answer = await caller.rtc(sub as 'open' | 'send' | 'poll', body as Record<string, unknown>)
     } else if (kind === 'web') {
       answer =
         sub === 'vault/save' ? await caller.saveVault(body as Record<string, unknown>)

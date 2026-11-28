@@ -1,8 +1,6 @@
-/// The two wasm modules' JavaScript faces, as the page uses them. The build
-/// (scripts/build.mjs) points these module names at the files
-/// crates/web/build.sh made: `fc-web` is crates/web's wasm-bindgen glue, and
-/// `fc-go-runtime` is Go's wasm_exec.js, imported for the `Go` class it
-/// defines on globalThis.
+/// The wasm module's JavaScript face, as the page uses it. The build
+/// (scripts/build.mjs) points `fc-web` at crates/web's wasm-bindgen glue, which
+/// crates/web/build.sh made.
 
 declare module 'fc-web' {
   export default function init(options: { module_or_path: string }): Promise<unknown>
@@ -54,6 +52,8 @@ declare module 'fc-web' {
   /// A passkey's SPKI (`getPublicKey()`) as an `sk-ecdsa` OpenSSH line.
   export function passkeyKeyLine(spki: Uint8Array, comment: string): string
   export function fingerprint(publicKey: string): string | undefined
+  /// `{priv, pub}` as JSON, or '' for a seed that isn't 32 bytes.
+  export function nodeKeyFromSeed(seed: Uint8Array): string
   export function connect(
     conn: import('./tunnel').TunnelConn,
     hostKey: string,
@@ -167,6 +167,6 @@ declare module 'fc-web' {
 declare module 'fc-go-runtime' {}
 
 /// The hashed paths of the two modules, stamped by the build.
-declare const __WASM__: { web: string; tailcat: string }
+declare const __WASM__: { web: string }
 declare const __BUILD__: string
 declare const __CHANNEL__: string

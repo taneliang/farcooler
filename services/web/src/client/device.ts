@@ -10,8 +10,9 @@
 ///   browser never sees or uses the passkey or the runners: they are deleted,
 ///   and Sign Out deletes them too (ov-764 review). The passkey itself stays
 ///   in the authenticator, where only its owner can delete it.
-/// - **The node key** is 32 raw bytes, because WireGuard runs in Go and needs
-///   them (plan-763 §0 point 8). It grants a route to a runner, never a login.
+/// - **The node key** is 32 raw bytes (crates/web `nodekey.rs`). The offer
+///   still carries it and the runner still writes it on this browser's line;
+///   the page no longer dials with it (ov-1536). It never granted a login.
 ///   Where the passkey has PRF it is derived from it, and the rest of this is
 ///   kept sealed at the relay too, so clearing this storage costs a touch
 ///   rather than an enrollment (vault.ts, ov-779).

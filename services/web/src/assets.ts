@@ -1,10 +1,9 @@
 /// The client's files: hashed under /a/, plus /version.json.
 ///
 /// A hashed name never changes content, so it is cached for a year. A wasm
-/// module lives in the assets only as its brotli file (`x.<hash>.wasm.br`):
-/// the Go Tailcat module is about 25.6 MiB raw, over the 25 MiB Workers Static
-/// Assets allows per file, and 4.4 MB as brotli (plan-763 §0, spike-761 point
-/// 1). The Worker serves it as `x.<hash>.wasm` with `content-encoding: br` and
+/// module lives in the assets only as its brotli file (`x.<hash>.wasm.br`), so
+/// what a browser downloads is what the build compressed at quality 11 and the
+/// size gate measured. The Worker serves it as `x.<hash>.wasm` with `content-encoding: br` and
 /// `encodeBody: "manual"`, so Cloudflare passes the bytes through as they are
 /// and the browser decodes them.
 

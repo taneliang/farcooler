@@ -1,7 +1,7 @@
 /// Every sentence the page shows for a failure, by the stable word the wasm
 /// modules give (crates/web's WebError::word, the ceremony's
-/// CeremonyError::code, the tunnel's dial word). No Rust or Go string reaches
-/// the screen: an unknown word gets the general sentence.
+/// CeremonyError::code, the dial's word from tunnel.ts and runner-dial.ts). No
+/// Rust or browser string reaches the screen: an unknown word gets the general sentence.
 
 /// Why connecting to `runner` failed.
 export function connectFailure(word: string, runner: string): string {
@@ -14,8 +14,26 @@ export function connectFailure(word: string, runner: string): string {
       return `${runner} doesn’t recognize this browser’s key. To get back in, use Add Runner and run its command on ${runner}, or approve this browser from a device that opens it.`
     case 'no_answer':
       return `${runner} didn’t answer. Check that it’s on and online, then try again.`
-    case 'derp':
-      return "Far Cooler can’t reach its rendezvous service. Check your connection, then try again."
+    case 'runner_offline':
+      return `${runner} isn’t connected to your account right now. Check that it’s on and online and that Far Cooler is running on it, then try again.`
+    case 'signaling':
+      return 'Far Cooler’s server didn’t respond. Check your connection, then try again.'
+    case 'signed_out':
+      return 'Your sign-in has ended. Reload the page to sign in again.'
+    case 'busy':
+      return `${runner} has had too many connection attempts at once. Wait a minute, then try again.`
+    case 'no_path':
+      return `This browser and ${runner} couldn’t reach each other over this network, directly or through a relay. Check both connections, or try another network.`
+    case 'no_relay':
+      return `This browser and ${runner} couldn’t reach each other directly, and no relay is available right now. Try another network, or try again in a few minutes.`
+    case 'no_sshd':
+      return `${runner} couldn’t reach its own SSH server. On ${runner}, turn on SSH (Remote Login on a Mac), then try again.`
+    case 'not_enrolled':
+      return `${runner} doesn’t list this browser yet. If you just added it, wait a minute, then try again. Otherwise use Add Runner and run its command on ${runner}.`
+    case 'device_pending':
+      return 'Your account hasn’t approved this browser yet. Approve it from a device you already use, then try again.'
+    case 'device_unlisted':
+      return `This browser isn’t one of your account’s devices, so it can’t reach ${runner}. Sign out, then add this browser again.`
     case 'runner_too_old':
       return `${runner} needs a newer Far Cooler to show terminals here. Update it, then try again.`
     case 'still_attaching':
@@ -25,7 +43,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'passkey_declined':
       return `Far Cooler didn’t get your passkey, so it didn’t connect to ${runner}. Select Connect, then touch your passkey when your browser asks.`
     case 'io':
-      return `Far Cooler couldn’t open a path through the tunnel to ${runner}. Check that Far Cooler is running on ${runner}, then try again. If it keeps happening, add this browser again.`
+      return `The connection to ${runner} broke while it was opening. Check that Far Cooler is running on ${runner}, then try again.`
     case 'handshake_failed':
       return `${runner} dropped the connection while Far Cooler was signing in. Try again.`
     case 'exec_failed':

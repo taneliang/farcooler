@@ -1,0 +1,380 @@
+// The SSH stream over a WebRTC data channel (src/client/tunnel.ts, ov-1536):
+// the page's side of the signaling contract, against a scripted relay and a
+// scripted peer connection. The real thing runs in the browser walks
+// (test/browser/rtc-walk.mjs); this is what only a script can make happen on
+// demand: the orders, the refusals, the timeouts and the end of a stream.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ANSWER_WAIT_MS, CHUNK, dial, OPEN_WAIT_MS, pathOf, UPGRADE_MS } from '../src/client/tunnel'
+
+const SESSION = '0123456789abcdef0123456789abcdef'
+const TARGET = { runner: 'runner-a', device: 'device-a' }
+const ICE = { session: SESSION, type: 'ice_servers', urls: ['stun:stun.cloudflare.com:3478', 'turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c', ttl: 3600 }
+
+class FakeChannel {
+  readyState = 'connecting'
+  binaryType = 'blob'
+  sent: Uint8Array[] = []
+  closed = false
+  onopen: (() => void) | null = null
+  onclose: (() => void) | null = null
+  onmessage: ((e: { data: ArrayBuffer }) => void) | null = null
+  constructor(public label: string) {}
+  send(bytes: Uint8Array) {
+    this.sent.push(bytes.slice())
+  }
+  close() {
+    this.closed = true
+    this.readyState = 'closed'
+  }
+  open() {
+    this.readyState = 'open'
+    this.onopen?.()
+  }
+  receive(...bytes: number[]) {
+    this.onmessage?.({ data: new Uint8Array(bytes).buffer })
+  }
+}
+
+class FakePeer {
+  channels: FakeChannel[] = []
+  connectionState = 'new'
+  remote: { type: string; sdp: string } | null = null
+  added: unknown[] = []
+  closed = false
+  onicecandidate: ((e: { candidate: { candidate: string; sdpMid: string; sdpMLineIndex: number } | null }) => void) | null = null
+  onconnectionstatechange: (() => void) | null = null
+  stats = new Map<string, any>()
+  constructor(public config: RTCConfiguration) {}
+  createDataChannel(label: string) {
+    const channel = new FakeChannel(label)
+    this.channels.push(channel)
+    return channel
+  }
+  async createOffer() {
+    return { type: 'offer', sdp: 'v=0 offer' }
+  }
+  localDescription: { type: string; sdp: string } | null = null
+  async setLocalDescription(d: { type: string; sdp: string }) {
+    this.localDescription = d
+    // A browser starts gathering here, before the offer has left.
+    this.gather('candidate:early')
+  }
+  async setRemoteDescription(d: { type: string; sdp: string }) {
+    this.remote = d
+  }
+  async addIceCandidate(c: unknown) {
+    if (!this.remote) throw new Error('no remote description')
+    this.added.push(c)
+  }
+  gather(candidate: string | null) {
+    this.onicecandidate?.({ candidate: candidate === null ? null : { candidate, sdpMid: '0', sdpMLineIndex: 0 } })
+  }
+  state(state: string) {
+    this.connectionState = state
+    this.onconnectionstatechange?.()
+  }
+  async getStats() {
+    return this.stats
+  }
+  close() {
+    this.closed = true
+    this.connectionState = 'closed'
+  }
+}
+
+type Answer = { status: number; body: any }
+
+/// The relay, as services/relay/src/signal.ts answers: `say` queues what the
+/// runner sent, and a waiting poll gets it.
+function fakeRelay(options: { open?: Answer; send?: (message: any) => Answer; ice?: object } = {}) {
+  const calls: { route: string; body: any }[] = []
+  const queue: { seq: number; message: any }[] = []
+  let waiting: (() => void) | null = null
+  let seq = 0
+  const call = async (route: string, body: any): Promise<Answer> => {
+    calls.push({ route, body })
+    if (route === 'rtc/open') return options.open ?? { status: 200, body: { session: SESSION, ice_servers: options.ice ?? ICE } }
+    if (route === 'rtc/send') return options.send?.(body.message) ?? { status: 200, body: { ok: true } }
+    if (!queue.some(q => q.seq > body.after)) {
+      await new Promise<void>(resolve => {
+        waiting = resolve
+        setTimeout(resolve, body.wait * 1000)
+      })
+    }
+    const due = queue.filter(q => q.seq > body.after)
+    return { status: 200, body: { messages: due.map(q => q.message), cursor: due.at(-1)?.seq ?? body.after, ended: due.some(q => q.message.type === 'end') } }
+  }
+  return {
+    call,
+    calls,
+    sent: () => calls.filter(c => c.route === 'rtc/send').map(c => c.body.message),
+    say(message: object) {
+      queue.push({ seq: ++seq, message: { session: SESSION, ...message } })
+      waiting?.()
+      waiting = null
+    },
+  }
+}
+
+function start(relay = fakeRelay()) {
+  const peers: FakePeer[] = []
+  const dialing = dial(
+    {
+      call: relay.call,
+      peer: config => {
+        const peer = new FakePeer(config)
+        peers.push(peer)
+        return peer as unknown as RTCPeerConnection
+      },
+    },
+    TARGET,
+  )
+  // A rejection nobody has awaited yet isn't unhandled.
+  dialing.catch(() => {})
+  return { relay, dialing, peers, peer: () => peers[0]! }
+}
+
+const settle = () => vi.advanceTimersByTimeAsync(0)
+
+async function connected() {
+  const t = start()
+  await settle()
+  t.relay.say({ type: 'answer', sdp: 'v=0 answer' })
+  await settle()
+  t.peer().channels[0]!.open()
+  const conn = await t.dialing
+  return { ...t, conn, channel: t.peer().channels[0]! }
+}
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+describe('dialing a runner', () => {
+  it('opens a session, hands the browser its ICE servers, and asks for the channel the runner splices', async () => {
+    const t = start()
+    await settle()
+    expect(t.relay.calls[0]).toEqual({ route: 'rtc/open', body: TARGET })
+    expect(t.peer().config.iceServers).toEqual([{ urls: ICE.urls, username: 'u', credential: 'c' }])
+    expect(t.peer().config.iceTransportPolicy).toBeUndefined()
+    expect(t.peer().channels.map(c => c.label)).toEqual(['ssh'])
+    expect(t.peer().channels[0]!.binaryType).toBe('arraybuffer')
+  })
+
+  it('gives no credential to a STUN-only server list', async () => {
+    const t = start(fakeRelay({ ice: { urls: ['stun:stun.cloudflare.com:3478'], ttl: 3600, stun_only: 'no_key' } }))
+    await settle()
+    expect(t.peer().config.iceServers).toEqual([{ urls: ['stun:stun.cloudflare.com:3478'] }])
+  })
+
+  it('sends the offer before any candidate, since the runner drops one for a session it has no offer for', async () => {
+    let release!: () => void
+    const held = new Promise<void>(resolve => (release = resolve))
+    const relay = fakeRelay()
+    const plain = relay.call
+    relay.call = async (route, body) => {
+      const answer = plain(route, body)
+      if (route === 'rtc/send' && body.message.type === 'offer') await held
+      return answer
+    }
+    const t = start(relay)
+    await settle()
+    expect(relay.sent().map(m => m.type)).toEqual(['offer'])
+    release()
+    await settle()
+    expect(relay.sent()).toEqual([
+      { session: SESSION, type: 'offer', sdp: 'v=0 offer' },
+      { session: SESSION, type: 'candidate', candidate: 'candidate:early', sdpMid: '0', sdpMLineIndex: 0 },
+    ])
+    t.peer().gather(null)
+    await settle()
+    expect(relay.sent().at(-1)).toEqual({ session: SESSION, type: 'candidate', candidate: '', sdpMid: null, sdpMLineIndex: null })
+    for (const sent of relay.calls.filter(c => c.route === 'rtc/send')) expect(sent.body).toMatchObject(TARGET)
+  })
+
+  it('holds a runner candidate that beats the answer until the answer is set', async () => {
+    const t = start()
+    await settle()
+    t.relay.say({ type: 'candidate', candidate: 'candidate:runner-1', sdpMid: '0', sdpMLineIndex: 0 })
+    await settle()
+    expect(t.peer().added).toEqual([])
+    t.relay.say({ type: 'answer', sdp: 'v=0 answer' })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(t.peer().remote).toEqual({ type: 'answer', sdp: 'v=0 answer' })
+    expect(t.peer().added).toEqual([{ candidate: 'candidate:runner-1', sdpMid: '0', sdpMLineIndex: 0 }])
+  })
+
+  it('keeps taking candidates for a while after the channel opens, so a relayed path can become direct, then stops asking', async () => {
+    const { relay, peer } = await connected()
+    relay.say({ type: 'candidate', candidate: 'candidate:late-host', sdpMid: '0', sdpMLineIndex: 0 })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(peer().added).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(UPGRADE_MS + 25_000)
+    const polls = relay.calls.filter(c => c.route === 'rtc/poll').length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(relay.calls.filter(c => c.route === 'rtc/poll')).toHaveLength(polls)
+    // The session isn't ended while the channel is up: the runner would close it.
+    expect(relay.sent().filter(m => m.type === 'end')).toEqual([])
+  })
+
+  it.each([
+    [{ status: 404, body: { error: 'not found' } }, 'not_enrolled'],
+    [{ status: 503, body: { error: 'runner_offline' } }, 'runner_offline'],
+    [{ status: 429, body: { error: 'busy' } }, 'busy'],
+    [{ status: 401, body: { error: 'signed out' } }, 'signed_out'],
+    [{ status: 502, body: { error: 'unreachable' } }, 'signaling'],
+  ])('says why the relay refused to open: %j is %s', async (open, word) => {
+    const t = start(fakeRelay({ open }))
+    await expect(t.dialing).rejects.toThrow(new Error(word))
+    expect(t.peers).toEqual([])
+  })
+
+  it('says so when the offer cannot be sent, and lets go of the peer connection', async () => {
+    const t = start(fakeRelay({ send: m => (m.type === 'offer' ? { status: 503, body: { error: 'runner_offline' } } : { status: 200, body: {} }) }))
+    await expect(t.dialing).rejects.toThrow('runner_offline')
+    expect(t.peer().closed).toBe(true)
+  })
+
+  it.each([
+    ['not_enrolled', 'not_enrolled'],
+    ['revoked', 'not_enrolled'],
+    ['busy', 'busy'],
+    ['no_sshd', 'no_sshd'],
+    ['bad_offer', 'no_path'],
+    ['timeout', 'no_path'],
+  ])('a runner that ends the session with %s is %s', async (reason, word) => {
+    const t = start()
+    await settle()
+    t.relay.say({ type: 'end', reason })
+    await expect(t.dialing).rejects.toThrow(new Error(word))
+    expect(t.peer().closed).toBe(true)
+  })
+
+  it('gives up with no_answer when the runner says nothing, and ends the session', async () => {
+    const t = start()
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS - 1)
+    expect(t.peer().closed).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(t.dialing).rejects.toThrow('no_answer')
+    expect(t.peer().closed).toBe(true)
+    await settle()
+    expect(t.relay.sent().at(-1)).toMatchObject({ type: 'end', session: SESSION })
+  })
+
+  it.each([
+    [ICE, 'no_path'],
+    [{ urls: ['stun:stun.cloudflare.com:3478'], ttl: 3600, stun_only: 'no_key' }, 'no_relay'],
+  ])('gives up when the answer came and no path opened (%#)', async (ice, word) => {
+    const t = start(fakeRelay({ ice }))
+    await settle()
+    t.relay.say({ type: 'answer', sdp: 'v=0 answer' })
+    await vi.advanceTimersByTimeAsync(OPEN_WAIT_MS + 300)
+    await expect(t.dialing).rejects.toThrow(new Error(word))
+  })
+
+  it('fails at once when ICE gives up', async () => {
+    const t = start()
+    await settle()
+    t.peer().state('failed')
+    await expect(t.dialing).rejects.toThrow('no_path')
+  })
+})
+
+describe('the stream', () => {
+  it('reads what arrives, in order, and null once the channel closes, after what is queued', async () => {
+    const { conn, channel } = await connected()
+    channel.receive(1, 2)
+    channel.receive(3)
+    channel.onclose?.()
+    expect(await conn.read()).toEqual(new Uint8Array([1, 2]))
+    expect(await conn.read()).toEqual(new Uint8Array([3]))
+    expect(await conn.read()).toBeNull()
+    expect(await conn.read()).toBeNull()
+  })
+
+  it('wakes a waiting read when the connection fails, as it does after sleep or a network change', async () => {
+    const { conn, peer } = await connected()
+    const waiting = conn.read()
+    // `disconnected` can recover by itself, so it is not the end.
+    peer().state('disconnected')
+    let done = false
+    void waiting.then(() => (done = true))
+    await settle()
+    expect(done).toBe(false)
+    peer().state('failed')
+    expect(await waiting).toBeNull()
+  })
+
+  it('cuts a long write into messages the channel takes, in order, and copies each', async () => {
+    const { conn, channel } = await connected()
+    const bytes = new Uint8Array(CHUNK * 2 + 5).map((_, i) => i % 251)
+    const mine = bytes.slice()
+    conn.write(mine)
+    mine.fill(0) // The caller's view into wasm memory moves on.
+    expect(channel.sent.map(m => m.length)).toEqual([CHUNK, CHUNK, 5])
+    expect(Buffer.concat(channel.sent).equals(Buffer.from(bytes))).toBe(true)
+  })
+
+  it('ends the stream rather than drop bytes when the channel refuses a write', async () => {
+    const { conn, channel } = await connected()
+    channel.send = () => {
+      throw new Error('OperationError')
+    }
+    conn.write(new Uint8Array([1]))
+    expect(await conn.read()).toBeNull()
+  })
+
+  it('close lets go of the channel and the connection, and tells the runner once', async () => {
+    const { conn, channel, peer, relay } = await connected()
+    conn.close()
+    conn.close()
+    await settle()
+    expect(channel.closed).toBe(true)
+    expect(peer().closed).toBe(true)
+    expect(await conn.read()).toBeNull()
+    expect(relay.sent().filter(m => m.type === 'end')).toEqual([{ session: SESSION, type: 'end', reason: 'closed' }])
+    conn.write(new Uint8Array([1]))
+    expect(channel.sent).toEqual([])
+  })
+})
+
+describe('which path the connection is on', () => {
+  const candidate = (id: string, candidateType: string) => [id, { id, type: 'local-candidate', candidateType }] as const
+  const pair = (id: string, local: string, remote: string, more = {}) => [id, { id, type: 'candidate-pair', localCandidateId: local, remoteCandidateId: remote, state: 'succeeded', nominated: true, ...more }] as const
+  const report = (...rows: (readonly [string, object])[]) => new Map(rows) as unknown as RTCStatsReport
+
+  it('is direct for host and reflexive candidates on both ends', () => {
+    expect(pathOf(report(['t', { type: 'transport', selectedCandidatePairId: 'p' }], pair('p', 'l', 'r'), candidate('l', 'srflx'), candidate('r', 'prflx')))).toBe('direct')
+  })
+
+  it('is a relay when either end is relayed', () => {
+    for (const [l, r] of [['relay', 'host'], ['host', 'relay']]) {
+      expect(pathOf(report(['t', { type: 'transport', selectedCandidatePairId: 'p' }], pair('p', 'l', 'r'), candidate('l', l!), candidate('r', r!)))).toBe('relay')
+    }
+  })
+
+  it('reads the selected pair, not just a succeeded one', () => {
+    expect(
+      pathOf(report(['t', { type: 'transport', selectedCandidatePairId: 'b' }], pair('a', 'rl', 'r'), pair('b', 'l', 'r'), candidate('rl', 'relay'), candidate('l', 'host'), candidate('r', 'host'))),
+    ).toBe('direct')
+  })
+
+  it('reads Firefox’s `selected` pair, which has no transport entry', () => {
+    expect(
+      pathOf(report(pair('a', 'l', 'r', { selected: false }), pair('b', 'rl', 'r', { selected: true }), candidate('rl', 'relay'), candidate('l', 'host'), candidate('r', 'host'))),
+    ).toBe('relay')
+  })
+
+  it('falls back to the nominated pair, and says nothing with no pair', () => {
+    expect(pathOf(report(pair('p', 'l', 'r'), candidate('l', 'host'), candidate('r', 'host')))).toBe('direct')
+    expect(pathOf(report(['t', { type: 'transport' }]))).toBeNull()
+  })
+
+  it('is asked of the connection', async () => {
+    const { conn, peer } = await connected()
+    expect(await conn.path()).toBeNull()
+    peer().stats = report(pair('p', 'l', 'r'), candidate('l', 'relay'), candidate('r', 'host')) as unknown as Map<string, any>
+    expect(await conn.path()).toBe('relay')
+  })
+})

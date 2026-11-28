@@ -2,12 +2,8 @@
 
 // The tunnel as a file descriptor, for the platforms that have them.
 //
-// Split from tailcat.go so the same package also builds for a browser
-// (GOOS=js, main_js.go), which has no descriptors and no raw TCP: there a
-// dialed connection goes to the page as an object, and this file's three
-// pieces — the socketpair pump, the descriptor adoption and the relay's TCP
-// probe — are replaced rather than carried. Everything a dial decides is in
-// dialConn, which both builds share.
+// Split from tailcat.go: the socketpair pump, the descriptor adoption and the
+// relay's TCP probe are here, and everything a dial decides is in dialConn.
 package main
 
 import (

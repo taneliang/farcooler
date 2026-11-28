@@ -27,7 +27,8 @@ describe("the shell's CSP", () => {
       'style-src': "'self'",
       'img-src': "'self' data: blob:",
       'font-src': "'self'",
-      'connect-src': "'self' https://tailcat.dev https://tc301a.ipn.dev wss://tc301a.ipn.dev https://tc302a.ipn.dev wss://tc302a.ipn.dev",
+      // Signaling is this origin's own /api/relay; beside it, only TURN.
+      'connect-src': "'self' https://turn.cloudflare.com",
       'worker-src': "'self'",
       'manifest-src': "'self'",
       'form-action': "'self' https://api.workos.com",
@@ -49,9 +50,9 @@ describe("the shell's CSP", () => {
     expect(csp['script-src']).not.toContain("'unsafe-inline'")
   })
 
-  it('lists the DERP hosts from DERP_HOSTS, and drops anything not shaped like a host', () => {
-    const csp = directives(shellCsp(envWith({ DERP_HOSTS: 'derp.example.com *.ipn.dev evil.com;script-src * https://x.com', DERP_MAP_ORIGIN: "https://tailcat.dev 'unsafe-inline'" })))
-    expect(csp['connect-src']).toBe("'self' https://derp.example.com wss://derp.example.com https://*.ipn.dev wss://*.ipn.dev")
+  it('lists the TURN hosts from TURN_HOSTS, and drops anything not shaped like a host', () => {
+    const csp = directives(shellCsp(envWith({ TURN_HOSTS: "turn.example.com *.cloudflare.com evil.com;script-src * https://x.com 'unsafe-inline'" })))
+    expect(csp['connect-src']).toBe("'self' https://turn.example.com")
     expect(csp['script-src']).toBe("'self' 'wasm-unsafe-eval'")
   })
 })
@@ -64,7 +65,7 @@ describe('every response', () => {
       await get('/', env, { headers: { cookie: SESSION } }),
       await get('/', env),
       await get('/a/app.0123456789abcdef.js', env),
-      await get('/a/tailcat.0123456789abcdef.wasm', env),
+      await get('/a/farcooler_web.0123456789abcdef.wasm', env),
       await get('/version.json', env),
       await get('/nowhere', env),
       await get('/api/relay/directory/me', env, { method: 'POST' }),

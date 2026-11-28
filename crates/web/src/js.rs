@@ -321,6 +321,19 @@ pub fn offer_is_stale(shown_at_ms: f64) -> bool {
     enroll::offer_is_stale(shown_at_ms, js_sys::Date::now())
 }
 
+/// `nodeKeyFromSeed(seed) → {priv, pub}` as JSON, or the empty string for a
+/// seed that isn't 32 bytes: never a key from fewer bytes (`nodekey.rs`).
+#[wasm_bindgen(js_name = nodeKeyFromSeed)]
+pub fn node_key_from_seed(seed: &[u8]) -> String {
+    <[u8; 32]>::try_from(seed).map_or_else(
+        |_| String::new(),
+        |seed| {
+            let key = crate::nodekey::from_seed(seed);
+            serde_json::json!({ "priv": key.private, "pub": key.public }).to_string()
+        },
+    )
+}
+
 /// The RP ID this build makes and signs with its passkey for: its channel's
 /// app host, never the page's location.
 #[wasm_bindgen(js_name = rpId)]

@@ -10,8 +10,8 @@
 /// passkey in any browser it syncs to, and never leaves this page. HKDF turns
 /// it into two keys, one per label:
 ///
-/// - **`farcooler-node-v1`**: the seed of this browser's Tailcat node key
-///   (crates/tailcat/go `nodeKeyFromSeed`). A browser that registers its
+/// - **`farcooler-node-v1`**: the seed of this browser's node key
+///   (crates/web `nodekey.rs`). A browser that registers its
 ///   passkey after ov-779 derives its node key from it before its offer names
 ///   the key, so the node key runners admit is one the passkey can always make
 ///   again.
@@ -64,7 +64,7 @@ export function prfOf(credential: PublicKeyCredential): Prf | null {
 }
 
 export interface Keys {
-  /// 32 bytes for `nodeKeyFromSeed`.
+  /// 32 bytes for crates/web's `nodeKeyFromSeed`.
   nodeSeed: Uint8Array
   /// The copy's key. It can't be exported.
   vaultKey: CryptoKey
@@ -298,7 +298,7 @@ export interface RestoreDeps {
   /// PRF, with verification required when `uv`. Throws `declined` or
   /// `failed`.
   ask: (ids: Uint8Array[], uv: boolean) => Promise<{ id: Uint8Array; userHandle: Uint8Array | null; prf: Prf | null }>
-  /// crates/tailcat/go `nodeKeyFromSeed`.
+  /// crates/web `nodeKeyFromSeed`.
   nodeKey: (seed: Uint8Array) => { priv: string; pub: string } | null
 }
 

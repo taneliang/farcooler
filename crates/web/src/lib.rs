@@ -21,6 +21,7 @@ pub mod enroll;
 pub mod error;
 pub mod handshake;
 pub mod liveness;
+pub mod nodekey;
 pub mod passkey;
 pub mod register;
 pub mod ssh;

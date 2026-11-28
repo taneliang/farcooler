@@ -42,8 +42,8 @@ describe('/api/relay', () => {
   })
 
   it('forwards nothing off the allowlist, however the path is spelled', async () => {
-    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove'])
-    for (const path of ['web/vault/', 'web/vault/../me', 'web', 'web/vault/remove', 'directory/teams/members', 'join', 'join/register', 'join/reply', 'directory/teams/audit', 'ceremony/reply/0123456789abcdef0123456789abcdef', 'ceremony', 'directory/devices/revoke', 'directory/devices/certify', 'account/signout-all', 'auth/token', 'directory/me/', 'directory/me/../teams', 'directory//me', '../v1/directory/me']) {
+    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll'])
+    for (const path of ['web/vault/', 'web/vault/../me', 'web', 'web/vault/remove', 'directory/teams/members', 'join', 'join/register', 'join/reply', 'directory/teams/audit', 'ceremony/reply/0123456789abcdef0123456789abcdef', 'ceremony', 'directory/devices/revoke', 'directory/devices/certify', 'account/signout-all', 'auth/token', 'rtc/runner', 'rtc/open/', 'rtc', 'directory/me/', 'directory/me/../teams', 'directory//me', '../v1/directory/me']) {
       const calls = relay()
       const res = await post(`/api/relay/${path}`, good)
       // 404, or 405 for a path that normalized out of /api/relay/.
@@ -175,5 +175,69 @@ describe('/api/relay', () => {
       ['/v1/directory/devices/register', 'POST'],
     ])
     expect(sent[1].body).toEqual(registration)
+  })
+})
+
+// WebRTC signaling (ov-1536). The relay says who may signal which runner
+// (services/relay/src/signal.ts); this Worker carries the calls.
+describe('/api/relay/rtc', () => {
+  const everyone = envWith({ WEB_CLIENT: 'everyone', WEB_ACCOUNTS: '' })
+  const send = (path: string, env = everyone, body: unknown = { runner: 'r', device: 'd' }) =>
+    get(`/api/relay/${path}`, env, { method: 'POST', headers: good, body: JSON.stringify(body) })
+
+  it('forwards each call to the relay with the session’s bearer and the body as sent', async () => {
+    for (const route of ['open', 'send', 'poll']) {
+      const calls = relay(undefined, { [`/v1/rtc/${route}`]: () => Response.json({ session: 's' }) })
+      const res = await send(`rtc/${route}`, everyone, { runner: 'r', session: 's', after: 3, wait: 20 })
+      expect(res.status, route).toBe(200)
+      expect(await res.json()).toEqual({ session: 's' })
+      expect(calls.at(-1)).toMatchObject({ path: `/v1/rtc/${route}`, method: 'POST', authorization: `Bearer ${ACCESS}`, body: { runner: 'r', session: 's', after: 3, wait: 20 } })
+    }
+  })
+
+  // One dial is about a dozen calls, and the relay limits directory/me per
+  // account (ov-815). The relay checks the session on every rtc route itself.
+  it('asks the relay once per call when every account is admitted', async () => {
+    const calls = relay(undefined, { '/v1/rtc/poll': () => Response.json({ messages: [] }) })
+    await send('rtc/poll')
+    expect(calls.map(c => c.path)).toEqual(['/v1/rtc/poll'])
+  })
+
+  it('still refuses an account the flag doesn’t admit, before the relay hears of it', async () => {
+    for (const route of ['rtc/open', 'rtc/send', 'rtc/poll']) {
+      const calls = relay('user_SOMEONE', { '/v1/rtc/open': () => Response.json({}) })
+      expect((await send(route, envWith())).status, route).toBe(404)
+      expect(calls.map(c => c.path)).toEqual(['/v1/directory/me'])
+    }
+  })
+
+  it.each([
+    [503, 'runner_offline', 503],
+    [404, 'not found', 404],
+    [410, 'ended', 410],
+  ])('passes on the relay’s %i %s, which the page has words for', async (status, error, want) => {
+    relay(undefined, { '/v1/rtc/open': () => Response.json({ error }, { status }) })
+    const res = await send('rtc/open')
+    expect(res.status).toBe(want)
+    expect(await res.json()).toEqual({ error })
+  })
+
+  it('calls any other server failure unreachable', async () => {
+    relay(undefined, { '/v1/rtc/open': () => Response.json({ error: 'boom' }, { status: 503 }) })
+    expect((await send('rtc/open')).status).toBe(502)
+  })
+
+  it('ends the session cookie when the relay no longer takes it', async () => {
+    relay(undefined, { '/v1/rtc/poll': () => Response.json({ error: 'unauthorized' }, { status: 401 }) })
+    const res = await send('rtc/poll')
+    expect(res.status).toBe(401)
+    expect(res.headers.get('set-cookie')).toContain('__Host-fc_session=;')
+  })
+
+  it('takes an offer as long as the relay does, and no longer', async () => {
+    relay(undefined, { '/v1/rtc/send': () => Response.json({ ok: true }) })
+    const offer = (n: number) => ({ runner: 'r', device: 'd', message: { sdp: 'x'.repeat(n) } })
+    expect((await send('rtc/send', everyone, offer(32 * 1024))).status).toBe(200)
+    expect((await send('rtc/send', everyone, offer(40 * 1024))).status).toBe(413)
   })
 })

@@ -1026,8 +1026,7 @@ func newClient(token string, priv key.NodePrivate) *tailcat.Client {
 // dialConn is everything dial does short of handing back a descriptor: the
 // token and key checks, the handshake, the failure split and the TCP connect.
 //
-// Split out so the browser build (main_js.go) dials through exactly this, and
-// the two can never disagree about which failure is which. The answer is a
+// The answer is a
 // connection that owns its client, or nil and dial's negative errno.
 func dialConn(token, clientKey string, port uint16) (conn *clientConn, rc int) {
 	defer recoverToErrno(&rc)

@@ -7,9 +7,9 @@
 ///    runs its existing ceremony on it, and the browser reads the phone's reply
 ///    sealed through the relay. crates/web accepts it with the ceremony's own
 ///    rules and keeps each runner's host key.
-/// 3. A browser with runners dials the first one it can reach through the
-///    tunnel, SSHes in with that host key pinned, lists its terminals and
-///    attaches the one picked.
+/// 3. A browser with runners dials the first one it can over a WebRTC data
+///    channel signaled through the relay (tunnel.ts), SSHes in with that host
+///    key pinned, lists its terminals and attaches the one picked.
 ///
 /// The SSH key is a passkey (ov-767). Safari shows a passkey prompt only
 /// from a click, so every prompt here follows a button: Make Passkey before
@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { connect, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, runnerHealth, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
+import init, { connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, runnerHealth, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, needsYouFailure, registerFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -62,7 +62,8 @@ import { mountWebPush, stopWebPush } from './web-push'
 import { relayCopy, relayRaw as requestRelay } from './relay-client'
 import { type RecoveryPresenter, type RecoveryView, SavedCopies } from './saved-copies'
 import { StartWatch } from './start'
-import { loadTailcat, type Tailcat, type TunnelConn } from './tunnel'
+import { dial, type Path, type RunnerConn } from './tunnel'
+import { RunnerDialer } from './runner-dial'
 import { b64url, deriveKeys, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -109,6 +110,35 @@ function status(title: string, detail = '', action?: { label: string; run: () =>
   show('status')
 }
 
+/// The node key a 32-byte seed makes (crates/web `nodekey.rs`), or null for a
+/// seed that isn't 32 bytes. The offer still carries one (vault.ts).
+function nodeKey(seed: Uint8Array): { priv: string; pub: string } | null {
+  const made = nodeKeyFromSeed(seed)
+  return made ? JSON.parse(made) : null
+}
+
+/// A fresh one, for a browser whose passkey gives no seed.
+const mintNodeKey = () => nodeKey(crypto.getRandomValues(new Uint8Array(32)))!
+
+/// How this browser finds and dials its runners, for `account`.
+function runnerDialer(account: string, keyLine: () => string): RunnerDialer {
+  const call = (route: string, body: unknown) => relayRaw(route, body)
+  return new RunnerDialer(
+    {
+      call,
+      dial: target => dial({ call, peer: config => new RTCPeerConnection(config) }, target),
+      fingerprint: line => fingerprint(line) ?? '',
+      memory: {
+        get: key => localStorage.getItem(key),
+        set: (key, value) => localStorage.setItem(key, value),
+        remove: key => localStorage.removeItem(key),
+      },
+    },
+    account,
+    keyLine,
+  )
+}
+
 /// What this browser calls itself on the phone's confirmation screen.
 function deviceName(): string {
   const ua = navigator.userAgent
@@ -124,7 +154,8 @@ interface Session {
   email: string
   /// The passkey's user handle for this account (`userHandle`).
   user: Uint8Array
-  tailcat: Tailcat
+  /// Opens the data channel to a granted runner (runner-dial.ts).
+  dialer: RunnerDialer
   /// The sealed copy's key, once an assertion in this tab gave the passkey's
   /// PRF output (vault.ts), and whether that output came verified. In memory
   /// only: the passkey gives it again.
@@ -155,7 +186,7 @@ async function notePrf(session: Session, answer: Signed): Promise<void> {
   if (!prf || !use.use) return
   const keys = await deriveKeys(prf.output)
   if (use.deriveNode) {
-    const node = session.tailcat.nodeKeyFromSeed(keys.nodeSeed)
+    const node = nodeKey(keys.nodeSeed)
     if (node) {
       device.nodePriv = node.priv
       device.nodePub = node.pub
@@ -222,7 +253,7 @@ function restoreScreen(session: Session, vaults: Vault[], migrated: boolean, not
 
 async function restoreWith(session: Session, vaults: Vault[], migrated: boolean): Promise<void> {
   const done = await restore(
-    { ask: (ids, uv) => askForCopy(rpId(), ids, uv), nodeKey: seed => session.tailcat.nodeKeyFromSeed(seed) },
+    { ask: (ids, uv) => askForCopy(rpId(), ids, uv), nodeKey },
     session.device.account,
     session.user,
     vaults,
@@ -337,7 +368,7 @@ let fleet: Fleet | null = null
 let boardTimer = 0
 /// The connections made to the runners other than the one in front, which
 /// carry Needs You and nothing else (ov-861).
-let others: Reconnector<WebRunner, TunnelConn>[] = []
+let others: Reconnector<WebRunner, RunnerConn>[] = []
 /// What a runner's note button does, by runner id.
 const retries = new Map<string, () => void>()
 let drawn = ''
@@ -561,15 +592,35 @@ const logLine = (line: string) => console.info(line)
 
 /// The connection on the page, so a tab coming back or the browser coming
 /// online can ask whether it still answers (ov-772).
-let link: Reconnector<WebRunner, TunnelConn> | null = null
+let link: Reconnector<WebRunner, RunnerConn> | null = null
+
+/// Which way the front runner's connection goes, once it has said.
+let frontPath: Path | null = null
+
+/// The shared core's words for the connection (`workday::health`).
+function healthOf(view: LinkView, label: string): { state: string; title: string | null; detail: string | null; action: string | null } {
+  return JSON.parse(runnerHealth(label, JSON.stringify(view.kind === 'up' ? { ...view, path: frontPath } : view)))
+}
+
+/// Ask the front connection which way it goes, and say so on the runner line.
+/// Asked again with each refresh: ICE can move a relayed connection to a
+/// direct path.
+async function showPath(rec: Reconnector<WebRunner, RunnerConn>, label: string): Promise<void> {
+  const conn = rec.connection
+  const path = (await conn?.path()) ?? null
+  if (!path || path === frontPath || rec.connection !== conn || !rec.up) return
+  frontPath = path
+  shell.set({ runner: { ...shell.read().runner, health: healthOf({ kind: 'up' }, label).state } })
+}
 
 /// What the page says about the connection: nothing while it is up, else a
 /// notice above the terminal, with Reconnect when a click is wanted.
 function showLink(view: LinkView, label: string): void {
   // The first connection is still listing terminals; the screen is not up yet.
   if (view.kind !== 'up' || panes) show('work')
-  const health: { state: string; title: string | null; detail: string | null; action: string | null } =
-    JSON.parse(runnerHealth(label, JSON.stringify(view)))
+  // A new connection says its own path once it is asked.
+  if (view.kind !== 'up') frontPath = null
+  const health = healthOf(view, label)
   shell.set({ runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) }, linkLost: !!health.action })
   $('link-note').hidden = !health.title
   if (!health.title) return
@@ -586,8 +637,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   let screen: ReturnType<typeof mountWork> | undefined
   let mineFleet: Fleet | null = null
   const writerKey = newWriterKey()
-  const reconnector = new Reconnector<WebRunner, TunnelConn>({
-    dial: () => session.tailcat.dial(target.token, session.device.nodePriv),
+  const reconnector = new Reconnector<WebRunner, RunnerConn>({
+    dial: () => session.dialer.dial(target),
     discard: conn => conn.close(),
     connect: (conn, onLost) => connect(conn, target.host_key, target.user, session.keyLine, signIn(session, target.label), onLost, writerKey),
     resume: async next => {
@@ -611,6 +662,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   })
   let checkingHealth: WebRunner | null = null
   async function refreshRuntimeHealth(): Promise<void> {
+    void showPath(reconnector, target.label)
     const runner = reconnector.current
     if (!runner || checkingHealth === runner) return
     checkingHealth = runner
@@ -637,7 +689,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     return current ? { account: session.device.account, host: target.id, session: current } : null
   }, localStorage)
   link = reconnector
-  let dialed: TunnelConn | null = null
+  frontPath = null
   let inventory: string
   let initial: WorkView
   const params = new URLSearchParams(location.search)
@@ -645,15 +697,13 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const linkedTerminal = params.get('terminal') ?? undefined
   const linkedWorktree = params.get('worktree') ?? undefined
   try {
-    dialed = await session.tailcat.dial(target.token, session.device.nodePriv)
-    const runner = await reconnector.open(dialed)
+    const runner = (await session.dialer.open(target, conn => reconnector.open(conn))).value
     inventory = await runner.work_inventory()
     initial = JSON.parse(workView(inventory, JSON.stringify({
       workspace: linkedSpace, terminal: linkedTerminal, worktree: linkedWorktree, preferredWorkspace: savedSpace(target.id),
     })))
   } catch (e) {
     reconnector.stop()
-    dialed?.close()
     const word = (e as Error).message
     const action =
       word === 'host_key_changed' || word === 'host_key_unknown' || word === 'key_rejected'
@@ -1039,7 +1089,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
 }
 
 /// What reads and answers for the runner `rec` is connected to.
-function depsOf(rec: Reconnector<WebRunner, TunnelConn>): RunnerDeps {
+function depsOf(rec: Reconnector<WebRunner, RunnerConn>): RunnerDeps {
   const live = (): WebRunner => {
     const current = rec.current
     if (!current) throw new Error('closed')
@@ -1066,8 +1116,8 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   let everUp = false
   const passkey = session.device.passkey as Passkey
   const rp = rpId()
-  const rec = new Reconnector<WebRunner, TunnelConn>({
-    dial: () => session.tailcat.dial(target.token, session.device.nodePriv),
+  const rec = new Reconnector<WebRunner, RunnerConn>({
+    dial: () => session.dialer.dial(target),
     discard: conn => conn.close(),
     connect: (conn, onLost) =>
       connect(
@@ -1101,12 +1151,9 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   beside.set(target.id, rec)
   const attempt = async () => {
     into.connecting(target.id)
-    let dialed: TunnelConn | null = null
     try {
-      dialed = await session.tailcat.dial(target.token, session.device.nodePriv)
-      await rec.open(dialed)
+      await session.dialer.open(target, conn => rec.open(conn))
     } catch (e) {
-      dialed?.close()
       into.unreachable(target.id, connectFailure((e as Error).message, target.label), 'Connect')
     }
   }
@@ -1124,15 +1171,15 @@ function recheckLink(): void {
 
 /// The connections to the runners behind the one in front, by runner id, for
 /// the Devices sheet.
-const beside = new Map<string, Reconnector<WebRunner, TunnelConn>>()
+const beside = new Map<string, Reconnector<WebRunner, RunnerConn>>()
 
 /// Every runner connected now that this browser can change, the one in front
 /// first.
-function liveRunners(session: Session, front: Granted, rec: Reconnector<WebRunner, TunnelConn>): LiveRunner[] {
+function liveRunners(session: Session, front: Granted, rec: Reconnector<WebRunner, RunnerConn>): LiveRunner[] {
   const passkey = session.device.passkey as Passkey
   const rp = rpId()
   const verify = async (challenge: Uint8Array) => await verifyWith(passkey, rp, challenge)
-  const all: [Granted, Reconnector<WebRunner, TunnelConn>][] = [[front, rec]]
+  const all: [Granted, Reconnector<WebRunner, RunnerConn>][] = [[front, rec]]
   for (const grant of session.device.runners ?? []) {
     const other = beside.get(grant.id)
     if (grant.id !== front.id && other) all.push([grant, other])
@@ -1250,9 +1297,9 @@ async function start(watch: StartWatch): Promise<void> {
     watch.done()
     status(title, detail, action)
   }
-  // Both modules download while the account is checked: after a deploy they
-  // are the longest wait, and neither depends on who is signed in.
-  const loading = Promise.all([loadWeb(), loadTailcat(__WASM__.tailcat)])
+  // The module downloads while the account is checked: after a deploy it is
+  // the longest wait, and it doesn't depend on who is signed in.
+  const loading = loadWeb()
   loading.catch(() => {})
   useNeedsYouPresenter(needsYouView)
   useConversationWords(planView)
@@ -1266,9 +1313,8 @@ async function start(watch: StartWatch): Promise<void> {
   if (!account) return fail('Far Cooler couldn’t check your account', 'Reload the page to try again.', reload)
 
   watch.at('load')
-  let tailcat: Tailcat
   try {
-    ;[, tailcat] = await loading
+    await loading
   } catch {
     return fail('Far Cooler couldn’t start in this browser', 'Reload the page to try again.', reload)
   }
@@ -1277,13 +1323,19 @@ async function start(watch: StartWatch): Promise<void> {
   watch.at('settings')
   let kept: { device: Device; migrated: boolean }
   try {
-    kept = await loadDevice(account, () => tailcat.mintNodeKey())
+    kept = await loadDevice(account, mintNodeKey)
   } catch {
     return fail('This browser can’t keep Far Cooler’s settings', 'Far Cooler keeps this browser’s runners in this site’s storage. Allow site data for this site, then reload.')
   }
   const { device, migrated } = kept
   const email = typeof me?.user?.email === 'string' ? (me.user.email as string) : ''
-  const session: Session = { device, keyLine: device.passkey ? keyLineOf(device.passkey) : '', email, user: await userHandle(account), tailcat }
+  const session: Session = {
+    device,
+    keyLine: device.passkey ? keyLineOf(device.passkey) : '',
+    email,
+    user: await userHandle(account),
+    dialer: runnerDialer(account, () => session.keyLine),
+  }
   signedIn = session
   mountWebPush($<HTMLButtonElement>('web-push'), $('web-push-note'))
   // Nothing kept here, as after the browser cleared this site's storage: the

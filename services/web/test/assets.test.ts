@@ -16,7 +16,7 @@ describe('the client files', () => {
   })
 
   it('serves a wasm module from its .br, as application/wasm with content-encoding br, bytes untouched', async () => {
-    const res = await get('/a/tailcat.0123456789abcdef.wasm', envWith())
+    const res = await get('/a/farcooler_web.0123456789abcdef.wasm', envWith())
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('application/wasm')
     expect(res.headers.get('content-encoding')).toBe('br')
@@ -34,14 +34,14 @@ describe('the client files', () => {
   })
 
   it('serves nothing under /a/ that is not a hashed file of a known type', async () => {
-    for (const path of ['/a/tailcat.0123456789abcdef.wasm.br', '/a/app.js', '/a/app.0123.js', '/a/app.0123456789abcdef.html', '/a/', '/a/x/../../index.html']) {
+    for (const path of ['/a/farcooler_web.0123456789abcdef.wasm.br', '/a/app.js', '/a/app.0123.js', '/a/app.0123456789abcdef.html', '/a/', '/a/x/../../index.html']) {
       expect((await get(path, envWith())).status, path).toBe(404)
     }
     expect((await get('/a/app.0123456789abcdef.js', envWith(), { method: 'POST' })).status).toBe(405)
   })
 
   it('serves every file under a CSP that runs nothing, so an SVG opened as a page is inert', async () => {
-    for (const path of ['/a/icon.0123456789abcdef.svg', '/a/app.0123456789abcdef.js', '/a/tailcat.0123456789abcdef.wasm']) {
+    for (const path of ['/a/icon.0123456789abcdef.svg', '/a/app.0123456789abcdef.js', '/a/farcooler_web.0123456789abcdef.wasm']) {
       const res = await get(path, envWith())
       expect(res.status, path).toBe(200)
       expect(res.headers.get('content-security-policy'), path).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox")

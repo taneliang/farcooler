@@ -314,10 +314,6 @@ class LandingTests(unittest.TestCase):
         entitlements = next(s for s in plans["swift"] if "macos-entitlements-test.sh" in s.run)
         self.assertIsNone(entitlements.skip)
         self.assertEqual(entitlements.run.strip(), "./scripts/macos-entitlements-test.sh")
-        wasm = next(s for s in plans["web"] if "GOOS=js GOARCH=wasm go test" in s.run)
-        self.assertIsNone(wasm.skip)
-        self.assertEqual(wasm.env["FASTLANE_SESSION"], "")
-        self.assertEqual(wasm.env["GOMAXPROCS"], "1")
         # Never filter feature-specific tests, clippy, doctests, or Apple tests.
         self.assertTrue(any("cargo clippy --workspace" in s.run and not s.skip for s in plans["rust"]))
         self.assertTrue(any("cargo test --workspace --doc" in s.run and not s.skip for s in plans["rust"]))
