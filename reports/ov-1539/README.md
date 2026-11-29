@@ -22,9 +22,11 @@ I scanned the last 100 `ci.yml` runs on `main`, from 2026-11-19 15:13 to 2026-11
 | F | The fixture's first Build overran its 5 s deadline and left a file its retry never committed. | 2 (9) | ov-1506 (64a157ba1, daf2df263, ac2347a78). |
 | G | The hold correctly ended on its own before the test's second `end` request got a reply. | 2 (3) | ov-1506 (ac2347a78). |
 | H | Not random: three tests failed on every attempt on three commits, Nov 26 02:58–05:49 UTC. | 3 (18) | ov-1478 (83afd84f2). |
-| I | A `.tmpXXXXXX` folder (any `tempfile::tempdir()`) was left in TMPDIR. No test is known. | – (10) | **Proposed ticket 2.** This ticket makes the next leftover traceable. |
-| J | answer_wake tests whose output gives no cause. The tests wait on a tmux stand-in, and the same process reads as group A are on their path. | 5 (5) | **Proposed ticket 3.** |
-| K | Workflow runtime tests whose failures print a state dump and no cause. | 4 (5) | **Proposed ticket 4.** |
+| I | A `.tmpXXXXXX` folder was left in TMPDIR. Found during the soak: a grouped landing test ended while the engine was still deleting a candidate branch with `git push` into the fixture's bare remote. | 2 found (10 on `main`, 2 in the soak) | **This ticket.** The tests' `until` waits for those deletions. |
+| J | answer_wake tests whose output gives no cause. The tests wait on a tmux stand-in, and the same process reads as group A are on their path. | 5 (5) | **Proposed ticket 2.** |
+| K | Workflow runtime tests whose failures print a state dump and no cause. | 4 (5) | **Proposed ticket 3.** |
+| L | Quarantined (ov-1220): provisioning ran out of git's 10 s budget on a loaded runner. | 1 (quarantined) | **This ticket.** The test waits 60 s for git; its quarantine line is removed. |
+| M | Quarantined (ov-1248): the landing gate's `GIT_` variables leaked into the test's control arm. | 1 (quarantined) | ov-1250 (b101a33ae) fixed it; **this ticket** removes the line that was left. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -104,23 +106,57 @@ The new test `a_hold_socket_accepts_from_the_moment_it_appears` runs 300 rounds.
 
 On a loaded runner neither process always ran in that window. Both tests now use `wait_until`: they poll every 10 ms, for up to 10 s, for the write they check. The property each test checks is unchanged.
 
-### I: the untraced `.tmpXXXXXX` folder
+### I: the `.tmpXXXXXX` folder, traced
 
-Ten jobs failed only because a folder named `.tmpXXXXXX` was left in the private TMPDIR. It happened on 8 of shard 1's jobs and 2 of shard 2's. Every `tempfile::tempdir()` makes a folder with that name, so the name says nothing about which test made it. ov-1507, ov-1508 and ov-1517 each met one and could not trace it either. The leak check deletes the folder when it exits, so its contents are lost.
+Ten jobs on `main` failed only because a folder named `.tmpXXXXXX` was left in the private TMPDIR: 8 on shard 1 and 2 on shard 2. Every `tempfile::tempdir()` makes a folder with that name. The leak check deleted it on exit, so nobody could tell which test made it (ov-1507, ov-1508 and ov-1517 each tried).
 
-`test-leak-check.py` now prints, before it deletes each leftover:
+**Made traceable.** `test-leak-check.py` now prints, before it deletes each leftover, its birth time and last change (UTC, to the millisecond) and up to 20 paths inside it. The self-test checks this output and fails when the details are missing; I watched it fail.
 
-- when the folder was made (its birth time, to the millisecond, in UTC)
-- when it last changed
-- up to 20 of the paths inside it
+**Traced.** Soak round 4 (run 46201901390, attempt 4) failed both shards on this alone, and the new details named the test:
 
-The nextest lines in a GitHub log carry timestamps, and each PASS line gives the test's duration. With the birth time, the leftover narrows to the 3 or fewer tests that were running then. Its contents (a tmux socket, a git repo, a runtime folder) usually narrow it to one. The self-test checks this output, and it fails when the details are missing; I watched it fail.
+| Shard (job) | Leftover made, last changed | Test that ran exactly then |
+| --- | --- | --- |
+| 1/2 (141177924198) | 01:03:26.550, 01:03:32.920 | `a_batched_push_template_sends_tickets_that_queue_together_in_one_push`, 01:03:26.539–01:03:32.928 |
+| 2/2 (141177924190) | 01:09:28.041, 01:09:37.122 | `published_unlimited_batch_merges_old_waiters_on_restart_and_lands_once`, 01:09:28.029–01:09:37.134 |
+
+Both leftovers held only `private-remote.git`, the bare repository that `lander()` uses as the remote. Everything else in the TempDir had been removed.
+
+**The mechanism.** A grouped landing pushes its candidate to a `landing/…` branch on the remote. When the group ends, `sweep_candidate_branches` deletes that branch in a `tokio::spawn`ed task, so a slow remote never holds up the dispatch loop (ov-1269). The tests' `until` returned as soon as every ticket was Done. The test then dropped its TempDir inside its own async body, before the tokio runtime shut down, so the deletion's `git push` could still be writing refs into `private-remote.git`. `remove_dir_all` then failed on that directory with "not empty", and `TempDir` ignores that error. Only grouped landings push candidate branches, which is why only the batched tests leaked. In production the daemon outlives the push, so nothing leaks there. This is a test fixture ending under the engine's background work, not an engine race.
+
+**The fix.** `until` now ends with `settle_candidate_deletions`: it starts the sweep for ended groups and waits until none of this runtime's deletions is running. The candidate-branch tests already waited this way with their own `until_deleted`.
+
+**Shown, deterministically.** The new test `until_returns_only_once_an_ended_groups_branch_deletion_has_finished` holds the remote's `packed-refs.lock`. git takes that lock to delete a ref and retries for one second, so the deletion is certain to still be running when the ticket reaches Done. With the wait, the test passed 3 of 3. Without it, the test failed 3 of 3 with "a deletion was still pushing into the remote" ([`sweep-mutation.txt`](sweep-mutation.txt)). I did not reproduce the leftover itself locally: 8 plain runs of the batched test left nothing, because the window is a few milliseconds.
+
+Whether all ten leftovers on `main` were this cause can't be shown, because their contents were deleted unread. Shard 1 runs `a_batched_push_template…` and shard 2 runs `published_unlimited_batch…`, and 8 of the 10 were on shard 1.
+
+### L: the quarantined two-tickets test (ov-1220)
+
+`workflow_coding_two_tickets_start_with_different_models_and_each_build_launches_its_own` was quarantined on Nov 15 (ov-1252) after it failed with "the build effect for ov-8 could not be claimed. It is Execute(Provision); the run is Uncertain". The test calls `pump` once and expects both runs to be provisioned. Provisioning runs git under `git::timeout()`, which is 10 s. On a loaded runner a git that ran past that was killed, and the provision did not finish. ov-1220 (67627cab8) later made such a provision fail with a reason instead of going Uncertain, but one pump still does not provision both runs.
+
+**Shown.** With this test's git budget set to 1 ms, it fails at "both builds are ready" ([`git-budget-1ms.txt`](git-budget-1ms.txt)).
+
+**The fix.** The test sets its thread's git budget (`git::TIMEOUT`, the per-thread override tests already use) to 60 s. The daemon keeps 10 s, and `git_keeps_its_ten_seconds` still checks that. The quarantine line is removed. It passed 40 runs of 40 while this Mac's load average rose to 17.
+
+### M: the quarantined planted-hook test (ov-1248)
+
+`a_planted_hook_is_refused_with_the_pins_off` failed every time under the landing gate, never at random. ov-1250 found the cause: the gate exported `GIT_OPTIONAL_LOCKS=0` and a `GIT_CONFIG_*` pin, and they reached the test's unguarded control arm, so the planted hook never ran. It fixed that on Nov 15 (b101a33ae) and added the regression check `the_control_ignores_the_runners_git_environment`, which runs the test under those variables. The quarantine line was simply never removed. I removed it. The test and its check each passed 40 of 40 under the same load.
 
 ## Soak on a branch
 
 The branch `landing/ov-1539` (e9deb85d2, this ticket's fixes rebased on 77d5ec65d) ran CI as run 46201901390. Each later round reran only the macOS archive build job and the jobs that depend on it, the two macOS shards, so landings kept their Mac capacity.
 
-SOAK-RESULTS
+Each round waits for both shards, then reruns. It stops at the first failure ([`tools/soak.py`](tools/soak.py); rows in [`soak-46201901390.jsonl`](soak-46201901390.jsonl)). Times are UTC on Nov 28–29.
+
+| Round | Run, attempt | Shard 1/2 (job) | Shard 2/2 (job) | Shards ran |
+| --- | --- | --- | --- | --- |
+| 1 | 46201901390, 1 | pass (141158044227) | pass (141158044146) | 23:39–23:51 |
+| 2 | 46201901390, 2 | pass (141163894945) | pass (141163894960) | 00:02–00:18 |
+| 3 | 46201901390, 3 | pass (141170433657) | pass (141170433643) | 00:28–00:44 |
+| 4 | 46201901390, 4 | **fail**: leftover only (141177924198) | **fail**: leftover only (141177924190) | 00:57–01:12 |
+
+Every test passed in all four rounds. Round 4 failed both shards only on a leftover `.tmpXXXXXX` folder, which is group I. The new leak-check details traced it, and this ticket now fixes it.
+
+**The 20-in-a-row soak is not done.** The fix (06084189a) is pushed to `landing/ov-1539` and started a new run, 46216774384. A full soak takes about 25 minutes a round, so 20 rounds take about 8 hours. The orchestrator asked me to finish so review can start, so I stopped here. To continue: `python3 -I reports/ov-1539/tools/soak.py <owner/repo> 46216774384 20 soak.jsonl`. It reruns only the macOS archive build and its two shards, one round at a time.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -128,8 +164,7 @@ SOAK-RESULTS
    - Start the deadline when a worker starts the read, not when it is asked.
    - Retry a read that timed out once, before refusing.
    - Tell a slow read (the worker is running) from a stuck one (the read is waiting in exec), and refuse only a stuck one.
-2. **Tests: name the test that leaves a .tmp folder.** This is group I. The next leftover now prints its birth time and contents. Tie it to the tests running then, and fix that test. Ten of the 49 failed jobs were this.
-3. **Tests: answer_wake stand-in waits fail unexplained.** This is group J, five tests with one failure each:
+2. **Tests: answer_wake stand-in waits fail unexplained.** This is group J, five tests with one failure each:
    - `a_command_is_held_through_a_registry_being_written` (46180652734)
    - `an_answer_is_told_exactly_once_across_a_restart` (45917409495)
    - `a_shell_in_the_pane_is_claude_gone` (46047949168)
@@ -137,7 +172,7 @@ SOAK-RESULTS
    - `a_persons_message_to_a_busy_codex_goes_by_the_queue` (45568814028)
 
    Their output gives no reason for a held send. The same process reads as group A are on their path, so this ticket's budget may already fix them. Make them print the held reason when they fail, so the next failure names its cause.
-4. **Tests: four workflow runtime tests fail unexplained.** This is group K:
+3. **Tests: four workflow runtime tests fail unexplained.** This is group K:
    - `ov1425_restarts_reviewed_tickets_in_place_with_one_notice` (45896599358)
    - `published_policy_is_pumped_without_start_commands_and_can_pause_and_resume` (45263849183)
    - `workflow_native_builds_overlap_each_on_its_own_hook_socket` (45875465012, 45745920454)
@@ -148,5 +183,7 @@ SOAK-RESULTS
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- I did not find the test behind the `.tmpXXXXXX` folder (proposed ticket 2).
+- The macOS shards have not passed 20 runs in a row. Three passed, the fourth failed on group I, and the soak on the fix (run 46216774384) has only started.
+- I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
+- I could not show that all ten `.tmpXXXXXX` leftovers on `main` were group I's cause, because they were deleted unread.
 - Tests that this Mac cannot run were not run here: `the_native_launch_refuses_the_quarantined_binary_behind_an_npm_codex_launcher` needs Rosetta.
