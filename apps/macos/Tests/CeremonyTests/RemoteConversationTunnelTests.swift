@@ -84,8 +84,8 @@ struct RemoteConversationTunnelTests {
         let link = directory.appendingPathComponent("Far Cooler/farcooler")
         try cli(at: link, body)
         let staged = Staged(directory: directory, link: link, ssh: directory.appendingPathComponent("ssh").path)
-        // The block is the golden fixture the Rust e2e feeds a real ssh too
-        // (`TunnelJoinTests.theE2EsBlockIsTheOneTheAppWrites` pins it to what
+        // The block is the golden fixture
+        // (`TunnelJoinTests.theFixtureBlockIsTheOneTheAppWrites` pins it to what
         // the app writes), with only the markers filled in.
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
