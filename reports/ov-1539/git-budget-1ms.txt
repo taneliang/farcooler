@@ -1,0 +1,4 @@
+    thread 'workflow_runtime::coding_tests::workflow_coding_two_tickets_start_with_different_models_and_each_build_launches_its_own' (177046828) panicked at crates/daemon/src/workflow_runtime/coding_tests.rs:771:5:
+    assertion `left == right` failed: both builds are ready
+     Summary [   0.175s] 1 test run: 0 passed, 1 failed, 3561 skipped
+error: test run failed
