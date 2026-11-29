@@ -1,0 +1,14 @@
+ov-1539 group O: service::hook_file_tests::a_budget_that_runs_out_midway_never_leaves_the_skill_without_its_policy
+
+CI (soak run 46229044853 attempt 8, macOS shard 1/2, job 141286072844, on 3eab65231):
+  panicked at crates/daemon/src/service.rs:9163:9:
+  the budget covered one file, and that file was the policy: policy false, skill false
+
+Fixed test (first ls-files answers at once, later ones hang; 5 s budget), 20 runs back to back
+on this Mac, load average 16.9 -> 46.3:
+  pass 20 fail 0; no stand-in `sleep 30` left running afterwards
+
+Mutation: install_project_skill sorts the policy LAST (service.rs:1331, `!=` -> `==`):
+  panicked at crates/daemon/src/service.rs:9169:9:
+  the budget covered one file, and that file was the policy: policy false, skill true
+  test result: FAILED. 0 passed; 1 failed
