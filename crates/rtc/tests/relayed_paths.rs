@@ -30,6 +30,11 @@ use std::time::Duration;
 use common::{Browser, Rig};
 use webrtc::peer_connection::RTCIceServer;
 
+/// The test TURN server's names, configured as a self-hosted relay would.
+fn local_turn() -> farcooler_rtc::ice::Hosts {
+    farcooler_rtc::ice::Hosts::parse("127.0.0.1,localhost")
+}
+
 struct Turn {
     child: Child,
     addrs: HashMap<String, SocketAddr>,
@@ -100,6 +105,7 @@ async fn relayed(url: String, tls: Option<std::sync::Arc<rustls::ClientConfig>>,
     let echo = common::echo_server().await;
     let mut rig = Rig::new(echo, |c| {
         c.relay_only = true;
+        c.ice_hosts = local_turn();
         if let Some(t) = tls {
             c.tls = t;
         }
@@ -158,6 +164,8 @@ async fn a_tls_server_the_runner_does_not_trust_gives_no_path() {
     let echo = common::echo_server().await;
     let rig = Rig::new(echo, |c| {
         c.relay_only = true;
+        // On the allowlist, so the only thing refusing it is the certificate.
+        c.ice_hosts = local_turn();
         c.open_timeout = Duration::from_secs(5);
     });
     let mut browser = Browser::new(vec![], false).await;
@@ -207,7 +215,10 @@ async fn a_stalled_peer_does_not_make_the_runner_buffer_sshds_output() {
     let turn = start_turn(true, false, false);
     let written = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let sshd = firehose(written.clone()).await;
-    let rig = Rig::new(sshd, |c| c.relay_only = true);
+    let rig = Rig::new(sshd, |c| {
+        c.relay_only = true;
+        c.ice_hosts = local_turn();
+    });
     let mut browser = Browser::new(vec![], false).await;
     rig.ice_servers("s", &[format!("turn:{}?transport=udp", turn.addrs["udp"])], "rtc", "rtc").await;
     browser.connect(&rig, "s", Duration::from_secs(20)).await.expect("the channel opens");

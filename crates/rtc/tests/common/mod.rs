@@ -158,6 +158,10 @@ pub struct Browser {
     pub dc: Arc<dyn DataChannel>,
     pub offer: String,
     events: Option<mpsc::UnboundedReceiver<BrowserEvent>>,
+    /// The door's `end` reasons for this session, once connected.
+    ends: Option<mpsc::UnboundedReceiver<String>>,
+    /// Every candidate the door trickled to this browser.
+    pub door_candidates: Arc<Mutex<Vec<String>>>,
 }
 
 impl Browser {
@@ -170,7 +174,23 @@ impl Browser {
         Browser::build(ice, false, Network::Interfaces).await
     }
 
+    /// A relay-only browser on every interface, for a TURN server off this
+    /// machine: a socket on 127.0.0.1 cannot send to one.
+    ///
+    /// It nominates a relayed pair as soon as one works. webrtc-rs, as the
+    /// controlling side, otherwise waits 2 s from the start of checks before
+    /// it will (`relay_acceptance_min_wait`, after pion), which would be the
+    /// largest part of any open time measured here and is the browser's
+    /// policy, not the runner's: the runner answers, so it never nominates.
+    pub async fn relayed_on_interfaces(ice: Vec<RTCIceServer>) -> Browser {
+        Browser::build_with(ice, true, Network::Interfaces, Some(Duration::ZERO)).await
+    }
+
     async fn build(ice: Vec<RTCIceServer>, relay_only: bool, network: Network) -> Browser {
+        Browser::build_with(ice, relay_only, network, None).await
+    }
+
+    async fn build_with(ice: Vec<RTCIceServer>, relay_only: bool, network: Network, relay_wait: Option<Duration>) -> Browser {
         let mut media = MediaEngine::default();
         let registry = register_default_interceptors(Registry::new(), &mut media).unwrap();
         let mut rtc = RTCConfigurationBuilder::new().with_ice_servers(ice);
@@ -181,6 +201,7 @@ impl Browser {
         let settings = SettingEngineBuilder::new()
             .with_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled)
             .with_include_loopback_candidate(loopback)
+            .with_relay_acceptance_min_wait(relay_wait)
             .build();
         let (tx, rx) = mpsc::unbounded_channel();
         let pc = PeerConnectionBuilder::new()
@@ -199,24 +220,54 @@ impl Browser {
         let offer = pc.create_offer(None).await.expect("an offer");
         pc.set_local_description(offer).await.expect("set the offer");
         let offer = pc.local_description().await.expect("the offer").sdp;
-        Browser { pc, dc, offer, events: Some(rx) }
+        Browser { pc, dc, offer, events: Some(rx), ends: None, door_candidates: Arc::default() }
+    }
+
+    /// The browser's own trickled candidates, for a test that carries them
+    /// itself rather than through a [`Rig`].
+    pub fn take_candidates(&mut self) -> mpsc::UnboundedReceiver<RTCIceCandidateInit> {
+        let mut events = self.events.take().expect("candidates are taken once");
+        let (tx, rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(BrowserEvent::Candidate(c)) = events.recv().await {
+                if tx.send(c).is_err() {
+                    return;
+                }
+            }
+        });
+        rx
     }
 
     /// Offer through `rig` as `session`, trickle both ways, and return when
     /// the data channel is open, or the door's `end` reason if it ended it.
     pub async fn connect(&mut self, rig: &Rig, session: &str, timeout: Duration) -> Result<Duration, String> {
+        self.connect_as(rig, session, FINGERPRINT, timeout).await
+    }
+
+    /// [`Browser::connect`] as the device holding `fingerprint`.
+    pub async fn connect_as(&mut self, rig: &Rig, session: &str, fingerprint: &str, timeout: Duration) -> Result<Duration, String> {
         let started = Instant::now();
         let mut from_door = rig.route(session);
-        rig.offer(session, &self.offer, &[FINGERPRINT]).await;
+        rig.offer(session, &self.offer, &[fingerprint]).await;
         let door = rig.door.clone();
         let mut events = self.events.take().expect("connect once");
         let s = session.to_string();
+        // Relayed candidates each side gathered, so a failure says whose
+        // allocation never came up.
+        let relays = Arc::new([std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)]);
+        let is_relay = |c: &str| c.contains(" typ relay");
+        let mine = relays.clone();
         tokio::spawn(async move {
             while let Some(BrowserEvent::Candidate(c)) = events.recv().await {
+                if is_relay(&c.candidate) {
+                    mine[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
                 door.handle(Inbound::Candidate { session: s.clone(), candidate: c.candidate, sdp_mid: c.sdp_mid, sdp_mline_index: c.sdp_mline_index }).await;
             }
         });
         let pc = self.pc.clone();
+        let theirs = relays.clone();
+        let heard = self.door_candidates.clone();
         let (ended_tx, mut ended) = mpsc::unbounded_channel::<String>();
         tokio::spawn(async move {
             while let Some(msg) = from_door.recv().await {
@@ -225,6 +276,10 @@ impl Browser {
                         pc.set_remote_description(RTCSessionDescription::answer(sdp).unwrap()).await.expect("the answer applies");
                     }
                     Outbound::Candidate { candidate, sdp_mid, sdp_mline_index, .. } => {
+                        if is_relay(&candidate) {
+                            theirs[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        heard.lock().unwrap().push(candidate.clone());
                         let _ = pc.add_ice_candidate(RTCIceCandidateInit { candidate, sdp_mid, sdp_mline_index, ..Default::default() }).await;
                     }
                     Outbound::End { reason, .. } => {
@@ -242,11 +297,23 @@ impl Browser {
                 }
             }
         };
-        tokio::select! {
+        let counts = || {
+            let n = |i: usize| relays[i].load(std::sync::atomic::Ordering::Relaxed);
+            format!("relayed candidates: door {}, browser {}", n(0), n(1))
+        };
+        let r = tokio::select! {
             r = opened => r,
-            Some(reason) = ended.recv() => Err(format!("the door ended it: {reason}")),
-            _ = tokio::time::sleep(timeout) => Err("timed out".into()),
-        }
+            Some(reason) = ended.recv() => Err(format!("the door ended it: {reason} ({})", counts())),
+            _ = tokio::time::sleep(timeout) => Err(format!("timed out ({})", counts())),
+        };
+        self.ends = Some(ended);
+        r
+    }
+
+    /// The reason the door ends this session with, if it does within `within`.
+    pub async fn ended(&mut self, within: Duration) -> Option<String> {
+        let ends = self.ends.as_mut().expect("connect first");
+        tokio::time::timeout(within, ends.recv()).await.ok().flatten()
     }
 
     /// A TCP port on loopback whose one connection is spliced to the channel,

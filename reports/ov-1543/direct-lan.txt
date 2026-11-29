@@ -1,0 +1,26 @@
+$FARCOOLER_SCRATCH/target/debug/deps/direct_paths-fd6d93c9660a3ec9: replacing existing signature
+Authority=Developer ID Application: E LIANG TAN (H6A2TRW47J)
+running 1 test
+run 0: Ok(407.782334ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.10625 }) echo median Some(188.292µs)
+run 1: Ok(471.388875ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.168791 }) echo median Some(269.292µs)
+run 2: Ok(405.280208ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.099041 }) echo median Some(119.917µs)
+run 3: Ok(407.996ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.145375 }) echo median Some(182.833µs)
+run 4: Ok(203.860917ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.103416 }) echo median Some(169.292µs)
+run 5: Ok(407.710084ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.108584 }) echo median Some(160.625µs)
+run 6: Ok(471.800709ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.10245900000000001 }) echo median Some(180.541µs)
+run 7: Ok(273.168583ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.186834 }) echo median Some(180.375µs)
+run 8: Ok(202.851042ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.06883299999999999 }) echo median Some(162.333µs)
+run 9: Ok(464.232042ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.177959 }) echo median Some(165.666µs)
+run 10: Ok(203.751208ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.14750000000000002 }) echo median Some(127.542µs)
+run 11: Ok(406.363542ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.11654199999999999 }) echo median Some(171.5µs)
+run 12: Ok(407.113292ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.08625 }) echo median Some(118.084µs)
+run 13: Ok(406.16325ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.107667 }) echo median Some(191.834µs)
+run 14: Ok(468.063042ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.108041 }) echo median Some(179.792µs)
+run 15: Ok(204.336875ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.271916 }) echo median Some(180.708µs)
+run 16: Ok(203.9575ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.150125 }) echo median Some(166.583µs)
+run 17: Ok(407.33575ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.091333 }) echo median Some(203.458µs)
+run 18: Ok(261.487208ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.217042 }) echo median Some(217.125µs)
+run 19: Ok(406.618458ms) path Some(Path { kind: "host", wire: "udp", rtt_ms: 0.14383300000000002 }) echo median Some(173.583µs)
+opened within 2s on a host pair: 20 of 20; times [202, 203, 203, 203, 204, 261, 273, 405, 406, 406, 406, 407, 407, 407, 407, 407, 464, 468, 471, 471]
+test direct_on_the_lan_opens_within_two_seconds_every_time ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.22s

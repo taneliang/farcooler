@@ -1,0 +1,15 @@
+$FARCOOLER_SCRATCH/target/debug/deps/cloudflare_turn-27925320c152d2cb: replacing existing signature
+Authority=Developer ID Application: E LIANG TAN (H6A2TRW47J)
+running 4 tests
+test the_runner_learns_its_public_address_by_stun ... stun: the runner trickled 2 host and 1 server-reflexive candidates; the session's path Path { kind: "host", wire: "udp", rtt_ms: 0.1265 }
+ok
+test through_cloudflare_over_tcp ... tcp: 100 echoes, ms: min 14.1 p50 15.3 p90 16.7 max 28.2; ICE rtt 13.5 ms
+tcp: 20 of 20 allocations opened a channel; open ms median 519, all [314, 316, 319, 515, 515, 516, 518, 518, 519, 519, 519, 519, 520, 522, 522, 523, 524, 524, 528, 1488]
+ok
+test through_cloudflare_over_tls_443 ... tls: 100 echoes, ms: min 13.8 p50 15.5 p90 16.4 max 39.4; ICE rtt 14.3 ms
+tls: 20 of 20 allocations opened a channel; open ms median 329, all [318, 324, 324, 325, 326, 327, 327, 328, 328, 329, 329, 329, 330, 332, 333, 334, 336, 343, 348, 352]
+ok
+test through_cloudflare_over_udp ... udp: 100 echoes, ms: min 14.2 p50 15.2 p90 20.9 max 41.8; ICE rtt 15.8 ms
+udp: 20 of 20 allocations opened a channel; open ms median 495, all [283, 285, 286, 286, 303, 485, 486, 487, 488, 494, 495, 496, 504, 504, 507, 508, 510, 510, 513, 516]
+ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 60.32s

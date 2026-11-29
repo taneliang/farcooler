@@ -1,0 +1,22 @@
+# CI's farcoolerd, not installed: taken from https://updates.farcooler.com/canary/Far%20Cooler-6288.dmg
+# build 6288, commit 0c75eea (ov-1535 landed), signed Nov 29, 2026 at 7:43:09 AM
+# spctl -a -vv -t exec on the app:
+#   $FARCOOLER_SCRATCH/canary/app/Far Cooler Canary.app: accepted
+#   source=Notarized Developer ID
+#   origin=Developer ID Application: E LIANG TAN (H6A2TRW47J)
+# xcrun stapler validate: The validate action worked!
+# codesign flags: flags=0x10000(runtime)
+# Firewall: Firewall is enabled. (State = 1) Automatically allow built-in signed software ENABLED. Automatically allow downloaded signed software ENABLED. 
+$FARCOOLER_SCRATCH/target/debug/deps/a_signed_runner_binary-d865ea84b5b1b968: replacing existing signature
+runner under test:
+Identifier=farcoolerd
+Authority=Developer ID Application: E LIANG TAN (H6A2TRW47J)
+Authority=Developer ID Certification Authority
+Authority=Apple Root CA
+running 1 test
+runner pid 6655: $FARCOOLER_SCRATCH/canary/app/Far Cooler Canary.app/Contents/Resources/farcoolerd
+opened within 2s on a direct host pair: 20 of 20; ms [402, 403, 405, 405, 405, 405, 405, 407, 413, 605, 606, 606, 606, 606, 607, 607, 607, 607, 607, 608]
+files with web session lines: /tmp/fcfwMH0n39/f/logs/farcoolerd.log
+the runner logged 20 sessions connected, 20 with path=host; first: 2026-11-29T00:33:42.234316Z  INFO farcooler_rtc::door: web session connected session=fw0 device=dev-fw path=host wire=udp rtt_ms=0.163041 connect_ms=718
+test the_runners_incoming_udp_is_admitted ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.49s

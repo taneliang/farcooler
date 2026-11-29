@@ -1,0 +1,22 @@
+go: downloading github.com/pion/turn/v4 v4.1.4
+go: downloading github.com/pion/stun/v3 v3.0.1
+go: downloading github.com/pion/logging v0.2.4
+go: downloading github.com/pion/transport/v4 v4.0.1
+go: downloading github.com/pion/randutil v0.1.0
+go: downloading github.com/pion/dtls/v3 v3.0.7
+go: downloading github.com/pion/transport/v3 v3.0.8
+go: downloading github.com/wlynxg/anet v0.0.5
+go: downloading golang.org/x/crypto v0.32.0
+running 6 tests
+test a_stalled_peer_does_not_make_the_runner_buffer_sshds_output ... sshd wrote 0 bytes in the 3 s after the peer stalled
+ok
+test a_tls_server_the_runner_does_not_trust_gives_no_path ... ok
+test both_sides_relayed_over_udp ... turn:127.0.0.1:63682?transport=udp: open in 2229 ms, Path { kind: "relay", wire: "udp", rtt_ms: 0.228791 }, echo median 0.24 ms
+ok
+test the_runner_relays_through_turn_over_tcp_with_no_udp_to_the_server ... turn:127.0.0.1:52338?transport=tcp: open in 2230 ms, Path { kind: "relay", wire: "tcp", rtt_ms: 0.409417 }, echo median 0.23 ms
+ok
+test the_runner_relays_through_turn_over_tls_with_no_udp_to_the_server ... turns:localhost:52343?transport=tcp: open in 2234 ms, Path { kind: "relay", wire: "tls", rtt_ms: 0.30583299999999997 }, echo median 0.22 ms
+ok
+test the_runner_relays_through_turn_over_udp ... turn:127.0.0.1:52820?transport=udp: open in 2236 ms, Path { kind: "relay", wire: "udp", rtt_ms: 0.265833 }, echo median 0.25 ms
+ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.39s

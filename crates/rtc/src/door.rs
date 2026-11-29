@@ -18,9 +18,17 @@
 //! - Every one of those closes when the session ends: the browser's `end`,
 //!   the SSH stream ending, the device's line going ([`Config::recheck`]), the
 //!   connection failing, or no data channel within [`Config::open_timeout`].
+//!
+//! Limits once a session is spliced (ov-1543): no byte either way for
+//! [`Config::idle`] ends it, and so does [`Config::lifetime`] after the offer
+//! however busy it is. One device holds at most [`Config::max_per_device`]
+//! sessions at once, so one key cannot take every slot of
+//! [`Config::max_sessions`]. TURN and STUN servers are used only when their
+//! host is on [`Config::ice_hosts`], Cloudflare's by default.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -64,6 +72,15 @@ pub struct Config {
     pub sshd: SocketAddr,
     /// The most sessions at once. An offer past it is answered `end busy`.
     pub max_sessions: usize,
+    /// The most sessions one device holds at once. An offer past it is
+    /// answered `end device_busy`.
+    pub max_per_device: usize,
+    /// A spliced session with no byte either way for this long ends `idle`.
+    pub idle: Duration,
+    /// A session ends `lifetime` this long after its offer, busy or not.
+    pub lifetime: Duration,
+    /// The STUN and TURN hosts a session may use.
+    pub ice_hosts: ice::Hosts,
     /// From the offer to an open data channel.
     pub open_timeout: Duration,
     /// How often a live session re-checks that its device is still enrolled.
@@ -84,6 +101,10 @@ impl Config {
         Config {
             sshd,
             max_sessions: 16,
+            max_per_device: MAX_PER_DEVICE,
+            idle: IDLE,
+            lifetime: LIFETIME,
+            ice_hosts: ice::Hosts::default(),
             open_timeout: Duration::from_secs(30),
             recheck: Duration::from_secs(10),
             tls: crate::turn_tcp::public_roots(),
@@ -93,6 +114,15 @@ impl Config {
         }
     }
 }
+
+/// A device's sessions at once: a few tabs, not every slot.
+pub const MAX_PER_DEVICE: usize = 4;
+/// No byte either way for an hour. A terminal that is only watched still
+/// counts as busy while its program writes.
+pub const IDLE: Duration = Duration::from_secs(60 * 60);
+/// However busy, a session is renewed at least daily: a new offer re-runs
+/// every check the first one passed.
+pub const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long an `ice_servers` waits for its offer.
 const PENDING_TTL: Duration = Duration::from_secs(60);
@@ -123,6 +153,7 @@ enum Cmd {
 }
 
 struct Live {
+    client_id: String,
     cmds: mpsc::Sender<Cmd>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -225,15 +256,21 @@ impl Door {
                 let _ = inner.out.try_send(Outbound::End { session, reason: reason::BUSY.into() });
                 return;
             }
+            if sessions.values().filter(|l| l.client_id == client_id).count() >= inner.config.max_per_device {
+                drop(sessions);
+                tracing::info!(session = %session, device = %client_id, "refused a web session: the device holds its most sessions already");
+                let _ = inner.out.try_send(Outbound::End { session, reason: reason::DEVICE_BUSY.into() });
+                return;
+            }
             let run = Session {
                 inner: inner.clone(),
                 id: session.clone(),
-                client_id,
+                client_id: client_id.clone(),
                 fingerprints,
                 started: Instant::now(),
             };
             let task = tokio::spawn(run.run(sdp, ice, rx));
-            sessions.insert(session, Live { cmds, task });
+            sessions.insert(session, Live { client_id, cmds, task });
         }
     }
 }
@@ -300,9 +337,9 @@ impl Session {
     async fn serve(&self, sdp: String, ice: Option<IceServers>, mut cmds: mpsc::Receiver<Cmd>, path: &mut Option<Path>) -> Ending {
         let end = |r: &str| Ending { reason: r.to_string(), tell_peer: true };
         let config = &self.inner.config;
-        let plan = match &ice {
-            Some(i) => ice::plan(&i.urls, i.username.as_deref(), i.credential.as_deref(), &config.tls).await,
-            None => ice::plan(&[], None, None, &config.tls).await,
+        let mut plan = match &ice {
+            Some(i) => ice::plan(&i.urls, i.username.as_deref(), i.credential.as_deref(), &config.tls, &config.ice_hosts).await,
+            None => ice::plan(&[], None, None, &config.tls, &config.ice_hosts).await,
         };
         let (events_tx, mut events) = mpsc::unbounded_channel();
         let pc = match build(config, &plan, events_tx).await {
@@ -313,7 +350,9 @@ impl Session {
             }
         };
         // Whatever happens below, the connection and its sockets close here.
-        let _close = CloseOnDrop(pc.clone());
+        // The shims go with it, but only once it has closed: its TURN
+        // allocations are released (Refresh, lifetime 0) through them.
+        let _close = CloseOnDrop { pc: pc.clone(), shims: std::mem::take(&mut plan.shims) };
 
         // webrtc-rs gives its own candidates an empty sdpMid, which a browser
         // refuses; a data-only session has one m-line, so name the offer's.
@@ -337,8 +376,10 @@ impl Session {
         let _ = self.inner.out.send(Outbound::Answer { session: self.id.clone(), sdp: local.sdp }).await;
 
         let open_by = tokio::time::Instant::now() + config.open_timeout;
+        let end_by = tokio::time::Instant::from_std(self.started) + config.lifetime;
         let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + config.recheck, config.recheck);
         let (spliced_tx, mut spliced) = mpsc::channel::<&'static str>(1);
+        let idle = config.idle;
         let mut splicing = false;
         let mut remote_candidates = 0usize;
         let mut log_path_at: Option<tokio::time::Instant> = None;
@@ -392,14 +433,15 @@ impl Session {
                         splicing = true;
                         let done = spliced_tx.clone();
                         tokio::spawn(async move {
-                            splice(dc, tcp).await;
-                            let _ = done.send(reason::CLOSED).await;
+                            let why = splice(dc, tcp, idle).await;
+                            let _ = done.send(why).await;
                         });
                     }
                     None => return end(reason::FAILED),
                 },
                 Some(r) = spliced.recv() => return end(r),
                 _ = tokio::time::sleep_until(open_by), if !splicing => return end(reason::TIMEOUT),
+                _ = tokio::time::sleep_until(end_by) => return end(reason::LIFETIME),
                 _ = tokio::time::sleep_until(log_path_at.unwrap_or(open_by)), if log_path_at.is_some() => {
                     log_path_at = None;
                     *path = selected_path(&*pc, &plan.via).await;
@@ -431,13 +473,27 @@ impl Session {
     }
 }
 
-struct CloseOnDrop(Arc<dyn PeerConnection>);
+/// How long the shims stay after the connection closes, for its TURN
+/// releases to reach the servers. Dropped at once (ov-1535), they never did,
+/// and each allocation stayed on Cloudflare for its 10-minute lifetime; a later
+/// source port that met one of those five-tuples was refused with 437.
+const RELEASE_GRACE: Duration = Duration::from_millis(250);
+
+struct CloseOnDrop {
+    pc: Arc<dyn PeerConnection>,
+    shims: Vec<crate::turn_tcp::Shim>,
+}
 
 impl Drop for CloseOnDrop {
     fn drop(&mut self) {
-        let pc = self.0.clone();
+        let pc = self.pc.clone();
+        let shims = std::mem::take(&mut self.shims);
         tokio::spawn(async move {
             let _ = pc.close().await;
+            if !shims.is_empty() {
+                tokio::time::sleep(RELEASE_GRACE).await;
+            }
+            drop(shims);
         });
     }
 }
@@ -472,17 +528,24 @@ async fn build(config: &Config, plan: &ice::Plan, events: mpsc::UnboundedSender<
     Ok(Arc::new(pc))
 }
 
-/// Data channel to sshd and back, until either side ends.
-async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream) {
+/// Data channel to sshd and back, until either side ends or no byte has
+/// crossed either way for `idle`. Returns why it ended.
+async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream, idle: Duration) -> &'static str {
     let _ = tcp.set_nodelay(true);
     let (mut rd, mut wr) = tcp.into_split();
     let out = dc.clone();
+    // Milliseconds since `base` at the last byte either way.
+    let base = tokio::time::Instant::now();
+    let last = Arc::new(AtomicU64::new(0));
+    let since = move || base.elapsed().as_millis() as u64;
+    let seen = last.clone();
     let mut to_peer = tokio::spawn(async move {
         let mut buf = vec![0u8; 16 * 1024];
         loop {
             match rd.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    seen.store(since(), Ordering::Relaxed);
                     if out.send(BytesMut::from(&buf[..n])).await.is_err() {
                         break;
                     }
@@ -490,22 +553,32 @@ async fn splice(dc: Arc<dyn DataChannel>, tcp: TcpStream) {
             }
         }
     });
-    loop {
+    let why = loop {
+        let idle_at = base + Duration::from_millis(last.load(Ordering::Relaxed)) + idle;
         tokio::select! {
             ev = dc.poll() => match ev {
                 Some(DataChannelEvent::OnMessage(m)) => {
+                    last.store(since(), Ordering::Relaxed);
                     if wr.write_all(&m.data).await.is_err() {
-                        break;
+                        break reason::CLOSED;
                     }
                 }
-                Some(DataChannelEvent::OnClose) | None => break,
+                Some(DataChannelEvent::OnClose) | None => break reason::CLOSED,
                 Some(_) => {}
             },
-            _ = &mut to_peer => break,
+            _ = &mut to_peer => break reason::CLOSED,
+            // Re-armed each pass from the latest byte; it fires only when
+            // that byte is `idle` old.
+            _ = tokio::time::sleep_until(idle_at) => {
+                if base + Duration::from_millis(last.load(Ordering::Relaxed)) + idle <= tokio::time::Instant::now() {
+                    break reason::IDLE;
+                }
+            }
         }
-    }
+    };
     to_peer.abort();
     let _ = dc.close().await;
+    why
 }
 
 /// The path a connected session took, as logged.

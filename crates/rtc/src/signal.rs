@@ -165,6 +165,12 @@ pub mod reason {
     pub const REVOKED: &str = "revoked";
     /// The runner already holds as many sessions as it serves.
     pub const BUSY: &str = "busy";
+    /// The device already holds as many sessions as one device may.
+    pub const DEVICE_BUSY: &str = "device_busy";
+    /// No byte crossed the session either way for the idle limit.
+    pub const IDLE: &str = "idle";
+    /// The session reached its hard lifetime.
+    pub const LIFETIME: &str = "lifetime";
     /// The offer could not be answered.
     pub const BAD_OFFER: &str = "bad_offer";
     /// No data channel opened in time.

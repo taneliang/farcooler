@@ -1408,6 +1408,8 @@ dependencies = [
  "async-trait",
  "bytes",
  "crc32fast",
+ "farcooler-fence",
+ "farcooler-protocol",
  "futures-util",
  "hmac 0.12.1",
  "rtc",

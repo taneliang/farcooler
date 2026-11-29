@@ -850,6 +850,11 @@ where
             self.poll_writes().await?;
             self.poll_events().await;
             self.poll_reads().await?;
+            // (farcooler, ov-1543) Events and reads above make writes of their
+            // own (DTLS connected starts SCTP's INIT; a DCEP OPEN is answered
+            // with an ACK). Send them now: left for the next pass they waited
+            // for the next wake, about 175 ms each on a relayed path.
+            self.poll_writes().await?;
 
             // Wake senders blocked in `DataChannel::writable()`: the poll_* passes above
             // applied any SCTP buffer releases (acked/abandoned bytes) to the per-channel
@@ -1221,6 +1226,16 @@ where
             // reply. Left to poll_reads (3.a), which runs after poll_writes, a
             // reply to a relayed ICE check or SCTP packet waited for the next
             // wake: relayed round trips read 200 to 400 ms on loopback.
+            //
+            // (farcooler, ov-1543) The packet reaches the read queue only when
+            // poll_event turns the client's DataIndicationOrChannelData event
+            // into a read, so drain the events first, as 2.b does. Without
+            // this the queue below was always empty here, and every relayed
+            // handshake step (ICE check reply, DTLS flight, SCTP, DCEP) waited
+            // for the next wake: a relayed session took 3.6 s to open.
+            while let Some(event) = self.turn_relayer.poll_event() {
+                self.handle_turn_relay_event(event).await;
+            }
             let mut relayed = Vec::new();
             while let Some(message) = self.turn_relayer.poll_read() {
                 relayed.push(message);

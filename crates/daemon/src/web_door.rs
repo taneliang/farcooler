@@ -57,13 +57,23 @@ impl farcooler_rtc::Enrollment for FenceEnrollment {
     }
 }
 
+/// Overrides which STUN and TURN hosts the relay may point web sessions at.
+pub const ICE_HOSTS_VAR: &str = "FARCOOLER_RTC_ICE_HOSTS";
+
 /// Start answering web sessions for this runner. Never fails: a runner with
 /// no pairing simply dials nothing until it has one.
 pub fn start(service: &crate::service::Service) -> Door {
     let sshd = SocketAddr::from(([127, 0, 0, 1], service.ssh_port()));
     let enrollment = Arc::new(FenceEnrollment { authorized_keys: service.authorized_keys().to_path_buf() });
     let (out_tx, out_rx) = tokio::sync::mpsc::channel(256);
-    let door = Door::new(Config::new(sshd), enrollment, out_tx);
+    let mut config = Config::new(sshd);
+    // Cloudflare's STUN and TURN hosts unless the owner names others, for a
+    // relay that hands out its own servers (comma-separated, or `*`).
+    if let Ok(hosts) = std::env::var(ICE_HOSTS_VAR) {
+        config.ice_hosts = farcooler_rtc::ice::Hosts::parse(&hosts);
+        tracing::info!(hosts = ?config.ice_hosts, "web sessions use the ICE servers named in {ICE_HOSTS_VAR}");
+    }
+    let door = Door::new(config, enrollment, out_tx);
     let runtime = crate::paths::runtime_dir().ok();
     let pairing = move || {
         let p = crate::push::Pairing::load_in(runtime.as_deref()?)?;

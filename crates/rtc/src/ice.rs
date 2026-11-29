@@ -1,8 +1,16 @@
 //! Turning the relay's `ice_servers` into what webrtc-rs will use.
 //!
-//! STUN and UDP TURN go to the library as they are. TURN over TCP or TLS goes
-//! through a [`Shim`] on loopback, because the library itself would skip it
-//! (see `turn_tcp.rs`). The shims live as long as the session.
+//! STUN goes to the library as it is. Every TURN server goes through a
+//! [`Shim`] on loopback: over TCP or TLS because the library itself would skip
+//! it, over UDP so a source port the server never answers costs one 400 ms
+//! retry instead of the allocation (see `turn_tcp.rs`). The shims live as long
+//! as the session.
+//!
+//! Only hosts on the [`Hosts`] allowlist are used. The relay names the
+//! servers, and a TURN server is somewhere the runner opens a TCP or TLS
+//! connection to, so without the list a relay that was wrong or compromised
+//! could have every runner connect to any host and port it liked, its own
+//! private network included.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,8 +19,54 @@ use webrtc::peer_connection::RTCIceServer;
 
 use crate::turn_tcp::{Server, Shim, Wire};
 
-/// The most TCP or TLS TURN servers one session will open shims for.
-pub const MAX_SHIMS: usize = 4;
+/// The most TURN servers one session will open shims for. Cloudflare offers
+/// six: UDP on 3478 and 443, TCP on 3478 and 80, TLS on 5349 and 443.
+pub const MAX_SHIMS: usize = 6;
+
+/// Cloudflare's STUN and TURN hosts: the only servers its `ice_servers`
+/// name, and so the default allowlist.
+pub const CLOUDFLARE: &[&str] = &["stun.cloudflare.com", "turn.cloudflare.com"];
+
+/// Which ICE server hosts a session may use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hosts {
+    /// These names, compared without case. An IP address is used only when
+    /// it is listed as written.
+    Only(Vec<String>),
+    /// Whatever the relay names. Only for a relay that hands out its own
+    /// servers, configured as `*`.
+    Any,
+}
+
+impl Default for Hosts {
+    fn default() -> Hosts {
+        Hosts::Only(CLOUDFLARE.iter().map(|h| h.to_string()).collect())
+    }
+}
+
+impl Hosts {
+    /// A comma-separated list, or `*` for any host. Empty means the default.
+    pub fn parse(text: &str) -> Hosts {
+        let names: Vec<String> = text.split(',').map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|h| !h.is_empty()).collect();
+        if names.iter().any(|h| h == "*") {
+            return Hosts::Any;
+        }
+        if names.is_empty() {
+            return Hosts::default();
+        }
+        Hosts::Only(names)
+    }
+
+    pub fn allows(&self, host: &str) -> bool {
+        match self {
+            Hosts::Any => true,
+            Hosts::Only(names) => {
+                let host = host.trim_end_matches('.');
+                names.iter().any(|n| n.eq_ignore_ascii_case(host))
+            }
+        }
+    }
+}
 
 /// One server URL, as `stun:`, `turn:` or `turns:` and its parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,10 +173,10 @@ pub struct Plan {
     pub via: HashMap<u16, Url>,
 }
 
-/// Build the servers for one session. A URL this cannot use is skipped and
-/// logged; a shim that cannot bind is skipped too, so one bad entry never
-/// costs the session its other paths.
-pub async fn plan(urls: &[String], username: Option<&str>, credential: Option<&str>, tls: &Arc<rustls::ClientConfig>) -> Plan {
+/// Build the servers for one session. A URL this cannot use, or whose host is
+/// not on `hosts`, is skipped and logged; a shim that cannot bind is skipped
+/// too, so one bad entry never costs the session its other paths.
+pub async fn plan(urls: &[String], username: Option<&str>, credential: Option<&str>, tls: &Arc<rustls::ClientConfig>, hosts: &Hosts) -> Plan {
     let mut plan = Plan { servers: Vec::new(), shims: Vec::new(), via: HashMap::new() };
     let user = username.unwrap_or_default().to_string();
     let cred = credential.unwrap_or_default().to_string();
@@ -135,16 +189,24 @@ pub async fn plan(urls: &[String], username: Option<&str>, credential: Option<&s
         if seen.contains(&url) {
             continue;
         }
+        if !hosts.allows(&url.host) {
+            tracing::warn!(host = %url.host, port = url.port, "skipping an ICE server whose host is not on this runner's allowlist");
+            continue;
+        }
         seen.push(url.clone());
         let turn = url.scheme != Scheme::Stun;
         if turn && (user.is_empty() || cred.is_empty()) {
             continue;
         }
-        let library_url = if turn && url.transport == Transport::Tcp {
+        let library_url = if turn {
             if plan.shims.len() >= MAX_SHIMS {
                 continue;
             }
-            let wire = if url.scheme == Scheme::Turns { Wire::Tls } else { Wire::Tcp };
+            let wire = match (url.scheme, url.transport) {
+                (Scheme::Turns, _) => Wire::Tls,
+                (_, Transport::Tcp) => Wire::Tcp,
+                _ => Wire::Udp,
+            };
             let server = Server { host: url.host.clone(), port: url.port, wire, tls: tls.clone() };
             let shim = match Shim::start(server).await {
                 Ok(shim) => shim,
@@ -196,8 +258,12 @@ mod tests {
         }
     }
 
+    fn example() -> Hosts {
+        Hosts::Only(vec!["stun.example.com".into(), "turn.example.com".into()])
+    }
+
     #[tokio::test]
-    async fn tcp_and_tls_turn_go_through_a_loopback_shim_and_udp_does_not() {
+    async fn every_turn_server_goes_through_a_loopback_shim_and_stun_does_not() {
         let tls = crate::turn_tcp::public_roots();
         let urls: Vec<String> = [
             "stun:stun.example.com:3478",
@@ -208,25 +274,60 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        let p = plan(&urls, Some("u"), Some("c"), &tls).await;
+        let p = plan(&urls, Some("u"), Some("c"), &tls, &example()).await;
         let got: Vec<&str> = p.servers.iter().map(|s| s.urls[0].as_str()).collect();
         assert_eq!(got.len(), 4, "the duplicate is dropped: {got:?}");
         assert_eq!(got[0], "stun:stun.example.com:3478");
-        assert_eq!(got[1], "turn:turn.example.com:3478?transport=udp");
-        assert!(got[2].starts_with("turn:127.0.0.1:") && got[3].starts_with("turn:127.0.0.1:"), "{got:?}");
-        assert_eq!(p.shims.len(), 2);
+        assert!(got[1..].iter().all(|u| u.starts_with("turn:127.0.0.1:") && u.ends_with("?transport=udp")), "{got:?}");
+        assert_eq!(p.shims.len(), 3);
         assert_eq!(p.servers[0].username, "", "STUN carries no credential");
         assert_eq!((p.servers[2].username.as_str(), p.servers[2].credential.as_str()), ("u", "c"));
         let wires: Vec<&str> = p.shims.iter().map(|s| p.via[&s.local_addr().port()].wire()).collect();
-        assert_eq!(wires, vec!["tcp", "tls"]);
+        assert_eq!(wires, vec!["udp", "tcp", "tls"]);
     }
 
     #[tokio::test]
     async fn turn_without_credentials_is_left_out() {
         let tls = crate::turn_tcp::public_roots();
         let urls = vec!["stun:stun.example.com".to_string(), "turns:turn.example.com:443?transport=tcp".to_string()];
-        let p = plan(&urls, None, None, &tls).await;
+        let p = plan(&urls, None, None, &tls, &example()).await;
         assert_eq!(p.servers.len(), 1);
         assert!(p.shims.is_empty(), "no loopback port for a server nobody can use");
+    }
+
+    /// The relay names the servers; the runner uses only Cloudflare's unless
+    /// configured otherwise. Every way of naming another host is refused
+    /// before anything is bound or dialed.
+    #[tokio::test]
+    async fn only_hosts_on_the_allowlist_are_used() {
+        let tls = crate::turn_tcp::public_roots();
+        let urls: Vec<String> = [
+            "turns:turn.cloudflare.com:443?transport=tcp",
+            "stun:stun.cloudflare.com:3478",
+            "turn:TURN.Cloudflare.com.:3478?transport=udp",
+            "turn:10.0.0.1:22?transport=tcp",
+            "turns:internal.example.com:443?transport=tcp",
+            "turn:turn.cloudflare.com.evil.example:3478",
+            "turn:[::1]:3478",
+            "stun:169.254.169.254:80",
+        ]
+        .map(String::from)
+        .to_vec();
+        let p = plan(&urls, Some("u"), Some("c"), &tls, &Hosts::default()).await;
+        let hosts: Vec<String> = p.via.values().map(|u| u.host.clone()).chain(p.servers.iter().filter(|s| s.urls[0].starts_with("stun:")).map(|s| s.urls[0].clone())).collect();
+        assert_eq!(p.shims.len(), 2, "only Cloudflare's two TURN servers get a shim: {hosts:?}");
+        assert!(p.via.values().all(|u| u.host.trim_end_matches('.').eq_ignore_ascii_case("turn.cloudflare.com")), "{hosts:?}");
+        assert_eq!(p.servers.len(), 3, "{hosts:?}");
+        assert_eq!(p.servers.iter().filter(|s| s.urls[0] == "stun:stun.cloudflare.com:3478").count(), 1);
+
+        // Configured otherwise: a self-hosted TURN server, by name or address.
+        let mine = Hosts::parse(" turn.internal.example , 10.0.0.1 ");
+        assert_eq!(mine, Hosts::Only(vec!["turn.internal.example".into(), "10.0.0.1".into()]));
+        let p = plan(&urls, Some("u"), Some("c"), &tls, &mine).await;
+        assert_eq!(p.via.values().map(|u| u.host.as_str()).collect::<Vec<_>>(), vec!["10.0.0.1"]);
+        assert_eq!(Hosts::parse(""), Hosts::default());
+        assert_eq!(Hosts::parse("*"), Hosts::Any);
+        let p = plan(&urls, Some("u"), Some("c"), &tls, &Hosts::Any).await;
+        assert_eq!(p.shims.len(), 6, "with `*` every usable TURN URL is used, up to MAX_SHIMS");
     }
 }
