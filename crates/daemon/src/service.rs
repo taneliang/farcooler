@@ -9138,21 +9138,27 @@ mod hook_file_tests {
         let _ = std::fs::remove_dir_all(&repo);
     }
 
-    /// m4-r: the budget runs out between the two codex skill files, with
-    /// gits that answer, only slowly. Whatever is written, the skill must
-    /// never be there without the policy that turns off implicit invocation.
+    /// m4-r: the budget runs out between the two codex skill files: the
+    /// first file's gits answer, and the second file's never does. Whatever
+    /// is written, the skill must never be there without the policy that
+    /// turns off implicit invocation.
     #[tokio::test]
     async fn a_budget_that_runs_out_midway_never_leaves_the_skill_without_its_policy() {
         use crate::skill_install::{PROJECT_SKILL, PROJECT_SKILL_POLICY};
         let repo = scratch("policy-first");
-        // A slow git that does answer, as scripts `/bin/sh` runs from the
-        // working directory: `ls-files` takes 0.4 s and finds nothing, and
-        // `rev-parse --git-dir --git-common-dir` answers at once. 0.7 s is
-        // enough for one file's two gits and not for a second `ls-files`.
-        std::fs::write(repo.join("ls-files"), "sleep 0.4\n").unwrap();
+        // Gits as scripts `/bin/sh` runs from the working directory. The
+        // first `ls-files` finds nothing at once; every later one hangs
+        // until the budget kills it. `mkdir` is atomic, so exactly one
+        // answers. `rev-parse --git-dir --git-common-dir` answers at once.
+        // The budget runs out at the second file whatever the runner's
+        // load: it used to be a 0.4 s `ls-files` against 0.7 s, and on a
+        // loaded macOS runner the first file's gits alone overran it
+        // (ov-1539). 5 s is only the room the first file's four quick
+        // spawns get.
+        std::fs::write(repo.join("ls-files"), "mkdir answered 2>/dev/null && exit 0\nexec sleep 30\n").unwrap();
         std::fs::write(repo.join("rev-parse"), "echo \"$PWD/.git\"; echo \"$PWD/.git\"\n").unwrap();
         lists_no_hooks_or_filters(&repo);
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(700);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         with_git_as(
             std::ffi::OsStr::new("/bin/sh"),
             install_project_skill(&repo, crate::skill_install::Harness::Codex, deadline),
