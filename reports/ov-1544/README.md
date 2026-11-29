@@ -71,10 +71,14 @@ and `origin/main` had the same two lines.
 Following the orchestrator's ruling, both dates are now 2026-12-06, with the
 same tickets. Other lanes make the identical edit. ov-1539 owns the test fixes.
 
-**When landing:** squash this branch, or drop `42cc5dd2b` and the commit that
-restores the lines. `42cc5dd2b` removed both lines before the ruling arrived.
-Cherry-picking it onto a main that already has the new dates would conflict.
-The branch's net change to the file is only the two dates.
+**When landing:** squash this branch. `42cc5dd2b` removed both lines before the
+ruling arrived, and `2727a3384` restored them with the new dates. Replayed one
+commit at a time onto a main that already has those dates, `42cc5dd2b` would
+conflict. The branch's net change to the file is only the two dates.
+
+The landing gate passed on `2727a3384`. One test was flaky:
+`people::roles_tests::a_rep_never_edits_the_charter` failed once, then passed on
+its rerun. This branch changes no Rust code.
 
 For ov-1539: before the ruling, each listed test passed 200 of 200 runs on this
 Mac, eight at a time. The hook test passed another 200 under the gate's git
