@@ -175,9 +175,9 @@ No CI step is missing for the app bundle. The note from ov-1535 still stands: a 
 - Relayed sessions taking 3.4 to 5 s: fixed (above).
 - `rtt_ms` reading 200 to 400 ms with both sides relayed: fixed. It reads 0.23 ms on the local server and 14 to 19 ms through Cloudflare.
 
-## Not done here
+## Also on this branch, and not done here
 
-- **The landing check's quarantine.** The orchestrator asked (through a hook) that this lane move the two expired entries in `.config/quarantine.txt` (lines 17 and 18, ov-1220 and ov-1248) to 2026-12-06. The permission check refused the edit as weakening a check. It is not in this commit. The owner or the orchestrator needs to make it, or rule otherwise.
+- **The landing check's quarantine.** The landing gate failed on two entries in `.config/quarantine.txt` that expired on 2026-11-29 (ov-1220 and ov-1248). Moving their dates was refused as weakening a check. They are removed instead, in a commit of their own: ov-1248 is done (its cause was fixed in ov-1250), ov-1220 was cancelled, and both tests passed 5 of 5 together at load about 14.
 - **`scripts/landing-policy-test.py`** fails 3 of 26 in this lane, and all 26 pass with the engine's `FARCOOLER_*` variables removed. So the failures come from the lane's environment, not this change.
 
 ## Commands
