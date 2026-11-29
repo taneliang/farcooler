@@ -74,3 +74,11 @@ Two other failures in the local reruns came from this machine, not the branch:
 
 - An x86_64 nvm Node on `PATH` gave "Bad CPU type". The rerun used arm64 Node 24.
 - `heavy_lock.py --self-test` failed its 0.6 s "says so" check at load 58.
+
+## Landing gate, third round
+
+The gate at 18:12 on Nov 29 stopped at the same place: `csp-check.mjs:1855`, the altered-pin step's 120 s wait for the host-key sentence, with the page on `#page=terminals`. Every csp-check step before it passed, including the eight one-touch reconnects and the Use Passkey checks.
+
+Nothing in this branch changed since the second round, and the reasons it can't reach that step still hold. The load average was 32 shortly after. The orchestrator agreed it is the same timeout under load and asked for it to be recorded and re-landed, so no code changed in this round and I didn't rerun it locally at that load.
+
+If it fails a third time at this line, it should get its own ticket: two timeouts at one wait suggests the refusal can take longer than 120 s under load, which is worth knowing even if it isn't this branch's.
