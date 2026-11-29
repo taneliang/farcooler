@@ -30,6 +30,21 @@ scratch clone and isn't on this branch.
 The planted and restored runs used `ci.yml` as it was before the timeout change
 below, which doesn't touch the step.
 
+## On the new base
+
+After rebasing onto `77d5ec65d` (no conflicts), I ran these on this Mac:
+
+- CI's step, as parsed from `ci.yml`: exit 0, all 12 cases passed. It took 306 s
+  from an empty target directory (the build was 298 s), with Node 24. The load
+  was 76 shortly before it started. This isn't comparable with the times below.
+- `lane-gate.py --self-test` and `actionlint` on `ci.yml` passed.
+- `ci-job-time-check.py` put this job's slowest of 4 runs, none with the new
+  step, at 59% of the 40 minute limit.
+
+I didn't repeat the planted failure or the full landing check after the rebase.
+The new base doesn't change the workday walk's runner, so the cancel answer below
+wasn't retried.
+
 ## Added time
 
 On this M-series Mac:
