@@ -165,7 +165,7 @@ pub(super) async fn until(runtime: &mut Runtime, what: impl Fn(&State) -> bool) 
     for time in 2..200 {
         runtime.pump(time).await.unwrap();
         let state = runtime.state("w").unwrap().unwrap();
-        if what(&state) { return state; }
+        if what(&state) { runtime.exec.settle_candidate_deletions().await; return state; }
     }
     let state = runtime.state("w").unwrap().unwrap();
     let items: Vec<_> = state.items.iter().map(|(id, i)| format!("{id}: {:?} at {} attempt {}: {:?}", i.phase, i.definition.stages[i.stage.min(i.definition.stages.len() - 1)].id, i.attempt, i.failure)).collect();
