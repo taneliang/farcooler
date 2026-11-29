@@ -24,6 +24,22 @@ declare module 'fc-web' {
   export function mergeRunnerGrants(known: string, added: string): string
   export function openCliReply(sealed: string, offer: string, replySecret: string, shownAtMs: number): string
   export function openReply(relayAnswer: string, offer: string, replySecret: string, alreadyTaken: boolean, shownAtMs: number): string
+  /// The Account sheet's words and rows (ov-1549), as JSON.
+  export function accountView(overview: string, here: string, nowMs: number): string
+  /// What this browser's passkey signs to make one account change (ov-1549);
+  /// `subject` is empty for signing out everywhere.
+  export function accountChangeData(account: string, challenge: string, keyLine: string, action: string, subject: string): Uint8Array
+  /// The armored proof an account change carries, from the passkey's answer.
+  export function accountChangeProof(
+    account: string,
+    challenge: string,
+    keyLine: string,
+    action: string,
+    subject: string,
+    authenticatorData: Uint8Array,
+    clientDataJson: Uint8Array,
+    signature: Uint8Array,
+  ): string
   /// What this browser's passkey signs to register `keyLine` for `account`.
   export function registrationData(account: string, challenge: string, keyLine: string): Uint8Array
   /// The armored proof `devices/register` takes, from the passkey's answer.

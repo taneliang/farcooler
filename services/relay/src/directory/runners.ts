@@ -393,8 +393,14 @@ export async function removeRunner(request: Request, env: Env): Promise<Response
   if (account instanceof Response) return account
   const body = await bodyOf(request)
   if (typeof body?.runner !== 'string' || !body.runner) return json({ error: 'runner' }, 400)
+  return await removeRunnerAs(env, account, body.runner)
+}
+
+/// `removeRunner` once the request is read. Also the web app's Remove, after
+/// its passkey check (`account-web.ts`, ov-1549).
+export async function removeRunnerAs(env: Env, account: string, id: string): Promise<Response> {
   const runner = await env.DB.prepare(`SELECT id, team_id, name FROM runners WHERE id = ?`)
-    .bind(body.runner)
+    .bind(id)
     .first<{ id: string; team_id: string; name: string }>()
   if (!runner) return json({ error: 'not found' }, 404)
   const found = await teamFor(env, account, runner.team_id, ['admin', 'member', 'billing'])

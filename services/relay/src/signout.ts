@@ -24,6 +24,8 @@ import { audit } from './directory/common'
 import { forgetInstall, shownLabel, tellAccount } from './directory/notices'
 import { json, type Env } from './index'
 import { requireSession } from './session'
+import { recheckSignaling, runnersOfAccount } from './signal'
+import type { Session } from './workos'
 
 /// WorkOS lists 100 at most per page. Five pages is more sessions than a
 /// person has; past it the answer says `complete: false` rather than looping.
@@ -33,7 +35,6 @@ const MAX_PAGES = 5
 export async function signOutEverywhere(request: Request, env: Env): Promise<Response> {
   const session = await requireSession(request, env)
   if (session instanceof Response) return session
-  const account = session.userId
 
   // This install's push row goes first, so the notice below reaches the other
   // apps and not the one that is signing out. Possession of the token is the
@@ -45,7 +46,15 @@ export async function signOutEverywhere(request: Request, env: Env): Promise<Res
   } catch {
     // No body is fine: it only carries the optional push token.
   }
-  await forgetInstall(env, body.pushToken)
+  return await endEverySession(env, session, body.pushToken)
+}
+
+/// `signOutEverywhere` once the request is read. Also the web app's Sign Out
+/// Everywhere, after its passkey check (`account-web.ts`, ov-1549), which
+/// has no push token to forget first.
+export async function endEverySession(env: Env, session: Session, pushToken: unknown): Promise<Response> {
+  const account = session.userId
+  await forgetInstall(env, pushToken)
 
   // The window the runner list covers: since the last time the person did
   // this, or the last 30 days when they never have.
@@ -86,6 +95,10 @@ export async function signOutEverywhere(request: Request, env: Env): Promise<Res
     env.DB.prepare(`DELETE FROM install_cards WHERE account_id = ?`).bind(account),
     env.DB.prepare(`DELETE FROM web_push WHERE account_id = ?`).bind(account),
   ])
+  // And every signaling session a device of the account opened before the
+  // stamp ends now, not when it times out (ov-1549): `recheck` refuses a
+  // session opened at or before `sessions_revoked_at`.
+  await recheckSignaling(env, await runnersOfAccount(env, account))
   return json({ ok: true, complete: ended.complete, ended: ended.count, runners })
 }
 

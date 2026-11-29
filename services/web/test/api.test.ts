@@ -42,8 +42,10 @@ describe('/api/relay', () => {
   })
 
   it('forwards nothing off the allowlist, however the path is spelled', async () => {
-    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll'])
-    for (const path of ['web/vault/', 'web/vault/../me', 'web', 'web/vault/remove', 'directory/teams/members', 'join', 'join/register', 'join/reply', 'directory/teams/audit', 'ceremony/reply/0123456789abcdef0123456789abcdef', 'ceremony', 'directory/devices/revoke', 'directory/devices/certify', 'account/signout-all', 'auth/token', 'rtc/runner', 'rtc/open/', 'rtc', 'directory/me/', 'directory/me/../teams', 'directory//me', '../v1/directory/me']) {
+    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all'])
+    // The phone apps' session-only routes for the account page's changes
+    // (ov-1549) are never forwarded, so a session cookie alone removes nothing.
+    for (const path of ['account', 'daemons/revoke', 'devices/revoke', 'account/web', 'account/web/', 'account/web/signout', 'web/vault/', 'web/vault/../me', 'web', 'web/vault/remove', 'directory/teams/members', 'join', 'join/register', 'join/reply', 'directory/teams/audit', 'ceremony/reply/0123456789abcdef0123456789abcdef', 'ceremony', 'directory/devices/revoke', 'directory/devices/certify', 'account/signout-all', 'auth/token', 'rtc/runner', 'rtc/open/', 'rtc', 'directory/me/', 'directory/me/../teams', 'directory//me', '../v1/directory/me']) {
       const calls = relay()
       const res = await post(`/api/relay/${path}`, good)
       // 404, or 405 for a path that normalized out of /api/relay/.
@@ -62,6 +64,40 @@ describe('/api/relay', () => {
     expect((await post('/api/relay/directory/me', { 'x-fc': '1', origin: ORIGIN })).status).toBe(401)
     relay('user_SOMEONE_ELSE')
     expect((await post('/api/relay/directory/me', good)).status).toBe(404)
+  })
+
+  // ov-1549: the account page. The relay checks each change's passkey; the
+  // Worker forwards the body as it is, and signing out everywhere ends this
+  // browser's session too.
+  describe('the account page', () => {
+    const send = (route: string, body: unknown) => post(`/api/relay/${route}`, { ...good, 'content-type': 'application/json' }, JSON.stringify(body))
+
+    it("forwards a change's body to the relay's account route", async () => {
+      const calls = relay(OWNER, { '/v1/account/web/devices/remove': () => Response.json({ ok: true }) })
+      const body = { device: 'd-1', challenge: 'c'.repeat(64), keyA: 'sk-ecdsa key', proof: 'proof' }
+      const res = await send('account/web/devices/remove', body)
+      expect(res.status).toBe(200)
+      expect(calls.find(c => c.path === '/v1/account/web/devices/remove')).toMatchObject({ authorization: `Bearer ${ACCESS}`, body })
+    })
+
+    it("passes the relay's refusal on with its word", async () => {
+      relay(OWNER, { '/v1/account/web/runners/remove': () => Response.json({ error: 'not_admin' }, { status: 403 }) })
+      const res = await send('account/web/runners/remove', { runner: 'r-1' })
+      expect(res.status).toBe(403)
+      expect(await res.json()).toEqual({ error: 'not_admin' })
+    })
+
+    it('clears the session cookie once signing out everywhere succeeds, and only then', async () => {
+      relay(OWNER, { '/v1/account/web/signout-all': () => Response.json({ error: 'proof' }, { status: 403 }) })
+      const refused = await send('account/web/signout-all', {})
+      expect(refused.status).toBe(403)
+      expect(refused.headers.getSetCookie().join()).not.toContain('Max-Age=0')
+
+      relay(OWNER, { '/v1/account/web/signout-all': () => Response.json({ ok: true, complete: true }) })
+      const done = await send('account/web/signout-all', {})
+      expect(done.status).toBe(200)
+      expect(done.headers.getSetCookie().join()).toContain('Max-Age=0')
+    })
   })
 
   // ov-1490: an approval is posted as the session's account, whatever the page says.

@@ -1,0 +1,31 @@
+{
+  "note": "What a passkey signs to make an account change (ov-1549): the relay's changeStatement and crates/web register::change_statement, held to the same bytes. The account, challenge and key are passkey-proof.json's.",
+  "namespace": "farcooler-account-v1",
+  "cases": [
+    {
+      "action": "remove-device",
+      "subject": "3f2b8c1e-9a4d-4e7f-b1c2-5d6e7f8a9b0c",
+      "statement": "farcooler account-change\naccount user_01FIXTURE\nchallenge fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\nkey-a SHA256:XszTsGdKAgW0WwSBdQdkyhHJCKk+cw92jawHx1vVopg\naction remove-device\nsubject 3f2b8c1e-9a4d-4e7f-b1c2-5d6e7f8a9b0c\n"
+    },
+    {
+      "action": "remove-install",
+      "subject": "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
+      "statement": "farcooler account-change\naccount user_01FIXTURE\nchallenge fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\nkey-a SHA256:XszTsGdKAgW0WwSBdQdkyhHJCKk+cw92jawHx1vVopg\naction remove-install\nsubject 0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9\n"
+    },
+    {
+      "action": "remove-runner",
+      "subject": "runner-7e3a",
+      "statement": "farcooler account-change\naccount user_01FIXTURE\nchallenge fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\nkey-a SHA256:XszTsGdKAgW0WwSBdQdkyhHJCKk+cw92jawHx1vVopg\naction remove-runner\nsubject runner-7e3a\n"
+    },
+    {
+      "action": "remove-pairing",
+      "subject": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "statement": "farcooler account-change\naccount user_01FIXTURE\nchallenge fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\nkey-a SHA256:XszTsGdKAgW0WwSBdQdkyhHJCKk+cw92jawHx1vVopg\naction remove-pairing\nsubject 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d\n"
+    },
+    {
+      "action": "sign-out-everywhere",
+      "subject": null,
+      "statement": "farcooler account-change\naccount user_01FIXTURE\nchallenge fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\nkey-a SHA256:XszTsGdKAgW0WwSBdQdkyhHJCKk+cw92jawHx1vVopg\naction sign-out-everywhere\nsubject none\n"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "asking": "Touch your passkey and verify it’s you to remove it.",
+  "cancel": "Cancel",
+  "close": "Close",
+  "everywhere": {
+    "asking": "Touch your passkey and verify it’s you to end every session.",
+    "button": "End Every Session",
+    "detail": "Ending every session signs your account out on every browser and app, this one included, and stops every app’s notifications. Your devices and runners stay; sign in again to keep using them.",
+    "done": "Every session on your account has ended.",
+    "doneIncomplete": "Every session on your account has ended here. A few may take some minutes to end everywhere.",
+    "title": "Sessions"
+  },
+  "loadFailed": "Far Cooler couldn’t load your devices and runners. Check your connection, then close this and open it again.",
+  "loading": "Loading your devices and runners…",
+  "refusals": {
+    "assertion": "Far Cooler couldn’t verify it was you, so nothing changed. Try again, and unlock your passkey with your fingerprint, face or PIN when your browser asks.",
+    "challenge": "That took too long, so nothing changed. Try again.",
+    "declined": "Far Cooler didn’t get your passkey, so nothing changed. Try again, and follow your browser’s prompt.",
+    "gone": "It was already gone.",
+    "no_passkey": "This browser has no passkey for Far Cooler, so it can’t make changes here. Use a browser or device that already opens your runners.",
+    "proof": "Far Cooler couldn’t verify it was you, so nothing changed. Try again, and unlock your passkey with your fingerprint, face or PIN when your browser asks.",
+    "signed_out": "You’re signed out. Sign in again to manage your account.",
+    "unconfirmed": "This browser isn’t a confirmed device on your account, so it can’t make changes here. Use a browser or device that already opens your runners.",
+    "unreachable": "Far Cooler couldn’t reach your account, so nothing changed. Check your connection and try again."
+  },
+  "remove": "Remove",
+  "sections": [
+    {
+      "lead": "Browsers and apps that can open your runners.",
+      "rows": [
+        {
+          "action": "remove-device",
+          "badge": "This browser",
+          "confirm": "Remove “This Mac’s Safari”? This browser won’t open your runners any more. To use it again, you’ll add it from another device.",
+          "detail": "Browser · Seen just now",
+          "field": "device",
+          "id": "d-here",
+          "name": "This Mac’s Safari",
+          "removed": "Removed “This Mac’s Safari”.",
+          "route": "devices/remove",
+          "why": null
+        },
+        {
+          "action": "remove-device",
+          "badge": "Waiting to be confirmed",
+          "confirm": "Remove “Kim’s extremely long-named Chromebook Pro on the third floor of the studio by the window”? It won’t open your runners any more, and any connection it has open now ends.",
+          "detail": "Phone app · Not seen yet",
+          "field": "device",
+          "id": "d-long",
+          "name": "Kim’s extremely long-named Chromebook Pro on the third floor of the studio by the window",
+          "removed": "Removed “Kim’s extremely long-named Chromebook Pro on the third floor of the studio by the window”.",
+          "route": "devices/remove",
+          "why": null
+        }
+      ],
+      "title": "Devices"
+    },
+    {
+      "lead": "App installs that get this account’s notifications. Removing one stops them right away.",
+      "rows": [
+        {
+          "action": "remove-install",
+          "badge": null,
+          "confirm": "Remove “Kim’s iPhone”? It stops getting notifications from this account. If the app is still signed in, it starts again the next time it opens.",
+          "detail": "iPhone, iPad or Mac app · Seen 3 hours ago",
+          "field": "install",
+          "id": "i-1",
+          "name": "Kim’s iPhone",
+          "removed": "Removed “Kim’s iPhone”.",
+          "route": "installs/remove",
+          "why": null
+        }
+      ],
+      "title": "Notifications"
+    },
+    {
+      "lead": "The computers your agents work on.",
+      "rows": [
+        {
+          "action": "remove-runner",
+          "badge": null,
+          "confirm": "Remove “Studio”? It leaves your account and its token stops working. To use it again, you’ll add it again from its terminal.",
+          "detail": "Runner · Seen 10 days ago",
+          "field": "runner",
+          "id": "r-own",
+          "name": "Studio",
+          "removed": "Removed “Studio”.",
+          "route": "runners/remove",
+          "why": null
+        },
+        {
+          "action": "remove-runner",
+          "badge": null,
+          "confirm": "Remove “Build farm”? It leaves your account and its token stops working. To use it again, you’ll add it again from its terminal.",
+          "detail": "Runner in Acme · Seen 2 minutes ago",
+          "field": "runner",
+          "id": "r-team",
+          "name": "Build farm",
+          "removed": "Removed “Build farm”.",
+          "route": "runners/remove",
+          "why": "Only an admin of Acme can remove this runner."
+        },
+        {
+          "action": "remove-pairing",
+          "badge": null,
+          "confirm": "Remove “Old Mac mini”? Its token stops working, so it can’t send you notifications any more.",
+          "detail": "Older pairing · Not connected yet",
+          "field": "pairing",
+          "id": "p-1",
+          "name": "Old Mac mini",
+          "removed": "Removed “Old Mac mini”.",
+          "route": "runners/remove",
+          "why": null
+        }
+      ],
+      "title": "Runners"
+    }
+  ],
+  "signedInAs": "Signed in as kim@example.com",
+  "title": "Account"
+}

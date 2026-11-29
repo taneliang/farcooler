@@ -263,6 +263,39 @@ pub fn registration_proof(
     register::proof(account, challenge, key_line, &assertion).map_err(|e| failure(e.word(), &e.to_string()))
 }
 
+/// The bytes this browser's passkey signs to make one account change
+/// (ov-1549): `action` as the relay names it, `subject` the id it is to, or
+/// empty for signing out everywhere.
+#[wasm_bindgen(js_name = accountChangeData)]
+pub fn account_change_data(account: &str, challenge: &str, key_line: &str, action: &str, subject: &str) -> Result<Uint8Array, JsValue> {
+    let subject = (!subject.is_empty()).then_some(subject);
+    let data = register::change_signed_data(account, challenge, key_line, action, subject).map_err(|e| failure(e.word(), &e.to_string()))?;
+    Ok(Uint8Array::from(&data[..]))
+}
+
+/// The armored proof an account change carries, from the passkey's answer
+/// to [`account_change_data`].
+#[wasm_bindgen(js_name = accountChangeProof)]
+#[allow(clippy::too_many_arguments)]
+pub fn account_change_proof(
+    account: &str,
+    challenge: &str,
+    key_line: &str,
+    action: &str,
+    subject: &str,
+    authenticator_data: &[u8],
+    client_data_json: &[u8],
+    signature: &[u8],
+) -> Result<String, JsValue> {
+    let assertion = Assertion {
+        authenticator_data: authenticator_data.to_vec(),
+        client_data_json: client_data_json.to_vec(),
+        signature: signature.to_vec(),
+    };
+    let subject = (!subject.is_empty()).then_some(subject);
+    register::change_proof(account, challenge, key_line, action, subject, &assertion).map_err(|e| failure(e.word(), &e.to_string()))
+}
+
 /// The command Add Runner shows for the offer on screen, the relay's ticket
 /// and its team: one line a person copies to the runner's terminal.
 #[wasm_bindgen(js_name = joinCommand)]

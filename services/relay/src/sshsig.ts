@@ -65,6 +65,8 @@ const WEBAUTHN_SIGNATURE = new TextEncoder().encode('webauthn-sk-ecdsa-sha2-nist
 /// authenticatorData's flags: user present, attested credential data (never
 /// in an assertion), and extension data.
 const FLAG_UP = 0x01
+/// User verified: a fingerprint, face or PIN, not only a touch.
+const FLAG_UV = 0x04
 const FLAG_AT = 0x40
 const FLAG_ED = 0x80
 
@@ -115,17 +117,22 @@ export async function verifySignature(
 /// WebAuthn. Either way the authenticator must say the user was present. A
 /// WebAuthn signature must also be a `webauthn.get` over this very message,
 /// made on `https://<rpId>`.
+///
+/// `verified` also asks a passkey's authenticator to say the person was
+/// verified, not only present: what an account change asks (ov-1549,
+/// `account-web.ts`). An Ed25519 key has no such flag and is refused then.
 export async function verifyDeviceSignature(
   armored: unknown,
   namespace: string,
   message: string,
   rpId: string | undefined,
+  { verified = false }: { verified?: boolean } = {},
 ): Promise<PublicKey | null> {
-  return await verify(armored, namespace, message, rpId || null)
+  return await verify(armored, namespace, message, rpId || null, verified)
 }
 
 /// Both of the above. A null `rpId` takes Ed25519 alone.
-async function verify(armored: unknown, namespace: string, message: string, rpId: string | null): Promise<PublicKey | null> {
+async function verify(armored: unknown, namespace: string, message: string, rpId: string | null, verified = false): Promise<PublicKey | null> {
   if (typeof armored !== 'string' || armored.length > 4096) return null
   const body = armored.trim().match(/^-----BEGIN SSH SIGNATURE-----\s+([A-Za-z0-9+/=\s]+?)\s*-----END SSH SIGNATURE-----$/)
   if (!body) return null
@@ -167,8 +174,9 @@ async function verify(armored: unknown, namespace: string, message: string, rpId
   if (rpId !== null && same(new Reader(keyBlob).bytes(), SK_ALGORITHM_BYTES)) {
     const key = await passkeyFromBlob(keyBlob, rpId)
     if (!key) return null
-    return (await verifyPasskey(key, rpId, signatureBlob, signed)) ? key : null
+    return (await verifyPasskey(key, rpId, signatureBlob, signed, verified)) ? key : null
   }
+  if (verified) return null
 
   const key = await keyFromBlob(keyBlob)
   if (!key) return null
@@ -195,7 +203,7 @@ async function verify(armored: unknown, namespace: string, message: string, rpId
 /// whose challenge must be `data` itself. authenticatorData is rebuilt here
 /// from the key's own application (so its RP ID hash can't name any other
 /// site), the flags, the counter and any extensions.
-async function verifyPasskey(key: PublicKey, rpId: string, signatureBlob: Uint8Array, data: Uint8Array): Promise<boolean> {
+async function verifyPasskey(key: PublicKey, rpId: string, signatureBlob: Uint8Array, data: Uint8Array, verified: boolean): Promise<boolean> {
   const signature = new Reader(signatureBlob)
   const format = signature.bytes()
   const webauthn = same(format, WEBAUTHN_SIGNATURE)
@@ -221,6 +229,7 @@ async function verifyPasskey(key: PublicKey, rpId: string, signatureBlob: Uint8A
   // that something can reach the authenticator. User verification is not
   // required, as OpenSSH's default (the fence could add verify-required later).
   if ((flags[0] & FLAG_UP) === 0) return false
+  if (verified && (flags[0] & FLAG_UV) === 0) return false
   if ((flags[0] & FLAG_AT) !== 0) return false
   if (((flags[0] & FLAG_ED) !== 0) !== (extensions.length !== 0)) return false
 

@@ -16,6 +16,7 @@ import { record, type Metrics } from './analytics'
 import { withinRate } from './auth-limit'
 import { cut, quietAfterMs, ROW_RETENTION_MS, WORKSPACE_BUDGET } from './bounds'
 import { listAccount, revokeOwned } from './account'
+import { accountWeb, ACCOUNT_WEB_PREFIX } from './account-web'
 import { ceremonyReply, sweepCeremonyReplies } from './ceremony-reply'
 import { join, JOIN_PREFIX } from './join'
 import { webVault } from './web-vault'
@@ -146,6 +147,8 @@ export default {
       // A runner joining its owner's account (ov-1490): `join.ts` says which
       // of these need a session, and throttles the rest.
       if (url.pathname.startsWith(JOIN_PREFIX)) return await join(request, env, url.pathname)
+      // The web app's account page (ov-1549): `account-web.ts`.
+      if (url.pathname.startsWith(ACCOUNT_WEB_PREFIX)) return await accountWeb(request, env, url.pathname)
 
       switch (url.pathname) {
         case '/v1/auth/token':

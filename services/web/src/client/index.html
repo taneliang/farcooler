@@ -23,6 +23,7 @@
 <span class="who" id="who"></span>
 <button class="quiet" id="web-push" type="button" aria-pressed="false" hidden>Web Push</button>
 <span class="note-line" id="web-push-note" role="status" hidden>Couldn’t change browser notifications. Check browser permissions and try again.</span>
+<button class="quiet" id="show-account" type="button">Account</button>
 <button class="quiet" id="show-saved-copies" type="button">Saved Copies</button>
 <form id="sign-out-form" method="post" action="/sign-out"><button class="quiet" type="submit">Sign Out</button></form>
 <div class="update" id="update" hidden>
@@ -264,6 +265,7 @@
   <p class="compare-code" id="device-compare" aria-live="polite" hidden></p>
   <p class="note" id="device-result" role="status" hidden></p>
 </dialog>
+<dialog class="saved-copies account-sheet" id="account" aria-labelledby="account-title"></dialog>
 <dialog class="saved-copies" id="saved-copies" aria-label="Saved Copies"></dialog>
 <dialog class="sign-out" id="sign-out" aria-labelledby="sign-out-title" aria-describedby="sign-out-detail">
   <h2 id="sign-out-title"></h2>

@@ -263,6 +263,25 @@ button.danger { color: var(--danger); }
 .saved-copies ul { padding: 0; list-style: none; }
 .saved-copies li { padding: 12px 0; border-top: 1px solid var(--rule); }
 .saved-copies li p { margin: 0 0 4px; color: var(--text); }
+/* The Account sheet (ov-1549): long names wrap, never push the button off. */
+.account-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+.account-bar h2 { min-width: 0; overflow-wrap: anywhere; }
+.account-sheet .account-email { margin: 0 0 var(--s2); overflow-wrap: anywhere; }
+.account-sheet .account-status:empty { display: none; }
+.account-sheet .account-status { color: var(--text); }
+.account-section h3 { font-size: 16px; font-weight: 600; margin: var(--s6) 0 var(--s1); }
+.account-section > p { margin: 0 0 var(--s2); }
+.account-sheet li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
+.account-row-words { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.account-row-words strong { font-weight: 600; overflow-wrap: anywhere; }
+.account-row-words span { color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
+.account-sheet .account-badge { color: var(--text); }
+.account-row-actions { flex: none; }
+.account-confirm { flex: 1 1 100%; }
+.account-confirm p { margin: 0 0 var(--s2); color: var(--text); overflow-wrap: anywhere; }
+.account-sheet .account-note { margin: 0 0 var(--s2); color: var(--text); }
+.account-sheet .account-note:empty { display: none; }
+.account-sheet .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
 .saved-copies code { display: block; margin-bottom: 12px; overflow-wrap: anywhere; font-size: 12px; }
 
 /* Engine group rows wrap whole ticket titles and bounded failure context on phones. */

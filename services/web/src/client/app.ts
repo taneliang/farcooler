@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, runnerHealth, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, runnerHealth, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, needsYouFailure, registerFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -50,6 +50,7 @@ import { scan } from './qr'
 import { drawUnenrolled } from './add-runner'
 import { enrollingScreens } from './enrolling'
 import { say } from './say'
+import { AccountSheet, type AccountView } from './account'
 import { DevicesSheet, type LiveRunner } from './devices'
 import { type Budget, MAX_LIVE_PANES } from './panes'
 import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
@@ -1275,6 +1276,24 @@ async function boot(): Promise<void> {
     return passkey ? b64url(passkey.id) : undefined
   }, presentRecovery)
   $('show-saved-copies').addEventListener('click', () => void copies.open())
+  // The Account sheet (ov-1549): each change signed by this browser's
+  // passkey with the person verified, which the relay checks.
+  const account = new AccountSheet($('account') as HTMLDialogElement, {
+    call: relayRaw,
+    sign: async data => {
+      const passkey = signedIn?.device.passkey
+      if (!passkey) throw new Error('declined')
+      return await verifyWith(passkey, rpId(), data)
+    },
+    present: (overview, here, now) => JSON.parse(accountView(overview, here, now)) as AccountView,
+    data: accountChangeData,
+    proof: (who, challenge, keyLine, action, subject, signed) =>
+      accountChangeProof(who, challenge, keyLine, action, subject, new Uint8Array(signed.authenticatorData), new Uint8Array(signed.clientDataJSON), new Uint8Array(signed.signature)),
+    who: () => (signedIn?.device.passkey && signedIn.keyLine ? { account: signedIn.device.account, keyLine: signedIn.keyLine } : null),
+    // The Worker cleared this browser's session with the answer.
+    signedOut: () => setTimeout(() => location.assign('/'), 1500),
+  })
+  $('show-account').addEventListener('click', () => void loadWeb().then(() => account.open()))
   signOutForgets(() => signedIn)
   $('copy-note-close').addEventListener('click', () => ($('copy-note').hidden = true))
 

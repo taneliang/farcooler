@@ -60,7 +60,7 @@ const VIEWS = {
   screens: parked('status', 'runner-add', 'enroll', 'compare', 'join', 'work'),
   unenrolled: parked('side-unenrolled'),
   terminals: parked('workspace-link', 'terminal-list'),
-  account: parked('bar-count', 'who', 'web-push', 'web-push-note', 'show-saved-copies', 'sign-out-form'),
+  account: parked('bar-count', 'who', 'web-push', 'web-push-note', 'show-account', 'show-saved-copies', 'sign-out-form'),
   side: parked('workspace-side'),
 }
 

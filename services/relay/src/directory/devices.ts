@@ -430,7 +430,14 @@ export async function revokeDeviceKeys(request: Request, env: Env): Promise<Resp
     }
     successor = body.successor
   }
+  return await revokeDevice(env, account, body.device, successor)
+}
 
+/// `revokeDeviceKeys` once the request is read: also the web app's Remove,
+/// after its passkey check (`account-web.ts`, ov-1549), which names no
+/// successor.
+export async function revokeDevice(env: Env, account: string, id: string, successor: string | null): Promise<Response> {
+  const body = { device: id }
   const device = await env.DB.prepare(`SELECT state, label FROM device_keys WHERE id = ? AND account_id = ?`)
     .bind(body.device, account)
     .first<{ state: string; label: string }>()

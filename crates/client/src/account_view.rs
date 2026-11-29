@@ -1,0 +1,263 @@
+//! What the web app's Account sheet says (ov-1549, R-112): the account's
+//! devices, app installs and runners, as the relay's `account/web/overview`
+//! lists them, and every word about removing one or signing out everywhere.
+//! The page owns the DOM, the passkey and the calls; this owns the words and
+//! which rows may be removed.
+//!
+//! Every name here came from another device or a runner, so the page sets
+//! them as text, never as markup.
+
+use serde_json::{Value, json};
+
+const MINUTE: i64 = 60_000;
+
+/// The whole sheet, from the relay's overview (`Value::Null` before it has
+/// one, for the loading words), this browser's key fingerprint (so its own
+/// row says so), and the time now in milliseconds.
+pub fn view(overview: &Value, here: Option<&str>, now: i64) -> Value {
+    let list = |key: &str| overview.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let devices: Vec<Value> = list("devices").iter().map(|d| device(d, here, now)).collect();
+    let installs: Vec<Value> = list("installs").iter().map(|i| install(i, now)).collect();
+    let runners: Vec<Value> = list("runners").iter().map(|r| runner(r, now)).collect();
+    let email = overview.get("email").and_then(Value::as_str).filter(|e| !e.is_empty());
+    json!({
+        "title": "Account",
+        "close": "Close",
+        "loading": "Loading your devices and runners…",
+        "loadFailed": "Far Cooler couldn’t load your devices and runners. Check your connection, then close this and open it again.",
+        "signedInAs": email.map(|e| format!("Signed in as {e}")).unwrap_or_default(),
+        "remove": "Remove",
+        "cancel": "Cancel",
+        "asking": "Touch your passkey and verify it’s you to remove it.",
+        "sections": [
+            section("Devices", "Browsers and apps that can open your runners.", "No devices yet.", devices),
+            section("Notifications", "App installs that get this account’s notifications. Removing one stops them right away.", "No apps get notifications.", installs),
+            section("Runners", "The computers your agents work on.", "No runners yet.", runners),
+        ],
+        "everywhere": {
+            "title": "Sessions",
+            "detail": "Ending every session signs your account out on every browser and app, this one included, and stops every app’s notifications. Your devices and runners stay; sign in again to keep using them.",
+            "button": "End Every Session",
+            "asking": "Touch your passkey and verify it’s you to end every session.",
+            "done": "Every session on your account has ended.",
+            "doneIncomplete": "Every session on your account has ended here. A few may take some minutes to end everywhere.",
+        },
+        "refusals": REFUSALS.iter().map(|w| (w.to_string(), Value::from(refusal(w)))).collect::<serde_json::Map<_, _>>(),
+    })
+}
+
+/// The words the page may be refused with: the relay's, and the page's own
+/// (`declined`, `no_passkey`, `unreachable`). `not_admin` is said by the
+/// runner's own row, which names its team.
+pub const REFUSALS: [&str; 9] = ["declined", "proof", "assertion", "unconfirmed", "challenge", "gone", "signed_out", "no_passkey", "unreachable"];
+
+/// What a refused or failed change says, in plain words. Any word not known
+/// here reads as the relay being out of reach: nothing changed either way.
+pub fn refusal(word: &str) -> &'static str {
+    match word {
+        "declined" => "Far Cooler didn’t get your passkey, so nothing changed. Try again, and follow your browser’s prompt.",
+        "proof" | "assertion" => {
+            "Far Cooler couldn’t verify it was you, so nothing changed. Try again, and unlock your passkey with your fingerprint, face or PIN when your browser asks."
+        }
+        "unconfirmed" => {
+            "This browser isn’t a confirmed device on your account, so it can’t make changes here. Use a browser or device that already opens your runners."
+        }
+        "challenge" => "That took too long, so nothing changed. Try again.",
+        "gone" => "It was already gone.",
+        "signed_out" => "You’re signed out. Sign in again to manage your account.",
+        "no_passkey" => "This browser has no passkey for Far Cooler, so it can’t make changes here. Use a browser or device that already opens your runners.",
+        _ => "Far Cooler couldn’t reach your account, so nothing changed. Check your connection and try again.",
+    }
+}
+
+fn section(title: &str, lead: &str, empty: &str, rows: Vec<Value>) -> Value {
+    json!({ "title": title, "lead": if rows.is_empty() { empty } else { lead }, "rows": rows })
+}
+
+fn text<'a>(value: &'a Value, key: &str, fallback: &'a str) -> &'a str {
+    value.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or(fallback)
+}
+
+fn id(value: &Value) -> String {
+    match value.get("id") {
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    }
+}
+
+/// "Seen 5 minutes ago". `never` when there is no time.
+fn seen(at: Option<i64>, now: i64, never: &str) -> String {
+    let Some(at) = at else { return never.into() };
+    let minutes = (now - at).max(0) / MINUTE;
+    let ago = |n: i64, unit: &str| format!("Seen {n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    match minutes {
+        0 => "Seen just now".into(),
+        1..60 => ago(minutes, "minute"),
+        60..1440 => ago(minutes / 60, "hour"),
+        _ => ago(minutes / 1440, "day"),
+    }
+}
+
+fn at(value: &Value) -> Option<i64> {
+    value.get("lastSeenAt").and_then(Value::as_f64).map(|ms| ms as i64)
+}
+
+/// One row: what the page shows and what Remove sends.
+#[allow(clippy::too_many_arguments)]
+fn row(action: &str, id: String, route: &str, field: &str, name: &str, detail: String, badge: Option<&str>, why: Option<String>, effect: &str) -> Value {
+    json!({
+        "action": action,
+        "id": id,
+        "route": route,
+        "field": field,
+        "name": name,
+        "detail": detail,
+        "badge": badge,
+        "why": why,
+        "confirm": format!("Remove “{name}”? {effect}"),
+        "removed": format!("Removed “{name}”."),
+    })
+}
+
+fn device(d: &Value, here: Option<&str>, now: i64) -> Value {
+    let mine = here.is_some_and(|h| d.get("fingerprint").and_then(Value::as_str) == Some(h));
+    let kind = match d.get("kind").and_then(Value::as_str) {
+        Some("browser") => "Browser",
+        Some("mac") => "Mac app",
+        Some("phone") => "Phone app",
+        _ => "Device",
+    };
+    let badge = if mine {
+        Some("This browser")
+    } else if d.get("confirmed").and_then(Value::as_bool) == Some(false) {
+        Some("Waiting to be confirmed")
+    } else {
+        None
+    };
+    let effect = if mine {
+        "This browser won’t open your runners any more. To use it again, you’ll add it from another device."
+    } else {
+        "It won’t open your runners any more, and any connection it has open now ends."
+    };
+    let detail = format!("{kind} · {}", seen(at(d), now, "Not seen yet"));
+    row("remove-device", id(d), "devices/remove", "device", text(d, "label", "A device"), detail, badge, None, effect)
+}
+
+fn install(i: &Value, now: i64) -> Value {
+    let kind = match i.get("kind").and_then(Value::as_str) {
+        Some("apple") => "iPhone, iPad or Mac app",
+        Some("android") => "Android app",
+        _ => "App",
+    };
+    let detail = format!("{kind} · {}", seen(at(i), now, "Not seen yet"));
+    let effect = "It stops getting notifications from this account. If the app is still signed in, it starts again the next time it opens.";
+    row("remove-install", id(i), "installs/remove", "install", text(i, "label", "An app"), detail, None, None, effect)
+}
+
+fn runner(r: &Value, now: i64) -> Value {
+    let team = r.get("team").and_then(Value::as_str).filter(|t| !t.is_empty());
+    let pairing = r.get("pairing").and_then(Value::as_bool) == Some(true);
+    let kind = match (pairing, team) {
+        (true, _) => "Older pairing".to_string(),
+        (false, Some(team)) => format!("Runner in {team}"),
+        (false, None) => "Runner".to_string(),
+    };
+    // Only a team's admin removes a runner; a Member is told so, and the
+    // relay refuses them before any passkey is asked.
+    let why = (r.get("removable").and_then(Value::as_bool) != Some(true))
+        .then(|| format!("Only an admin of {} can remove this runner.", team.unwrap_or("its team")));
+    let effect = if pairing {
+        "Its token stops working, so it can’t send you notifications any more."
+    } else {
+        "It leaves your account and its token stops working. To use it again, you’ll add it again from its terminal."
+    };
+    let detail = format!("{kind} · {}", seen(at(r), now, "Not connected yet"));
+    let (action, field) = if pairing { ("remove-pairing", "pairing") } else { ("remove-runner", "runner") };
+    row(action, id(r), "runners/remove", field, text(r, "label", "A runner"), detail, None, why, effect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_795_000_000_000;
+
+    fn sample() -> Value {
+        json!({
+            "email": "kim@example.com",
+            "devices": [
+                { "id": "d-here", "label": "This Mac’s Safari", "kind": "browser", "fingerprint": "SHA256:here", "confirmed": true, "addedAt": 0, "lastSeenAt": NOW - 30_000 },
+                { "id": "d-long", "label": "Kim’s extremely long-named Chromebook Pro on the third floor of the studio by the window", "kind": "phone", "fingerprint": "SHA256:other", "confirmed": false, "addedAt": 0, "lastSeenAt": null },
+            ],
+            "installs": [{ "id": "i-1", "label": "Kim’s iPhone", "kind": "apple", "lastSeenAt": NOW - 3 * 3_600_000 }],
+            "runners": [
+                { "id": "r-own", "label": "Studio", "team": null, "lastSeenAt": NOW - 10 * 86_400_000, "removable": true, "pairing": false },
+                { "id": "r-team", "label": "Build farm", "team": "Acme", "lastSeenAt": NOW - 120_000, "removable": false, "pairing": false },
+                { "id": "p-1", "label": "Old Mac mini", "team": null, "lastSeenAt": null, "removable": true, "pairing": true },
+            ],
+        })
+    }
+
+    fn rows(view: &Value, section: usize) -> Vec<Value> {
+        view["sections"][section]["rows"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn each_row_names_its_kind_and_when_it_was_last_seen() {
+        let v = view(&sample(), Some("SHA256:here"), NOW);
+        let devices = rows(&v, 0);
+        assert_eq!(devices[0]["detail"], "Browser · Seen just now");
+        assert_eq!(devices[0]["badge"], "This browser");
+        assert_eq!(devices[1]["detail"], "Phone app · Not seen yet");
+        assert_eq!(devices[1]["badge"], "Waiting to be confirmed");
+        assert_eq!(rows(&v, 1)[0]["detail"], "iPhone, iPad or Mac app · Seen 3 hours ago");
+        let runners = rows(&v, 2);
+        assert_eq!(runners[0]["detail"], "Runner · Seen 10 days ago");
+        assert_eq!(runners[1]["detail"], "Runner in Acme · Seen 2 minutes ago");
+        assert_eq!(runners[2]["detail"], "Older pairing · Not connected yet");
+        assert_eq!(runners[2]["action"], "remove-pairing");
+        assert_eq!(runners[2]["field"], "pairing");
+        assert_eq!(v["signedInAs"], "Signed in as kim@example.com");
+    }
+
+    #[test]
+    fn a_member_is_told_who_may_remove_a_teams_runner() {
+        let runners = rows(&view(&sample(), None, NOW), 2);
+        assert_eq!(runners[0]["why"], Value::Null);
+        assert_eq!(runners[1]["why"], "Only an admin of Acme can remove this runner.");
+    }
+
+    #[test]
+    fn this_browsers_own_row_says_what_removing_it_costs() {
+        let devices = rows(&view(&sample(), Some("SHA256:here"), NOW), 0);
+        assert!(devices[0]["confirm"].as_str().unwrap().starts_with("Remove “This Mac’s Safari”? This browser won’t open"));
+        assert!(devices[1]["confirm"].as_str().unwrap().contains("any connection it has open now ends"));
+    }
+
+    #[test]
+    fn nothing_listed_says_so_and_a_missing_overview_still_has_its_words() {
+        let v = view(&Value::Null, None, NOW);
+        assert_eq!(v["sections"][0]["lead"], "No devices yet.");
+        assert_eq!(v["signedInAs"], "");
+        assert_eq!(v["loading"], "Loading your devices and runners…");
+    }
+
+    #[test]
+    fn every_refusal_is_a_plain_sentence_and_an_unknown_word_reads_as_unreachable() {
+        for word in REFUSALS {
+            let said = refusal(word);
+            assert!(said.ends_with('.') && said.chars().next().unwrap().is_uppercase(), "{word}");
+            for wire in ["unconfirmed", "challenge", "not_admin", "proof", "internal"] {
+                assert!(!said.contains(wire), "{word} says {wire}");
+            }
+        }
+        assert_eq!(refusal("internal"), refusal("unreachable"));
+    }
+
+    #[test]
+    fn bundled_view_is_the_shared_view() {
+        let fixture: Value = serde_json::from_str(include_str!("testdata/account-view.json")).unwrap();
+        assert_eq!(view(&sample(), Some("SHA256:here"), NOW), fixture);
+    }
+}

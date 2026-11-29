@@ -210,3 +210,38 @@ fn a_registration_refuses_a_challenge_an_account_or_an_assertion_that_is_not_its
     let parent = proof(&f["parent"]);
     assert_eq!(register::proof(account, challenge, key, &parent.assertion), Err(RegisterError::Assertion));
 }
+
+/// ov-1549: what the passkey signs to make an account change is the relay's
+/// `changeStatement`, byte for byte, held to `account-change.json` from both
+/// sides, in the relay's namespace; and its proof is built as a
+/// registration's is, so a different statement's assertion makes none.
+#[test]
+fn an_account_change_is_the_relays_statement_and_nothing_else() {
+    use farcooler_web::register::{self, RegisterError};
+
+    let f = fixture();
+    let (account, challenge) = (f["account"].as_str().unwrap(), f["challenge"].as_str().unwrap());
+    let p = proof(&f["exact"]);
+    let key = &p.public_key;
+    let changes: Value = serde_json::from_str(include_str!("../../../services/relay/test/fixtures/account-change.json")).unwrap();
+    assert_eq!(changes["namespace"].as_str().unwrap(), register::CHANGE_NAMESPACE);
+    let cases = changes["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), register::CHANGES.len());
+    for case in cases {
+        let (action, subject) = (case["action"].as_str().unwrap(), case["subject"].as_str());
+        let statement = register::change_statement(account, challenge, key, action, subject).unwrap();
+        assert_eq!(statement, case["statement"].as_str().unwrap());
+    }
+
+    let device = Some("3f2b8c1e-9a4d-4e7f-b1c2-5d6e7f8a9b0c");
+    // Nothing the relay or the page names can add a line, or a change this
+    // page doesn't make.
+    assert_eq!(register::change_statement(account, challenge, key, "remove-device", Some("x\naction sign-out-everywhere")), Err(RegisterError::Change));
+    assert_eq!(register::change_statement(account, challenge, key, "add-device", device), Err(RegisterError::Change));
+    assert_eq!(register::change_statement(account, challenge, key, "remove-device", None), Err(RegisterError::Change));
+    assert_eq!(register::change_statement(account, challenge, key, "sign-out-everywhere", device), Err(RegisterError::Change));
+    assert_eq!(register::change_statement(account, &challenge.to_uppercase(), key, "remove-device", device), Err(RegisterError::Challenge));
+    // Its own namespace: the registration's data is never a change's.
+    assert_ne!(register::change_signed_data(account, challenge, key, "remove-device", device).unwrap(), p.data);
+    assert_eq!(register::change_proof(account, challenge, key, "remove-device", device, &p.assertion), Err(RegisterError::Assertion));
+}

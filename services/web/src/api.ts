@@ -49,9 +49,19 @@ import { withHeaders } from './headers'
 ///   device's key is on, and `poll` only from the account that opened the
 ///   session (services/relay/src/signal.ts). A runner's WebSocket is not here.
 ///
+/// - `account/web/overview`, `account/web/devices/remove`,
+///   `account/web/installs/remove`, `account/web/runners/remove` and
+///   `account/web/signout-all` (ov-1549): the account page. The relay asks
+///   each change for a verified passkey signature from one of the account's
+///   confirmed devices (services/relay/src/account-web.ts), and every one of
+///   them only takes access away. The phone apps' routes for the same
+///   changes (`devices/revoke`, `daemons/revoke`, `account/signout-all`) take
+///   a session alone, so they are not here. Signing out everywhere ends this
+///   browser's session too, so its cookie goes with the answer.
+///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/
@@ -120,7 +130,7 @@ export async function api(request: Request, url: URL, env: Configured & WebEnv):
       answer = kind === 'account' ? await caller.account(sub, body as Record<string, unknown>) : await caller.directory(sub, body as Record<string, unknown>)
     }
   }
-  if (answer.kind === 'ok') return json(answer.body, 200, cookies())
+  if (answer.kind === 'ok') return json(answer.body, 200, route === 'account/web/signout-all' ? [clearSession()] : cookies())
   return failure(answer, caller)
 }
 

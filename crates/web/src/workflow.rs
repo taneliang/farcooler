@@ -24,6 +24,15 @@ pub fn recovery_view(count: usize, current: bool) -> String {
     farcooler_client::recovery_view::view(count, current).to_string()
 }
 
+/// The Account sheet's words and rows (ov-1549), from the relay's
+/// `account/web/overview` answer as JSON (`null` before it has one), this
+/// browser's key fingerprint (empty for none) and the time now.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = accountView))]
+pub fn account_view(overview: &str, here: &str, now_ms: f64) -> String {
+    let overview = serde_json::from_str(overview).unwrap_or(serde_json::Value::Null);
+    farcooler_client::account_view::view(&overview, (!here.is_empty()).then_some(here), now_ms as i64).to_string()
+}
+
 /// Needs You's pure cross-runner presenter, shared with the native view-model bridge.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = needsYouView))]
 pub fn needs_you_view(request: &str) -> String {

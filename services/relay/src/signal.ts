@@ -224,6 +224,11 @@ async function open(request: Request, env: Env): Promise<Response> {
   // Minted only once the runner is known to be there and to have room, so a
   // refused open costs Cloudflare nothing.
   const ice = await iceServers(env)
+  // The account page's "last seen" (ov-1549), at most a write a minute.
+  const now = Date.now()
+  await env.DB.prepare(`UPDATE device_keys SET last_seen_at = ?1 WHERE id = ?2 AND (last_seen_at IS NULL OR last_seen_at < ?1 - 60000)`)
+    .bind(now, caller.device.id)
+    .run()
   // A refusal here has already given the slot back (`handIce`).
   const handed = await object.fetch(internal('ice', { session, ice }))
   if (!handed.ok) return handed
@@ -291,17 +296,23 @@ async function enrolled(request: Request, env: Env): Promise<Enrolled | Response
 /// Whether `account`'s `device` may signal `runner`, by the three rules at
 /// the top of this file. The one statement of them: `open` and `send` ask it
 /// at the door, and the object asks it again of every session it holds.
-async function isEnrolled(env: Env, runner: string, account: string, device: string): Promise<boolean> {
+///
+/// `opened`, for a session the object holds, is when it opened: one opened at
+/// or before the account last signed out everywhere no longer passes
+/// (ov-1549). Its browser's token stopped working at that moment, and the
+/// session it set up mustn't outlive it.
+async function isEnrolled(env: Env, runner: string, account: string, device: string, opened?: number): Promise<boolean> {
   const found = await env.DB.prepare(
     `SELECT 1 AS ok FROM device_keys d JOIN runners n ON n.id = ?3
      WHERE d.id = ?1 AND d.account_id = ?2 AND d.state IN ('trusted', 'certified')
+       AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?2 AND a.sessions_revoked_at >= ?4)
        AND EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.account_id = ?2)
        AND EXISTS (
          SELECT 1 FROM runner_inventory i, json_each(i.entries) e
          JOIN device_fingerprints f ON f.fingerprint = json_extract(e.value, '$.fingerprint')
          WHERE i.runner_id = n.id AND f.device_id = d.id)`,
   )
-    .bind(device, account, runner)
+    .bind(device, account, runner, opened ?? Number.MAX_SAFE_INTEGER)
     .first<{ ok: number }>()
   return !!found
 }
@@ -555,7 +566,7 @@ export class Signal extends DurableObject<Env> {
     const first = await read()
     if (!first) return json({ error: 'not found' }, 404)
     const device = first.device.id
-    if (!(await isEnrolled(this.env, runner, account, device))) {
+    if (!(await isEnrolled(this.env, runner, account, device, first.opened))) {
       await this.endRevoked(session)
       return json({ error: 'not found' }, 404)
     }
@@ -563,7 +574,7 @@ export class Signal extends DurableObject<Env> {
     if (stored && !stored.queue.length && !stored.ended && wait > 0) {
       await this.waitFor(session, wait * 1000)
       // Asked again: a revoke may be what woke this poll.
-      if (!(await isEnrolled(this.env, runner, account, device))) {
+      if (!(await isEnrolled(this.env, runner, account, device, first.opened))) {
         await this.endRevoked(session)
         return json({ error: 'not found' }, 404)
       }
@@ -605,7 +616,7 @@ export class Signal extends DurableObject<Env> {
     const ws = socket && (await this.stillTheRunner(socket)) ? socket : null
     for (const [key, stored] of await this.sessions(Date.now())) {
       if (stored.ended) continue
-      if (!(await isEnrolled(this.env, runner, stored.account, stored.device.id))) await this.endRevoked(key.slice(2), ws)
+      if (!(await isEnrolled(this.env, runner, stored.account, stored.device.id, stored.opened))) await this.endRevoked(key.slice(2), ws)
     }
     return json({ ok: true })
   }

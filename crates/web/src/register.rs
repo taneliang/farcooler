@@ -45,6 +45,10 @@ pub enum RegisterError {
     /// The passkey's answer isn't a touch on this build's host, over this data.
     #[error("assertion")]
     Assertion,
+    /// An account change this page doesn't make, or a subject that isn't an
+    /// id as the relay mints them.
+    #[error("change")]
+    Change,
 }
 
 impl RegisterError {
@@ -54,6 +58,7 @@ impl RegisterError {
             RegisterError::Challenge => "challenge",
             RegisterError::Key => "key",
             RegisterError::Assertion => "assertion",
+            RegisterError::Change => "change",
         }
     }
 }
@@ -90,8 +95,12 @@ fn string(out: &mut Vec<u8>, bytes: &[u8]) {
 
 /// SSHSIG's signed data for `statement`: what the passkey signs a challenge of.
 fn signed(statement: &str) -> Vec<u8> {
+    signed_in(NAMESPACE, statement)
+}
+
+fn signed_in(namespace: &str, statement: &str) -> Vec<u8> {
     let mut data = b"SSHSIG".to_vec();
-    string(&mut data, NAMESPACE.as_bytes());
+    string(&mut data, namespace.as_bytes());
     string(&mut data, b"");
     string(&mut data, b"sha512");
     string(&mut data, &Sha512::digest(statement.as_bytes()));
@@ -113,14 +122,20 @@ pub fn signed_data(account: &str, challenge: &str, key_line: &str) -> Result<Vec
 /// anything else.
 pub fn proof(account: &str, challenge: &str, key_line: &str, assertion: &Assertion) -> Result<String, RegisterError> {
     let statement = statement(account, challenge, key_line)?;
-    let signature = passkey::signature_blob(&signed(&statement), assertion).map_err(|_| RegisterError::Assertion)?;
+    armored(NAMESPACE, &statement, key_line, assertion)
+}
+
+/// The armored SSHSIG by `key_line` over `statement` in `namespace`, from the
+/// passkey's answer to `signed_in(namespace, statement)`.
+fn armored(namespace: &str, statement: &str, key_line: &str, assertion: &Assertion) -> Result<String, RegisterError> {
+    let signature = passkey::signature_blob(&signed_in(namespace, statement), assertion).map_err(|_| RegisterError::Assertion)?;
     let key_blob = key_line.split_whitespace().nth(1).ok_or(RegisterError::Key)?;
     let key_blob = Base64::decode_vec(key_blob).map_err(|_| RegisterError::Key)?;
 
     let mut blob = b"SSHSIG".to_vec();
     blob.extend_from_slice(&1u32.to_be_bytes());
     string(&mut blob, &key_blob);
-    string(&mut blob, NAMESPACE.as_bytes());
+    string(&mut blob, namespace.as_bytes());
     string(&mut blob, b"");
     string(&mut blob, b"sha512");
     string(&mut blob, &signature);
@@ -133,4 +148,65 @@ pub fn proof(account: &str, challenge: &str, key_line: &str, assertion: &Asserti
     }
     armored.push_str("-----END SSH SIGNATURE-----\n");
     Ok(armored)
+}
+
+// MARK: - Account changes (ov-1549)
+
+/// The namespace an account change's signature is made in: the relay's
+/// `CHANGE_NAMESPACE` (services/relay/src/account-web.ts).
+pub const CHANGE_NAMESPACE: &str = "farcooler-account-v1";
+
+/// The changes the web app's account page makes, as the relay names them.
+/// Each only takes something away.
+pub const CHANGES: [&str; 5] = ["remove-device", "remove-install", "remove-runner", "remove-pairing", "sign-out-everywhere"];
+
+fn subject_ok(subject: &str) -> bool {
+    !subject.is_empty() && subject.len() <= 64 && subject.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// What this browser's passkey signs to make one account change: the relay's
+/// `changeStatement`, byte for byte. `subject` is the id the change is to,
+/// none for signing out everywhere; neither it nor the change can carry a
+/// line of its own into the statement.
+pub fn change_statement(
+    account: &str,
+    challenge: &str,
+    key_line: &str,
+    action: &str,
+    subject: Option<&str>,
+) -> Result<String, RegisterError> {
+    if !account_ok(account) {
+        return Err(RegisterError::Account);
+    }
+    if !challenge_ok(challenge) {
+        return Err(RegisterError::Challenge);
+    }
+    if !CHANGES.contains(&action) || (action == "sign-out-everywhere") != subject.is_none() || subject.is_some_and(|s| !subject_ok(s)) {
+        return Err(RegisterError::Change);
+    }
+    let fingerprint = farcooler_ceremony::fingerprint(key_line.trim()).ok_or(RegisterError::Key)?;
+    Ok(format!(
+        "farcooler account-change\naccount {account}\nchallenge {challenge}\nkey-a {fingerprint}\naction {action}\nsubject {}\n",
+        subject.unwrap_or("none")
+    ))
+}
+
+/// The bytes the passkey is asked to sign for that change.
+pub fn change_signed_data(account: &str, challenge: &str, key_line: &str, action: &str, subject: Option<&str>) -> Result<Vec<u8>, RegisterError> {
+    Ok(signed_in(CHANGE_NAMESPACE, &change_statement(account, challenge, key_line, action, subject)?))
+}
+
+/// The armored proof an account change carries, from the passkey's answer to
+/// [`change_signed_data`]. Checked as a registration's is: for this build's
+/// host, a `webauthn.get` over exactly that data. The relay also asks that
+/// the person was verified; the page asks the passkey for that.
+pub fn change_proof(
+    account: &str,
+    challenge: &str,
+    key_line: &str,
+    action: &str,
+    subject: Option<&str>,
+    assertion: &Assertion,
+) -> Result<String, RegisterError> {
+    armored(CHANGE_NAMESPACE, &change_statement(account, challenge, key_line, action, subject)?, key_line, assertion)
 }

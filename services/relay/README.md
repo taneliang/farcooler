@@ -182,6 +182,20 @@ every session on the caller's account.
 - **Runner pairings stay.** They aren't sessions. The answer lists the ones
   paired since the account last did this (or in the last 30 days) so the person
   can check them.
+- **Signaling sessions end at once** (ov-1549). Each of the account's runners
+  rechecks its signaling sessions, and one opened at or before the stamp ends.
+
+## The web app's account page
+
+`POST /v1/account/web/...` (`src/account-web.ts`, ov-1549) is the web app's
+list of the account's devices, app installs and runners, and the changes the
+phone apps made with `devices/revoke`, `daemons/revoke` and `signout-all`:
+removing a device, an install or a runner, and signing out everywhere. Each
+change also asks for a passkey signature, with the person verified, over a
+statement naming the account, a spent-on-use challenge, the change and its
+subject, from a trusted or certified device of the account. The web Worker
+forwards these routes and not the session-only ones. Every change only takes
+access away.
 
 The answer is `{ ok, complete, ended, runners }`. `complete: false` means WorkOS
 could not confirm every session ended. The stamp still holds and every session

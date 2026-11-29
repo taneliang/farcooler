@@ -50,5 +50,6 @@ pub mod engine_page;
 pub mod enroll_view;
 
 pub mod recovery_view;
+pub mod account_view;
 
 pub mod workday;

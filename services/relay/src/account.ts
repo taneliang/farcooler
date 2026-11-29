@@ -103,7 +103,13 @@ export async function revokeOwned(
   // Typed, not merely present: a non-string id reaches the D1 binder and throws,
   // which the top-level catch turns into a 500 for what is a bad request.
   if (typeof body.id !== 'string' || !body.id) return json({ error: 'id' }, 400)
+  return json({ ok: await deleteOwned(env, account, table, body.id) })
+}
 
+/// `revokeOwned` once the request is read: whether a row went. Also the web
+/// app's Remove, after its passkey check (`account-web.ts`, ov-1549).
+export async function deleteOwned(env: Env, account: string, table: 'devices' | 'daemons', id: string): Promise<boolean> {
+  const body = { id }
   // A runner's token: its runner's signaling socket closes (ov-1541). Read
   // before the delete, which leaves the runner row naming no token.
   const runners =
@@ -118,5 +124,5 @@ export async function revokeOwned(
     .bind(body.id, account)
     .run()
   if (runners?.results.length) await recheckSignaling(env, runners.results.map(r => r.id))
-  return json({ ok: (result.meta?.changes ?? 0) > 0 })
+  return (result.meta?.changes ?? 0) > 0
 }

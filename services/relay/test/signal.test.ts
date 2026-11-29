@@ -5,7 +5,10 @@ import worker from '../src/index'
 import { RUNNER_NAMESPACE, runnerStatement } from '../src/directory/runners'
 import { MAX_BYTES, MAX_MESSAGES, MAX_QUEUE, MAX_SESSIONS, messageOf, SESSION_LIFETIME_MS } from '../src/signal'
 import { STUN_URLS, TURN_TTL_S } from '../src/turn'
-import { makeKey } from './sshsig-signer'
+import { CHANGE_NAMESPACE, changeStatement, type ChangeAction } from '../src/account-web'
+import { REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
+import { parseDeviceKey } from '../src/sshsig'
+import { makeKey, makePasskey, type TestPasskey } from './sshsig-signer'
 
 // WebRTC signaling (ov-1534): a browser with an enrolled device meets its
 // runner at the runner's Durable Object. In workerd, against the real
@@ -958,5 +961,80 @@ describe('a session', () => {
     const opened = await browser('alice', withTurn).open(runner.id, dev)
     expect(opened.status).toBe(503)
     expect(await stored(runner.id)).toHaveProperty('size', 0)
+  })
+})
+
+// MARK: - The web app's account page (ov-1549)
+
+describe('a change on the web app’s account page', () => {
+  const RP_ID = 'app.canary.farcooler.com'
+  const canary = { PASSKEY_RP_ID: RP_ID }
+
+  /// A runner of a fresh account's, online, with that account's browser
+  /// passkey on it: registered as the web app registers one, so trusted as
+  /// the account's first device. Each test has its own account, since one
+  /// signs out everywhere and this suite shares its database.
+  async function passkeyScene() {
+    const user = `dana-${crypto.randomUUID().slice(0, 8)}`
+    const runner = await runnerFor(user)
+    const key = await makePasskey(RP_ID)
+    const print = (await parseDeviceKey(key.line, RP_ID))!.fingerprint
+    const challenge = (await call('/v1/directory/devices/challenge', {}, await sessionFor(user), canary)).body.challenge
+    const made = await call(
+      '/v1/directory/devices/register',
+      { label: 'Browser', challenge, keyA: key.line, proofA: await key.sign(REGISTER_NAMESPACE, registerStatement(user, challenge, print, null, null)) },
+      await sessionFor(user),
+      canary,
+    )
+    expect(made.body.state).toBe('trusted')
+    await onRunner(runner.token, [print])
+    const line = await connect(runner.token)
+    const b = browser(user)
+    const { session } = (await b.open(runner.id, made.body.device)).body
+    await line.next()
+    return { user, runner, key, print, device: made.body.device as string, line, session, browser: b }
+  }
+
+  async function change(user: string, key: TestPasskey, print: string, route: string, action: ChangeAction, subject: string | null, fields: object, flags = 0x05) {
+    const challenge = (await call('/v1/directory/devices/challenge', {}, await sessionFor(user), canary)).body.challenge
+    const proof = await key.sign(CHANGE_NAMESPACE, changeStatement(user, challenge, print, action, subject), 'sha512', { flags })
+    return await call(`/v1/account/web/${route}`, { ...fields, challenge, keyA: key.line, proof }, await sessionFor(user), canary)
+  }
+
+  it('records when a device last signaled, for its last seen', async () => {
+    const { device: dev } = await passkeyScene()
+    const row = await env.DB.prepare(`SELECT last_seen_at FROM device_keys WHERE id = ?`).bind(dev).first<{ last_seen_at: number | null }>()
+    expect(row?.last_seen_at).toBeGreaterThan(Date.now() - 60_000)
+  })
+
+  it('removing a device ends its sessions at once, and only after a verified passkey', async () => {
+    const { user, key, print, device: dev, line, session } = await passkeyScene()
+    expect((await change(user, key, print, 'devices/remove', 'remove-device', dev, { device: dev }, 0x01)).status).toBe(403)
+    await settle()
+    expect(line.heard.map(m => m.type)).toEqual(['ice_servers'])
+
+    expect((await change(user, key, print, 'devices/remove', 'remove-device', dev, { device: dev })).body.ok).toBe(true)
+    expect(await line.next()).toEqual({ session, type: 'end', reason: 'revoked' })
+  })
+
+  it('removing a runner closes its socket at once', async () => {
+    const { user, runner, key, print, line } = await passkeyScene()
+    expect((await change(user, key, print, 'runners/remove', 'remove-runner', runner.id, { runner: runner.id }, 0x01)).status).toBe(403)
+    expect(line.ws.readyState).toBe(WebSocket.OPEN)
+    expect((await change(user, key, print, 'runners/remove', 'remove-runner', runner.id, { runner: runner.id })).body.ok).toBe(true)
+    expect(await within(line.closed, 'the socket closing')).toBe(4001)
+  })
+
+  it('signing out everywhere ends every session the account had open, at once', async () => {
+    const { user, runner, key, print, device: dev, line, session, browser: b } = await passkeyScene()
+    expect((await change(user, key, print, 'signout-all', 'sign-out-everywhere', null, {}, 0x01)).status).toBe(403)
+    await settle()
+    expect(line.heard.map(m => m.type)).toEqual(['ice_servers'])
+
+    expect((await change(user, key, print, 'signout-all', 'sign-out-everywhere', null, {})).body.ok).toBe(true)
+    expect(await line.next()).toEqual({ session, type: 'end', reason: 'revoked' })
+    expect(await stored(runner.id)).toHaveProperty('size', 0)
+    // And the old session's tokens open nothing more.
+    expect((await b.open(runner.id, dev)).status).toBe(401)
   })
 })
