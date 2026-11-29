@@ -103,6 +103,8 @@ This follows "clean cutover, no side-by-side". If the Mac app has to keep tunnel
 
 **After removing the two Mac tests**, the gate's `swift-tests` job passed at `660dbc6c2`: `apps/macos/test.sh` ran 4,065 Swift Testing tests and 16 XCTest tests.
 
+**Whole landing gate:** `scripts/landing-gate` passed at `dafd3b07f` against base `77d5ec65d`. Only this report changed after it. The first run stopped at the `swift-tests` failure, before several other jobs had finished. In a shell where `node` resolves to the Intel-only nvm Node 20, `web` fails with `Bad CPU type`; the passing run had Node 22 first on `PATH`.
+
 **Not run:**
 
 - `build-app.sh` as a whole (no Swift source changed).
