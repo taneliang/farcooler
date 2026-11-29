@@ -161,7 +161,7 @@ fn the_fixture_holds_every_row_kind() {
 const HINT_FIXTURE: &str = include_str!("../../../../test/fixtures/agent-rows-hint.json");
 
 /// A fresh session's page: no turn, only claude's `Try` example on its
-/// `Hint` row (ov-409), as the boundary writes it. Swift and Kotlin decode
+/// `Hint` row (ov-409), as the boundary writes it. Swift decodes
 /// the same file.
 fn hint_written() -> Value {
     let hint = row(0, 3, "hint:composer", None, RowKind::Hint(Hint { text: "Try \"how does <filepath> work?\"".into() }));
@@ -247,8 +247,8 @@ const HARNESS_FIXTURE: &str = include_str!("../../../../test/fixtures/agent-rows
 /// What ov-474 added, as the boundary writes it: the projector's own rows for
 /// claude's injected turns (a subagent's hand-back, a peer's message, a task
 /// notice of an agent and of a command, a reminder), folded from the redacted
-/// transcript the projector's tests read. Swift and Kotlin decode the same
-/// file, so each draws the rows from what the projector wrote, not from a
+/// transcript the projector's tests read. Swift decodes the same
+/// file, so it draws the rows from what the projector wrote, not from a
 /// shape someone typed.
 fn harness_written() -> Value {
     let mut projection = Projection::new();

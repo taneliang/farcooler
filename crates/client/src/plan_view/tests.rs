@@ -256,8 +256,8 @@ fn the_c_bridge_answers_the_same_bytes() {
 }
 
 /// The view the apps decode, pinned: `board-with-phases` with an engine run
-/// on ov-310, in each case. The Swift, Kotlin and TypeScript renderers' own
-/// tests read these files, so a field renamed here fails there too. Rewrite
+/// on ov-310, in each case. The Swift and TypeScript renderers were built on
+/// this shape, so a field renamed here must change them too. Rewrite
 /// with UPDATE_PLAN_VIEW_GOLDEN=1.
 #[test]
 fn the_view_golden_is_current() {
@@ -364,7 +364,7 @@ fn landed_today_is_the_viewers_day_newest_first() {
 }
 
 /// The phrases the shell's close question, the Agents card and a card's answer
-/// row share with the plan (ov-1041), pinned per style. The Swift, Kotlin and
+/// row share with the plan (ov-1041), pinned per style. The Swift and
 /// TypeScript tests read `test/fixtures/plan-words.json`. Rewrite with
 /// UPDATE_PLAN_VIEW_GOLDEN=1.
 #[test]

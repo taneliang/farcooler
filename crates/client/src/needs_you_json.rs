@@ -1,8 +1,8 @@
 //! What a needs-you list looks like once it leaves the wire.
 //!
 //! One implementation, two callers, for `changes_json`'s reason. The Mac reads
-//! `farcooler needs-you --json`, and the phones read `Session::needs_you`
-//! through the FFI's `needs_you`. AgentKit and Kotlin each decode it with ONE
+//! `farcooler needs-you --json`, and the FFI's `needs_you` returns
+//! `Session::needs_you`. AgentKit decodes it with ONE
 //! decoder, pinned by `test/fixtures/needs-you.json`, which the tests below
 //! check this module writes.
 //!

@@ -712,10 +712,9 @@ mod tests {
     /// The inbox, transcribed key for key, on both sides of the id.
     ///
     /// This command and the FFI's `changes.inbox` are one builder now, and
-    /// three clients decode it: the Mac shells out to this, iOS and Android call
-    /// the FFI. So a key renamed here is a front door emptied there, which is
-    /// the failure `NeedsYouTest` pins on the Kotlin side and this pins on the
-    /// producer's.
+    /// clients decode it: the Mac shells out to this, and the shared Swift
+    /// code calls the FFI. So a key renamed here is a front door emptied there,
+    /// which is the failure this pins on the producer's side.
     ///
     /// The two that moved, and the reason the test names them: `worktree_id`
     /// was the SHORT id in this command and the full UUID in the FFI — the same

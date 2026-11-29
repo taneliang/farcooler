@@ -1,7 +1,7 @@
 {
   "_comment": [
     "How a task's text (intent, notes, answers) splits into blocks, ov-198.",
-    "Read by AgentKit (TaskProseBreaksTests) and Kotlin (TaskProseBreaksTest).",
+    "Read by AgentKit (TaskProseBreaksTests).",
     "A single newline is a line break inside its paragraph; a blank line starts a new one.",
     "blocks: what Markdown.blocks returns. plain: each paragraph's words without markup, in order."
   ],

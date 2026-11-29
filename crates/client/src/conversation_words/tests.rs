@@ -7,7 +7,7 @@ fn ask(style: &str, agent: &str) -> Value {
     serde_json::from_str(&crate::plan_view::json(&request.to_string())).unwrap()
 }
 
-/// The table every app reads, pinned per style and agent. Swift, Kotlin and the
+/// The table every app reads, pinned per style and agent. Swift and the
 /// web read `test/fixtures/conversation-words.json`. Rewrite with
 /// UPDATE_PLAN_VIEW_GOLDEN=1.
 #[test]

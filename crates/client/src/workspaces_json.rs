@@ -125,9 +125,9 @@ mod tests {
         bytes::Bytes::copy_from_slice(&[n; 16])
     }
 
-    /// Every key AgentKit's `WorkspaceSummary` and Android's `Workspace`
-    /// read, by the name they read it under. The decoders are in Swift and
-    /// Kotlin, so the names are pinned here.
+    /// Every key AgentKit's `WorkspaceSummary`
+    /// reads, by the name it reads it under. The decoder is in
+    /// Swift, so the names are pinned here.
     #[test]
     fn a_workspace_carries_every_key_the_apps_decode() {
         let w = pb::Workspace {

@@ -1,7 +1,7 @@
 {
   "_comment": [
     "What Needs You shows across runners, and what it may claim when it shows nothing.",
-    "Read by AgentKit (PhoneInboxShownTests) and Kotlin (NeedsYouShownTest).",
+    "Read by AgentKit (PhoneInboxShownTests).",
     "needs_you null: no list read from that runner (still coming, or the read failed).",
     "fleet null: no fleet read either. answering: the link is up and read on this link.",
     "shown: item ids in merged order. derived: the shown ids made on the phone from the fleet.",

@@ -47,7 +47,7 @@ fn the_screen_prediction_rides_the_newest_turn_and_clears_with_it() {
     assert!(p.changes_since(rev, 10).unwrap().iter().any(|c| c.id() == "turn:p1"), "a follower is told");
     let json = serde_json::to_string(p.rows().iter().find(|r| r.id == "turn:p1").unwrap()).unwrap();
     assert!(json.contains("\"suggestion\":\"wait for the background shell to finish\""), "{json}");
-    // The bytes the apps decode: Swift's and Kotlin's row tests read this very string.
+    // The bytes the apps decode: Swift's row tests read this very string.
     assert_eq!(json, GOLDEN, "the turn row on the wire");
 
     // The same answer again changes nothing.
