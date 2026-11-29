@@ -1,10 +1,12 @@
 # ov-1497 · Remove the native phone apps
 
-## Status on base 77d5ec65d: the landing check and CI are not green
+## Status on base 0960992e3: the landing check's families pass; CI hasn't run
 
-**Two quarantine entries expired on 2026-11-29, so `scripts/quarantine.py --lint` fails.** They're the ov-1220 and ov-1248 lines in `.config/quarantine.txt`. This branch doesn't change that file, so the base fails the same way. It stops the landing check in `wire`, makes `quarantine.py run` refuse the Rust tests, and fails one of the 15 tests in `quarantine-test.py`. CI's `wire` job runs the same lint.
+All nine job families that the change reaches passed on this Mac. They ran in separate `--only` calls, so no single run printed a full-gate verdict. One daemon test was flaky (see [Verification](#verification)). Hosted CI hasn't run on this branch.
 
-I didn't change the dates. Someone with those tickets' approval has to fix the tests or renew the entries. I ran everything else directly, and it passes (see [Verification](#verification)). Both quarantined tests passed on their first try in that run, which doesn't show they're fixed.
+ov-1545 landed during the run and isn't in this base. It changes only the relay's Web Push sender, its test and a report. A trial merge with it (`134f7c582`) has no conflicts. The checks weren't rerun with it.
+
+**Quarantine dates.** Two entries expired on 2026-11-29 and failed the lint. This branch first renewed them to 2026-12-06, as the Nov 29 orchestrator ruling on the ticket said. ov-1544 then landed the same renewal, and the orchestrator said to take main's file. The branch no longer changes `.config/quarantine.txt`. ov-1539 owns fixing the two tests.
 
 ## The test floor: fixed in fix round 1
 
@@ -68,6 +70,8 @@ These were added to the inventory before they were deleted, while the branch mov
 - **Four fixtures that lost their last reader:** `plan-phones-ov317-themed.json`, `plan-phones-sheet.json`, `plan-rulings-long.json` and `plan-seeded-pane.json` under `test/fixtures`. Only phone tests read them. ov-1489's list prompted a sweep of every file under `test/` that the phone apps mentioned. `plan-view-material.json` stays, because `plan_view/tests.rs` pins `Style::Material` against it.
 - **Comments and fixture notes that still named Kotlin tests or Android code** in the CLI, client and core tests, `needs_you_json.rs`, two fixtures and the contracts README, including its Gradle command. Only comments and prose changed.
 - **New on landing base d48528f94.** ov-1488 added the standalone Mac runner. The landing step reported cherry-pick conflicts in `Cargo.lock`, `scripts/landing_policy.py` and `scripts/proto-lint.py`. All of ov-1488 is kept. Compared with the candidate on fc43d18c5, the removal's changes to `Cargo.lock` and `landing_policy.py` are identical. In `proto-lint.py`, ov-1488's `mac-runner` gate and its two self-test cases are kept, and the `macos` job's needs still drop `ios`. A later commit also rewords phone comments in `proto-lint.py`, `canary.yml` and `docs/releasing.md`, and updates the first-key section of `docs/runners.md`. The path search and the search for deleted file names add no new match.
+- **New on base 10327971d.** ov-1544 publishes the standalone runners from Canary. The one conflict was in `scripts/proto-lint.py`. ov-1544's new Linux requirement for the Mac runner job is kept, and the Mac app job still doesn't need `ios`. ov-1544 adds no reference to the phone apps.
+- **New on base 0960992e3.** ov-1543 and ov-1536 move the browser to WebRTC and drop Tailcat from the web bundle. The one conflict was in `scripts/landing_policy.py`. The rows for `demo-host.sh` (deleted here) and `derp-hosts-check.py` (deleted by ov-1536) are both gone. Lines these tickets add name no deleted file.
 
 ## Site pages: waiting for the owner
 
@@ -99,7 +103,9 @@ The first pass ran the Site tests with these edits in place and 341 passed. Chec
 
 ## For the owner
 
-**Check ov-1489 before landing.** Its [removal plan](../ov-1489/README.md) landed on this base. It's still waiting for your approval, and it puts four things ahead of removing the phone apps: proof that Web Push really delivers (its P6), a web screen for the account's devices, and your answers on push and teams (D2) and on actions only an app can sign (D3). This branch follows your Nov 27 go-ahead for stage 1 on this ticket and builds none of those.
+**What ov-1489 puts first.** Its [removal plan](../ov-1489/README.md) puts four things ahead of removing the phone apps: proof that Web Push delivers (its P6), a web screen for the account's devices, and your answers on push and teams (D2) and on actions only an app can sign (D3). This branch builds none of those. ov-1545 has since addressed P6 in part (see the push row below).
+
+**The go-ahead.** The ticket records that the owner chose on Nov 29 to do all deletions together, and the landing was held. Asked again, the owner answered, "Oh yeah then just land the phones now."
 
 ov-1470 supplies browser enrollment from a runner's terminal with `farcooler enroll-browser`, and Web Push for Needs You. ov-1490 adds `farcooler join`, and lets a browser approve another browser and remove devices. See [its matrix](../ov-1490/README.md). No credentials or store settings are changed.
 
@@ -113,11 +119,11 @@ ov-1470 supplies browser enrollment from a runner's terminal with `farcooler enr
 | **Enter a runner's first-key code** | Nothing. `farcooler runner install` still prints it. It allowed admin actions on a runner when no other trusted device could, such as on Linux. The Mac app doesn't offer it. AgentKit keeps the entry view, which no app shows. `docs/runners.md` says this |
 | Sign the owner's cutover grant from the phone (a `device` answer, ov-974) | Only the Mac app's signed answer still grants. It goes in stage 2 |
 | Approve a Mac's admin action, or sign member changes remotely, from the phone (ov-858) | The Mac app, or `farcooler member` and `farcooler people` on the runner. I didn't try them |
-| Native push: finished and failed agents, task completion, device security, per-kind switches | Web Push covers Needs You only. Every push reads "Something needs your attention.", opens Needs You rather than the item, and expires after 300 seconds. I haven't seen it deliver for real |
+| Native push: finished and failed agents, task completion, device security, per-kind switches | Web Push covers Needs You only. Every push reads "Something needs your attention." and opens Needs You rather than the item. ov-1545, landed after this base, found that a deployed relay could never send one. It fixes that and holds a push for 24 hours. Its report (`reports/ov-1545/README.md` on main) records delivery to desktop Chrome from a local relay. It shows nothing on a phone or through Apple, and says canary still lacks both Web Push keys |
 | Allow or Deny from a lock-screen notification | Open Needs You in the browser |
 | Apple Watch app, permissions, dictation, handoff and complications; Home Screen widgets; Live Activities; Android notification channels | Nothing |
 | Scan a browser's code with the camera | A signed-in browser approves it, or `farcooler join` in a runner's terminal |
-| Connect to a runner by SSH address | Nothing. The browser connects through the tunnel only |
+| Connect to a runner by SSH address | Nothing. The browser dials runners over WebRTC (ov-1536), not by address |
 | Native device lock, Secure Enclave or Keystore identity, pairing between apps, background reconnect | Nothing. The browser uses passkeys |
 
 The phones' crash reports, which the runner files as cards, stop arriving along with the apps. Installing Far Cooler on a Mac still needs the Mac app (ov-1490).
@@ -135,25 +141,21 @@ Nothing here was deleted or changed.
 
 ## Verification
 
-On this Mac, on base 77d5ec65d, which matched `origin/main` when fetched. Checks ran with Node 24 (arm64) first on `PATH`, and without this session's `FARCOOLER_*` variables, except `FARCOOLER_SCRATCH` and `FARCOOLER_BASE`.
+On this Mac, on base 0960992e3, with `scripts/lane-gate.py --base <that sha> --only <families>`. Node 24 (arm64) was first on `PATH`. The session's `FARCOOLER_*` variables were unset, except `FARCOOLER_SCRATCH` and `FARCOOLER_BASE`. Only this report changed after these runs.
 
-| Checks | How they ran | Result |
+| Families | What they covered | Result |
 | --- | --- | --- |
-| Quick checks | `lane-gate.py --quick-only` | **Fail** on the quarantine lint. It stops there |
-| `wire` | Each CI step run on its own with a scratch script, plus `actionlint.sh` | Every step run passes, including the landing check's tests and the generated wire types. The quarantine lint wasn't rerun this way (it fails, as above). The typeshare install step was skipped |
-| `doc-comments`, `tunnel` | `lane-gate.py --only` | Pass |
-| `relay`, `site`, `web` | `lane-gate.py --only` | Pass, including relay and site dry-run deploys, the browser walks, the CSP check and the sleep check |
-| `swift-tests`, `swift` | `lane-gate.py --only` | Pass: 4,066 Swift Testing tests and 16 XCTest tests |
-| Mac app bundle | `FARCOOLER_REGISTER_APP=0 apps/macos/build-app.sh` | Builds, ad-hoc signed. One dead-code warning in `pr_timing_read.rs`, which this branch doesn't change. The bundle wasn't launched |
-| Rust | Clippy (workspace and six feature sets), feature checks and tunnel tests, `cargo build --workspace --bins`, `cargo nextest run --profile ci --workspace` in two partitions, doctests | Pass: 7,732 of 7,732 tests, 57 skipped, no reruns. Run directly, not through `quarantine.py run` |
-| Rust job script tests | Run on their own | The three leak and socket self-tests pass. `quarantine-test.py` fails 1 of 15 on the expiry |
-| Test floors | `test-floor-check.py --no-drop` | Pass: AgentKit 2,054 and Mac 1,939, both at the base's floor |
+| `wire`, `doc-comments`, `tunnel` | Lints (including quarantine), the landing check's own tests, generated wire types, `actionlint`, Go checks | Pass |
+| `relay`, `site` | Type checks, tests, dry-run deploys | Pass |
+| `web` | Web and wasm tests, canary module build and dry-run deploy, browser walks, CSP check, sleep check | Pass |
+| `swift-tests`, `swift` | 4,066 Swift Testing and 16 XCTest tests; the Mac app bundle build, bundled daemon smoke test, entitlements and icon checks | Pass. The bundle wasn't launched |
+| `rust` (`--full-rust`) | Clippy, feature checks, binaries, `quarantine.py run` over the workspace tests, doctests | Pass: 7,743 tests run, 59 skipped. 7,742 passed the first time, and 1 passed on the gate's rerun |
 
-The four fixture deletions and the comment edits were committed before all of these ran. Only this report changed afterwards.
+**The flaky test** is `farcooler-daemon workflow_runtime::recovery_backoff_tests::an_uncertain_provision_checks_the_checkout_and_settles_after_the_grace_period`. It failed after 2.3 s in the full run and passed alone in 10.3 s. It isn't quarantined, and this branch doesn't edit it. I didn't look for the cause.
 
-**A temporary date change was blocked.** To run the landing check past the lint, I tried moving both expiry dates one day forward without committing it. The session's permission check refused, and I didn't try another way to get around the lint. `.config/quarantine.txt` is unchanged.
+**Not run:** the steps the local check leaves to CI (the Linux x86 wasm toolchain, the stable web asset build and size gate, and CI's toolchain installs), and hosted Actions. ov-1488's manual `launchd` and release-package tests aren't landing checks and weren't run. No simulator or emulator was started.
 
-Not run: the release smoke tests on the bundle, the Linux x86 wasm steps, the `rust-archive` step and hosted Actions. CI has not run on this branch. ov-1488's manual `launchd` and release-package tests aren't landing checks and weren't run. No simulator or emulator was started.
+**Leftover processes.** Four `pane.sh stubborn` test fixtures had been orphaned in this worktree's `crates/daemon` since Nov 28. I stopped them by PID. A check after the Rust run found no new ones.
 
 **Two setup traps for whoever runs this next.** An Intel `node` first on `PATH` fails `web` with `Bad CPU type in executable`. With `CARGO_TARGET_DIR` moved elsewhere, the Swift families fail to link `farcooler_client`, because they look in the worktree's `target/`.
 
