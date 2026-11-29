@@ -4,7 +4,7 @@ The web client now reaches a runner over a WebRTC data channel, signaled through
 
 ## Read this before landing
 
-- **Land this after, or with, ov-1535.** The relay side (ov-1534, ov-1541) is now on this branch's base; the runner side is not. `web.yml` deploys canary on a push to `main`. The cutover is clean, so this page can't connect without the new relay deployed and a runner that answers WebRTC.
+- **Landing deploys canary.** The relay side (ov-1534, ov-1541) and the runner side (ov-1535) are both on this branch's base now. `web.yml` deploys canary on a push to `main`. The cutover is clean, so the page can't connect unless the new relay is deployed and the runner runs a build with ov-1535.
 - **CI's new walk has never run on Linux.** `rtc-walk.mjs` now runs in Chromium, WebKit and Firefox in `web-bundles`. All three passed on this Mac. I had no Linux or Docker to try it, and I couldn't confirm that Playwright's WebKit on Linux supports data channels. If that leg fails in CI, `--engines` narrows it.
 - **TURN over TLS on port 443 against Cloudflare is not proven.** The walk uses a local TURN server, with TLS on a loopback port and a throwaway certificate. It runs in Chromium only: WebKit and Firefox have no switch to block UDP, and they refuse that certificate. This needs one check with the real key.
 - **The deployed relay was not exercised, and no walk runs the real `signal.ts`.** `rtc-stub.mjs` plays the relay. I compared the page's request and response shapes with the landed `signal.ts` by reading it (see the rebase section).
@@ -53,12 +53,12 @@ From the Connect click to a live pane, including SSH, the software passkey and a
 
 ## With the real runner peer
 
-The committed walks use a stand-in for the runner's WebRTC end (a headless Chromium), because ov-1535 is not on this branch. As a one-off, I built ov-1535 (`3a967a0a5`) in scratch and wrapped `farcooler_rtc::Door` and `link::run` in a small host program. A scratch copy of `rtc-walk.mjs` pointed it at the stub relay. **Every case passed in all three engines with no CSP violations.** Nothing from that run is committed.
+The committed walks use a stand-in for the runner's WebRTC end (a headless Chromium). They were written before ov-1535 was on this branch. As a one-off, I built ov-1535 (`3a967a0a5`) in scratch and wrapped `farcooler_rtc::Door` and `link::run` in a small host program. A scratch copy of `rtc-walk.mjs` pointed it at the stub relay. **Every case passed in all three engines with no CSP violations.** Nothing from that run is committed.
 
 - The host program admitted any offer. The daemon's `authorized_keys` check (`web_door.rs`) was not part of this. The sshd behind it did check the passkey.
 - With the Rust peer, WebKit connected directly. Chromium and Firefox used the relay on this Mac, and the walk was told to accept that (`--relayed-direct`). With the stand-in, all three connected directly. I did not find the cause. ov-1502 found that the macOS firewall holds incoming UDP to unsigned binaries, which may be it.
 
-`rtc-stub.mjs` takes a real runner with `runner(name, port, { standIn: false })`, so once both tickets are on `main` this can become a committed test.
+`rtc-stub.mjs` takes a real runner with `runner(name, port, { standIn: false })`, and both tickets are now on the base, so this can become a committed test. It needs a small host program, because the daemon's own `ssh_port()` is always 22.
 
 ## Walks run
 
@@ -113,8 +113,22 @@ Rerun on this Mac on the rebased branch:
 
 The landing gate runs `csp-check` and `sleep-check` for a web change. It leaves `rtc-walk.mjs` to CI. The sizes and connect times above were not measured again, and neither was the one-off run against ov-1535's Rust peer.
 
+## Rebase onto `origin/main` at `10327971d`
+
+This rebase brought in ov-1535, ov-1489 and ov-1544, with no conflicts. ov-1544 made the same quarantine date change on `main`, so this branch's quarantine commit was dropped. The branch no longer changes `.config/quarantine.txt`.
+
+| Check | Result |
+|---|---|
+| `npm test`, both typechecks | 343 and 50 tests pass |
+| `cargo test`: `crates/web`, and `farcooler-client` `workday` | pass |
+| `landing-policy-test.py` | 26 of 26, with every `FARCOOLER_*` variable unset. Unsetting only some of them leaves failures |
+| `lane-gate.py --self-test`, `quarantine-test.py`, `shared-core-lint.py`, `web-client-tree-check.py` | pass |
+| `actionlint` 1.7.12 | passes when told to ignore `queue` in `web.yml`'s `concurrency`. That line is already on `main`, and this version doesn't know the key |
+
+The browser walks were not run again. Between `2f3d729c0`, where they last ran, and `10327971d`, `main` changed nothing under `services/web`, `services/common`, or `crates/web`, `client`, `protocol` or `ceremony`.
+
 ## Left for later tickets
 
-- `services/web/test/turnsrv` is a copy of ov-1535's `crates/rtc/tests/turnsrv`. Once both land, keep one. It puts a Go step back into `web-bundles`, for tests only, which ticket 5 (delete Tailcat) has to account for.
+- `services/web/test/turnsrv` is a copy of ov-1535's `crates/rtc/tests/turnsrv`. Both are on the base now, so keep one. It puts a Go step back into `web-bundles`, for tests only, which ticket 5 (delete Tailcat) has to account for.
 - The enrollment offer still carries a node key, now derived in Rust (`crates/web/src/nodekey.rs`) and tested against the Go output. It goes when Tailcat goes.
 - `TURN_HOSTS` is listed in `connect-src`, but no engine applies that directive to ICE servers. The list documents the destinations and does not restrict them.
