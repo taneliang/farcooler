@@ -26,6 +26,8 @@ Read on 29 November with `wrangler secret list`, which returns names and no valu
 - **Canary's database is ready:** the `web_push` table exists. It held 0 subscriptions (I read only the count).
 - **Web client:** the service worker and the manifest (`display: standalone`) are in the code. Neither needs a setting.
 
+**Read again later on 29 November,** before handing off: the key names in the table matched on all three relays, and canary still held 0 subscriptions.
+
 ## What you need to do for canary
 
 1. **Land this branch.** A push to main that touches `services/relay/` deploys the canary relay. Check that the **Relay** run is green. Without this fix, keys change nothing.
@@ -159,3 +161,5 @@ An unencrypted ID isn't an option: the protocol requires a body to be encrypted.
 | `services/relay/test/relay.test.ts` | Every stubbed `fetch` builds a real `Request`. Checks the TTL and the token's exact claims. |
 
 Each new check failed before its fix: the redirect one with no push sent, the TTL one with `expected '300' to be '86400'`, and the claims one with `sub` missing. The relay suite then passed 849 tests, plus 38 signaling tests, and the typecheck passed.
+
+A second pass on the same commit ran the suite and typecheck again with the same results. It also undid each fix in turn (`'error'`, a TTL of 300, a TTL of 23 hours, no `sub`): the Web Push test failed each time and passed once restored. The key command above, run against a stand-in `npx`, again printed nothing and made a matching pair. The real delivery wasn't run again.
