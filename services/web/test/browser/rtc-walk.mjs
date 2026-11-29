@@ -139,6 +139,7 @@ async function connect(s) {
   const { page } = s
   await page.goto(origin)
   if (!s.enrolled) {
+    if (await page.evaluate(() => globalThis.__noWebAuthn === true)) console.log(`rtc-walk: ${s.engine}: this build has no WebAuthn, so the software passkey also stands in for PublicKeyCredential`)
     await enroll(page, { sshd, rtc, me })
     s.enrolled = true
   }

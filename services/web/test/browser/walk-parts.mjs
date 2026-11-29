@@ -174,6 +174,15 @@ export function softPasskey({ spki, pkcs8, id, origin, rpId }) {
     const body = [...int(raw.slice(0, 32)), ...int(raw.slice(32))]
     return new Uint8Array([0x30, body.length, ...body])
   }
+  // Playwright's Linux WebKit is built without WebAuthn: no
+  // CredentialsContainer, and a PublicKeyCredential that isn't a constructor,
+  // so the page says it can't use passkeys (ov-1553). Safari and Playwright's
+  // macOS WebKit have both. This stands in for the authenticator anyway, so it
+  // stands in for the interface too, and says so in `__noWebAuthn`.
+  if (typeof PublicKeyCredential !== 'function') {
+    globalThis.__noWebAuthn = true
+    Object.defineProperty(globalThis, 'PublicKeyCredential', { configurable: true, writable: true, value: function PublicKeyCredential() {} })
+  }
   Object.defineProperty(navigator, 'credentials', {
     configurable: true,
     value: {

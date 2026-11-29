@@ -67,6 +67,11 @@ local TURN server (`test/turnsrv`, in Go):
 node test/browser/rtc-walk.mjs --turnsrv "$TMPDIR/turnsrv" --fake-daemon <fake_daemon>
 ```
 
+Playwright's Linux WebKit, which CI runs, is built without WebAuthn. The walks'
+software passkey then also supplies `PublicKeyCredential`, and `rtc-walk.mjs`
+prints a line saying so. Without it, the page stops at "This browser can’t use
+passkeys" before any connection is tried (ov-1553).
+
 ## Saved recovery copies
 
 The header's **Saved Copies** lists the signed-in account's passkey credential

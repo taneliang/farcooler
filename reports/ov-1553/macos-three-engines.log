@@ -1,0 +1,15 @@
+rtc-walk: chromium direct: Connected directly; a terminal and a chat worked; Connect to live pane 833, 321, 204, 204, 202 ms
+rtc-walk: chromium relay over TURN/UDP: Connected through a relay; a terminal and a chat worked; Connect to live pane 308 ms
+rtc-walk: chromium relay over TURN/TCP: Connected through a relay; a terminal and a chat worked; Connect to live pane 806 ms
+rtc-walk: chromium network change: the page noticed in 9312 ms; one Reconnect brought the pane back on a new session, with no reload
+rtc-walk: webkit direct: Connected directly; a terminal and a chat worked; Connect to live pane 357, 315, 314, 316, 318 ms
+rtc-walk: webkit relay over TURN/UDP: Connected through a relay; a terminal and a chat worked; Connect to live pane 319 ms
+rtc-walk: webkit relay over TURN/TCP: Connected through a relay; a terminal and a chat worked; Connect to live pane 819 ms
+rtc-walk: webkit network change: the page noticed in 9313 ms; one Reconnect brought the pane back on a new session, with no reload
+rtc-walk: firefox direct: Connected directly; a terminal and a chat worked; Connect to live pane 335, 250, 211, 213, 219 ms
+rtc-walk: firefox relay over TURN/UDP: Connected through a relay; a terminal and a chat worked; Connect to live pane 317 ms
+rtc-walk: firefox relay over TURN/TCP: Connected through a relay; a terminal and a chat worked; Connect to live pane 317 ms
+rtc-walk: firefox network change: the page noticed in 9337 ms; one Reconnect brought the pane back on a new session, with no reload
+rtc-walk: chromium UDP blocked, TURN over TLS: Connected through a relay; a terminal and a chat worked; Connect to live pane 830 ms
+rtc-walk: chromium UDP blocked, only TURN over UDP: no connection, and the page says "This browser and studio couldn’t reach each other over this network, directly or through a relay. Check both connections, or try another network."
+rtc-walk: every case passed, with no CSP violations

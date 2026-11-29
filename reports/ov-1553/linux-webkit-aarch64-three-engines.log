@@ -1,0 +1,16 @@
+rtc-walk: chromium direct: Connected directly; a terminal and a chat worked; Connect to live pane 917, 331, 320, 254, 319 ms
+rtc-walk: chromium relay over TURN/UDP: Connected through a relay; a terminal and a chat worked; Connect to live pane 319 ms
+rtc-walk: chromium relay over TURN/TCP: Connected through a relay; a terminal and a chat worked; Connect to live pane 325 ms
+rtc-walk: chromium network change: the page noticed in 9379 ms; one Reconnect brought the pane back on a new session, with no reload
+rtc-walk: webkit: this build has no WebAuthn, so the software passkey also stands in for PublicKeyCredential
+rtc-walk: webkit direct: Connected directly; a terminal and a chat worked; Connect to live pane 371, 339, 325, 322, 339 ms
+rtc-walk: webkit relay over TURN/UDP: Connected through a relay; a terminal and a chat worked; Connect to live pane 329 ms
+rtc-walk: webkit relay over TURN/TCP: Connected through a relay; a terminal and a chat worked; Connect to live pane 848 ms
+rtc-walk: webkit network change: the page noticed in 8857 ms; one Reconnect brought the pane back on a new session, with no reload
+rtc-walk: firefox direct: Connected directly; a terminal and a chat worked; Connect to live pane 365, 236, 372, 342, 255 ms
+rtc-walk: firefox relay over TURN/UDP: Connected through a relay; a terminal and a chat worked; Connect to live pane 365 ms
+rtc-walk: firefox relay over TURN/TCP: Connected through a relay; a terminal and a chat worked; Connect to live pane 335 ms
+rtc-walk: firefox network change: the page noticed in 9392 ms; one Reconnect brought the pane back on a new session, with no reload
+rtc-walk: chromium UDP blocked, TURN over TLS: Connected through a relay; a terminal and a chat worked; Connect to live pane 864 ms
+rtc-walk: chromium UDP blocked, only TURN over UDP: no connection, and the page says "This browser and studio couldn’t reach each other over this network, directly or through a relay. Check both connections, or try another network."
+rtc-walk: every case passed, with no CSP violations
