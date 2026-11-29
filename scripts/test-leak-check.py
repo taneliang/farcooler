@@ -490,7 +490,9 @@ def self_test():
         run([sys.executable, "-c", "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123','sub'); "
              "os.makedirs(d); open(os.path.join(d,'held.sock'),'w').close()"], grace=0.5)
     shown = said.getvalue()
-    if not re.search(r"\.tmpAbC123: made \S+Z, last changed \S+Z", shown) or "sub/held.sock" not in shown:
+    # Linux's stat has no birth time, so there the line says the time is unknown; macOS, where CI's shards run, has one.
+    made = r"made \S+Z" if getattr(os.lstat(os.curdir), "st_birthtime", None) else r"made at an unknown time"
+    if not re.search(rf"\.tmpAbC123: {made}, last changed \S+Z", shown) or "sub/held.sock" not in shown:
         failures.append(f"a leftover's contents and times are reported: {shown!r}")
     # A runner's own tmux config (ov-1091). The runner and its engine agents
     # write `farcooler-<install>.tmux.conf` into the TMPDIR they were started

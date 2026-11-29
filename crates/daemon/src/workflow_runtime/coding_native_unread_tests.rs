@@ -98,10 +98,9 @@ async fn a_landing_gate_keeps_a_native_builds_pane_until_it_resumes_and_finishes
         let script = r#"#!/bin/sh
 if [ "$PPID" = "$FC_PROBE_OWNER" ] && [ "$5" = display-message ]; then
     case "$9" in '#{pane_dead}'*)
-        count="$FC_PROBE_DIR/$2"
-        n=$(cat "$count" 2>/dev/null || echo 0)
-        if [ "$n" -lt 2 ]; then
-            echo $((n + 1)) > "$count"
+        # mkdir takes one of the server's two failure slots atomically. A count read from a file another probe
+        # was rewriting read empty and let that probe through, so a scenario failed only once (ov-1539).
+        if mkdir "$FC_PROBE_DIR/$2.1" 2>/dev/null || mkdir "$FC_PROBE_DIR/$2.2" 2>/dev/null; then
             echo injected >> "$FC_PROBE_DIR/injected"
             echo 'error connecting to server (Interrupted system call)' >&2
             exit 1
