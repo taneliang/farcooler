@@ -631,7 +631,9 @@ def self_test():
         run([sys.executable, "-c", "import os; d=os.path.join(os.environ['TMPDIR'],'.tmpAbC123','sub'); "
              "os.makedirs(d); open(os.path.join(d,'held.sock'),'w').close()"], grace=0.5)
     shown = said.getvalue()
-    if not re.search(r"\.tmpAbC123\n\s+created \S+Z, last changed \S+Z", shown) or "sub/held.sock" not in shown:
+    # macOS exposes creation time through stat; Linux reports it as unknown.
+    created = r"\S+Z" if hasattr(os.lstat(tempfile.gettempdir()), "st_birthtime") else "an unknown time"
+    if not re.search(rf"\.tmpAbC123\n\s+created {created}, last changed \S+Z", shown) or "sub/held.sock" not in shown:
         failures.append(f"a leftover's contents and times are reported: {shown!r}")
     # A runner's own tmux config (ov-1091). The runner and its engine agents
     # write `farcooler-<install>.tmux.conf` into the TMPDIR they were started

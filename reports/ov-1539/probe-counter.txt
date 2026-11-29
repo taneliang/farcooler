@@ -1,0 +1,25 @@
+ov-1539 group N: the native gate test's tmux wrapper, its injection logic run alone with 'true' for tmux, 300 trials each.
+old = file counter (cat, then echo >); new = mkdir slots. Columns: trials, injections; want 2.
+
+== 2 probes at once
+-- old
+ 300 2
+-- new
+ 300 2
+
+== 3 probes at once, then 1
+-- old
+  12 2
+ 225 3
+  63 4
+-- new
+ 300 2
+
+== 2 probes at once, 1500 trials, load average about 5
+-- old
+   1 1
+1499 2
+-- new
+1500 2
+
+An earlier 300-trial run of '2 probes at once' while load was about 20: old 3 trials with 1 injection, 297 with 2; new 300 with 2.

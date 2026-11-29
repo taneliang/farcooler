@@ -25,8 +25,9 @@ I scanned the last 100 `ci.yml` runs on `main`, from 2026-11-19 15:13 to 2026-11
 | I | A `.tmpXXXXXX` folder was left in TMPDIR. Found during the soak: a grouped landing test ended while the engine was still deleting a candidate branch with `git push` into the fixture's bare remote. | 2 found (10 on `main`, 2 in the soak) | **This ticket.** The tests' `until` waits for those deletions. |
 | J | answer_wake tests whose output gives no cause. The tests wait on a tmux stand-in, and the same process reads as group A are on their path. | 5 (5) | **Proposed ticket 2.** |
 | K | Workflow runtime tests whose failures print a state dump and no cause. | 4 (5) | **Proposed ticket 3.** |
-| L | Quarantined (ov-1220): provisioning ran out of git's 10 s budget on a loaded runner. | 1 (quarantined) | **This ticket.** The test waits 60 s for git; its quarantine line is removed. |
-| M | Quarantined (ov-1248): the landing gate's `GIT_` variables leaked into the test's control arm. | 1 (quarantined) | ov-1250 (b101a33ae) fixed it; **this ticket** removes the line that was left. |
+| L | Quarantined (ov-1220): provisioning ran out of git's 10 s budget on a loaded runner. | 1 (quarantined) | **This ticket.** The test waits 60 s for git. Its quarantine line stays, as ov-1544 set it on `main`. |
+| M | Quarantined (ov-1248): the landing gate's `GIT_` variables leaked into the test's control arm. | 1 (quarantined) | ov-1250 (b101a33ae) fixed it. Its quarantine line stays, as ov-1544 set it on `main`. |
+| N | Linux, seen in this branch's run: the native gate test's own `tmux` wrapper miscounted the probe failures it injects when two probes of one pane overlapped. | 1 (1) | **This ticket**, in the test's wrapper. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -135,11 +136,50 @@ Whether all ten leftovers on `main` were this cause can't be shown, because thei
 
 **Shown.** With this test's git budget set to 1 ms, it fails at "both builds are ready" ([`git-budget-1ms.txt`](git-budget-1ms.txt)).
 
-**The fix.** The test sets its thread's git budget (`git::TIMEOUT`, the per-thread override tests already use) to 60 s. The daemon keeps 10 s, and `git_keeps_its_ten_seconds` still checks that. The quarantine line is removed. It passed 40 runs of 40 while this Mac's load average rose to 17.
+**The fix.** The test sets its thread's git budget (`git::TIMEOUT`, the per-thread override tests already use) to 60 s. The daemon keeps 10 s, and `git_keeps_its_ten_seconds` still checks that. It passed 40 runs of 40 while this Mac's load average rose to 17.
 
 ### M: the quarantined planted-hook test (ov-1248)
 
-`a_planted_hook_is_refused_with_the_pins_off` failed every time under the landing gate, never at random. ov-1250 found the cause: the gate exported `GIT_OPTIONAL_LOCKS=0` and a `GIT_CONFIG_*` pin, and they reached the test's unguarded control arm, so the planted hook never ran. It fixed that on Nov 15 (b101a33ae) and added the regression check `the_control_ignores_the_runners_git_environment`, which runs the test under those variables. The quarantine line was simply never removed. I removed it. The test and its check each passed 40 of 40 under the same load.
+`a_planted_hook_is_refused_with_the_pins_off` failed every time under the landing gate, never at random. ov-1250 found the cause: the gate exported `GIT_OPTIONAL_LOCKS=0` and a `GIT_CONFIG_*` pin, and they reached the test's unguarded control arm, so the planted hook never ran. It fixed that on Nov 15 (b101a33ae) and added the regression check `the_control_ignores_the_runners_git_environment`, which runs the test under those variables. The quarantine line was simply never removed. The test and its check each passed 40 of 40 under the same load.
+
+### The quarantine lines stay
+
+This branch first removed the ov-1220 and ov-1248 lines from `.config/quarantine.txt`. ov-1544 then changed the same lines on `main` (10327971d moved both expiries to 2026-12-06), and the orchestrator asked this branch to leave that file as `main` has it. It now matches `origin/main` exactly. The fixes above stay; removing the lines is ov-1544's to do.
+
+### N: the native gate test's probe counter (Linux)
+
+Run 46216774384, the soak's first run on 06084189a, failed Linux shard 2/4 (job 141203741252):
+
+```
+panicked at crates/daemon/src/workflow_runtime/coding_native_unread_tests.rs:123:9:
+both pane probes failed in all four native gate scenarios
+  left: 7
+ right: 8
+```
+
+`a_landing_gate_keeps_a_native_builds_pane_until_it_resumes_and_finishes` puts a `tmux` wrapper on `PATH`. The wrapper fails the first two `#{pane_dead}` probes of each scenario's server, and the test checks that it failed 8 in all. It counted with a file: `n=$(cat count)`, then `echo $((n + 1)) > count`. Two probes of one pane can overlap, because the engine's turn loop, `native_control` and the test's own `pane_life` each probe. A probe that read the file while the other was rewriting it read an empty `n`. Then `[ "" -lt 2 ]` is false, and that probe went through to tmux uninjected. If no third probe came, the scenario failed only once. This is the test's fixture, not the engine.
+
+**Shown.** I ran the wrapper's logic on its own, with `true` in place of tmux ([`probe-counter.txt`](probe-counter.txt)):
+
+| Probes of one server | Load average | Trials | Old counter: injections | `mkdir` slots: injections |
+| --- | --- | --- | --- | --- |
+| 2 at once | about 20 | 300 | **1 in 3 trials**, 2 in 297 | 2 in all |
+| 2 at once | about 7 | 300 | 2 in all | 2 in all |
+| 2 at once | about 5 | 1500 | **1 in 1 trial**, 2 in 1499 | 2 in all |
+| 3 at once, then 1 | about 20 | 300 | **3 in 209, 4 in 45**, 2 in 46 | 2 in all |
+| 3 at once, then 1 | about 7 | 300 | **3 in 225, 4 in 63**, 2 in 12 | 2 in all |
+
+A single injection is CI's `left: 7`. Over-injection fails the same check the other way.
+
+**The fix.** The wrapper takes one of two failure slots with `mkdir`, which is atomic, so each server is failed exactly twice however its probes overlap. The test passed 20 of 21 local runs while this Mac's load average was 20–24, each with exactly 8 injections. The other run failed at line 121, where the child test exited unsuccessfully. I did not keep that run's output, and 18 more runs did not repeat it.
+
+`a_landing_gate_keeps…` never failed in the 49 failed Linux test jobs of the last 60 `main` runs, so this is rare.
+
+### The leak check's self-test on Linux
+
+The same run failed the `Rust (ubuntu-24.04)` job (141204614398) in `test-leak-check.py --self-test`, a check this branch added: "a leftover's contents and times are reported". Linux's `os.lstat` has no `st_birthtime`, so the line says "made at an unknown time", and the self-test demanded a time. It now demands a birth time only where the platform's `stat` has one. It passes on this Mac, and with `st_birthtime` hidden as on Linux.
+
+The run's third failure, `Swift (AgentKit + Mac tests)` (141202636397: `KeyRefusedMacTests.swift:673` and a 120 s time limit in `CancelledReadTests`), is in Mac app tests this branch does not touch.
 
 ## Soak on a branch
 
@@ -184,6 +224,7 @@ Every test passed in all four rounds. Round 4 failed both shards only on a lefto
 
 - I did not change any production deadline (proposed ticket 1).
 - The macOS shards have not passed 20 runs in a row. Three passed, the fourth failed on group I, and the soak on the fix (run 46216774384) has only started.
+- Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
 - I could not show that all ten `.tmpXXXXXX` leftovers on `main` were group I's cause, because they were deleted unread.
 - Tests that this Mac cannot run were not run here: `the_native_launch_refuses_the_quarantined_binary_behind_an_npm_codex_launcher` needs Rosetta.
