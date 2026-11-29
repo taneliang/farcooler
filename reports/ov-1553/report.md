@@ -58,3 +58,19 @@ The VM is aarch64. CI is x86_64 `ubuntu-latest`, so the walk step on this branch
 
 - **Real Safari was not driven.** `safaridriver` needs Allow Remote Automation turned on, and it would take over a Safari window on the owner's desktop. Safari also can't be pointed at the walk's routed `app.canary.farcooler.com`, which needs Playwright's request routing. Playwright's macOS WebKit uses the same engine with WebAuthn and WebRTC available, and it passes.
 - No WebKit walk moved to a macOS CI job. None is needed: with the fix, Linux WebKit connects in all four walks.
+
+## Landing gate, second round
+
+The first landing gate failed in `csp-check.mjs --fake-daemon` at line 1855. That is the altered-pin step: it waits up to 120 s for the host-key sentence, and when it timed out the page showed `#page=terminals`. The change on this branch can't reach that step:
+
+- `csp-check.mjs` doesn't import `walk-parts.mjs`, which is where the stand-in lives.
+- The stand-in only runs when `typeof PublicKeyCredential !== 'function'`, and that is never true in Chromium.
+
+The same step passed on main's CI run 46231618141, where the only failure was the WebKit walk this ticket fixes. The machine's load average was between 28 and 58 during the gate.
+
+I reran it with `scripts/lane-gate.py --landing --only web` on HEAD 20979fb0c once the load was below 20. All 24 web steps passed, and csp-check printed "an altered pin was refused with the host-key sentence, without a touch". My reading is a timeout under load, not a regression. No code changed in this round.
+
+Two other failures in the local reruns came from this machine, not the branch:
+
+- An x86_64 nvm Node on `PATH` gave "Bad CPU type". The rerun used arm64 Node 24.
+- `heavy_lock.py --self-test` failed its 0.6 s "says so" check at load 58.
