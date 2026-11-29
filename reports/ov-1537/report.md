@@ -91,7 +91,7 @@ This follows "clean cutover, no side-by-side". If the Mac app has to keep tunnel
 
 **Linkage.** The shipping command (`cargo build --release -p farcooler-cli -p farcooler-daemon --bins --features farcooler-daemon/tailcat`, with a freshly built archive) links. `farcooler` has no `tailscale.com/` strings; `farcoolerd` has 7,041.
 
-**Checks run** again after rebasing onto `77d5ec65d`, which adds only a report:
+**Checks run** again after rebasing onto `77d5ec65d`, which adds only a report. A last rebase onto `10327971d` (ov-1544) brought no Rust changes, so only the script checks and lints were repeated after it:
 
 - `cargo nextest` on `farcooler-cli`, `-client`, `-tailcat`, `-ceremony` and `-transport`: 1,390 passed, 5 skipped. One passing `farcooler-ceremony` test was flagged leaky.
 - Clippy with `-D warnings` on those five, and on the daemon with `--features tailcat`.
@@ -105,10 +105,6 @@ This follows "clean cutover, no side-by-side". If the Mac app has to keep tunnel
 - The Swift and Android tests.
 - `scripts/tunnel-e2e.sh`. Its test file passes clippy with `--features tailcat`.
 - Linux.
-
-## Also on this branch
-
-By the orchestrator's ruling of Nov 29, the two entries in `.config/quarantine.txt` that expired that day now expire on 2026-12-06 (ov-1220, ov-1248). The tests themselves are ov-1539's.
 
 ## Left for later tickets
 
