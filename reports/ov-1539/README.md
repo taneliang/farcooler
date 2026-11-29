@@ -196,7 +196,7 @@ Each round waits for both shards, then reruns. It stops at the first failure ([`
 
 Every test passed in all four rounds. Round 4 failed both shards only on a leftover `.tmpXXXXXX` folder, which is group I. The new leak-check details traced it, and this ticket now fixes it.
 
-**The 20-in-a-row soak is not done.** The fix (06084189a) is pushed to `landing/ov-1539` and started a new run, 46216774384. A full soak takes about 25 minutes a round, so 20 rounds take about 8 hours. The orchestrator asked me to finish so review can start, so I stopped here. To continue: `python3 -I reports/ov-1539/tools/soak.py <owner/repo> 46216774384 20 soak.jsonl`. It reruns only the macOS archive build and its two shards, one round at a time.
+**The 20-in-a-row soak is running.** The first run on the group I fix, 46216774384 (06084189a), passed both macOS shards (jobs 141205864303 and 141205864312). It failed on Linux and in the leak check's self-test, which groups N and the self-test section above fix. The soak restarted on 3eab65231 as run **46229044853**, driven by `tools/soak.py` (pid 49564 on this Mac, started Nov 29 05:24 UTC). It appends one row per round to [`soak-46229044853.jsonl`](soak-46229044853.jsonl) and stops at the first failing round or after 20 passes. A round takes about 25 minutes, so 20 rounds end around 14:00 UTC. The rows are the evidence for the acceptance line. Commit the file once it has 20 rows with `passed_in_a_row` at 20, and stop the pid if the branch changes first.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -223,7 +223,7 @@ Every test passed in all four rounds. Round 4 failed both shards only on a lefto
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The macOS shards have not passed 20 runs in a row. Three passed, the fourth failed on group I, and the soak on the fix (run 46216774384) has only started.
+- The macOS shards have not yet passed 20 runs in a row. On 46201901390 three passed and the fourth failed on group I. The soak on all the fixes, run 46229044853, was running when I committed.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
 - I could not show that all ten `.tmpXXXXXX` leftovers on `main` were group I's cause, because they were deleted unread.
