@@ -58,6 +58,8 @@ Line numbers are at the base commit, `0c75eead5`.
 | Node key | `Ceremony/MacNodeIdentity.swift:230`, `:242` | minting fails and returns no key |
 | Granted runners | `Ceremony/TunnelRunners.swift:67`, `:74` | storing and forgetting fail |
 
+**Mac tests removed.** The first landing gate failed in `swift-tests` on two tests in `apps/macos/Tests/CeremonyTests/TunnelJoinTests.swift`: `theBlockTheJoinWritesIsOneRealSshRunsAndTheCLIFindsTheRunnerItStored` and `aRunnerThatWasNeverStoredIsNamedAsUnknownByTheSamePath`. Each had real `ssh` run this CLI's `runner pipe`, so both are removed, with the helpers only they used. Nothing replaces them. The file's tests of the finished sheet, the stable link and the config block stay. The Mac app's Swift sources are unchanged.
+
 The iOS and Android apps never ran the pipe. They dial with Tailcat linked into their own core.
 
 ## What stops working
@@ -99,10 +101,12 @@ This follows "clean cutover, no side-by-side". If the Mac app has to keep tunnel
 - Run these with the `FARCOOLER_*` variables unset. Inside an engine step they leak into the tests: with them set, 12 of the 1,390 failed (hook and held-permission tests). `landing-policy-test.py` was also seen failing on `FARCOOLER_BASE`.
 - Run `macos-bundle-native-test.py` without `CARGO_TARGET_DIR`. It looks for its output under the worktree's `target/`.
 
+**After removing the two Mac tests**, the gate's `swift-tests` job passed at `660dbc6c2`: `apps/macos/test.sh` ran 4,065 Swift Testing tests and 16 XCTest tests.
+
 **Not run:**
 
-- `build-app.sh` as a whole (no Swift file changed).
-- The Swift and Android tests.
+- `build-app.sh` as a whole (no Swift source changed).
+- The Android tests.
 - `scripts/tunnel-e2e.sh`. Its test file passes clippy with `--features tailcat`.
 - Linux.
 
