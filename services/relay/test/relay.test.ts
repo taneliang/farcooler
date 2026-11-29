@@ -170,6 +170,10 @@ function watchFetch(reply: (call: Call) => Response | Promise<Response> = ok): C
   const calls: Call[] = []
   vi.stubGlobal('fetch', async (input: any, init: any = {}) => {
     const url = typeof input === 'string' ? input : input.url
+    // Built for real, so the runtime refuses here what it would refuse on a
+    // deploy: `redirect: 'error'` threw on every Web Push and a bare stub took
+    // it (ov-1545).
+    new Request(input, init)
     if (url.includes('/sso/jwks/')) return new Response(JSON.stringify({ keys: [publicJwk] }))
 
     const call: Call = {
@@ -7634,6 +7638,13 @@ describe('Web Push for Needs You', () => {
     expect(sent.body).toBeNull()
     expect(sent.headers.authorization).toMatch(/^vapid t=[\w.-]+, k=/)
     expect(sent.headers.topic).toBe('needs-you')
+    // Who is sending, which Apple checks (RFC 8292 §2.1). Exactly these three
+    // claims: a push service learns nothing about the account or the item.
+    const claims = JSON.parse(atob(sent.headers.authorization.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')))
+    expect(claims).toEqual({ aud: 'https://fcm.googleapis.com', exp: expect.any(Number), sub: 'https://farcooler.com' })
+    // How long the push service holds the wake-up for a browser it can't reach:
+    // a day, so a phone offline overnight still gets it (ov-1545).
+    expect(sent.headers.ttl).toBe(String(24 * 60 * 60))
     await send('/v1/account/web-push/remove', { endpoint }, mine)
     await send('/v1/notify', { kind: 'task', event: 'decision', title: 'private choice' }, 'mine')
     expect(destinations()).toHaveLength(1)
