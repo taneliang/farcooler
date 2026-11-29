@@ -62,6 +62,23 @@ With the `=`, it passes.
 Not checked: the workflow itself, signing with the real key, the R2 upload, and
 `runner install --from` against a Linux host.
 
+## Landing gate: expired quarantine entries
+
+The first landing gate failed in `quarantine-test.py`. Both lines in
+`.config/quarantine.txt` expired on 29 November. This ticket didn't cause it,
+and `origin/main` had the same two lines. I removed them instead of renewing:
+
+- **Planted hook (ov-1248, done):** ov-1250 (`b101a33ae`) fixed the cause and
+  added `the_control_ignores_the_runners_git_environment`.
+- **Two tickets, two models (ov-1220, cancelled as an engine run; its history
+  says the work landed):** `67627cab8` and `f1c0e3d80` are in this tree. The
+  line was added for a provision race on 15 November and never removed.
+
+On this Mac each test passed 200 of 200 runs, eight at a time. The hook test
+passed another 200 under the gate's git environment. One-minute load at the end
+of each batch was between 6 and 15. That doesn't rule out a rarer flake at higher
+load.
+
 ## After landing
 
 When the Canary run's **Standalone Mac runner** job is green, link it here.
