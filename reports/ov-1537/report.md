@@ -66,7 +66,8 @@ On a Mac whose app carries this CLI:
 
 - Existing `~/.ssh/config` blocks with `runner pipe` fail, in `ssh`, `git`, editors and the app. The error is clap's "unrecognized subcommand".
 - The app can't add a tunneled runner or make its tunnel key.
-- To keep such a runner, replace its `ProxyCommand` and `KnownHostsCommand` lines with a `HostName` and `Port`, and pin its host key in known_hosts.
+- To keep such a runner, write your own `Host` block under a name the app doesn't use, with a `HostName` and `Port`, and pin its host key in known_hosts. Don't edit or copy the app's block: the app manages it, and it sends the known_hosts files to `/dev/null`.
+- `docs/runners.md` now says this too.
 - `runners.json` is left on disk and nothing in the CLI reads it. It holds a tunnel private key, and this change doesn't touch it.
 
 This follows "clean cutover, no side-by-side". If the Mac app has to keep tunneled runners until it is removed, hold this change until then.
@@ -82,18 +83,21 @@ This follows "clean cutover, no side-by-side". If the Mac app has to keep tunnel
 - `ssh -G` shows no `proxycommand` line.
 - `runner --help` lists none of the seven commands, and each is an unrecognized subcommand.
 
+**Not exercised:** `runner install` against the test runner. It never ran the pipe, and it runs the same system `ssh` with the same config as the plain `ssh` step.
+
 **Seen failing.** Before the change, `runner pipe` was still a command, and two commands ran `ssh` four times. With `remote::exec` broken on purpose, it failed with `the runner's CLI never ran`.
 
 **"Real runner" here means one on this Mac**, with `ssh` over loopback. No second machine was used. The test replaces `ssh` on `PATH` only to log its arguments and pass `-F`.
 
 **Linkage.** The shipping command (`cargo build --release -p farcooler-cli -p farcooler-daemon --bins --features farcooler-daemon/tailcat`, with a freshly built archive) links. `farcooler` has no `tailscale.com/` strings; `farcoolerd` has 7,041.
 
-**Checks run:**
+**Checks run** again after rebasing onto `77d5ec65d`, which adds only a report:
 
-- `cargo nextest` on `farcooler-cli`, `-client`, `-tailcat`, `-ceremony` and `-transport`: 1,390 passed, 5 skipped.
+- `cargo nextest` on `farcooler-cli`, `-client`, `-tailcat`, `-ceremony` and `-transport`: 1,390 passed, 5 skipped. One passing `farcooler-ceremony` test was flagged leaky.
 - Clippy with `-D warnings` on those five, and on the daemon with `--features tailcat`.
 - `macos-bundle-native-test.py`, `landing-policy-test.py`, `landing-gate-test.py`, `rust-select-test.py`, `lane-gate.py --self-test`, `actionlint.sh`, and the file size, daemon layer, copy, doc comment, test window, swallowed call, fresh script and shared core lints.
-- `landing-policy-test.py` fails inside an engine step because `FARCOOLER_BASE` is set. All 26 tests pass with the `FARCOOLER_*` variables unset.
+- Run these with the `FARCOOLER_*` variables unset. Inside an engine step they leak into the tests: with them set, 12 of the 1,390 failed (hook and held-permission tests). `landing-policy-test.py` was also seen failing on `FARCOOLER_BASE`.
+- Run `macos-bundle-native-test.py` without `CARGO_TARGET_DIR`. It looks for its output under the worktree's `target/`.
 
 **Not run:**
 
@@ -101,6 +105,10 @@ This follows "clean cutover, no side-by-side". If the Mac app has to keep tunnel
 - The Swift and Android tests.
 - `scripts/tunnel-e2e.sh`. Its test file passes clippy with `--features tailcat`.
 - Linux.
+
+## Also on this branch
+
+By the orchestrator's ruling of Nov 29, the two entries in `.config/quarantine.txt` that expired that day now expire on 2026-12-06 (ov-1220, ov-1248). The tests themselves are ov-1539's.
 
 ## Left for later tickets
 

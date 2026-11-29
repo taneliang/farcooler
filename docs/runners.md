@@ -50,6 +50,13 @@ Three consequences worth understanding before anything else:
   and leaves its `~/.ssh/config` alone. A device too old to carry a node key is
   granted addresses only.
 
+  The Mac's part of this has ended. The CLI no longer has `runner pipe` or the
+  commands that kept its keys (ov-1537), so a Mac with this CLI can't mint a
+  node key or use the tunnel. For a runner it reached that way, write your own
+  `Host` block, under a name the app doesn't use, with a `HostName` and `Port`
+  that `ssh` can reach. Don't copy the app's block: it sends the known_hosts
+  files to `/dev/null`. Check the runner's host key before you trust it.
+
   The route is real and its cost is worth
   reading before you rely on it. Either way, `--runner` is SSH: this is the
   apps' route, not the command line's.
