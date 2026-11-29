@@ -175,6 +175,26 @@ impl Exec {
         Ok(self.branch_on_remote(&identity, &reference, &log("after")).await? == OnRemote::Absent)
     }
 
+    /// Whether a deletion of one of this runtime's branches is running now.
+    #[cfg(test)]
+    pub(super) fn candidate_deletion_running(&self) -> bool {
+        let ledgers = self.candidate_ledgers();
+        deleting().lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter()
+            .any(|(path, retry)| retry.is_none() && path.starts_with(&ledgers))
+    }
+    /// Start deleting every ended group's branch, then wait until none of this runtime's deletions is running.
+    /// The tests' `until` ends with this: a test's `TempDir` dropped under a live `git push` into its bare remote
+    /// cannot be removed, and the leak check failed the shard (ov-1539).
+    #[cfg(test)]
+    pub(super) async fn settle_candidate_deletions(&self) {
+        self.sweep_candidate_branches();
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
+        while self.candidate_deletion_running() {
+            assert!(std::time::Instant::now() < deadline, "a candidate branch deletion never finished");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     /// Start deleting the branch of every group that has ended, off the dispatch loop: a slow remote never holds it
     /// up. A deletion that fails waits `DELETE_BACKOFF`, then the next pass tries again. Its record goes only once
     /// the remote no longer has the branch and the group is still over.

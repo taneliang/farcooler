@@ -701,6 +701,9 @@ async fn workflow_coding_a_started_ticket_tells_its_agent_which_ticket_it_is() {
 #[tokio::test]
 async fn workflow_coding_two_tickets_start_with_different_models_and_each_build_launches_its_own() {
     use farcooler_protocol::{workflow_commands::{Action, Mutation}, workflow_config::AdapterConfiguration};
+    // One pump must provision both runs. A git past the daemon's ten seconds on a loaded runner left a run's
+    // provision unfinished and the test failed at "both builds are ready" (ov-1252, ov-1539): wait like a person.
+    crate::git::TIMEOUT.with(|t| t.set(Some(std::time::Duration::from_secs(60))));
     let (dir, runtime) = configured(false, "pass").await;
     let published = runtime.coding.clone().unwrap();
     let mut definition = published.definition().unwrap();

@@ -29,6 +29,24 @@ async fn a_batched_push_template_sends_tickets_that_queue_together_in_one_push()
     assert_eq!(outbox(&runtime, StageKind::Run), 2, "and one gate judged the pair");
 }
 
+/// An ended group's branch deletion runs off the dispatch loop, so `until` waits for it: a test that ended under a
+/// live `git push` into the fixture's remote could not remove its directory, and the leak check failed the shard
+/// (ov-1539). A held `packed-refs.lock` keeps the deletion running through git's one-second retry.
+#[tokio::test]
+async fn until_returns_only_once_an_ended_groups_branch_deletion_has_finished() {
+    let (_dir, mut runtime) = lander("pass").await;
+    let definition = built(&runtime, &plan(Template::BatchedPush, vec![Gate::Command(1)]));
+    let landing = runtime.coding.as_ref().unwrap().landing.clone().unwrap();
+    let lock = landing.repository.join("packed-refs.lock");
+    std::fs::write(&lock, b"").unwrap();
+    at_join(&mut runtime, "one", &definition).await;
+    assert!(command(&runtime, Command::Queue { item: "one".into() }).result.is_ok());
+    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    assert!(!runtime.exec.candidate_deletion_running(), "a deletion was still pushing into the remote");
+    assert_eq!(runtime.exec.ended_candidate_branches().unwrap().len(), 1, "the held lock made the deletion fail, so it ran");
+    std::fs::remove_file(&lock).unwrap();
+}
+
 #[tokio::test]
 async fn a_per_ticket_push_template_lands_each_ticket_on_its_own() {
     let (_dir, mut runtime) = lander("pass").await;
