@@ -247,7 +247,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. The soak history above records the completed rounds.
+- The 20-consecutive-pass acceptance item is open. Run 46274303848 reached one consecutive pass after the cancellation. Attempt 4 began on the previously published branch, with shard jobs 142129549973 and 142129549912. The approval reviewer rejected pushing the rebased branch to GitHub, so the rebased tip has local verification only.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
