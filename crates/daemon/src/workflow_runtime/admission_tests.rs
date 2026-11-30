@@ -101,6 +101,10 @@ device_authority_changes! {
 
 #[tokio::test]
 async fn workflow_held_queue_orchestrator_proof_changes_refuse_without_writes() {
+    crate::proc_table::WAIT_FOR_TOPOLOGY.scope((), held_queue_orchestrator_proof()).await;
+}
+
+async fn held_queue_orchestrator_proof() {
     use farcooler_store::{models::{TerminalRole, TerminalUpdate}, claude_logins::TerminalLogin};
     for change in 0..5 {
         let (_dir, svc, repo) = crate::test_support::fixture().await;
