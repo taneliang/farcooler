@@ -1,10 +1,14 @@
 import json,re,os,collections
 ansi=re.compile(r'(\x1b|\^\[)\[[0-9;]*m')
-fails=json.load(open('macfail.json'))
+from pathlib import Path
+
+scratch = Path(os.environ['FARCOOLER_SCRATCH'])
+fails=json.load(open(scratch / 'macfail.json'))
 rows=[]
 for f in fails:
-    p=f'logs/{f["jobid"]}.log'
-    L=[ansi.sub('',l.split('\t',2)[-1][29:]).rstrip() for l in open(p,errors='replace')] if os.path.getsize(p) else []
+    if f['concl'] != 'failure': continue
+    p=scratch / f'logs/{f["jobid"]}.log'
+    L=[ansi.sub('',l.split('\t',2)[-1][29:]).rstrip() for l in open(p,errors='replace')]
     si=[i for i,l in enumerate(L) if re.match(r'\s+Summary \[',l)]
     tests=[]
     if si:
@@ -25,7 +29,7 @@ for f in fails:
             k=i+1
             while k<len(L) and L[k].startswith('  '): leak.append(L[k].strip()); k+=1
     rows.append(dict(f,tests=tests,leak=leak,summary=L[si[-1]].strip() if si else ''))
-json.dump(rows,open('rows.json','w'),indent=1)
+json.dump(rows,open(scratch / 'rows.json','w'),indent=1)
 for r in rows:
     print(r['run'],f"a{r['attempt']}/{r['maxattempt']}",r['final'],r['job'][-4:-1],r['concl'],r['summary'][:60])
     for t in r['tests']: print('   ',t['kind'],t['secs'],t['test'],t['loc'])
