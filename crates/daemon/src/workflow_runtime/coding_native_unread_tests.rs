@@ -158,7 +158,11 @@ async fn native_gate_scenarios() {
             _ = tokio::time::sleep(Duration::from_secs(2)) => {}
         }
         let owner: NativeOwner = serde_json::from_slice(&std::fs::read(runtime.exec.native_path(&binding, "owner")).unwrap()).unwrap();
-        assert_eq!(server(&runtime.root, &binding).pane_life(&owner.pane, owner.terminal).await.unwrap(), farcooler_tmux::PaneLife::Live);
+        // Read the real pane inventory so the assertion cannot consume a
+        // display-message failure reserved for the engine's liveness probes.
+        let panes = server(&runtime.root, &binding).list_tagged_panes().await.unwrap();
+        assert!(panes.iter().any(|pane| pane.pane_id == owner.pane && pane.terminal_id == owner.terminal && !pane.dead),
+            "{agent} builder's pane was not live (gate first: {gate_first}): {panes:?}");
         let heartbeat = dir.path().join("heartbeat");
         let held = std::fs::read(&heartbeat).ok();
         tokio::select! {
