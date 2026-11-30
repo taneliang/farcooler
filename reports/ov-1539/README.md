@@ -267,6 +267,10 @@ The test stops a real tmux server and exercises fallback PID discovery and SIGKI
 
 All 107 tmux tests passed under both leak guards (nextest `b7b9cae1-58c1-4ffc-b5ba-171511ea4108`). The stopped-server test completed in 1.814 seconds. It passed 20 of 20 local repetitions with eight load processes as the one-minute load average rose from 7.06 to 23.63 (nextest `684ec932-9d4b-4c28-9667-2c7ee6136e72`). The guards reported no leaks and all eight load processes were stopped by PID.
 
+### Soak with the group Q and native-gate fixes
+
+`landing/ov-1539` advanced to `e8e4f0757`. The count on that revision starts at zero. [CI run 46539372131](https://github.com/taneliang/farcooler/actions/runs/46539372131)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -302,7 +306,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46520700880 reached two consecutive passes with group P. The latest soak must also cover the group Q and native-gate fixture changes.
+- The 20-consecutive-pass acceptance item is open. Run 46520700880 reached two consecutive passes with group P. Run 46539372131 covers the group Q and native-gate fixture changes.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
