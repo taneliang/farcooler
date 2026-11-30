@@ -28,6 +28,7 @@ I scanned the last 100 `ci.yml` runs on `main`, from 2026-11-19 15:13 to 2026-11
 | L | Quarantined (ov-1220): provisioning ran out of git's 10 s budget on a loaded runner. | 1 (quarantined) | **This ticket.** The test waits 60 s for git. Its quarantine line stays, as ov-1544 set it on `main`. |
 | M | Quarantined (ov-1248): the landing gate's `GIT_` variables leaked into the test's control arm. | 1 (quarantined) | ov-1250 (b101a33ae) fixed it. Its quarantine line stays, as ov-1544 set it on `main`. |
 | N | Linux, seen in this branch's run: the native gate test's own `tmux` wrapper miscounted the probe failures it injects when two probes of one pane overlapped. | 1 (1) | **This ticket**, in the test's wrapper. |
+| O | macOS, seen in this branch's soak: a test made a git budget run out midway by timing alone, a 0.4 s `ls-files` against 0.7 s. | 1 (1) | **This ticket.** The second file's git hangs, so the budget always runs out there. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -180,6 +181,22 @@ A single injection is CI's `left: 7`. Over-injection fails the same check the ot
 The same run failed the `Rust (ubuntu-24.04)` job (141204614398) in `test-leak-check.py --self-test`, a check this branch added: "a leftover's contents and times are reported". Linux's `os.lstat` has no `st_birthtime`, so the line says "made at an unknown time", and the self-test demanded a time. It now demands a birth time only where the platform's `stat` has one. It passes on this Mac, and with `st_birthtime` hidden as on Linux.
 
 The run's third failure, `Swift (AgentKit + Mac tests)` (141202636397: `KeyRefusedMacTests.swift:673` and a 120 s time limit in `CancelledReadTests`), is in Mac app tests this branch does not touch.
+
+### O: a git budget that ran out midway by timing alone (macOS)
+
+The soak on 3eab65231 passed 7 rounds, then failed round 8 (run 46229044853 attempt 8, macOS shard 1/2, job 141286072844) on one test:
+
+```
+service::hook_file_tests::a_budget_that_runs_out_midway_never_leaves_the_skill_without_its_policy
+panicked at crates/daemon/src/service.rs:9163:9:
+the budget covered one file, and that file was the policy: policy false, skill false
+```
+
+A codex launch installs two skill files, the policy first, under one git budget. The test checks that when the budget runs out between them, the skill is never left without its policy. It made the budget run out there with timing alone. Each file's tracked check is four `/bin/sh` stand-ins, and its `ls-files` slept 0.4 s, against a 0.7 s budget. That left 0.3 s for the first file's four spawns. On a loaded runner they took longer, the budget ran out before the first file, and neither file was written. This is the same class as group C: a test giving work a fixed slice of real time. It never failed in the 100 `main` runs.
+
+**The fix.** The first `ls-files` answers at once. Every later one hangs (`exec sleep 30`) until the budget kills it. The first takes the only `mkdir answered` slot, which is atomic. The budget is now 5 s, which is only the room the first file's four quick spawns get. The budget always runs out at the second file, whatever the load. The test takes 5 s.
+
+**Shown** ([`budget-midway.txt`](budget-midway.txt)): the fixed test passed 20 runs of 20 back to back while this Mac's load average rose from 17 to 46, and no stand-in `sleep` was left running. With `install_project_skill` sorting the policy last instead of first, it fails with "policy false, skill true".
 
 ## Soak on a branch
 
