@@ -12,8 +12,18 @@ ARCHIVE = "Rust native test archive (macOS)"
 
 
 def api(path, method="GET"):
-    output = subprocess.check_output(["gh", "api", "-X", method, path], text=True)
-    return json.loads(output) if output else None
+    # GitHub can return a transient error while a job is still running. Retry
+    # status reads only so an uncertain rerun request cannot advance twice.
+    max_tries = 5 if method == "GET" else 1
+    for index in range(max_tries):
+        try:
+            output = subprocess.check_output(["gh", "api", "-X", method, path], text=True)
+        except subprocess.CalledProcessError:
+            if index + 1 == max_tries:
+                raise
+            time.sleep(min(15 * 2**index, 60))
+        else:
+            return json.loads(output) if output else None
 
 
 def wait_for_jobs(attempt):
@@ -61,6 +71,7 @@ def main():
                 "run": RUN,
                 "attempt": attempt,
                 "build": archive["conclusion"] if archive else None,
+                "build_job": archive["id"] if archive else None,
                 "shards": {
                     shard: [job["conclusion"], job["id"], job["started_at"], job["completed_at"]]
                     for shard, job in shards.items()
