@@ -106,7 +106,7 @@ pub fn reap_server(socket: &str) {
 /// must say where the socket is, or the lookup falls to `/tmp`, finds no
 /// server, and the real one outlives the test (ov-985).
 pub fn reap_server_in(socket: &str, tmpdir: Option<&std::path::Path>) {
-    reap_within(socket, tmpdir, Waits { ask: ASK, grace: GRACE });
+    reap_within(socket, tmpdir, Waits { ask: ASK, grace: GRACE, after_kill: GRACE });
 }
 
 /// How long the server is asked, and how long it gets after each signal.
@@ -114,6 +114,7 @@ pub fn reap_server_in(socket: &str, tmpdir: Option<&std::path::Path>) {
 struct Waits {
     ask: Duration,
     grace: Duration,
+    after_kill: Duration,
 }
 
 /// `reap_server_in` with its waits given: a test of a server that answers
@@ -129,10 +130,10 @@ fn reap_within(socket: &str, tmpdir: Option<&std::path::Path>, waits: Waits) {
     if wait_dead(pid, waits.grace) {
         return;
     }
-    for signal in [libc::SIGTERM, libc::SIGKILL] {
+    for (signal, grace) in [(libc::SIGTERM, waits.grace), (libc::SIGKILL, waits.after_kill)] {
         // SAFETY: a signal to a PID we read from this socket's own server.
         unsafe { libc::kill(pid, signal) };
-        if wait_dead(pid, waits.grace) {
+        if wait_dead(pid, grace) {
             return;
         }
     }
@@ -180,10 +181,14 @@ mod tests {
         // SAFETY: SIGSTOP to the server this test just started.
         unsafe { libc::kill(pid, libc::SIGSTOP) };
         let started = Instant::now();
-        // Every wait is spent here, so shorter ones than production's 3 s
-        // asks and 2 s graces: the path through them is the same. `lsof`,
-        // the fallback that finds the PID, keeps `ASK`.
-        let waits = Waits { ask: Duration::from_millis(500), grace: Duration::from_millis(300) };
+        // The stopped server spends the full pre-kill waits. After SIGKILL,
+        // poll for the PID to disappear with enough time for macOS to reap it
+        // under load. The final wait ends as soon as the PID is gone.
+        let waits = Waits {
+            ask: Duration::from_millis(500),
+            grace: Duration::from_millis(300),
+            after_kill: Duration::from_secs(10),
+        };
         reap_within(&socket, None, waits);
         assert!(!alive(pid), "a stopped server {pid} outlived reap_server");
         assert!(started.elapsed() < Duration::from_secs(20), "teardown was not bounded: {:?}", started.elapsed());

@@ -190,6 +190,10 @@ A single injection is CI's `left: 7`. Over-injection fails the same check the ot
 
 **The fix.** The wrapper takes one of two failure slots with `mkdir`, which is atomic, so each server is failed exactly twice however its probes overlap. The test passed 20 of 21 local runs while this Mac's load average was 20–24, each with exactly 8 injections. The other run failed at line 121, where the child test exited unsuccessfully. I did not keep that run's output, and 18 more runs did not repeat it.
 
+`a_landing_gate_keeps…` failed again locally in nextest `629eef4b-e7cb-4d91-994c-f8915c15c20e`. The child failed at line 161 with `TmuxUnavailable` while the test read the paused builder's pane. The assertion sent the same `display-message` liveness query as the engine from the same process, so it could consume an outstanding injection if the engine had yet to make both probes. The assertion now checks the same pane ID, terminal tag and live state through the tagged pane inventory. The wrapper still injects two liveness failures per scenario and the test still checks for eight total.
+
+The injected gate test, its uninstrumented companion and 15 related daemon tests passed under both leak guards (nextest `4c69bf07-6484-4bf2-9eff-2858f00fe389`).
+
 `a_landing_gate_keeps…` never failed in the 49 failed Linux test jobs of the last 60 `main` runs, so this is rare.
 
 ### The leak check's self-test on Linux
@@ -248,8 +252,20 @@ The completed rounds are in [`soak-46520700880.jsonl`](soak-46520700880.jsonl).
 | Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
 | --- | --- | --- | --- | --- | --- |
 | 46520700880 | 1 | pass (142208554918) | pass (142221587839) | cancelled (142221588061) | 0 |
+| 46520700880 | 2 | pass (142233619878) | pass (142240758732) | pass (142240758797) | 1 |
+| 46520700880 | 3 | pass (142257362637) | pass (142262178473) | pass (142262178757) | 2 |
 
 GitHub cancelled shard 2/2 of attempt 1 while it was queued. The job had no runner or steps. GitHub's annotations say a hosted runner did not acquire the job after multiple attempts and identify macOS arm64 capacity constraints. The soak restarted at zero on the same commit. [Cancelled shard job 142221588061](https://github.com/taneliang/farcooler/actions/runs/46520700880/job/142221588061)
+
+Both shards passed attempts 2 and 3 with the group P fix. The next soak starts at zero because it includes the group Q fix and the native-gate fixture update.
+
+### Q. The stopped tmux server's post-SIGKILL wait
+
+Main run 46504686610, attempt 6, failed macOS shard 2/2 on `reap::tests::a_server_that_ignores_kill_server_is_ended_by_pid`. The test took 2.481 seconds and panicked with `tmux server 67573 on reap-stopped-67570 survived SIGKILL`. The other 1,887 tests passed and the guards found no leftover. The same test passed in 2.309 seconds on attempt 7. [Failed job 142240485336](https://github.com/taneliang/farcooler/actions/runs/46504686610/job/142240485336) · [Passing job 142258606641](https://github.com/taneliang/farcooler/actions/runs/46504686610/job/142258606641)
+
+The test stops a real tmux server and exercises fallback PID discovery and SIGKILL. It gave each signal a 300 ms grace. The panic shows the PID was still observable at the end of that grace. The log cannot distinguish delayed signal handling from delayed PID reaping. The test now gives PID disappearance up to 10 seconds after SIGKILL and returns as soon as the PID is gone. Its shortened waits before SIGKILL and the 20-second overall assertion still exercise bounded teardown. The production reaper uses its existing two-second grace for each signal.
+
+All 107 tmux tests passed under both leak guards (nextest `b7b9cae1-58c1-4ffc-b5ba-171511ea4108`). The stopped-server test completed in 1.814 seconds. It passed 20 of 20 local repetitions with eight load processes as the one-minute load average rose from 7.06 to 23.63 (nextest `684ec932-9d4b-4c28-9667-2c7ee6136e72`). The guards reported no leaks and all eight load processes were stopped by PID.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -286,7 +302,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46520700880 is the first soak on the group P fix.
+- The 20-consecutive-pass acceptance item is open. Run 46520700880 reached two consecutive passes with group P. The latest soak must also cover the group Q and native-gate fixture changes.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
