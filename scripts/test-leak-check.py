@@ -130,7 +130,7 @@ if [ -n "${NEXTEST_DYLD_FALLBACK_LIBRARY_PATH:-}" ]; then
 fi
 case " $* " in *" --list "*) exec "$@" ;; esac
 name=$$
-while [ -e "$FC_LEAK_BASE/$name" ]; do name=$name+; done
+while [ -e "$FC_LEAK_BASE/$name" ]; do name=${name}_; done
 if mkdir "$FC_LEAK_BASE/$name" 2>/dev/null; then
   if [ -n "${NEXTEST_TEST_NAME:-}" ]; then
     who="test ${NEXTEST_BINARY_ID:-} $NEXTEST_TEST_NAME"
@@ -557,6 +557,15 @@ def self_test():
         text = said.getvalue()
         if (rc != 0) != bool(want_rc) or any(w not in text for w in wanted) or any(w in text for w in unwanted):
             failures.append(f"{what}: exit {rc}, said {text!r}")
+    # The system reuses process ids, so a test can find its folder's name taken.
+    # Its TMPDIR must still hold only what the daemon takes in a stand-in path
+    # (`stand_in_program`): letters, digits and `/._-`. `exec` keeps the id.
+    body = ("import os, re, sys; os.rmdir(os.path.join(os.environ['FC_LEAK_BASE'], str(os.getpid()))); "
+            "sys.exit(0 if re.fullmatch(r'[A-Za-z0-9/._-]+', os.environ['TMPDIR']) else 5)")
+    case("a reused process id still gives a plain TMPDIR",
+         "import os, subprocess, sys\n"
+         "subprocess.run(['/bin/sh', '-c', 'mkdir \"$FC_LEAK_BASE/$$\" && exec \"$0\" \"$@\"', "
+         f"os.environ[{runner_variable()!r}], sys.executable, '-c', {body!r}], check=True)\n", 0)
     # A runner the caller already set is theirs.
     os.environ[runner_variable()] = "env"
     case("a caller's own runner is kept",

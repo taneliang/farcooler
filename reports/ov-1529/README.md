@@ -238,3 +238,43 @@ This needs its own ticket.
 Unset `FARCOOLER_*` first. The engine sets `FARCOOLER_NATIVE_HOOK_SOCKET`, and
 the hook tests inherit it. Before I unset it, some test hook events probably
 went to this session's real hook socket.
+
+## After the landing check sent this back
+
+**The failure was the file size budget.** `coding_verbs_tests.rs` had 1,501
+lines. `b62a44b74` moved five tests, unchanged, to
+`coding_verbs_tests/gate_ownership.rs`. It has 1,367 lines now.
+
+**The full gate then found a bug in the runner.** The system reuses process ids.
+When a test's folder name was taken, the runner added `+`. The daemon takes only
+letters, digits and `/._-` in a stand-in agent's path. Where
+`CARGO_TARGET_TMPDIR` has a space, as in this worktree, the stand-in lives under
+TMPDIR. So these two tests in `an_orchestrator_starts_from_its_home` failed in
+the gate's main run and passed on its rerun:
+
+- `a_restarted_daemon_still_finds_the_orchestrator`
+- `the_stand_in_is_one_file_not_one_per_run`
+
+The runner adds `_` now. A new self-test case takes the folder name before the
+runner starts. It failed before the fix and passes after it.
+
+**Gate run.** `scripts/landing-gate` passed on `b62a44b74`, before this
+one-character fix, with 7,759 Rust tests, 4,067 Swift Testing tests and 16
+XCTests. I didn't run the whole gate again after the fix. I ran the leak check's
+`--self-test` and `--lint`, the size budget, and the 13 tests in that file under
+the leak check. All passed, and nothing was left.
+
+The gate's third flaky test,
+`quiesce_order_tests::a_killed_hold_refuses_settlement_while_a_detached_command_writes`,
+failed with "and the detached command was still writing" and passed on its
+rerun. This branch doesn't change that code. I didn't look into it further.
+
+**That run needed a temporary change.** At this branch's base, `77d5ec65d`, two
+lines in `.config/quarantine.txt` expired on 2026-11-29. That fails
+`quarantine.py --lint` and `quarantine-test.py`. For the run only, I used
+`origin/main`'s copy of the file (`5eb958c98`), which has both renewed to
+2026-12-06. It isn't committed. The gate will keep failing on this base alone.
+A trial merge with that `origin/main` had no conflicts.
+
+The shell's default `node` was an Intel build that this Mac couldn't run, so the
+gate used Node 22.23.2.
