@@ -1,10 +1,10 @@
 # ov-1497 · Remove the native phone apps
 
-## Status on base 245bd176f: the landing check's families pass; CI hasn't run
+## Status on base 5eb958c98: every family the change reaches passed; CI hasn't run
 
-All nine job families that the change reaches passed on this Mac, in separate `--only` calls, so no single run printed a full-gate verdict. Six last ran on 4ebf81f2c, just before ov-1532 (see [Verification](#verification)). One daemon test was flaky. Hosted CI hasn't run on this branch.
+All nine job families passed on this Mac with `--landing`, in three `--only` calls, so no single run printed a full-gate verdict. `rust`, `swift` and `web` ran in one call, in parallel. `swift` also passed without `--landing`, which builds the Mac app. No test was flaky in the workspace run. Hosted CI hasn't run on this branch.
 
-**Why this round happened.** The ticket has no new review note, and the builder can't read the engine's logs, so I don't know what turned the last build back. When this round started, the branch had already been moved from 0960992e3 onto 181d7af23, which this report hadn't covered. This round moved it to 4ebf81f2c and then 245bd176f. Neither rebase conflicted, and no check failed apart from the flaky test. No code changed in this round; only this report did.
+**Why this round happened: not established.** The ticket has no review note that says why, and `farcooler workflow get` refused this step (`scope denied: known caller required`). What Git shows: the engine replayed the branch onto 5eb958c98 (ov-1549) with no conflict, in a landing tree whose files were identical to this branch's after it was moved there 39 seconds later. So it wasn't a fold conflict. The checks below ran on those same files and didn't reproduce a failure. They ran on a different day and load from the engine's, without its fold context, and not as one nine-family run. No code changed in this round; only this report did.
 
 ## The test floor: fixed in fix round 1
 
@@ -72,6 +72,7 @@ These were added to the inventory before they were deleted, while the branch mov
 - **New on base 0960992e3.** ov-1543 and ov-1536 move the browser to WebRTC and drop Tailcat from the web bundle. The one conflict was in `scripts/landing_policy.py`. The rows for `demo-host.sh` (deleted here) and `derp-hosts-check.py` (deleted by ov-1536) are both gone. Lines these tickets add name no deleted file.
 
 - **New on base 245bd176f.** This takes in ov-1545 (Web Push delivery), ov-1537 (the CLI drops the Tailcat pipe), ov-1553 (the Linux WebKit walk) and ov-1532 (the Engine view's browser check in CI and the landing check). Lines they add outside `reports/` name no phone app or deleted path. What ov-1537 changes for the Mac app's tunneled runners is its own; see [its report](../ov-1537/report.md).
+- **New on base 5eb958c98.** ov-1549 adds the web Account sheet (relay, web and the shared Rust client). It conflicted nowhere. Lines it adds outside `reports/` name no deleted path or deleted file. Its comments about the phone apps' session-only relay routes stay, because the relay keeps those routes. It changes two rows under [For the owner](#for-the-owner).
 - **Quarantine.** The branch doesn't change `.config/quarantine.txt`. ov-1544 landed the same renewal of two expired entries, and the orchestrator said to take main's file. ov-1539 owns fixing the two tests.
 
 ## Site pages: waiting for the owner
@@ -105,19 +106,20 @@ The first pass ran the Site tests with these edits in place and 341 passed. Chec
 
 ## For the owner
 
-**What ov-1489 puts first.** Its [removal plan](../ov-1489/README.md) puts four things ahead of removing the phone apps: proof that Web Push delivers (its P6), a web screen for the account's devices, and your answers on push and teams (D2) and on actions only an app can sign (D3). This branch builds none of those. ov-1545 has since addressed P6 in part (see the push row below).
+**What ov-1489 puts first.** Its [removal plan](../ov-1489/README.md) puts four things ahead of removing the phone apps: proof that Web Push delivers (its P6), a web screen for the account's devices, and your answers on push and teams (D2) and on actions only an app can sign (D3). This branch builds none of those. ov-1545 has since addressed P6 in part (see the push row below), and ov-1549, in this base, adds the devices screen.
 
 **The go-ahead.** The ticket records that the owner chose on Nov 29 to do all deletions together, and the landing was held. Asked again, the owner answered, "Oh yeah then just land the phones now."
 
 ov-1470 supplies browser enrollment from a runner's terminal with `farcooler enroll-browser`, and Web Push for Needs You. ov-1490 adds `farcooler join`, and lets a browser approve another browser and remove devices. See [its matrix](../ov-1490/README.md). No credentials or store settings are changed.
+
+ov-1549 adds an **Account** sheet to the web app. It lists the account's devices, app installs and runners, removes one, and signs out everywhere. Each change needs a passkey check from a trusted or certified device on the account. Only a team admin removes a team runner. It also stops pushes to an old app install, though its own wording says an app that's still signed in registers again when next opened. I didn't check whether a deployed relay has it or its migration (0035).
 
 ### No replacement yet
 
 | What a phone app did | What's left |
 | --- | --- |
 | **Add a teammate, or join as one** | No verified path. ov-1490 says this blocks removing the phone app for teams. `farcooler join` would enroll a teammate's browser as one of yours. The Mac app can still add a teammate's device, but I didn't test a teammate who only has a browser. The browser's teammate screen still says "phone", pending ov-778 |
-| A Member adds their own second browser or removes a device | Nothing. The owner or an Admin does it |
-| See the account's devices and runners, remove one, stop its pushes, sign out everywhere | Nothing in the web app, which calls none of these relay routes. This is also how you'd stop pushes to old app installs |
+| A Member adds their own second browser, or removes a device from a runner | Per ov-1490, a Member's browser can't do either (`not_admin`), and the owner or an Admin does it. Since ov-1549, a Member can remove a device from their own account in the Account sheet |
 | **Enter a runner's first-key code** | Nothing. `farcooler runner install` still prints it. It allowed admin actions on a runner when no other trusted device could, such as on Linux. The Mac app doesn't offer it. AgentKit keeps the entry view, which no app shows. `docs/runners.md` says this |
 | Sign the owner's cutover grant from the phone (a `device` answer, ov-974) | Only the Mac app's signed answer still grants. It goes in stage 2 |
 | Approve a Mac's admin action, or sign member changes remotely, from the phone (ov-858) | The Mac app, or `farcooler member` and `farcooler people` on the runner. I didn't try them |
@@ -139,28 +141,26 @@ Nothing here was deleted or changed.
 - **Store and signing:** the phone bundle IDs, provisioning profiles, App Groups, TestFlight groups, Play internal track and Android upload key.
 - **Secrets and variables to review:** `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY_P8`, `CANARY_TESTFLIGHT`, `CANARY_PLAY`, `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON` and `GOOGLE_SERVICES_JSON_CANARY`.
 - **Keep:** `APPLE_TEAM_ID` and the notarization credentials, which the Mac still uses. Relay push credentials need a separate dependency review.
-- **Old devices:** installed apps stay trusted until you remove their devices from each runner and the account.
+- **Old devices:** installed apps stay trusted until you remove their devices from each runner and the account. The web Account sheet covers the account half.
 
 ## Verification
 
-On this Mac, on Nov 30, with `scripts/lane-gate.py --base <base> --only <families>`, with `--landing` except where noted. Node 24 (arm64) was first on `PATH`. The step's `FARCOOLER_*` variables were unset, except `FARCOOLER_SCRATCH`, and `FARCOOLER_BASE` was set to the base under test. Only this report changed after these runs.
+On this Mac, on Nov 30, with `scripts/lane-gate.py --base 5eb958c98 --only <families>` (the full commit ID). Node 24.21.0 (arm64) was first on `PATH`. The step's `FARCOOLER_*` variables were unset, except `FARCOOLER_SCRATCH`, and `FARCOOLER_BASE` was set to the base. The check reported that it had no fold context and used that base. Only this report changed after these runs.
 
-| Families | Base | What they covered | Result |
+| Families | Run | What they covered | Result |
 | --- | --- | --- | --- |
-| `wire`, `doc-comments` | 245bd176f | Lints (including quarantine), the landing check's own tests, generated wire types, `actionlint` | Pass |
-| `web` | 245bd176f | Web tests, builds and dry-run deploys, browser walks, CSP check, sleep check and ov-1532's Engine view check | Pass |
-| `relay`, `site`, `tunnel` | 4ebf81f2c | Type checks, tests, dry-run deploys, Go checks | Pass |
-| `swift-tests` | 4ebf81f2c | `apps/macos/test.sh`: 4,064 Swift Testing and 16 XCTest tests | Pass |
-| `swift`, without `--landing` | 4ebf81f2c | `build-app.sh`, the bundled daemon's tunnel smoke test, entitlements and icon checks | Pass. The app wasn't launched |
-| `rust` (`--full-rust`) | 4ebf81f2c | Clippy, feature checks, binaries, `quarantine.py run` over the workspace tests, doctests | Pass. The workspace run had 7,707 tests: 7,706 passed the first time and 1 on the gate's rerun, with 59 skipped |
+| `wire`, `doc-comments`, `relay`, `site`, `tunnel` | `--landing`, one call | Lints (including quarantine), the landing check's own tests, generated wire types, `actionlint`, type checks, tests, dry-run deploys, Go checks | Pass |
+| `swift-tests` | `--landing` | `apps/macos/test.sh`: 4,064 Swift Testing and 16 XCTest tests | Pass |
+| `rust`, `swift`, `web` | `--landing`, one call, in parallel | Rust (full selection): Clippy, feature checks, binaries, the workspace tests (7,713 passed, 59 skipped, 1 slow) and doctests. Web: tests, canary build and dry-run deploy, browser walks, CSP, sleep and Engine view checks | Pass, in 29 minutes |
+| `swift` | without `--landing` | `build-app.sh`, the bundled daemon's tunnel smoke test, entitlements and icon checks | Pass. The app wasn't launched |
 
-Between 4ebf81f2c and 245bd176f, outside `reports/`, ov-1532 changes only the web job in `ci.yml`, the landing check's web coverage and self-test, and the web README. `wire`, `doc-comments` and `web` were rerun with it. The other families weren't.
+The quick checks (`--quick-only`) also passed. The check waited in the machine-wide queue behind another ticket's gate before `swift-tests`.
 
-**The flaky test** is `farcooler-daemon workflow_runtime::native_control::tests::a_native_pause_freezes_processes_and_the_steps_deadline_then_resumes_the_same_pane`. It failed after 0.1 s in the full run and passed alone in 1.0 s. This branch doesn't edit `native_control.rs`. I didn't look for the cause. The earlier round's flaky test, in `recovery_backoff_tests`, didn't fail this time.
+**Flaky tests.** None in these runs. The previous round saw one, `a_native_pause_freezes_processes_and_the_steps_deadline_then_resumes_the_same_pane` in `native_control.rs`, which this branch doesn't edit. It passed this time.
 
 **Not run:** the steps the local check leaves to CI (among them the Linux x86 wasm toolchain, the stable web asset build and size gate, and CI's toolchain installs), and hosted Actions. No simulator or emulator was started.
 
-**Leftover processes.** After the runs, a search for orphaned test processes from this worktree and step found none. Some tmux test servers on this Mac are four days old. This round didn't start them, and I left them.
+**Leftover processes.** After the runs, a search found no process from this worktree or this step's scratch directory.
 
 **Setup traps for whoever runs this next.** Inside an engine step the check refuses a `--base` other than `FARCOOLER_BASE`. An Intel `node` first on `PATH` fails `web`. With `CARGO_TARGET_DIR` moved elsewhere, the Swift families fail to link `farcooler_client`.
 
