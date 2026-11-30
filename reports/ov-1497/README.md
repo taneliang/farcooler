@@ -6,6 +6,8 @@ All nine job families passed on this Mac with `--landing`, in three `--only` cal
 
 **Why this round happened: not established.** The ticket has no review note that says why, and `farcooler workflow get` refused this step (`scope denied: known caller required`). What Git shows: the engine replayed the branch onto 5eb958c98 (ov-1549) with no conflict, in a landing tree whose files were identical to this branch's after it was moved there 39 seconds later. So it wasn't a fold conflict. The checks below ran on those same files and didn't reproduce a failure. They ran on a different day and load from the engine's, without its fold context, and not as one nine-family run. No code changed in this round; only this report did.
 
+**Newer main.** After the runs, main gained five ov-1529 commits (daemon tests and `test-leak-check.py`). A trial merge is clean, and their added lines outside `reports/` name no deleted path or file. The branch isn't rebased onto them, and no check ran with them. ov-1529 changes the leak checker that the landing check uses.
+
 ## The test floor: fixed in fix round 1
 
 Earlier rounds left the landing check failing. Removing seven phone tests had lowered AgentKit's floor from 2,054 to 2,047, and the check rejects any drop. The floor is back at 2,054. The check itself is unchanged.
