@@ -2,13 +2,12 @@
 
 ## What was scanned
 
-I scanned the last 100 `ci.yml` runs on `main`, from 2026-11-19 15:13 to 2026-11-28 21:45 UTC. I read every attempt of every run, 172 attempts in all, and took each macOS job that did not succeed. I downloaded its log and read the nextest summary block and each failure's panic. The scripts are in `tools/`: `scan.py`, `fetch.py`, `parse2.py` and `table.py`.
+The scan covers the ticket's 100-run `ci.yml` snapshot on `main`, from run 44552281642 (2026-11-19 15:13 UTC) through run 46193195831 (2026-11-28 21:45 UTC). That window contains 172 attempts. The inventory uses the nextest summaries and panics from the unsuccessful macOS jobs. The scan scripts are in `tools/`.
 
-- 60 macOS jobs did not succeed. 11 of them were cancelled, either superseded or the archive build was cancelled. None of the cancelled jobs had test results.
-- The other 49 jobs failed. Together they hold 71 failures: 61 test failures and 10 leftover folders that `test-leak-check.py` failed a job on.
-- 53 of the 71 passed on another attempt of the same shard in the same run. The other 18 are group H below: three tests that failed on every attempt. That was a regression on `main`, not a random failure.
+- Across 504 macOS jobs, 49 failed and 11 were cancelled. All 49 failed jobs had complete nextest summaries, with 61 test failures and 10 leftover-folder failures from `test-leak-check.py`.
+- 39 failures passed on a later attempt of the same shard in the same run, including 30 failures across 22 distinct tests and 9 leftover-folder failures. Another 12 passed only before their failure. The remaining 20 failed on every observed attempt, including 18 in group H and two occurrences of the same group F test in run 45752091206.
 
-[`failures.md`](failures.md) lists every failure with its run, attempt, shard, commit, panic location, what the same shard did on the run's other attempts, and its group.
+[`failures.md`](failures.md) lists every failure with its run, attempt, shard, commit, panic location, and cause group. Rerun results use the recorded job conclusions and completed nextest summaries for that shard. Missing, skipped and cancelled jobs contribute no pass.
 
 ## Cause groups
 
@@ -213,7 +212,9 @@ Each round waits for both shards, then reruns. It stops at the first failure ([`
 
 Every test passed in all four rounds. Round 4 failed both shards only on a leftover `.tmpXXXXXX` folder, which is group I. The new leak-check details traced it, and this ticket now fixes it.
 
-**The 20-in-a-row soak is running.** The first run on the group I fix, 46216774384 (06084189a), passed both macOS shards (jobs 141205864303 and 141205864312). It failed on Linux and in the leak check's self-test, which groups N and the self-test section above fix. The soak restarted on 3eab65231 as run **46229044853**, driven by `tools/soak.py` (pid 49564 on this Mac, started Nov 29 05:24 UTC). It appends one row per round to [`soak-46229044853.jsonl`](soak-46229044853.jsonl) and stops at the first failing round or after 20 passes. A round takes about 25 minutes, so 20 rounds end around 14:00 UTC. The rows are the evidence for the acceptance line. Commit the file once it has 20 rows with `passed_in_a_row` at 20, and stop the pid if the branch changes first.
+The first run on the group I fix, 46216774384 (06084189a), passed both macOS shards (jobs 141205864303 and 141205864312). Its Linux failures led to group N and the leak-check self-test fix. Run 46229044853 on 3eab65231 then passed seven rounds before group O failed in round eight. The job IDs are in [`soak-46229044853.jsonl`](soak-46229044853.jsonl).
+
+Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all of those fixes. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and shard 1/2 was cancelled, interrupting the streak. The rows in [`soak-46274303848.jsonl`](soak-46274303848.jsonl) give the outcome and job ID of each shard. The driver stops when either shard fails or is cancelled, and counts only consecutive attempts with two successful shards.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -237,11 +238,17 @@ Every test passed in all four rounds. Round 4 failed both shards only on a lefto
 
    Each printed a state dump with no cause. Each failed once or twice, before ov-1475, ov-1506 or ov-1526. Check whether any failed after those landed, and add the failure reason to their output.
 
+## Verification on the assigned base
+
+The ticket branch was rebased onto `4ebf81f2c`. The rebase resolved a conflict in `.config/quarantine.txt` by preserving the assigned base's entries. The 1,713 selected daemon unit tests passed on macOS under the CI leak and tmux guards, with no reported leaks. This includes the admission proof, native socket publication, candidate branch cleanup, and Git budget tests. The leak-check lint and self-test also passed.
+
+Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a short real temporary path for macOS Unix sockets. Its SwiftPM cleanup fixture compiled a small package in that temporary directory and the wrapper removed it. The fixture also ran separately with its build output in `$FARCOOLER_SCRATCH`.
+
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The macOS shards have not yet passed 20 runs in a row. On 46201901390 three passed and the fourth failed on group I. The soak on all the fixes, run 46229044853, was running when I committed.
+- The 20-consecutive-pass acceptance item is open. The soak history above records the completed rounds.
+- The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
 - I could not show that all ten `.tmpXXXXXX` leftovers on `main` were group I's cause, because they were deleted unread.
-- Tests that this Mac cannot run were not run here: `the_native_launch_refuses_the_quarantined_binary_behind_an_npm_codex_launcher` needs Rosetta.
