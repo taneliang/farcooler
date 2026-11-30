@@ -4,6 +4,21 @@
 apps/macos/.build
 apps/macos/build
 
+# Output left by the phone apps, which are gone (ov-1497). Checkouts that built
+# them still hold these files, and one is a Firebase configuration. Keep them
+# ignored. The engine also marks the three build folders in a tree made at an
+# older commit, and refuses to land from it if the markers become untracked.
+apps/ios/Frameworks/
+apps/ios/build/
+apps/ios/FarCooler.xcodeproj/project.pbxproj
+apps/android/app/src/main/jniLibs/
+apps/android/app/google-services.json
+apps/android/app/src/main/res/font/
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+
 # Staged by apps/macos/build-vt.sh from crates/vt/include, which is the single
 # source of truth for the ABI. Committing a copy would let the two drift.
 apps/macos/Sources/CFarCoolerVT/farcooler_vt.h
