@@ -239,6 +239,10 @@ The leftover in attempt 4 contained only `tmux.conf`. The directory was created 
 
 The stdio relay launches the runner in a separate session. Dropping the test's relay children kills the relays, and the runner's five-second idle period still gives its watcher time to call tmux. Each tmux call can write the managed config if it is missing, including after temp-directory removal has unlinked it and while the directory still exists. The stdio fixture now waits on the runner's exclusive `farcoolerd.lock` after the relay children have been dropped. Once it has the lock it reaps the private tmux server and explicitly closes the temporary directory, reporting a cleanup error in the test.
 
+### Soak with the group P fix
+
+`landing/ov-1539` advanced to `13df1400c`, which has the same tree as the tested group P commit `50df50c2c` on the assigned base and retains the earlier landing tip as a parent. [CI run 46520700880](https://github.com/taneliang/farcooler/actions/runs/46520700880)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -272,7 +276,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46274303848 ended with the group P failure. The approval reviewer previously rejected publishing the rebased branch to GitHub, so the rebased branch has local verification only.
+- The 20-consecutive-pass acceptance item is open. Run 46520700880 is the first soak on the group P fix.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
