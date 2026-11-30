@@ -48,7 +48,18 @@ pub(crate) async fn foreground_snapshot() -> Option<Option<String>> {
 /// Process relationships for authorization and signal delivery. Even a
 /// foreground process contributes only its topology here.
 pub(crate) fn topology() -> Option<String> {
+    #[cfg(test)]
+    if WAIT_FOR_TOPOLOGY.try_with(|_| ()).is_ok() {
+        return sample(false);
+    }
     crate::process_reads::TOPOLOGY.read(|| sample(false)).flatten()
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    // Admission tests can read real topology without racing the lane's
+    // deadline. The override stays within the test future that opts in.
+    pub(crate) static WAIT_FOR_TOPOLOGY: ();
 }
 
 pub(crate) async fn topology_async() -> Option<String> {

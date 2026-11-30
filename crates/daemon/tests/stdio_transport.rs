@@ -15,14 +15,71 @@ use farcooler_protocol::v1::{
     Scope, TerminalCreate, WorktreeCreate,
 };
 use farcooler_transport::{request, Client, ClientError};
+use std::fs::{File, TryLockError};
+use std::path::Path;
+use std::time::{Duration, Instant};
 use tokio::process::{ChildStdin, ChildStdout};
 
 mod common;
-use common::{spawn, spawn_with, stdio_command};
+use common::{spawn, spawn_with, stdio_command, TmuxReaper};
+
+struct StdioHome(Option<tempfile::TempDir>);
+
+impl StdioHome {
+    fn new() -> Self {
+        Self(Some(tempfile::tempdir().unwrap()))
+    }
+
+    fn path(&self) -> &Path {
+        self.0.as_ref().unwrap().path()
+    }
+}
+
+impl Drop for StdioHome {
+    fn drop(&mut self) {
+        let home = self.0.take().unwrap();
+        let cleanup = (|| {
+            // The relay children have been dropped, but the detached runner owns
+            // this lock until it stops. Its watcher can still write tmux.conf.
+            let lock = match File::open(home.path().join("farcoolerd.lock")) {
+                Ok(lock) => Some(lock),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error),
+            };
+            if let Some(lock) = &lock {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                loop {
+                    match lock.try_lock() {
+                        Ok(()) => break,
+                        Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                        Err(TryLockError::WouldBlock) => {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "stdio runner still owns its runtime directory",
+                            ));
+                        }
+                        Err(TryLockError::Error(error)) => return Err(error),
+                    }
+                }
+            }
+            drop(TmuxReaper::new(home.path()));
+            home.close()
+        })();
+        if let Err(error) = cleanup {
+            if std::thread::panicking() {
+                eprintln!("stdio fixture cleanup: {error}");
+            } else {
+                panic!("stdio fixture cleanup: {error}");
+            }
+        }
+    }
+}
 
 #[tokio::test]
 async fn the_daemon_serves_the_protocol_over_stdio() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let (_child, mut client) = spawn(dir.path()).await;
 
     // A remote client whose key names no scope gets host_admin, same as a local
@@ -47,7 +104,7 @@ async fn the_daemon_serves_the_protocol_over_stdio() {
 /// held full host administration and the word would have been decorative.
 #[tokio::test]
 async fn a_scope_in_the_arguments_is_the_scope_of_the_session() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let (_child, client) = spawn_with(dir.path(), &["--scope", "read"]).await;
     assert_eq!(client.server_hello().granted_scope, Scope::Read as i32);
 }
@@ -60,7 +117,7 @@ async fn a_scope_in_the_arguments_is_the_scope_of_the_session() {
 /// that passes a scope test and grants everything.
 #[tokio::test]
 async fn a_read_session_is_refused_a_control_method() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let (_child, mut client) = spawn_with(dir.path(), &["--scope", "read"]).await;
 
     client.call(request("repository.list")).await.expect("repository.list is a read method");
@@ -85,7 +142,7 @@ async fn a_read_session_is_refused_a_control_method() {
 /// existed.
 #[tokio::test]
 async fn no_scope_argument_still_means_host_admin() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let (_child, client) = spawn(dir.path()).await;
     assert_eq!(client.server_hello().granted_scope, Scope::HostAdmin as i32);
 }
@@ -97,7 +154,7 @@ async fn no_scope_argument_still_means_host_admin() {
 /// and it would do it silently, on the one line nobody re-reads.
 #[tokio::test]
 async fn a_scope_nobody_recognizes_refuses_the_session() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let mut child = stdio_command(dir.path(), &["--scope", "reed"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -120,7 +177,7 @@ async fn a_scope_nobody_recognizes_refuses_the_session() {
 async fn several_requests_run_over_one_session() {
     // sshd gives one process per connection, so a session has to survive more
     // than the single call that opened it.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let (_child, mut client) = spawn(dir.path()).await;
 
     for _ in 0..5 {
@@ -132,7 +189,7 @@ async fn several_requests_run_over_one_session() {
 
 #[tokio::test]
 async fn a_remote_client_can_write_and_read_back_what_it_wrote() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let (_child, mut client) = spawn(dir.path()).await;
 
     let repo = tempfile::tempdir().unwrap();
@@ -156,7 +213,7 @@ async fn a_remote_client_can_write_and_read_back_what_it_wrote() {
 async fn host_health_is_reported_by_the_daemon_not_sampled_by_the_client() {
     // A remote client has no tmux to look at, so this has to arrive over the
     // wire or a remote host can never report its own health.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = StdioHome::new();
     let (_child, mut client) = spawn(dir.path()).await;
 
     let result = client.call(request("host.health")).await.expect("host.health");
@@ -253,7 +310,7 @@ async fn a_terminal_reports_its_pane_mode_to_a_client_over_stdio() {
     // Clients render pane mode; they must never infer it from a command line —
     // and that has to hold for the transport a phone actually uses, not only
     // the Unix socket.
-    let home = tempfile::tempdir().unwrap();
+    let home = StdioHome::new();
     let (_child, mut client) = spawn(home.path()).await;
     let repo_root = tempfile::tempdir().unwrap();
     let worktree = a_worktree(&mut client, repo_root.path()).await;
@@ -267,7 +324,7 @@ async fn an_agent_subscribe_from_a_cursor_is_accepted_over_stdio() {
     // A client attaches to a PANE, not to a session: subscribing before any
     // agent has ever run there must be accepted, with nothing to replay,
     // rather than refused — over stdio exactly as it is over the socket.
-    let home = tempfile::tempdir().unwrap();
+    let home = StdioHome::new();
     let (_child, mut client) = spawn(home.path()).await;
     let repo_root = tempfile::tempdir().unwrap();
     let worktree = a_worktree(&mut client, repo_root.path()).await;
@@ -296,7 +353,7 @@ async fn an_unknown_terminal_is_refused_over_stdio_the_same_way() {
     // Authorization and precondition outcomes must not differ by transport: an
     // unknown terminal id is refused with the same code whether the client
     // reached the daemon over the Unix socket or over ssh's stdio pipes.
-    let home = tempfile::tempdir().unwrap();
+    let home = StdioHome::new();
     let (_child, mut client) = spawn(home.path()).await;
 
     let mut req = request("terminal.interrupt");
@@ -318,7 +375,7 @@ async fn an_unknown_terminal_is_refused_over_stdio_the_same_way() {
 
 #[tokio::test]
 async fn stdio_sessions_share_the_writer_when_the_runner_starts_without_a_daemon() {
-    let home = tempfile::tempdir().unwrap();
+    let home = StdioHome::new();
     let (_first_child, mut first) = spawn(home.path()).await;
     let repo = tempfile::tempdir().unwrap();
     let worktree = a_worktree(&mut first, repo.path()).await;
@@ -340,9 +397,8 @@ async fn stdio_sessions_share_the_writer_when_the_runner_starts_without_a_daemon
 #[tokio::test]
 async fn a_stdio_writer_survives_the_starting_ssh_session() {
     use farcooler_protocol::v1::{TerminalWriterRequest, terminal_writer_request::Action};
-    use std::time::Duration;
 
-    let home = tempfile::tempdir().unwrap();
+    let home = StdioHome::new();
     let (mut first_child, mut first) = spawn(home.path()).await;
     let repo = tempfile::tempdir().unwrap();
     let worktree = a_worktree(&mut first, repo.path()).await;

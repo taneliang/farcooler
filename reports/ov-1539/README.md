@@ -9,11 +9,25 @@ The scan covers the ticket's 100-run `ci.yml` snapshot on `main`, from run 44552
 
 [`failures.md`](failures.md) lists every failure with its run, attempt, shard, commit, panic location, and cause group. Rerun results use the recorded job conclusions and completed nextest summaries for that shard. Missing, skipped and cancelled jobs contribute no pass.
 
+A second scan of the snapshot fetched all 49 failed job logs and reproduced the committed table byte for byte.
+
+To reproduce the snapshot, run the following from the repository root with GitHub Actions read access.
+
+```sh
+gh run list --workflow ci.yml --branch main --created '<=2026-11-28T21:45:59Z' \
+  --limit 100 --json databaseId,attempt,conclusion,headSha,createdAt \
+  > "$FARCOOLER_SCRATCH/runs.json"
+python3 reports/ov-1539/tools/scan.py
+python3 reports/ov-1539/tools/fetch.py
+python3 reports/ov-1539/tools/parse2.py
+python3 reports/ov-1539/tools/table.py
+```
+
 ## Cause groups
 
 | Group | Cause | Tests (failures) | Fix |
 | --- | --- | --- | --- |
-| A | A process read missed its 100–500 ms deadline on a loaded runner. The caller then counts as `Unreadable` or `process_unreadable`. | 9 tests (10) | **This ticket.** A test build gives process reads 20 s. |
+| A | A process read missed its 100–500 ms deadline on a loaded runner. The caller then counts as `Unreadable` or `process_unreadable`. | 9 tests (10) | **This ticket.** The held-queue admission test waits for the real topology read. Other unit tests get a 20 s process-read budget. |
 | B | The native hold's socket file appeared before the hold listened. A client that saw the file was refused. A real engine race. | 1 (1) | **This ticket**, in the engine: the hold links its socket into place only once it listens. |
 | C | A test gave a working process 100 ms or 200 ms of real time to show it was working. | 2 (4) | **This ticket.** Both tests now wait on the write itself, for up to 10 s. |
 | D | `git worktree add` raced gits that read every worktree. A real engine race. | 2 (3) | ov-1526 (60f7c8888). |
@@ -28,6 +42,7 @@ The scan covers the ticket's 100-run `ci.yml` snapshot on `main`, from run 44552
 | M | Quarantined (ov-1248): the landing gate's `GIT_` variables leaked into the test's control arm. | 1 (quarantined) | ov-1250 (b101a33ae) fixed it. Its quarantine line stays, as ov-1544 set it on `main`. |
 | N | Linux, seen in this branch's run: the native gate test's own `tmux` wrapper miscounted the probe failures it injects when two probes of one pane overlapped. | 1 (1) | **This ticket**, in the test's wrapper. |
 | O | macOS, seen in this branch's soak: a test made a git budget run out midway by timing alone, a 0.4 s `ls-files` against 0.7 s. | 1 (1) | **This ticket.** The second file's git hangs, so the budget always runs out there. |
+| P | macOS, seen in this branch's soak: a stdio test tears down its runtime directory while its detached runner can still write to it. | 1 leftover | **This ticket.** The fixture waits for the runner to release its ownership lock before reaping tmux and removing the directory. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -71,7 +86,7 @@ panicked at crates/daemon/src/workflow_runtime/admission_tests.rs:120:9:
  right: Agent(Some(…))
 ```
 
-**The fix.** In a unit test build, `process_reads::deadline` raises every production lane's deadline to `TEST_DEADLINE`, which is 20 s. `pane_ps` gets the same budget, except when a test stalls `ps` on purpose (`STALLED_PS`), which keeps the real 500 ms. These tests still check deadlines:
+**The fix.** The held-queue admission test reads live topology directly within its test future. Both admission and the commit-time recheck still read the real process table and current authority, and the topology lane's clock can no longer turn that test's setup into `Unreadable`. Other tests and runtime tasks keep using the lane. In a unit test build, `process_reads::deadline` raises the ordinary process-read budgets to `TEST_DEADLINE`, which is 20 s. `pane_ps` gets the same budget, except when a test stalls `ps` on purpose (`STALLED_PS`), which keeps the real 500 ms. These tests still check deadlines:
 
 - `busy_lane_expires_waiters_without_running_their_reads` and `width_plus_one_concurrent_reads_all_succeed` make their own lanes with `Lane::exact`, which keeps the deadline they set.
 - The `STALLED_PS` tests in `compose_tests.rs` keep the 500 ms `ps` deadline.
@@ -85,6 +100,8 @@ Production deadlines are unchanged. Nothing is retried, and no test is ignored.
 panicked at crates/daemon/src/workflow_runtime/admission_tests.rs:47:9:
 changed authority committed: Response { … "result":{"Ok":1} … }
 ```
+
+With the scoped topology read in place, the same mutation failed once in nextest run `555635f5-16b6-444b-97c3-a3d13eb27736`. At change 0, the test panicked at `admission_tests.rs:47:9` with `changed authority committed`. After restoring the refusal checks, the admission test and both process-read lane tests passed in run `8367fa5c-6308-4ff6-a4a1-32464253ab0c`.
 
 **Under load.** I ran the 9 group A tests 20 times each, 3 test threads at a time (one per core, as on CI), while this Mac's load average was 18–32. Load was this ticket's builds and other lanes; I started no load processes of my own. All 180 passed ([`stress.txt`](stress.txt)). All 672 tests in the modules the budget reaches passed once.
 
@@ -214,7 +231,13 @@ Every test passed in all four rounds. Round 4 failed both shards only on a lefto
 
 The first run on the group I fix, 46216774384 (06084189a), passed both macOS shards (jobs 141205864303 and 141205864312). Its Linux failures led to group N and the leak-check self-test fix. Run 46229044853 on 3eab65231 then passed seven rounds before group O failed in round eight. The job IDs are in [`soak-46229044853.jsonl`](soak-46229044853.jsonl).
 
-Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all of those fixes. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and shard 1/2 was cancelled, interrupting the streak. Attempt 3 passed both shards and started a new streak. The rows in [`soak-46274303848.jsonl`](soak-46274303848.jsonl) give the outcome and job ID of each shard. The driver stops when either shard fails or is cancelled, and counts only consecutive attempts with two successful shards.
+Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all fixes through group O. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and shard 1/2 was cancelled, interrupting the streak. Attempt 3 passed both shards. Attempt 4 passed shard 2/2 (job 142129549912). All 1,904 tests passed on shard 1/2 (job 142129549973), and the leak check failed on one leftover. The outcomes and job IDs are in [`soak-46274303848.jsonl`](soak-46274303848.jsonl). Each failure or cancellation ends the streak.
+
+### P. Detached stdio runner outlives its fixture
+
+The leftover in attempt 4 contained only `tmux.conf`. The directory was created at 20:03:21.378 UTC, within 12 ms of the inferred start of `stdio_sessions_share_the_writer_when_the_runner_starts_without_a_daemon`. Its last change was at 20:03:22.462 UTC, within 3 ms of that test's pass line. Two other stdio tests overlapped its start and finished at least 700 ms before the last change. The job log supports the attribution by timing and contents. It does not record which process wrote the file. [GitHub Actions job 142129549973](https://github.com/taneliang/farcooler/actions/runs/46274303848/job/142129549973)
+
+The stdio relay launches the runner in a separate session. Dropping the test's relay children kills the relays, and the runner's five-second idle period still gives its watcher time to call tmux. Each tmux call can write the managed config if it is missing, including after temp-directory removal has unlinked it and while the directory still exists. The stdio fixture now waits on the runner's exclusive `farcoolerd.lock` after the relay children have been dropped. Once it has the lock it reaps the private tmux server and explicitly closes the temporary directory, reporting a cleanup error in the test.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -242,12 +265,14 @@ Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all of those fixes. A
 
 The ticket branch was rebased onto `4ebf81f2c`. The rebase resolved a conflict in `.config/quarantine.txt` by preserving the assigned base's entries. The 1,713 selected daemon unit tests passed on macOS under the CI leak and tmux guards, with no reported leaks (nextest run `94c4c069-7d7f-4115-9dcc-0cddd5e7595d`). This includes the admission proof, native socket publication, candidate branch cleanup, and Git budget tests. The leak-check lint and self-test also passed.
 
+After the stdio fixture and scoped topology changes, all 13 stdio tests and the four regression tests above passed with three test threads under both guards (nextest run `43e60214-5e5f-47f3-969d-7ea0c370f232`). The guards reported no leaks. The writer-sharing test took 5.576 seconds, including the runner's idle shutdown. The leak-check lint and self-test passed again.
+
 Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a short real temporary path for macOS Unix sockets. Its SwiftPM cleanup fixture compiled a small package in that temporary directory and the wrapper removed it. The fixture also ran separately with its build output in `$FARCOOLER_SCRATCH`.
 
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46274303848 reached one consecutive pass after the cancellation. Attempt 4 began on the previously published branch, with shard jobs 142129549973 and 142129549912. The approval reviewer rejected pushing the rebased branch to GitHub, so the rebased tip has local verification only.
+- The 20-consecutive-pass acceptance item is open. Run 46274303848 ended with the group P failure. The approval reviewer previously rejected publishing the rebased branch to GitHub, so the rebased branch has local verification only.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
