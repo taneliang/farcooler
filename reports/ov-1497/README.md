@@ -1,12 +1,15 @@
 # ov-1497 · Remove the native phone apps
 
-## Status on base 5eb958c98: every family the change reaches passed; CI hasn't run
+## Status: the fold failure is fixed in fix round 3
 
-All nine job families passed on this Mac with `--landing`, in three `--only` calls, so no single run printed a full-gate verdict. `rust`, `swift` and `web` ran in one call, in parallel. `swift` also passed without `--landing`, which builds the Mac app. No test was flaky in the workspace run. Hosted CI hasn't run on this branch.
+The engine could not land this branch. Its fold makes a new tree at main and runs `spotlight::exclude_builds` there before cherry-picking. Main's `.gitignore` ignores `apps/ios/build`, `apps/android/build` and `apps/android/app/build`, so the runner creates each with a `.metadata_never_index` file. The cherry-picks then removed those ignore rules. The three markers became untracked files, and the fold stops when the tree isn't clean (`fold left the tree dirty`, `coding_verbs.rs`).
 
-**Why this round happened: not established.** The ticket has no review note that says why, and `farcooler workflow get` refused this step (`scope denied: known caller required`). What Git shows: the engine replayed the branch onto 5eb958c98 (ov-1549) with no conflict, in a landing tree whose files were identical to this branch's after it was moved there 39 seconds later. So it wasn't a fold conflict. The checks below ran on those same files and didn't reproduce a failure. They ran on a different day and load from the engine's, without its fold context, and not as one nine-family run. No code changed in this round; only this report did.
+- **Evidence.** A landing tree the engine made from the previous candidate (`009e11c4d`, 17c126ca5 replayed onto 1cae4d1d0) showed exactly these three paths as untracked. A script that does the fold's steps in a scratch clone (tree at 1cae4d1d0, the markers, then the cherry-picks) listed the same three for 17c126ca5.
+- **Fix.** The root `.gitignore` keeps the phone output rules, with a comment saying why. The same script then ends with a clean tree. This also keeps leftover output ignored in checkouts that built the apps, including `google-services.json`. No runner code changed.
+- **Not established.** `farcooler workflow get` refused this step (`scope denied: known caller required`), so I haven't read the engine's own error. I also can't say this caused the earlier send-backs. The ones on Nov 28 and 29 that the ticket records were fold conflicts.
+- **For stage 2.** The fold marks folders before it applies the commits. Removing the ignore rules for `apps/macos/build`, `apps/macos/.build` or `apps/shared/AgentKit/.build` would fail the same way. Either keep those rules, or have the engine mark folders after the cherry-picks.
 
-**Newer main.** After the runs, main gained five ov-1529 commits (daemon tests and `test-leak-check.py`). A trial merge is clean, and their added lines outside `reports/` name no deleted path or file. The branch isn't rebased onto them, and no check ran with them. ov-1529 changes the leak checker that the landing check uses.
+The branch is on 5eb958c98. Main has since gained five ov-1529 commits. The replay onto them is clean. No landing family ran with them. After this fix, which changes only `.gitignore`, the quick checks (`--quick-only`) passed. The full runs under [Verification](#verification) are from the commit before it. Hosted CI hasn't run on this branch.
 
 ## The test floor: fixed in fix round 1
 
@@ -147,7 +150,7 @@ Nothing here was deleted or changed.
 
 ## Verification
 
-On this Mac, on Nov 30, with `scripts/lane-gate.py --base 5eb958c98 --only <families>` (the full commit ID). Node 24.21.0 (arm64) was first on `PATH`. The step's `FARCOOLER_*` variables were unset, except `FARCOOLER_SCRATCH`, and `FARCOOLER_BASE` was set to the base. The check reported that it had no fold context and used that base. Only this report changed after these runs.
+On this Mac, on Nov 30, with `scripts/lane-gate.py --base 5eb958c98 --only <families>` (the full commit ID). Node 24.21.0 (arm64) was first on `PATH`. The step's `FARCOOLER_*` variables were unset, except `FARCOOLER_SCRATCH`, and `FARCOOLER_BASE` was set to the base. The check reported that it had no fold context and used that base. After these runs, this report changed, and fix round 3 added the `.gitignore` rules.
 
 | Families | Run | What they covered | Result |
 | --- | --- | --- | --- |
@@ -168,7 +171,7 @@ The quick checks (`--quick-only`) also passed. The check waited in the machine-w
 
 ### Change size and CI time
 
-Against the base, leaving out this report folder, the branch deletes **860 tracked files** (15 binary), removes **207,884 lines** and adds 830. The directory rows count all removed lines, including edits to files that stay.
+Against the base, leaving out this report folder, the branch deletes **860 tracked files** (15 binary), removes **207,884 lines** and adds 845. The directory rows count all removed lines, including edits to files that stay.
 
 | Directory | Files deleted | Lines removed |
 | --- | ---: | ---: |
@@ -205,6 +208,7 @@ The excluded paths are old reports, design specs, captured logs and replay data.
 | Matches in | Why it stays |
 | --- | --- |
 | `build_cleanup.rs`, `spotlight.rs`, `crates/workflow/src/cleanup.rs`, `docs/workspaces.md` | The runner still handles build folders in older worktrees |
+| `.gitignore` | Leftover phone output stays ignored, and the fold needs the three build-folder rules (see [Status](#status-the-fold-failure-is-fixed-in-fix-round-3)) |
 | `build_cleanup_tests.rs`, `builder_resources/tests.rs`, `owned_directories/tests.rs`, `fold_trees_tests.rs`, `coding_verbs_tests.rs` | Tests of that cleanup, which create the folders themselves |
 | `gate_tests.rs`, `coding_native.rs` | The ov-1082 regression: its test creates the folder, and a comment tells the story |
 | `workflow_starter.rs` (test module), `crates/workflow/tests/ci_setup_failures.rs` and `groups.rs` | Step names from captured CI runs |
