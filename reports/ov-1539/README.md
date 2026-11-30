@@ -243,6 +243,14 @@ The stdio relay launches the runner in a separate session. Dropping the test's r
 
 `landing/ov-1539` advanced to `13df1400c`, which has the same tree as the tested group P commit `50df50c2c` on the assigned base and retains the earlier landing tip as a parent. [CI run 46520700880](https://github.com/taneliang/farcooler/actions/runs/46520700880)
 
+The completed rounds are in [`soak-46520700880.jsonl`](soak-46520700880.jsonl).
+
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46520700880 | 1 | pass (142208554918) | pass (142221587839) | cancelled (142221588061) | 0 |
+
+GitHub cancelled shard 2/2 of attempt 1 while it was queued. The job had no runner or steps. GitHub's annotations say a hosted runner did not acquire the job after multiple attempts and identify macOS arm64 capacity constraints. The soak restarted at zero on the same commit. [Cancelled shard job 142221588061](https://github.com/taneliang/farcooler/actions/runs/46520700880/job/142221588061)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
