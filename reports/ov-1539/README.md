@@ -23,7 +23,7 @@ The scan covers the ticket's 100-run `ci.yml` snapshot on `main`, from run 44552
 | H | Not random: three tests failed on every attempt on three commits, Nov 26 02:58–05:49 UTC. | 3 (18) | ov-1478 (83afd84f2). |
 | I | A `.tmpXXXXXX` folder was left in TMPDIR. Found during the soak: a grouped landing test ended while the engine was still deleting a candidate branch with `git push` into the fixture's bare remote. | 2 found (10 on `main`, 2 in the soak) | **This ticket.** The tests' `until` waits for those deletions. |
 | J | answer_wake tests whose output gives no cause. The tests wait on a tmux stand-in, and the same process reads as group A are on their path. | 5 (5) | **Proposed ticket 2.** |
-| K | Workflow runtime tests whose failures print a state dump and no cause. | 4 (5) | **Proposed ticket 3.** |
+| K | Workflow scheduling and native completion failures. The logs show the resulting states and sometimes a failure reason, but the sequence that caused each failure is unconfirmed. | 4 (5) | **Proposed ticket 3.** |
 | L | Quarantined (ov-1220): provisioning ran out of git's 10 s budget on a loaded runner. | 1 (quarantined) | **This ticket.** The test waits 60 s for git. Its quarantine line stays, as ov-1544 set it on `main`. |
 | M | Quarantined (ov-1248): the landing gate's `GIT_` variables leaked into the test's control arm. | 1 (quarantined) | ov-1250 (b101a33ae) fixed it. Its quarantine line stays, as ov-1544 set it on `main`. |
 | N | Linux, seen in this branch's run: the native gate test's own `tmux` wrapper miscounted the probe failures it injects when two probes of one pane overlapped. | 1 (1) | **This ticket**, in the test's wrapper. |
@@ -229,14 +229,14 @@ Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all of those fixes. A
    - `an_earlier_or_another_prompt_is_not_it` (45745920454)
    - `a_persons_message_to_a_busy_codex_goes_by_the_queue` (45568814028)
 
-   Their output gives no reason for a held send. The same process reads as group A are on their path, so this ticket's budget may already fix them. Make them print the held reason when they fail, so the next failure names its cause.
+   The same process reads as group A are on their path. Log the held reason so a future failure can distinguish an unreadable process from the other send outcomes. `a_shell_in_the_pane_is_claude_gone` measured 6.398 s against a 6 s assertion and an 8 s torn-read cap. It panicked before checking the final notice. Capture the notice and the timer outcome so scheduling delay can be distinguished from taking the torn-read path.
 3. **Tests: four workflow runtime tests fail unexplained.** This is group K:
    - `ov1425_restarts_reviewed_tickets_in_place_with_one_notice` (45896599358)
    - `published_policy_is_pumped_without_start_commands_and_can_pause_and_resume` (45263849183)
    - `workflow_native_builds_overlap_each_on_its_own_hook_socket` (45875465012, 45745920454)
    - `workflow_work_enqueued_during_a_sweep_starts_without_waiting` (45853106520)
 
-   Each printed a state dump with no cause. Each failed once or twice, before ov-1475, ov-1506 or ov-1526. Check whether any failed after those landed, and add the failure reason to their output.
+   The overlap test reports a one-minute build timeout in 45875465012 and a native session lost without a receipt in 45745920454. Check the first against its step deadline and the second against ov-1475's exit settlement fix. The published-policy test left one provision `Uncertain`. The reviewed-ticket test only printed its failed `WaitingReview` assertion. The sweep test only printed `result.is_ok()` even though it sends the state read and the revision-checked enqueue separately. Capture the receipt error and the revision at application to test whether a concurrent observation advanced it between the two messages.
 
 ## Verification on the assigned base
 
