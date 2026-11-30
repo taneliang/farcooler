@@ -271,6 +271,8 @@ The ticket branch was rebased onto `4ebf81f2c`. The rebase resolved a conflict i
 
 After the stdio fixture and scoped topology changes, all 13 stdio tests and the four regression tests above passed with three test threads under both guards (nextest run `43e60214-5e5f-47f3-969d-7ea0c370f232`). The guards reported no leaks. The writer-sharing test took 5.576 seconds, including the runner's idle shutdown. The leak-check lint and self-test passed again.
 
+The tree pushed for the group P soak passed 44 targeted tests under both guards with three test threads. The stdio, native hold, admission, native gate and git budget checks passed in nextest run `a5a76816-4459-4d99-9a55-2597f7b88382`. The process-read and candidate cleanup checks passed in `e148c65c-53f2-4d71-bab8-7973cb595726`. Both runs were leak-free. The leak-check lint and self-test passed. A direct invocation with the long engine scratch path as `TMPDIR` exceeded the Unix socket path limit. The guarded runs used the prebuilt binaries and the guard's short test fixture path.
+
 Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a short real temporary path for macOS Unix sockets. Its SwiftPM cleanup fixture compiled a small package in that temporary directory and the wrapper removed it. The fixture also ran separately with its build output in `$FARCOOLER_SCRATCH`.
 
 ## Not done
