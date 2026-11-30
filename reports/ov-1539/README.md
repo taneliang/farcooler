@@ -193,7 +193,7 @@ the budget covered one file, and that file was the policy: policy false, skill f
 
 A codex launch installs two skill files, the policy first, under one git budget. The test checks that when the budget runs out between them, the skill is never left without its policy. It made the budget run out there with timing alone. Each file's tracked check is four `/bin/sh` stand-ins, and its `ls-files` slept 0.4 s, against a 0.7 s budget. That left 0.3 s for the first file's four spawns. On a loaded runner they took longer, the budget ran out before the first file, and neither file was written. This is the same class as group C: a test giving work a fixed slice of real time. It never failed in the 100 `main` runs.
 
-**The fix.** The first `ls-files` answers at once. Every later one hangs (`exec sleep 30`) until the budget kills it. The first takes the only `mkdir answered` slot, which is atomic. The budget is now 5 s, which is only the room the first file's four quick spawns get. The budget always runs out at the second file, whatever the load. The test takes 5 s.
+**The fix.** The first `ls-files` answers at once after taking an atomic `mkdir answered` slot. Later invocations hang (`exec sleep 30`) until the budget kills them. The 5 s budget gives the first file's quick Git invocations room to finish. The stand-in selects which file stalls by invocation order. The test takes 5 s.
 
 **Shown** ([`budget-midway.txt`](budget-midway.txt)): the fixed test passed 20 runs of 20 back to back while this Mac's load average rose from 17 to 46, and no stand-in `sleep` was left running. With `install_project_skill` sorting the policy last instead of first, it fails with "policy false, skill true".
 
@@ -214,7 +214,7 @@ Every test passed in all four rounds. Round 4 failed both shards only on a lefto
 
 The first run on the group I fix, 46216774384 (06084189a), passed both macOS shards (jobs 141205864303 and 141205864312). Its Linux failures led to group N and the leak-check self-test fix. Run 46229044853 on 3eab65231 then passed seven rounds before group O failed in round eight. The job IDs are in [`soak-46229044853.jsonl`](soak-46229044853.jsonl).
 
-Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all of those fixes. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and shard 1/2 was cancelled, interrupting the streak. The rows in [`soak-46274303848.jsonl`](soak-46274303848.jsonl) give the outcome and job ID of each shard. The driver stops when either shard fails or is cancelled, and counts only consecutive attempts with two successful shards.
+Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all of those fixes. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and shard 1/2 was cancelled, interrupting the streak. Attempt 3 passed both shards and started a new streak. The rows in [`soak-46274303848.jsonl`](soak-46274303848.jsonl) give the outcome and job ID of each shard. The driver stops when either shard fails or is cancelled, and counts only consecutive attempts with two successful shards.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -240,7 +240,7 @@ Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all of those fixes. A
 
 ## Verification on the assigned base
 
-The ticket branch was rebased onto `4ebf81f2c`. The rebase resolved a conflict in `.config/quarantine.txt` by preserving the assigned base's entries. The 1,713 selected daemon unit tests passed on macOS under the CI leak and tmux guards, with no reported leaks. This includes the admission proof, native socket publication, candidate branch cleanup, and Git budget tests. The leak-check lint and self-test also passed.
+The ticket branch was rebased onto `4ebf81f2c`. The rebase resolved a conflict in `.config/quarantine.txt` by preserving the assigned base's entries. The 1,713 selected daemon unit tests passed on macOS under the CI leak and tmux guards, with no reported leaks (nextest run `94c4c069-7d7f-4115-9dcc-0cddd5e7595d`). This includes the admission proof, native socket publication, candidate branch cleanup, and Git budget tests. The leak-check lint and self-test also passed.
 
 Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a short real temporary path for macOS Unix sockets. Its SwiftPM cleanup fixture compiled a small package in that temporary directory and the wrapper removed it. The fixture also ran separately with its build output in `$FARCOOLER_SCRATCH`.
 
