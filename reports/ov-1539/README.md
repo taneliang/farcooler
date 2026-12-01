@@ -410,6 +410,10 @@ In attempt 2, GitHub reported the same capacity issue for the archive. The shard
 
 In attempt 5, GitHub again reported insufficient macOS arm64 runner capacity. Shard 2/2 had runner ID 0 and no steps, so the cancellation reset the streak to zero. [Cancelled shard job 142636638640](https://github.com/taneliang/farcooler/actions/runs/46616973824/job/142636638640)
 
+### Soak restarted on the ticket head
+
+`landing/ov-1539` advanced to `09cf0049d`. The diff from `8eb1ac045` contains only soak evidence. The new run starts at zero. [CI run 46658681554](https://github.com/taneliang/farcooler/actions/runs/46658681554)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -446,7 +450,7 @@ On the enrollment-fix revision, 900 selected daemon and tmux tests passed locall
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46616973824 had two consecutive passes before the runner-capacity cancellation in attempt 5 reset the streak.
+- The 20-consecutive-pass acceptance item is open. Run 46616973824 had two consecutive passes before the runner-capacity cancellation in attempt 5 reset the streak. The soak restarted in run 46658681554.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
