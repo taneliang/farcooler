@@ -276,6 +276,7 @@ The completed rounds are in [`soak-46539372131.jsonl`](soak-46539372131.jsonl).
 | Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
 | --- | --- | --- | --- | --- | --- |
 | 46539372131 | 1 | pass (142273866024) | pass (142280534775) | pass (142280534791) | 1 |
+| 46539372131 | 2 | pass (142291511078) | pass (142296743429) | pass (142296743492) | 2 |
 
 ## Proposed tickets, for the orchestrator to file
 
