@@ -157,6 +157,7 @@ SCRIPT_USERS = {
     'scripts/lint-gate.sh': {'wire'},  # Workflow lint check runs this wrapper; its lint scripts are wire users.
     'scripts/mac-capture-stop-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
     'scripts/mac-capture.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/mac-runner-first-move-rehearsal.py': None,  # Full: manual real-launchd rehearsal of the installer; no gate job executes it, so retain conservative fallback.
     'scripts/mac-runner-handoff-test.py': None,  # Full: manual real-launchd fixture; no gate job executes it, so retain conservative fallback.
     'scripts/mac-runner-package-test.py': None,  # Full: signed-package verifier run by ci.yml and canary.yml; retain conservative fallback.
     'scripts/mac-runner-public-keys.txt': None,  # Full: runner manifest trust anchor; retain conservative fallback.

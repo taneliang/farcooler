@@ -1,6 +1,6 @@
 # ov-1572: A first move off the app can be undone
 
-The log is [ov-1572-rehearsal.log](ov-1572-rehearsal.log), from build
+The log is [rehearsal.log](rehearsal.log), from build
 `b3f8912d5` against the installed Far Cooler Canary app, build 6370
 (`babd2d2d5`).
 
