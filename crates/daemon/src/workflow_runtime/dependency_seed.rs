@@ -12,6 +12,7 @@
 //! Every folder here is named in the ledger before it is made, and only a folder the ledger names is ever deleted,
 //! by that exact path, once no process has a file open in it.
 use super::{CodingCommand, Error, Exec, Result, adapters, coding, durable};
+use super::builder_resources::SEED_MIN_FREE;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -39,6 +40,9 @@ pub(super) struct Ledger {
     pub current: Option<String>,
     /// Folders this engine made and no longer needs: an earlier seed, or a build that stopped part-way.
     pub retired: Vec<String>,
+    /// Newest failure, kept across daemon restarts until a seed succeeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
 }
 
 impl Exec {
@@ -62,6 +66,23 @@ impl Exec {
         Ok(())
     }
 
+    /// Explain why builders have no seed or why the last refresh failed.
+    pub(super) fn seed_warning(&self) -> Option<String> {
+        self.coding.as_ref()?.dependency_seed.as_ref()?;
+        match self.seed_ledger() {
+            Ok(ledger) => ledger.failure.or_else(|| {
+                if ledger.current.is_some() { return None; }
+                if self.seeds.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clones == Some(false) {
+                    return Some("The dependency seed needs a disk that can clone files. Builders start cold.".into());
+                }
+                let free = self.short_of_space(&self.root, SEED_MIN_FREE).ok()??;
+                Some(format!("The dependency seed is waiting for disk space. {} GiB is free and it needs {} GiB to start.",
+                    free >> 30, SEED_MIN_FREE >> 30))
+            }),
+            Err(error) => Some(format!("Could not read the dependency seed ledger. {error}")),
+        }
+    }
+
     /// Start a seed of `commit` in the background, unless one is under way, `commit` already has one or its
     /// seed already failed. Called when a landing push lands, and when a build starts with no seed at all.
     pub(super) fn refresh_seed(&self, commit: &str) -> Option<tokio::task::JoinHandle<()>> {
@@ -83,7 +104,19 @@ impl Exec {
                 Ok(true) => tracing::info!(%commit, "builders now start from this commit's dependency seed"),
                 Ok(false) => {}
                 Err(error) => {
-                    tracing::warn!(%commit, %error, "the dependency seed failed; builders start cold until the next landing");
+                    tracing::warn!(%commit, %error, "the dependency seed failed");
+                    let recorded = exec.seed_ledger().and_then(|mut ledger| {
+                        let fallback = if ledger.current.is_some() {
+                            "Builders can still use the previous seed."
+                        } else {
+                            "Builders start cold."
+                        };
+                        ledger.failure = Some(format!("Dependency seed failed for {}. {error}. {fallback}", &commit[..12]));
+                        exec.write_seed_ledger(&ledger)
+                    });
+                    if let Err(error) = recorded {
+                        tracing::warn!(%error, "could not record the dependency seed failure");
+                    }
                     state.failed = Some(commit);
                 }
             }
@@ -96,7 +129,7 @@ impl Exec {
         self.remove_retired_seeds().await;
         // Cold every time, a seed writes its whole peak before it strips, and keeps it while it pauses for a
         // landing check: it starts only when that check would still have its need with the seed at full size.
-        if let Some(free) = self.short_of_space(&self.root, super::builder_resources::SEED_MIN_FREE)? {
+        if let Some(free) = self.short_of_space(&self.root, SEED_MIN_FREE)? {
             tracing::info!(%commit, free, "no dependency seed until a landing check would still have room beside it");
             return Ok(false);
         }
@@ -109,7 +142,12 @@ impl Exec {
         }
         self.write_seed_ledger(&ledger)?;
         let name = checkout.to_str().ok_or(Error::Refused("invalid seed checkout path"))?;
-        adapters::git(&self.repository(), &["worktree", "add", "--detach", name, commit]).await?;
+        let created = crate::git::git(&self.repository(), &["worktree", "add", "--detach", name, commit])
+            .await.map_err(Error::Domain)?;
+        if !created.ok {
+            let reason = last_diagnostic(&created.stderr).unwrap_or_else(|| "git worktree add failed".into());
+            return Err(std::io::Error::other(format!("Could not check out the seed commit: {reason}")).into());
+        }
         let built = async {
             std::fs::DirBuilder::new().mode(0o700).create(&partial)?;
             let mut environment = command.environment.clone();
@@ -119,7 +157,14 @@ impl Exec {
             let (_keep, cancel) = tokio::sync::watch::channel(false);
             let exit = crate::effect_runner::owned_yielding(&checkout, &command.argv, &environment, &log, Duration::from_millis(command.timeout_ms),
                 cancel, None, Some(&self.yielding)).await.map_err(|failure| Error::Io(failure.error))?;
-            if exit.code != Some(0) { return Err(Error::Refused("the dependency seed command failed; its log is beside the seed")); }
+            if exit.code != Some(0) {
+                let status = exit.code.map_or_else(|| "ended without an exit code".to_string(),
+                    |code| format!("exited with status {code}"));
+                // The process runner already bounds the log. Keep one short line in the Plan.
+                let reason = std::fs::read(&log).ok().and_then(|bytes| last_diagnostic(&String::from_utf8_lossy(&bytes)));
+                let detail = reason.map_or_else(String::new, |line| format!(": {line}"));
+                return Err(std::io::Error::other(format!("Seed command {status}{detail}")).into());
+            }
             Ok(())
         }.await;
         let _ = adapters::git(&self.repository(), &["worktree", "remove", "--force", name]).await;
@@ -134,6 +179,7 @@ impl Exec {
             // Builders read `current` and clone under this lock, so an old seed is never removed mid-clone.
             let _state = self.seeds.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(old) = ledger.current.replace(commit.into()) { ledger.retired.push(self.seed_path(&old).to_string_lossy().into_owned()); }
+            ledger.failure = None;
             ledger.retired.retain(|path| Path::new(path) != partial);
             self.write_seed_ledger(&ledger)?;
         }
@@ -239,6 +285,12 @@ impl Exec {
         // would replace a newer landing's. Landings refresh it from then on.
         if current.is_none() { drop(self.refresh_seed(base)); }
     }
+}
+
+/// Keep the last nonempty diagnostic on one line and bounded for the Plan.
+fn last_diagnostic(output: &str) -> Option<String> {
+    output.lines().map(str::trim).rfind(|line| !line.is_empty())
+        .map(|line| line.chars().filter(|c| !c.is_control()).take(360).collect())
 }
 
 /// An APFS clone of `from` at `to`, which must not exist. A directory is cloned whole.

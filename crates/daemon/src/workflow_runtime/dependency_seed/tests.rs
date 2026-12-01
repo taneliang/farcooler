@@ -9,7 +9,7 @@ const UNIT: &str = "target/debug/deps/libthird-0123456789abcdef.rlib";
 /// A seed command that writes one third-party unit holding the commit it was built from, or fails.
 fn seed_command(dir: &Path, fails: bool) -> CodingCommand {
     let script = dir.join(if fails { "seed-fails.sh" } else { "seed.sh" });
-    let body = if fails { "exit 3".to_string() } else { format!(
+    let body = if fails { "echo 'seed fixture failed' >&2\nexit 3".to_string() } else { format!(
         "mkdir -p \"$FARCOOLER_SEED/{parent}\"\n/usr/bin/git rev-parse HEAD > \"$FARCOOLER_SEED/{UNIT}\"",
         parent = Path::new(UNIT).parent().unwrap().display()) };
     std::fs::write(&script, format!("#!/bin/sh\nset -e\n{body}\n")).unwrap();
@@ -57,7 +57,7 @@ async fn a_landing_seeds_the_next_builds_scratch_and_retires_the_old_seed() {
     let (dir, mut runtime) = seeded(false).await;
     let base = head(&runtime).await;
     seed_now(&runtime, &base).await;
-    assert_eq!(runtime.seed_ledger().unwrap(), Ledger { current: Some(base.clone()), retired: vec![] });
+    assert_eq!(runtime.seed_ledger().unwrap(), Ledger { current: Some(base.clone()), ..Ledger::default() });
     assert_eq!(seeds(&runtime), [base.clone(), format!("{base}.log"), "ledger.json".into()]);
     assert!(runtime.refresh_seed(&base).is_none(), "a commit with a seed is not built again");
 
@@ -99,26 +99,46 @@ async fn a_landing_seeds_the_next_builds_scratch_and_retires_the_old_seed() {
 
 #[tokio::test]
 async fn a_failed_seed_leaves_builders_cold_and_is_not_rebuilt_for_the_same_commit() {
+    use super::super::admission_tests::{factory, receipt, request};
+    use farcooler_protocol::{accepts::WORKFLOW_PLAN, v1::{Plan, Scope}, workflow_commands::Action};
+    use farcooler_transport::{Handler, Peer};
+
     let (_dir, runtime) = seeded(true).await;
     let base = head(&runtime).await;
     seed_now(&runtime, &base).await;
     let ledger = runtime.seed_ledger().unwrap();
     assert_eq!(ledger.current, None);
     assert!(ledger.retired.is_empty(), "{ledger:?}");
-    assert_eq!(seeds(&runtime), [format!("{base}.log"), "ledger.json".into()], "only the log is left to say why");
+    assert_eq!(seeds(&runtime), [format!("{base}.log"), "ledger.json".into()], "failed build output was removed");
     assert!(runtime.refresh_seed(&base).is_none(), "the same commit isn't tried again");
 
     let scratch = runtime.root.parent().unwrap().join("scratch");
     std::fs::create_dir(&scratch).unwrap();
     runtime.seed_scratch(&scratch, &base).await;
     assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0, "with no seed the build starts cold");
+
+    let (_service_dir, svc, repo) = crate::test_support::fixture().await;
+    let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+    // Read through a fresh runtime so the reason still reaches the Plan after a restart.
+    let root = runtime.root.clone();
+    drop(runtime);
+    let reopened = Runtime::open(&root).unwrap();
+    let rpc = factory(&svc, &reopened, Peer { client_id: None, scope: Scope::Control }, None);
+    let mut req = request(workspace, &Action::Get);
+    req.accepts.push(WORKFLOW_PLAN.into());
+    let raw = receipt(&rpc.handle(req).await);
+    let plan = farcooler_client::plan_json::with_workflow_state(&Plan::default(), workspace,
+        Some(async { Ok(raw) })).await.unwrap();
+    let warning = plan["dependency_seed_warning"].as_str().expect("seed failure in Plan");
+    assert!(warning.contains("Dependency seed failed") && warning.contains("status 3: seed fixture failed")
+        && warning.contains("Builders start cold."), "{warning}");
 }
 
 #[tokio::test]
 async fn a_seed_waits_until_a_landing_check_keeps_its_need_beside_a_full_seed() {
     use super::super::builder_resources::{BUILD_MARGIN, LANDING_NEED, MIN_FREE, SEED_MIN_FREE, SEED_PEAK};
     // A full seed and the margin still leave a landing check its 61 GB.
-    assert_eq!((LANDING_NEED, SEED_PEAK, BUILD_MARGIN, SEED_MIN_FREE), (61 << 30, 20 << 30, 10 << 30, 91 << 30));
+    assert_eq!((LANDING_NEED, SEED_PEAK, BUILD_MARGIN, SEED_MIN_FREE), (61 << 30, 14 << 30, 10 << 30, 85 << 30));
     let (_dir, mut runtime) = seeded(false).await;
     let base = head(&runtime).await;
     // Room for a builder is not room for a seed, nor is a byte short of the seed's own need.
@@ -127,10 +147,12 @@ async fn a_seed_waits_until_a_landing_check_keeps_its_need_beside_a_full_seed() 
         seed_now(&runtime, &base).await;
         assert_eq!(runtime.seed_ledger().unwrap(), Ledger::default(), "a seed started with {free} bytes free");
         assert!(seeds(&runtime).is_empty(), "nothing was made: {:?}", seeds(&runtime));
+        assert!(runtime.seed_warning().unwrap().contains("waiting for disk space"));
     }
     runtime.build_free_bytes = Some(SEED_MIN_FREE);
     seed_now(&runtime, &base).await;
     assert_eq!(runtime.seed_ledger().unwrap().current, Some(base));
+    assert!(runtime.seed_warning().is_none());
 }
 
 #[tokio::test]
@@ -147,7 +169,9 @@ async fn only_folders_the_ledger_names_are_removed_and_never_while_open() {
     std::fs::create_dir(&open).unwrap();
     let held = std::fs::File::create(open.join("held")).unwrap();
     let text = |p: &Path| p.to_string_lossy().into_owned();
-    runtime.write_seed_ledger(&Ledger { current: Some(base.clone()), retired: vec![text(&outside), text(&open)] }).unwrap();
+    runtime.write_seed_ledger(&Ledger {
+        current: Some(base.clone()), retired: vec![text(&outside), text(&open)], ..Ledger::default()
+    }).unwrap();
 
     runtime.remove_retired_seeds().await;
     assert!(outside.exists(), "a ledger entry outside the seed folder is left alone");
@@ -158,7 +182,7 @@ async fn only_folders_the_ledger_names_are_removed_and_never_while_open() {
     drop(held);
     runtime.remove_retired_seeds().await;
     assert!(!open.exists());
-    assert_eq!(runtime.seed_ledger().unwrap(), Ledger { current: Some(base.clone()), retired: vec![] });
+    assert_eq!(runtime.seed_ledger().unwrap(), Ledger { current: Some(base.clone()), ..Ledger::default() });
     assert!(folder.join(&base).exists(), "the current seed stays");
 }
 
@@ -168,6 +192,7 @@ async fn a_disk_that_cant_clone_gets_no_seed() {
     runtime.seed_clone = Some(|_, _| Err(std::io::Error::from_raw_os_error(libc::EOPNOTSUPP)));
     let base = head(&runtime).await;
     assert!(runtime.refresh_seed(&base).is_none(), "no seed starts where builders couldn't clone it");
+    assert!(runtime.seed_warning().unwrap().contains("disk that can clone files"));
     assert_eq!(runtime.seed_ledger().unwrap(), Ledger::default());
     assert!(seeds(&runtime).is_empty(), "nothing was built and the probe left nothing: {:?}", seeds(&runtime));
 

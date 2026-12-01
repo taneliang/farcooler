@@ -311,7 +311,6 @@ async fn run_on<L: DispatchLink>(
         }
         None => {
             let plan = get_plan(link, &ws, false).await?;
-            if !json { return Ok(overview(&plan, now)); }
             let supported = link.capabilities().iter().any(|c| c == capability::WORKFLOW_COMMANDS);
             let workspace = crate::uuid_of(&ws);
             let read = supported.then_some(async {
@@ -325,8 +324,13 @@ async fn run_on<L: DispatchLink>(
                     }
                 }
             });
-            let value = farcooler_client::plan_json::with_workflow_state(&plan, workspace, read).await?;
-            Ok(value.to_string())
+            let value = farcooler_client::plan_json::with_workflow_state(&plan, workspace, read).await;
+            if json { return Ok(value?.to_string()); }
+            let text = overview(&plan, now);
+            if let Ok(value) = value && let Some(warning) = value["dependency_seed_warning"].as_str() {
+                return Ok(format!("{warning}\n\n{text}"));
+            }
+            Ok(text)
         }
         Some(PlanCmd::Set { tickets }) => {
             let plan = get_ticket_plan(link, &ws, tickets.clone()).await?;

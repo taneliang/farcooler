@@ -167,7 +167,11 @@ impl Exec {
             }
         }
         let stops = self.plan_stops(workspace, state.as_ref());
-        Ok(serde_json::json!({"schema": 1, "state": state, "stops": stops, "build_disk": self.build_disk_status()}))
+        let mut plan = serde_json::json!({"schema": 1, "state": state, "stops": stops, "build_disk": self.build_disk_status()});
+        if let Some(warning) = self.seed_warning() {
+            plan["dependency_seed_warning"] = warning.into();
+        }
+        Ok(plan)
     }
 
     /// Reads committed records, local stop receipts and the latest disk sample without driving effects.

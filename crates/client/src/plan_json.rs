@@ -216,8 +216,10 @@ pub async fn with_workflow_state(
         Ok(raw) => {
             let (_, _, presentation) = decode_presentation(workspace, &raw, crate::workflow_presentation::Style::Apple)?;
             value["workflow"] = serde_json::to_value(presentation).expect("presentation serializes");
-            if let Some(disk) = raw.get("build_disk") {
-                value["build_disk"] = disk.clone();
+            for field in ["build_disk", "dependency_seed_warning"] {
+                if let Some(status) = raw.get(field) {
+                    value[field] = status.clone();
+                }
             }
         }
         // Older and read-only runners can still supply the un-enriched Plan.

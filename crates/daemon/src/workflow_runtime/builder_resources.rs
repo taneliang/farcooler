@@ -9,10 +9,9 @@ pub(super) const LANDING_NEED: u64 = 61 * GIB;
 /// Room for the builds already running to grow while the new one starts.
 pub(super) const BUILD_MARGIN: u64 = 10 * GIB;
 pub(super) const MIN_FREE: u64 = LANDING_NEED + BUILD_MARGIN;
-/// The most a dependency seed writes before it strips the workspace's own output: a cold
-/// full-workspace test and binary build, measured at 17.5 GiB with line
-/// tables only (26.1 GiB with full debug info).
-pub(super) const SEED_PEAK: u64 = 20 * GIB;
+/// Budget for a cold dependency seed. With incremental compilation off and a strip between
+/// the test and binary builds, the larger target measured 9.9 GiB on main (ov-1560).
+pub(super) const SEED_PEAK: u64 = 14 * GIB;
 /// A seed holds its whole peak while it pauses for a landing check, so it starts only when the
 /// check would still have its need with the seed at full size.
 pub(super) const SEED_MIN_FREE: u64 = LANDING_NEED + SEED_PEAK + BUILD_MARGIN;

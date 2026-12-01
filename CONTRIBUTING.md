@@ -132,13 +132,13 @@ landing, the engine checks out the landed commit privately and runs that command
 with `$FARCOOLER_SEED` set to an empty folder under the engine root, where agents
 can't write. Each new scratch folder then starts as an APFS clone of the newest
 seed. For this repository, the command is `scripts/dependency-seed.py`. It
-builds with the same plain environment builders use and then keeps only the
-third-party crates, so a builder's `CARGO_TARGET_DIR="$FARCOOLER_SCRATCH/target"`
-compiles just the workspace. A seed builds the whole workspace cold, writing
-17.5 GiB before it strips, and keeps that space while it pauses for a landing
-check. So it waits for 91 GB free: the landing check's 61 GB, the seed's 20 GB
-and the 10 GB margin. The engine removes the previous seed by its recorded path
-once the new one is ready.
+uses builder profiles and compiler flags, disables incremental compilation,
+and keeps only third-party artifacts after each Cargo invocation. A builder
+reuses those artifacts from `CARGO_TARGET_DIR="$FARCOOLER_SCRATCH/target"`.
+The seed starts at 85 GiB free, covering the landing check's 61 GiB, a 14 GiB
+seed budget and the 10 GiB margin. The largest pre-strip target measured
+9.9 GiB on main (ov-1560). Plan shows why the seed failed or is waiting for disk.
+The engine removes the previous seed by its recorded path once the new one is ready.
 
 Dev and test builds use `debug = "line-tables-only"` (ov-1516). Backtraces keep
 files and lines, and a debugger still steps by line, but a cold full-workspace

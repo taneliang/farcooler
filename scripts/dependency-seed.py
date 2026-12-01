@@ -6,15 +6,16 @@ empty folder under its own root. Each Build step's `$FARCOOLER_SCRATCH` then sta
 of what this leaves there, so `CARGO_TARGET_DIR="$FARCOOLER_SCRATCH/target"` already holds every
 third-party unit and a cold build compiles only the workspace.
 
-Builders run cargo with no CARGO_* or RUSTFLAGS in their environment, so this does too: the units it
-leaves have the same metadata hashes builders ask for. A unit built with other flags would never be
-reused, only take space.
+Use the builders' Cargo profiles and compiler flags so the seed's registry units have the same
+metadata hashes builders ask for. Disable incremental compilation for the seed because its local
+build state is stripped anyway.
 
 Only third-party units stay. Cargo decides whether a workspace crate is fresh by file modification
 time, so a seeded workspace unit newer than a builder's checkout could stand in for changed source.
 A registry crate's freshness is its version and flags, which a seed can't get wrong.
 """
 from pathlib import Path
+from itertools import chain
 import json
 import os
 import re
@@ -36,11 +37,13 @@ KEPT = ("deps", "build", ".fingerprint")
 
 
 def cargo_environment(target: Path) -> dict:
-    """The environment a builder's cargo sees, with the seed as its target."""
+    """Use builder flags and skip the local incremental cache."""
     environment = {key: value for key, value in os.environ.items()
                    if not key.startswith(("CARGO_", "RUSTFLAGS", "RUSTDOCFLAGS", "RUSTC_"))}
     environment.pop("FARCOOLER_SEED", None)
     environment["CARGO_TARGET_DIR"] = str(target)
+    # Cargo's incremental cache is for local crates. It is stripped from the seed.
+    environment["CARGO_INCREMENTAL"] = "0"
     return environment
 
 
@@ -82,8 +85,15 @@ def strip_workspace(profile: Path, workspace: set) -> dict:
 
 def allocated(path: Path) -> int:
     """Bytes on disk under `path`, as du counts them."""
-    return sum(entry.stat(follow_symlinks=False).st_blocks * 512
-               for entry in path.rglob("*")) + path.stat().st_blocks * 512
+    total = 0
+    seen = set()
+    for entry in chain((path,), path.rglob("*")):
+        info = entry.lstat()
+        identity = (info.st_dev, info.st_ino)
+        if identity not in seen:
+            total += info.st_blocks * 512
+            seen.add(identity)
+    return total
 
 
 def remove(path: Path) -> None:
@@ -119,6 +129,13 @@ def self_test() -> int:
                            f"deps/libserde-{theirs}.rmeta", f"deps/serde-{theirs}.d", f"build/serde-{theirs}/output"])
         assert left == expected, left
         assert counts["workspace_units"] == 2 and counts["kept"] == 5, counts
+        # A dangling link still occupies its own blocks. Sizing must never stat its target.
+        link = profile / "deps" / "dangling"
+        link.symlink_to("missing")
+        hardlink = profile / "deps" / "hardlink"
+        os.link(profile / f"deps/libserde-{theirs}.rlib", hardlink)
+        expected_bytes = sum(entry.lstat().st_blocks for entry in profile.rglob("*") if entry != hardlink)
+        assert allocated(profile) == (expected_bytes + profile.lstat().st_blocks) * 512
     print("dependency-seed self-test passed")
     return 0
 
@@ -129,11 +146,14 @@ def main() -> int:
     seed = Path(os.environ["FARCOOLER_SEED"])
     target = seed / "target"
     environment = cargo_environment(target)
+    workspace = workspace_packages(environment)
+    peak = 0
     for argv in BUILDS:
         subprocess.run(argv, env=environment, check=True)
-    built = allocated(target)
-    counts = strip_workspace(target / "debug", workspace_packages(environment))
-    counts.update(built_bytes=built, seed_bytes=allocated(target))
+        peak = max(peak, allocated(target))
+        # Free test binaries and workspace incremental state before the next build.
+        counts = strip_workspace(target / "debug", workspace)
+    counts.update(built_bytes=peak, seed_bytes=allocated(target))
     for name in (target / "debug").iterdir():
         if name.name not in KEPT:
             raise SystemExit(f"unexpected seed entry left behind: {name}")

@@ -287,6 +287,7 @@ struct Runner {
     events: Vec<pb::PlanEvent>,
     /// A plan to answer in place of `the_plan()`.
     plan: Option<pb::Plan>,
+    dependency_seed_warning: Option<&'static str>,
     large_board: bool,
 }
 
@@ -309,6 +310,7 @@ fn runner() -> Runner {
         refuse: None,
         events: vec![],
         plan: None,
+        dependency_seed_warning: None,
         large_board: false,
     }
 }
@@ -345,12 +347,15 @@ impl DispatchLink for Runner {
                     result::Value::BoardThemeList(pb::BoardThemeList { themes })
                 }
                 ("plan.get", _) => result::Value::Plan(plan),
-                ("workflow.get", _) => result::Value::WorkflowReply(pb::WorkflowReply {
-                    schema: 1,
-                    json: serde_json::json!({"context": {"binding": "test", "capabilities": {
+                ("workflow.get", _) => {
+                    let mut workflow = serde_json::json!({"context": {"binding": "test", "capabilities": {
                         "workspace": WORKSPACE, "epoch": 1, "inspect": true, "controller": false
-                    }}, "places": {"agent": {"cap": 4, "used": 0}}}).to_string(),
-                }),
+                    }}, "places": {"agent": {"cap": 4, "used": 0}}});
+                    if let Some(warning) = self.dependency_seed_warning {
+                        workflow["dependency_seed_warning"] = warning.into();
+                    }
+                    result::Value::WorkflowReply(pb::WorkflowReply { schema: 1, json: workflow.to_string() })
+                }
                 ("task.list", _) => result::Value::TaskList(pb::TaskList { next_page_after: None, items: items(), reads: None }),
                 ("plan.events", _) => result::Value::PlanEventList(pb::PlanEventList { events: self.events.clone() }),
                 ("line.order", Some(request::Payload::LineOrder(p))) => {
@@ -594,6 +599,18 @@ async fn plan_json_is_the_apps_shape() {
     assert_eq!(v["landings"][0]["number"], 9);
     assert_eq!(v["agents"][0]["short"], "0000a002");
     assert!(v.get("lanes").is_none() && v.get("trains").is_none(), "no lanes or trains in the shape");
+}
+
+#[tokio::test]
+async fn the_plan_shows_a_dependency_seed_failure_in_text_and_json() {
+    let warning = "Dependency seed failed. Seed command exited with status 3. Builders start cold.";
+    let mut link = Runner { dependency_seed_warning: Some(warning), ..runner() };
+    link.capabilities.push(capability::WORKFLOW_COMMANDS.into());
+
+    let text = run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap();
+    assert!(text.starts_with(warning), "{text}");
+    let plan = say_json(&mut link, "").await;
+    assert_eq!(plan["dependency_seed_warning"], warning);
 }
 
 #[tokio::test]
