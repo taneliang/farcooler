@@ -1,7 +1,7 @@
 //! Runtime observations expire with the owned future; nothing here is durable authority.
 use super::*;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use farcooler_workflow::{Dispatch, execution_view};
 use farcooler_store::workflow::StoredEffect;
@@ -12,6 +12,7 @@ pub(crate) struct Activity {
     started: AtomicBool,
     settling: AtomicBool,
     pub(crate) startup_stall: Mutex<Option<String>>,
+    landing_logs: OnceLock<PathBuf>,
     pub(super) session: AtomicBool,
     pub(super) lost: AtomicBool,
 }
@@ -48,6 +49,47 @@ impl Drop for Process {
     fn drop(&mut self) {
         if let Some(activity) = &self.0 { activity.process.store(0, Ordering::SeqCst); }
     }
+}
+
+pub(super) async fn watch_landing_progress(workspace: &str, logs: Option<&Path>) -> std::convert::Infallible {
+    let Some(logs) = logs else { return std::future::pending().await };
+    let _ = ACTIVITY.try_with(|activity| activity.landing_logs.set(logs.to_owned()));
+    let Ok(board) = Uuid::parse_str(workspace) else { return std::future::pending().await };
+    let mut interval = tokio::time::interval(Duration::from_secs(5));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut shown = None;
+    loop {
+        interval.tick().await;
+        let observed = landing_check(logs).map(|step| {
+            let minutes = now().saturating_sub(step.since_ms) / 60_000;
+            (step, minutes)
+        });
+        if observed != shown {
+            shown = observed;
+            crate::engine_stuck::announce_landing_progress(board);
+        }
+    }
+}
+
+/// Show the longest-running current check when families run in parallel.
+fn landing_check(logs: &Path) -> Option<farcooler_workflow::LandingCheck> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let steps = logs.join("active-steps");
+    if !steps.symlink_metadata().ok()?.is_dir() { return None; }
+    std::fs::read_dir(steps).ok()?.take(32).filter_map(|entry| {
+        let path = entry.ok()?.path();
+        if path.extension()?.to_str()? != "json" { return None; }
+        let file = std::fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() || meta.nlink() != 1 { return None; }
+        let mut bytes = Vec::new();
+        file.take(4096).read_to_end(&mut bytes).ok()?;
+        let mut step: farcooler_workflow::LandingCheck = serde_json::from_slice(&bytes).ok()?;
+        step.label = step.label.chars().filter(|c| !c.is_control()).take(256).collect();
+        (step.since_ms > 0 && !step.label.is_empty()).then_some(step)
+    }).min_by_key(|step| step.since_ms)
 }
 
 impl Exec {
@@ -177,6 +219,7 @@ impl Exec {
                 if group > 1 {
                     landing_groups.insert(group);
                     landing_processes.push((id.clone(), group));
+                    view.landing_check = activity.landing_logs.get().and_then(|path| landing_check(path));
                 }
             }
             item.phase = view.phase.clone();
@@ -196,6 +239,20 @@ impl Exec {
 mod tests {
     use super::*;
     use super::super::concurrency_tests::enqueue_item;
+
+    #[test]
+    fn landing_progress_uses_the_oldest_current_parallel_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let steps = dir.path().join("active-steps");
+        std::fs::create_dir(&steps).unwrap();
+        std::fs::write(steps.join("web.json"), r#"{"label":"Web tests","since_ms":1800}"#).unwrap();
+        std::fs::write(steps.join("rust.json"), r#"{"label":"Clippy","since_ms":1000}"#).unwrap();
+        std::fs::write(steps.join("rust.tmp"), r#"{"label":"Old check","since_ms":1}"#).unwrap();
+        assert_eq!(landing_check(dir.path()).unwrap().label, "Clippy");
+        std::fs::remove_file(steps.join("rust.json")).unwrap();
+        let step = landing_check(dir.path()).unwrap();
+        assert_eq!((step.label.as_str(), step.since_ms), ("Web tests", 1800));
+    }
 
     fn admit(runtime: &Runtime) -> Effect {
         let state = runtime.state("w").unwrap().unwrap();

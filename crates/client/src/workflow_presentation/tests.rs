@@ -645,6 +645,16 @@ fn a_schema_two_split_is_presented_with_its_members_and_kept_failure() {
     assert_eq!(group.since, 1000);
     assert!(group.split);
     assert_eq!(group.failure.as_ref().unwrap().first_line, "error: failed assertion");
+    let item = state.items.get_mut("item").unwrap();
+    let mut execution = farcooler_workflow::execution_view(
+        farcooler_workflow::Dispatch::Claimed { alive: true, lost: None }, None, Vec::new());
+    execution.landing_check = Some(farcooler_workflow::LandingCheck {
+        label: "wire · Baseline did not grow".into(), since_ms: 1500,
+    });
+    item.execution = Some(execution);
+    let group = project(&state, &auth(), STYLE).unwrap().landing_groups.remove(0);
+    assert_eq!((group.step.as_str(), group.since), ("wire · Baseline did not grow", 1500));
+    state.items.get_mut("item").unwrap().execution = None;
     state.items.get_mut("item").unwrap().phase = Phase::Failed;
     state.items.get_mut("item").unwrap().handed = vec!["ov-1".into()];
     state.items.get_mut("item").unwrap().members.clear();

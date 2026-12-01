@@ -19,6 +19,9 @@ const GATE: &str = r#"elif stage == 'gate':
         print('landing gate stderr', file=sys.stderr, flush=True)
         print('starting gate\nerror: first gate failure\nerror: later gate failure')
         sys.exit(1)
+    if mode == 'gate-timeout':
+        print('lane-gate: step timed out: wire · Baseline did not grow (git fetch stalled)', flush=True)
+        sys.exit(1)
     if mode == 'named-breaker' and pathlib.Path('services/web/src/client/saved-copies.ts').exists():
         sys.stdout.buffer.write(pathlib.Path(os.environ['FAILURE_FIXTURE']).read_bytes())
         sys.exit(1)

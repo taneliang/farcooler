@@ -142,10 +142,25 @@ fn the_ticket_displays_why_the_hold_is_waiting() {
     let state = edited(|item| {
         item.phase = Phase::Running;
         item.execution = Some(farcooler_workflow::ExecutionView {
-            phase: Phase::Running, position: None, holders: Vec::new(), text: reason.into(), heavy_lock_wait: None,
+            phase: Phase::Running, position: None, holders: Vec::new(), text: reason.into(),
+            heavy_lock_wait: None, landing_check: None,
         });
     });
     let run = run_of(&state, "ov-310").unwrap();
     assert_eq!(run.phase, "Running");
+    assert_eq!(run.reason.as_deref(), Some(reason));
+}
+
+#[test]
+fn the_ticket_displays_its_landing_groups_timeout() {
+    let mut state = state_with("ov-310", false);
+    let group_key = "group-1";
+    let ticket = state.items.get_mut("ov-310").unwrap();
+    ticket.grouped_in = Some(group_key.into());
+    let mut group = ticket.clone();
+    let reason = "Landing check timed out. wire · Baseline did not grow";
+    group.failure = Some(reason.into());
+    state.items.insert(group_key.into(), group);
+    let run = run_of(&state, "ov-310").unwrap();
     assert_eq!(run.reason.as_deref(), Some(reason));
 }

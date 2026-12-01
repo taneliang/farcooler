@@ -227,7 +227,8 @@ fn leftover_wait(workspace: &str, item: &farcooler_workflow::Item) -> Option<Str
 pub(crate) fn project_leftover_wait(workspace: &str, item: &mut farcooler_workflow::Item) -> bool {
     let Some(reason) = leftover_wait(workspace, item) else { return false };
     item.execution = Some(farcooler_workflow::ExecutionView {
-        phase: item.phase.clone(), position: None, holders: Vec::new(), text: reason.clone(), heavy_lock_wait: None,
+        phase: item.phase.clone(), position: None, holders: Vec::new(), text: reason.clone(),
+        heavy_lock_wait: None, landing_check: None,
     });
     item.reason = Some(reason);
     true
@@ -391,15 +392,25 @@ pub(crate) fn listen(watcher: &std::sync::Arc<crate::watch::Watcher>) {
 pub(crate) fn announce() { announce_change(None); }
 
 pub(crate) fn announce_change(board: Option<uuid::Uuid>) {
+    tell_watchers(|watcher| {
+        watcher.announce_needs_you();
+        if let Some(board) = board {
+            watcher.announce_plan_changed(board, farcooler_store::models::Actor::Runner);
+        }
+    });
+}
+
+pub(crate) fn announce_landing_progress(board: uuid::Uuid) {
+    tell_watchers(|watcher| watcher.announce_plan_changed(board, farcooler_store::models::Actor::Runner));
+}
+
+fn tell_watchers(tell: impl Fn(&crate::watch::Watcher)) {
     let live: Vec<_> = listeners().lock().map(|mut all| {
         all.retain(|w| w.strong_count() > 0);
         all.iter().filter_map(|w| w.upgrade()).collect()
     }).unwrap_or_default();
     for watcher in live {
-        watcher.announce_needs_you();
-        if let Some(board) = board {
-            watcher.announce_plan_changed(board, farcooler_store::models::Actor::Runner);
-        }
+        tell(&watcher);
     }
 }
 

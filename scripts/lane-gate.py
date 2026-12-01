@@ -577,7 +577,73 @@ def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candi
     return result
 
 
-def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False):
+# These are command budgets, even when CI puts a download and a check in the
+# same shell block. Builds and tests use only the inactivity check.
+NETWORK_LIMITS = (
+    (re.compile(r"git fetch\b"), 120),
+    (re.compile(r"(?:npm (?:ci|install)|npx playwright-core install|cargo fetch|go mod download|swift package resolve)\b"), 300),
+    (re.compile(r"(?:curl|wget)\s"), 300),
+    # Installing the pinned generator also compiles it on a cold machine.
+    (re.compile(r"cargo install typeshare-cli\b"), 1800),
+)
+STEP_IDLE_SECONDS = 15 * 60
+STEP_TIMEOUT = "lane-gate: step timed out: "
+
+
+def bound_network_commands(run):
+    guard = shlex.join((sys.executable, process_guard.__file__, "--network"))
+    lines = []
+    for line in run.splitlines(keepends=True):
+        command = line.lstrip()
+        for pattern, seconds in NETWORK_LIMITS:
+            if pattern.match(command):
+                line = f"{line[:len(line) - len(command)]}{guard} {seconds} {command}"
+                break
+        lines.append(line)
+    return "".join(lines)
+
+
+def plan_dependency_downloads(plans, chosen):
+    """Give the cold-cache fetches their own budgets before compiling."""
+    for job in chosen:
+        steps = plans[job]
+        if not any(not step.skip for step in steps):
+            continue
+        downloads = []
+        if job in {"rust", "swift-tests", "web"}:
+            cargo = "cargo fetch --locked\n"
+            if job == "web":
+                cargo += "cargo fetch --locked --manifest-path crates/web/Cargo.toml\n"
+            cargo += 'echo "CARGO_NET_OFFLINE=true" >> "$GITHUB_ENV"\n'
+            downloads.append(Step(job, "Fetch Cargo dependencies", cargo))
+        if job in {"rust", "tunnel"}:
+            downloads.append(Step(job, "Download tunnel Go modules", "go mod download\n", "crates/tailcat/go"))
+        if job == "web" and any(not step.skip and "cd test/turnsrv && go build" in step.run for step in steps):
+            downloads.append(Step(job, "Download browser test Go modules", "go mod download\n", "services/web/test/turnsrv"))
+        if job == "swift-tests":
+            downloads.append(Step(job, "Resolve Swift package dependencies",
+                                  "swift package resolve\n", "apps/macos"))
+        steps[:0] = downloads
+
+
+@contextlib.contextmanager
+def active_step(logdir, step):
+    # Each family worker has its own file. Publish atomically so a plan read
+    # can never see a half-written start timestamp or step label.
+    progress = logdir / "active-steps"
+    progress.mkdir(exist_ok=True)
+    path = progress / f"{step.job}.json"
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps({"label": f"{step.job} · {step.name or step.label()}",
+                                   "since_ms": time.time_ns() // 1_000_000}))
+    pending.replace(path)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, landing=False):
     gh_env, gh_path = tmp / "github_env", tmp / "github_path"
     gh_output = tmp / "github_output"
     gh_env.write_text("")
@@ -592,13 +658,15 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False):
         e.update(gate_sccache.environment())
     cwd = repo / step.cwd if step.cwd else repo
     log = logdir / f"{step.job}-{abs(hash(step.run)) % 10**8}.log"
-    started = time.time()
-    with open(log, "w") as f:
+    started = time.monotonic()
+    command = bound_network_commands(step.run) if landing else step.run
+    with (active_step(logdir, step) if landing else contextlib.nullcontext()), open(log, "w") as f:
         # The supervisor owns the step's session, including when the gate dies.
         # It also reaps children before returning a failure to fail-fast callers.
-        code = process_guard.run(["bash", "-e", "-c", step.run], cwd=cwd, env=e,
-                                 stdout=f, stderr=subprocess.STDOUT).returncode
-    secs = time.time() - started
+        code = process_guard.run(["bash", "-e", "-c", command], cwd=cwd, env=e,
+                                 stdout=f, stderr=subprocess.STDOUT,
+                                 idle=STEP_IDLE_SECONDS if landing else 0).returncode
+    secs = time.monotonic() - started
     output = log.read_text(errors="replace")
     # What the step left for the ones after it, as GitHub's files do.
     for line in gh_env.read_text().splitlines():
@@ -669,7 +737,7 @@ def is_shallow(repo):
     return out.returncode == 0 and out.stdout.strip() == "true"
 
 
-def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False):
+def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, landing=False):
     """(result, seconds, counts, ok, log, output) for one step; never raises.
 
     A tool the host lacks, a directory a failed step never made, or anything
@@ -680,7 +748,7 @@ def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=Fals
         return f"FAIL: {reason}", 0.0, "", False, None, reason
     was_shallow = is_shallow(repo)
     try:
-        code, secs, output, log = run_step(step, repo, env, logdir, tmp, fail_fast, quick=quick)
+        code, secs, output, log = run_step(step, repo, env, logdir, tmp, fail_fast, quick=quick, landing=landing)
     except Exception as e:  # noqa: BLE001 -- any crash is this step's failure
         reason = DISK_FULL if hl.disk_full(e) else f"lane-gate could not run it: {type(e).__name__}: {e}"
         return f"FAIL: {reason}", 0.0, "", False, None, reason
@@ -689,6 +757,13 @@ def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=Fals
         return (f"FAIL: this step made the shared git repository shallow (a `git fetch --depth` or `--shallow-since`); "
                 f"repair with `git fetch --unshallow`, and fetch without a depth", secs, count_tests(output), False, log, output)
     result = "pass" if code == 0 else f"FAIL (exit {code})"
+    if landing and code == 124:
+        reason = next((line for line in reversed(output.splitlines())
+                       if line.startswith(("process-guard: failed after", "landing network:"))
+                       and "retrying once" not in line), None)
+        if reason:
+            result += f"; {reason}"
+            print(f"{STEP_TIMEOUT}{step.job} · {step.name or step.label()} ({reason})", flush=True)
     gap = "" if code == 0 else env_gap(step, output)
     if gap:
         result += f" [env-gap: {gap}]"
@@ -959,6 +1034,8 @@ def gate(args):
         if not args.quick_only and "wire" in chosen and "scripts/daemon-layers-counts.txt" in files:
             quick["wire"].append(Step("wire", "Daemon counts against fold base",
                 f"./scripts/daemon-layers.py --counts-not-grown {shlex.quote(args.base)}\n"))
+        if not args.quick_only:
+            plan_dependency_downloads(plans, chosen)
 
     # --only (or --skip) leaves out jobs the diff reaches. Say so here, and again in the summary, which is
     # what gets pasted into a report: a summary that reads "all steps passed" must not stand for a gate it skipped.
@@ -1224,7 +1301,7 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         # (ov-812). The step's own `env:` is laid over it inside run_step.
         result, secs, counts, ok, log, output = run_step_safely(
             at_job_temp(s, ctx.get("runner.temp"), tmp), repo, env, logdir, tmp,
-            getattr(args, "fail_fast", False), quick=quick)
+            getattr(args, "fail_fast", False), quick=quick, landing=getattr(args, "landing", False))
         rows.append((j, s.label(), result, f"{secs:.0f}", counts))
         if getattr(args, "landing", False):
             landing_policy.record_timing(logdir, j, s, result, started, time.monotonic())

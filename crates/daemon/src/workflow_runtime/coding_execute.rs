@@ -492,8 +492,15 @@ impl Exec {
                 EffectKind::Execute(StageKind::Run | StageKind::Build | StageKind::Review(Reviewer::Dispatch)))
                 .then(|| self.owner_path(binding));
             let builder = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build)).then_some(&self.yielding);
-            match crate::effect_runner::owned_yielding(&self.tree(binding), &command.argv, &command.environment,
-                &log, Duration::from_millis(command.timeout_ms), cancel, owner.as_deref(), builder).await {
+            let tree = self.tree(binding);
+            let process = crate::effect_runner::owned_yielding(&tree, &command.argv, &command.environment,
+                &log, Duration::from_millis(command.timeout_ms), cancel, owner.as_deref(), builder);
+            let logs = command.environment.get("FARCOOLER_LANE_GATE_LOG_DIR").filter(|_| landing_gate).map(Path::new);
+            let exit = tokio::select! {
+                exit = process => exit,
+                never = super::execution::watch_landing_progress(&binding.workspace, logs) => match never {},
+            };
+            match exit {
                 Ok(exit) => Ok(exit),
                 // The deadline killed a now-quiescent group. Retain that answer so recovery sees a failure.
                 Err(failure) if owner.is_some() && failure.retry_safe && failure.error.kind() == std::io::ErrorKind::TimedOut =>
@@ -808,6 +815,11 @@ impl Exec {
                 .unwrap_or("resource hold: gate resources are temporarily unavailable.");
             let reason: String = reason.chars().filter(|c| !c.is_control()).take(1000).collect();
             return Ok(Outcome::ResourceHold(format!("resource hold: {reason}")));
+        }
+        if code != 0 && !binding.effect.members.is_empty()
+            && let Some(reason) = log.lines().find_map(|line| line.strip_prefix("lane-gate: step timed out: ")) {
+            let reason: String = reason.chars().filter(|c| !c.is_control()).take(500).collect();
+            return Ok(Outcome::SafeFailureBecause(format!("Landing check timed out. {reason}")));
         }
         let unchanged = code == 0 && self.verify_candidate(binding, &self.tree(binding)).await.is_ok();
         let manifest = digest(&(binding, &candidate, &raw, unchanged));

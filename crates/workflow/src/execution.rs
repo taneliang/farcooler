@@ -19,6 +19,14 @@ pub struct ExecutionView {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heavy_lock_wait: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing_check: Option<LandingCheck>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandingCheck {
+    pub label: String,
+    pub since_ms: i64,
 }
 
 pub fn execution_view(dispatch: Dispatch<'_>, position: Option<usize>, holders: Vec<String>) -> ExecutionView {
@@ -35,7 +43,7 @@ pub fn execution_view(dispatch: Dispatch<'_>, position: Option<usize>, holders: 
         (Dispatch::UncertainBecause(reason), _) => (Phase::Uncertain, None, reason.into()),
         (Dispatch::Uncertain, _) => (Phase::Uncertain, None, "The effect lost its runtime session without a receipt. Check it before it continues.".into()),
     };
-    ExecutionView { phase, position, holders, text, heavy_lock_wait: None }
+    ExecutionView { phase, position, holders, text, heavy_lock_wait: None, landing_check: None }
 }
 
 #[cfg(test)]

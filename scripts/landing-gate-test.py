@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -31,6 +32,56 @@ def load(name):
 lane = load("lane-gate")
 changes = load("ci-changes")
 cache = load("gate_sccache")
+
+
+class LandingTimeoutTests(unittest.TestCase):
+    def test_hung_fetch_is_attempted_twice_and_fails_the_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = root / "git"
+            real_git = shutil.which("git")
+            git.write_text(f"""#!{shutil.which('bash')}
+if [ "$1" != fetch ]; then exec "{real_git}" "$@"; fi
+echo attempt >> attempts
+exec sleep 30
+""")
+            git.chmod(0o700)
+            env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}"}
+            step = lane.Step("wire", "Baseline did not grow",
+                             "git fetch --no-tags origin main\ntouch checked-baseline\n")
+            with patch.object(lane, "NETWORK_LIMITS", ((re.compile(r"git fetch\b"), 0.25),)), \
+                 redirect_stdout(io.StringIO()) as report:
+                result, seconds, _, ok, _, output = lane.run_step_safely(step, root, env, root, root, landing=True)
+            self.assertFalse(ok)
+            self.assertLess(seconds, 4)
+            self.assertEqual((root / "attempts").read_text().splitlines(), ["attempt", "attempt"])
+            self.assertFalse((root / "checked-baseline").exists())
+            self.assertIn("retrying once", output)
+            self.assertIn("timed out after 0.25s", result)
+            self.assertIn(f"{lane.STEP_TIMEOUT}wire · Baseline did not grow", report.getvalue())
+            self.assertFalse((root / "active-steps/wire.json").exists())
+
+    def test_idle_step_fails_but_output_and_child_cpu_keep_a_step_alive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            commands = (
+                ("sleep 30", False),
+                ("for i in 1 2 3 4 5 6; do echo progress; sleep 0.3; done", True),
+                (f'"{sys.executable}" -c "import time; end = time.monotonic() + 3\nwhile time.monotonic() < end: pass" & wait', True),
+            )
+            for command, passes in commands:
+                with self.subTest(command=command), patch.object(lane, "STEP_IDLE_SECONDS", 1.2), \
+                     redirect_stdout(io.StringIO()) as report:
+                    step = lane.Step("wire", "Check", command)
+                    result, seconds, _, ok, _, _ = lane.run_step_safely(
+                        step, root, dict(os.environ), root, root, landing=True)
+                    self.assertEqual(ok, passes, result)
+                    if passes:
+                        self.assertGreater(seconds, 1.2)
+                    else:
+                        self.assertLess(seconds, 4)
+                        self.assertIn("without output or CPU activity", result)
+                        self.assertIn(lane.STEP_TIMEOUT, report.getvalue())
 
 
 class FoldBaselineTests(unittest.TestCase):

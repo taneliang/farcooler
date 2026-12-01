@@ -3,6 +3,19 @@ use super::*;
 use super::coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of, outbox};
 
 #[tokio::test]
+async fn a_landing_timeout_retries_as_infrastructure_and_reaches_the_ticket() {
+    let (_dir, mut runtime) = lander("gate-timeout").await;
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Failed)).await;
+    let reason = state.items["one"].failed_reason().unwrap();
+    assert!(reason.contains("Landing check timed out.") && reason.contains("git fetch stalled"), "{reason}");
+    assert_eq!(outbox(&runtime, StageKind::Run), 3, "use the normal infrastructure retry budget");
+    assert_eq!(outbox(&runtime, StageKind::Push), 0);
+}
+
+#[tokio::test]
 async fn nov14_gate_output_ejects_the_planted_breaker_and_lands_the_healthy_batch() {
     let (dir, runtime) = lander("named-breaker").await;
     let fixture = dir.path().join("nov14.output");
