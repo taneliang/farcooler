@@ -329,10 +329,22 @@ impl Watcher {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
+            .kill_on_drop(true)
+            .process_group(0);
         let queued_at = now_millis();
-        let ran = tokio::time::timeout(QUEUE_PATIENCE, command.status()).await;
-        matches!(ran, Ok(Ok(status)) if status.success()).then_some(super::queued::Queued { pid, rollout, from, at: queued_at })
+        let mut child = command.spawn().ok()?;
+        // `codex` may be a launcher whose real program is its child. Killing
+        // only the launcher at `QUEUE_PATIENCE` left that child running for as
+        // long as it liked (ov-1574). The queue leads its own group, and its
+        // unreaped leader pins the group id until the one signal below, which
+        // ends whatever the queue started, stuck or returned.
+        let leader = child.id()?;
+        let mut group = crate::effect_runner::Group::new(leader);
+        let finished = tokio::time::timeout(QUEUE_PATIENCE, crate::effect_runner::exited(leader)).await;
+        let _ = group.kill();
+        let status = child.wait().await.ok()?;
+        (matches!(finished, Ok(Ok(()))) && status.success())
+            .then_some(super::queued::Queued { pid, rollout, from, at: queued_at })
     }
 
     #[cfg(not(test))]

@@ -160,7 +160,10 @@ async fn a_stuck_queue_is_given_up_on() {
     let (rollout, end) = running_rollout(&b);
     let si = b.stand_in_with(&agent, "codex", "codex", &format!("STAND_IN_HOLD='{}'", rollout.display())).await;
     b.doing(agent.id, AgentActivity::Idle).await;
-    let log = queue_stand_in(&b, &agent, 0, "sleep 120", true);
+    // The stuck work is the stand-in's child, as a launcher's real program
+    // is: giving up must end it too, not only the stand-in (ov-1574).
+    let stuck = b.dir.path().join("stuck.pid");
+    let log = queue_stand_in(&b, &agent, 0, &format!("sleep 120 & echo $! > '{}'; wait", stuck.display()), true);
     b.send("manager", &b.task.key, "Ship it").await.unwrap();
     let mut file = std::fs::OpenOptions::new().append(true).open(&rollout).unwrap();
     std::io::Write::write_all(&mut file, format!("{end}\n").as_bytes()).unwrap();
@@ -168,6 +171,22 @@ async fn a_stuck_queue_is_given_up_on() {
     si.submits(1).await;
     assert!(log.exists(), "tried");
     assert_eq!(si.submitted(), ["[from the orchestrator] Ship it"], "{}", si.log());
+    let stuck: i32 = std::fs::read_to_string(&stuck).unwrap().trim().parse().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while running(stuck) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!running(stuck), "the stuck queue's child {stuck} outlived the give-up");
+}
+
+/// Alive and not a zombie: an orphan's zombie waits for init to reap it.
+fn running(pid: i32) -> bool {
+    #[cfg(target_os = "linux")]
+    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        return stat.rsplit_once(')').is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'));
+    }
+    // SAFETY: signal 0 sends nothing; it only asks whether `pid` exists.
+    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 /// The thread is the person's session's, never a subagent's, and only a bare
