@@ -9,6 +9,15 @@ use std::time::Duration;
 
 /// A hold run as `farcoolerd` runs it in a pane, here without a terminal.
 struct Hold { child: std::process::Child, socket: PathBuf, dir: tempfile::TempDir }
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if self.child.try_wait().ok().flatten().is_some() { return; }
+        let _ = ask_blocking(&self.socket, "end", Duration::from_secs(7));
+        // If the hold cannot yet settle, leave it accounting for orphans
+        // rather than killing the one process that can end the owned group.
+        if !self.socket.exists() { let _ = self.child.wait(); }
+    }
+}
 fn hold(script: &str) -> Hold { hold_with(script, &[]) }
 fn hold_with(script: &str, env: &[(&str, &str)]) -> Hold {
     launch_hold(script, env, false)
@@ -91,6 +100,25 @@ fn an_agent_that_exits_takes_its_group_with_it() {
     assert!(was_alive, "the job was alive before the agent exited");
     assert!(job_exited(job), "the job it left in its group ended");
     assert!(!h.socket.exists());
+}
+
+#[test]
+fn a_finished_builder_kills_a_job_that_ignores_sigterm_and_records_the_command() {
+    let mut h = hold(r#"/bin/sh -c "trap '' TERM; echo \$\$ > job; exec /bin/sleep 60" &
+        while [ ! -f go ]; do sleep 0.01; done; exit 0"#);
+    let job = pid_in(h.dir.path(), "job");
+    assert!(alive(job));
+    std::fs::write(h.dir.path().join("go"), "").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let answer = loop {
+        if let Some(status) = h.child.try_wait().unwrap() { break status; }
+        assert!(std::time::Instant::now() < deadline, "the builder did not end");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(answer.success());
+    assert!(job_exited(job), "the TERM-resistant job is gone");
+    let reason = super::cleanup_reason(&h.socket).expect("the hold recorded its cleanup");
+    assert!(reason.contains(&format!("sleep 60 (PID {job})")), "{reason}");
 }
 
 #[test]
@@ -312,7 +340,7 @@ fn an_agent_that_ends_its_own_stray_ends() {
 fn a_reaped_leader_is_never_signalled() {
     let mut other = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
     let pid = other.id() as i32;
-    let held = Held { leader: Leader(pid), reaped: Some(0), lineage: Lineage::new().unwrap(), gate_stop: false, end_requested: false };
+    let held = Held { leader: Leader(pid), reaped: Some(0), lineage: Lineage::new().unwrap(), gate_stop: false, end_requested: false, reported_kill: false };
     assert!(!signal_group(&held, libc::SIGKILL));
     std::thread::sleep(Duration::from_millis(50));
     assert!(alive(pid));

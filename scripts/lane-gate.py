@@ -985,6 +985,8 @@ def main(argv):
     if args.quick_only:
         args.landing = args.fail_fast = True
     if args.self_test:
+        if not os.environ.get("LANE_GATE_TEST_FIXTURE"):
+            return process_guard.run_self_test([sys.executable, __file__, "--self-test-worker"])
         return self_test()
     hl.survive_dead_output()  # a waiting gate outlives the terminal or pipe that started it (ov-839)
     try:
@@ -2240,4 +2242,4 @@ def _self_test():
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(self_test() if sys.argv[1:] == ["--self-test-worker"] else main(sys.argv[1:]))

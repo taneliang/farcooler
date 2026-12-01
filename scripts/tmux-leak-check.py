@@ -110,7 +110,7 @@ def run(argv, kill, grace=GRACE_SECONDS, *, base=None):
     if base is None:
         base = tempfile.mkdtemp(prefix="fc-leak-", dir="/tmp")
     try:
-        status = process_guard.run(argv, env={**os.environ, "TMUX_TMPDIR": base}).returncode
+        status = process_guard.run(argv, env={**os.environ, "TMUX_TMPDIR": base}, check_leaks=True).returncode
         servers, daemons = leaked(base, grace)
         for pid in sorted(servers):
             print(f"tmux-leak-check: LEAKED tmux server {pid} (socket under {base})", file=sys.stderr)

@@ -1,6 +1,9 @@
 //! Quiescence for a retained native session.
 use super::*;
 
+/// A completed build gives detached commands a final chance to shut down.
+const DETACHED_GRACE: Duration = Duration::from_secs(8);
+
 impl NativeOwner {
     pub(super) fn processes(&self, table: &crate::foreground::Foreground) -> Result<Vec<i32>> {
         let tty = self.tty.trim_start_matches("/dev/");
@@ -85,8 +88,8 @@ impl Exec {
         Ok(true)
     }
 
-    /// Automatic recovery waits for quiescence. Resolve can explicitly accept
-    /// a completed turn while the hold continues accounting for leftovers.
+    /// Recover from the saved turn once the hold proves quiescence or the
+    /// completed builder's detached grace expires.
     pub(in crate::workflow_runtime) async fn recover_native_result(&self, binding: &Binding) -> Result<bool> {
         let settled = self.native_path(binding, "settled");
         if settled.try_exists()? {
@@ -109,6 +112,12 @@ impl Exec {
             // The hold can close while it answers.
             if socket.try_exists()? {
                 if let Some(native_hold::HoldStatus::Exited { group_empty, leftovers, .. }) = status {
+                    if group_empty && self.saved_turn_age(binding) >= DETACHED_GRACE
+                        && self.release_completed_build(binding, &leftovers)? {
+                        let turn = turn.ok_or(Error::Refused("missing completed builder turn"))?;
+                        self.publish_recovered_native_turn(binding, turn)?;
+                        return Ok(true);
+                    }
                     if let Some(reason) = native_hold::leftover_reason(&leftovers) {
                         return Err(Error::NativeLeftovers(reason));
                     }
@@ -132,6 +141,7 @@ impl Exec {
     }
 
     fn publish_recovered_native_turn(&self, binding: &Binding, turn: NativeSettlement) -> Result<()> {
+        self.record_native_cleanup(binding, None);
         if !self.process_log(binding).try_exists()? { durable(&self.process_log(binding), b"")?; }
         let completed = self.save_native_settlement(binding, turn)?;
         self.write_native_fact(binding, completed, completed.is_none() && self.effect_pending(binding)?)?;
@@ -206,6 +216,7 @@ impl Exec {
                     return Err(Error::Refused("native hold is not answering, so its agent cannot be proved ended"));
                 }
             }
+            self.record_native_cleanup(&owner.binding, None);
             return close_native(&tmux, owner).await;
         }
         for round in 0..100 {
@@ -232,12 +243,15 @@ impl Exec {
         cancelled: &tokio::sync::watch::Receiver<bool>) -> Result<()> {
         let binding = &owner.binding;
         let waiting = crate::engine_stuck::Leftovers::new(&binding.workspace, &binding.effect);
-        let mut heard = tokio::time::Instant::now();
+        let started = tokio::time::Instant::now();
+        let mut heard = started;
         let release = self.native_path(binding, "resolve-leftovers");
         while socket.try_exists()? && !release.try_exists()? {
             if *cancelled.borrow() { return Err(Error::Refused("native leftovers are still running")); }
             match native_hold::status(socket).await {
-                Some(native_hold::HoldStatus::Exited { leftovers, .. }) => {
+                Some(native_hold::HoldStatus::Exited { group_empty, leftovers, .. }) => {
+                    if group_empty && started.elapsed() >= DETACHED_GRACE
+                        && self.release_completed_build(binding, &leftovers)? { break; }
                     waiting.report(native_hold::leftover_reason(&leftovers));
                     heard = tokio::time::Instant::now();
                 }
@@ -249,4 +263,37 @@ impl Exec {
         }
         Ok(())
     }
+
+    fn saved_turn_age(&self, binding: &Binding) -> Duration {
+        std::fs::metadata(self.native_path(binding, "turn")).ok().and_then(|m| m.modified().ok())
+            .map_or(Duration::ZERO, |at| at.elapsed().unwrap_or(DETACHED_GRACE))
+    }
+
+    fn release_completed_build(&self, binding: &Binding, leftovers: &[native_hold::Leftover]) -> Result<bool> {
+        if binding.effect.kind != EffectKind::Execute(StageKind::Build) || leftovers.is_empty() {
+            return Ok(false);
+        }
+        if !matches!(self.saved_native_turn(binding)?, Some(NativeSettlement::Launched { completed: Some(_), .. })) {
+            return Ok(false);
+        }
+        // As with Resolve, retain the handoff before releasing the build. The hold
+        // continues to account for these descendants without signalling them.
+        self.record_native_cleanup(binding, Some(native_hold::detached_reason(leftovers)));
+        let release = self.native_path(binding, "resolve-leftovers");
+        if !release.try_exists()? { durable(&release, b"")?; }
+        Ok(true)
+    }
+
+    fn record_native_cleanup(&self, binding: &Binding, detached: Option<String>) {
+        if binding.effect.kind != EffectKind::Execute(StageKind::Build) { return; }
+        let socket = self.native_hold_socket(binding);
+        let reason = native_hold::cleanup_reason(&socket).into_iter().chain(detached).collect::<Vec<_>>().join(" ");
+        if reason.is_empty() { return; }
+        match self.store.workflow_record_process_cleanup(&binding.workspace, &binding.effect, &reason) {
+            Ok(true) => crate::engine_stuck::announce_change(Uuid::parse_str(&binding.workspace).ok()),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(effect = %binding.effect.id, %error, "could not record builder process cleanup"),
+        }
+    }
+
 }

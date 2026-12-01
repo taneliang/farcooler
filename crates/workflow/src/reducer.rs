@@ -981,6 +981,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             StageKind::Run | StageKind::Check | StageKind::Review(_)))
             .then(|| group.brief.clone()).flatten();
         let group_reason = group.failed_reason();
+        let landing_timeout = group.landing_timeout().map(str::to_owned);
         let group_pushed = group.pushed.clone();
         let inherited = group.landing_ci.as_ref().filter(|ci| label == "passed" && ci.note().is_some()).cloned();
         let members = std::mem::take(&mut group.members);
@@ -1012,6 +1013,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 if ticket.phase == Phase::Done && inherited.is_some() {
                     ticket.landing_ci = inherited.clone();
                     ticket.landed = group_pushed.clone();
+                }
+                if label == "rejected" && landing_timeout.is_some() {
+                    ticket.failure = landing_timeout.clone();
                 }
                 if ticket.phase == Phase::Failed && let Some(reason) = &group_reason {
                     describe_failure(&mut ticket, &format!("Group {gid} failed at {reason}"), None);

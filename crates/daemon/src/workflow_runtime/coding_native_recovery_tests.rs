@@ -664,6 +664,53 @@ async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
 }
 
 #[tokio::test]
+async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you() {
+    use farcooler_store::models::{Actor, NoteKind};
+    let (dir, mut runtime, _fake) = tests::native("leftover-group").await;
+    let svc = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
+    let root = svc.store.create_repository_root(svc.host_id, dir.path().to_str().unwrap(), 0).unwrap();
+    let repo = svc.store.create_repository(svc.host_id, root.id, "private",
+        runtime.repository().join(".git").to_str().unwrap(), "").unwrap();
+    let workspace = svc.store.ensure_main_workspace(repo.id).unwrap().id;
+    let task = svc.store.create_task(workspace, "Cleanup fixture", Actor::Manager).unwrap();
+    runtime.store = svc.store.clone();
+    let workspace = workspace.to_string();
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, &workspace, &task.key, definition);
+    let state = finish(&mut runtime, &workspace).await;
+    assert_eq!(state.items[&task.key].phase, Phase::Done);
+    let pid = std::fs::read_to_string(dir.path().join("leftover")).unwrap();
+    let notes = svc.store.notes_for(task.id, Some(NoteKind::Finding)).unwrap();
+    let note = notes.iter().find(|note| note.extra.get("builder_cleanup").is_some()).expect("ticket cleanup note");
+    assert!(note.body.contains(&format!("sleep 60 (PID {pid})")), "{note:?}");
+    let mut needs_you = Vec::new();
+    crate::engine_stuck::include_process_cleanups(&svc.store, &mut needs_you);
+    assert!(needs_you.iter().any(|entry| entry.item == task.key && entry.question == note.body));
+}
+
+#[tokio::test]
+async fn a_completed_builder_releases_its_slot_after_the_detached_grace() {
+    let (dir, mut runtime, _fake) = tests::native("leftover-resolve").await;
+    let release = ReleaseLeftover(dir.path().join("release-leftover"));
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let started = tokio::time::Instant::now();
+    let state = tokio::time::timeout(Duration::from_secs(25), super::super::tests::finish(&mut runtime, "w"))
+        .await.expect("the detached command must not hold the ticket");
+    assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
+    assert!(started.elapsed() >= Duration::from_secs(8));
+    let socket = std::fs::read_dir(&runtime.root).unwrap().map(|entry| entry.unwrap().path())
+        .find(|path| path.file_name().unwrap().to_string_lossy().starts_with("h-")
+            && path.extension().is_some_and(|ext| ext == "sock"))
+        .expect("the hold still accounts for the detached command");
+    drop(release);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while socket.exists() { tokio::time::sleep(Duration::from_millis(25)).await; }
+    }).await.expect("the fixture's hold exited");
+}
+
+#[tokio::test]
 async fn ov_1475_native_build_passes_after_an_exited_agent_leaves_a_detached_sleep() {
     let (dir, mut runtime, _fake) = tests::native("leftover-exit").await;
     let definition = runtime.configured_definition().unwrap();

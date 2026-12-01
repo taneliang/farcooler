@@ -819,7 +819,7 @@ impl Exec {
         if code != 0 && !binding.effect.members.is_empty()
             && let Some(reason) = log.lines().find_map(|line| line.strip_prefix("lane-gate: step timed out: ")) {
             let reason: String = reason.chars().filter(|c| !c.is_control()).take(500).collect();
-            return Ok(Outcome::SafeFailureBecause(format!("Landing check timed out. {reason}")));
+            return Ok(Outcome::SafeFailureBecause(format!("{} {reason}", farcooler_workflow::LANDING_CHECK_TIMEOUT)));
         }
         let unchanged = code == 0 && self.verify_candidate(binding, &self.tree(binding)).await.is_ok();
         let manifest = digest(&(binding, &candidate, &raw, unchanged));

@@ -18,12 +18,12 @@ REAP_CEILING = 120
 
 
 def processes():
-    result = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True, check=True)
+    result = subprocess.run(['ps', '-axo', 'pid=,ppid=,stat=,command='], capture_output=True, text=True, check=True)
     rows = {}
     for line in result.stdout.splitlines():
-        fields = line.strip().split(None, 2)
-        if len(fields) == 3:
-            rows[int(fields[0])] = (int(fields[1]), fields[2])
+        fields = line.strip().split(None, 3)
+        if len(fields) == 4 and not fields[2].startswith('Z'):
+            rows[int(fields[0])] = (int(fields[1]), fields[3])
     return rows
 
 
@@ -88,8 +88,7 @@ class SelfTestLifetime(unittest.TestCase):
                     while True:
                         rows = observe(owner.pid, known)
                         alive = {pid: cmd for pid, cmd in known.items()
-                                 if pid in rows and rows[pid][1] == cmd and
-                                 any(name in cmd for name in ('guard_fixture', 'nextest.py', 'cargo test'))}
+                                 if pid in rows and rows[pid][1] == cmd}
                         if not alive or time.monotonic() >= deadline:
                             break
                         time.sleep(.1)

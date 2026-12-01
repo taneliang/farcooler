@@ -221,6 +221,36 @@ impl Store {
         ).optional()?;
         Ok(raw.flatten().and_then(|b| uuid::Uuid::from_slice(&b).ok()))
     }
+    /// Keep the cleanup on the ticket even after the builder releases its slot.
+    pub fn workflow_record_process_cleanup(&self, workspace: &str, effect: &Effect, reason: &str) -> Result<bool> {
+        use crate::models::{Actor, NoteKind};
+        let Some(task) = self.workflow_item_task(workspace, &effect.item)? else { return Ok(false) };
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_notes WHERE task_id=?1 AND json_extract(extra, '$.builder_cleanup')=?2)",
+            params![task.as_bytes().as_slice(), effect.id], |row| row.get(0))?;
+        if exists { return Ok(false); }
+        crate::tasks::insert_note(&tx, task, NoteKind::Finding, Actor::Runner, reason,
+            &serde_json::json!({"builder_cleanup": effect.id}), None).map_err(|e| WorkflowError::Board(e.to_string()))?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn workflow_recent_process_cleanups(&self, since_ms: i64) -> Result<Vec<WorkflowFailure>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT i.workspace, t.key, n.at, n.body
+             FROM workflow_owned_items i JOIN tasks t ON t.id=i.task_id
+             JOIN task_notes n ON n.task_id=t.id
+             WHERE n.kind='finding' AND n.actor='runner' AND n.at>=?1
+               AND json_type(n.extra, '$.builder_cleanup')='text'
+             ORDER BY n.at DESC LIMIT 100")?;
+        Ok(stmt.query_map([since_ms], |row| Ok(WorkflowFailure {
+            workspace: row.get(0)?, item: row.get(1)?, since_ms: row.get(2)?, reason: row.get(3)?,
+        }))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The workspace and item of the run a card is, if the engine owns it (`workflow_item_task` the other way).
     pub fn workflow_item_of_task(&self, task: uuid::Uuid) -> Result<Option<(String, String)>> {
         Ok(self.conn().query_row(

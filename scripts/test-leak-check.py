@@ -454,7 +454,7 @@ def run(command, grace=GRACE_SECONDS):
             env.update({variable: runner, "FC_LEAK_BASE": base, "FC_LEAK_OWNERS": owners})
         # CI nests the tmux checker here. Its lifetime pipe alone cannot
         # notice this outer wrapper dying while that checker is still alive.
-        rc = process_guard.run(command, env=env).returncode
+        rc = process_guard.run(command, env=env, check_leaks=True).returncode
         temp, prefs, strict, sys_new = leaks(base, before, grace, system, owners)
         if sys_new and not strict:
             print(

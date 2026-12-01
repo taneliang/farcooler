@@ -78,6 +78,7 @@ struct Held {
     lineage: Lineage,
     gate_stop: bool,
     end_requested: bool,
+    reported_kill: bool,
 }
 
 /// The only signal call in the native engine (ov-1330, enforced by `the_native_engine_signals_only_its_own_group`).
@@ -123,11 +124,13 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         Ok(listener) => listener,
         Err(error) => { eprintln!("{FLAG}: cannot listen on {}: {error}", socket.display()); return 125; }
     };
-    let exit_record = socket.with_extension("exit");
-    if let Err(error) = std::fs::remove_file(&exit_record) && error.kind() != std::io::ErrorKind::NotFound {
-        eprintln!("{FLAG}: cannot clear {}: {error}", exit_record.display());
-        let _ = std::fs::remove_file(socket);
-        return 125;
+    for extension in ["exit", "cleanup"] {
+        let record = socket.with_extension(extension);
+        if let Err(error) = std::fs::remove_file(&record) && error.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("{FLAG}: cannot clear {}: {error}", record.display());
+            let _ = std::fs::remove_file(socket);
+            return 125;
+        }
     }
     // An orphaned descendant is reparented to the hold, not to init, so it stays in sight (`Lineage`).
     #[cfg(target_os = "linux")]
@@ -151,7 +154,7 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         }
     };
     lineage.look(leader);
-    let held = Arc::new(Mutex::new(Held { leader: Leader(leader), reaped: None, lineage, gate_stop: false, end_requested: false }));
+    let held = Arc::new(Mutex::new(Held { leader: Leader(leader), reaped: None, lineage, gate_stop: false, end_requested: false, reported_kill: false }));
     let socket: PathBuf = socket.to_path_buf();
     {
         let (held, socket) = (held.clone(), socket.clone());
@@ -167,7 +170,7 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
             {
                 let mut held = lock(&held);
                 held.end_requested |= exit_code(leader).is_none();
-                if let Ended::Settled(code) = end(&mut held, Duration::ZERO) {
+                if let Ended::Settled(code) = end(&mut held, &socket, Duration::ZERO) {
                     finish(&socket, code, !held.end_requested, None);
                 }
             }
@@ -336,7 +339,7 @@ fn answer(stream: UnixStream, held: &Mutex<Held>, socket: &Path) {
         "end" | "end-now" => {
             held.end_requested |= exit_code(held.leader.0).is_none();
             let wait = if line.trim() == "end" { STRAY_WAIT } else { Duration::ZERO };
-            match end(&mut held, wait) {
+            match end(&mut held, socket, wait) {
                 Ended::Settled(code) => finish(socket, code, !held.end_requested, Some(&stream)),
                 Ended::Unsettled => "unsettled",
             }
@@ -455,7 +458,7 @@ enum Ended {
 /// work, then SIGKILL until two looks in a row find no member of the group and no descendant alive. Only the group is
 /// signalled. A descendant that left it is waited for, up to `wait` once the group is empty; if it is still alive then
 /// the answer is `Unsettled`, and a later `end` looks again.
-fn end(held: &mut Held, wait: Duration) -> Ended {
+fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
     if let Some(code) = held.reaped { return Ended::Settled(code); }
     let leader = held.leader.0;
     signal_group(held, libc::SIGCONT);
@@ -464,8 +467,21 @@ fn end(held: &mut Held, wait: Duration) -> Ended {
     let mut emptied: Option<Instant> = None;
     let mut clear = 0;
     while clear < 2 {
-        if started.elapsed() >= GRACE { signal_group(held, libc::SIGKILL); }
         let look = held.lineage.look(leader);
+        if started.elapsed() >= GRACE {
+            if !held.reported_kill && let Some(look) = &look {
+                let members: Vec<_> = look.jobs.iter().take(12).map(|p| Leftover {
+                    pid: p.pid, command: command_line(p),
+                }).collect();
+                if !members.is_empty() && let Ok(bytes) = serde_json::to_vec(&members) {
+                    if let Err(error) = std::fs::write(socket.with_extension("cleanup"), bytes) {
+                        eprintln!("{FLAG}: cannot record the group cleanup: {error}");
+                    }
+                    held.reported_kill = true;
+                }
+            }
+            signal_group(held, libc::SIGKILL);
+        }
         let group_gone = look.as_ref().is_some_and(|l| l.group == 0) && exit_code(leader).is_some();
         match look {
             Some(l) if group_gone && l.strays.is_empty() => clear += 1,
@@ -482,6 +498,10 @@ fn end(held: &mut Held, wait: Duration) -> Ended {
     unsafe { libc::waitpid(leader, &mut status, 0); }
     let code = if libc::WIFEXITED(status) { libc::WEXITSTATUS(status) } else { 128 + libc::WTERMSIG(status) };
     held.reaped = Some(code);
+    // Linux made us the reaper for orphaned grandchildren. Clear exited
+    // fixtures before leaving so they do not become zombies under init.
+    #[cfg(target_os = "linux")]
+    while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
     Ended::Settled(code)
 }
 
@@ -518,10 +538,33 @@ pub(crate) enum HoldStatus {
     },
 }
 
+fn process_list(processes: &[Leftover]) -> String {
+    processes.iter().map(|p| format!("{} (PID {})", p.command, p.pid)).collect::<Vec<_>>().join(", ")
+}
+
 pub(crate) fn leftover_reason(leftovers: &[Leftover]) -> Option<String> {
-    if leftovers.is_empty() { return None; }
-    let processes = leftovers.iter().map(|p| format!("{} (PID {})", p.command, p.pid)).collect::<Vec<_>>();
-    Some(format!("Waiting for processes left by the agent to exit: {}.", processes.join(", ")))
+    (!leftovers.is_empty()).then(|| format!("Waiting for processes left by the agent to exit: {}.", process_list(leftovers)))
+}
+
+pub(crate) fn cleanup_reason(socket: &Path) -> Option<String> {
+    let bytes = std::fs::read(socket.with_extension("cleanup")).ok()?;
+    let killed: Vec<Leftover> = serde_json::from_slice(&bytes).ok()?;
+    (!killed.is_empty()).then(|| format!("The engine ended builder processes still running after SIGTERM: {}.", process_list(&killed)))
+}
+
+pub(crate) fn detached_reason(leftovers: &[Leftover]) -> String {
+    let commands: Vec<_> = leftovers.iter().take(12).map(|p| Leftover {
+        pid: p.pid, command: command_line(p),
+    }).collect();
+    format!("These processes were still running outside the builder's group when the engine released the build: {}.",
+        process_list(&commands))
+}
+
+/// Full commands distinguish, for example, one Python test script from another.
+fn command_line(process: &Leftover) -> String {
+    crate::process_reads::command_of(process.pid)
+        .map(|(_, args)| args.trim().chars().filter(|c| !c.is_control()).take(240).collect::<String>())
+        .filter(|command| !command.is_empty()).unwrap_or_else(|| process.command.clone())
 }
 
 pub(crate) async fn status(socket: &Path) -> Option<HoldStatus> {
@@ -545,7 +588,7 @@ pub(crate) fn settled_exit(socket: &Path) -> Option<i32> {
 }
 
 /// What one look found alive: members of the agent's group (the leader among them), and descendants outside it.
-struct Look { group: usize, strays: Vec<Leftover> }
+struct Look { group: usize, jobs: Vec<Leftover>, strays: Vec<Leftover> }
 
 impl Lineage {
     const LEARNS: bool = cfg!(target_os = "macos");
@@ -569,15 +612,21 @@ impl Lineage {
             if self.known.len() == before { break; }
         }
         let me = std::process::id() as i32;
-        let mut look = Look { group: 0, strays: Vec::new() };
+        let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new() };
         for row in rows.into_iter().filter(|row| row.pid != me) {
-            if row.pgid == leader { look.group += 1; }
+            if row.pgid == leader {
+                look.group += 1;
+                if row.pid != leader {
+                    look.jobs.push(Leftover { pid: row.pid, command: display_command(&row.command) });
+                }
+            }
             else if row.responsible || self.known.contains(&row.id) {
                 // Remember matches from responsibility as well: descendants can be reparented.
                 self.known.insert(row.id);
                 look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command) });
             }
         }
+        look.jobs.sort_unstable_by_key(|p| p.pid);
         look.strays.sort_unstable_by_key(|p| p.pid);
         Some(look)
     }

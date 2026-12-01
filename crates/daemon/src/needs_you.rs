@@ -242,6 +242,7 @@ pub async fn gather(
     inputs.engine_stuck = crate::engine_stuck::list();
     inputs.engine_stuck.extend(crate::engine_stuck::persisted_blocks(&svc.store));
     crate::engine_stuck::include_refusals(&svc.store, &mut inputs.engine_stuck);
+    crate::engine_stuck::include_process_cleanups(&svc.store, &mut inputs.engine_stuck);
     inputs.at_limit = crate::engine_stuck::include_limits(&svc.store, &mut inputs.engine_stuck);
     inputs.logins = svc.login_needs();
     inputs.runner = crate::push::runner_name().to_string();

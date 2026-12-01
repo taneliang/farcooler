@@ -322,6 +322,25 @@ async fn a_failing_gate_stops_the_group_before_any_push() {
 }
 
 #[tokio::test]
+async fn a_hung_landing_check_reports_its_timeout_in_the_item_failure() {
+    let (_dir, mut runtime) = lander("gate-timeout").await;
+    let mut definition = batched_push(&runtime, "any", 5000);
+    let join = definition.stages.last_mut().unwrap();
+    join.routes.insert("rejected".into(), Target::Step("build".into()));
+    join.limit = 1;
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    let state = until(&mut runtime, |s| s.items.values().any(|i| i.group_of.is_some() && i.phase == Phase::Failed)).await;
+    let group = &state.items[&group_id(&state)];
+    let reason = "Landing check timed out. wire · Baseline did not grow (git fetch stalled)";
+    assert_eq!(group.failure.as_deref(), Some(reason));
+    let ticket = &state.items["one"];
+    assert_eq!(ticket.definition.stages[ticket.stage].kind, StageKind::Build);
+    assert_eq!(ticket.failure.as_deref(), Some(reason));
+    assert_eq!(outbox(&runtime, StageKind::Push), 0);
+}
+
+#[tokio::test]
 async fn a_push_recovered_after_a_crash_settles_from_its_fact_and_is_never_repeated() {
     let (_dir, mut runtime) = lander("pass").await;
     let definition = batched_push(&runtime, "any", 5000);

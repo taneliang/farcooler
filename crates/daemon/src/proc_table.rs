@@ -202,32 +202,7 @@ fn walk(arguments: bool) -> Option<String> {
 /// only for a foreground process, and a caller's ancestors seldom are. `None`
 /// when it can't be read (gone, or another user's).
 pub fn command_of(pid: i32) -> Option<(String, String)> {
-    crate::process_reads::ARGUMENTS.read(move || read_command_of(pid)).flatten()
-}
-
-#[cfg(target_os = "macos")]
-fn read_command_of(pid: i32) -> Option<(String, String)> {
-    let buf = procargs2(pid)?;
-    let path = buf.get(4..)?.split(|&b| b == 0).next().map(|p| String::from_utf8_lossy(p).into_owned()).unwrap_or_default();
-    Some((path, parse_procargs2(&buf)?))
-}
-
-/// The same on Linux: `/proc/<pid>/exe` and `cmdline`. A node program can
-/// rewrite its `cmdline` (`process.title`); the executable link still names
-/// the binary.
-#[cfg(target_os = "linux")]
-fn read_command_of(pid: i32) -> Option<(String, String)> {
-    let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-    let args: Vec<String> = raw.split(|&b| b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-    let args = args.join(" ");
-    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    (!args.trim().is_empty() || !exe.is_empty()).then_some((exe, args))
-}
-
-/// No in-process reader elsewhere: never known.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn read_command_of(_pid: i32) -> Option<(String, String)> {
-    None
+    crate::process_reads::command_of(pid)
 }
 
 /// One process's executable, by path, for `caller_seat` (ov-649). macOS
@@ -314,29 +289,7 @@ pub fn name_of(_pid: i32) -> Option<String> {
 /// `argv` joined by spaces, from the kernel's `KERN_PROCARGS2`, as `ps` reads it.
 #[cfg(target_os = "macos")]
 fn procargs(pid: i32) -> Option<String> {
-    parse_procargs2(&procargs2(pid)?)
-}
-
-/// The kernel's `KERN_PROCARGS2` buffer for `pid`.
-#[cfg(target_os = "macos")]
-fn procargs2(pid: i32) -> Option<Vec<u8>> {
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
-    let mut size: libc::size_t = 0;
-    // SAFETY: a null buffer asks for the size.
-    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) };
-    if rc != 0 || size < 4 {
-        return None;
-    }
-    // A little slack: the arguments can grow between the two calls.
-    size += 4096;
-    let mut buf = vec![0u8; size];
-    // SAFETY: `buf` holds `size` bytes.
-    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
-    if rc != 0 {
-        return None;
-    }
-    buf.truncate(size);
-    Some(buf)
+    crate::process_reads::parse_procargs2(&crate::process_reads::procargs2(pid)?)
 }
 
 /// Temp roots an older Python heavy taker could have selected. Read only the
@@ -367,8 +320,8 @@ fn read_python_temp_roots(pid: i32) -> Vec<std::path::PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn process_environment(pid: i32) -> Option<Vec<u8>> {
-    let buf = procargs2(pid)?;
-    let (argc, argv) = procargs_payload(&buf)?;
+    let buf = crate::process_reads::procargs2(pid)?;
+    let (argc, argv) = crate::process_reads::procargs_payload(&buf)?;
     let env = argv.splitn(argc + 1, |&b| b == 0).nth(argc)?;
     Some(env.to_vec())
 }
@@ -400,33 +353,6 @@ fn process_cwd(pid: i32) -> Option<std::path::PathBuf> {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn process_cwd(_pid: i32) -> Option<std::path::PathBuf> { None }
-
-/// `KERN_PROCARGS2`'s layout: an `i32` argc, the executable path, NUL
-/// padding, then argc NUL-terminated arguments, then the environment.
-#[cfg(any(target_os = "macos", test))]
-fn procargs_payload(buf: &[u8]) -> Option<(usize, &[u8])> {
-    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?);
-    if argc <= 0 {
-        return None;
-    }
-    let mut rest = &buf[4..];
-    let end = rest.iter().position(|&b| b == 0)?;
-    rest = &rest[end..];
-    let start = rest.iter().position(|&b| b != 0)?;
-    Some((argc as usize, &rest[start..]))
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn parse_procargs2(buf: &[u8]) -> Option<String> {
-    let (argc, argv) = procargs_payload(buf)?;
-    let args: Vec<String> = argv
-        .split(|&b| b == 0)
-        .take(argc)
-        .map(|a| String::from_utf8_lossy(a).into_owned())
-        .collect();
-    let joined = args.join(" ");
-    (!joined.trim().is_empty()).then_some(joined)
-}
 
 #[cfg(target_os = "linux")]
 fn walk(arguments: bool) -> Option<String> {
@@ -560,8 +486,8 @@ mod tests {
     fn procargs2_is_argv_without_the_path_or_environment() {
         let mut buf = 3i32.to_ne_bytes().to_vec();
         buf.extend(b"/usr/bin/pnpm\0\0\0pnpm\0dev\0--port\0PATH=/bin\0HOME=/h\0");
-        assert_eq!(parse_procargs2(&buf).as_deref(), Some("pnpm dev --port"));
-        assert_eq!(parse_procargs2(&0i32.to_ne_bytes()), None);
+        assert_eq!(crate::process_reads::parse_procargs2(&buf).as_deref(), Some("pnpm dev --port"));
+        assert_eq!(crate::process_reads::parse_procargs2(&0i32.to_ne_bytes()), None);
     }
 
     #[test]

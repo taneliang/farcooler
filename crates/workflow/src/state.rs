@@ -5,6 +5,7 @@ use crate::{Definition, StageKind, OperationSpec, CiRetry, CiRun};
 
 /// The stable start of a build's recorded disk hold, after the resource-hold marker.
 pub const BUILD_DISK_WAIT: &str = "Waiting for disk space to start this build.";
+pub const LANDING_CHECK_TIMEOUT: &str = "Landing check timed out.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Refusal {
@@ -322,6 +323,10 @@ impl Item {
         }
         self.failure.as_deref()?.strip_prefix("resource hold: ")
             .filter(|reason| reason.starts_with(BUILD_DISK_WAIT))
+    }
+
+    pub fn landing_timeout(&self) -> Option<&str> {
+        self.failure.as_deref().filter(|why| why.starts_with(LANDING_CHECK_TIMEOUT))
     }
 
     pub fn failed_reason(&self) -> Option<String> {

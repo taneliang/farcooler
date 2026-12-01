@@ -27,8 +27,7 @@ def load(name):
 
 def running(pid):
     # An orphan can be an exited zombie until init reaps it on Linux.
-    out = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True)
-    return bool(out.stdout.strip()) and not out.stdout.strip().startswith('Z')
+    return any(p == pid and not zombie for p, zombie in process_guard.process_states())
 
 
 def until(predicate, seconds=5):
@@ -75,7 +74,7 @@ class ProcessGuardTests(unittest.TestCase):
                         "'--', sys.executable, 'nextest.py'], grace=0)\n")
             else:
                 body = ("m = load('tmux-leak-check')\n"
-                        "m.run([sys.executable, 'nextest.py'], kill=False, grace=0)\n")
+                        "sys.exit(m.run([sys.executable, 'nextest.py'], kill=False, grace=0)[0])\n")
             owner_code = (f"import sys, os\nfrom pathlib import Path\nsys.path.insert(0, {str(SCRIPTS)!r})\n"
                           "from process_guard_test import load\n" + body)
             # The parent owns the only pipe writer. EOF also ends the fixture
@@ -83,10 +82,11 @@ class ProcessGuardTests(unittest.TestCase):
             bystander = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.buffer.read()'],
                                          stdin=subprocess.PIPE)
             try:
-                owner = subprocess.Popen([sys.executable, '-c', owner_code], cwd=root,
-                                     env={**os.environ, 'FC_GUARD_FINISH': '1' if killed == 'finished' else '',
-                                          'FC_GUARD_OUTER': '1' if entry == 'leak-wrapper' else ''},
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                with (root / 'owner.log').open('w') as log:
+                    owner = subprocess.Popen([sys.executable, '-c', owner_code], cwd=root,
+                                             env={**os.environ, 'FC_GUARD_FINISH': '1' if killed == 'finished' else '',
+                                                  'FC_GUARD_OUTER': '1' if entry == 'leak-wrapper' else ''},
+                                             stdout=log, stderr=subprocess.STDOUT)
                 pids = []
                 try:
                     self.assertTrue(until(lambda: (root / 'leaf').exists() and (root / 'leaf').read_text()),
@@ -99,6 +99,9 @@ class ProcessGuardTests(unittest.TestCase):
                     elif killed != 'finished':
                         os.kill(owner.pid, killed)
                     owner.wait(timeout=8)
+                    if killed == 'finished':
+                        self.assertEqual(owner.returncode, 1)
+                        self.assertIn(f'LEAKED processes [{pids[1]}]', (root / 'owner.log').read_text())
                     self.assertTrue(until(lambda: not any(running(pid) for pid in pids)),
                                     f'{entry} left test processes alive after {killed}: {pids}')
                     self.assertIsNone(bystander.poll(), 'another run was signaled')
@@ -154,7 +157,8 @@ class ProcessGuardTests(unittest.TestCase):
                 'std::fs::write(std::env::var("FC_BASE_FILE").unwrap(), std::env::var("TMPDIR").unwrap_or_default()).unwrap(); '
                 'std::fs::write(std::env::var("FC_TEST_PID").unwrap(), std::process::id().to_string()).unwrap(); '
                 'loop { std::thread::sleep(std::time::Duration::from_secs(1)); } }')
-            subprocess.run([cargo, 'test', '--offline', '--no-run'], cwd=root, check=True,
+            env = {**os.environ, 'CARGO_TARGET_DIR': str(root / 'target')}
+            subprocess.run([cargo, 'test', '--offline', '--no-run'], cwd=root, env=env, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for entry in ('gate', 'leak-wrapper'):
                 for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -176,7 +180,7 @@ class ProcessGuardTests(unittest.TestCase):
                                 "from process_guard_test import load\n" + body)
                         with (root / 'owner.log').open('w') as log:
                             owner = subprocess.Popen([sys.executable, '-c', code], cwd=root,
-                                                     env={**os.environ, 'FC_TEST_PID': str(pidfile),
+                                                     env={**env, 'FC_TEST_PID': str(pidfile),
                                                           'FC_BASE_FILE': str(basefile)},
                                                      stdout=log, stderr=subprocess.STDOUT)
                         test_pid = None

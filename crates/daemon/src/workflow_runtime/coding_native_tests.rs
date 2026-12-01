@@ -159,6 +159,12 @@ else:
     print('native stderr evidence', file=sys.stderr, flush=True)
     # A terminal UI can erase both the screen and scrollback before its final hook.
     print('\x1b[2J\x1b[3J\x1b[Hscreen after clearing evidence', flush=True)
+    if mode == 'leftover-group':
+        child = subprocess.Popen(['/bin/sh', '-c', "trap '' TERM; echo ready; exec /bin/sleep 60"], stdout=subprocess.PIPE)
+        assert child.stdout.readline() == b'ready\n'
+        pathlib.Path(os.environ['STARTED']).with_name('leftover').write_text(str(child.pid))
+        hook('Stop', last_assistant_message='Build is done.')
+        sys.exit(0)
     if mode in ('leftover-exit', 'leftover-resolve'):
         release = pathlib.Path(os.environ['STARTED']).with_name('release-leftover')
         argv = ['/bin/sleep', '3'] if mode == 'leftover-exit' else [

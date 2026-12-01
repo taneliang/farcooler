@@ -164,3 +164,14 @@ fn the_ticket_displays_its_landing_groups_timeout() {
     let run = run_of(&state, "ov-310").unwrap();
     assert_eq!(run.reason.as_deref(), Some(reason));
 }
+
+#[test]
+fn the_ticket_displays_its_landing_timeout_after_routing_back_to_build() {
+    let reason = "Landing check timed out. wire · Baseline did not grow";
+    let state = edited(|item| {
+        item.phase = Phase::Running;
+        item.failure = Some(reason.into());
+    });
+    let run = run_of(&state, "ov-310").unwrap();
+    assert_eq!(run.reason.as_deref(), Some(reason));
+}

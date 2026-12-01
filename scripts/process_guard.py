@@ -9,6 +9,7 @@ Daemons/tmux servers that leave the session remain the responsibility of
 tmux-leak-check's private TMUX_TMPDIR checks.
 """
 import os
+import shlex
 from pathlib import Path
 import select
 import signal
@@ -17,7 +18,7 @@ import sys
 import time
 
 
-def run(argv, *, cwd=None, env=None, stdout=None, stderr=None, timeout=0, idle=0):
+def run(argv, *, cwd=None, env=None, stdout=None, stderr=None, timeout=0, idle=0, check_leaks=False):
     """A subprocess.run result, with an out-of-process lifetime owner."""
     read, write = os.pipe()
     supervisor = None
@@ -26,7 +27,7 @@ def run(argv, *, cwd=None, env=None, stdout=None, stderr=None, timeout=0, idle=0
         # the owner alive accidentally. The supervisor gets only the reader.
         supervisor = subprocess.Popen(
             [sys.executable, str(Path(__file__).resolve()), '--supervise', str(read),
-             str(timeout), str(idle), *argv],
+             str(timeout), str(idle), str(int(check_leaks)), *argv],
             cwd=cwd, env=env, stdout=stdout, stderr=stderr, pass_fds=(read,), start_new_session=True,
         )
         os.close(read)
@@ -52,7 +53,7 @@ def run_self_test(argv):
     previous = {sig: signal.signal(sig, interrupted)
                 for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)}
     try:
-        return run(argv).returncode
+        return run(argv, check_leaks=True).returncode
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
@@ -72,14 +73,40 @@ def self_test_ready(*pids):
             raise AssertionError('injected self-test failure after fixture startup')
 
 
+def process_states():
+    """Read PID and state even when macOS sandboxing disallows /bin/ps."""
+    if sys.platform == 'darwin':
+        import ctypes
+        proc = ctypes.CDLL('/usr/lib/libproc.dylib')
+        count = 4096
+        while True:
+            pids = (ctypes.c_int * count)()
+            found = proc.proc_listallpids(pids, ctypes.sizeof(pids))
+            if found <= 0:
+                raise OSError('cannot list processes')
+            if found < count:
+                break
+            count *= 2
+        # PROC_PIDTBSDINFO starts with two uint32 fields, flags and status.
+        info = (ctypes.c_uint32 * 64)()
+        for pid in pids[:found]:
+            if pid > 0 and proc.proc_pidinfo(pid, 3, ctypes.c_uint64(0), info, ctypes.sizeof(info)) > 0:
+                yield pid, info[1] == 5  # SZOMB
+        return
+    listing = subprocess.run(['ps', '-axo', 'pid=,stat='], capture_output=True, text=True, check=True)
+    for line in listing.stdout.splitlines():
+        pid, state = line.split()
+        yield int(pid), state.startswith('Z')
+
+
 def members(session):
-    """Exact PIDs still in our session, even after nextest has been reparented."""
-    listing = subprocess.run(['ps', '-axo', 'pid='], capture_output=True, text=True, check=True)
+    """Live PIDs still in our session, even after nextest has been reparented."""
     found = []
-    for value in listing.stdout.split():
-        pid = int(value)
+    for pid, zombie in process_states():
+        if pid == os.getpid() or zombie:
+            continue
         try:
-            if pid != os.getpid() and os.getsid(pid) == session:
+            if os.getsid(pid) == session:
                 found.append(pid)
         except ProcessLookupError:
             pass
@@ -141,7 +168,7 @@ def tree_cpu(root):
     return found
 
 
-def supervise(read, timeout, idle, argv):
+def supervise(read, timeout, idle, check_leaks, argv):
     child = None
     try:
         # Cancellation may target the runner's whole process group. Keep the
@@ -172,14 +199,33 @@ def supervise(read, timeout, idle, argv):
                 previous_cpu, previous_size = cpu, size
             if select.select([read], [], [], 0.1)[0] and not os.read(read, 1):
                 return 125  # owner gone; no caller remains to receive this
-        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+        code = child.returncode if child.returncode >= 0 else 128 - child.returncode
+        if check_leaks:
+            # A normally returning test owns teardown. Give already-exiting
+            # children a short chance to disappear before reporting a leak.
+            deadline = time.monotonic() + 0.25
+            while pids := members(os.getsid(0)):
+                if time.monotonic() >= deadline:
+                    print(f'process-guard: LEAKED processes {pids} after {shlex.join(argv)}',
+                          file=sys.stderr, flush=True)
+                    return code or 1
+                time.sleep(0.05)
+        return code
     except OSError as error:
         print(f'process-guard: {error}', file=sys.stderr)
         return 127
     finally:
-        if child is not None:
-            end_session(child)
-        os.close(read)
+        try:
+            if child is not None:
+                try:
+                    end_session(child)
+                finally:
+                    # A listing failure must still end and reap our direct child.
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait()
+        finally:
+            os.close(read)
 
 
 def retry_network(timeout, argv):
@@ -204,8 +250,8 @@ def retry_network(timeout, argv):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) > 5 and sys.argv[1] == '--supervise':
-        sys.exit(supervise(int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5:]))
+    if len(sys.argv) > 6 and sys.argv[1] == '--supervise':
+        sys.exit(supervise(int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5] == '1', sys.argv[6:]))
     if len(sys.argv) > 3 and sys.argv[1] == '--network':
         sys.exit(retry_network(float(sys.argv[2]), sys.argv[3:]))
     sys.exit('process_guard.py is imported by lane-gate and tmux-leak-check')

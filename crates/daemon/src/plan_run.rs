@@ -41,6 +41,7 @@ pub fn run_of(state: &State, key: &str) -> Option<pb::TicketRun> {
                 let group = state.items.get(item.grouped_in.as_ref()?)?;
                 group.failed_reason().or_else(|| group.failure.clone())
             })
+            .or_else(|| item.landing_timeout().map(str::to_owned))
             .or_else(|| item.execution.as_ref().map(|view| view.text.clone())),
         send_back_refused: None,
     })

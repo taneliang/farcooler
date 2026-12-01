@@ -86,6 +86,20 @@ mod tests {
         }
     }
     #[test]
+    fn a_running_landing_check_shows_time_since_that_check_started() {
+        let mut fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../test/fixtures/landing-queue.json")).unwrap();
+        let plan = &mut fixture["request"]["plan"];
+        plan["now_ms"] = 300_000.into();
+        let check = &mut plan["workflow"]["landingGroups"][0];
+        check["step"] = "wire · Baseline did not grow".into();
+        check["since"] = 120_000.into();
+        let answer: serde_json::Value = serde_json::from_str(&super::super::json(&fixture["request"].to_string())).unwrap();
+        let lines = &answer["view"]["landingGroups"][0]["lines"];
+        assert_eq!(lines[0], "wire · Baseline did not grow");
+        assert_eq!(lines[1], "3 min in this step");
+    }
+
+    #[test]
     fn no_workflow_and_future_clocks_do_not_invent_time_or_groups() {
         let plan = input::Plan::default();
         assert!(groups(&plan, &input::Context::default(), None).is_empty());

@@ -259,6 +259,21 @@ pub(crate) fn include_refusals(store: &farcooler_store::Store, stuck: &mut Vec<S
     }
 }
 
+/// Keep yesterday's cleanup reports in Needs You while the ticket retains its note.
+pub(crate) fn include_process_cleanups(store: &farcooler_store::Store, stuck: &mut Vec<Stuck>) {
+    let since = now_ms().saturating_sub(24 * 60 * 60 * 1_000);
+    match store.workflow_recent_process_cleanups(since) {
+        Ok(reports) => for report in reports {
+            if !stuck.iter().any(|s| s.workspace == report.workspace && s.item == report.item) {
+                stuck.push(Stuck {
+                    workspace: report.workspace, item: report.item, since_ms: report.since_ms, question: report.reason,
+                });
+            }
+        },
+        Err(error) => tracing::warn!(%error, "could not read builder cleanup reports"),
+    }
+}
+
 /// What an item that speaks for a provider has in place of a ticket's key.
 pub(crate) const LIMIT_ITEM: &str = "provider-limit:";
 

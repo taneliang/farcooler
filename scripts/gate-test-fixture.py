@@ -19,7 +19,7 @@ def run(source):
     with tempfile.TemporaryDirectory(prefix="lane-gate-source-") as temporary, \
             tempfile.TemporaryDirectory(prefix="lane-gate-disk-stub-") as stub_dir:
         repo = Path(temporary)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("FARCOOLER_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("FARCOOLER_") or k == "FARCOOLER_SCRATCH"}
         env.update(LANE_GATE_TEST_FIXTURE="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         # Every Python child, including the real wrapper, must use synthetic capacity.
         # Prepend our sitecustomize so an inherited probe cannot reach the host disk.
@@ -56,4 +56,4 @@ def run(source):
         candidates.write_text(json.dumps({"head_sha": green}) + "\n")
         env["CANDIDATES"] = str(candidates)
         return process_guard.run([sys.executable, str(repo / "scripts/lane-gate.py"), "--self-test"],
-                                 cwd=repo, env=env).returncode
+                                 cwd=repo, env=env, check_leaks=True).returncode

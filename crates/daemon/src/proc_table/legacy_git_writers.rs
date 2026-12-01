@@ -51,7 +51,7 @@ fn could_write(pid: i32, paths: &[PathBuf]) -> Option<bool> {
     let git = exe.as_deref().and_then(|exe| Path::new(exe).file_name())
         .is_some_and(|name| name.to_string_lossy().contains("git"));
     if !git && cwd.is_some() { return Some(false); }
-    match super::read_command_of(pid) {
+    match crate::process_reads::read_command_of(pid) {
         Some((_, args)) if paths.iter().any(|path| args.contains(path.to_string_lossy().as_ref())) =>
             Some(true),
         Some(_) if !git || cwd.is_some() => Some(false),

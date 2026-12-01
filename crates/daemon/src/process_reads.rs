@@ -25,6 +25,85 @@ pub(crate) static LABELS: Lane = Lane::new("process-labels", 1, Duration::from_m
 pub(crate) static LOG_TOPOLOGY: Lane = Lane::new("log-topology", 2, Duration::from_millis(200));
 pub(crate) static OPEN_FILES: Lane = Lane::new("process-open-files", 2, Duration::from_secs(1));
 
+/// One process's executable and argv, with a deadline independent of the caller.
+pub(crate) fn command_of(pid: i32) -> Option<(String, String)> {
+    ARGUMENTS.read(move || read_command_of(pid)).flatten()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn read_command_of(pid: i32) -> Option<(String, String)> {
+    let buf = procargs2(pid)?;
+    let path = buf.get(4..)?.split(|&b| b == 0).next().map(|p| String::from_utf8_lossy(p).into_owned()).unwrap_or_default();
+    Some((path, parse_procargs2(&buf)?))
+}
+
+/// The same on Linux: `/proc/<pid>/exe` and `cmdline`. A node program can
+/// rewrite its `cmdline` (`process.title`); the executable link still names
+/// the binary.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_command_of(pid: i32) -> Option<(String, String)> {
+    let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let args: Vec<String> = raw.split(|&b| b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+    let args = args.join(" ");
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    (!args.trim().is_empty() || !exe.is_empty()).then_some((exe, args))
+}
+
+/// No in-process reader elsewhere: never known.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn read_command_of(_pid: i32) -> Option<(String, String)> {
+    None
+}
+
+/// The kernel's `KERN_PROCARGS2` buffer for `pid`.
+#[cfg(target_os = "macos")]
+pub(crate) fn procargs2(pid: i32) -> Option<Vec<u8>> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    // SAFETY: a null buffer asks for the size.
+    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) };
+    if rc != 0 || size < 4 {
+        return None;
+    }
+    // A little slack: the arguments can grow between the two calls.
+    size += 4096;
+    let mut buf = vec![0u8; size];
+    // SAFETY: `buf` holds `size` bytes.
+    let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+    if rc != 0 {
+        return None;
+    }
+    buf.truncate(size);
+    Some(buf)
+}
+
+/// `KERN_PROCARGS2`'s layout: an `i32` argc, the executable path, NUL
+/// padding, then argc NUL-terminated arguments, then the environment.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn procargs_payload(buf: &[u8]) -> Option<(usize, &[u8])> {
+    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?);
+    if argc <= 0 {
+        return None;
+    }
+    let mut rest = &buf[4..];
+    let end = rest.iter().position(|&b| b == 0)?;
+    rest = &rest[end..];
+    let start = rest.iter().position(|&b| b != 0)?;
+    Some((argc as usize, &rest[start..]))
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn parse_procargs2(buf: &[u8]) -> Option<String> {
+    let (argc, argv) = procargs_payload(buf)?;
+    let args: Vec<String> = argv
+        .split(|&b| b == 0)
+        .take(argc)
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
+    let joined = args.join(" ");
+    (!joined.trim().is_empty()).then_some(joined)
+}
+
 /// Signal zero checks existence and permission without sending a signal.
 pub(crate) fn probe_pid(pid: i32) -> std::io::Result<()> {
     DETAILS.read(move || {
