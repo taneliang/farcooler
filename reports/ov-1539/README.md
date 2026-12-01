@@ -226,14 +226,14 @@ A codex launch installs two skill files, the policy first, under one git budget.
 
 The branch `landing/ov-1539` (e9deb85d2, this ticket's fixes rebased on 77d5ec65d) ran CI as run 46201901390. Each later round reran only the macOS archive build job and the jobs that depend on it, the two macOS shards, so landings kept their Mac capacity.
 
-Each round waits for both shards, then reruns. It stops at the first failure ([`tools/soak.py`](tools/soak.py); rows in [`soak-46201901390.jsonl`](soak-46201901390.jsonl)). Times are UTC on Nov 28–29.
+Each round waits for both shards, then reruns. The driver stops when an attempt fails or is cancelled. The JSONL records include UTC timestamps for the shards. [Soak driver](tools/soak.py) · [Attempt records](soak-46201901390.jsonl)
 
-| Round | Run, attempt | Shard 1/2 (job) | Shard 2/2 (job) | Shards ran |
-| --- | --- | --- | --- | --- |
-| 1 | 46201901390, 1 | pass (141158044227) | pass (141158044146) | 23:39–23:51 |
-| 2 | 46201901390, 2 | pass (141163894945) | pass (141163894960) | 00:02–00:18 |
-| 3 | 46201901390, 3 | pass (141170433657) | pass (141170433643) | 00:28–00:44 |
-| 4 | 46201901390, 4 | **fail**: leftover only (141177924198) | **fail**: leftover only (141177924190) | 00:57–01:12 |
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46201901390 | 1 | pass (141155863807) | pass (141158044227) | pass (141158044146) | 1 |
+| 46201901390 | 2 | pass (141161230261) | pass (141163894945) | pass (141163894960) | 2 |
+| 46201901390 | 3 | pass (141168071731) | pass (141170433657) | pass (141170433643) | 3 |
+| 46201901390 | 4 | pass (141174937009) | fail (141177924198) | fail (141177924190) | 0 |
 
 Every test passed in all four rounds. Round 4 failed both shards only on a leftover `.tmpXXXXXX` folder, which is group I. The new leak-check details traced it, and this ticket now fixes it.
 
@@ -241,7 +241,25 @@ The first run on the group I fix, 46216774384 (06084189a), passed the archive (j
 
 Run 46229044853 on 3eab65231 then passed seven rounds before group O failed in round eight. The job IDs are in [`soak-46229044853.jsonl`](soak-46229044853.jsonl).
 
-Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all fixes through group O. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and GitHub cancelled shard 1/2 (job 142047089121) because a macOS arm64 runner did not pick it up, interrupting the streak. Attempt 3 passed both shards. Attempt 4 passed shard 2/2 (job 142129549912). All 1,904 tests passed on shard 1/2 (job 142129549973), and the leak check failed on one leftover. The outcomes and job IDs are in [`soak-46274303848.jsonl`](soak-46274303848.jsonl). [Cancelled shard job](https://github.com/taneliang/farcooler/actions/runs/46274303848/job/142047089121)
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46229044853 | 1 | pass (141240553989) | pass (141243949782) | pass (141243949763) | 1 |
+| 46229044853 | 2 | pass (141246772128) | pass (141249137189) | pass (141249137123) | 2 |
+| 46229044853 | 3 | pass (141253986381) | pass (141256835324) | pass (141256835341) | 3 |
+| 46229044853 | 4 | pass (141260245407) | pass (141262137737) | pass (141262137677) | 4 |
+| 46229044853 | 5 | pass (141265774747) | pass (141268573547) | pass (141268573526) | 5 |
+| 46229044853 | 6 | pass (141272182184) | pass (141274037833) | pass (141274037843) | 6 |
+| 46229044853 | 7 | pass (141277788868) | pass (141280316932) | pass (141280316927) | 7 |
+| 46229044853 | 8 | pass (141284513587) | fail (141286072844) | pass (141286072874) | 0 |
+
+Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all fixes through group O. GitHub cancelled shard 1/2 on attempt 2 because a macOS arm64 runner did not pick it up. In attempt 4, all 1,904 tests passed on shard 1/2 and the leak check failed on one leftover. [Attempt records](soak-46274303848.jsonl) · [Cancelled shard job](https://github.com/taneliang/farcooler/actions/runs/46274303848/job/142047089121)
+
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46274303848 | 1 | pass (141382066346) | pass (141385616735) | pass (141385616742) | 1 |
+| 46274303848 | 2 | pass (142027571600) | cancelled (142047089121) | pass (142047089184) | 0 |
+| 46274303848 | 3 | pass (142092335254) | pass (142099984738) | pass (142099984712) | 1 |
+| 46274303848 | 4 | pass (142117767928) | fail (142129549973) | pass (142129549912) | 0 |
 
 ### P. Detached stdio runner outlives its fixture
 
