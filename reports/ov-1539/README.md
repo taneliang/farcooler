@@ -379,8 +379,11 @@ The completed attempts are in [`soak-46616973824.jsonl`](soak-46616973824.jsonl)
 | Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
 | --- | --- | --- | --- | --- | --- |
 | 46616973824 | 1 | pass (142536668429) | pass (142547024924) | cancelled (142547024831) | 0 |
+| 46616973824 | 2 | cancelled (142559957563) | — | — | 0 |
 
 GitHub cancelled shard 2/2 without assigning a runner or starting any steps. Its annotations cite macOS arm64 runner capacity. The archive and both shards were requested again on the same revision, with a streak of zero. [Cancelled shard job 142547024831](https://github.com/taneliang/farcooler/actions/runs/46616973824/job/142547024831)
+
+In attempt 2, GitHub reported the same capacity issue for the archive. The shard matrix was skipped before expansion (job `142568726652`). Attempt 3 starts at zero on the same revision. [Cancelled archive job 142559957563](https://github.com/taneliang/farcooler/actions/runs/46616973824/job/142559957563)
 
 ## Proposed tickets, for the orchestrator to file
 
