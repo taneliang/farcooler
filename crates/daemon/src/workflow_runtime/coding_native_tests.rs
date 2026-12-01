@@ -137,7 +137,13 @@ if mode in ('background', 'abandon'):
     # woken when the wait is over and commits in its next turn; `abandon` never comes back.
     pathlib.Path('result.txt').write_text('started before the wait')
     hook('Stop')
-    time.sleep(30 if mode == 'abandon' else 0.5)
+    if mode == 'abandon':
+        time.sleep(30)
+    else:
+        release = pathlib.Path(os.environ['STARTED']).with_name('resume-background')
+        while not release.exists():
+            time.sleep(0.01)
+        assert pathlib.Path('result.txt').read_text() == 'started before the wait'
 if mode == 'move':
     # Each agent says who it is and whether it found the last one's uncommitted work, then stays at work.
     work = pathlib.Path('result.txt')
@@ -183,7 +189,7 @@ else:
     process.timeout_ms = match mode {
         "foreign-only" => 300,
         "hook-disconnect" | "commit-then-interrupt" => 15_000,
-        "move" => 30_000,
+        "background" | "move" => 30_000,
         _ => 5000,
     };
     if mode == "active-steering" && matches!(agent, "claude" | "codex") {
@@ -575,9 +581,19 @@ async fn workflow_native_builds_overlap_each_on_its_own_hook_socket() {
 /// (ov-1090): it is kept for that next turn, and what it commits then is the candidate.
 #[tokio::test]
 async fn workflow_native_build_that_ends_its_turn_uncommitted_is_kept_for_its_next_turn() {
-    let (_dir, mut runtime, _fake) = native("background").await;
+    let (dir, mut runtime, _fake) = native("background").await;
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
-    let state = finish(&mut runtime, "w").await;
+    let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
+    let run = TEST_UNFINISHED_TURN.scope(waiting.clone(), finish(&mut runtime, "w"));
+    tokio::pin!(run);
+    let state = tokio::select! {
+        state = &mut run => state,
+        _ = waiting.notified() => {
+            // The engine saw the first Stop and found the uncommitted work.
+            std::fs::write(dir.path().join("resume-background"), "").unwrap();
+            run.await
+        }
+    };
     assert_eq!((&state.items["one"].phase, state.items["one"].attempt), (&Phase::Done, 1), "{state:?}");
 }
 /// One that never comes back fails its step with what it left, which stays in its tree: never Uncertain, where

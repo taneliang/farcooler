@@ -16,6 +16,8 @@ mod quiesce;
 
 #[cfg(test)]
 thread_local! { pub(super) static TEST_ARGV: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) }; }
+#[cfg(test)]
+tokio::task_local! { static TEST_UNFINISHED_TURN: std::sync::Arc<tokio::sync::Notify>; }
 use crate::native_hold::{self, Answer};
 
 /// How long a reviewer that has recorded its verdict may stay quiet before its turn is taken as over (ov-1082): a
@@ -30,10 +32,7 @@ const VERDICT_QUIET: Duration = Duration::from_secs(1);
 /// ending it at its first turn's end left ov-1076's and ov-1084's edits uncommitted. Measured from the turn's end or
 /// the agent's last hook, whichever is later. Past it, the build has given up: its step fails and runs again in the
 /// same tree, which still holds the work.
-#[cfg(not(test))]
 const UNFINISHED_QUIET: Duration = Duration::from_secs(30 * 60);
-#[cfg(test)]
-const UNFINISHED_QUIET: Duration = Duration::from_secs(2);
 
 /// A startup refusal ends the turn even if the harness leaves its interactive prompt alive. This is
 /// negative evidence only; screen text can never supply a successful result.
@@ -333,6 +332,12 @@ impl Exec {
         let mut verdict = None;
         let building = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build));
         let mut unfinished: Option<Duration> = None;
+        #[cfg(not(test))]
+        let unfinished_quiet = UNFINISHED_QUIET;
+        // Expiry tests use a short wait. The resumed-turn fixture instead
+        // synchronizes on entry to the wait and is bounded by its turn limit.
+        #[cfg(test)]
+        let unfinished_quiet = TEST_UNFINISHED_TURN.try_with(|_| UNFINISHED_QUIET).unwrap_or(Duration::from_secs(2));
         let mut claude_stop = None;
         let mut unread = PaneUnread::default();
         let mut exited_cleanly = false;
@@ -393,8 +398,10 @@ impl Exec {
                         if unfinished.is_none() && building && self.unfinished_build(binding, &tree).await.ok().flatten().is_some() {
                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
                             unfinished = Some(now);
+                            #[cfg(test)]
+                            let _ = TEST_UNFINISHED_TURN.try_with(|waiting| waiting.notify_one());
                         }
-                        let closing = unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= UNFINISHED_QUIET);
+                        let closing = unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
                         match self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, closing).await? {
                             IdleDirection::Empty if closing => return Ok((true, hooks, None)),
                             IdleDirection::Submitted => {
@@ -409,7 +416,7 @@ impl Exec {
                         tracing::warn!(effect = %binding.effect.id, "the reviewer recorded its verdict and went quiet without its turn's end being heard; the verdict ends it");
                         return Ok((true, hooks, None));
                     }
-                    if unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= UNFINISHED_QUIET) {
+                    if unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= unfinished_quiet) {
                         tracing::warn!(effect = %binding.effect.id, "the build ended its turn without committing and was quiet after; its turn is over");
                         return Ok((true, hooks, None));
                     }
