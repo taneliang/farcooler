@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-latest
@@ -209,7 +209,7 @@ jobs:
       # The last of the setup that must pass: it is skipped when the Xcode
       # check or the checkout failed, so its outcome stands for all three.
       - id: toolchain
-        uses: dtolnay/rust-toolchain@stable
+        run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
       # AgentKit's tests link the Rust client library for the Plan's view
       # (ov-1016), which nothing else in this job builds first.
@@ -267,7 +267,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
         with:
           key: nightly-production-timing

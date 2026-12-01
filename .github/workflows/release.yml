@@ -143,7 +143,7 @@ jobs:
           # `git rev-list --count` — the App Store build number — wrong.
           fetch-depth: 0
           ref: ${{ inputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
 
       # Go, for the tunnel archive `build-app.sh` links into the bundled
