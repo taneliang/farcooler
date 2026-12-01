@@ -31,7 +31,10 @@ receipt = pathlib.Path(os.environ['FARCOOLER_RECEIPT'])
 if stage == 'build':
     pathlib.Path('result.txt').write_text('candidate iteration ' + iteration + ' run ' + os.environ['FARCOOLER_WORKFLOW_RUN'])
     if mode == 'cancel' and not pathlib.Path(os.environ['STARTED']).exists():
-        pathlib.Path(os.environ['STARTED']).write_text(str(os.getpid()))
+        started = pathlib.Path(os.environ['STARTED'])
+        staged = started.with_name(f'{started.name}.{os.getpid()}.tmp')
+        staged.write_text(str(os.getpid()))
+        os.replace(staged, started)
         subprocess.run(['/bin/sleep', '30'])
     if mode == 'prose':
         print('candidate ready; review passed; CI succeeded')

@@ -47,6 +47,8 @@ python3 reports/ov-1539/tools/table.py
 | R | macOS, seen in this branch's soak: the native build fixture raced the shortened unfinished-turn settlement deadline. | 1 (1) | **This ticket.** The engine's entry into the unfinished-turn wait releases the fixture's second turn. |
 | S | macOS, seen in this branch's soak: the sweep test looks only for live items, but a build that finishes early can be archived before the sweep returns. | 1 (1) | **This ticket.** The test checks candidates in live state and the archive and enqueues after the first build reaches the barrier. |
 | T | macOS, seen in this branch's soak: the client's enrollment fixture depends on live process attribution to recognize the test as a person. | 1 (1) | **This ticket.** The fixture supplies a local-owner connection to the real daemon RPCs. |
+| U | Fixture readiness raced a process-table snapshot in Linux Wire compatibility (finding `927e546a`, commits `fc43d18c5` and `d48528f94`). | `FixtureProcessGroups` (2 reported runs) | **This ticket.** Read the ready marker first, then wait for the stopped worker and all announced fixture PIDs to appear live in the same snapshot. |
+| V | A cancellation fixture exposed its `STARTED` PID file before the PID was fully written (finding `5c08bbfb`). | Workflow cancellation fixtures (review finding) | **This ticket.** Stage the PID beside `STARTED` and publish it with `os.replace` in both workflow fixtures. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -471,6 +473,30 @@ All 4,309 selected Rust tests passed at three test threads under both leak guard
 The remaining 168 daemon integration tests selected by the macOS CI filter passed at three test threads under both leak guards (nextest `62dd7b43-6e1c-4290-a265-a1c4469fae55`). Both guards reported no leaks.
 
 The macOS soak remains assigned to ov-1568. Its workflow takes the landed ov-1539 commit as an input. [Soak workflow and run records](../ov-1568/README.md)
+
+## Review findings
+
+### U. Fixture readiness raced the process snapshot
+
+`FixtureProcessGroups` in `scripts/lane-gate-lifetime-test.py` took its `ps` snapshot before reading the ready marker. The worker could publish the marker and stop while `ps` was collecting rows, so the test could see the stopped worker alongside an incomplete list of its fixtures and fail at `assertIn(pid, rows)`. The worker publishes the PID list atomically and then stops itself. The test now reads that list before taking the snapshot and polls for the worker's stopped state and every announced fixture's live state. It records the fixture group IDs before resuming the worker or signaling the owner, then checks those groups after the owner exits.
+
+All four `lane-gate-lifetime-test.py` tests passed on macOS with the native Python first in `PATH`. The initial run passed both `FixtureProcessGroups` tests and failed the normal lane self-test because a subprocess found an x86-only `python3`. On a Linux VM, the same `FixtureProcessGroups.exercise` method used two real child process groups and recovered from one deliberately incomplete `ps` snapshot in each outcome (pass, fail, SIGTERM, and SIGKILL). The original test failed at `assertIn(pid, rows)` with the same injected snapshot. The Linux check used small process fixtures in place of the full Wire job's Cargo and tmux fixtures.
+
+For the negative check, `end_session` in a scratch copy of the process guard skipped PIDs whose group was the tmux worker's group (`os.getpgid(pid) == child.pid`). Running the tmux fixture with a SIGKILLed owner exited 1 at the final assertion, `self-test left process groups alive: [16360, 16368]`. The test's teardown killed the surviving groups, and a process listing confirmed both groups had no live members.
+
+### V. The cancellation PID file appeared before the write finished
+
+The cancel fixture in `crates/daemon/src/workflow_runtime/coding_tests.rs` uses the existence of `STARTED` to submit a cancellation. A direct write creates an empty file first. Cancellation can kill the writer in that window, leaving the test to parse an empty PID after the run settles. Following ov-1533, the fixture now writes to a PID-specific sibling and calls `os.replace` before the reader can see `STARTED`. The matching fixture in `crates/daemon/tests/workflow_service_over_socket.rs` uses the same publication protocol.
+
+All 69 selected macOS Rust tests passed (nextest `e2d8020d-40df-4f73-8078-8ae949775414`). The selection covered the workflow coding unit module and the full workflow service socket integration suite, including cancellation and shutdown/restart.
+
+The PID-file audit found these other publishers using direct writes. The lane gate readiness marker in `process_guard.py` and the benchmark marker in `landing-benchmark-test.py` already stage and replace their files.
+
+- `scripts/process_guard_test.py` publishes the fake runner and leaf PIDs and the real cargo fixture's `FC_TEST_PID`. The readers wait for nonempty leaf or test PID files.
+- `coding_native_tests.rs` publishes child PIDs to `leftover`. Its `STARTED` publisher already stages and replaces the file. `coding_native_unread_tests.rs` publishes per-builder PID files, and `wire_commands.rs` publishes per-run markers for the 15-build benchmark.
+- `watch/answer_wake/workflow_notice_tests.rs` writes a backend PID and JSON receipts containing process and group IDs.
+- The shell fixtures with direct PID writes are in `crates/core/src/programs.rs`, `crates/tmux/src/server.rs`, and the daemon's `effect_runner.rs`, `native_hold_tests.rs`, `claude_key_exports_tests.rs`, `workflow_runtime/coding_native_quiesce_tests.rs`, `watch/answer_wake.rs`, and `watch/answer_wake/codex_turn.rs`.
+- The standalone manager skill pressure runner (`scripts/manager-skill-pressure/run-claude.py`) writes its Claude child PID directly.
 
 ## Not done
 
