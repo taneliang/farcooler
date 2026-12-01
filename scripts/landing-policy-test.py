@@ -270,6 +270,8 @@ class LandingTests(unittest.TestCase):
                 with patch.dict(os.environ), patch.object(lane, "make_ctx", side_effect=first_git), \
                         patch.object(lane.tempfile, "mkdtemp", return_value=str(repo / ".git/run")):
                     os.environ.pop("GIT_OPTIONAL_LOCKS", None)
+                    os.environ.pop("FARCOOLER_OPERATION_BINDING", None)
+                    os.environ.pop("FARCOOLER_WORKFLOW_RUN", None)
                     with self.assertRaisesRegex(RuntimeError, "first planning read"):
                         lane.gate(argparse.Namespace(worktree=str(ROOT), base="HEAD", landing=landing, quick_only=False))
                 self.assertEqual(index.stat().st_mtime_ns == before, landing)
@@ -361,9 +363,12 @@ class LandingTests(unittest.TestCase):
         with open(repo / rs, "a") as f:
             f.write("\n// fixture change\n")
         subprocess.run([*git_env, "commit", "-qam", "fixture: touch Rust"], cwd=repo, check=True, capture_output=True)
+        env = dict(os.environ)
+        env.pop("FARCOOLER_OPERATION_BINDING", None)
+        env.pop("FARCOOLER_WORKFLOW_RUN", None)
         def plan(*flags):
             out = subprocess.run([sys.executable, str(repo / "scripts/lane-gate.py"), "--dry-run", "--only", "rust",
-                                  "--base", "HEAD~1", *flags], cwd=repo, capture_output=True, text=True)
+                                  "--base", "HEAD~1", *flags], cwd=repo, env=env, capture_output=True, text=True)
             return out.stdout + out.stderr
         for flags in (("--landing", "--full-rust"), ("--full-rust",)):
             with self.subTest(flags=flags):
@@ -455,16 +460,26 @@ class LandingTests(unittest.TestCase):
     def test_clippy_is_independent_and_failure_is_required(self):
         lint = lane.Step("rust", "clippy", "cargo clippy --workspace --all-targets -- -D warnings")
         suite = lane.Step("rust", "tests", "cargo nextest run --workspace")
-        seen = []
+        seen = {}
         def job(j, plans, rows, repo, tmp, *rest):
-            seen.append((j, [s.name for s in plans[j]]))
+            seen[j], = plans[j]
             rows.append((j, "lint/test", "FAIL" if j == "rust-lints" else "pass", "0", ""))
             return j == "rust-lints"
         with tempfile.TemporaryDirectory() as t:
+            logs = Path(t)
             rows = []
-            self.assertTrue(policy.run(["rust"], {"rust": [lint, suite]}, rows, ROOT, Path(t), {},
-                                       Path(t), argparse.Namespace(workers=2), job))
-        self.assertEqual(sorted(seen), [("rust", ["tests"]), ("rust-lints", ["clippy"])])
+            self.assertTrue(policy.run(["rust"], {"rust": [lint, suite]}, rows, ROOT, logs, {},
+                                       logs, argparse.Namespace(workers=2), job))
+            progress = logs / "active-steps"
+            with lane.active_step(logs, seen["rust"]):
+                with lane.active_step(logs, seen["rust-lints"]):
+                    self.assertEqual(
+                        {path.name: json.loads(path.read_text())["label"] for path in progress.glob("*.json")},
+                        {"rust.json": "rust · tests", "rust-lints.json": "rust-lints · clippy"},
+                    )
+                self.assertTrue((progress / "rust.json").exists())
+            self.assertEqual(list(progress.iterdir()), [])
+        self.assertEqual(lint.job, "rust")
         self.assertTrue(any(r[2] == "FAIL" for r in rows))
 
     def test_environment_files_are_private_and_steps_keep_exports(self):

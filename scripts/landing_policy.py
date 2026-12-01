@@ -624,7 +624,9 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     if "rust" in chosen:
         lints = clippy_steps(plans["rust"])
         if lints:
-            plans["rust-lints"] = lints
+            plans["rust-lints"] = [copy.copy(step) for step in lints]
+            for step in plans["rust-lints"]:
+                step.job = "rust-lints"
             plans["rust"] = [s for s in plans["rust"] if s not in lints]
             chosen.append("rust-lints")
     started = time.monotonic()
