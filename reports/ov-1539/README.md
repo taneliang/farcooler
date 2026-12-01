@@ -458,6 +458,20 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 
 On the enrollment-fix revision, 900 selected daemon and tmux tests passed locally at three test threads (nextest `1a1acb73-4669-471c-a66b-3e856796f79f`). Four client integration tests in that run needed the standalone CLI binary. After building it in the assigned scratch directory, all 34 client integration tests passed (nextest `4774c0fc-3a59-4a11-8963-9743afb661f8`). Both runs used the CI leak guards and reported no leaks. The leak-check lint and self-test passed.
 
+## Rebase onto landing base `9a9647a86`
+
+The leak checker uses the base's per-test TMPDIR attribution and includes creation and modification timestamps in the same report. Creation time appears as unknown when the filesystem stat has no birth time. The Rust conflict resolutions retain the base's landing regressions, zero-token scenario and workflow store wiring alongside the ticket's branch-deletion and resumed-turn fixtures.
+
+The leak-check lint and self-test, tmux leak-check self-test, all ten process-guard tests and macOS Rust selection check passed. A simulated stat result without a birth time also exercised the timestamp fallback.
+
+The initial broad nextest run inherited the builder's native hook socket, which redirected four client permission-hook fixtures away from their own sockets. I stopped that run and cleared the builder's workflow routing variables for the verification run. The four fixtures then passed. The local landing gate already clears the native hook socket.
+
+All 4,309 selected Rust tests passed at three test threads under both leak guards in nextest run `ab33b97e-cbc0-4474-8252-3b4ba0e55615`. This covered daemon unit tests, the stdio, RPC and landing socket integrations, and the client and tmux suites. Both guards reported no leaks. The SwiftPM cleanup fixture passed separately with its build output in `$FARCOOLER_SCRATCH` (nextest `f6c28424-7741-4979-b29a-841c8c902493`).
+
+The remaining 168 daemon integration tests selected by the macOS CI filter passed at three test threads under both leak guards (nextest `62dd7b43-6e1c-4290-a265-a1c4469fae55`). Both guards reported no leaks.
+
+The macOS soak remains assigned to ov-1568. Its workflow takes the landed ov-1539 commit as an input. [Soak workflow and run records](../ov-1568/README.md)
+
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
