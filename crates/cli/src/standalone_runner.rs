@@ -186,7 +186,8 @@ pub(crate) async fn activate(
     {
         return Err(refusal.into());
     }
-    let recovery = first_move.as_deref().map(|app| recovery_command(&install, app));
+    let before = snapshot_links(&current, &links);
+    let recovery = first_move.as_deref().map(|app| recovery_command(&install, app, &before));
     if let Some(command) = &recovery {
         println!("{}", first_move_notice(command));
     }
@@ -212,7 +213,6 @@ pub(crate) async fn activate(
     }
     check_app_stopped(&install, &runtime, app.is_some())?;
     let reservation = reserve(&runtime, &socket, &database, wait).await?;
-    let before = snapshot_links(&current, &links);
     let drained = drain(reservation.link, &socket, &database, reservation.legacy).await;
     // On a first move even a failed stop may leave no runner, so it's
     // recovered from like any later step.
@@ -303,16 +303,21 @@ fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// The one line that puts the app's runner back by hand, whatever state an
-/// interrupted move left behind. It also stops the next login from starting
-/// the standalone runner.
-fn recovery_command(install: &Install, app: &Path) -> String {
-    format!(
-        "launchctl bootout {}; rm -f {}; FARCOOLER_SERVICE_PROBE=register {}",
-        install.job(),
-        shell_quote(&install.login_plist_path().to_string_lossy()),
-        shell_quote(&app.join("Contents/MacOS/FarCooler").to_string_lossy()),
-    )
+/// The one line that puts the app's runner back by hand, for an installer that
+/// was interrupted before it could. It does what `recover_to_app` does: the
+/// standalone job stops, nothing starts it again, and the links go back.
+fn recovery_command(install: &Install, app: &Path, before: &Snapshot) -> String {
+    let quote = |path: &Path| shell_quote(&path.to_string_lossy());
+    let mut steps = vec![
+        format!("launchctl bootout {}", install.job()),
+        format!("rm -f {} {}", quote(&install.login_plist_path()), quote(&install.plist_path())),
+    ];
+    steps.extend(before.iter().map(|(link, target)| match target {
+        Some(target) => format!("ln -sfn {} {}", quote(target), quote(link)),
+        None => format!("rm -f {}", quote(link)),
+    }));
+    steps.push(format!("FARCOOLER_SERVICE_PROBE=register {}", quote(&app.join("Contents/MacOS/FarCooler"))));
+    steps.join("; ")
 }
 
 fn first_move_notice(command: &str) -> String {

@@ -27,6 +27,7 @@ import pathlib
 import plistlib
 import runpy
 import shutil
+import signal
 import socket
 import sqlite3
 import stat
@@ -200,9 +201,16 @@ def rehearse(source, profile, temp, home, feed):
     plists = [home / f"Library/LaunchAgents/{label}.plist" for label in (STANDALONE, BOOTSTRAP)]
     server = None
 
+    def start_installer():
+        return subprocess.Popen(["/bin/bash", str(feed.installer), "--migrate-app", str(app)], env=env,
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+
+    def printed_command(output):
+        return next(line.strip() for line in output.splitlines() if line.startswith("  launchctl bootout "))
+
     def installer(label):
-        process = subprocess.Popen(["/bin/bash", str(feed.installer), "--migrate-app", str(app)], env=env,
-                                   text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        process = start_installer()
         lines = []
         for line in process.stdout:
             lines.append(line)
@@ -297,7 +305,8 @@ def rehearse(source, profile, temp, home, feed):
         run("/usr/bin/cc", hung_source, "-o", hung)
         run("/usr/bin/codesign", "-f", "-s", "-", hung)
         feed.publish(900000, profile / "farcooler", hung, profile / "farcooler-lfs-filter")
-        describe("while the old runner serves, before the move", data_folder(runtime))
+        served = data_folder(runtime)
+        describe("while the old runner serves, before the move", served)
         began = time.monotonic()
         with Watch(endpoint) as watch:
             code, output = installer("failing")
@@ -307,9 +316,9 @@ def rehearse(source, profile, temp, home, feed):
         took = time.monotonic() - began
         assert code and "The app's runner is back on and answering." in output, output
         notice = "This moves the runner out of Far Cooler Canary for the first time."
-        command = (f"launchctl bootout {job}; rm -f '{plists[1]}'; "
-                   f"FARCOOLER_SERVICE_PROBE=register '{app.resolve()}/Contents/MacOS/FarCooler'")
-        assert notice in output and command in output, output
+        command = printed_command(output)
+        assert notice in output and command.startswith(f"launchctl bootout {job}; "), output
+        assert command.endswith(f"FARCOOLER_SERVICE_PROBE=register '{app.resolve()}/Contents/MacOS/FarCooler'")
         assert output.index(command) < output.index("The move failed")
         assert marker.is_file(), "launchd never started the hung runner"
         assert took >= 30, took
@@ -331,15 +340,40 @@ def rehearse(source, profile, temp, home, feed):
         describe("after the failed new one, before the old restarts", resumed)
         compare(stopped, resumed, "across the failed new runner")
         assert stopped["bytes"] == resumed["bytes"] and stopped["dump"] == resumed["dump"]
-        describe("after recovery", data_folder(runtime))
+        recovered = data_folder(runtime)
+        describe("after recovery", recovered)
+        compare(served, recovered, "before the move -> after recovery")
 
-        log("PHASE 3: the same Mac then moves with a good build")
+        log("PHASE 3: the installer is killed while it waits, and a person runs the printed command")
+        marker.unlink()
+        feed.publish(900001, profile / "farcooler", hung, profile / "farcooler-lfs-filter")
+        process = start_installer()
+        wait("the hung runner to start", marker.is_file, 60)
+        os.killpg(process.pid, signal.SIGKILL)
+        output = process.communicate(timeout=10)[0]
+        command = printed_command(output)
+        assert peer_pid(endpoint) is None and not loaded(app_job), "nothing should have recovered yet"
+        assert (release_root / "current").is_symlink() and all(path.exists() for path in plists)
+        log("Installer killed: no runner answers, the app agent is unregistered, the new release is selected")
+        log(f"Running exactly what it printed: {command}")
+        # The first step names the standalone job, which this kill left loaded.
+        run("/bin/sh", "-c", command, env=env)
+        restored = wait("the old runner to answer after the command", old_answers, 40)
+        assert not loaded(job) and not any(path.exists() for path in plists)
+        assert not (release_root / "current").is_symlink()
+        assert new_cli.readlink() == old_cli
+        log(f"OLD RUNNER ANSWERING AGAIN after the one command: pid {restored}")
+        survived("After the manual command")
+
+        log("PHASE 4: the same Mac then moves with a good build")
         before = restored
+        served = data_folder(runtime)
+        describe("while the old runner serves, before the good move", served)
         (home / "snapshot-unregister.json").unlink()
-        HANDOFF["publish"](feed, 900001, profile)
+        HANDOFF["publish"](feed, 900002, profile)
         with Watch(endpoint) as watch:
             code, output = installer("good")
-            assert code == 0 and "build 900001 is running" in output, output
+            assert code == 0 and "build 900002 is running" in output, output
             time.sleep(0.2)
         new = job_pid(job)
         assert new and peer_pid(endpoint) == new and not loaded(app_job)
@@ -351,6 +385,7 @@ def rehearse(source, profile, temp, home, feed):
         describe("with the old runner stopped, before the good move", stopped)
         describe("with the new runner serving", after)
         compare(stopped, after, "old runner stopped -> new runner serving")
+        compare(served, after, "before the move -> new runner serving")
         # The migration question, answered by what happened: the new build
         # opened the app build's database and ran no migration.
         assert int(after["schema"]) == schema

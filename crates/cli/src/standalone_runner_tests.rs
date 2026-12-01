@@ -160,12 +160,20 @@ fn standalone_migration_refuses_a_running_app_for_the_same_runtime() {
 
 #[test]
 fn standalone_first_move_prints_its_one_recovery_command() {
-    let install = Install { home: "/Users/it's me".into(), root: "/unused".into(), domain: "user/501".into() };
+    let install = Install { home: "/Users/it's me".into(), root: "/root".into(), domain: "user/501".into() };
     let app = Path::new("/Applications/Far Cooler Canary.app");
-    let command = recovery_command(&install, app);
+    // One link pointed into the app, and no release was selected.
+    let before = vec![
+        (PathBuf::from("/root/current"), None),
+        (PathBuf::from("/bin dir/cli"), Some(app.join("Contents/Resources/farcooler"))),
+    ];
+    let command = recovery_command(&install, app, &before);
     assert_eq!(command, format!(
         "launchctl bootout user/501/{LABEL}; \
-         rm -f '/Users/it'\\''s me/Library/LaunchAgents/{LOGIN_LABEL}.plist'; \
+         rm -f '/Users/it'\\''s me/Library/LaunchAgents/{LOGIN_LABEL}.plist' \
+         '/Users/it'\\''s me/Library/LaunchAgents/{LABEL}.plist'; \
+         rm -f '/root/current'; \
+         ln -sfn '/Applications/Far Cooler Canary.app/Contents/Resources/farcooler' '/bin dir/cli'; \
          FARCOOLER_SERVICE_PROBE=register '/Applications/Far Cooler Canary.app/Contents/MacOS/FarCooler'"
     ));
     assert_eq!(first_move_notice(&command), format!(

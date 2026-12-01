@@ -134,6 +134,23 @@ finish first.
 ./scripts/install-mac-runner.sh --wait --migrate-app "/Applications/Far Cooler Canary.app"
 ```
 
+On the first move there's no earlier standalone release to go back to, so the
+installer goes back to the app's runner. Before it changes anything, it checks
+that the new build wouldn't upgrade the database past what the app's runner can
+open. If it would, the installer stops. Update the app to a matching build,
+open it once, quit it, and run the installer again. Otherwise it prints one
+recovery command.
+
+If anything fails after the old daemon starts to stop, including a new runner
+that doesn't answer within 30 seconds, the installer removes the standalone
+LaunchAgents, puts the CLI links back, asks the app to register its agent
+again, and waits for the app's runner to answer. Keep the printed command. Run
+it if the runner still doesn't answer, or if the installer was killed before it
+finished. Terminals stay in tmux throughout. The rehearsal for this is
+`scripts/mac-runner-first-move-rehearsal.py`. It stands in for macOS's
+ServiceManagement, so it doesn't show that macOS accepts the app's second
+registration without asking for approval.
+
 The install reuses the app runner's home at
 `~/Library/Application Support/com.farcooler.FarCoolerCanary`, the existing
 SSH enrollment, and the same-channel CLI links. Keep the app closed after
