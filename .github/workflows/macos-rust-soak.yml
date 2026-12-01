@@ -22,8 +22,8 @@ permissions:
   contents: read
   issues: write
 
-# Four worker attempts per Linux job keep long soaks within the hosted
-# six-hour job limit. The last phase leaves room for capacity retries.
+# Linux phases can hand an active worker to the next phase at 310 minutes.
+# The polling, result collection, and upload stay within the hosted job limit.
 jobs:
   phase-1:
     if: github.ref == 'refs/heads/main'
@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - name: Dispatch and record macOS shard rounds
         id: soak
-        run: python3 scripts/macos-rust-soak.py
+        run: exec python3 scripts/macos-rust-soak.py
         env:
           GH_TOKEN: ${{ github.token }}
           PROGRESS: ${{ env.PREVIOUS_PROGRESS }}
@@ -93,5 +93,59 @@ jobs:
     timeout-minutes: 340
     env:
       PREVIOUS_PROGRESS: ${{ needs.phase-5.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-7:
+    needs: phase-6
+    if: needs.phase-6.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-6.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-8:
+    needs: phase-7
+    if: needs.phase-7.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-7.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-9:
+    needs: phase-8
+    if: needs.phase-8.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-8.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-10:
+    needs: phase-9
+    if: needs.phase-9.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-9.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-11:
+    needs: phase-10
+    if: needs.phase-10.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-10.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-12:
+    needs: phase-11
+    if: needs.phase-11.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-11.outputs.progress }}
       FINAL_PHASE: 'true'
     steps: *steps

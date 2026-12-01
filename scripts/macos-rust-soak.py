@@ -13,7 +13,10 @@ WORKER = "macos-rust-soak-round.yml"
 ARCHIVE = "Rust native test archive (macOS)"
 SHARDS = [f"Rust native tests (macOS {shard}/2)" for shard in (1, 2)]
 ATTEMPTS_PER_PHASE = 4
-ROUND_TIMEOUT = 80 * 60
+MAX_ATTEMPTS = 24
+PHASE_SECONDS = 310 * 60
+API_ERRORS = (ValueError, KeyError, OSError, subprocess.SubprocessError)
+RESULT_ERRORS = API_ERRORS + (ET.ParseError,)
 
 
 def gh(*args, payload=None):
@@ -38,17 +41,26 @@ def api(path, payload=None):
             time.sleep(delay)
 
 
-def wait_for_run(run_id):
+def wait_for_run(run_id, deadline):
+    """Poll until completion or until the next Linux phase needs to take over."""
     endpoint = f"actions/runs/{run_id}"
-    deadline = time.monotonic() + ROUND_TIMEOUT
     while time.monotonic() < deadline:
         run = api(endpoint)
         if run["run_attempt"] != 1:
             raise ValueError(f"Worker {run_id} was rerun outside the controller")
         if run["status"] == "completed":
             return run["conclusion"]
-        time.sleep(60)
-    raise ValueError(f"Worker {run_id} is still active after {ROUND_TIMEOUT // 60} minutes")
+        time.sleep(max(0, min(60, deadline - time.monotonic())))
+    return None
+
+
+def cancel_worker(run_id):
+    try:
+        gh("run", "cancel", str(run_id), "--force", "--repo", os.environ["GITHUB_REPOSITORY"])
+    except (OSError, subprocess.SubprocessError):
+        # The worker may have completed between the last poll and cancellation.
+        if api(f"actions/runs/{run_id}")["status"] != "completed":
+            raise
 
 
 def junit_failures(report):
@@ -147,31 +159,54 @@ def main():
     rows = json.loads(os.environ.get("PROGRESS") or "[]")
     output = Path("soak-results")
     output.mkdir(exist_ok=True)
+    final_phase = os.environ.get("FINAL_PHASE") == "true"
+    deadline = time.monotonic() + PHASE_SECONDS
     issue = None
     error = None
     for _ in range(ATTEMPTS_PER_PHASE):
-        row = {"attempt": len(rows) + 1, "commit": commit, "streak": rows[-1]["streak"] if rows else 0}
-        rows.append(row)
+        resuming = bool(rows) and rows[-1]["status"] == "waiting"
+        if resuming:
+            row = rows[-1]
+        else:
+            row = {"attempt": len(rows) + 1, "commit": commit, "streak": rows[-1]["streak"] if rows else 0}
+            rows.append(row)
+        active_run = row.get("run")
         try:
-            dispatched = api(f"actions/workflows/{WORKER}/dispatches", {
-                "ref": "main",
-                "inputs": {"soak": soak, "attempt": str(row["attempt"]), "commit": commit},
-            })
-            run_id = dispatched["workflow_run_id"]
-            row.update(run=run_id, url=dispatched["html_url"])
+            if not resuming:
+                dispatched = api(f"actions/workflows/{WORKER}/dispatches", {
+                    "ref": "main",
+                    "inputs": {"soak": soak, "attempt": str(row["attempt"]), "commit": commit},
+                })
+                active_run = dispatched["workflow_run_id"]
+                row.update(run=active_run, url=dispatched["html_url"])
             print(f"Attempt {row['attempt']} · {row['url']}", flush=True)
-            endpoint = f"actions/runs/{run_id}"
-            row.update(collect(run_id, endpoint, wait_for_run(run_id), output))
-            if row["status"] == "pass":
-                row["streak"] += 1
-            elif row["status"] != "runner cancelled":
-                row["streak"] = 0
-                error = f"Attempt {row['attempt']} ended with {row['status']}"
-        except (ValueError, KeyError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
+            conclusion = wait_for_run(active_run, deadline)
+            if conclusion is None:
+                if not final_phase:
+                    row["status"] = "waiting"
+                    active_run = None  # The next phase resumes this worker.
+                    break
+                row["status"] = "capacity wait expired"
+                error = "The controller ran out of phases while waiting for a worker"
+            else:
+                run_id, active_run = active_run, None
+                row.update(collect(run_id, f"actions/runs/{run_id}", conclusion, output))
+                if row["status"] == "pass":
+                    row["streak"] += 1
+                elif row["status"] != "runner cancelled":
+                    row["streak"] = 0
+                    error = f"Attempt {row['attempt']} ended with {row['status']}"
+        except RESULT_ERRORS as exc:
             row.update(status="infrastructure failure", error=str(exc))
             error = "Could not complete worker result collection"
+        finally:
+            if active_run is not None:
+                try:
+                    cancel_worker(active_run)
+                except API_ERRORS as exc:
+                    row["error"] = f"{row.get('error', error)}. Could not cancel worker {active_run} · {exc}"
         (output / f"attempt-{row['attempt']:02d}.json").write_text(json.dumps(row, indent=2) + "\n")
-        if error or row["streak"] >= want:
+        if error or row["streak"] >= want or len(rows) >= MAX_ATTEMPTS or time.monotonic() >= deadline:
             break
     if row.get("failures"):
         controller = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{soak}"
@@ -180,11 +215,14 @@ def main():
                 "title": f"ov-1568 · macOS Rust soak failures on {commit[:12]}",
                 "body": report(rows, want, commit) + f"Controller run · {controller}\n",
             })["html_url"]
-        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
+        except API_ERRORS as exc:
             error = f"{error}. Follow-up issue creation failed · {exc}"
     summary = report(rows, want, commit, issue)
-    if not error and row["streak"] < want and os.environ.get("FINAL_PHASE") == "true":
-        error = "Runner cancellations exhausted the soak attempt budget"
+    if not error and row["streak"] < want:
+        if len(rows) >= MAX_ATTEMPTS and row["status"] != "waiting":
+            error = "Runner cancellations exhausted the soak attempt budget"
+        elif final_phase:
+            error = "The controller ran out of phases before reaching the requested streak"
     if error:
         summary += f"\n{error}\n"
     (output / "report.md").write_text(summary)

@@ -13,17 +13,17 @@ The workflow runs independently in GitHub Actions. Open the controller run
 summary for the streak, worker run IDs, shard job links and any failed test
 names. The last controller phase's `report.md` contains all attempts. Every
 completed attempt also has a JSON artifact record in its phase, with JUnit
-reports where available. The archive and both shards take turns on the shared
-background macOS reservation, using one runner at a time. The controller waits
-for each worker to finish before dispatching another.
+reports where available. Each worker queues once for the shared background
+macOS reservation and builds the archive and runs both shards on one runner at
+a time. If a Linux phase reaches its 310-minute polling limit, the next phase
+resumes watching the same worker, preserving its queue position and the streak.
 
 A cancelled runner is recorded and the round is retried at the same streak.
 The controller stops at the first failed round and files a GitHub issue with
 the named test failures and run links. Setup, build and wrapper errors without
 named failures appear as infrastructure failures. A soak allows 24 attempts
-total. If the capacity retries exhaust that budget, the report shows the
-partial streak and the controller fails. Start a new soak from the controller
-workflow to collect a fresh streak.
+across up to 12 Linux phases. If those limits are exhausted, the report shows
+the partial streak, and the controller cancels any active worker before exiting.
 
 ## Main verification
 

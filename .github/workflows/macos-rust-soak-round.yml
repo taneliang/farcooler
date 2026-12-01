@@ -16,10 +16,10 @@ on:
 permissions:
   contents: read
 
-# A cancelled controller can leave a round in flight. Serialize workers too
-# so a later dispatch cannot overlap it or exceed the two-runner budget.
+# Reserve one background Mac for the round. The archive and both serial shards
+# share a single queue position, so Canary cannot interleave between them.
 concurrency:
-  group: macos-rust-soak-round
+  group: background-macos
   cancel-in-progress: false
   queue: max
 
@@ -30,10 +30,6 @@ jobs:
   rust-macos-build:
     name: Rust native test archive (macOS)
     if: github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]'
-    concurrency:
-      group: background-macos
-      cancel-in-progress: false
-      queue: max
     runs-on: macos-latest
     timeout-minutes: 20
     # Symbols only: optimization and debug assertions keep Cargo defaults.
@@ -67,11 +63,6 @@ jobs:
   rust-macos-tests:
     name: Rust native tests (macOS ${{ matrix.shard }}/2)
     needs: rust-macos-build
-    # Share the one background Mac reservation with Nightly and shipping.
-    concurrency:
-      group: background-macos
-      cancel-in-progress: false
-      queue: max
     runs-on: macos-latest
     timeout-minutes: 20
     strategy:
