@@ -419,8 +419,11 @@ The completed attempts are in [`soak-46658681554.jsonl`](soak-46658681554.jsonl)
 | Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
 | --- | --- | --- | --- | --- | --- |
 | 46658681554 | 1 | cancelled (142682191463) | — | — | 0 |
+| 46658681554 | 2 | cancelled (142701612239) | — | — | 0 |
 
 GitHub cancelled the archive before assigning it a macOS arm64 runner. The shard matrix (job `142701338340`) was skipped before expansion. GitHub accepted a rerun of the archive and its dependents on the same revision after attempt 1 completed. [Cancelled archive job 142682191463](https://github.com/taneliang/farcooler/actions/runs/46658681554/job/142682191463)
+
+The orchestrator moved acceptance item 4, the 20 consecutive macOS passes, to **ov-1568**. The soak driver was stopped and attempt 2 was cancelled while the archive was still queued. The archive acquired no runner, and neither shard ran. The longest recorded streak remains seven in run 46229044853. [Cancelled archive job 142701612239](https://github.com/taneliang/farcooler/actions/runs/46658681554/job/142701612239)
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -458,7 +461,6 @@ On the enrollment-fix revision, 900 selected daemon and tmux tests passed locall
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46616973824 had two consecutive passes before the runner-capacity cancellation in attempt 5 reset the streak. The soak restarted in run 46658681554.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
