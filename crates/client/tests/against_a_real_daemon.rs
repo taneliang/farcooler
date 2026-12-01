@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use farcooler_client::session::Session;
+use farcooler_client::session::{Session, SessionError};
 
 #[path = "../../../test/daemon_binary.rs"]
 mod test_binary;
@@ -54,21 +54,54 @@ async fn start() -> Daemon {
     spawn(false).await
 }
 
-/// A daemon whose `authorized_keys` is a scratch file rather than the
-/// developer's own, with the path to that file.
-///
-/// `client.enroll` writes SSH keys into `<root>/ssh/authorized_keys`, and the
-/// daemon keeps it under its own root when `FARCOOLER_HOME` is explicit (ov-937),
-/// so a test that spawned one without that would write the file sshd reads, and
-/// could lock whoever ran the suite out of their own machine.
-///
-/// The redirection is PROVEN before anything writes, by `the_scratch_file_is_
-/// the_one_being_read`. A check afterwards would be an assertion about damage
-/// already done.
-async fn start_with_a_scratch_home() -> (Daemon, PathBuf) {
-    let daemon = spawn(true).await;
-    let authorized_keys = daemon.dir.path().join("ssh").join("authorized_keys");
-    (daemon, authorized_keys)
+struct EnrollmentDaemon {
+    server: tokio::task::JoinHandle<()>,
+    _dir: tempfile::TempDir,
+    socket: PathBuf,
+}
+
+impl Drop for EnrollmentDaemon {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+/// Serve the real enrollment RPCs on a private socket as a known local owner.
+/// These tests cover the client's wire fields and the fence on disk. The
+/// daemon's caller-seat tests cover attribution from a kernel process table.
+async fn start_enrollment_daemon() -> (EnrollmentDaemon, PathBuf) {
+    use farcooler_daemon::{rpc::RpcFactory, service::Service, watch::Watcher};
+    use farcooler_protocol::v1::Scope;
+    use farcooler_transport::{HandshakeConfig, Peer, UnixListenerServer};
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().expect("private runner directory");
+    let authorized_keys = dir.path().join("ssh").join("authorized_keys");
+    let service = Arc::new(Service::open_in(dir.path().to_path_buf()).await.expect("service"));
+    let watcher = Watcher::new(service.clone());
+    let shutdown = Arc::new(tokio::sync::Notify::new());
+    let socket = dir.path().join("farcoolerd.sock");
+    let listener = UnixListenerServer::bind(&socket).expect("bind enrollment socket");
+    let server = tokio::spawn(async move {
+        listener
+            .serve(move |preamble| {
+                if preamble.is_some() {
+                    return None;
+                }
+                Some((
+                    HandshakeConfig { daemon_version: "test".into() },
+                    RpcFactory::new(
+                        service.clone(),
+                        watcher.clone(),
+                        shutdown.clone(),
+                        Peer { client_id: None, scope: Scope::HostAdmin },
+                    ),
+                ))
+            })
+            .await
+            .expect("serve enrollment socket");
+    });
+    (EnrollmentDaemon { server, _dir: dir, socket }, authorized_keys)
 }
 
 /// A daemon every agent launch of which runs a stand-in named by absolute
@@ -912,7 +945,7 @@ async fn the_scratch_file_is_the_one_being_read(session: &mut Session, path: &st
 /// The shape three apps decode, and the file underneath it.
 #[tokio::test]
 async fn a_device_enrolled_through_the_client_lands_in_the_runner_s_own_file() {
-    let (daemon, authorized_keys) = start_with_a_scratch_home().await;
+    let (daemon, authorized_keys) = start_enrollment_daemon().await;
     let mut session = Session::connect_local(&daemon.socket).await.expect("connect");
     the_scratch_file_is_the_one_being_read(&mut session, &authorized_keys).await;
 
@@ -964,7 +997,7 @@ async fn a_device_enrolled_through_the_client_lands_in_the_runner_s_own_file() {
 /// covers the concurrent case directly.
 #[tokio::test]
 async fn a_mac_enrolls_twice_and_gets_a_line_with_a_shell_behind_it() {
-    let (daemon, authorized_keys) = start_with_a_scratch_home().await;
+    let (daemon, authorized_keys) = start_enrollment_daemon().await;
     let mut session = Session::connect_local(&daemon.socket).await.expect("connect");
     the_scratch_file_is_the_one_being_read(&mut session, &authorized_keys).await;
 
@@ -1038,17 +1071,18 @@ async fn a_mac_enrolls_twice_and_gets_a_line_with_a_shell_behind_it() {
 /// refusing while the daemon would have accepted.
 #[tokio::test]
 async fn a_plain_line_is_refused_at_any_scope_but_host_admin() {
-    let (daemon, authorized_keys) = start_with_a_scratch_home().await;
+    let (daemon, authorized_keys) = start_enrollment_daemon().await;
     let mut session = Session::connect_local(&daemon.socket).await.expect("connect");
     the_scratch_file_is_the_one_being_read(&mut session, &authorized_keys).await;
 
     for scope in ["read", "control"] {
+        let refusal = session
+            .enroll_client(A_MAC_S_SHELL_KEY, "MacBook Air", "mac-9", scope, true, "")
+            .await
+            .expect_err("a shell key was accepted at an invalid scope");
         assert!(
-            session
-                .enroll_client(A_MAC_S_SHELL_KEY, "MacBook Air", "mac-9", scope, true, "")
-                .await
-                .is_err(),
-            "a shell at {scope} does not agree with itself and was accepted"
+            matches!(&refusal, SessionError::Refused { what, .. } if what == "scope"),
+            "expected the shell scope refusal at {scope}, got {refusal:?}"
         );
     }
     // And a refusal is not a dropped link.
@@ -1064,7 +1098,7 @@ async fn a_plain_line_is_refused_at_any_scope_but_host_admin() {
 /// key, or a silent widening of an existing device's access.
 #[tokio::test]
 async fn enrolling_a_device_that_is_already_enrolled_reports_the_grant_it_has() {
-    let (daemon, authorized_keys) = start_with_a_scratch_home().await;
+    let (daemon, authorized_keys) = start_enrollment_daemon().await;
     let mut session = Session::connect_local(&daemon.socket).await.expect("connect");
     the_scratch_file_is_the_one_being_read(&mut session, &authorized_keys).await;
 
@@ -1089,7 +1123,7 @@ async fn enrolling_a_device_that_is_already_enrolled_reports_the_grant_it_has() 
 /// Revoking answers with what is left, read back out of the file.
 #[tokio::test]
 async fn revoking_a_device_removes_its_line_and_answers_with_the_rest() {
-    let (daemon, authorized_keys) = start_with_a_scratch_home().await;
+    let (daemon, authorized_keys) = start_enrollment_daemon().await;
     let mut session = Session::connect_local(&daemon.socket).await.expect("connect");
     the_scratch_file_is_the_one_being_read(&mut session, &authorized_keys).await;
 
@@ -1117,7 +1151,7 @@ async fn revoking_a_device_removes_its_line_and_answers_with_the_rest() {
 /// typo up would turn a misspelling into the whole runner.
 #[tokio::test]
 async fn a_scope_word_nobody_has_is_refused_rather_than_guessed_at() {
-    let (daemon, authorized_keys) = start_with_a_scratch_home().await;
+    let (daemon, authorized_keys) = start_enrollment_daemon().await;
     let mut session = Session::connect_local(&daemon.socket).await.expect("connect");
     the_scratch_file_is_the_one_being_read(&mut session, &authorized_keys).await;
 

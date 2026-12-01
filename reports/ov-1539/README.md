@@ -46,6 +46,7 @@ python3 reports/ov-1539/tools/table.py
 | Q | macOS, seen on `main` after the scan window: the stopped tmux server's PID was still observable after the test's 300 ms post-SIGKILL grace. | 1 (1) | **This ticket.** The test waits for PID disappearance with a longer post-SIGKILL bound. |
 | R | macOS, seen in this branch's soak: the native build fixture raced the shortened unfinished-turn settlement deadline. | 1 (1) | **This ticket.** The engine's entry into the unfinished-turn wait releases the fixture's second turn. |
 | S | macOS, seen in this branch's soak: the sweep test looks only for live items, but a build that finishes early can be archived before the sweep returns. | 1 (1) | **This ticket.** The test checks candidates in live state and the archive and enqueues after the first build reaches the barrier. |
+| T | macOS, seen in this branch's soak: the client's enrollment fixture depends on live process attribution to recognize the test as a person. | 1 (1) | **This ticket.** The fixture supplies a local-owner connection to the real daemon RPCs. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -359,6 +360,15 @@ The completed rounds are in [`soak-46596992883.jsonl`](soak-46596992883.jsonl).
 | --- | --- | --- | --- | --- | --- |
 | 46596992883 | 1 | pass (142468627852) | pass (142475438171) | pass (142475438299) | 1 |
 | 46596992883 | 2 | pass (142483625282) | pass (142490104015) | pass (142490103756) | 2 |
+| 46596992883 | 3 | pass (142498474570) | pass (142503025344) | fail (142503025287) | 0 |
+
+### T. The enrollment fixture depends on attributing the test process
+
+`a_mac_enrolls_twice_and_gets_a_line_with_a_shell_behind_it` enrolled Key A, then the same session got `person_only` for Key B. Both calls reach the same caller gate before the daemon evaluates the key's scope or shell-access fields. With the old subprocess fixture, that gate identified the test through the real Unix peer PID and live process topology. The log confirms the refusal from the caller gate. It does not distinguish a timed-out process read from another failure to attribute that caller. [Failed shard job 142503025287](https://github.com/taneliang/farcooler/actions/runs/46596992883/job/142503025287)
+
+The six client enrollment tests now use a private listener with an explicit local-owner peer, following the daemon's `rpc_over_socket` fixture. They still exercise the real client session, socket transport, daemon enrollment and revoke RPCs, and scratch key file. The shell-scope test also checks the exact refusal so that a caller-attribution failure cannot satisfy it. The daemon retains its separate live caller-seat and admin-from-pane tests.
+
+All six enrollment tests passed locally with three test threads under both CI leak guards. The guards reported no leaks. The leak-check lint also passed.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -394,7 +404,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46596992883 has 2 consecutive passes.
+- The 20-consecutive-pass acceptance item is open. Run 46596992883 ended at zero after the group T failure.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
