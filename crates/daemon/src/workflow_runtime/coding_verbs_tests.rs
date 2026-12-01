@@ -966,7 +966,7 @@ async fn a_ci_wait_that_names_its_own_workflow_again_or_nothing_sound_is_refused
 /// stay at the first push in that interval. A red first CI still lets the second group push, since it
 /// was gated on top of that red head, and its own CI decides (ov-1291).
 #[tokio::test]
-async fn next_group_gates_during_ci_and_pushes_over_a_red_one() {
+async fn gated_group_reports_its_predecessor_ci_wait_and_pushes_even_if_ci_is_red() {
     for red in [true, false] {
         let (dir, mut runtime) = lander("pass").await;
         let script = dir.path().join("adapter.py");
@@ -987,6 +987,8 @@ async fn next_group_gates_during_ci_and_pushes_over_a_red_one() {
         command(&runtime, Command::Queue { item: "one".into() });
         command(&runtime, Command::Queue { item: "two".into() });
         let state = runtime.state("w").unwrap().unwrap();
+        let first_group = state.items["one"].grouped_in.clone().unwrap();
+        let previous_number = first_group.split('-').nth(1).unwrap().parse::<u64>().unwrap();
         let second = state.items["two"].grouped_in.clone().unwrap();
         let store = runtime.store.clone();
         let release = dir.path().join("release-ci");
@@ -1000,11 +1002,45 @@ async fn next_group_gates_during_ci_and_pushes_over_a_red_one() {
                 let state = store.workflow_state("w").unwrap().unwrap();
                 let second = &state.items[&second_id];
                 if second.definition.stages.get(second.stage).is_some_and(|s| s.kind == StageKind::Push) {
-                    // Leave the push runnable long enough to expose a missing CI barrier.
-                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    // Push does its Git preflight after entering the stage. Read the wait once that
+                    // preflight has finished, with the first CI still held by the fixture.
+                    let expected = format!("Waiting for CI run 73 on landing group {previous_number}");
+                    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+                    let get = loop {
+                        let get = recovery.read_get("w").unwrap();
+                        let text = &get["state"]["items"][&second_id]["execution"]["text"];
+                        if text.as_str().is_some_and(|text| text.contains(&expected))
+                            || tokio::time::Instant::now() >= deadline
+                        {
+                            break get;
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    };
                     let first = std::fs::read_to_string(&first_ci).unwrap();
                     assert_eq!(adapters::git(&remote, &["rev-parse", "refs/heads/main"]).await.unwrap(), first,
                         "the second gate finished while the first CI was pending, without a second push");
+                    let plan_state: State = serde_json::from_value(recovery.read_plan_get("w").unwrap()["state"].clone()).unwrap();
+                    use farcooler_client::workflow_presentation::{Capabilities, Style, project};
+                    let plan = project(&plan_state, &Capabilities {
+                        workspace: "w".into(), epoch: plan_state.epoch, inspect: true,
+                        controller: true, decision_principal: None,
+                    }, Style::Material).unwrap();
+                    let mut fixture: serde_json::Value = serde_json::from_str(
+                        include_str!("../../../../test/fixtures/landing-queue.json")).unwrap();
+                    fixture["request"]["plan"]["workflow"] = serde_json::to_value(plan).unwrap();
+                    fixture["request"]["plan"]["now_ms"] = (now() + 125_000).into();
+                    let plan: serde_json::Value = serde_json::from_str(
+                        &farcooler_client::plan_view::json(&fixture["request"].to_string())).unwrap();
+                    let row = plan["view"]["landingGroups"].as_array().unwrap().iter()
+                        .find(|row| row["id"] == second_id).unwrap();
+                    let needs_you = crate::engine_stuck::list();
+                    let get_text = get["state"]["items"][&second_id]["execution"]["text"].as_str().unwrap();
+                    assert!(get_text.contains(&expected) && get_text.contains("Waited ")
+                        && row["lines"][0].as_str().is_some_and(|line| line.contains(&expected))
+                        && row["lines"][1] == "2 min in this step"
+                        && needs_you.iter().any(|row| row.item == second_id
+                            && row.question.contains(&expected) && row.question.contains("Waited ")),
+                        "Get: {get_text}; Plan: {row}; Needs You: {needs_you:?}");
                     let stored = store.workflow_outbox("w").unwrap().into_iter().find(|s|
                         s.active && s.effect.item == second_id && s.effect.kind == EffectKind::Execute(StageKind::Push)).unwrap();
                     let binding = Binding::new("w", &stored.effect, stored.resource_generation.unwrap(), second.iteration,
@@ -1029,6 +1065,7 @@ async fn next_group_gates_during_ci_and_pushes_over_a_red_one() {
         assert!(overlapped, "the next group must finish its gate before the previous CI is released");
         // Drop the live futures as a daemon crash would, then recover from the admitted effects.
         let root = runtime.root.clone(); drop(runtime);
+        assert!(!crate::engine_stuck::list().iter().any(|row| row.item == second));
         let mut runtime = Runtime::open(&root).unwrap();
         std::fs::write(dir.path().join("release-ci"), "go").unwrap();
         runtime.continuous = true;

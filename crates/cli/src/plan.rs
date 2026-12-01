@@ -334,6 +334,12 @@ async fn run_on<L: DispatchLink>(
                 if let Some(ticket) = value["red_main_fix"].as_str() {
                     text.push_str(&format!("\nRed-main fix: {ticket}\n"));
                 }
+                for group in value["workflow"]["landingGroups"].as_array().into_iter().flatten() {
+                    let Some((label, wait)) = group["label"].as_str().zip(group.get("ciWait")) else { continue };
+                    if let Ok(wait) = serde_json::from_value::<farcooler_workflow::LandingCiWait>(wait.clone()) {
+                        text.push_str(&format!("\n{label} · {}\n", wait.text(now)));
+                    }
+                }
                 if let Some(holds) = value["landing_tree_holds"].as_array() {
                     for hold in holds {
                         let path = hold["path"].as_str().unwrap_or_default();

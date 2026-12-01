@@ -21,12 +21,55 @@ pub struct ExecutionView {
     pub heavy_lock_wait: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landing_check: Option<LandingCheck>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing_wait: Option<LandingCiWait>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LandingCheck {
     pub label: String,
     pub since_ms: i64,
+}
+
+/// The wait begins once a gated push has verified its base and found its predecessor still live.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandingCiWait {
+    pub predecessor: String,
+    pub ci_run_ids: Vec<u64>,
+    pub since_ms: i64,
+}
+
+pub fn landing_group_number(id: &str) -> String {
+    id.strip_prefix("group-").and_then(|s| s.split('-').next())
+        .and_then(|s| s.parse::<u64>().ok()).map_or_else(|| id.to_owned(), |n| n.to_string())
+}
+
+impl LandingCiWait {
+    pub fn label(&self) -> String {
+        let group = landing_group_number(&self.predecessor);
+        match self.ci_run_ids.as_slice() {
+            [] => format!("Waiting for CI on landing group {group} (run ID pending)"),
+            [run] => format!("Waiting for CI run {run} on landing group {group}"),
+            runs => {
+                let ids = runs.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
+                format!("Waiting for CI runs {ids} on landing group {group}")
+            }
+        }
+    }
+
+    pub fn elapsed_minutes(&self, now_ms: i64) -> i64 {
+        now_ms.saturating_sub(self.since_ms).max(0) / 60_000
+    }
+
+    pub fn text(&self, now_ms: i64) -> String {
+        let minutes = self.elapsed_minutes(now_ms);
+        let elapsed = match minutes {
+            0 => "less than a minute".into(),
+            1 => "1 minute".into(),
+            _ => format!("{minutes} minutes"),
+        };
+        format!("{}. Waited {elapsed}.", self.label())
+    }
 }
 
 pub fn execution_view(dispatch: Dispatch<'_>, position: Option<usize>, holders: Vec<String>) -> ExecutionView {
@@ -43,7 +86,7 @@ pub fn execution_view(dispatch: Dispatch<'_>, position: Option<usize>, holders: 
         (Dispatch::UncertainBecause(reason), _) => (Phase::Uncertain, None, reason.into()),
         (Dispatch::Uncertain, _) => (Phase::Uncertain, None, "The effect lost its runtime session without a receipt. Check it before it continues.".into()),
     };
-    ExecutionView { phase, position, holders, text, heavy_lock_wait: None, landing_check: None }
+    ExecutionView { phase, position, holders, text, heavy_lock_wait: None, landing_check: None, landing_wait: None }
 }
 
 #[cfg(test)]

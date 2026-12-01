@@ -289,6 +289,7 @@ struct Runner {
     plan: Option<pb::Plan>,
     dependency_seed_warning: Option<&'static str>,
     landing_tree_holds: Option<Value>,
+    workflow_state: Option<Value>,
     large_board: bool,
 }
 
@@ -313,6 +314,7 @@ fn runner() -> Runner {
         plan: None,
         dependency_seed_warning: None,
         landing_tree_holds: None,
+        workflow_state: None,
         large_board: false,
     }
 }
@@ -358,6 +360,9 @@ impl DispatchLink for Runner {
                     }
                     if let Some(holds) = &self.landing_tree_holds {
                         workflow["landing_tree_holds"] = holds.clone();
+                    }
+                    if let Some(state) = &self.workflow_state {
+                        workflow["state"] = state.clone();
                     }
                     result::Value::WorkflowReply(pb::WorkflowReply { schema: 1, json: workflow.to_string() })
                 }
@@ -630,6 +635,41 @@ async fn the_plan_shows_landing_tree_holds_in_text_and_json() {
     let text = run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap();
     assert!(text.contains("/workflow/tree-wf1-1 (1.1 MB) — open files under folder: tmux (PID 42)"), "{text}");
     assert_eq!(say_json(&mut link, "").await["landing_tree_holds"], holds);
+}
+
+#[tokio::test]
+async fn the_plan_names_the_landing_ci_wait_in_text_and_json() {
+    use farcooler_workflow::{Command, Definition, Grant, GroupOf, Input, State, step};
+
+    let workspace = WORKSPACE.to_string();
+    let group = "group-00000000000000000009-landing";
+    let state = State::empty(workspace.clone(), 1);
+    let mut state = step(&state, &Input {
+        schema: 1, id: "test".into(), workspace, expected_revision: 0, epoch: 1,
+        source: "test".into(), source_sequence: 1, now_ms: NOW - 10 * 60_000,
+        grant: Grant::Controller, busy_resources: Default::default(),
+        command: Command::Enqueue { item: "ov-1".into(), definition: Definition::coding(), policy_pin: "pin".into(),
+            resource: "test".into(), initial_candidate: None, dependencies: Default::default() },
+    }).unwrap().state;
+    let mut item = state.items.remove("ov-1").unwrap();
+    item.group_of = Some(GroupOf { name: "landing".into(), pin: "pin".into() });
+    state.items.insert(group.into(), item);
+    let mut state = serde_json::to_value(state).unwrap();
+    let since_ms = NOW - 125_000;
+    state["items"][group]["execution"] = json!({
+        "phase": "Running", "position": null, "holders": [],
+        "text": "Waiting for CI run 73 on landing group 8. Waited 2 minutes.",
+        "landing_wait": { "predecessor": "group-00000000000000000008-landing", "ci_run_ids": [73], "since_ms": since_ms },
+    });
+    let mut link = Runner { workflow_state: Some(state), ..runner() };
+    link.capabilities.push(capability::WORKFLOW_COMMANDS.into());
+
+    let text = run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap();
+    let plan = say_json(&mut link, "").await;
+    let row = &plan["workflow"]["landingGroups"][0];
+    assert!(text.contains("Landing group 9 · Waiting for CI run 73 on landing group 8. Waited 2 minutes.")
+        && row["step"] == "Waiting for CI run 73 on landing group 8" && row["since"] == since_ms,
+        "Text Plan: {text}\nJSON landing group: {row}");
 }
 
 #[tokio::test]

@@ -143,7 +143,7 @@ fn the_ticket_displays_why_the_hold_is_waiting() {
         item.phase = Phase::Running;
         item.execution = Some(farcooler_workflow::ExecutionView {
             phase: Phase::Running, position: None, holders: Vec::new(), text: reason.into(),
-            heavy_lock_wait: None, landing_check: None,
+            heavy_lock_wait: None, landing_check: None, landing_wait: None,
         });
     });
     let run = run_of(&state, "ov-310").unwrap();

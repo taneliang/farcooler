@@ -475,17 +475,18 @@ impl Exec {
         let (every, patience) = item.definition.stages.iter().find(|s| s.kind == StageKind::AwaitBase)
             .and_then(|s| wait_times(&s.operation)).ok_or(Error::Refused("missing base wait"))?;
         let deadline = binding.effect.created_ms.saturating_add(i64::try_from(patience).unwrap_or(i64::MAX));
+        let mut notice = execution::LandingWaitNotice::new(binding);
         loop {
             if *cancel.borrow() { return Err(Error::Refused("push wait interrupted")); }
             let state = self.store.workflow_state(&predecessor.0)?.ok_or(Error::Refused("missing predecessor board"))?;
-            let (phase, ci) = if let Some(item) = state.items.get(&predecessor.1) {
+            let (phase, ci, pending) = if let Some(item) = state.items.get(&predecessor.1) {
                 if item.pushed.as_deref() != Some(base) { return Err(Error::Refused("predecessor changed")); }
-                (&item.phase, item.landing_ci.as_ref())
+                (&item.phase, item.landing_ci.as_ref(), item.pending.as_deref())
             } else {
                 let archived = state.archive.get(&predecessor.1).ok_or(Error::Refused("missing predecessor"))?;
                 let group = archived.group.as_ref().filter(|g| g.pushed.as_deref() == Some(base))
                     .ok_or(Error::Refused("predecessor changed"))?;
-                (&archived.phase, group.landing_ci.as_ref())
+                (&archived.phase, group.landing_ci.as_ref(), None)
             };
             match phase {
                 Phase::Done => return Ok(!matches!(ci, Some(LandingCi::Red { .. }))),
@@ -493,6 +494,8 @@ impl Exec {
                 _ => {}
             }
             if self.clock_ms() >= deadline { return Err(Error::Refused("previous landing wait timed out")); }
+            let runs = pending.map_or_else(Vec::new, |effect| self.landing_ci_runs(&predecessor.0, effect));
+            notice.report(&predecessor.1, runs);
             if pause(every, cancel).await { return Err(Error::Refused("push wait interrupted")); }
         }
     }
@@ -712,9 +715,13 @@ impl Exec {
                     _ => RetryRead::Unavailable,
                 }
             }).await;
+        let run_id = run.id;
         let failure_conclusion = run.status == "completed" && run.conclusion.as_deref() == Some("failure");
         let status = if pending { CiStatus::Queued }
             else { crate::ci_watch::summarize(&format!("sha:{sha}"), &[(run, None)]).status };
+        if binding.effect.kind == EffectKind::Execute(StageKind::AwaitCi) && binding.effect.candidate.as_deref() == Some(sha) {
+            execution::observe_ci_run(index, run_id, status);
+        }
         Ok(Some(CiObservation { status, run: facts, retry_pending: pending, required: Vec::new(), failure_conclusion }))
     }
 

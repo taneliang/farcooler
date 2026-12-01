@@ -167,6 +167,10 @@ pub struct LandingGroup {
     pub split: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heavy_lock_wait: Option<String>,
+    // Native views use the projected step and timestamp. The CLI also renders the complete wait.
+    #[typeshare(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_wait: Option<farcooler_workflow::LandingCiWait>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Error { Invalid, Unauthorized, Missing, Stale, Unavailable, ReasonRequired }
@@ -310,19 +314,21 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
             .filter(|(_, i)| i.group_of.is_some() && !matches!(i.phase, Phase::Done | Phase::Cancelled))
             .map(|(id, i)| {
                 let check = i.execution.as_ref().and_then(|view| view.landing_check.as_ref());
+                let wait = i.execution.as_ref().and_then(|view| view.landing_wait.as_ref());
                 LandingGroup {
-                    id: id.clone(), label: format!("Landing group {}", id.strip_prefix("group-").and_then(|s| s.split('-').next()).and_then(|s| s.parse::<u64>().ok()).map_or_else(|| id.clone(), |n| n.to_string())),
-                    step: check.map(|check| check.label.clone())
+                    id: id.clone(), label: format!("Landing group {}", farcooler_workflow::landing_group_number(id)),
+                    step: wait.map(|wait| wait.label()).or_else(|| check.map(|check| check.label.clone()))
                         .or_else(|| i.definition.stages.get(i.stage).map(|s| format!("{} · {}",
                             display::stage_label(&s.kind), display::phase_label(&i.phase, Style::Material))))
                         .unwrap_or_else(|| display::phase_label(&i.phase, Style::Material)),
-                    since: check.map_or(i.since_ms, |check| check.since_ms),
+                    since: wait.map_or_else(|| check.map_or(i.since_ms, |check| check.since_ms), |wait| wait.since_ms),
                     members: if i.members.is_empty() { i.handed.clone() } else { i.members.iter().map(|m| m.item.clone()).collect() },
                     failure: i.group_failure.clone().or_else(|| i.failure.as_ref().map(|f| farcooler_workflow::GroupFailure {
                         job: i.definition.stages.get(i.stage).map(|s| display::stage_label(&s.kind).to_owned()).unwrap_or_default(),
                         first_line: f.clone(), split: false,
                     })), split: i.group_failure.as_ref().is_some_and(|f| f.split),
                     heavy_lock_wait: i.execution.as_ref().and_then(|view| view.heavy_lock_wait.clone()),
+                    ci_wait: wait.cloned(),
                 }
             }).collect() })
 }

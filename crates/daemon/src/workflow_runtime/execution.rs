@@ -3,7 +3,8 @@ use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use farcooler_workflow::{Dispatch, execution_view};
+use farcooler_store::board_ci::CiStatus;
+use farcooler_workflow::{Dispatch, LandingCiWait, execution_view, landing_group_number};
 use farcooler_store::workflow::StoredEffect;
 
 #[derive(Default)]
@@ -13,6 +14,7 @@ pub(crate) struct Activity {
     settling: AtomicBool,
     pub(crate) startup_stall: Mutex<Option<String>>,
     landing_logs: OnceLock<PathBuf>,
+    ci_runs: Mutex<BTreeMap<usize, (u64, CiStatus)>>,
     pub(super) session: AtomicBool,
     pub(super) lost: AtomicBool,
 }
@@ -28,6 +30,80 @@ impl Activity {
 }
 pub(super) type Activities = Arc<Mutex<BTreeMap<(String, String), Arc<Activity>>>>;
 tokio::task_local! { pub(crate) static ACTIVITY: Arc<Activity>; }
+
+/// Use the provider's validated run ID even when it omits the attempt number.
+pub(super) fn observe_ci_run(workflow_index: usize, id: u64, status: CiStatus) {
+    let _ = ACTIVITY.try_with(|activity| {
+        if let Ok(mut runs) = activity.ci_runs.lock() {
+            runs.insert(workflow_index, (id, status));
+        }
+    });
+}
+
+type LandingWaits = Mutex<BTreeMap<(String, String), (String, LandingCiWait)>>;
+
+fn landing_waits() -> &'static LandingWaits {
+    #[cfg(test)]
+    {
+        thread_local! { static WAITS: &'static LandingWaits = Box::leak(Box::default()); }
+        WAITS.with(|waits| *waits)
+    }
+    #[cfg(not(test))]
+    {
+        static WAITS: std::sync::LazyLock<LandingWaits> = std::sync::LazyLock::new(Default::default);
+        &WAITS
+    }
+}
+
+/// A notice exists only while the owned push is in the predecessor wait.
+pub(super) struct LandingWaitNotice<'a> {
+    binding: &'a Binding,
+    key: (String, String),
+    since_ms: i64,
+    shown_minute: Option<i64>,
+}
+
+impl<'a> LandingWaitNotice<'a> {
+    pub(super) fn new(binding: &'a Binding) -> Self {
+        Self { binding, key: (binding.workspace.clone(), binding.effect.id.clone()), since_ms: now(), shown_minute: None }
+    }
+
+    pub(super) fn report(&mut self, predecessor: &str, ci_run_ids: Vec<u64>) {
+        let wait = LandingCiWait { predecessor: predecessor.into(), ci_run_ids, since_ms: self.since_ms };
+        let minute = wait.elapsed_minutes(now());
+        let changed = landing_waits().lock().is_ok_and(|mut waits| {
+            let entry = (self.binding.effect.item.clone(), wait);
+            if waits.get(&self.key) == Some(&entry) { return false; }
+            waits.insert(self.key.clone(), entry);
+            true
+        });
+        if changed || self.shown_minute != Some(minute) {
+            self.shown_minute = Some(minute);
+            self.announce();
+        }
+    }
+
+    fn announce(&self) {
+        crate::engine_stuck::announce_change(Uuid::parse_str(&self.binding.workspace).ok());
+    }
+}
+
+impl Drop for LandingWaitNotice<'_> {
+    fn drop(&mut self) {
+        if landing_waits().lock().is_ok_and(|mut waits| waits.remove(&self.key).is_some()) {
+            self.announce();
+        }
+    }
+}
+
+pub(crate) fn landing_wait_notices(now_ms: i64) -> Vec<crate::engine_stuck::Stuck> {
+    landing_waits().lock().map(|waits| waits.iter().map(|((workspace, _), (item, wait))| {
+        crate::engine_stuck::Stuck {
+            workspace: workspace.clone(), item: item.clone(), since_ms: wait.since_ms,
+            question: format!("Landing group {} passed its check. {}", landing_group_number(item), wait.text(now_ms)),
+        }
+    }).collect()).unwrap_or_default()
+}
 
 /// Pins a real child until its supervisor stops observing it, including cancellation.
 pub(crate) struct Process(Option<Arc<Activity>>);
@@ -93,6 +169,19 @@ fn landing_check(logs: &Path) -> Option<farcooler_workflow::LandingCheck> {
 }
 
 impl Exec {
+    pub(super) fn landing_ci_runs(&self, workspace: &str, effect: &str) -> Vec<u64> {
+        let activity = self.activities.lock().ok().and_then(|activities| activities.get(&(workspace.into(), effect.into())).cloned());
+        let Some(runs) = activity.as_ref().and_then(|activity| activity.ci_runs.lock().ok()) else { return Vec::new() };
+        let mut pending: Vec<_> = runs.values().filter_map(|(id, status)|
+            matches!(status, CiStatus::Queued | CiStatus::Running | CiStatus::Unknown).then_some(*id)).collect();
+        if pending.is_empty() {
+            pending.extend(runs.values().map(|(id, _)| *id));
+        }
+        pending.sort_unstable();
+        pending.dedup();
+        pending
+    }
+
     pub(super) fn board_order(&self, state: &State) -> Result<BTreeMap<String, usize>> {
         let Ok(id) = Uuid::parse_str(&state.workspace) else { return Ok(BTreeMap::new()) };
         let keys = self.store.board_task_keys(id).map_err(Error::Domain)?;
@@ -221,6 +310,12 @@ impl Exec {
                     landing_processes.push((id.clone(), group));
                     view.landing_check = activity.landing_logs.get().and_then(|path| landing_check(path));
                 }
+            }
+            if view.phase == Phase::Running && matches!(stored.map(|s| &s.effect.kind), Some(EffectKind::Execute(StageKind::Push)))
+                && let Some(wait) = landing_waits().lock().ok().and_then(|waits| waits.get(&key).map(|(_, wait)| wait.clone()))
+            {
+                view.text = wait.text(now_ms);
+                view.landing_wait = Some(wait);
             }
             item.phase = view.phase.clone();
             item.execution = Some(view);

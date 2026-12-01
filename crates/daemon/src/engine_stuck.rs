@@ -160,6 +160,7 @@ pub fn list() -> Vec<Stuck> {
         all.retain(|s| !waiting.values().any(|w| w.workspace == s.workspace && w.item == s.item));
         all.extend(waiting.values().cloned());
     }
+    all.extend(crate::workflow_runtime::execution::landing_wait_notices(now_ms()));
     all.sort_by(|a, b| (a.since_ms, &a.item).cmp(&(b.since_ms, &b.item)));
     all
 }
@@ -228,7 +229,7 @@ pub(crate) fn project_leftover_wait(workspace: &str, item: &mut farcooler_workfl
     let Some(reason) = leftover_wait(workspace, item) else { return false };
     item.execution = Some(farcooler_workflow::ExecutionView {
         phase: item.phase.clone(), position: None, holders: Vec::new(), text: reason.clone(),
-        heavy_lock_wait: None, landing_check: None,
+        heavy_lock_wait: None, landing_check: None, landing_wait: None,
     });
     item.reason = Some(reason);
     true
