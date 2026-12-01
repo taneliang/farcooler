@@ -245,6 +245,8 @@ The leftover in attempt 4 contained only `tmux.conf`. The directory was created 
 
 The stdio relay launches the runner in a separate session. Dropping the test's relay children kills the relays, and the runner's five-second idle period still gives its watcher time to call tmux. Each tmux call can write the managed config if it is missing, including after temp-directory removal has unlinked it and while the directory still exists. The stdio fixture now waits on the runner's exclusive `farcoolerd.lock` after the relay children have been dropped. Once it has the lock it reaps the private tmux server and explicitly closes the temporary directory, reporting a cleanup error in the test.
 
+Linux Clippy flagged the fixture's `File::try_lock` in run 46564599724, attempt 3, because it requires a newer standard library than the workspace's Rust 1.85 minimum. The fixture now uses `rustix::fs::flock` with a nonblocking exclusive lock, matching the runner's lock operation. [Linux job 142395034283](https://github.com/taneliang/farcooler/actions/runs/46564599724/job/142395034283)
+
 ### Soak with the group P fix
 
 `landing/ov-1539` advanced to `13df1400c`, which has the same tree as the tested group P commit `50df50c2c` on the assigned base and retains the earlier landing tip as a parent. [CI run 46520700880](https://github.com/taneliang/farcooler/actions/runs/46520700880)

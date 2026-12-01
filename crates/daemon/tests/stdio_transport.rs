@@ -15,7 +15,9 @@ use farcooler_protocol::v1::{
     Scope, TerminalCreate, WorktreeCreate,
 };
 use farcooler_transport::{request, Client, ClientError};
-use std::fs::{File, TryLockError};
+use rustix::fs::{flock, FlockOperation};
+use rustix::io::Errno;
+use std::fs::File;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::process::{ChildStdin, ChildStdout};
@@ -49,18 +51,18 @@ impl Drop for StdioHome {
             if let Some(lock) = &lock {
                 let deadline = Instant::now() + Duration::from_secs(20);
                 loop {
-                    match lock.try_lock() {
+                    match flock(lock, FlockOperation::NonBlockingLockExclusive) {
                         Ok(()) => break,
-                        Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                        Err(Errno::WOULDBLOCK) if Instant::now() < deadline => {
                             std::thread::sleep(Duration::from_millis(20));
                         }
-                        Err(TryLockError::WouldBlock) => {
+                        Err(Errno::WOULDBLOCK) => {
                             return Err(std::io::Error::new(
                                 std::io::ErrorKind::TimedOut,
                                 "stdio runner still owns its runtime directory",
                             ));
                         }
-                        Err(TryLockError::Error(error)) => return Err(error),
+                        Err(error) => return Err(error.into()),
                     }
                 }
             }
