@@ -298,6 +298,12 @@ All 62 native coding tests passed with three test threads under the CI leak and 
 
 `landing/ov-1539` advanced to `e5393fe92`, which included the task-local implementation. [CI run 46562746336](https://github.com/taneliang/farcooler/actions/runs/46562746336)
 
+The corrected revision superseded attempt 1 while the macOS archive was running. The archive job `142354200200` was cancelled before either shard was scheduled. The streak is zero. [Attempt record](soak-46562746336.jsonl)
+
+### Soak with the corrected group R change
+
+`landing/ov-1539` advanced to `803100e31` with the effect-scoped signal. The streak starts at zero on this revision. [CI run 46564599724](https://github.com/taneliang/farcooler/actions/runs/46564599724)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -333,7 +339,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. The corrected group R change requires a fresh streak.
+- The 20-consecutive-pass acceptance item is open. Run 46564599724 is soaking the corrected group R change.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
