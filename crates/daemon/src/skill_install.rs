@@ -207,7 +207,8 @@ pub fn render(harness: Harness, rep_cli: &str) -> Vec<SkillFile> {
     render_with_cli(harness, &manager_cli(), rep_cli)
 }
 
-pub(crate) fn render_with_cli(harness: Harness, cli: &str, rep_cli: &str) -> Vec<SkillFile> {
+/// Render the skills with the supplied manager shell word and rep executable.
+pub fn render_with_cli(harness: Harness, cli: &str, rep_cli: &str) -> Vec<SkillFile> {
     match harness {
         // One plugin directory for both: each reads its own manifest and the
         // same `skills/manager/SKILL.md`.

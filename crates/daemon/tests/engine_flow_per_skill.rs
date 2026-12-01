@@ -8,7 +8,7 @@
 //! The engine, never the test, makes the worktree, builds, gates and pushes to the landing repository.
 use std::{path::Path, sync::Arc};
 use farcooler_daemon::landing_templates::{self as lt, Options};
-use farcooler_daemon::skill_install::{Harness, render};
+use farcooler_daemon::skill_install::{Harness, render_with_cli};
 use farcooler_daemon::{rpc::RpcFactory, service::Service, watch::Watcher,
     workflow_runtime::{CodingCi, CodingLanding, CodingCommand, CodingConfig, CodingHarness}};
 use farcooler_protocol::{v1::{self as pb, request, result}, workflow_commands::{Action, Mutation}};
@@ -123,13 +123,19 @@ async fn settles(host: &Host, card: Uuid, to: TaskStatus) {
 
 
 
-/// The skill as the daemon renders it for Claude.
+const MANAGER_CLI: &str = "~/.local/bin/farcooler-canary";
+
+/// The skill as the standalone runner renders it for Claude.
 fn skill() -> String {
-    render(Harness::Claude, "farcooler").into_iter().find(|f| f.relative.ends_with("SKILL.md")).expect("a SKILL.md").contents
+    render_with_cli(Harness::Claude, MANAGER_CLI, "farcooler")
+        .into_iter()
+        .find(|f| f.relative.ends_with("SKILL.md"))
+        .expect("a SKILL.md")
+        .contents
 }
 /// The flags (and the placeholder each takes) of the one command the skill shows for `workflow <verb>`.
 fn taught(skill: &str, verb: &str) -> std::collections::BTreeMap<String, String> {
-    let prefix = format!("farcooler workflow {verb} ");
+    let prefix = format!("{MANAGER_CLI} workflow {verb} ");
     let mut fenced = false;
     for line in skill.lines() {
         if line.trim_start().starts_with("```") { fenced = !fenced; continue; }
