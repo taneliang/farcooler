@@ -374,6 +374,14 @@ All 34 client integration tests and 36 daemon caller-seat, person-access and hel
 
 `landing/ov-1539` advanced to `8eb1ac045` with the group T fixture and all earlier fixes. The streak starts at zero on this revision. [CI run 46616973824](https://github.com/taneliang/farcooler/actions/runs/46616973824)
 
+The completed attempts are in [`soak-46616973824.jsonl`](soak-46616973824.jsonl).
+
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46616973824 | 1 | pass (142536668429) | pass (142547024924) | cancelled (142547024831) | 0 |
+
+GitHub cancelled shard 2/2 without assigning a runner or starting any steps. Its annotations cite macOS arm64 runner capacity. The archive and both shards were requested again on the same revision, with a streak of zero. [Cancelled shard job 142547024831](https://github.com/taneliang/farcooler/actions/runs/46616973824/job/142547024831)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
