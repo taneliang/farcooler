@@ -23,3 +23,9 @@ names and checked how the runner and its callers construct executable paths.
 - Historical command examples are in `reports/ov-1350/README.md:190` (daemon for the benchmark), `reports/ov-1468/README.md:27` (workflow draft) and `reports/ov-895/pipeline-states.md:77` (task read). The captured daemon path in `reports/ov-1543/firewall-ci-farcoolerd.txt:17` is evidence from an app-runner test.
 - Transcript fixtures retain the old executable in `crates/core/src/session_log/projector/literal_operation_tests.rs:51,56,173,204`, `crates/core/src/session_log/projector/fixtures/native-operations/codex-0.166.0.jsonl:1–2` and `test/fixtures/agent-rows-ov893-producer.json:32,37,52,69`. The app-version and symlink migration fixtures use the bundle in `crates/cli/src/app_update_tests.rs:16` and `crates/cli/src/standalone_runner_tests.rs:61–64`.
 - App assembly and signing use the bundle in `apps/macos/build-app.sh:69,169–171,267–269`, `.github/workflows/canary.yml:431–432` and `.github/workflows/release.yml:298–299`. Standalone packaging signs and publishes its own payload from `scripts/package-mac-runner.sh`.
+
+## Verification
+
+- `scripts/mac-runner-handoff-test.py` passed on macOS with the installed Canary app as the migration source and canary runner binaries built from `db532b1e6`. The fixture checked that `app version` reported builds 900000 and 900001, `app update --wait` waited for the landing and activated build 900001, and a failing build rolled back with the workspace and tmux pane intact.
+- `scripts/mac-runner-package-test.py` passed the signed manifest, version reporting, activation and downgrade checks.
+- All 775 active core unit tests and all 130 selected canary CLI and daemon tests passed. The two new regression tests reproduced the failures before the fixes.
