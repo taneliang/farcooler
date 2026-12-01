@@ -278,6 +278,15 @@ The completed rounds are in [`soak-46539372131.jsonl`](soak-46539372131.jsonl).
 | 46539372131 | 1 | pass (142273866024) | pass (142280534775) | pass (142280534791) | 1 |
 | 46539372131 | 2 | pass (142291511078) | pass (142296743429) | pass (142296743492) | 2 |
 | 46539372131 | 3 | pass (142305356901) | pass (142311030286) | pass (142311030236) | 3 |
+| 46539372131 | 4 | pass (142319164436) | fail (142324227019) | pass (142324226935) | 0 |
+
+### R. The native background-turn fixture races settlement
+
+Attempt 4 failed only `workflow_native_build_that_ends_its_turn_uncommitted_is_kept_for_its_next_turn`. After 3.212 seconds the test observed `Failed` with an uncommitted `result.txt` and no new commit. The leak check passed. [Failed shard job 142324227019](https://github.com/taneliang/farcooler/actions/runs/46539372131/job/142324227019)
+
+The stand-in slept for half a second after its first Stop and then attempted the Git commit. The daemon's unit-test build can settle an unfinished turn after two seconds of quiet. The fixture had no synchronization with the first Stop's worktree check and no guarantee that the commit would beat the shortened quiet period. The CI output records the missing commit at settlement, but does not contain the stand-in's Git output.
+
+The stand-in now waits for an explicit release. The test releases it after the engine reaches the unfinished-turn wait, and the stand-in checks that it still has the first turn's work before committing it. This test uses the production quiet period with a 30-second overall turn limit. The abandoned-turn test still uses the two-second quiet period and checks that an agent which never resumes fails with its edits preserved.
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -314,7 +323,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46520700880 reached two consecutive passes with group P. Run 46539372131 covers the group Q and native-gate fixture changes.
+- The 20-consecutive-pass acceptance item is open. Run 46539372131 reached three consecutive passes before group R. The next soak restarts the count with the group R change.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
