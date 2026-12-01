@@ -158,6 +158,18 @@ pub(super) fn command(runtime: &Runtime, command: Command) -> Receipt {
     runtime.submit_now(&controller, Request { id: format!("test-{sequence}"), workspace: "w".into(),
         expected_revision: state.revision, sequence, command }, 1).unwrap()
 }
+/// Mark or unmark the red-main fix the way the orchestrator does, over the wire command path.
+pub(super) fn set_red_main_fix(runtime: &Runtime, item: &str, enabled: bool) -> bool {
+    use farcooler_protocol::workflow_commands::{Action, Mutation};
+    let state = runtime.state("w").unwrap().unwrap();
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let reply = runtime.wire_command("w", "orchestrator", Action::SetRedMainFix {
+        mutation: Mutation { id: format!("mark-{item}-{sequence}"), revision: state.revision, epoch: state.epoch, sequence },
+        item: item.into(), enabled,
+    }).unwrap();
+    reply.pointer("/receipt/result/Ok").is_some()
+}
 pub(super) fn phase_of(state: &State, id: &str) -> Option<Phase> {
     state.items.get(id).map(|i| i.phase.clone()).or_else(|| state.archive.get(id).map(|a| a.phase.clone()))
 }
@@ -1016,7 +1028,7 @@ async fn two_gated_groups_push_while_the_first_ci_runs() {
             let failed = &state.items[&first_group];
             assert_eq!(failed.pushed.as_deref(), Some(first_sha.as_str()));
             assert_eq!(failed.handed, ["one"], "red CI keeps the tickets from its own push");
-            assert!(failed.group_failure.as_ref().unwrap().first_line.contains("CI run 73"));
+            assert!(failed.group_failure.as_ref().unwrap().first_line.contains("CI workflow failed"), "{:?}", failed.group_failure);
         }
         assert_eq!(phase_of(&state, &second_group), Some(Phase::Done));
         assert!(runtime.store.workflow_landing_holds().unwrap().is_empty(),

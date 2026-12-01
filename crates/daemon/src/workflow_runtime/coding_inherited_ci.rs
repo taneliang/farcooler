@@ -317,11 +317,11 @@ else:
         let tickets: &[&str] = if new_failure { &["later"] } else { &["later", "third"] };
         for ticket in tickets {
             at_join(&mut runtime, ticket, &definition).await;
-            assert!(command(&runtime, Command::SetRedMainFix { item: (*ticket).into(), enabled: true }).result.is_ok());
+            assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, (*ticket), true));
             command(&runtime, Command::Queue { item: (*ticket).into() });
             let state = until(&mut runtime, |s| matches!(phase_of(s, ticket), Some(Phase::Done | Phase::Failed))).await;
             assert_eq!(phase_of(&state, ticket), Some(Phase::Failed), "{ticket}");
-            assert!(command(&runtime, Command::SetRedMainFix { item: (*ticket).into(), enabled: false }).result.is_ok());
+            assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, (*ticket), false));
             assert_ne!(remote_head(&runtime).await, root_red);
             assert_eq!(phase_of(&state, "breaker"), Some(Phase::Failed));
             let fact = settled(&runtime, StageKind::AwaitCi);

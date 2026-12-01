@@ -34,7 +34,7 @@ async fn a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it() {
     if candidate != os.environ['RED'] and candidate not in order: order.append(candidate); seen.write_text(' '.join(order))
     if len(order) > 1 and candidate == order[1]:
         run = json.loads((control / ('red.json' if (control / 'release-ci').exists() else 'running.json')).read_text())
-        run.update(head_sha=candidate, html_url='fixture://ci/' + str(run['id']))
+        run.update(name='configured-check', head_sha=candidate, html_url='fixture://ci/' + str(run['id']))
         receipt.write_text(json.dumps(dict(binding=binding, repository='offline/repository', run=run)))
         sys.exit(0)
 "#;
@@ -85,7 +85,7 @@ async fn a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it() {
         std::fs::write(control.join("release-gate"), "go").unwrap();
     });
     runtime.continuous = true;
-    let state = until(&mut runtime, |s| s.items[&gated].landing_hold().is_some()).await;
+    let state = until(&mut runtime, |s| s.items.get(&gated).is_some_and(|g| g.landing_hold().is_some())).await;
     observer.await.unwrap();
     assert_eq!(state.items[&gated].definition.stages[state.items[&gated].stage].kind, StageKind::Push);
     let broken = remote_head(&runtime).await;
@@ -103,7 +103,7 @@ async fn a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it() {
     assert!(group.step.contains("marked red-main fix"));
     assert_eq!(plan.landing_groups.iter().find(|g| g.id == previous).unwrap().members, PREVIOUS);
 
-    assert!(command(&runtime, Command::SetRedMainFix { item: "fix".into(), enabled: true }).result.is_ok());
+    assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, "fix", true));
     assert!(command(&runtime, Command::Queue { item: "fix".into() }).result.is_ok());
     let state = until(&mut runtime, |s| GATED.iter().all(|m| phase_of(s, m) == Some(Phase::Done))).await;
     assert_eq!(phase_of(&state, "fix"), Some(Phase::Done));
