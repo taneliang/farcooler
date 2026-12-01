@@ -379,11 +379,11 @@ else:
         for ticket in tickets {
             at_join(&mut runtime, ticket, &definition).await;
             // The breaker's real red holds later groups; the marked fix passes it (ov-1578).
-            assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, (*ticket), true));
+            assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, ticket, true));
             command(&runtime, Command::Queue { item: (*ticket).into() });
             let state = until(&mut runtime, |s| matches!(phase_of(s, ticket), Some(Phase::Done | Phase::Failed))).await;
             assert_eq!(phase_of(&state, ticket), Some(expected.clone()), "{ticket}");
-            assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, (*ticket), false));
+            assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, ticket, false));
             assert_ne!(remote_head(&runtime).await, root_red);
             assert_eq!(phase_of(&state, "breaker"), Some(Phase::Failed));
             let fact = settled(&runtime, StageKind::AwaitCi);
