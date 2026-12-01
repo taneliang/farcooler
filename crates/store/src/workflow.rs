@@ -4,6 +4,10 @@ use farcooler_workflow::{Command, Input, State, Effect, Refusal, Grant, digest, 
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use crate::Store;
+use std::collections::BTreeMap;
+
+#[path = "workflow_landing_ci.rs"]
+pub(crate) mod landing_ci;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkflowError {
@@ -182,6 +186,24 @@ impl Store {
         Ok(self.conn().query_row("SELECT EXISTS(SELECT 1 FROM workflow_states s, json_each(s.state, '$.items') i
             WHERE s.workspace=?1 AND json_extract(i.value, '$.definition.source') != ?2)",
             params![workspace, farcooler_workflow::TICKET_SOURCE], |r| r.get(0))?)
+    }
+
+    /// Confirmed red CI holds for the runner's shared landing targets.
+    pub fn workflow_landing_holds(&self) -> Result<BTreeMap<String, String>> {
+        landing_ci::holds(&self.conn(), None)
+    }
+
+    /// Check the hold and the fix mark against the same snapshot before a push.
+    pub fn workflow_landing_held(&self, workspace: &str, item: &str, resource: &str) -> Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let state: String = tx.query_row("SELECT state FROM workflow_states WHERE workspace = ?1",
+            [workspace], |row| row.get(0))?;
+        let state: State = serde_json::from_str(&state)?;
+        if state.items.get(item).is_some_and(|group| state.is_red_main_fix_group(group)) {
+            return Ok(false);
+        }
+        Ok(landing_ci::holds(&tx, Some(resource))?.contains_key(resource))
     }
 
     /// The board and ticket currently marked as the red-main fix on this runner.
@@ -482,6 +504,11 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
              AND resource IN (SELECT value FROM json_each(?2))"
         )?.query_map(params![input.workspace, serde_json::to_string(&relevant)?], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<_>>()?;
+        admitted.landing_holds.clear();
+        if state.items.values().any(|item| item.group_of.is_some()) || matches!(input.command, Command::Queue { .. }) {
+            admitted.landing_holds = landing_ci::holds(tx, None)?;
+            admitted.landing_holds.retain(|resource, _| relevant.contains(resource));
+        }
         // A releasing board must leave the shared target available to the marked group's board.
         // Record this just like other external occupancy so event replay sees the same order.
         if state.items.values().any(|item| item.group_of.is_some()) || matches!(input.command, Command::Queue { .. }) {

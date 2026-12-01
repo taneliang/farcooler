@@ -227,7 +227,7 @@ async fn workflow_runtime_release_and_recovery_advance_blocked_work_without_chur
     definition.stages[0].progression = Progression::Automatic;
     let seed = Input { schema: 1, id: "dependency".into(), workspace: "b".into(), expected_revision: 0,
         epoch: 1, source: "fixture-seed".into(), source_sequence: 1, now_ms: 1, grant: Grant::Controller,
-        busy_resources: BTreeSet::new(), command: Command::Enqueue { item: "dependency".into(),
+        landing_holds: Default::default(), busy_resources: BTreeSet::new(), command: Command::Enqueue { item: "dependency".into(),
             definition: definition.clone(), policy_pin: "policy/v1".into(), resource: "fixture:dependency".into(),
             dependencies: BTreeSet::new(), initial_candidate: Some("checklist:exact-revision".into()) } };
     assert!(runtime.store.workflow_apply(&seed).unwrap().result.is_ok());
@@ -241,7 +241,7 @@ async fn workflow_runtime_release_and_recovery_advance_blocked_work_without_chur
     let complete = Input { schema: 1, id: "complete-dependency".into(), workspace: "b".into(),
         expected_revision: b.revision, epoch: 1, source: "fixture-seed".into(), source_sequence: 2, now_ms: 3,
         grant: Grant::Operation { effect: effect.id.clone(), run: effect.run.clone(), fence: effect.fence },
-        busy_resources: BTreeSet::new(), command: Command::Observe { item: effect.item, effect: effect.id,
+        landing_holds: Default::default(), busy_resources: BTreeSet::new(), command: Command::Observe { item: effect.item, effect: effect.id,
             run: effect.run, fence: effect.fence, outcome: Outcome::Passed(Evidence {
                 candidate: "checklist:exact-revision".into(), manifest: "fixture:manifest".into(),
                 receipt: "fixture:receipt".into(), policy_pin: "policy/v1".into() }) } };

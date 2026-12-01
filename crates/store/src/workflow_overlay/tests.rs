@@ -148,7 +148,7 @@ struct Engine { state: State }
 impl Engine {
     fn run(&mut self, command: Command, grant: Grant) {
         let s = &self.state;
-        let input = Input { busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1),
+        let input = Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1),
             workspace: s.workspace.clone(), expected_revision: s.revision, epoch: s.epoch, source: "fixture".into(),
             source_sequence: s.revision + 1, now_ms: 1000 + s.revision as i64, grant, command };
         self.state = step(s, &input).unwrap().state;
@@ -217,7 +217,7 @@ fn the_notice_that_a_group_failed_names_the_tickets_it_ran() {
     let before = e.state.clone();
     let mut e = e;
     e.observe(&group, Outcome::Rejected);
-    let input = Input { busy_resources: BTreeSet::new(), schema: 1, id: "fail".into(), workspace: "w".into(),
+    let input = Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: "fail".into(), workspace: "w".into(),
         expected_revision: before.revision, epoch: 1, source: "fixture".into(), source_sequence: 1, now_ms: 2000,
         grant: Grant::Controller, command: Command::Advance };
     let store = Store::open_in_memory().unwrap();

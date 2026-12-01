@@ -12,7 +12,7 @@ fn apply(state: &State, command: Command, grant: Grant) -> State {
     step(state, &Input { schema: 1, id: format!("event-{}", state.revision),
         workspace: state.workspace.clone(), expected_revision: state.revision, epoch: state.epoch,
         source: "fixture".into(), source_sequence: state.revision + 1, now_ms: 1,
-        grant, command, busy_resources: Default::default() }).unwrap().state
+        grant, command, landing_holds: Default::default(), busy_resources: Default::default() }).unwrap().state
 }
 fn enqueue(definition: Definition) -> State {
     apply(&State::empty("workspace".into(), 1), Command::Enqueue {
@@ -451,7 +451,7 @@ fn execution_facts_drive_every_shared_run_slot() {
         assert_eq!(card.reasons[0].text, execution.text);
         assert_eq!(step(&state, &Input { schema: 1, id: "read-is-not-authority".into(), workspace: state.workspace.clone(),
             expected_revision: state.revision, epoch: state.epoch, source: "controller".into(), source_sequence: 1,
-            now_ms: 1, grant: Grant::Controller, command: Command::Advance, busy_resources: Default::default() }), Err(Refusal::Invalid));
+            now_ms: 1, grant: Grant::Controller, command: Command::Advance, landing_holds: Default::default(), busy_resources: Default::default() }), Err(Refusal::Invalid));
     }
 }
 

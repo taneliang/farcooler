@@ -6,7 +6,7 @@ const THREAD:&str="01a117d0-fd5c-7fe3-8f0f-5f2afdf7906d";
 fn enqueue(b:&Board,n:u64) { enqueue_definition(b,n,Definition::tracker("owner")); }
 fn enqueue_definition(b:&Board,n:u64,definition:Definition) {
     let input=Input {schema:1,id:format!("notice-event-{n}"),workspace:b.task.workspace_id.to_string(),expected_revision:n-1,
-        epoch:1,source:"controller".into(),source_sequence:n,now_ms:0,grant:Grant::Controller,busy_resources:Default::default(),
+        epoch:1,source:"controller".into(),source_sequence:n,now_ms:0,grant:Grant::Controller,landing_holds: Default::default(), busy_resources:Default::default(),
         command:Command::Enqueue {item:format!("notice-item-{n}"),definition,policy_pin:"policy".into(),resource:format!("notice-resource-{n}"),dependencies:Default::default(),initial_candidate:Some("candidate".into())}};
     assert!(b.svc.store.workflow_apply(&input).unwrap().result.is_ok());
 }
@@ -45,7 +45,7 @@ async fn workflow_notice_native_backlog_equal_events_stale_epoch_and_restored_de
     enqueue_definition(&b,1,definition);
     let state=b.svc.store.workflow_state(&b.task.workspace_id.to_string()).unwrap().unwrap();let item=&state.items["notice-item-1"];
     let mut input=Input {schema:1,id:"approval".into(),workspace:state.workspace.clone(),expected_revision:state.revision,epoch:1,source:"decision".into(),source_sequence:1,now_ms:0,
-        grant:Grant::Decision {principal:"owner".into()},busy_resources:Default::default(),command:Command::Approve {item:"notice-item-1".into(),run:item.run.clone(),pin:item.pin.clone(),candidate:item.candidate.clone()}};
+        grant:Grant::Decision {principal:"owner".into()},landing_holds: Default::default(), busy_resources:Default::default(),command:Command::Approve {item:"notice-item-1".into(),run:item.run.clone(),pin:item.pin.clone(),candidate:item.candidate.clone()}};
     assert!(b.svc.store.workflow_apply(&input).unwrap().result.is_ok());
     let state=b.svc.store.workflow_state(&state.workspace).unwrap().unwrap();let item=&state.items["notice-item-1"];let effect=item.pending.as_ref().unwrap();
     let claim=b.svc.store.workflow_claim_effect(&state.workspace,effect,"fixture",state.revision,1,0,1000).unwrap().unwrap();assert!(b.svc.store.workflow_admit_effect(&claim,1).unwrap());

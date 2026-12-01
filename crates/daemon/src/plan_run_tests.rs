@@ -31,7 +31,7 @@ fn state_with(item: &str, approval: bool) -> State {
                 dependencies: Default::default(),
                 initial_candidate: None,
             },
-            busy_resources: Default::default(),
+            landing_holds: Default::default(), busy_resources: Default::default(),
         },
     )
     .unwrap()

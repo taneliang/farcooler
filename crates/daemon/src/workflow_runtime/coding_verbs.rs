@@ -5,8 +5,7 @@
 //! from that fact, so the first run and a recovery after a crash take the same road. What a verb may
 //! do with no fact after a crash depends on its class: a read is read again and a fold is made again
 //! (`SafeFailure` runs the step anew), but an attempted push is never repeated and stays uncertain.
-//! A durable pre-send record lets a push interrupted while waiting for predecessor CI resume safely. A predecessor
-//! whose CI went red doesn't hold the push back while the target is still at the head the gate ran on (ov-1291).
+//! A durable pre-send record lets a push interrupted during preflight resume safely.
 use super::*;
 use super::coding::{sha, wait_times};
 use farcooler_workflow::{FailedStep, LandingCi};
@@ -286,30 +285,39 @@ impl Exec {
     }
 
     fn verb_outcome(binding: &Binding, kind: &StageKind, fact: VerbFact, raw: &[u8]) -> Result<Outcome> {
-        let manifest = digest(&(binding, &fact.candidate, raw, &fact.label));
-        let receipt = if fact.label == "passed" { digest(&("coding-receipt/v1", &manifest)) }
+        let landing_ci: Option<LandingCi> = fact.detail.get("landing_ci").filter(|ci| !ci.is_null())
+            .map(|ci| serde_json::from_value(ci.clone())).transpose()?;
+        // Older receipts could label a matching inherited failure as passed.
+        let label = if matches!(landing_ci, Some(LandingCi::Red { .. })) && fact.label == "passed" {
+            "rejected".into()
+        } else { fact.label };
+        let manifest = digest(&(binding, &fact.candidate, raw, &label));
+        let receipt = if label == "passed" { digest(&("coding-receipt/v1", &manifest)) }
             else { format!("{}.verb.json", digest(&binding.effect)) };
         let evidence = Evidence { candidate: fact.candidate, manifest, receipt, policy_pin: binding.effect.policy_pin.clone() };
         if *kind == StageKind::AwaitCi && (binding.effect.ci_retry.is_some()
             || fact.detail.get("run").is_some_and(|r| !r.is_null())
             || fact.detail.get("failure").is_some_and(|f| !f.is_null())
-            || fact.detail.get("landing_ci").is_some_and(|ci| !ci.is_null())) {
-            return Ok(Outcome::CiResult { label: fact.label, evidence,
+            || landing_ci.is_some()) {
+            return Ok(Outcome::CiResult { label, evidence,
                 run: fact.detail.get("run").filter(|r| !r.is_null()).map(|r| serde_json::from_value(r.clone())).transpose()?,
                 failure: fact.detail.get("failure").filter(|f| !f.is_null()).map(|f| serde_json::from_value(f.clone())).transpose()?,
-                landing_ci: fact.detail.get("landing_ci").filter(|ci| !ci.is_null()).map(|ci| serde_json::from_value(ci.clone())).transpose()? });
+                landing_ci });
         }
-        if *kind == StageKind::Fold && fact.label == "conflict" {
+        if *kind == StageKind::Push && label == "held" {
+            return Ok(Outcome::LandingHeld);
+        }
+        if *kind == StageKind::Fold && label == "conflict" {
             return Ok(Outcome::FoldConflict { evidence,
                 members: fact.detail.get("members").cloned().map(serde_json::from_value).transpose()?,
                 files: serde_json::from_value(fact.detail.get("files").cloned().unwrap_or(serde_json::json!([])))? });
         }
-        if fact.label != "passed" {
+        if label != "passed" {
             if let Some(reason) = fact.detail["why"].as_str().filter(|text| farcooler_workflow::valid_rework_reason(text)) {
-                return Ok(Outcome::LabeledWithReason { label: fact.label, evidence, reason: reason.into() });
+                return Ok(Outcome::LabeledWithReason { label, evidence, reason: reason.into() });
             }
         }
-        Ok(match fact.label.as_str() {
+        Ok(match label.as_str() {
             "passed" => Outcome::Passed(evidence),
             "rejected" => match serde_json::from_value::<farcooler_workflow::GroupFailure>(fact.detail["failure"].clone()) {
                 Ok(failure) => Outcome::RejectedWithDetails(evidence, failure),
@@ -321,8 +329,7 @@ impl Exec {
 
     /// Wait for the landing target's head, and for CI to finish on it if the step says `green`. A
     /// pending base keeps waiting unless a previous landing group owns its CI: then fold and gate
-    /// speculatively, retaining that group as a dependency of the push (ov-1209). A red base is taken
-    /// as it is so a fix for red main can land (ov-1076). The head becomes the group's candidate.
+    /// while that CI runs. A red base is usable by the marked fix. The head becomes the group's candidate.
     async fn await_base(&self, binding: &Binding, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Outcome> {
         let (every, patience) = wait_times(&binding.effect.operation).ok_or(Error::Refused("unsound wait times"))?;
         let green = binding.effect.operation.arguments.get(1).map(String::as_str) == Some("green");
@@ -448,57 +455,6 @@ impl Exec {
         }
         Ok(None)
     }
-    /// Read the base step's retained dependency even if CI ended during the fold or gate.
-    /// Looking only at live groups at push time would miss a failure in between.
-    fn base_predecessor(&self, binding: &Binding, base: &str) -> Result<Option<(String, String)>> {
-        for stored in self.store.workflow_outbox(&binding.workspace)?.into_iter().rev() {
-            if stored.effect.item != binding.effect.item || stored.effect.fence >= binding.effect.fence
-                || stored.effect.kind != EffectKind::Execute(StageKind::AwaitBase) { continue; }
-            let path = self.root.join("receipts").join(format!("{}.verb.json", digest(&stored.effect)));
-            let fact: VerbFact = serde_json::from_slice(&self.bytes(&path)?)?;
-            if fact.binding.effect != stored.effect || fact.candidate != base || fact.label != "passed" {
-                return Err(Error::Refused("fold has no matching base settlement"));
-            }
-            return fact.detail.get("predecessor").filter(|v| !v.is_null())
-                .map(|v| serde_json::from_value(v.clone()).map_err(Error::from)).transpose();
-        }
-        Ok(None) // Older admitted folds did not retain this dependency.
-    }
-    /// A speculative gate cannot publish until the group that lent it its base has its answer: `true` when it
-    /// landed green, `false` when it failed or was cancelled after its push. That group's own pinned CI step
-    /// decides, including every additional workflow and any permitted rerun.
-    async fn wait_landing(&self, binding: &Binding, predecessor: &(String, String), base: &str,
-        cancel: &tokio::sync::watch::Receiver<bool>) -> Result<bool>
-    {
-        let state = self.store.workflow_state(&binding.workspace)?.ok_or(Error::Refused("missing board"))?;
-        let item = state.items.get(&binding.effect.item).ok_or(Error::Refused("missing group"))?;
-        let (every, patience) = item.definition.stages.iter().find(|s| s.kind == StageKind::AwaitBase)
-            .and_then(|s| wait_times(&s.operation)).ok_or(Error::Refused("missing base wait"))?;
-        let deadline = binding.effect.created_ms.saturating_add(i64::try_from(patience).unwrap_or(i64::MAX));
-        let mut notice = execution::LandingWaitNotice::new(binding);
-        loop {
-            if *cancel.borrow() { return Err(Error::Refused("push wait interrupted")); }
-            let state = self.store.workflow_state(&predecessor.0)?.ok_or(Error::Refused("missing predecessor board"))?;
-            let (phase, ci, pending) = if let Some(item) = state.items.get(&predecessor.1) {
-                if item.pushed.as_deref() != Some(base) { return Err(Error::Refused("predecessor changed")); }
-                (&item.phase, item.landing_ci.as_ref(), item.pending.as_deref())
-            } else {
-                let archived = state.archive.get(&predecessor.1).ok_or(Error::Refused("missing predecessor"))?;
-                let group = archived.group.as_ref().filter(|g| g.pushed.as_deref() == Some(base))
-                    .ok_or(Error::Refused("predecessor changed"))?;
-                (&archived.phase, group.landing_ci.as_ref(), None)
-            };
-            match phase {
-                Phase::Done => return Ok(!matches!(ci, Some(LandingCi::Red { .. }))),
-                Phase::Failed | Phase::Cancelled => return Ok(false),
-                _ => {}
-            }
-            if self.clock_ms() >= deadline { return Err(Error::Refused("previous landing wait timed out")); }
-            let runs = pending.map_or_else(Vec::new, |effect| self.landing_ci_runs(&predecessor.0, effect));
-            notice.report(&predecessor.1, runs);
-            if pause(every, cancel).await { return Err(Error::Refused("push wait interrupted")); }
-        }
-    }
     fn poll_log(&self, binding: &Binding, poll: u32) -> PathBuf {
         self.root.join("receipts").join(format!("{}.poll-{poll}.fetch.output", digest(&binding.effect)))
     }
@@ -574,7 +530,6 @@ impl Exec {
                 _ => None,
             };
             if *cancel.borrow() { return Ok(Outcome::Interrupted); }
-            let label = if landing_ci.as_ref().and_then(LandingCi::note).is_some() { "passed" } else { label };
             let mut detail = serde_json::json!({ "polls": poll + 1, "run": run, "landing_ci": landing_ci });
             if label != "passed" {
                 detail["failure"] = serde_json::to_value(self.ci_failure(binding, label, run.as_ref(), poll).await?)?;
@@ -715,13 +670,9 @@ impl Exec {
                     _ => RetryRead::Unavailable,
                 }
             }).await;
-        let run_id = run.id;
         let failure_conclusion = run.status == "completed" && run.conclusion.as_deref() == Some("failure");
         let status = if pending { CiStatus::Queued }
             else { crate::ci_watch::summarize(&format!("sha:{sha}"), &[(run, None)]).status };
-        if binding.effect.kind == EffectKind::Execute(StageKind::AwaitCi) && binding.effect.candidate.as_deref() == Some(sha) {
-            execution::observe_ci_run(index, run_id, status);
-        }
         Ok(Some(CiObservation { status, run: facts, retry_pending: pending, required: Vec::new(), failure_conclusion }))
     }
 
@@ -989,10 +940,9 @@ impl Exec {
             if url.is_some() { self.stage_candidate(binding, &candidate).await?; }
             let builds = self.builds_on(&base, &candidate).await?;
             let before = self.target_head(&identity, &read_log("before")).await?;
-            let predecessor = self.base_predecessor(binding, &base)?;
-            Ok((candidate, base, builds, before, predecessor))
+            Ok((candidate, base, builds, before))
         }.await;
-        let (candidate, base, builds, before, predecessor) = match checked {
+        let (candidate, base, builds, before) = match checked {
             Ok(checked) => checked,
             Err(error) => {
                 tracing::warn!(effect = %binding.effect.id, %error, "push refused before anything was sent; it will be tried again");
@@ -1019,23 +969,14 @@ impl Exec {
             self.write_fact(binding, "base_moved", &candidate, serde_json::json!({ "base": base, "target": before, "sent": false }))?;
             return self.reconcile_verb(binding, &StageKind::Push).await;
         }
-        // A previous landing whose CI went red is still the target's head, and the gate ran on top of it: pushing
-        // can't make the target worse, and a fix for it lands now. Starting over would fold and gate on the same
-        // red head again, and the group's own CI decides either way (ov-1291).
-        let mut red_base = false;
-        if let Some(predecessor) = predecessor {
-            match self.wait_landing(binding, &predecessor, &base, &cancel).await {
-                Ok(passed) => red_base = !passed,
-                Err(error) => {
-                    tracing::warn!(%error, "previous landing has not passed; nothing was sent");
-                    return Ok(if *cancel.borrow() { Outcome::Interrupted } else { Outcome::SafeFailure });
-                }
-            }
-        }
         if *cancel.borrow() { return Ok(Outcome::Interrupted); }
-        // Hold the writer lock before publishing send intent. A local receive-pack keeps it even
-        // when the runner or push process dies. A network receiver cannot inherit a local lock.
+        // Read the latest settled verdict after preflight, immediately before send intent.
+        // Pending CI never holds a push. A confirmed red releases the target for a fix.
         let writer = self.lock_push(binding)?;
+        if self.store.workflow_landing_held(&binding.workspace, &binding.effect.item, &binding.effect.resource)? {
+            self.write_fact(binding, "held", &candidate, serde_json::json!({ "base": base, "sent": false }))?;
+            return Ok(Outcome::LandingHeld);
+        }
         // Fsync intent before invoking either transport. A crash from here on can never retry the send.
         durable(&self.push_phase_path(binding, "send"), &serde_json::to_vec(binding)?)?;
         let log = self.remote_log(binding);
@@ -1075,9 +1016,7 @@ impl Exec {
         }
         match classify_push(exit, &porcelain, after.as_deref(), &candidate) {
             PushVerdict::Landed => {
-                let mut detail = serde_json::json!({ "base": base, "log": digest(&output) });
-                if red_base { detail["red_base"] = true.into(); }
-                self.write_fact(binding, "passed", &candidate, detail)?;
+                self.write_fact(binding, "passed", &candidate, serde_json::json!({ "base": base, "log": digest(&output) }))?;
                 // Builders after this one start from the landed commit's dependencies (ov-1516).
                 drop(self.refresh_seed(&candidate));
                 // The local copy of the target follows, when it was where this push started. Best effort: the remote is the record.

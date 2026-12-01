@@ -26,6 +26,9 @@ mod ticket_hold;
 mod hook_reducer;
 #[path = "state_validity.rs"]
 mod state_validity;
+#[path = "resource_reducer.rs"]
+mod resource_reducer;
+use resource_reducer::ready;
 use state_validity::valid_state;
 fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Transition, Refusal> {
     if !valid_state(state) { return Err(Refusal::Invalid); }
@@ -656,6 +659,15 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
                             enter(&mut item, id, input, &mut effects)?;
                         }
+                        Outcome::LandingHeld => {
+                            if item.run.starts_with("cancel:") || item.group_of.is_none() || item.pushed.is_some()
+                                || item.definition.stages[item.stage].kind != StageKind::Push
+                            { return Err(Refusal::Phase); }
+                            item.phase = Phase::Blocked;
+                            item.pending = None;
+                            item.wait_since = wait_since;
+                            item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
+                        }
                         Outcome::Interrupted => {
                             if item.run.starts_with("cancel:") { return Err(Refusal::Phase); }
                             let stage = &item.definition.stages[item.stage];
@@ -1047,21 +1059,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
     // The runtime refreshes group rules after migration. The old rules must
     // not bind a just-migrated idle group back to its previous publication.
     if !matches!(input.command, Command::AdoptPublication { .. }) { consolidate_groups(&mut next)?; }
-    // Completion of a prerequisite can release blocked work without another controller command.
-    let mut ready_ids: Vec<_> = next.items.iter().filter(|(_, i)| i.phase == Phase::Blocked && ready(&next, i, input))
-        .map(|(id, _)| id.clone()).collect();
-    if let Some((id, _)) = next.waiting_red_main_landing()
-        && let Some(index) = ready_ids.iter().position(|ready| ready == id)
-    {
-        ready_ids[..=index].rotate_right(1);
-    }
-    for id in ready_ids {
-        let mut item = next.items.remove(&id).ok_or(Refusal::Missing)?;
-        // Earlier eligible items may have acquired this resource during this sweep.
-        if !ready(&next, &item, input) { next.items.insert(id, item); continue; }
-        enter(&mut item, &id, input, &mut effects)?;
-        next.items.insert(id, item);
-    }
+    resource_reducer::advance(&mut next, input, &mut effects)?;
     if let Command::SendBack { item, .. } = &input.command {
         let restarted = next.items.get(item).ok_or(Refusal::Missing)?;
         if restarted.phase != Phase::Running || restarted.definition.stages[restarted.stage].kind != StageKind::Build {
@@ -1201,12 +1199,6 @@ fn detach(next: &mut State, id: &str, item: &mut Item) -> Result<(), Refusal> {
     item.grouped_in = None;
     item.phase = Phase::WaitingJoin;
     Ok(())
-}
-fn ready(state: &State, item: &Item, input: &Input) -> bool {
-    if item.deciding.is_some() { return false; }
-    if input.busy_resources.contains(&item.resource) { return false; }
-    item.dependencies.iter().all(|d| dependency_done(state, d))
-        && !state.items.values().any(|i| owns_resource(i) && i.resource == item.resource)
 }
 fn dependency_done(state: &State, id: &str) -> bool {
     state.items.get(id).map(|i| &i.phase).or_else(|| state.archive.get(id).map(|a| &a.phase)) == Some(&Phase::Done)

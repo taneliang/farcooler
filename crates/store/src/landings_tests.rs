@@ -65,7 +65,7 @@ fn a_ticket_on_an_old_open_landing_is_free_for_the_engine() {
     let definition = Definition::ticket();
     let input = Input {
         schema: 1, id: "b2".into(), workspace: main.to_string(), expected_revision: 0, epoch: 1,
-        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: Grant::Controller, busy_resources: Default::default(),
+        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: Command::Enqueue { item: key, policy_pin: definition.pin(), resource: "b2".into(),
             dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition },
     };

@@ -332,6 +332,11 @@ impl Item {
         self.failure.as_deref().filter(|why| why.starts_with(LANDING_CHECK_TIMEOUT))
     }
 
+    pub fn landing_hold(&self) -> Option<&str> {
+        if self.phase != Phase::Blocked || self.group_of.is_none() { return None; }
+        self.failure.as_deref().filter(|reason| reason.starts_with("Main CI is red"))
+    }
+
     pub fn failed_reason(&self) -> Option<String> {
         (self.phase == Phase::Failed).then(|| self.reason.clone().unwrap_or_else(|| {
             let step = &self.definition.stages[self.stage].id;
@@ -464,6 +469,10 @@ impl State {
         Ok(())
     }
 
+    pub fn is_red_main_fix_group(&self, group: &Item) -> bool {
+        self.red_main_fix.as_ref().is_some_and(|id| group.members.iter().any(|member| &member.item == id))
+    }
+
     /// The marked ticket's group when it can take the landing target once it is free.
     pub fn waiting_red_main_landing(&self) -> Option<(&str, &Item)> {
         let ticket = self.items.get(self.red_main_fix.as_ref()?)?;
@@ -502,6 +511,9 @@ pub struct Input {
     /// Store-stamped occupancy of other workspaces, persisted for deterministic replay.
     #[serde(default)]
     pub busy_resources: BTreeSet<String>,
+    /// Store-stamped red CI holds by landing target, kept with the event for replay.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub landing_holds: BTreeMap<String, String>,
 }
 /// The one-minute load sample and strictest runner-wide load budget, in thousandths.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -615,6 +627,8 @@ pub enum Outcome {
     SafeFailureWithReceipt { reason: Option<String>, receipt: String },
     /// A temporary resource refusal; retry without spending an attempt or a back-edge.
     ResourceHold(String),
+    /// The group reached Push, but red main stopped it before send intent.
+    LandingHeld,
     /// The runner would not start the step's program until a person fixes something on the host, and says
     /// what (ov-1511). The run fails at once without spending an attempt, and the Retry that follows is free.
     LaunchRefused(String),

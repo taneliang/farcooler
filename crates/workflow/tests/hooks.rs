@@ -4,7 +4,7 @@ use farcooler_workflow::*;
 fn input(s: &State, command: Command, grant: Grant) -> Input {
     Input { schema: 1, id: format!("event-{}", s.revision), workspace: s.workspace.clone(), expected_revision: s.revision,
         epoch: s.epoch, source: "test".into(), source_sequence: s.revision + 1, now_ms: 100,
-        busy_resources: BTreeSet::new(), command, grant }
+        landing_holds: Default::default(), busy_resources: BTreeSet::new(), command, grant }
 }
 fn policy(point: HookPoint) -> ScriptPolicy {
     ScriptPolicy { point, script: "/tmp/rule".into(), digest: digest(&vec![1u8]), timeout_ms: 30,

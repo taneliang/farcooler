@@ -26,7 +26,7 @@ async fn a_run_that_moves_announces_the_plan_changed() {
                 now_ms: sequence as i64,
                 grant,
                 command,
-                busy_resources: Default::default(),
+                landing_holds: Default::default(), busy_resources: Default::default(),
             })
             .unwrap()
     };
@@ -66,7 +66,7 @@ async fn a_run_that_moves_announces_the_plan_changed() {
         now_ms: 2,
         grant: Grant::Decision { principal: "owner".into() },
         command: Command::Approve { item: "ov-310".into(), run: before.items["ov-310"].run.clone(), pin: before.items["ov-310"].pin.clone(), candidate: None },
-        busy_resources: Default::default(),
+        landing_holds: Default::default(), busy_resources: Default::default(),
     };
     let payload = serde_json::to_string(&input).unwrap();
     let receipt = svc.store.workflow_wire_write_by(&workspace, "wire-approve", &payload, None, farcooler_store::workflow_publication::Write::Apply(&input)).unwrap();
@@ -109,7 +109,7 @@ async fn a_send_back_refusal_announces_the_plan_changed() {
             item: item.clone(), definition, policy_pin: "policy".into(), resource: "resource".into(),
             dependencies: Default::default(), initial_candidate: None,
         },
-        busy_resources: Default::default(),
+        landing_holds: Default::default(), busy_resources: Default::default(),
     };
     assert!(svc.store.workflow_apply(&input).unwrap().result.is_ok());
     let state = svc.store.workflow_state(&workspace).unwrap().unwrap();

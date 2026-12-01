@@ -2,7 +2,7 @@ use farcooler_workflow::*;
 use std::collections::BTreeSet;
 
 fn input(state: &State, command: Command, grant: Grant) -> Input {
-    Input { busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", state.revision + 1), workspace: state.workspace.clone(),
+    Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", state.revision + 1), workspace: state.workspace.clone(),
         expected_revision: state.revision, epoch: state.epoch, source: "fixture".into(),
         source_sequence: state.revision + 1, now_ms: 1000, grant, command }
 }

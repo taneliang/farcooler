@@ -103,7 +103,7 @@ pub struct Old { pub state: old::State, pub log: Vec<old::Input>, pub effects: V
 impl Old {
     pub fn send(&mut self, command: old::Command, grant: old::Grant) {
         let s = &self.state;
-        let input = old::Input { busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1),
+        let input = old::Input { busy_resources: BTreeSet::new(), landing_holds: Default::default(), schema: 1, id: format!("command-{}", s.revision + 1),
             workspace: s.workspace.clone(), expected_revision: s.revision, epoch: s.epoch, source: "fixture".into(),
             source_sequence: s.revision + 1, now_ms: 1000, grant, command };
         let t = old::step(&self.state, &input).unwrap_or_else(|e| panic!("old reducer refused {:?}: {e:?}", input.command));

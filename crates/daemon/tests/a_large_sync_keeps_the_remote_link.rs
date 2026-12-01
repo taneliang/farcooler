@@ -268,7 +268,7 @@ fn large_state(workspace: Uuid, bytes: usize) -> State {
     let empty = State::empty(workspace.to_string(), 1);
     let input = Input { schema: 1, id: "seed".into(), workspace: workspace.to_string(), expected_revision: 0,
         epoch: 1, source: "controller".into(), source_sequence: 1, now_ms: 1, grant: Grant::Controller,
-        busy_resources: Default::default(), command: Command::Enqueue { item: "seed".into(), definition,
+        landing_holds: Default::default(), busy_resources: Default::default(), command: Command::Enqueue { item: "seed".into(), definition,
             policy_pin: "policy".into(), resource: "seed".into(), dependencies: Default::default(), initial_candidate: None } };
     let mut state = step(&empty, &input).unwrap().state;
     let template = state.items["seed"].clone();

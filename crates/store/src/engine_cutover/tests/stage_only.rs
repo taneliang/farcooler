@@ -21,14 +21,14 @@ impl Board {
         self.sequence.set(n);
         let revision = self.store.workflow_state(&self.ws.to_string()).unwrap().map_or(0, |s| s.revision);
         self.store.workflow_apply(&Input { schema: 1, id: id.into(), workspace: self.ws.to_string(), expected_revision: revision, epoch: 1,
-            source: "controller".into(), source_sequence: n, now_ms: 0, grant: Grant::Controller, busy_resources: Default::default(), command }).unwrap()
+            source: "controller".into(), source_sequence: n, now_ms: 0, grant: Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(), command }).unwrap()
     }
     fn apply_as(&self, id: &str, grant: Grant, command: Command) -> crate::workflow::Receipt {
         let n = self.sequence.get() + 1;
         self.sequence.set(n);
         let revision = self.store.workflow_state(&self.ws.to_string()).unwrap().map_or(0, |s| s.revision);
         self.store.workflow_apply(&Input { schema: 1, id: id.into(), workspace: self.ws.to_string(), expected_revision: revision, epoch: 1,
-            source: "controller".into(), source_sequence: n, now_ms: 0, grant, busy_resources: Default::default(), command }).unwrap()
+            source: "controller".into(), source_sequence: n, now_ms: 0, grant, landing_holds: Default::default(), busy_resources: Default::default(), command }).unwrap()
     }
     fn cookie(&self) -> i64 { self.store.conn().query_row("PRAGMA schema_version", [], |r| r.get(0)).unwrap() }
     fn resting(&self) -> Vec<uuid::Uuid> {

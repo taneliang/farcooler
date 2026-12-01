@@ -224,7 +224,7 @@ mod tests {
         let card = svc.store.create_task(board.id, "running", Actor::User).unwrap();
         let definition = Definition::tracker("owner");
         let input = Input { schema: 1, id: "e".into(), workspace: board.id.to_string(), expected_revision: 0, epoch: 1,
-            source: "controller".into(), source_sequence: 1, now_ms: 0, grant: Grant::Controller, busy_resources: Default::default(),
+            source: "controller".into(), source_sequence: 1, now_ms: 0, grant: Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
             command: Command::Enqueue { item: card.key.clone(), policy_pin: definition.pin(), resource: "own".into(),
                 dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition } };
         assert!(svc.store.workflow_apply(&input).unwrap().result.is_ok());

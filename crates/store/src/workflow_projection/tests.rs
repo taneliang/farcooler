@@ -17,7 +17,7 @@ fn board() -> Board {
 fn input(b: &Board, id: &str, revision: u64, grant: Grant, command: Command) -> Input {
     Input { schema: 1, id: id.into(), workspace: b.ws.to_string(), expected_revision: revision, epoch: 1,
         source: "controller".into(), source_sequence: revision + 1, now_ms: 1000 + revision as i64, grant,
-        busy_resources: BTreeSet::new(), command }
+        landing_holds: Default::default(), busy_resources: BTreeSet::new(), command }
 }
 fn enqueue(b: &Board, definition: Definition) -> u64 {
     let tracker = definition.source.starts_with("tracker") || definition.is_ticket();

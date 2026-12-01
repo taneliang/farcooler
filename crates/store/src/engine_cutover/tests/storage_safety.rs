@@ -6,7 +6,7 @@ use farcooler_workflow::{Command, Definition, Grant, Input};
 
 fn enqueue(workspace: String) -> Input {
     Input {schema:1,id:"enqueue".into(),workspace,expected_revision:0,epoch:7,source:"controller".into(),source_sequence:1,now_ms:100,
-        grant:Grant::Controller,busy_resources:BTreeSet::new(),command:Command::Enqueue {item:"item".into(),definition:Definition::coding(),policy_pin:"fixture-policy".into(),resource:"resource".into(),dependencies:BTreeSet::new(),initial_candidate:None}}
+        grant:Grant::Controller,landing_holds: Default::default(), busy_resources:BTreeSet::new(),command:Command::Enqueue {item:"item".into(),definition:Definition::coding(),policy_pin:"fixture-policy".into(),resource:"resource".into(),dependencies:BTreeSet::new(),initial_candidate:None}}
 }
 fn fifo(path: &Path) {
     let path=std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();

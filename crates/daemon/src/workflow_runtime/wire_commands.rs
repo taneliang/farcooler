@@ -381,7 +381,7 @@ impl Runtime {
         let session = self.decision_session(&controller, principal)?;
         let input = |command, grant| Input { schema:1,id:id.clone(),workspace:workspace.into(),
             expected_revision:mutation.revision,epoch:mutation.epoch,source:format!("wire:{principal}"),
-            source_sequence:mutation.sequence,now_ms:now(),grant,command,busy_resources:BTreeSet::new() };
+            source_sequence:mutation.sequence,now_ms:now(),grant,command,landing_holds: Default::default(), busy_resources:BTreeSet::new() };
         let receipt = if stale {
             self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Stale))?
         } else {

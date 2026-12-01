@@ -502,7 +502,7 @@ mod tests {
             command: Command::Enqueue { item: id.into(), definition: definition.clone(),
                 policy_pin: "policy".into(), resource: id.into(), dependencies: Default::default(),
                 initial_candidate: matches!(definition.stages[0].kind, StageKind::Tracker).then(|| "candidate".into()) },
-            busy_resources: Default::default(),
+            landing_holds: Default::default(), busy_resources: Default::default(),
         };
         *state = farcooler_workflow::step(state, &input).unwrap().state;
     }

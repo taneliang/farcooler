@@ -215,7 +215,7 @@ mod refusal_tests {
         let definition = Definition::tracker("owner");
         let receipt = svc.store.workflow_apply(&Input { schema:1, id:"enqueue".into(), workspace:workspace.to_string(),
             expected_revision:0, epoch:1, source:"test".into(), source_sequence:1, now_ms:1, grant:Grant::Controller,
-            busy_resources:Default::default(), command:Command::Enqueue { item:card.key, policy_pin:definition.pin(),
+            landing_holds: Default::default(), busy_resources:Default::default(), command:Command::Enqueue { item:card.key, policy_pin:definition.pin(),
                 resource:"run".into(), dependencies:Default::default(), initial_candidate:Some(definition.pin()), definition } }).unwrap();
         assert!(receipt.result.is_ok());
         let watcher = Watcher::new(svc.clone());

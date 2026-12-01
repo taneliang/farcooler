@@ -347,7 +347,7 @@ fn a_gate_on_alices_desk(svc: &Service, workspace: Uuid, decider: &str) -> farco
     let revision = svc.store.workflow_state(&workspace.to_string()).unwrap().map_or(0, |s| s.revision);
     let input = farcooler_workflow::Input { schema: 1, id: format!("e-{}", card.key), workspace: workspace.to_string(),
         expected_revision: revision, epoch: 1, source: "controller".into(), source_sequence: revision + 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller,
-        busy_resources: Default::default(),
+        landing_holds: Default::default(), busy_resources: Default::default(),
         command: farcooler_workflow::Command::Enqueue { item: card.key.clone(), policy_pin: definition.pin(), resource: card.key.clone(),
             dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition } };
     assert!(svc.store.workflow_apply(&input).unwrap().result.is_ok());

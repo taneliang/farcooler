@@ -5,7 +5,7 @@ use rusqlite::params;
 fn synthetic_uuid() -> uuid::Uuid { uuid::Uuid::from_bytes([0x11;16]) }
 fn input(workspace:String,item:String,resource:&str) -> Input {
     Input {schema:1,id:"enqueue".into(),workspace,expected_revision:0,epoch:7,source:"controller".into(),source_sequence:1,now_ms:100,
-        grant:Grant::Controller,busy_resources:BTreeSet::new(),command:Command::Enqueue {item,definition:Definition::coding(),policy_pin:"fixture-policy".into(),resource:resource.into(),dependencies:BTreeSet::new(),initial_candidate:None}}
+        grant:Grant::Controller,landing_holds: Default::default(), busy_resources:BTreeSet::new(),command:Command::Enqueue {item,definition:Definition::coding(),policy_pin:"fixture-policy".into(),resource:resource.into(),dependencies:BTreeSet::new(),initial_candidate:None}}
 }
 #[test]
 fn engine_cutover_f02_stack_same_branch_order_and_hold_are_exact() {

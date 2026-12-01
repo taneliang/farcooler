@@ -184,7 +184,7 @@ async fn landing_fixture(service: &Service, root: &Path, workspace: Uuid) {
             source_sequence: 1,
             now_ms: now,
             grant: Grant::Controller,
-            busy_resources: Default::default(),
+            landing_holds: Default::default(), busy_resources: Default::default(),
             command: WorkflowCommand::Enqueue {
                 item: "fixture-landing".into(),
                 definition: Definition::coding(),

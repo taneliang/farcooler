@@ -9,7 +9,7 @@ fn snapshot() -> WorkflowSnapshot {
         schema:1, id:"enqueue".into(), workspace:workspace.clone(), expected_revision:0, epoch:1,
         source:"fixture".into(), source_sequence:1, now_ms:1, grant:Grant::Controller,
         command:Command::Enqueue { item:"item".into(),definition,policy_pin:"policy".into(),resource:"r".into(),
-            dependencies:Default::default(),initial_candidate:None },busy_resources:Default::default(),
+            dependencies:Default::default(),initial_candidate:None },landing_holds: Default::default(), busy_resources:Default::default(),
     }).unwrap().state;
     let context = WorkflowContext { capabilities:Capabilities { workspace,epoch:1,inspect:true,controller:true,
         decision_principal:Some("owner".into()) },binding:"generation-1".into() };
@@ -66,7 +66,7 @@ fn observed(s: &WorkflowSnapshot, command: Command, grant: Grant) -> WorkflowSna
     let mut next=s.clone();
     next.state=step(&s.state,&Input { schema:1,id:format!("observe-{}",s.state.revision),workspace:s.state.workspace.clone(),
         expected_revision:s.state.revision,epoch:s.state.epoch,source:"fixture".into(),source_sequence:s.state.revision+1,
-        now_ms:1,grant,command,busy_resources:Default::default() }).unwrap().state;
+        now_ms:1,grant,command,landing_holds: Default::default(), busy_resources:Default::default() }).unwrap().state;
     next.presentation=project(&next.state,&next.context,Style::Apple).unwrap();next
 }
 fn finish(s: &WorkflowSnapshot, candidate: &str) -> WorkflowSnapshot {

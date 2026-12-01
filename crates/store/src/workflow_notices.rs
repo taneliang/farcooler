@@ -285,7 +285,7 @@ mod tests {
     use farcooler_workflow::{Command, Definition, Grant};
     fn enqueue(workspace:&str, n:u64, policy:&str)->Input {
         Input {schema:1,id:format!("event-{n}"),workspace:workspace.into(),expected_revision:n-1,epoch:1,
-            source:"controller".into(),source_sequence:n,now_ms:0,grant:Grant::Controller,busy_resources:Default::default(),
+            source:"controller".into(),source_sequence:n,now_ms:0,grant:Grant::Controller,landing_holds: Default::default(), busy_resources:Default::default(),
             command:Command::Enqueue {item:format!("item-{n}"),definition:Definition::tracker("owner"),policy_pin:policy.into(),resource:format!("resource-{n}"),dependencies:Default::default(),initial_candidate:Some("candidate".into())}}
     }
     #[test]
@@ -327,7 +327,7 @@ mod tests {
         let claim=store.workflow_claim_effect("ws",effect,"native-fixture",running.revision,running.epoch,0,1000).unwrap().unwrap();
         assert!(store.workflow_admit_effect(&claim,1).unwrap(),"unknown informational attempt cannot gate dispatch");
         let result=Input {schema:1,id:"observe".into(),workspace:"ws".into(),expected_revision:running.revision,epoch:1,
-            source:"adapter".into(),source_sequence:1,now_ms:2,grant:Grant::Operation {effect:effect.clone(),run:item.run.clone(),fence:item.fence},busy_resources:Default::default(),
+            source:"adapter".into(),source_sequence:1,now_ms:2,grant:Grant::Operation {effect:effect.clone(),run:item.run.clone(),fence:item.fence},landing_holds: Default::default(), busy_resources:Default::default(),
             command:Command::Observe {item:"item-1".into(),effect:effect.clone(),run:item.run.clone(),fence:item.fence,
                 outcome:farcooler_workflow::Outcome::Passed(farcooler_workflow::Evidence {candidate:item.candidate.clone().unwrap(),manifest:"manifest".into(),receipt:"receipt".into(),policy_pin:item.policy_pin.clone()})}};
         assert!(store.workflow_apply(&result).unwrap().result.is_ok());

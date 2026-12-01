@@ -31,7 +31,7 @@ pub struct LandingCheck {
     pub since_ms: i64,
 }
 
-/// The wait begins once a gated push has verified its base and found its predecessor still live.
+/// A predecessor CI wait reported by older runners.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LandingCiWait {
     pub predecessor: String,

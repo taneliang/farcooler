@@ -1,17 +1,15 @@
-//! ov-1291: Nov 16's group 2924, replayed from its saved receipts. It gated on group 2895's pushed head while 2895's
-//! CI ran; that CI came back red, and the push step sent 2924 back to its base step (back edge push:1) for a second
-//! gate of the same change on the same head. Now the gated group pushes over the red head and its own CI decides.
+//! Replay the Nov 16 failure while a successor is still in its landing check.
 use std::time::Duration;
-use farcooler_workflow::{digest, Command, EffectKind, Phase, StageKind, State};
+use farcooler_workflow::{Command, EffectKind, Phase, StageKind, State};
 use super::adapters;
-use super::coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of, outbox, settled, remote_head};
+use super::coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of, outbox, remote_head};
 
 const FIXTURE: &str = include_str!("../../../../test/fixtures/landing/nov16-group2924.json");
 const PREVIOUS: [&str; 2] = ["ov-1266", "ov-1210"];
 const GATED: [&str; 3] = ["ov-1199", "ov-1267", "ov-1277"];
 
 #[tokio::test]
-async fn nov16_group2924_pushes_over_the_red_ci_it_gated_on_and_sends_nobody_back() {
+async fn a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it() {
     let fixture: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
     let names = |key: &str| -> Vec<String> { fixture[key]["members"].as_array().unwrap().iter().map(|m| m.as_str().unwrap().to_owned()).collect() };
     assert_eq!((names("previous"), names("gated")), (PREVIOUS.map(String::from).to_vec(), GATED.map(String::from).to_vec()));
@@ -40,11 +38,25 @@ async fn nov16_group2924_pushes_over_the_red_ci_it_gated_on_and_sends_nobody_bac
         receipt.write_text(json.dumps(dict(binding=binding, repository='offline/repository', run=run)))
         sys.exit(0)
 "#;
-    std::fs::write(&script, text.replace("elif stage == 'ci':\n", replayed)).unwrap();
+    let gate = r#"elif stage == 'gate':
+    control = pathlib.Path(__file__).parent
+    count = control / 'gate-count'
+    n = int(count.read_text()) + 1 if count.exists() else 1
+    count.write_text(str(n))
+    if n == 3:
+        (control / 'gate-held').touch()
+        import time
+        deadline = time.monotonic() + 15
+        while not (control / 'release-gate').exists():
+            if time.monotonic() >= deadline: sys.exit(5)
+            time.sleep(0.01)
+"#;
+    std::fs::write(&script, text.replace("elif stage == 'ci':\n", replayed)
+        .replace("elif stage == 'gate':\n", gate)).unwrap();
     let definition = batched_push(&runtime, "green", 30_000);
     // A group leaves as soon as the landing is free, so a landing ahead of 2895 holds it while 2895's two members
     // queue into one group, and 2895 holds it while 2924's three do.
-    for item in ["ahead"].iter().chain(&PREVIOUS).chain(&GATED) { at_join(&mut runtime, item, &definition).await; }
+    for item in ["ahead", "fix"].iter().chain(&PREVIOUS).chain(&GATED) { at_join(&mut runtime, item, &definition).await; }
     for item in ["ahead"].into_iter().chain(PREVIOUS) { command(&runtime, Command::Queue { item: item.into() }); }
     let state = runtime.state("w").unwrap().unwrap();
     let previous = state.items[PREVIOUS[0]].grouped_in.clone().unwrap();
@@ -57,43 +69,52 @@ async fn nov16_group2924_pushes_over_the_red_ci_it_gated_on_and_sends_nobody_bac
     let gated = state.items[GATED[0]].grouped_in.clone().unwrap();
     assert!(GATED.iter().all(|m| state.items[*m].grouped_in.as_ref() == Some(&gated)) && gated != previous, "2924 is one group of three");
 
-    // 2924 folds on 2895's head and gates while that CI runs; at its push, the CI comes back red.
     let store = runtime.store.clone();
-    let (release, watched) = (dir.path().join("release-ci"), gated.clone());
-    let remote = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.clone();
+    let control = dir.path().to_owned();
     let observer = tokio::spawn(async move {
-        loop {
-            let state = store.workflow_state("w").unwrap().unwrap();
-            let group = &state.items[&watched];
-            if group.definition.stages.get(group.stage).is_some_and(|s| s.kind == StageKind::Push) {
-                std::fs::write(&release, "red").unwrap();
-                let head = std::process::Command::new("/usr/bin/git").arg("--git-dir").arg(&remote)
-                    .args(["rev-parse", "refs/heads/main"]).output().unwrap().stdout;
-                return (group.candidate.clone(), String::from_utf8(head).unwrap().trim().to_owned());
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while !control.join("gate-held").exists() {
+            assert!(tokio::time::Instant::now() < deadline, "the second group entered its gate");
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        std::fs::write(control.join("release-ci"), "red").unwrap();
+        while phase_of(&store.workflow_state("w").unwrap().unwrap(), PREVIOUS[0]) != Some(Phase::Failed) {
+            assert!(tokio::time::Instant::now() < deadline, "the first CI settled red");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        std::fs::write(control.join("release-gate"), "go").unwrap();
     });
     runtime.continuous = true;
-    let state = until(&mut runtime, |s| GATED.iter().all(|m| phase_of(s, m) == Some(Phase::Done))).await;
-    let (gated_on, pushed) = observer.await.unwrap();
-    let gated_on = gated_on.expect("the gated group had a candidate at its push");
-    assert_eq!(adapters::git(&runtime.repository(), &["merge-base", &pushed, &gated_on]).await.unwrap(), pushed,
-        "2924 was folded and gated on top of 2895's pushed head");
-    assert!(PREVIOUS.iter().all(|m| phase_of(&state, m) == Some(Phase::Failed)), "2895's own red CI still fails 2895");
+    let state = until(&mut runtime, |s| s.items[&gated].landing_hold().is_some()).await;
+    observer.await.unwrap();
+    assert_eq!(state.items[&gated].definition.stages[state.items[&gated].stage].kind, StageKind::Push);
+    let broken = remote_head(&runtime).await;
+    assert_eq!(state.items[&previous].pushed.as_deref(), Some(broken.as_str()));
+    assert_eq!(state.items[&previous].handed, PREVIOUS);
+    assert!(PREVIOUS.iter().all(|m| phase_of(&state, m) == Some(Phase::Failed)));
+    assert!(GATED.iter().all(|m| phase_of(&state, m) == Some(Phase::Joined)));
 
-    let bases = runtime.store.workflow_outbox("w").unwrap().iter().filter(|s|
-        s.effect.item == gated && s.effect.kind == EffectKind::Execute(StageKind::AwaitBase)).count();
-    assert_eq!(bases, 1, "no back edge from the push to the base step, so no second gate");
-    let gates = runtime.store.workflow_outbox("w").unwrap().iter().filter(|s|
+    let plan_state: State = serde_json::from_value(runtime.read_plan_get("w").unwrap()["state"].clone()).unwrap();
+    use farcooler_client::workflow_presentation::{Capabilities, Style, project};
+    let plan = project(&plan_state, &Capabilities { workspace: "w".into(), epoch: plan_state.epoch,
+        inspect: true, controller: true, decision_principal: None }, Style::Material).unwrap();
+    let group = plan.landing_groups.iter().find(|g| g.id == gated).unwrap();
+    assert!(group.step.contains(&format!("Main CI is red at {}", &broken[..12])), "{}", group.step);
+    assert!(group.step.contains("marked red-main fix"));
+    assert_eq!(plan.landing_groups.iter().find(|g| g.id == previous).unwrap().members, PREVIOUS);
+
+    assert!(command(&runtime, Command::SetRedMainFix { item: "fix".into(), enabled: true }).result.is_ok());
+    assert!(command(&runtime, Command::Queue { item: "fix".into() }).result.is_ok());
+    let state = until(&mut runtime, |s| GATED.iter().all(|m| phase_of(s, m) == Some(Phase::Done))).await;
+    assert_eq!(phase_of(&state, "fix"), Some(Phase::Done));
+    assert!(state.red_main_fix.is_none());
+    let fix_sha = super::coding_verbs_tests::candidate_of(&state, "fix").unwrap();
+    let remote = &runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository;
+    let latest = remote_head(&runtime).await;
+    assert_ne!(latest, fix_sha);
+    adapters::git(remote, &["merge-base", "--is-ancestor", fix_sha, &latest]).await.unwrap();
+    let gates = runtime.store.workflow_outbox("w").unwrap().into_iter().filter(|s|
         s.effect.item == gated && s.effect.kind == EffectKind::Execute(StageKind::Run)).count();
-    assert_eq!(gates, 1, "the change is gated once");
-    let push = runtime.store.workflow_outbox("w").unwrap().into_iter().rev().find(|s|
-        s.effect.item == gated && s.effect.kind == EffectKind::Execute(StageKind::Push)).unwrap();
-    let fact: serde_json::Value = serde_json::from_slice(&std::fs::read(runtime.root.join("receipts")
-        .join(format!("{}.verb.json", digest(&push.effect)))).unwrap()).unwrap();
-    assert_eq!((fact["label"].as_str(), &fact["detail"]["red_base"]), (Some("passed"), &true.into()), "the push says it went over a red head");
-    assert_eq!(remote_head(&runtime).await, gated_on, "2924's gated candidate is what landed");
-    assert_eq!(settled(&runtime, StageKind::AwaitCi)["label"].as_str(), Some("passed"), "2924's own CI decided");
-    assert_eq!(outbox(&runtime, StageKind::Build), 1 + PREVIOUS.len() + GATED.len(), "no member was sent back to build");
+    assert_eq!(gates, 2, "the fix moved main, so the held group rechecked on the new base");
+    assert_eq!(outbox(&runtime, StageKind::Build), 2 + PREVIOUS.len() + GATED.len());
 }

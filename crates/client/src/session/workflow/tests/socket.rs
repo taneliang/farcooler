@@ -112,7 +112,7 @@ async fn landing_group_reaches_the_plan_over_the_socket() {
             let receipt = store.workflow_apply(&Input { schema: 1, id: format!("seed-group-{index}"),
                 workspace: workspace.to_string(), expected_revision: state.revision, epoch: 1,
                 source: "fixture".into(), source_sequence: index + 1, now_ms: 1000,
-                grant, command, busy_resources: Default::default() }).unwrap();
+                grant, command, landing_holds: Default::default(), busy_resources: Default::default() }).unwrap();
             assert!(receipt.result.is_ok(), "{receipt:?}");
         }
     }).await;

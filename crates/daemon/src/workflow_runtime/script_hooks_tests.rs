@@ -124,7 +124,7 @@ async fn script_hooks_changed_script_falls_back_and_retry_budget_remains_authori
     let item = &state.items["coding"];
     let call = item.deciding.as_ref().unwrap().input.call.clone();
     let input = Input { schema: 1, id: "exhausted".into(), workspace: "w".into(), expected_revision: state.revision,
-        epoch: state.epoch, source: "test".into(), source_sequence: 1, now_ms: 20, busy_resources: BTreeSet::new(),
+        epoch: state.epoch, source: "test".into(), source_sequence: 1, now_ms: 20, landing_holds: Default::default(), busy_resources: BTreeSet::new(),
         grant: Grant::Operation { effect: item.pending.clone().unwrap(), run: item.run.clone(), fence: item.fence },
         command: Command::Decide { item: "coding".into(), call: call.clone(), fence: item.fence, policy_pin: item.policy_pin.clone(),
             result: HookResult::Receipt { manifest: "m".into(), raw: serde_json::json!({"schema":"hook-decision/v1","call":call,"decision":"retry"}).to_string() } } };

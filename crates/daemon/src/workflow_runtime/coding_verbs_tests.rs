@@ -962,11 +962,10 @@ async fn a_ci_wait_that_names_its_own_workflow_again_or_nothing_sound_is_refused
     assert_eq!(super::coding_verbs::combined(&[]), farcooler_store::board_ci::CiStatus::Unknown);
 }
 
-/// ov-1209: a controlled first CI stays pending until the second gate has run. The remote must
-/// stay at the first push in that interval. A red first CI still lets the second group push, since it
-/// was gated on top of that red head, and its own CI decides (ov-1291).
+/// The successor's green run may finish first. It settles its own group,
+/// while the older group still awaits the verdict pinned to its pushed SHA.
 #[tokio::test]
-async fn gated_group_reports_its_predecessor_ci_wait_and_pushes_even_if_ci_is_red() {
+async fn two_gated_groups_push_while_the_first_ci_runs() {
     for red in [true, false] {
         let (dir, mut runtime) = lander("pass").await;
         let script = dir.path().join("adapter.py");
@@ -988,103 +987,62 @@ async fn gated_group_reports_its_predecessor_ci_wait_and_pushes_even_if_ci_is_re
         command(&runtime, Command::Queue { item: "two".into() });
         let state = runtime.state("w").unwrap().unwrap();
         let first_group = state.items["one"].grouped_in.clone().unwrap();
-        let previous_number = first_group.split('-').nth(1).unwrap().parse::<u64>().unwrap();
-        let second = state.items["two"].grouped_in.clone().unwrap();
+        let second_group = state.items["two"].grouped_in.clone().unwrap();
         let store = runtime.store.clone();
         let release = dir.path().join("release-ci");
-        let first_ci = dir.path().join("first-ci");
-        let remote = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.clone();
-        let second_id = second.clone();
-        let recovery = runtime.exec.clone();
-        let mut observer = tokio::spawn(async move {
-            let deadline = std::time::Instant::now() + Duration::from_secs(20);
-            loop {
-                let state = store.workflow_state("w").unwrap().unwrap();
-                let second = &state.items[&second_id];
-                if second.definition.stages.get(second.stage).is_some_and(|s| s.kind == StageKind::Push) {
-                    // Push does its Git preflight after entering the stage. Read the wait once that
-                    // preflight has finished, with the first CI still held by the fixture.
-                    let expected = format!("Waiting for CI run 73 on landing group {previous_number}");
-                    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-                    let get = loop {
-                        let get = recovery.read_get("w").unwrap();
-                        let text = &get["state"]["items"][&second_id]["execution"]["text"];
-                        if text.as_str().is_some_and(|text| text.contains(&expected))
-                            || tokio::time::Instant::now() >= deadline
-                        {
-                            break get;
-                        }
-                        tokio::time::sleep(Duration::from_millis(20)).await;
-                    };
-                    let first = std::fs::read_to_string(&first_ci).unwrap();
-                    assert_eq!(adapters::git(&remote, &["rev-parse", "refs/heads/main"]).await.unwrap(), first,
-                        "the second gate finished while the first CI was pending, without a second push");
-                    let plan_state: State = serde_json::from_value(recovery.read_plan_get("w").unwrap()["state"].clone()).unwrap();
-                    use farcooler_client::workflow_presentation::{Capabilities, Style, project};
-                    let plan = project(&plan_state, &Capabilities {
-                        workspace: "w".into(), epoch: plan_state.epoch, inspect: true,
-                        controller: true, decision_principal: None,
-                    }, Style::Material).unwrap();
-                    let mut fixture: serde_json::Value = serde_json::from_str(
-                        include_str!("../../../../test/fixtures/landing-queue.json")).unwrap();
-                    fixture["request"]["plan"]["workflow"] = serde_json::to_value(plan).unwrap();
-                    fixture["request"]["plan"]["now_ms"] = (now() + 125_000).into();
-                    let plan: serde_json::Value = serde_json::from_str(
-                        &farcooler_client::plan_view::json(&fixture["request"].to_string())).unwrap();
-                    let row = plan["view"]["landingGroups"].as_array().unwrap().iter()
-                        .find(|row| row["id"] == second_id).unwrap();
-                    let needs_you = crate::engine_stuck::list();
-                    let get_text = get["state"]["items"][&second_id]["execution"]["text"].as_str().unwrap();
-                    assert!(get_text.contains(&expected) && get_text.contains("Waited ")
-                        && row["lines"][0].as_str().is_some_and(|line| line.contains(&expected))
-                        && row["lines"][1] == "2 min in this step"
-                        && needs_you.iter().any(|row| row.item == second_id
-                            && row.question.contains(&expected) && row.question.contains("Waited ")),
-                        "Get: {get_text}; Plan: {row}; Needs You: {needs_you:?}");
-                    let stored = store.workflow_outbox("w").unwrap().into_iter().find(|s|
-                        s.active && s.effect.item == second_id && s.effect.kind == EffectKind::Execute(StageKind::Push)).unwrap();
-                    let binding = Binding::new("w", &stored.effect, stored.resource_generation.unwrap(), second.iteration,
-                        &recovery.item_base("w", &stored.effect).unwrap());
-                    assert!(matches!(recovery.reconcile_verb(&binding, &StageKind::Push).await.unwrap(), Outcome::Interrupted),
-                        "recovery during the pre-send CI wait must safely resume, without spending an attempt");
-                    assert!(!recovery.remote_log(&binding).exists(), "no push process started during the wait");
-                    return true;
-                }
-                if std::time::Instant::now() >= deadline {
-                    std::fs::write(&release, "go").unwrap();
-                    return false;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+        let observer = tokio::spawn(async move {
+            let observed = wait_until_async!(tokio::time::Instant::now() + Duration::from_secs(20),
+                Duration::from_millis(20), async || {
+                    let state = store.workflow_state("w").unwrap().unwrap();
+                    phase_of(&state, "two") == Some(Phase::Done)
+                        && phase_of(&state, "one") == Some(Phase::Joined)
+                });
+            std::fs::write(release, "go").unwrap();
+            observed
         });
         runtime.continuous = true;
-        let overlapped = tokio::select! {
-            result = &mut observer => result.unwrap(),
-            result = runtime.pump(2) => { result.unwrap(); panic!("CI finished before the restart"); }
-        };
-        assert!(overlapped, "the next group must finish its gate before the previous CI is released");
-        // Drop the live futures as a daemon crash would, then recover from the admitted effects.
-        let root = runtime.root.clone(); drop(runtime);
-        assert!(!crate::engine_stuck::list().iter().any(|row| row.item == second));
-        let mut runtime = Runtime::open(&root).unwrap();
-        std::fs::write(dir.path().join("release-ci"), "go").unwrap();
-        runtime.continuous = true;
-        let state = until(&mut runtime, |s| phase_of(s, "two") == Some(Phase::Done)).await;
-        assert_eq!(phase_of(&state, "two"), Some(Phase::Done));
-        let bases = runtime.store.workflow_outbox("w").unwrap().iter().filter(|s|
-            s.effect.item == second && s.effect.kind == EffectKind::Execute(StageKind::AwaitBase)).count();
-        assert_eq!(bases, 1, "a red previous CI doesn't send the gated group back to its base step");
-        assert_eq!(outbox(&runtime, StageKind::Push), 3, "only the interrupted pre-send effect was retried");
-        assert_eq!(settled(&runtime, StageKind::Push).pointer("/detail/red_base").is_some(), red, "the push says it went over a red head");
-        assert_eq!(outbox(&runtime, StageKind::Build), 2, "no member was sent back to build");
-        let sends = std::fs::read_dir(runtime.root.join("receipts")).unwrap().filter(|e|
-            e.as_ref().unwrap().path().to_string_lossy().ends_with(".push-process.json")).count();
-        assert_eq!(sends, 2, "exactly one actual push per group, including after recovery");
+        runtime.pump(2).await.unwrap();
+        assert!(observer.await.unwrap(), "the second group must push and settle while the first run is still pending");
+        let state = runtime.state("w").unwrap().unwrap();
+        let first_sha = std::fs::read_to_string(dir.path().join("first-ci")).unwrap();
+        let second_sha = remote_head(&runtime).await;
+        assert_ne!(first_sha, second_sha);
+        let remote = &runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository;
+        adapters::git(remote, &["merge-base", "--is-ancestor", &first_sha, &second_sha]).await.unwrap();
+        assert_eq!(candidate_of(&state, "two"), Some(second_sha.as_str()));
+        assert_eq!(phase_of(&state, "one"), Some(if red { Phase::Failed } else { Phase::Done }));
+        assert_eq!(candidate_of(&state, "one"), Some(first_sha.as_str()));
+        if red {
+            let failed = &state.items[&first_group];
+            assert_eq!(failed.pushed.as_deref(), Some(first_sha.as_str()));
+            assert_eq!(failed.handed, ["one"], "red CI keeps the tickets from its own push");
+            assert!(failed.group_failure.as_ref().unwrap().first_line.contains("CI run 73"));
+        }
+        assert_eq!(phase_of(&state, &second_group), Some(Phase::Done));
+        assert!(runtime.store.workflow_landing_holds().unwrap().is_empty(),
+            "a delayed red for an older commit cannot override a green on the newer commit");
+        assert_eq!(outbox(&runtime, StageKind::Push), 2);
+        let events = runtime.store.workflow_events("w").unwrap();
+        let effects = runtime.store.workflow_outbox("w").unwrap();
+        for group in [&first_group, &second_group] {
+            let passed_at = |kind| {
+                let kind = EffectKind::Execute(kind);
+                let effect = effects.iter().find(|s| &s.effect.item == group
+                    && s.effect.kind == kind).unwrap();
+                events.iter().find_map(|event| match &event.command {
+                    Command::Observe { effect: id, outcome: Outcome::Passed(_), .. }
+                        if id == &effect.effect.id => Some(event.now_ms),
+                    _ => None,
+                }).unwrap()
+            };
+            let elapsed_ms = passed_at(StageKind::Push) - passed_at(StageKind::Run);
+            println!("Landing {group}, first CI ends red={red}: check passed to confirmed push {elapsed_ms} ms");
+        }
         let mut replay = State::empty("w".into(), state.epoch);
-        for event in runtime.store.workflow_events("w").unwrap() {
+        for event in events {
             replay = farcooler_workflow::step(&replay, &event).unwrap().state;
         }
-        assert_eq!(replay, state, "the resource handoff and red-CI retry replay exactly");
+        assert_eq!(replay, state);
     }
 }
 

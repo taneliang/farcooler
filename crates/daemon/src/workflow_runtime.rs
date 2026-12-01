@@ -560,7 +560,7 @@ impl Runtime {
         let receipt = self.store.workflow_apply_by(&Input { schema: 1, id: request.id, workspace: request.workspace,
             expected_revision: request.expected_revision, epoch, source: source.into(),
             source_sequence: request.sequence, now_ms, grant, command: request.command,
-            busy_resources: BTreeSet::new() }, by)?;
+            landing_holds: Default::default(), busy_resources: BTreeSet::new() }, by)?;
         if let Some(wake) = &self.notice_wake { wake.notify_one(); }
         Ok(receipt)
     }
@@ -638,18 +638,6 @@ impl Runtime {
         };
         let mut count = 0;
         let workspaces = self.store.workflow_workspaces()?;
-        let mut occupancy = Vec::new();
-        let mut priority_landing = None;
-        for workspace in &workspaces {
-            if let Some(state) = self.state(workspace)? {
-                if let Some((id, group)) = state.waiting_red_main_landing() {
-                    priority_landing = Some((workspace.clone(), id.to_owned(), group.resource.clone()));
-                }
-                for (id, item) in state.items.iter().filter(|(_, i)| owns_resource(i)) {
-                    occupancy.push((workspace.clone(), id.clone(), item.resource.clone(), item.run.clone()));
-                }
-            }
-        }
         // Recover interrupted cleanup and retain output cleanup intents before starting effects.
         let mut recover_trees = !self.trees_recovered;
         if recover_trees {
@@ -658,17 +646,6 @@ impl Runtime {
             tokio::task::spawn_blocking(move || exec.recover_trees(&boards))
                 .await.map_err(|_| Error::Refused("cleanup recovery worker failed"))?;
             self.trees_recovered = true;
-        }
-        let fingerprint = digest(&(occupancy, priority_landing));
-        let released_or_recovered = self.last_occupancy.as_ref() != Some(&fingerprint);
-        self.last_occupancy = Some(fingerprint);
-        for workspace in &workspaces {
-            if !self.service_mode { self.refresh_groups(workspace, now_ms)?; }
-            let state = self.state(workspace)?.ok_or(Error::Refused("missing state"))?;
-            if released_or_recovered && state.items.values().any(|i| i.phase == Phase::Blocked) {
-                // Store stamps actual cross-workspace occupancy in the same transaction.
-                self.internal(workspace, Command::Advance, Grant::Controller, clock())?;
-            }
         }
         // Nobody can decide a run on a board that was deleted, so it stops, with the reason on the run (ov-1047).
         for workspace in &workspaces {
@@ -915,6 +892,39 @@ impl Runtime {
         self.places().waiting = waiting;
         result
     }
+    fn advance_blocked(&mut self, workspaces: &[String], now_ms: i64) -> Result<()> {
+        let mut occupancy = Vec::new();
+        let mut priority_landing = None;
+        let mut held_targets_possible = false;
+        let mut blocked_boards = Vec::new();
+        for workspace in workspaces {
+            if let Some(state) = self.state(workspace)? {
+                let waiting_landing = state.items.values().any(|i| i.group_of.is_some()
+                    && matches!(i.phase, Phase::Blocked | Phase::WaitingApproval));
+                if waiting_landing || state.items.values().any(|i| i.phase == Phase::Blocked) {
+                    blocked_boards.push(workspace);
+                }
+                held_targets_possible |= waiting_landing;
+                if let Some((id, group)) = state.waiting_red_main_landing() {
+                    priority_landing = Some((workspace.clone(), id.to_owned(), group.resource.clone()));
+                }
+                for (id, item) in state.items.iter().filter(|(_, i)| owns_resource(i)) {
+                    occupancy.push((workspace.clone(), id.clone(), item.resource.clone(), item.run.clone()));
+                }
+            }
+        }
+        let holds = if held_targets_possible { self.store.workflow_landing_holds()? } else { Default::default() };
+        let fingerprint = digest(&(occupancy, priority_landing, holds));
+        let released_or_recovered = self.last_occupancy.as_ref() != Some(&fingerprint);
+        self.last_occupancy = Some(fingerprint);
+        if released_or_recovered {
+            for workspace in blocked_boards {
+                // Store stamps actual cross-workspace occupancy in the same transaction.
+                self.internal(workspace, Command::Advance, Grant::Controller, now_ms)?;
+            }
+        }
+        Ok(())
+    }
     async fn launch_ready_noting(&mut self, workspaces: &[String], now_ms: i64, running: &mut Vec<Running>,
         futures: &mut Vec<Slot>, count: &mut usize, waiting: &mut Vec<Placed>) -> Result<()>
     {
@@ -922,6 +932,8 @@ impl Runtime {
             if self.adopt_publication(workspace, now_ms)? { *count += 1; }
             self.refresh_groups(workspace, now_ms)?;
         }
+        // A green verdict can release a group while older CI jobs keep the sweep open.
+        self.advance_blocked(workspaces, now_ms)?;
         // Passive waiting branches used to ask the remote on every dispatch
         // turn. An explicit Queue still verifies the current head immediately.
         let at = tokio::time::Instant::now();

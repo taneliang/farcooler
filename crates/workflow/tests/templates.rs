@@ -103,7 +103,7 @@ impl Walk {
     fn new() -> Self { Self { state: State::empty("workspace".into(), 1), now: 1000, visited: vec![] } }
     fn input(&self, command: Command, grant: Grant) -> Input {
         let s = &self.state;
-        Input { busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1), workspace: s.workspace.clone(),
+        Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1), workspace: s.workspace.clone(),
             expected_revision: s.revision, epoch: s.epoch, source: "fixture".into(), source_sequence: s.revision + 1,
             now_ms: self.now, grant, command }
     }

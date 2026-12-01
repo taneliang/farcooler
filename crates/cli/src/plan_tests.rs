@@ -647,7 +647,7 @@ async fn the_plan_names_the_landing_ci_wait_in_text_and_json() {
     let mut state = step(&state, &Input {
         schema: 1, id: "test".into(), workspace, expected_revision: 0, epoch: 1,
         source: "test".into(), source_sequence: 1, now_ms: NOW - 10 * 60_000,
-        grant: Grant::Controller, busy_resources: Default::default(),
+        grant: Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: Command::Enqueue { item: "ov-1".into(), definition: Definition::coding(), policy_pin: "pin".into(),
             resource: "test".into(), initial_candidate: None, dependencies: Default::default() },
     }).unwrap().state;

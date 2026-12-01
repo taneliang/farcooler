@@ -140,7 +140,7 @@ mod tests {
             let tree=store.create_worktree(repo,"topic","/isolated",false).unwrap();
             let definition=Definition::tracker("owner");
             let input=Input {schema:1,id:"e".into(),workspace:workspace.id.to_string(),expected_revision:0,epoch:1,
-                source:"controller".into(),source_sequence:1,now_ms:0,grant:Grant::Controller,busy_resources:Default::default(),
+                source:"controller".into(),source_sequence:1,now_ms:0,grant:Grant::Controller,landing_holds: Default::default(), busy_resources:Default::default(),
                 command:Command::Enqueue {item:task.key.clone(),policy_pin:definition.pin(),resource:"own".into(),
                     dependencies:Default::default(),initial_candidate:Some(definition.pin()),definition}};
             let gate=std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -170,7 +170,7 @@ mod legacy_first_tests {
         let tree=store.create_worktree(repo,"topic","/isolated",false).unwrap();
         store.create_terminal_for_task(tree.id,"worker","claude",TerminalIntent::Running,80,24,Some(task.id)).unwrap();
         let definition=Definition::tracker("owner");let input=Input {schema:1,id:"e".into(),workspace:workspace.id.to_string(),expected_revision:0,epoch:1,
-            source:"controller".into(),source_sequence:1,now_ms:0,grant:Grant::Controller,busy_resources:Default::default(),
+            source:"controller".into(),source_sequence:1,now_ms:0,grant:Grant::Controller,landing_holds: Default::default(), busy_resources:Default::default(),
             command:Command::Enqueue {item:task.key,policy_pin:definition.pin(),resource:"own".into(),dependencies:Default::default(),initial_candidate:Some(definition.pin()),definition}};
         let receipt=store.workflow_apply(&input).unwrap();assert_eq!(receipt.result,Err(Refusal::Resource));
         assert!(store.workflow_outbox(&input.workspace).unwrap().is_empty());
@@ -188,7 +188,7 @@ mod alias_tests {
         let definition = Definition::tracker("alias-owner");
         Input { schema:1, id:"alias".into(), workspace:workspace.to_string(), expected_revision:0,
             epoch:1, source:"controller".into(), source_sequence:1, now_ms:0,
-            grant:Grant::Controller, busy_resources:Default::default(), command:Command::Enqueue {
+            grant:Grant::Controller, landing_holds: Default::default(), busy_resources:Default::default(), command:Command::Enqueue {
                 item, policy_pin:definition.pin(), resource:"alias-resource".into(), dependencies:Default::default(),
                 initial_candidate:Some(definition.pin()), definition } }
     }

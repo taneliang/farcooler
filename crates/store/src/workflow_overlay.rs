@@ -127,7 +127,8 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
             group: id.clone(), name,
             tickets: item.members.iter().map(|m| &m.item).chain(&item.handed).filter_map(|i| task_of(i)).collect(),
             after_push: sha.is_some(), pushed_sha: sha, since: if item.since_ms > 0 { item.since_ms } else { since(id) },
-            reason: item.failed_reason().or_else(|| item.landing_ci.as_ref().and_then(LandingCi::note)), phase: item.phase.clone(), verb: item.definition.stages.get(item.stage).map(|s| s.kind.clone()),
+            reason: item.failed_reason().or_else(|| item.landing_hold().map(str::to_owned))
+                .or_else(|| item.landing_ci.as_ref().and_then(LandingCi::note)), phase: item.phase.clone(), verb: item.definition.stages.get(item.stage).map(|s| s.kind.clone()),
         }
     }).collect();
     // A group that landed has left live state; its archive entry keeps what the board draws.
@@ -207,7 +208,11 @@ impl Store {
                 .and_then(|v| v.get("now_ms").and_then(serde_json::Value::as_i64))
                 .unwrap_or(0)
         };
-        Ok((groups_in(&state, &|item| owned.get(item).copied(), &moved), main_ci_in(&state)))
+        let main = crate::workflow::landing_ci::verdicts(&conn, Some(&state.workspace), None)
+            .map_err(|e| { tracing::warn!(error = %e, "landing CI verdict unreadable"); farcooler_core::DomainError::OperationFailed })?.into_iter().next()
+            .map(|v| MainLandingCi { sha: v.sha, since: v.ci.observed_ms(), result: v.ci })
+            .or_else(|| main_ci_in(&state));
+        Ok((groups_in(&state, &|item| owned.get(item).copied(), &moved), main))
     }
 
     /// Every board's pushed group commits, for the CI watch to read (`ci_watch::wanted`).

@@ -180,7 +180,7 @@ async fn fixture() -> (Harness, ReviewFixture) {
                     dependencies: Default::default(),
                     initial_candidate: Some(head),
                 },
-                busy_resources: Default::default(),
+                landing_holds: Default::default(), busy_resources: Default::default(),
             })
             .unwrap();
         assert!(receipt.result.is_ok(), "{receipt:?}");

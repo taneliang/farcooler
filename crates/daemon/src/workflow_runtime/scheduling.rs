@@ -156,7 +156,7 @@ impl Runtime {
                 let input = Input { schema: 1, id: format!("runtime:{}", Uuid::now_v7()), workspace: workspace.clone(),
                     expected_revision: state.revision, epoch: state.epoch, source: "runtime".into(),
                     source_sequence: state.source_sequences.get("runtime").copied().unwrap_or(0) + 1,
-                    now_ms, grant: Grant::Controller, command, busy_resources: BTreeSet::new() };
+                    now_ms, grant: Grant::Controller, command, landing_holds: Default::default(), busy_resources: BTreeSet::new() };
                 let before = state.items.values().filter(|i| active(i)).count();
                 // The store supplies the state it committed: no per-item aggregate reload or speculative local reducer.
                 let applied = self.store.workflow_apply_snapshot(&input);
@@ -877,7 +877,7 @@ mod tests {
         let sample = |definition: Definition| Input { schema: 1, id: format!("runtime:{}", Uuid::nil()), workspace: "w".into(),
             expected_revision: state.revision + 1, epoch: state.epoch, source: "runtime".into(),
             source_sequence: state.source_sequences.get("runtime").copied().unwrap_or(0) + 1,
-            now_ms: 100, grant: Grant::Controller, busy_resources: BTreeSet::new(),
+            now_ms: 100, grant: Grant::Controller, landing_holds: Default::default(), busy_resources: BTreeSet::new(),
             command: Command::Start { start_load: None, item: "a".into(), policy_pin: definition.pin(),
                 resource: Exec::item_resource("w", "a"), dependencies: definition.start_policy.as_ref().unwrap().dependencies["a"].clone(),
                 initial_candidate: None, models: Default::default(), tree: None, with: vec![], definition } };

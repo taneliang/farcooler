@@ -210,7 +210,7 @@ async fn removing_the_member_a_run_waits_on_keeps_it_waiting_and_says_so_on_its_
     // Enqueued straight into the store, as an engine-owned card is, under a gate naming Alice.
     let definition = Definition::tracker("member:alice");
     let input = farcooler_workflow::Input { schema: 1, id: "e".into(), workspace: workspace.to_string(), expected_revision: 0, epoch: 1,
-        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller, busy_resources: Default::default(),
+        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: farcooler_workflow::Command::Enqueue { item: card.key.clone(), policy_pin: definition.pin(), resource: "own".into(),
             dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition } };
     assert!(svc.store.workflow_apply(&input).unwrap().result.is_ok());
@@ -242,7 +242,7 @@ async fn a_run_that_reaches_a_removed_member_later_is_told_now() {
     let card = svc.store.create_task(workspace, "Ask the owner, then Alice", Actor::User).unwrap();
     let definition = owner_then("member:alice");
     let input = farcooler_workflow::Input { schema: 1, id: "e".into(), workspace: w.clone(), expected_revision: 0, epoch: 1,
-        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller, busy_resources: Default::default(),
+        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: farcooler_workflow::Command::Enqueue { item: card.key.clone(), policy_pin: definition.pin(), resource: "own".into(),
             dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition } };
     assert!(svc.store.workflow_apply(&input).unwrap().result.is_ok());
@@ -295,7 +295,7 @@ async fn deleting_a_board_frees_the_handles_its_workflow_held() {
     let definition = Definition::tracker("member:alice");
     for (n, workspace) in [board.id, other.id].into_iter().enumerate() {
         let input = farcooler_workflow::Input { schema: 1, id: "e".into(), workspace: workspace.to_string(), expected_revision: 0, epoch: 1,
-            source: "controller".into(), source_sequence: 1 + n as u64, now_ms: 0, grant: farcooler_workflow::Grant::Controller, busy_resources: Default::default(),
+            source: "controller".into(), source_sequence: 1 + n as u64, now_ms: 0, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
             command: farcooler_workflow::Command::Enqueue { item: "x".into(), policy_pin: definition.pin(), resource: format!("own{n}"),
                 dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition: definition.clone() } };
         assert!(svc.store.workflow_apply(&input).unwrap().result.is_ok());

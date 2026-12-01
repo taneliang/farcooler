@@ -1,0 +1,52 @@
+use super::{dependency_done, enter, launch, owns_resource};
+use crate::{Effect, Input, Item, Phase, Refusal, StageKind, State};
+
+pub(super) fn advance(next: &mut State, input: &Input, effects: &mut Vec<Effect>) -> Result<(), Refusal> {
+    // A held group has no target claim. A marked fix can take it, including
+    // when a different group finished its check before CI turned red.
+    let landing_holds: Vec<_> = next.items.iter().filter(|(_, i)| matches!(i.phase, Phase::Blocked | Phase::WaitingApproval)
+        && i.group_of.is_some() && i.deciding.is_none())
+        .map(|(id, i)| (id.clone(), landing_hold(next, i, input).map(str::to_owned))).collect();
+    for (id, hold) in landing_holds {
+        let group = next.items.get_mut(&id).ok_or(Refusal::Missing)?;
+        if hold.is_some() { group.phase = Phase::Blocked; }
+        if hold.is_some() || group.landing_hold().is_some() {
+            group.failure = hold;
+        }
+    }
+    // Completion of a prerequisite can release blocked work without another controller command.
+    let mut ready_ids: Vec<_> = next.items.iter().filter(|(_, i)| i.phase == Phase::Blocked && ready(next, i, input))
+        .map(|(id, _)| id.clone()).collect();
+    if let Some((id, _)) = next.waiting_red_main_landing()
+        && let Some(index) = ready_ids.iter().position(|ready| ready == id)
+    {
+        ready_ids[..=index].rotate_right(1);
+    }
+    for id in ready_ids {
+        let mut item = next.items.remove(&id).ok_or(Refusal::Missing)?;
+        // Earlier eligible items may have acquired this resource during this sweep.
+        if !ready(next, &item, input) { next.items.insert(id, item); continue; }
+        // A held Push already passed any approval and keeps the gated tree.
+        if item.group_of.is_some() && item.definition.stages[item.stage].kind == StageKind::Push && item.wait_since.is_some() {
+            launch(&mut item, &id, input, effects)?;
+        } else {
+            enter(&mut item, &id, input, effects)?;
+        }
+        next.items.insert(id, item);
+    }
+    Ok(())
+}
+
+fn landing_hold<'a>(state: &State, item: &Item, input: &'a Input) -> Option<&'a str> {
+    if item.group_of.is_none() || item.pushed.is_some() || state.is_red_main_fix_group(item) {
+        return None;
+    }
+    input.landing_holds.get(&item.resource).map(String::as_str)
+}
+
+pub(super) fn ready(state: &State, item: &Item, input: &Input) -> bool {
+    if item.deciding.is_some() { return false; }
+    if input.busy_resources.contains(&item.resource) || landing_hold(state, item, input).is_some() { return false; }
+    item.dependencies.iter().all(|d| dependency_done(state, d))
+        && !state.items.values().any(|i| owns_resource(i) && i.resource == item.resource)
+}

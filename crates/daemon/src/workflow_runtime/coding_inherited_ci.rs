@@ -314,13 +314,14 @@ else:
         until(&mut runtime, |s| phase_of(s, "breaker") == Some(Phase::Failed)).await;
         let root_red = remote_head(&runtime).await;
         let new_failure = new_failure_step.is_some();
-        let expected = if new_failure { Phase::Failed } else { Phase::Done };
         let tickets: &[&str] = if new_failure { &["later"] } else { &["later", "third"] };
         for ticket in tickets {
             at_join(&mut runtime, ticket, &definition).await;
+            assert!(command(&runtime, Command::SetRedMainFix { item: (*ticket).into(), enabled: true }).result.is_ok());
             command(&runtime, Command::Queue { item: (*ticket).into() });
             let state = until(&mut runtime, |s| matches!(phase_of(s, ticket), Some(Phase::Done | Phase::Failed))).await;
-            assert_eq!(phase_of(&state, ticket), Some(expected.clone()), "{ticket}");
+            assert_eq!(phase_of(&state, ticket), Some(Phase::Failed), "{ticket}");
+            assert!(command(&runtime, Command::SetRedMainFix { item: (*ticket).into(), enabled: false }).result.is_ok());
             assert_ne!(remote_head(&runtime).await, root_red);
             assert_eq!(phase_of(&state, "breaker"), Some(Phase::Failed));
             let fact = settled(&runtime, StageKind::AwaitCi);
@@ -329,20 +330,20 @@ else:
                 assert_eq!(fact["label"], "rejected");
                 assert!(fact["detail"]["landing_ci"]["Red"]["inherited"].is_null());
             } else {
-                assert_eq!(fact["label"], "passed");
-                let note = state.items[*ticket].landing_ci.as_ref().and_then(LandingCi::note).unwrap();
+                assert_eq!(fact["label"], "rejected");
+                let verdict: LandingCi = serde_json::from_value(fact["detail"]["landing_ci"].clone()).unwrap();
+                let note = verdict.note().unwrap();
                 for &(step, binary, test_count) in steps {
                     for test in ["tests::one", "tests::two"].into_iter().take(test_count) {
                         assert!(note.contains(&format!("{job} / {step} — {binary} {test}")), "{note}");
                     }
                 }
-                assert_eq!(state.items[*ticket].landed.as_deref(), Some(remote_head(&runtime).await.as_str()));
             }
         }
     }
 
     #[tokio::test]
-    async fn a_red_main_only_fails_the_ticket_that_broke_it() {
+    async fn a_matching_red_run_records_the_inherited_failure() {
         exercise(None, "Rust tests (1/4)", &[SHARD]).await;
     }
 
@@ -352,12 +353,12 @@ else:
     }
 
     #[tokio::test]
-    async fn an_inherited_failure_in_the_linux_tailcat_step_still_lands() {
+    async fn an_inherited_failure_in_the_linux_tailcat_step_is_attributed() {
         exercise(None, "Rust (ubuntu-24.04)", &[TAILCAT]).await;
     }
 
     #[tokio::test]
-    async fn an_inherited_single_test_failure_still_lands() {
+    async fn an_inherited_single_test_failure_is_attributed() {
         exercise(None, "Rust (ubuntu-24.04)", &[SINGLE_TEST]).await;
     }
 
@@ -367,7 +368,7 @@ else:
     }
 
     #[tokio::test]
-    async fn every_failing_test_step_in_a_job_is_named_in_the_landing_note() {
+    async fn every_failing_test_step_in_a_job_is_named_in_the_verdict() {
         exercise(None, "Rust (ubuntu-24.04)", &[TAILCAT, TAILCAT_INTEGRATION, SINGLE_TEST]).await;
     }
 

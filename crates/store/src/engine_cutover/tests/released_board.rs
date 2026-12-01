@@ -37,7 +37,7 @@ fn released() -> Released {
     let store = Store::open(&path).unwrap().legacy_for_tests();
     let definition = farcooler_workflow::Definition::tracker("owner");
     let input = farcooler_workflow::Input { schema: 1, id: "e".into(), workspace: ws.id.to_string(), expected_revision: 0, epoch: 1,
-        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller, busy_resources: Default::default(),
+        source: "controller".into(), source_sequence: 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: farcooler_workflow::Command::Enqueue { item: owned.key.clone(), policy_pin: definition.pin(), resource: "own".into(),
             dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition } };
     assert!(store.workflow_apply(&input).unwrap().result.is_ok(), "the engine takes one card");
@@ -117,7 +117,7 @@ fn released_holds_still_let_go_and_ci_chips_no_longer_move_landings() {
 fn enqueue(r: &Released, id: &str, key: &str) -> farcooler_workflow::Input {
     let definition = farcooler_workflow::Definition::tracker("owner");
     farcooler_workflow::Input { schema: 1, id: id.into(), workspace: r.ws.to_string(), expected_revision: 1, epoch: 1,
-        source: "controller".into(), source_sequence: 2, now_ms: 0, grant: farcooler_workflow::Grant::Controller, busy_resources: Default::default(),
+        source: "controller".into(), source_sequence: 2, now_ms: 0, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: farcooler_workflow::Command::Enqueue { item: key.into(), policy_pin: definition.pin(), resource: "own2".into(),
             dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition } }
 }
@@ -240,7 +240,7 @@ fn released_engine_moves_the_card_it_owns_and_leaves_the_catalog_as_it_was() {
     assert_eq!(status(r.free), TaskStatus::Backlog, "and no other card");
     let before = catalog();
     let cancel = farcooler_workflow::Input { schema: 1, id: "c".into(), workspace: r.ws.to_string(), expected_revision: 1, epoch: 1,
-        source: "controller".into(), source_sequence: 2, now_ms: 1, grant: farcooler_workflow::Grant::Controller, busy_resources: Default::default(),
+        source: "controller".into(), source_sequence: 2, now_ms: 1, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: farcooler_workflow::Command::Cancel { item: s.get_task(r.owned).unwrap().key , reason: None } };
     assert!(s.workflow_apply(&cancel).unwrap().result.is_ok());
     assert_eq!(status(r.owned), TaskStatus::Cancelled);
@@ -271,7 +271,7 @@ fn tracked_ticket(r: &Released) -> crate::models::Task {
     let definition = farcooler_workflow::Definition::ticket();
     let policy_pin = s.workflow_ticket_bundle(&definition).unwrap();
     let input = farcooler_workflow::Input { schema: 1, id: "t".into(), workspace: r.ws.to_string(), expected_revision: 1, epoch: 1,
-        source: "controller".into(), source_sequence: 2, now_ms: 0, grant: farcooler_workflow::Grant::Controller, busy_resources: Default::default(),
+        source: "controller".into(), source_sequence: 2, now_ms: 0, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
         command: farcooler_workflow::Command::Enqueue { item: card.key.clone(), policy_pin, resource: "own-ticket".into(),
             dependencies: Default::default(), initial_candidate: Some(definition.pin()), definition } };
     assert!(s.workflow_apply(&input).unwrap().result.is_ok(), "the engine tracks the ticket");

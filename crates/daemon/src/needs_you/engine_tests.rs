@@ -29,7 +29,7 @@ fn tickets_stopped_at_one_providers_limit_are_one_item() {
     let run = |state: &mut State, command: Command, grant: Grant| {
         let input = Input { schema: 1, id: format!("c{}", state.revision), workspace: state.workspace.clone(),
             expected_revision: state.revision, epoch: 1, source: "t".into(), source_sequence: state.revision + 1,
-            now_ms: 1_000 + state.revision as i64, grant, command, busy_resources: Default::default() };
+            now_ms: 1_000 + state.revision as i64, grant, command, landing_holds: Default::default(), busy_resources: Default::default() };
         let done = step(state, &input).unwrap();
         *state = done.state;
         done.effects

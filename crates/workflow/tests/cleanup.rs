@@ -32,7 +32,7 @@ fn initial() -> State {
     let state = State::empty("w".into(), 1);
     let input = Input { schema: 1, id: "enqueue".into(), workspace: "w".into(), expected_revision: 0,
         epoch: 1, source: "test".into(), source_sequence: 1, now_ms: 1, grant: Grant::Controller,
-        busy_resources: BTreeSet::new(), command: Command::Enqueue { item: "one".into(), definition: Definition::coding(),
+        landing_holds: Default::default(), busy_resources: BTreeSet::new(), command: Command::Enqueue { item: "one".into(), definition: Definition::coding(),
             policy_pin: "policy".into(), resource: "resource".into(), dependencies: BTreeSet::new(), initial_candidate: None } };
     step(&state, &input).unwrap().state
 }

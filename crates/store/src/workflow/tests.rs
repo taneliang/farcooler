@@ -3,7 +3,7 @@ use farcooler_workflow::*;
 use std::collections::BTreeSet;
 
 fn enqueue(workspace: &str, resource: &str) -> Input {
-    Input { busy_resources: BTreeSet::new(), schema: 1, id: "enqueue".into(), workspace: workspace.into(), expected_revision: 0,
+    Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: "enqueue".into(), workspace: workspace.into(), expected_revision: 0,
         epoch: 1, source: "controller".into(), source_sequence: 1, now_ms: 1000, grant: Grant::Controller,
         command: Command::Enqueue { item: "item".into(), definition: Definition::coding(),
             policy_pin: "policy-1".into(), resource: resource.into(), dependencies: BTreeSet::new(), initial_candidate: None } }
@@ -19,7 +19,7 @@ fn observation(state: &State, outcome: Outcome) -> Input {
 fn observe_item(state: &State, key: &str, outcome: Outcome) -> Input {
     let item = &state.items[key];
     let effect = item.pending.clone().unwrap();
-    Input { busy_resources: BTreeSet::new(), schema: 1, id: format!("result-{}", state.revision), workspace: state.workspace.clone(),
+    Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: format!("result-{}", state.revision), workspace: state.workspace.clone(),
         expected_revision: state.revision, epoch: state.epoch, source: "adapter".into(),
         source_sequence: state.revision, now_ms: 2000,
         grant: Grant::Operation { effect: effect.clone(), run: item.run.clone(), fence: item.fence },

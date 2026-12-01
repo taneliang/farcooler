@@ -9,7 +9,7 @@ struct Log { state: State, effects: Vec<Effect> }
 impl Log {
     fn input(&self, command: Command, grant: Grant) -> Input {
         let s = &self.state;
-        Input { busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1),
+        Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1),
             workspace: s.workspace.clone(), expected_revision: s.revision, epoch: s.epoch,
             source: "fixture".into(), source_sequence: s.revision + 1, now_ms: 1000, grant, command }
     }
