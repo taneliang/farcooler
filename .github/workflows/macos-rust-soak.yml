@@ -1,0 +1,97 @@
+name: macOS Rust soak
+run-name: macOS Rust soak on ${{ github.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Consecutive passing rounds (1 to 20)
+        type: number
+        default: 20
+      ov1539_commit:
+        description: Full SHA of the ov-1539 fix as landed on main
+        type: string
+        required: true
+
+concurrency:
+  group: macos-rust-soak
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+
+# Four worker attempts per Linux job keep long soaks within the hosted
+# six-hour job limit. The last phase leaves room for capacity retries.
+jobs:
+  phase-1:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    outputs: &outputs
+      progress: ${{ steps.soak.outputs.progress }}
+    steps: &steps
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Dispatch and record macOS shard rounds
+        id: soak
+        run: python3 scripts/macos-rust-soak.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROGRESS: ${{ env.PREVIOUS_PROGRESS }}
+          ROUNDS: ${{ inputs.rounds }}
+          OV1539_COMMIT: ${{ inputs.ov1539_commit }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak-${{ github.run_attempt }}-${{ github.job }}
+          path: soak-results
+          if-no-files-found: ignore
+  phase-2:
+    needs: phase-1
+    if: needs.phase-1.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-1.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-3:
+    needs: phase-2
+    if: needs.phase-2.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-2.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-4:
+    needs: phase-3
+    if: needs.phase-3.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-3.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-5:
+    needs: phase-4
+    if: needs.phase-4.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-4.outputs.progress }}
+    outputs: *outputs
+    steps: *steps
+  phase-6:
+    needs: phase-5
+    if: needs.phase-5.outputs.progress != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PREVIOUS_PROGRESS: ${{ needs.phase-5.outputs.progress }}
+      FINAL_PHASE: 'true'
+    steps: *steps

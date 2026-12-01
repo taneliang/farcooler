@@ -21,6 +21,8 @@ GROUP = "group: background-macos\ncancel-in-progress: false\nqueue: max"
 RECORDER = "canary-baseline.yml"
 RETRY_CONTROLLERS = ("ci-runner-retry.yml", "ci-runner-retry-recover.yml")
 RETRY_GROUP = "group: ci-runner-retry\ncancel-in-progress: false\nqueue: max"
+SOAK = "macos-rust-soak.yml"
+SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"
 
 
 def peak(jobs, weights):
@@ -113,6 +115,8 @@ def check(texts):
         mac = {job: value[1] for job, value in expanded.items()}
         workflow_lock = top.get("concurrency", "").strip() == GROUP
         counts[name] = peak(jobs, total), peak(jobs, mac)
+        if name == SOAK and top.get("concurrency", "").strip() != SOAK_GROUP:
+            problems.append(f"{name} must queue one whole soak at a time")
         if workflow_lock:
             entries.append((name, *counts[name]))
             if counts[name][1] > 1:
@@ -138,9 +142,10 @@ def check(texts):
                     problems.append(f"{name}/{job} must wait for {', '.join(sorted(missing))}")
                 if lock or workflow_lock or called_lock:
                     problems.append("landing CI must not wait on background-macos")
-            elif name == RECORDER or name in RETRY_CONTROLLERS:
+            elif name in (RECORDER, SOAK, *RETRY_CONTROLLERS):
                 # Baseline recording and CI retry must run independently of
-                # the shared background queue.
+                # the shared background queue. The soak controller waits
+                # here while its workers take that queue.
                 if "group: background-macos" in top.get("concurrency", "").splitlines() + child_groups:
                     problems.append(f"{name}/{job} must remain outside the background-macos queue")
                 if keys.get("runs-on") != "ubuntu-latest":
@@ -166,14 +171,14 @@ def check(texts):
     landing = counts["ci.yml"]
     background = max((entry[1] for entry in entries), default=0)
     background_mac = max((entry[2] for entry in entries), default=0)
-    for name in (RECORDER, *RETRY_CONTROLLERS):
+    for name in (RECORDER, SOAK, *RETRY_CONTROLLERS):
         if counts.get(name) != (1, 0):
             problems.append(f"{name} must reserve exactly one Linux job")
     # The two retry controllers serialize across CI attempts and runs.
     recorder = counts.get(RECORDER, (0, 0))[0]
     retry = max(counts.get(name, (0, 0))[0] for name in RETRY_CONTROLLERS)
     # One Nightly yield gate can be waiting beside the background entry.
-    total = landing[0] + background + recorder + retry + 1
+    total = landing[0] + background + recorder + retry + counts.get(SOAK, (0, 0))[0] + 1
     if landing[1] + background_mac > 5:
         problems.append("landing plus shared background exceeds five Macs")
     if total > 20:
@@ -211,6 +216,9 @@ def main():
             ("maintenance outside the budget", "openai-prices.yml", "group: background-macos", "group: prices"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
+            ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),
+            ("soak controller uses a Mac", SOAK, "runs-on: ubuntu-latest", "runs-on: macos-latest"),
+            ("soak worker escapes the background queue", "macos-rust-soak-round.yml", "group: background-macos", "group: other"),
         ]
         for label, name, old, new in cases:
             changed = dict(texts)
@@ -254,7 +262,8 @@ def main():
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print(f"Mac capacity: landing {counts['ci.yml'][1]} + shared background 1 = 5; total-job upper bound {total}/20 (incl. one Nightly yield gate)")
+    print(f"Mac capacity: landing {counts['ci.yml'][1]} + shared background 1 (limit 5); "
+          f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
     print("All triggers/path matches conservatively overlap; reusable calls expanded inside their caller budget")
     print("Workflow peaks (total, macOS): " + str(counts))
     return 0

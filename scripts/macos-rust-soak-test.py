@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Exercise the soak's evidence and retry decisions without GitHub runners."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPTS = Path(__file__).resolve().parent
+WORKFLOWS = SCRIPTS.parent / ".github/workflows"
+spec = importlib.util.spec_from_file_location("soak", SCRIPTS / "macos-rust-soak.py")
+soak = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(soak)
+
+
+class SoakTests(unittest.TestCase):
+    def test_outcomes(self):
+        archive, shard1, shard2 = soak.ARCHIVE, *soak.SHARDS
+        for conclusion, jobs, reports, failures, expected in (
+            ("success", dict.fromkeys((archive, shard1, shard2), "success"), {1, 2}, [], "pass"),
+            ("success", dict.fromkeys((archive, shard1, shard2), "success"), {1}, [], "infrastructure failure"),
+            ("cancelled", {archive: "cancelled"}, set(), [], "runner cancelled"),
+            ("cancelled", {archive: "success", shard1: "success", shard2: "cancelled"}, {1}, [], "runner cancelled"),
+            ("cancelled", {archive: "success", shard1: "failure", shard2: "cancelled"}, {1}, [{}], "test failure"),
+            ("cancelled", {archive: "success", shard1: "failure", shard2: "cancelled"}, set(), [], "infrastructure failure"),
+            ("failure", {archive: "failure"}, set(), [], "infrastructure failure"),
+        ):
+            with self.subTest(expected=expected, jobs=jobs, reports=reports):
+                self.assertEqual(soak.disposition(conclusion, jobs, reports, failures), expected)
+
+    def test_resume_retries_and_filing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original = Path.cwd()
+            os.chdir(tmp)
+            try:
+                self.exercise_phases()
+            finally:
+                os.chdir(original)
+
+    def exercise_phases(self):
+        env = {
+            "GITHUB_SHA": "a" * 40,
+            "GITHUB_RUN_ID": "123",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": "test/repo",
+            "GITHUB_STEP_SUMMARY": "summary",
+            "GITHUB_OUTPUT": "output",
+            "OV1539_COMMIT": "b" * 40,
+            "ROUNDS": "3",
+            "PROGRESS": "",
+        }
+        issue_url = "https://github.com/test/repo/issues/1"
+        dispatches, issues = [], []
+        outcomes = iter([
+            {"status": "pass"},
+            {"status": "runner cancelled"},
+            {"status": "pass"},
+            {"status": "test failure", "failures": [{"shard": 2, "binary": "daemon", "test": "tests::example"}]},
+        ])
+
+        def api(path, payload):
+            if path == "issues":
+                issues.append(payload)
+                return {"html_url": issue_url}
+            self.assertEqual(path, f"actions/workflows/{soak.WORKER}/dispatches")
+            self.assertEqual(payload["ref"], "main")
+            self.assertEqual(payload["inputs"]["commit"], env["GITHUB_SHA"])
+            dispatches.append(payload)
+            run_id = 450 + len(dispatches)
+            return {"workflow_run_id": run_id, "html_url": f"https://github.com/test/repo/actions/runs/{run_id}"}
+
+        with (patch.dict(os.environ, env), patch.object(soak, "validate"),
+              patch.object(soak, "ATTEMPTS_PER_PHASE", 2), patch.object(soak, "api", api),
+              patch.object(soak, "wait_for_run"), patch.object(soak, "collect", side_effect=outcomes),
+              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+            self.assertEqual(soak.main(), 0)
+            progress = Path("output").read_text().removeprefix("progress=").strip()
+            self.assertEqual([row["streak"] for row in json.loads(progress)], [1, 1])
+            os.environ["PROGRESS"] = progress
+            self.assertEqual(soak.main(), 1)
+        self.assertEqual([row["inputs"]["attempt"] for row in dispatches], ["1", "2", "3", "4"])
+        self.assertEqual(json.loads(Path("soak-results/attempt-03.json").read_text())["streak"], 2)
+        self.assertEqual(len(issues), 1)
+        self.assertIn("tests::example", issues[0]["body"])
+        self.assertIn("actions/runs/454", issues[0]["body"])
+        self.assertIn(issue_url, Path("soak-results/report.md").read_text())
+
+    def test_junit_keeps_binary_and_test_names(self):
+        report = io.StringIO("""<testsuites><testsuite name="daemon::integration">
+          <testcase name="pass"/><testcase name="fence::assertion"><failure/></testcase>
+          <testcase name="rpc::timeout"><error type="timeout"/></testcase>
+        </testsuite></testsuites>""")
+        self.assertEqual(soak.junit_failures(report), [
+            {"binary": "daemon::integration", "test": "fence::assertion"},
+            {"binary": "daemon::integration", "test": "rpc::timeout"},
+        ])
+
+    def test_round_runs_ci_build_and_shard_commands(self):
+        ci = (WORKFLOWS / "ci.yml").read_text().split("  rust-macos-build:\n", 1)[1].split("  # TWO JOBS", 1)[0]
+        worker = (WORKFLOWS / soak.WORKER).read_text()
+        for start, end in (
+            ("      - run: rustup", "  rust-macos-tests:"),
+            ("      - name: Cache the pinned tmux build", "      - name: macOS native Rust tests"),
+        ):
+            with self.subTest(start=start):
+                self.assertIn(ci[ci.index(start):ci.index(end)].strip(), worker)
+        command = next(line.strip() for line in ci.splitlines() if "cargo nextest run --profile ci" in line)
+        self.assertIn(command + ' --config-file "$config"\n', worker)
+        self.assertIn("    needs: rust-macos-build\n", worker)
+        self.assertIn("      max-parallel: 1\n", worker)
+        self.assertEqual(worker.count("          ref: ${{ inputs.commit }}"), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
