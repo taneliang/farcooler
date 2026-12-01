@@ -333,6 +333,7 @@ The completed rounds are in [`soak-46579889239.jsonl`](soak-46579889239.jsonl).
 | --- | --- | --- | --- | --- | --- |
 | 46579889239 | 1 | pass (142411758253) | pass (142418509819) | pass (142418509835) | 1 |
 | 46579889239 | 2 | pass (142428259001) | pass (142432033118) | pass (142432033174) | 2 |
+| 46579889239 | 3 | pass (142438972580) | pass (142443604646) | pass (142443604648) | 3 |
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -369,7 +370,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46579889239 has 2 consecutive passes on the revision with the stdio compatibility fix.
+- The 20-consecutive-pass acceptance item is open. Run 46579889239 has 3 consecutive passes on the revision with the stdio compatibility fix.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
