@@ -335,6 +335,44 @@ class DiskTests(unittest.TestCase):
             quick_checks.assert_not_called()
             builds.assert_not_called()
 
+    def test_landing_installs_ci_rust_targets_before_parallel_builds(self):
+        import landing_policy
+
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        chosen = ["rust", "web"]
+        with tempfile.TemporaryDirectory() as temporary:
+            tmp = Path(temporary)
+            ctx = lane.make_ctx(ROOT, tmp, "HEAD")
+            plans = {job: lane.steps_for(job, workflows, ctx) for job in chosen}
+            for job in chosen:
+                (tmp / f"quick-{job}").mkdir()
+            args = SimpleNamespace(landing=True, no_lock=True, no_load_wait=True)
+            events = []
+
+            def setup(job, steps, *other, quick=False):
+                self.assertTrue(quick)
+                self.assertEqual(len(steps[job]), 1)
+                events.append((job, steps[job][0].run.strip()))
+                return False
+
+            def builds(jobs, steps, *other):
+                self.assertEqual(jobs, chosen)
+                self.assertFalse(any(step.run.startswith(lane.RUST_TARGET_ADD) for job in jobs for step in steps[job]))
+                self.assertTrue(any("cargo check -p farcooler-tailcat --features linked --target aarch64-unknown-linux-musl"
+                                    == step.run.strip() and not step.skip for step in steps["rust"]))
+                events.append("builds")
+                return False
+
+            with patch.object(lane, "run_one_job", side_effect=setup), \
+                    patch.object(landing_policy, "run", side_effect=builds):
+                self.assertFalse(lane.run_jobs(chosen, plans, [], ROOT, tmp, ctx, tmp, args))
+            prefix = 'rustup target add --toolchain "$(cat "$GITHUB_WORKSPACE/rust-toolchain")" '
+            self.assertEqual(events, [
+                ("rust", prefix + "aarch64-unknown-linux-musl"),
+                ("web", prefix + "wasm32-unknown-unknown"),
+                "builds",
+            ])
+
     def test_low_disk_wrapper_refuses_within_a_minute_without_deleting(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary).resolve()

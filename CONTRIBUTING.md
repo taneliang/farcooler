@@ -45,10 +45,10 @@ platform writes its renderer.
 ## Prerequisites
 
 - **Rust**, pinned in `rust-toolchain` for CI and the local landing gate. From
-  the repository root, install Clippy and the targets used by the landing checks.
+  the repository root, install the pinned compiler and Clippy. The landing
+  gate installs the cross-target standard libraries when it runs those checks.
   ```sh
-  rustup toolchain install --profile minimal --component clippy \
-    --target aarch64-unknown-linux-musl,wasm32-unknown-unknown "$(cat rust-toolchain)"
+  rustup toolchain install --profile minimal --component clippy "$(cat rust-toolchain)"
   ```
   Put rustup's `~/.cargo/bin` on your `PATH` so Cargo uses the repository pin.
 - **tmux 3.x** and **git**, for the daemon and its tests. A few daemon tests

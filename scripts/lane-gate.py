@@ -115,6 +115,7 @@ CI_JOBS_NOT_RUN = {
 
 # Steps that set up a CI runner rather than check anything.
 RUST_INSTALL = "rustup toolchain install"
+RUST_TARGET_ADD = "rustup target add "
 SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-tmux\.sh|Install git-lfs|Install fish|sshd -V")
 # What the web job downloads for Linux x86 (wasm-bindgen, binaryen, Chromium),
 # through scripts/gh-download.sh since ov-1030 (curl before it).
@@ -606,7 +607,7 @@ def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candi
 # same shell block. Builds and tests use only the inactivity check.
 NETWORK_LIMITS = (
     (re.compile(r"git fetch\b"), 120),
-    (re.compile(r"(?:npm (?:ci|install)|npx playwright-core install|cargo fetch|go mod download|swift package resolve)\b"), 300),
+    (re.compile(r"(?:npm (?:ci|install)|npx playwright-core install|cargo fetch|go mod download|swift package resolve|rustup target add)\b"), 300),
     (re.compile(r"(?:curl|wget)\s"), 300),
     # Installing the pinned generator also compiles it on a cold machine.
     (re.compile(r"cargo install typeshare-cli\b"), 1800),
@@ -1091,12 +1092,15 @@ def gate(args):
         shutil.rmtree(tmp, ignore_errors=True)
         phases = [("quick checks", quick)] if quick else []
         if not args.quick_only:
+            setup, plans = split_rust_target_setup(chosen, plans)
+            if setup:
+                phases.append(("Rust target setup", setup))
             phases.append(("", plans))
         for phase, phase_plans in phases:
             if phase:
                 print(f"\n{phase}:")
             for j in chosen:
-                if not phase_plans[j]:
+                if not phase_plans.get(j):
                     continue
                 print(f"\n[{j}]")
                 for s in phase_plans[j]:
@@ -1242,6 +1246,17 @@ def run_quick(quick, rows, repo, tmp, ctx, logdir, args):
     return False
 
 
+def split_rust_target_setup(chosen, plans):
+    """Rust and Web share a toolchain locally. Install their targets in serial."""
+    setup, builds = {}, dict(plans)
+    for job in chosen:
+        targets = [step for step in plans.get(job, ()) if not step.skip and step.run.startswith(RUST_TARGET_ADD)]
+        if targets:
+            setup[job] = targets
+            builds[job] = [step for step in plans[job] if step not in targets]
+    return setup, builds
+
+
 def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
     """Run every chosen job's steps, appending a row per step to `rows`. True if any failed."""
     failed = False
@@ -1271,6 +1286,13 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
             gate_disk.admit(repo, chosen)
             if between:
                 raise ValueError("--landing cannot release the gate lock between parallel jobs")
+        setup, plans = split_rust_target_setup(chosen, plans)
+        if setup:
+            setup_tmp = tmp / "rust-target-setup"
+            setup_tmp.mkdir()
+            if run_quick(setup, rows, repo, setup_tmp, ctx, logdir, args):
+                return True
+        if getattr(args, "landing", False):
             if any(j in HEAVY for j in chosen) and not args.no_load_wait:
                 wait_for_load()
             # Wait once before admission, not once per family: our own workers

@@ -392,8 +392,9 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
     let socket = dir.join("first.sock");
     for file in ["first", "other"] {
         let terminal = uuid::Uuid::now_v7();
+        // Open the ticker file once so a closing pane cannot recreate it during scratch cleanup.
         let command = crate::native_hold::pane_command(&binary, &dir.join(format!("{file}.sock")),
-            &format!("while :; do echo tick >> {file}; sleep 0.02; done"));
+            &format!("while :; do echo tick; sleep 0.02; done >> {file}"));
         let window = tmux.create_terminal_window(terminal, terminal, "gate identity", dir.to_str().unwrap(), &command).await.unwrap();
         panes.push((window.pane_id, terminal));
     }

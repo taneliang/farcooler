@@ -474,9 +474,10 @@ jobs:
           fetch-depth: 0
       - name: Install and report the pinned Rust toolchain
         run: |
-          # The musl stdlib is used by the farcooler-tailcat cross-target check.
-          rustup toolchain install --profile minimal --no-self-update --component clippy --target aarch64-unknown-linux-musl "$(cat rust-toolchain)"
+          rustup toolchain install --profile minimal --no-self-update --component clippy "$(cat rust-toolchain)"
           rustc --version
+      # The musl stdlib is used by the farcooler-tailcat cross-target check.
+      - run: rustup target add --toolchain "$(cat "$GITHUB_WORKSPACE/rust-toolchain")" aarch64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
         with:
           # The key names what this job builds, not only where (ov-1165): the
@@ -1495,7 +1496,8 @@ jobs:
           # build.sh asks scripts/version.sh which channel the tree stamps,
           # and that reads tags and the commit count.
           fetch-depth: 0
-      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      - run: rustup target add --toolchain "$(cat "$GITHUB_WORKSPACE/rust-toolchain")" wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
           # The repo's own workspace too, for the client core's wasm32 check
