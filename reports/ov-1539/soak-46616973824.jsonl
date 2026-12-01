@@ -1,1 +1,2 @@
 {"run": "46616973824", "attempt": 1, "build": "success", "build_job": 142536668429, "shards": {"2/2": ["cancelled", 142547024831, "2026-12-01T09:47:27Z", "2026-12-01T10:05:28Z"], "1/2": ["success", 142547024924, "2026-12-01T09:48:52Z", "2026-12-01T10:07:20Z"]}, "passed_in_a_row": 0}
+{"run": "46616973824", "attempt": 2, "build": "cancelled", "build_job": 142559957563, "shards": {}, "shard_matrix_job": {"conclusion": "skipped", "id": 142568726652}, "passed_in_a_row": 0}
