@@ -309,6 +309,8 @@ The completed rounds are in [`soak-46564599724.jsonl`](soak-46564599724.jsonl).
 | Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
 | --- | --- | --- | --- | --- | --- |
 | 46564599724 | 1 | pass (142360591648) | pass (142372407481) | pass (142372407535) | 1 |
+| 46564599724 | 2 | pass (142379416472) | pass (142384301429) | pass (142384301433) | 2 |
+| 46564599724 | 3 | pass (142390174139) | pass (142395034286) | pass (142395034363) | 3 |
 
 On this revision, all 13 stdio transport tests plus the held-queue admission and mid-install Git budget tests passed under both local leak guards (nextest `b31092bb-e121-4f7f-9000-3238c140841d`). The stdio writer-sharing test passed in 5.679 seconds and the guards reported no leaks.
 
@@ -347,7 +349,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46564599724 has one consecutive pass on the corrected group R change.
+- The 20-consecutive-pass acceptance item is open. Run 46564599724 has three consecutive passes on the corrected group R change.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
