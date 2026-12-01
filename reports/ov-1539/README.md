@@ -370,6 +370,10 @@ The six client enrollment tests now use a private listener with an explicit loca
 
 All six enrollment tests passed locally with three test threads under both CI leak guards. The guards reported no leaks. The leak-check lint also passed.
 
+### Soak with the enrollment fixture fix
+
+`landing/ov-1539` advanced to `8eb1ac045` with the group T fixture and all earlier fixes. The streak starts at zero on this revision. [CI run 46616973824](https://github.com/taneliang/farcooler/actions/runs/46616973824)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -404,7 +408,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46596992883 ended at zero after the group T failure.
+- The 20-consecutive-pass acceptance item is open. Run 46616973824 is the restart after the group T failure.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
