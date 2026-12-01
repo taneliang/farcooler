@@ -82,6 +82,18 @@ impl Store {
         self.read_workflow_cleanups(workspace, true)
     }
 
+    /// Read recorded landing holds without decoding unrelated cleanup history.
+    pub fn workflow_landing_tree_holds(&self, workspace: &str) -> Result<Vec<(String, CleanupResult)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT json_extract(payload,'$.item'),result FROM engine_build_cleanup
+            WHERE workspace=?1 AND json_type(result,'$.retained_tree')='object' ORDER BY rowid DESC")?;
+        let rows = stmt.query_map([workspace], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        rows.map(|row| {
+            let (item, result) = row?;
+            Ok((item, serde_json::from_str(&result)?))
+        }).collect()
+    }
+
     /// Every output directory a pending cleanup still names, across all boards.
     pub fn workflow_pending_output_paths(&self) -> Result<Vec<String>> {
         let conn = self.conn();

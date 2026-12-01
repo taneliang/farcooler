@@ -95,7 +95,7 @@ esac"#);
     let gh = &gh[before[2]..];
     let tmux = &tmux[before[3]..];
     let heads = git.iter().filter(|args| args.starts_with("ls-remote --refs")).count();
-    let recursive = lsof.iter().filter(|args| args.starts_with("-nP -F p +D")).count();
+    let recursive = lsof.iter().filter(|args| args.starts_with("-nP -F pc +D")).count();
     let finished = gh.iter().filter(|args| args.contains(PUSHED_SHA) || args.contains("/actions/runs/73")).count();
     println!("idle 60s launches: lsof={} (recursive={recursive}) git={} (ls-remote={heads}) gh={} (finished run={finished}) tmux={}",
         lsof.len(), git.len(), gh.len(), tmux.len());

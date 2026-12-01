@@ -158,7 +158,7 @@ impl Exec {
         stops
     }
 
-    fn read_plan_get(&self, workspace: &str) -> Result<serde_json::Value> {
+    pub(super) fn read_plan_get(&self, workspace: &str) -> Result<serde_json::Value> {
         let mut state = self.execution_state(workspace)?;
         if let Some(state) = &mut state {
             retain_plan_items(state);
@@ -174,6 +174,14 @@ impl Exec {
         if let Some(warning) = self.seed_warning() {
             plan["dependency_seed_warning"] = warning.into();
         }
+        let mut seen = BTreeSet::new();
+        let holds: Vec<_> = self.store.workflow_landing_tree_holds(workspace)?.into_iter()
+            .filter_map(|(item, result)| {
+                let tree = result.retained_tree?;
+                if !seen.insert(tree.path.clone()) || !Path::new(&tree.path).is_dir() { return None; }
+                Some(serde_json::json!({"item": item, "path": tree.path, "bytes": tree.bytes, "reasons": result.skipped}))
+            }).collect();
+        if !holds.is_empty() { plan["landing_tree_holds"] = holds.into(); }
         Ok(plan)
     }
 

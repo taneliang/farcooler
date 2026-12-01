@@ -17,6 +17,73 @@ fn ignore_build_output(runtime: &Runtime) {
     std::fs::create_dir_all(&info).unwrap();
     std::fs::write(info.join("exclude"), "target/\n/apps/android/app/build/\n").unwrap();
 }
+
+// A real checkout and mirror in the layout SwiftPM uses. Use a local donor
+// repository so the landing fixture and its dependency are both offline.
+const SWIFTPM_CACHE: &str = r#"
+import json, os, pathlib, subprocess, sys
+cache = pathlib.Path(sys.argv[1]) / 'apps/macos/.build'
+mirror = cache / 'repositories/Fixture-1234abcd'
+checkout = cache / 'checkouts/Fixture'
+for path in (mirror, checkout):
+    path.parent.mkdir(parents=True, exist_ok=True)
+env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+git = lambda *args: subprocess.check_output(['/usr/bin/git', *args], env=env, text=True).strip()
+donor = pathlib.Path(__file__).with_name('swiftpm-source')
+if not donor.exists():
+    git('init', '--quiet', '-b', 'main', str(donor))
+    git('-C', str(donor), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+        '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+        'commit', '--quiet', '--allow-empty', '-m', 'SwiftPM dependency')
+git('clone', '--quiet', '--mirror', str(donor), str(mirror))
+git('clone', '--quiet', '--shared', str(mirror), str(checkout))
+location = 'https://example.invalid/Fixture'
+git('-C', str(mirror), 'config', 'remote.origin.url', location)
+revision = git('-C', str(checkout), 'rev-parse', 'HEAD')
+pin = dict(identity='fixture', location=location)
+(cache / 'workspace-state.json').write_text(json.dumps(dict(object=dict(dependencies=[
+    dict(subpath='Fixture', packageRef=dict(**pin, kind='remoteSourceControl'),
+         state=dict(name='sourceControlCheckout', checkoutState=dict(revision=revision)))
+]))))
+(cache.parent / 'Package.resolved').write_text(json.dumps(dict(pins=[dict(**pin, state=dict(revision=revision))])))
+(cache / 'fixture-output').write_bytes(b'x' * 1048576)
+"#;
+
+fn swiftpm_fixture(dir: &Path, runtime: &Runtime) -> PathBuf {
+    let repo = runtime.repository();
+    let exclude = repo.join(".git/info/exclude");
+    let mut rules = OpenOptions::new().create(true).append(true).open(exclude).unwrap();
+    use std::io::Write;
+    writeln!(rules, "\n/apps/macos/.build/\n/apps/macos/Package.resolved").unwrap();
+    let script = dir.join("swiftpm-cache.py");
+    std::fs::write(&script, SWIFTPM_CACHE).unwrap();
+    script
+}
+
+fn cache_during_gate(dir: &Path, runtime: &Runtime) {
+    let fixture = swiftpm_fixture(dir, runtime);
+    let adapter = dir.join("adapter.py");
+    let script = std::fs::read_to_string(&adapter).unwrap();
+    let gate = format!("elif stage == 'gate':\n    subprocess.check_call(['/usr/bin/python3', {:?}, str(pathlib.Path.cwd())])\n",
+        fixture.to_str().unwrap());
+    assert!(script.contains("elif stage == 'gate':\n"));
+    std::fs::write(adapter, script.replace("elif stage == 'gate':\n", &gate)).unwrap();
+}
+
+fn seed_swiftpm_cache(dir: &Path, runtime: &Runtime, tree: &Path) {
+    assert!(std::process::Command::new("/usr/bin/python3")
+        .arg(swiftpm_fixture(dir, runtime)).arg(tree).status().unwrap().success());
+}
+
+fn report_release(runtime: &Runtime, item: &str, outcome: &str, started: std::time::Instant) {
+    let elapsed = started.elapsed();
+    let record = runtime.store.workflow_cleanups("w").unwrap().into_iter().rev()
+        .find(|record| record.effect.item == item && record.effect.directory.is_none()).unwrap();
+    let result = record.result.unwrap();
+    assert!(result.bytes_freed > 1048576, "{result:?}");
+    assert!(elapsed < Duration::from_secs(60), "{outcome} cleanup took {elapsed:?}");
+    println!("{outcome}: deleted in {:.3}s, freed {} bytes", elapsed.as_secs_f64(), result.bytes_freed);
+}
 fn trees(runtime: &Runtime) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(&runtime.root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|n| n.starts_with("tree-")).collect();
@@ -68,14 +135,17 @@ os.execv('/usr/bin/git', ['/usr/bin/git', *args])
 async fn a_landed_group_releases_build_output_instead_of_parking_it() {
     let (dir, mut runtime) = lander("build").await;
     ignore_build_output(&runtime);
+    cache_during_gate(dir.path(), &runtime);
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "one", &definition).await;
+    let started = std::time::Instant::now();
     command(&runtime, Command::Queue { item: "one".into() });
     let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
     let first = group_of(&state);
     assert_eq!(phase_of(&state, &first), Some(Phase::Done), "the landed group stays on the board");
     let tree = runtime.item_tree("w", &first);
-    assert!(!tree.exists(), "the landed checkout is released");
+    assert!(!tree.exists(), "the landed checkout is released: {}", runtime.read_plan_get("w").unwrap()["landing_tree_holds"]);
+    report_release(&runtime, &first, "landed", started);
     assert!(branch_exists(&runtime, "w", &first).await, "its commits aren't merged into the local checkout, so its branch stays");
     let listed = adapters::git(&runtime.repository(), &["worktree", "list", "--porcelain"]).await.unwrap();
     assert!(!listed.contains(tree.to_str().unwrap()), "the checkout is unregistered: {listed}");
@@ -121,14 +191,18 @@ async fn recovery_preserves_an_unowned_legacy_trees_files_and_detached_commits()
 
 #[tokio::test]
 async fn a_failed_group_releases_its_landing_tree_and_reports_the_bytes() {
-    let (_dir, mut runtime) = lander("gate-fail").await;
+    let (dir, mut runtime) = lander("gate-fail").await;
+    cache_during_gate(dir.path(), &runtime);
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "one", &definition).await;
+    let started = std::time::Instant::now();
     command(&runtime, Command::Queue { item: "one".into() });
     let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Failed)).await;
     let group = group_of(&state);
     assert_eq!(phase_of(&state, &group), Some(Phase::Failed), "the failed group stays on the board");
-    assert!(!runtime.item_tree("w", &group).exists(), "the failed landing must release its tree");
+    assert!(!runtime.item_tree("w", &group).exists(), "the failed landing must release its tree: {}",
+        runtime.read_plan_get("w").unwrap()["landing_tree_holds"]);
+    report_release(&runtime, &group, "failed", started);
     assert!(runtime.item_tree("w", "one").join(".git").is_file(), "the builder's tree stays");
     assert!(branch_exists(&runtime, "w", &group).await, "the landing branch keeps the commits");
     let view = runtime.read_get("w").unwrap();
@@ -186,8 +260,9 @@ async fn a_split_group_releases_its_tree_after_rejection() {
 
 #[tokio::test]
 async fn a_cancelled_group_keeps_its_output_until_the_running_effect_settles() {
-    let (_dir, mut runtime, group, tree) = super::build_cleanup_tests::building_group(None).await;
+    let (dir, mut runtime, group, tree) = super::build_cleanup_tests::building_group(None).await;
     super::build_cleanup_tests::review_built_group(&mut runtime, &group).await;
+    seed_swiftpm_cache(dir.path(), &runtime, &tree);
     let archive = super::build_cleanup_tests::seed_nextest_archive(&tree);
     let bytes = archive.metadata().unwrap().len();
     let open = File::open(tree.join(".git")).unwrap();
@@ -198,12 +273,77 @@ async fn a_cancelled_group_keeps_its_output_until_the_running_effect_settles() {
     drop(active);
     runtime.release_builds(&["w".into()]).await.unwrap();
     assert!(archive.exists(), "an open file protects the entire landing tree");
+    let plan = runtime.read_plan_get("w").unwrap();
+    let hold = &plan["landing_tree_holds"][0];
+    assert_eq!(hold["path"], tree.to_str().unwrap());
+    assert!(hold["bytes"].as_u64().unwrap() > bytes);
+    let reason = hold["reasons"][0].as_str().unwrap();
+    assert!(reason.contains("farcooler") && reason.contains(&format!("PID {}", std::process::id())), "{reason}");
+    println!("cancelled hold: {} bytes, {reason}", hold["bytes"]);
+    let started = std::time::Instant::now();
     drop(open);
-    runtime.release_builds_at(&["w".into()], i64::MAX, || Ok(())).await.unwrap();
+    let reader = runtime.exec.clone();
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn(async move { runtime.run(shutdown).await.unwrap(); runtime });
+    tokio::time::timeout(Duration::from_secs(59), async {
+        while tree.exists() { tokio::time::sleep(Duration::from_millis(20)).await; }
+    }).await.unwrap_or_else(|_| panic!("cancelled landing stayed: {}", reader.read_plan_get("w").unwrap()["landing_tree_holds"]));
+    stop.send(true).unwrap();
+    let runtime = task.await.unwrap();
     assert!(!tree.exists(), "the cancelled checkout is released once idle");
+    report_release(&runtime, &group, "cancelled after file close", started);
+    assert!(runtime.read_plan_get("w").unwrap()["landing_tree_holds"].is_null());
     let board = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap();
     assert!(board["build_cleanup"].as_array().unwrap().iter().any(|r|
         r["effect"]["item"] == group && r["result"]["bytes_freed"].as_u64().is_some_and(|freed| freed > bytes)));
+}
+
+#[tokio::test]
+async fn restart_revisits_a_landing_tree_the_old_engine_settled_as_retained() {
+    let (dir, mut runtime, group, tree) = super::build_cleanup_tests::building_group(None).await;
+    super::build_cleanup_tests::review_built_group(&mut runtime, &group).await;
+    seed_swiftpm_cache(dir.path(), &runtime, &tree);
+    command(&runtime, Command::Cancel { item: group.clone(), reason: None });
+    let state = runtime.state("w").unwrap().unwrap();
+    assert_eq!(phase_of(&state, &group), Some(Phase::Cancelled));
+    let store = &runtime.store;
+    for record in store.workflow_pending_cleanups("w").unwrap().into_iter().filter(|r| r.effect.item == group) {
+        assert!(store.workflow_cleanup_begin(&record.effect, None).unwrap());
+        store.workflow_cleanup_result(&record.effect, &Default::default()).unwrap();
+    }
+    let previous = farcooler_workflow::cleanup::CleanupEffect {
+        id: digest(&("group-tree-release/v2", "w", &group)), workspace: "w".into(), item: group.clone(),
+        revision: state.revision, run: String::new(), restart: None, tree: None, folders: Vec::new(),
+        uncertain: false, directory: None,
+    };
+    store.workflow_cleanup_enqueue(&previous).unwrap();
+    assert!(store.workflow_cleanup_begin(&previous, None).unwrap());
+    store.workflow_cleanup_result(&previous, &farcooler_workflow::cleanup::CleanupResult {
+        skipped: vec!["cleanup unavailable: runtime I/O: landing tree contains Git metadata".into()],
+        ..Default::default()
+    }).unwrap();
+    assert!(tree.is_dir());
+    let root = runtime.root.clone();
+    drop(runtime);
+    let started = std::time::Instant::now();
+    let mut runtime = Runtime::open(&root).unwrap();
+    runtime.pump(100).await.unwrap();
+    assert!(!tree.exists(), "{}", runtime.read_plan_get("w").unwrap()["landing_tree_holds"]);
+    report_release(&runtime, &group, "restart", started);
+}
+
+#[tokio::test]
+async fn a_nested_checkout_with_local_work_keeps_the_landing_tree() {
+    let (dir, mut runtime, group, tree) = super::build_cleanup_tests::building_group(None).await;
+    super::build_cleanup_tests::review_built_group(&mut runtime, &group).await;
+    seed_swiftpm_cache(dir.path(), &runtime, &tree);
+    let notes = tree.join("apps/macos/.build/checkouts/Fixture/local-notes");
+    std::fs::write(&notes, b"keep").unwrap();
+    command(&runtime, Command::Cancel { item: group, reason: None });
+    runtime.pump(100).await.unwrap();
+    assert_eq!(std::fs::read(notes).unwrap(), b"keep");
+    let plan = runtime.read_plan_get("w").unwrap();
+    assert!(plan["landing_tree_holds"][0]["reasons"][0].as_str().unwrap().contains("unverified Git metadata"));
 }
 
 async fn interrupted_group_recovery(missing_git_link: bool, missing_result: bool) {

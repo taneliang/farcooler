@@ -56,6 +56,14 @@ pub struct CleanupResult {
     /// Earliest retry time for a checkout whose safety check did not pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retained_tree: Option<RetainedTree>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetainedTree {
+    pub path: String,
+    pub bytes: Option<u64>,
 }
 /// Select at the same accepted transition that releases build ownership, including crashes and ends.
 /// The intent survives an item leaving live state; a later sweep never has to guess its old policy.

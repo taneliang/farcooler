@@ -288,6 +288,7 @@ struct Runner {
     /// A plan to answer in place of `the_plan()`.
     plan: Option<pb::Plan>,
     dependency_seed_warning: Option<&'static str>,
+    landing_tree_holds: Option<Value>,
     large_board: bool,
 }
 
@@ -311,6 +312,7 @@ fn runner() -> Runner {
         events: vec![],
         plan: None,
         dependency_seed_warning: None,
+        landing_tree_holds: None,
         large_board: false,
     }
 }
@@ -353,6 +355,9 @@ impl DispatchLink for Runner {
                     }}, "places": {"agent": {"cap": 4, "used": 0}}});
                     if let Some(warning) = self.dependency_seed_warning {
                         workflow["dependency_seed_warning"] = warning.into();
+                    }
+                    if let Some(holds) = &self.landing_tree_holds {
+                        workflow["landing_tree_holds"] = holds.clone();
                     }
                     result::Value::WorkflowReply(pb::WorkflowReply { schema: 1, json: workflow.to_string() })
                 }
@@ -611,6 +616,20 @@ async fn the_plan_shows_a_dependency_seed_failure_in_text_and_json() {
     assert!(text.starts_with(warning), "{text}");
     let plan = say_json(&mut link, "").await;
     assert_eq!(plan["dependency_seed_warning"], warning);
+}
+
+#[tokio::test]
+async fn the_plan_shows_landing_tree_holds_in_text_and_json() {
+    let holds = serde_json::json!([{
+        "item": "group-1", "path": "/workflow/tree-wf1-1", "bytes": 1048576,
+        "reasons": ["open files under folder: tmux (PID 42)"],
+    }]);
+    let mut link = Runner { landing_tree_holds: Some(holds.clone()), ..runner() };
+    link.capabilities.push(capability::WORKFLOW_COMMANDS.into());
+
+    let text = run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap();
+    assert!(text.contains("/workflow/tree-wf1-1 (1048576 bytes) — open files under folder: tmux (PID 42)"), "{text}");
+    assert_eq!(say_json(&mut link, "").await["landing_tree_holds"], holds);
 }
 
 #[tokio::test]

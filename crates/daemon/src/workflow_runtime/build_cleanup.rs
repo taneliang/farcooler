@@ -91,6 +91,7 @@ impl OpenFileChecks {
     async fn run(
         &self,
         path: &Path,
+        max_backoff: Duration,
         check: impl std::future::Future<Output = std::result::Result<(), String>>,
     ) -> std::result::Result<(), String> {
         let mut state = self.0.lock().await;
@@ -113,7 +114,7 @@ impl OpenFileChecks {
             Ok(()) => { state.blocked.remove(path); }
             Err(reason) => {
                 let after = state.blocked.get(path).map_or(CLEANUP_RETRY_INTERVAL, |retry|
-                    (retry.after * 2).min(CLEANUP_MAINTENANCE_INTERVAL));
+                    (retry.after * 2).min(max_backoff));
                 state.blocked.insert(path.to_path_buf(), ProbeRetry {
                     after, due: finished + after, reason: reason.clone(),
                 });
@@ -125,9 +126,17 @@ impl OpenFileChecks {
 
 impl Exec {
     pub(super) async fn check_open_files(&self, path: &Path) -> std::result::Result<(), String> {
+        self.probe_open_files(path, CLEANUP_MAINTENANCE_INTERVAL).await
+    }
+
+    pub(super) async fn check_landing_open_files(&self, path: &Path) -> std::result::Result<(), String> {
+        self.probe_open_files(path, CLEANUP_RETRY_INTERVAL).await
+    }
+
+    async fn probe_open_files(&self, path: &Path, max_backoff: Duration) -> std::result::Result<(), String> {
         let check = check_open_files(path, #[cfg(test)] self.cleanup_test_probe.as_ref());
         match &self.open_file_checks {
-            Some(checks) => checks.run(path, check).await,
+            Some(checks) => checks.run(path, max_backoff, check).await,
             None => check.await,
         }
     }
@@ -356,12 +365,12 @@ impl Exec {
             return Ok(skip("group has no matching Git registration"));
         }
         after_check();
+        let mut result = CleanupResult::default();
         if ended_group && effect.tree.is_none()
-            && let Some(result) = self.release_landing_tree(effect, tree, held.clone()).await? {
+            && let Some(result) = self.release_landing_tree(effect, tree, held.clone(), &mut result).await? {
             return Ok(result);
         }
         let selective = adopted.is_some() || ended_group;
-        let mut result = CleanupResult::default();
         let mut paths = BTreeSet::new();
         for folder in build_folders(&effect.folders, selective) {
             for path in folder_paths(tree, folder) {
@@ -395,6 +404,9 @@ impl Exec {
                 result.retry_at_ms = Some(now().saturating_add(CHECKOUT_RETRY.as_millis() as i64));
                 break;
             }
+        }
+        if let Some(tree) = &mut result.retained_tree {
+            tree.bytes = tree.bytes.map(|bytes| bytes.saturating_sub(result.bytes_freed));
         }
         if result.skipped.iter().any(|s| s.contains(OUTPUT_INTERRUPTED)) { result.bytes_freed = 0; }
         Ok(result)
@@ -589,9 +601,22 @@ async fn lsof_output(mut command: tokio::process::Command) -> std::result::Resul
 
 async fn check_open_files(path: &Path, #[cfg(test)] probe: Option<&CleanupTestProbe>) -> std::result::Result<(), String> {
     let mut command = lsof(#[cfg(test)] probe);
-    command.args(["p", "+D"]).arg(path);
+    command.args(["pc", "+D"]).arg(path);
     let output = lsof_output(command).await?;
-    if !output.stdout.is_empty() { return Err("open files under folder".into()); }
+    if !output.stdout.is_empty() {
+        let mut holders = Vec::new();
+        let fields = String::from_utf8_lossy(&output.stdout);
+        for line in fields.lines() {
+            if let Some(pid) = line.strip_prefix('p').and_then(|pid| pid.parse::<u32>().ok()) {
+                holders.push((pid, "unknown process"));
+            } else if let Some(name) = line.strip_prefix('c') && let Some((_, command)) = holders.last_mut() {
+                *command = name;
+            }
+        }
+        let holders: Vec<_> = holders.iter().map(|(pid, name)| format!("{name} (PID {pid})")).collect();
+        return Err(if holders.is_empty() { "open files under folder".into() }
+            else { format!("open files under folder: {}", holders.join(", ")) });
+    }
     if output.status.code() != Some(1) || !output.stderr.is_empty() {
         return Err("open-file check could not establish safety".into());
     }
@@ -636,7 +661,7 @@ async fn idle_cleanup_open_file_spawn_budget_per_minute() {
     let attempts = async {
         for _ in 0..100 {
             // Substitute the spawn, preserving the same dispatch path as lsof.
-            checks.run(Path::new("target"), async {
+            checks.run(Path::new("target"), CLEANUP_MAINTENANCE_INTERVAL, async {
                 spawns += 1;
                 tokio::task::yield_now().await;
                 Ok(())
@@ -661,7 +686,7 @@ async fn slow_open_file_probes_leave_a_gap_after_each_completion() {
     let mut running = Duration::ZERO;
     let sweep = async {
         for n in 0..100 {
-            checks.run(Path::new(&format!("target-{n}")), async {
+            checks.run(Path::new(&format!("target-{n}")), CLEANUP_MAINTENANCE_INTERVAL, async {
                 running += probe_time.min(end.saturating_duration_since(tokio::time::Instant::now()));
                 tokio::time::sleep(probe_time).await;
                 Ok(())
@@ -687,7 +712,7 @@ async fn slow_blocked_open_file_probe_spends_most_of_its_time_idle() {
     let mut running = Duration::ZERO;
     let sweeps = async {
         loop {
-            let _ = checks.run(path, async {
+            let _ = checks.run(path, CLEANUP_MAINTENANCE_INTERVAL, async {
                 running += probe_time.min(end.saturating_duration_since(tokio::time::Instant::now()));
                 tokio::time::sleep(probe_time).await;
                 Err("open files under folder".into())
@@ -710,17 +735,17 @@ async fn open_file_backoff_is_per_path_capped_and_cleared_by_success() {
     let blocked = Path::new("target");
     let other = Path::new("build");
     for seconds in [15, 30, 60, 120, 240, 480, 960, 1920, 3600, 3600] {
-        assert_eq!(checks.run(blocked, async { Err("open files".into()) }).await.unwrap_err(), "open files");
+        assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Err("open files".into()) }).await.unwrap_err(), "open files");
         let due = tokio::time::Instant::now() + Duration::from_secs(seconds);
         if seconds == 15 {
-            checks.run(other, async { Ok(()) }).await.unwrap();
+            checks.run(other, CLEANUP_MAINTENANCE_INTERVAL, async { Ok(()) }).await.unwrap();
         }
         tokio::time::sleep_until(due - Duration::from_secs(1)).await;
-        assert_eq!(checks.run(blocked, async { panic!("probe started before deadline") }).await.unwrap_err(), "open files");
+        assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { panic!("probe started before deadline") }).await.unwrap_err(), "open files");
         tokio::time::sleep_until(due).await;
     }
-    checks.run(blocked, async { Ok(()) }).await.unwrap();
-    assert_eq!(checks.run(blocked, async { Err("new blocker".into()) }).await.unwrap_err(), "new blocker");
+    checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Ok(()) }).await.unwrap();
+    assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Err("new blocker".into()) }).await.unwrap_err(), "new blocker");
     tokio::time::sleep(CLEANUP_RETRY_INTERVAL).await;
-    checks.run(blocked, async { Ok(()) }).await.unwrap();
+    checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Ok(()) }).await.unwrap();
 }

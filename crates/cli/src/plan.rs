@@ -326,9 +326,20 @@ async fn run_on<L: DispatchLink>(
             });
             let value = farcooler_client::plan_json::with_workflow_state(&plan, workspace, read).await;
             if json { return Ok(value?.to_string()); }
-            let text = overview(&plan, now);
-            if let Ok(value) = value && let Some(warning) = value["dependency_seed_warning"].as_str() {
-                return Ok(format!("{warning}\n\n{text}"));
+            let mut text = overview(&plan, now);
+            if let Ok(value) = value {
+                if let Some(warning) = value["dependency_seed_warning"].as_str() {
+                    text = format!("{warning}\n\n{text}");
+                }
+                if let Some(holds) = value["landing_tree_holds"].as_array() {
+                    for hold in holds {
+                        let path = hold["path"].as_str().unwrap_or_default();
+                        let size = hold["bytes"].as_u64().map_or_else(|| "size unavailable".into(), |n| format!("{n} bytes"));
+                        let reasons = hold["reasons"].as_array().into_iter().flatten()
+                            .filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(", ");
+                        text.push_str(&format!("\nLanding tree held at {path} ({size}) — {reasons}\n"));
+                    }
+                }
             }
             Ok(text)
         }

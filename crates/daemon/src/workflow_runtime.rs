@@ -840,6 +840,7 @@ impl Runtime {
                                         if item.failure.is_some() { crate::engine_stuck::announce(); }
                                         self.recovery.settled(&job.workspace, &job.effect.id);
                                         count += 1;
+                                        cleanup_requested = true;
                                         None
                                     } else { Some("the engine could not accept the recovered result".into()) }
                                 }
