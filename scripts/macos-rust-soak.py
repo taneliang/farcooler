@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 WORKER = "macos-rust-soak-round.yml"
 ARCHIVE = "Rust native test archive (macOS)"
 SHARDS = [f"Rust native tests (macOS {shard}/2)" for shard in (1, 2)]
+RUNNER_NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
 ATTEMPTS_PER_PHASE = 4
 MAX_ATTEMPTS = 24
 PHASE_SECONDS = 310 * 60
@@ -72,19 +73,26 @@ def junit_failures(report):
     ]
 
 
-def disposition(conclusion, jobs, reports, failures):
+def runner_not_acquired(job):
+    # Match the same unassigned job and check annotation as ci-runner-retry.py.
+    if job["conclusion"] != "cancelled" or job["steps"] or job.get("runner_name"):
+        return False
+    annotations = api(f"check-runs/{job['id']}/annotations?per_page=100")
+    return any(annotation["message"] == RUNNER_NOT_ACQUIRED for annotation in annotations)
+
+
+def disposition(conclusion, jobs, reports, failures, unacquired=()):
     if failures:
         return "test failure"
-    archive = jobs.get(ARCHIVE)
-    shards = [jobs.get(name) for name in SHARDS]
-    expected = [archive, *shards]
-    if (conclusion == "success" and all(job == "success" for job in expected)
+    expected = {name: jobs.get(name) for name in [ARCHIVE, *SHARDS]}
+    if (conclusion == "success" and all(job == "success" for job in expected.values())
             and reports == {1, 2}):
         return "pass"
-    # Skipped shards (including an unexpanded matrix) are expected when the
-    # archive was cancelled. A failed job takes precedence over cancellation.
-    if all(job in (None, "skipped", "cancelled", "success") for job in expected) and (
-            conclusion == "cancelled" or "cancelled" in expected):
+    # A timeout can also show up as cancelled. Every cancelled job needs
+    # positive acquisition evidence before the round can preserve the streak.
+    cancelled = {name for name, result in expected.items() if result == "cancelled"}
+    if (conclusion in ("cancelled", "failure") and cancelled and cancelled == set(unacquired)
+            and all(job in (None, "skipped", "cancelled", "success") for job in expected.values())):
         return "runner cancelled"
     return "infrastructure failure"
 
@@ -103,10 +111,14 @@ def collect(run_id, endpoint, conclusion, output):
                "--name", name, "--dir", str(directory))
             failures.extend({"shard": shard, **failure} for failure in junit_failures(directory / "soak.xml"))
             reports.add(shard)
+    unacquired = [job["name"] for job in jobs
+                  if not failures and job["name"] in (ARCHIVE, *SHARDS)
+                  and runner_not_acquired(job)]
     return {
         "conclusion": conclusion,
         "jobs": [{"name": job["name"], "id": job["id"], "conclusion": job["conclusion"]} for job in jobs],
-        "status": disposition(conclusion, results, reports, failures),
+        "status": disposition(conclusion, results, reports, failures, unacquired),
+        "unacquired_jobs": unacquired,
         "failures": failures,
     }
 
@@ -197,7 +209,7 @@ def main():
                     row["streak"] = 0
                     error = f"Attempt {row['attempt']} ended with {row['status']}"
         except RESULT_ERRORS as exc:
-            row.update(status="infrastructure failure", error=str(exc))
+            row.update(status="infrastructure failure", streak=0, error=str(exc))
             error = "Could not complete worker result collection"
         finally:
             if active_run is not None:

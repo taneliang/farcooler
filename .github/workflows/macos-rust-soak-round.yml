@@ -64,7 +64,9 @@ jobs:
     name: Rust native tests (macOS ${{ matrix.shard }}/2)
     needs: rust-macos-build
     runs-on: macos-latest
-    timeout-minutes: 20
+    # Leave time for setup, the shard, nextest's 10-minute per-test timeout,
+    # and artifact upload after nextest writes the names of failed tests.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 1

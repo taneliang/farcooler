@@ -18,7 +18,11 @@ macOS reservation and builds the archive and runs both shards on one runner at
 a time. If a Linux phase reaches its 310-minute polling limit, the next phase
 resumes watching the same worker, preserving its queue position and the streak.
 
-A cancelled runner is recorded and the round is retried at the same streak.
+GitHub's hosted runner acquisition annotation confirms that an unassigned
+cancelled job can be retried at the same streak. Job timeouts and other
+cancellations fail the round and reset the streak. Each shard has 60 minutes
+to set up, run tests, and upload its report. Nextest can terminate an individual
+hung test after 10 minutes and record its name in JUnit.
 The controller stops at the first failed round and files a GitHub issue with
 the named test failures and run links. Setup, build and wrapper errors without
 named failures appear as infrastructure failures. A soak allows 24 attempts

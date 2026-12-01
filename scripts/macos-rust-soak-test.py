@@ -43,14 +43,68 @@ class SoakTests(unittest.TestCase):
         for conclusion, jobs, reports, failures, expected in (
             ("success", dict.fromkeys((archive, shard1, shard2), "success"), {1, 2}, [], "pass"),
             ("success", dict.fromkeys((archive, shard1, shard2), "success"), {1}, [], "infrastructure failure"),
-            ("cancelled", {archive: "cancelled"}, set(), [], "runner cancelled"),
-            ("cancelled", {archive: "success", shard1: "success", shard2: "cancelled"}, {1}, [], "runner cancelled"),
+            ("cancelled", {archive: "cancelled"}, set(), [], "infrastructure failure"),
+            ("cancelled", {archive: "success", shard1: "success", shard2: "cancelled"}, {1}, [], "infrastructure failure"),
+            ("timed_out", {archive: "success", shard1: "timed_out"}, set(), [], "infrastructure failure"),
             ("cancelled", {archive: "success", shard1: "failure", shard2: "cancelled"}, {1}, [{}], "test failure"),
             ("cancelled", {archive: "success", shard1: "failure", shard2: "cancelled"}, set(), [], "infrastructure failure"),
             ("failure", {archive: "failure"}, set(), [], "infrastructure failure"),
         ):
             with self.subTest(expected=expected, jobs=jobs, reports=reports):
                 self.assertEqual(soak.disposition(conclusion, jobs, reports, failures), expected)
+        jobs = {archive: "success", shard1: "cancelled", shard2: "cancelled"}
+        self.assertEqual(soak.disposition("cancelled", jobs, set(), [], {shard1}), "infrastructure failure")
+        self.assertEqual(soak.disposition("cancelled", {archive: "cancelled"}, set(), [], {archive}),
+                         "runner cancelled")
+
+    def test_collect_retries_only_confirmed_unassigned_cancellations(self):
+        endpoint = "actions/runs/451"
+        build = {"id": 1, "name": soak.ARCHIVE, "conclusion": "success"}
+        shard = {"id": 2, "name": soak.SHARDS[0], "conclusion": "cancelled",
+                 "runner_name": None, "steps": []}
+        acquisition = {"message": "The job was not acquired by Runner of type hosted even after multiple attempts"}
+        timeout = {"message": "The job has exceeded the maximum execution time"}
+        running = [{"name": "macOS native Rust tests", "started_at": "2026-12-01T04:00:00Z",
+                    "conclusion": "cancelled"}]
+        for worker, annotations, expected in (
+            (shard, [acquisition], "runner cancelled"),
+            (shard, [], "infrastructure failure"),
+            ({**shard, "runner_name": "GitHub Actions 42", "steps": running}, [timeout], "infrastructure failure"),
+            ({**shard, "runner_name": "GitHub Actions 42"}, [acquisition], "infrastructure failure"),
+            ({**shard, "steps": running}, [acquisition], "infrastructure failure"),
+        ):
+            with self.subTest(worker=worker, annotations=annotations):
+                response = {f"{endpoint}/attempts/1/jobs?per_page=100": {"jobs": [build, worker]},
+                            f"{endpoint}/artifacts?per_page=100": {"artifacts": []},
+                            "check-runs/2/annotations?per_page=100": annotations}
+                with patch.object(soak, "api", side_effect=response.__getitem__) as api:
+                    result = soak.collect(451, endpoint, "cancelled", Path("soak-results"))
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(api.call_count, 2 if worker["runner_name"] or worker["steps"] else 3)
+
+    def test_cancelled_running_shard_breaks_streak(self):
+        url = "https://example.test/451"
+        os.environ["PROGRESS"] = json.dumps([{"attempt": 1, "status": "pass", "streak": 1}])
+        jobs = [
+            {"id": 1, "name": soak.ARCHIVE, "conclusion": "success"},
+            {"id": 2, "name": soak.SHARDS[0], "conclusion": "cancelled",
+             "runner_name": "GitHub Actions 42",
+             "steps": [{"name": "macOS native Rust tests", "conclusion": "cancelled"}]},
+        ]
+        responses = {
+            f"actions/workflows/{soak.WORKER}/dispatches": {"workflow_run_id": 451, "html_url": url},
+            "actions/runs/451/attempts/1/jobs?per_page=100": {"jobs": jobs},
+            "actions/runs/451/artifacts?per_page=100": {"artifacts": []},
+        }
+        with (patch.object(soak, "validate"),
+              patch.object(soak, "api", side_effect=lambda path, payload=None: responses[path]) as api,
+              patch.object(soak, "wait_for_run", return_value="cancelled"),
+              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+            self.assertEqual(soak.main(), 1)
+        self.assertEqual([call.args[0] for call in api.call_args_list], list(responses))
+        row = json.loads(Path("soak-results/attempt-02.json").read_text())
+        self.assertEqual((row["status"], row["streak"]), ("infrastructure failure", 0))
+        self.assertIn(f"[cancelled]({url}/job/2)", Path("soak-results/report.md").read_text())
 
     def test_resume_retries_and_filing(self):
         issue_url = "https://github.com/test/repo/issues/1"

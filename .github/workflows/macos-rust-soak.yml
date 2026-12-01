@@ -19,6 +19,7 @@ concurrency:
 
 permissions:
   actions: write
+  checks: read
   contents: read
   issues: write
 
