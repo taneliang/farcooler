@@ -437,6 +437,8 @@ The tree pushed for the group P soak passed 44 targeted tests under both guards 
 
 Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a short real temporary path for macOS Unix sockets. Its SwiftPM cleanup fixture compiled a small package in that temporary directory and the wrapper removed it. The fixture also ran separately with its build output in `$FARCOOLER_SCRATCH`.
 
+On the enrollment-fix revision, 900 selected daemon and tmux tests passed locally at three test threads (nextest `1a1acb73-4669-471c-a66b-3e856796f79f`). Four client integration tests in that run needed the standalone CLI binary. After building it in the assigned scratch directory, all 34 client integration tests passed (nextest `4774c0fc-3a59-4a11-8963-9743afb661f8`). Both runs used the CI leak guards and reported no leaks. The leak-check lint and self-test passed.
+
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
