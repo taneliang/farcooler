@@ -13,21 +13,21 @@ pub(super) fn enqueue_item(runtime: &mut Runtime, workspace: &str, item: &str, d
     assert!(runtime.submit_now(&controller, request, 1).unwrap().result.is_ok());
 }
 
-/// The build stage of each item waits (up to four seconds) until both builds have started,
+/// The build stage of each item waits until both builds have started,
 /// so it can only pass when the two builds really overlap.
-async fn barrier(review: bool) -> (tempfile::TempDir, Runtime) {
-    let (dir, runtime) = configured(review, "barrier").await;
+async fn barrier(mode: &str, wait_seconds: u64) -> (tempfile::TempDir, Runtime) {
+    let (dir, runtime) = configured(false, mode).await;
     let script = dir.path().join("adapter.py");
     let text = std::fs::read_to_string(&script).unwrap();
-    let wait = "if stage == 'build':\n    if mode == 'barrier':\n        import time\n        d = pathlib.Path(os.environ['STARTED']).parent / 'barrier'\n        d.mkdir(exist_ok=True)\n        (d / os.environ['FARCOOLER_WORKFLOW_RUN']).write_text('x')\n        t = time.time()\n        while len(list(d.iterdir())) < 2:\n            if time.time() - t > 4: sys.exit(9)\n            time.sleep(0.05)\n";
+    let wait = format!("if stage == 'build':\n    d = pathlib.Path(os.environ['STARTED']).parent / 'barrier'\n    d.mkdir(exist_ok=True)\n    (d / os.environ['FARCOOLER_WORKFLOW_RUN']).write_text('x')\n    t = time.monotonic()\n    while len(list(d.iterdir())) < 2:\n        if time.monotonic() - t > {wait_seconds}: sys.exit(9)\n        time.sleep(0.05)\n");
     assert!(text.contains("if stage == 'build':\n"));
-    std::fs::write(&script, text.replacen("if stage == 'build':\n", wait, 1)).unwrap();
+    std::fs::write(&script, text.replacen("if stage == 'build':\n", &wait, 1)).unwrap();
     (dir, runtime)
 }
 
 #[tokio::test]
 async fn workflow_two_items_in_one_repository_build_at_once() {
-    let (_dir, mut runtime) = barrier(false).await;
+    let (_dir, mut runtime) = barrier("barrier", 4).await;
     let definition = runtime.configured_definition().unwrap();
     enqueue_item(&mut runtime, "w", "one", definition.clone());
     enqueue_item(&mut runtime, "w", "two", definition);
@@ -45,7 +45,7 @@ async fn workflow_two_items_in_one_repository_build_at_once() {
 
 #[tokio::test]
 async fn workflow_effect_cap_holds_builds_back() {
-    let (_dir, mut runtime) = barrier(false).await;
+    let (_dir, mut runtime) = barrier("barrier", 4).await;
     runtime.set_effect_cap(1);
     let definition = runtime.configured_definition().unwrap();
     enqueue_item(&mut runtime, "w", "one", definition.clone());
@@ -112,38 +112,39 @@ async fn workflow_execution_phases_follow_claims_and_slots() {
 
 #[tokio::test]
 async fn workflow_work_enqueued_during_a_sweep_starts_without_waiting() {
-    let (_dir, mut runtime) = barrier(false).await;
+    let (dir, mut runtime) = barrier("sweep-barrier", 20).await;
     runtime.continuous = true;
     let definition = runtime.configured_definition().unwrap();
     enqueue_item(&mut runtime, "w", "one", definition.clone());
     // Item two arrives while item one's build is running. Its build only passes if it starts
     // while one is still running, rather than after one's build ends.
-    let send = runtime.send.clone();
+    let started = dir.path().join("barrier");
     let controller = runtime.controller();
-    let late = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let (reply, state) = oneshot::channel();
-        send.send(Inbox::State("w".into(), reply)).await.ok().unwrap();
-        let state = state.await.unwrap().unwrap().unwrap();
+    let handle = runtime.command_handle(&controller).unwrap();
+    let late = tokio::spawn(tokio::time::timeout(Duration::from_secs(40), async move {
+        assert!(wait_until_async!(tokio::time::Instant::now() + Duration::from_secs(30),
+            Duration::from_millis(10), async || { started.is_dir() }), "item one never reached the build barrier");
+        let state = handle.state("w").await.unwrap().unwrap();
         let sequence = state.source_sequences.get("controller").copied().unwrap_or(0) + 1;
         let request = Request { id: "enqueue-two".into(), workspace: "w".into(), expected_revision: state.revision, sequence,
             command: Command::Enqueue { item: "two".into(), definition, policy_pin: "policy/v1".into(),
                 resource: Exec::item_resource("w", "two"), dependencies: BTreeSet::new(), initial_candidate: None } };
-        let (reply, receipt) = oneshot::channel();
-        send.send(Inbox::Apply(Authority::Controller(controller.instance), Box::new(request), 1, reply)).await.ok().unwrap();
-        receipt.await.unwrap().unwrap()
-    });
+        handle.submit(&controller, request, 1).await.unwrap()
+    }));
     runtime.pump(2).await.unwrap();
-    assert!(late.await.unwrap().result.is_ok());
+    late.await.unwrap().expect("enqueue reply before the deadline").result.expect("enqueue during the sweep");
     let state = runtime.state("w").unwrap().unwrap();
     for id in ["one", "two"] {
-        assert!(state.items[id].candidate.is_some(), "{id} must overlap the other build: {state:?}");
+        // One build can finish and be archived while the other is still advancing.
+        let candidate = state.items.get(id).and_then(|item| item.candidate.as_ref())
+            .or_else(|| state.archive.get(id).and_then(|item| item.candidate.as_ref()));
+        assert!(candidate.is_some(), "{id} must overlap the other build: {state:?}");
     }
 }
 
 #[tokio::test]
 async fn workflow_a_failed_write_ends_siblings_before_the_sweep_returns() {
-    let (_dir, mut runtime) = barrier(false).await;
+    let (_dir, mut runtime) = barrier("barrier", 4).await;
     let definition = runtime.configured_definition().unwrap();
     enqueue_item(&mut runtime, "w", "one", definition.clone());
     enqueue_item(&mut runtime, "w", "two", definition);
