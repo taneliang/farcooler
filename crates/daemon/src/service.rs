@@ -1297,7 +1297,7 @@ fn takes_plugin_dir(preset: &str) -> bool {
 /// - **Git is told to ignore it first** (`git_exclude::exclude_locally`), in the
 ///   repository's own `info/exclude`, which is local and never committed. The
 ///   copy is untracked, and without that line any agent's `git add -A` in this
-///   worktree would commit a document naming this runner's CLI path. When the
+///   worktree would commit a generated document. When the
 ///   line can't be written, neither is the skill: a codex with no manager skill
 ///   is better than a commit nobody meant to make.
 ///
@@ -1325,8 +1325,7 @@ async fn install_project_skill(
     use crate::skill_install::{
         Holds, Installed, PROJECT_SKILL_POLICY, crosses_a_symlink, holds, install_file_beneath, render,
     };
-    let cli = shell_quote(&cli_binary(std::env::current_exe().ok().as_deref()));
-    let mut files = render(harness, &cli);
+    let mut files = render(harness, "");
     // `false` sorts first, and the sort is stable, so the rest keep their order.
     files.sort_by_key(|f| f.relative != PROJECT_SKILL_POLICY);
     for file in files {
@@ -9491,7 +9490,7 @@ mod hook_file_tests {
         let skill = std::fs::read_to_string(Path::new(dir).join("skills/manager/SKILL.md"))
             .unwrap_or_else(|e| panic!("no skill where --plugin-dir points ({dir}): {e}"));
         assert!(skill.contains("**Never execute a task yourself.**"), "{skill}");
-        let cli = shell_quote(&cli_binary(std::env::current_exe().ok().as_deref()));
+        let cli = crate::skill_install::manager_cli();
         assert!(skill.contains(&format!("{cli} task list")), "the skill names this runner's CLI: {skill}");
         let manifest = std::fs::read_to_string(Path::new(dir).join(".claude-plugin/plugin.json"))
             .expect("a plugin manifest");
@@ -10691,7 +10690,7 @@ mod project_skill_tests {
 
         let text = std::fs::read_to_string(skill(&ws)).expect("the skill, in this worktree");
         assert!(text.starts_with("---\nname: farcooler-manager\n"), "{text}");
-        let cli = shell_quote(&cli_binary(std::env::current_exe().ok().as_deref()));
+        let cli = crate::skill_install::manager_cli();
         assert!(text.contains(&format!("{cli} task list")), "naming this runner's CLI: {text}");
         let yaml = std::fs::read_to_string(policy(&ws)).expect("codex's policy");
         assert!(yaml.contains("allow_implicit_invocation: false"), "{yaml}");

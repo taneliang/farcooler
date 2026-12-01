@@ -115,18 +115,14 @@ async fn an_app_on_the_newest_build_says_so() {
 }
 
 #[tokio::test]
-async fn a_mac_on_the_standalone_runner_is_sent_to_runner_update_instead_of_the_app() {
+async fn a_closed_app_yields_to_a_standalone_installation() {
     let dir = tempfile::tempdir().unwrap();
     let closed = dir.path().join("app.sock");
-    let names = canary();
-    let said = standalone_instead(&closed, &names, true).await.expect("a closed app, standalone installed");
-    assert!(said.contains("`farcooler-canary runner update`"), "{said}");
-    assert!(!said.contains("--launch"), "opening the app would take the runner back: {said}");
-    assert_eq!(standalone_instead(&closed, &names, false).await, None);
+    assert!(use_standalone(&closed, true).await);
+    assert!(!use_standalone(&closed, false).await);
 
-    // An app that is open still answers for itself.
     let app = FakeApp::start(vec![vec![]]);
-    assert_eq!(standalone_instead(&app.socket, &names, true).await, None);
+    assert!(!use_standalone(&app.socket, true).await);
 }
 
 #[tokio::test]

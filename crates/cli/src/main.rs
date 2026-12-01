@@ -150,7 +150,7 @@ struct Cli {
 enum Command {
     /// Show runner and daemon facts.
     Status,
-    /// This Mac's Far Cooler app: its version, and installing its newest build.
+    /// Check or update this Mac's Far Cooler app or standalone runner.
     ///
     /// Local only: the app answers this Mac's own user, never --runner.
     #[command(subcommand)]
@@ -1200,7 +1200,7 @@ async fn run() -> Fallible {
             runner_install::install(&target, from.as_deref()).await
         }
         #[cfg(target_os = "macos")]
-        Command::RunnerCmd(RunnerCmd::Update { wait }) => standalone_runner::update(runner, wait),
+        Command::RunnerCmd(RunnerCmd::Update { wait }) => standalone_runner::update(runner, wait, cli.json),
         #[cfg(target_os = "macos")]
         Command::RunnerCmd(RunnerCmd::StandaloneActivate { build, payload, migrate_app, wait }) => {
             standalone_runner::activate(runner, build, &payload, migrate_app.as_deref(), wait).await

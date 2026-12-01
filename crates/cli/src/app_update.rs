@@ -1,7 +1,8 @@
 //! `farcooler app`: this channel's Mac app, asked from the command line for
-//! its version or to install its newest build (ov-302).
+//! its version or to install its newest build (ov-302). On a standalone
+//! canary Mac, the same commands use the signed runner feed.
 //!
-//! The CLI downloads nothing. It asks the running app over a Unix socket,
+//! For an app installation, the CLI asks the running app over a Unix socket,
 //! `app.sock` in this channel's runtime directory, and the app hands the work
 //! to Sparkle, so the check that decides whether a build is trusted stays
 //! Sparkle's (`apps/macos/Sources/FarCooler/AppControl.swift`).
@@ -34,7 +35,7 @@ use farcooler_protocol::{CHANNEL, Channel};
 
 #[derive(Subcommand)]
 pub(crate) enum AppCmd {
-    /// Install the newest build of this channel's Mac app now.
+    /// Install the newest build of this Mac's app or standalone runner now.
     ///
     /// The running app checks its update feed, and Sparkle downloads,
     /// verifies and installs the build, then relaunches the app with its
@@ -52,7 +53,7 @@ pub(crate) enum AppCmd {
         #[arg(long)]
         wait: bool,
     },
-    /// The installed app's version, build and channel, and the newest build
+    /// The installed app or standalone runner build and the newest build
     /// its update feed offers.
     Version {
         /// Open the app first if it isn't open.
@@ -80,9 +81,15 @@ pub(crate) async fn app(runner: Option<&str>, cmd: AppCmd, json: bool) -> crate:
     }
     let socket = socket_path()?;
     let names = Names::of(CHANNEL);
-    let standalone = farcooler_daemon_contracts::standalone_macos::is_installed();
-    if let Some(said) = standalone_instead(&socket, &names, standalone).await {
-        return Err(said.into());
+    #[cfg(target_os = "macos")]
+    if use_standalone(&socket, farcooler_daemon_contracts::standalone_macos::is_installed()).await {
+        return match cmd {
+            AppCmd::Version { .. } => crate::standalone_runner::version(json),
+            AppCmd::Update { no_relaunch: true, .. } => {
+                Err("Updating the standalone runner requires restarting it. Drop --no-relaunch.".into())
+            }
+            AppCmd::Update { wait, .. } => crate::standalone_runner::update(None, wait, json),
+        };
     }
     match cmd {
         AppCmd::Update { no_relaunch, launch, wait } => {
@@ -98,18 +105,11 @@ pub(crate) async fn app(runner: Option<&str>, cmd: AppCmd, json: bool) -> crate:
     Ok(())
 }
 
-/// What to say in place of asking an app that isn't answering, on a Mac with
-/// the standalone runner (ov-1488). Never `--launch`: an app that opens runs
-/// `daemon ensure`, which replaces the standalone runner with its own.
-async fn standalone_instead(socket: &Path, names: &Names, installed: bool) -> Option<String> {
-    if !installed || Conn::open(socket).await.is_ok() {
-        return None;
-    }
-    Some(format!(
-        "This Mac runs the standalone runner. Run `{cli} runner update` to check for a newer build and install it, \
-         or `{cli} status` to see what's running. Don't open {app}: it would replace the standalone runner",
-        cli = names.cli, app = names.app
-    ))
+/// A running app answers for itself. On a standalone Mac with the app
+/// closed, `--launch` must never open it and take over the runner.
+#[cfg(any(target_os = "macos", test))]
+async fn use_standalone(socket: &Path, installed: bool) -> bool {
+    installed && Conn::open(socket).await.is_err()
 }
 
 /// Where this channel's app listens: beside its daemon's socket, so

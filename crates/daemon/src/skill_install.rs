@@ -170,15 +170,24 @@ the ones I keep, then offer to start one ticket.";
 /// codex's switch for the same thing, measured the same way.
 const CODEX_POLICY: &str = "policy:\n  allow_implicit_invocation: false\n";
 
-/// Every copy of the skill for `harness`, with `cli` standing in for every
-/// `{{cli}}` in the body. `cli` is expected to be shell-quoted already.
+pub(crate) fn manager_cli() -> String {
+    format!("~/.local/bin/{}", farcooler_protocol::CHANNEL.cli_binary_name())
+}
+
+/// Every copy of the skill for `harness`. The manager uses the installed
+/// channel link, so its commands follow updates and survive the app handoff.
+/// The rep uses the executable path its command gate expects.
 ///
 /// The worktree copies are signed (`sign_markdown`, `sign_yaml`), because a
 /// worktree is somebody else's directory and the signature is how a later
 /// install or `remove_ours` tells our unedited file from theirs. The plugin
 /// claude and cursor get goes to Far Cooler's own runtime directory and is not
 /// signed: nobody else writes there, and it is rewritten whenever it differs.
-pub fn render(harness: Harness, cli: &str) -> Vec<SkillFile> {
+pub fn render(harness: Harness, rep_cli: &str) -> Vec<SkillFile> {
+    render_with_cli(harness, &manager_cli(), rep_cli)
+}
+
+pub(crate) fn render_with_cli(harness: Harness, cli: &str, rep_cli: &str) -> Vec<SkillFile> {
     match harness {
         // One plugin directory for both: each reads its own manifest and the
         // same `skills/manager/SKILL.md`.
@@ -194,7 +203,7 @@ pub fn render(harness: Harness, cli: &str) -> Vec<SkillFile> {
             SkillFile { relative: "skills/manager/SKILL.md", contents: body("manager", cli) },
             // A member's rep (ov-494), `/farcooler:rep`: Claude Code only runs
             // one (`reps`), and cursor reading it too costs nothing.
-            SkillFile { relative: "skills/rep/SKILL.md", contents: rep_body(cli) },
+            SkillFile { relative: "skills/rep/SKILL.md", contents: rep_body(rep_cli) },
         ],
         Harness::Codex => vec![
             SkillFile { relative: PROJECT_SKILL, contents: sign_markdown(&body("farcooler-manager", cli)) },
@@ -763,7 +772,7 @@ mod tests {
 
     /// The `SKILL.md` a harness gets, with `cli` filled in.
     fn skill_body_with_cli(h: Harness, cli: &str) -> String {
-        render(h, cli)
+        render_with_cli(h, cli, cli)
             .into_iter()
             .find(|f| f.relative.ends_with("SKILL.md"))
             .expect("every harness gets a SKILL.md")
@@ -801,11 +810,16 @@ mod tests {
     }
 
     #[test]
-    fn the_cli_path_is_filled_in_and_nothing_else_is_left_open() {
-        let cli = "'/Applications/Far Cooler.app/x/farcooler-preview'";
+    fn the_manager_uses_the_installed_cli_to_update_the_runner() {
+        let bundled = "'/Applications/Far Cooler Canary.app/Contents/Resources/farcooler'";
+        let cli = format!("~/.local/bin/{}", farcooler_protocol::CHANNEL.cli_binary_name());
         for h in ALL {
-            let body = skill_body_with_cli(h, cli);
+            let files = render(h, bundled);
+            let body = &files.iter().find(|f| f.relative.ends_with("SKILL.md")).unwrap().contents;
             assert!(body.contains(&format!("{cli} task list")), "{h:?}");
+            assert!(body.contains(&format!("{cli} runner update --wait")), "{h:?}");
+            assert!(!body.contains(".app/"), "{h:?}");
+            assert!(!body.contains("app update"), "{h:?}");
             assert!(!body.contains("{{"), "{h:?}: an unfilled placeholder reached an agent");
         }
     }

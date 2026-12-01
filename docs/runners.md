@@ -102,9 +102,9 @@ launchctl print "user/$(id -u)/com.farcooler.daemon.canary.standalone"
 ```
 
 `runner update` is the whole check-and-install step: it reads the signed
-feed and says when the build is already current. `app version` and
-`app update` ask the Mac app, so on a standalone Mac they send you to
-`runner update`.
+feed and says when the build is already current. On a standalone Mac,
+`app version` displays the installed build and the newest build in the
+signed runner feed. `app update` runs the same updater as `runner update`.
 
 An update waits for the runner's existing landing checks and pushes only
 when you pass `--wait`. The new build starts with the same database,

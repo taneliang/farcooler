@@ -4,6 +4,7 @@
 import base64
 import hashlib
 import io
+import json
 import os
 import pathlib
 import platform
@@ -216,11 +217,36 @@ def exercise(temp):
     install(False, "archive checksum failed")
     archive.write_bytes(payload)
     install(True, "verified payload activated")
-    (home / ".local/share/farcooler-runner-canary/current").symlink_to("releases/42-fixture")
+    current = home / ".local/share/farcooler-runner-canary/current"
+    current.symlink_to("releases/40-fixture")
+    cmd = run("/bin/bash", str(feed.installer), "--report-json", env=env, capture_output=True, text=True)
+    assert json.loads(cmd.stdout) == {
+        "result": "updated",
+        "installed": {"build": "40", "channel": "canary"},
+        "latest": {"build": "41"},
+    }, cmd
+    assert "verified payload activated" in cmd.stderr, cmd
+    current.unlink()
+    current.symlink_to("releases/42-fixture")
     install(False, "older than the installed runner")
+
+    # Version checks only the signed index. It can report a stale feed without
+    # downloading, checking for tmux or starting a replacement runner.
+    archive.unlink()
+    (bin_dir / "tmux").unlink()
+    version = ["/bin/bash", str(feed.installer), "--report-json", "--version"]
+    cmd = run(*version, env=env, capture_output=True, text=True)
+    assert json.loads(cmd.stdout) == {
+        "installed": {"build": "42", "channel": "canary"},
+        "latest": {"build": "41"},
+        "updateWaiting": False,
+    }, cmd
+    latest.write_bytes(original.replace(b" 41 ", b" 43 ", 1))
+    cmd = subprocess.run(version, env=env, capture_output=True, text=True)
+    assert cmd.returncode and "manifest signature failed" in cmd.stderr, cmd
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="mac-runner-package-test-") as temp:
         exercise(pathlib.Path(temp))
-    print("PASS: packaging, Developer ID requirement, Linux archives, signed manifest, channel, archive digest, activation and downgrade refusal")
+    print("PASS: packaging, Developer ID requirement, Linux archives, signed manifest, channel, archive digest, version, activation and downgrade refusal")

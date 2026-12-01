@@ -8,6 +8,17 @@ if [[ "$(/usr/bin/uname -s)" != Darwin || "$(/usr/bin/id -u)" == 0 ]]; then
     exit 1
 fi
 
+json=false
+if [[ "${1:-}" == --report-json ]]; then
+    json=true
+    shift
+fi
+version_only=false
+if [[ "${1:-}" == --version ]]; then
+    version_only=true
+    shift
+fi
+
 # Avoid ~/.curlrc. The signed index
 # binds the channel, architecture, build number and archive digest together.
 fetch() {
@@ -26,7 +37,7 @@ esac
 
 # The launchd job has this same path even when started from the login window.
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-if ! command -v tmux >/dev/null; then
+if ! $version_only && ! command -v tmux >/dev/null; then
     echo "Install tmux before installing the runner. launchd needs to find it on $PATH." >&2
     exit 1
 fi
@@ -68,7 +79,27 @@ if [[ "$format" != runner-v1 || "$channel" != canary || "$machine" != "$arch" ||
     exit 1
 fi
 current="$(/usr/bin/readlink "$base/current" || true)"
-if [[ "$current" =~ ^releases/([1-9][0-9]{0,15})[-] ]] && (( build < BASH_REMATCH[1] )); then
+installed=''
+if [[ "$current" =~ ^releases/([1-9][0-9]{0,15})-[^/]+$ ]]; then
+    installed="${BASH_REMATCH[1]}"
+fi
+if $version_only && [[ -z "$installed" ]]; then
+    echo "Cannot determine the installed standalone runner build." >&2
+    exit 1
+fi
+if [[ -n "$installed" ]] && ! $json; then
+    printf 'Installed standalone canary runner build: %s\nLatest standalone canary runner build: %s\n' "$installed" "$build"
+fi
+if $version_only; then
+    if $json; then
+        waiting=false
+        if (( build > installed )); then waiting=true; fi
+        printf '{"installed":{"build":"%s","channel":"canary"},"latest":{"build":"%s"},"updateWaiting":%s}\n' \
+            "$installed" "$build" "$waiting"
+    fi
+    exit 0
+fi
+if [[ -n "$installed" ]] && (( build < installed )); then
     echo "The canary feed is older than the installed runner." >&2
     exit 1
 fi
@@ -84,5 +115,14 @@ mkdir "$stage/payload"
 for binary in farcooler-canary farcoolerd-canary farcooler-lfs-filter; do
     /usr/bin/codesign --verify --strict "$stage/payload/$binary"
 done
-"$stage/payload/farcooler-canary" runner standalone-activate \
-    --build "$build" --payload "$stage/payload" "$@"
+activate=("$stage/payload/farcooler-canary" runner standalone-activate
+    --build "$build" --payload "$stage/payload" "$@")
+if $json; then
+    "${activate[@]}" >&2
+    result=updated
+    if [[ "$installed" == "$build" ]]; then result=upToDate; fi
+    printf '{"result":"%s","installed":{"build":"%s","channel":"canary"},"latest":{"build":"%s"}}\n' \
+        "$result" "$installed" "$build"
+else
+    "${activate[@]}"
+fi

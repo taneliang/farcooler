@@ -129,7 +129,7 @@ fn xml(path: &Path) -> String {
     path.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub(crate) fn update(runner: Option<&str>, wait: bool) -> Fallible {
+fn installer(runner: Option<&str>, json: bool) -> Result<Command, Box<dyn std::error::Error>> {
     let install = Install::local(runner)?;
     let script = install.root.join("current").join(INSTALLER);
     if !script.is_file() {
@@ -137,7 +137,21 @@ pub(crate) fn update(runner: Option<&str>, wait: bool) -> Fallible {
     }
     let mut command = Command::new("/bin/bash");
     command.arg(script);
-    if wait { command.arg("--wait"); }
+    if json {
+        command.arg("--report-json");
+    }
+    Ok(command)
+}
+
+pub(crate) fn version(json: bool) -> Fallible {
+    Err(installer(None, json)?.arg("--version").exec().into())
+}
+
+pub(crate) fn update(runner: Option<&str>, wait: bool, json: bool) -> Fallible {
+    let mut command = installer(runner, json)?;
+    if wait {
+        command.arg("--wait");
+    }
     Err(command.exec().into())
 }
 

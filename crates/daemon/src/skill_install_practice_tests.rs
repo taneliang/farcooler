@@ -4,13 +4,13 @@
 //! `scripts/manager-skill-pressure` also scores from what an agent ran; these
 //! hold the words in place so a trim can't drop one silently.
 
-use super::{Harness, render};
+use super::{Harness, render_with_cli};
 
 const ALL: [Harness; 3] = [Harness::Claude, Harness::Codex, Harness::Cursor];
 
 /// The actual rendered `SKILL.md`, retaining heading and fence boundaries.
 fn skill(h: Harness) -> String {
-    render(h, "farcooler")
+    render_with_cli(h, "farcooler", "farcooler")
         .into_iter()
         .find(|f| f.relative.ends_with("SKILL.md"))
         .expect("every harness gets a SKILL.md")
@@ -244,7 +244,7 @@ fn a_check_in_re_evaluates_and_shows_initiative() {
 /// writes `every_write_the_skill_shows_names_the_manager` checks.
 #[test]
 fn every_plan_write_names_the_manager() {
-    let text = render(Harness::Claude, "farcooler")
+    let text = render_with_cli(Harness::Claude, "farcooler", "farcooler")
         .into_iter()
         .find(|f| f.relative.ends_with("SKILL.md"))
         .unwrap()

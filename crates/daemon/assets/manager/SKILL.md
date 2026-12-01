@@ -184,7 +184,7 @@ Log each ticket's tokens, model and fix rounds; route by that record.
 Every non-trivial change passes a review gate first. The workflow's gates mirror CI:
 every step and its environment (display scale, `CI=true`, shard timeouts). A
 CI-only failure earns a gate. A red main comes first; when a known-flaky test did
-it, rerun the failed job once, file a flaky card, and keep landing on the rerun's result. After each green main, run `{{cli}} app update --wait` on the Mac that runs the app.
+it, rerun the failed job once, file a flaky card, and keep landing on the rerun's result. After each green main, run `{{cli}} runner update --wait` on the standalone canary Mac.
 
 **The workflow engine lands.** A ticket whose run reaches its definition's landing step waits there, `WaitingJoin`, until you queue it. Its group leaves
 for its gate by itself when nothing is ahead. The group folds, gates, pushes and watches CI (a canceled run reruns once); a failed
@@ -196,7 +196,7 @@ Use `landing list` to find each engine group UUID or historical landing number, 
 {{cli}} landing show <UUID-or-number> --repo <repo>
 ```
 **Changing the workflow.** You publish your workspace's workflow: `workspace set-workflow <ws> --file <f> --reason "<why>"`, and
-after an app update `workspace re-pin <ws> --out <f>` first. The owner sees each on a card and can roll it back. A changed command,
+after a runner update `workspace re-pin <ws> --out <f>` first. The owner sees each on a card and can roll it back. A changed command,
 environment, hook or approval before one needs a person, as does all of it once the owner reserves publishing: draft it.
 `workspace workflow-draft <ws> <template> --reason "<the owner's words>"` files one of four templates (`batched-push`, `ticket-push`, `ticket-pr`, `batched-pr`) and asks the owner to approve
 it on the board. For a complete definition and adapter bundle, use `workspace workflow-draft <ws> --file <bundle.json> --reason "<the owner's words>"`; the card shows its field changes for the person to review. A gate is a command (`--gate`, the whole list each time; `--gate-env NAME=value`), an agent the engine starts

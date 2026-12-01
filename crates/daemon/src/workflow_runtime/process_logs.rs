@@ -856,7 +856,7 @@ mod tests {
     }
 
     fn manager_json_recipe(cli: &str) -> String {
-        let plugin = crate::skill_install::render(crate::skill_install::Harness::Claude, cli);
+        let plugin = crate::skill_install::render_with_cli(crate::skill_install::Harness::Claude, cli, cli);
         let skill = plugin.iter().find(|file| file.relative == "skills/manager/SKILL.md").unwrap();
         skill.contents.lines().find(|line| line.starts_with("workflow_json=")).unwrap().to_owned()
     }
