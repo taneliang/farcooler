@@ -271,6 +271,12 @@ All 107 tmux tests passed under both leak guards (nextest `b7b9cae1-58c1-4ffc-b5
 
 `landing/ov-1539` advanced to `e8e4f0757`. The count on that revision starts at zero. [CI run 46539372131](https://github.com/taneliang/farcooler/actions/runs/46539372131)
 
+The completed rounds are in [`soak-46539372131.jsonl`](soak-46539372131.jsonl).
+
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46539372131 | 1 | pass (142273866024) | pass (142280534775) | pass (142280534791) | 1 |
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
