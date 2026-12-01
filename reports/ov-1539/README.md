@@ -414,6 +414,14 @@ In attempt 5, GitHub again reported insufficient macOS arm64 runner capacity. Sh
 
 `landing/ov-1539` advanced to `09cf0049d`. The diff from `8eb1ac045` contains only soak evidence. The new run starts at zero. [CI run 46658681554](https://github.com/taneliang/farcooler/actions/runs/46658681554)
 
+The completed attempts are in [`soak-46658681554.jsonl`](soak-46658681554.jsonl).
+
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46658681554 | 1 | cancelled (142682191463) | — | — | 0 |
+
+GitHub cancelled the archive before assigning it a macOS arm64 runner. The shard matrix (job `142701338340`) was skipped before expansion. GitHub accepted a rerun of the archive and its dependents on the same revision after attempt 1 completed. [Cancelled archive job 142682191463](https://github.com/taneliang/farcooler/actions/runs/46658681554/job/142682191463)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
