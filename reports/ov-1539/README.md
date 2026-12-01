@@ -368,7 +368,7 @@ The completed rounds are in [`soak-46596992883.jsonl`](soak-46596992883.jsonl).
 
 The six client enrollment tests now use a private listener with an explicit local-owner peer, following the daemon's `rpc_over_socket` fixture. They still exercise the real client session, socket transport, daemon enrollment and revoke RPCs, and scratch key file. The shell-scope test also checks the exact refusal so that a caller-attribution failure cannot satisfy it. The daemon retains its separate live caller-seat and admin-from-pane tests.
 
-All six enrollment tests passed locally with three test threads under both CI leak guards. The guards reported no leaks. The leak-check lint also passed.
+All 34 client integration tests and 36 daemon caller-seat, person-access and held-queue admission tests passed locally with three test threads under both CI leak guards. The guards reported no leaks. The leak-check lint also passed. An initial full client run inherited the workflow's private hook socket and four unrelated permission-hook tests failed. Running with that workflow context cleared reproduced the CI fixture environment.
 
 ### Soak with the enrollment fixture fix
 
