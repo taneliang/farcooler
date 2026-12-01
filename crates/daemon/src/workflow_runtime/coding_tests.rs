@@ -119,6 +119,7 @@ elif stage == 'ci':
     let mut build = command("build");
     build.environment.insert("STARTED".into(), dir.path().join("started").to_string_lossy().into_owned());
     if mode == "build-timeout" { build.timeout_ms = 150; }
+    if mode == "sweep-barrier" { build.timeout_ms = 30_000; }
     let mut reviewer = command("review");
     if mode == "review-restart" {
         reviewer.environment.insert("STARTED".into(), dir.path().join("review-started").to_string_lossy().into_owned());

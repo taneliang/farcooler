@@ -45,6 +45,7 @@ python3 reports/ov-1539/tools/table.py
 | P | macOS, seen in this branch's soak: a stdio test tears down its runtime directory while its detached runner can still write to it. | 1 leftover | **This ticket.** The fixture waits for the runner to release its ownership lock before reaping tmux and removing the directory. |
 | Q | macOS, seen on `main` after the scan window: the stopped tmux server's PID was still observable after the test's 300 ms post-SIGKILL grace. | 1 (1) | **This ticket.** The test waits for PID disappearance with a longer post-SIGKILL bound. |
 | R | macOS, seen in this branch's soak: the native build fixture raced the shortened unfinished-turn settlement deadline. | 1 (1) | **This ticket.** The engine's entry into the unfinished-turn wait releases the fixture's second turn. |
+| S | macOS, seen in this branch's soak: the sweep test looks only for live items, but a build that finishes early can be archived before the sweep returns. | 1 (1) | **This ticket.** The test checks candidates in live state and the archive and enqueues after the first build reaches the barrier. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -338,6 +339,16 @@ The completed rounds are in [`soak-46579889239.jsonl`](soak-46579889239.jsonl).
 
 Attempt 4 failed on `workflow_work_enqueued_during_a_sweep_starts_without_waiting`. The enqueue receipt succeeded, then indexing the live item map panicked at `concurrency_tests.rs:140` with `no entry found for key`. The shard passed 1,889 other tests and both guards found no leaks. [Failed shard job 142457028202](https://github.com/taneliang/farcooler/actions/runs/46579889239/job/142457028202)
 
+### S. The late-enqueue sweep test misses a completed item in the archive
+
+The continuous sweep can run both items past their Build stages. Each subsequent reducer step moves items that were already `Done` to the archive, retaining their candidates. If item one finishes earlier, a step for item two can archive item one before the test reads state. Delaying item two's checks after both builds started reproduced the missing live entry locally. The diagnostic showed item one in `Done` in the archive with a candidate (nextest `6ed19a11-bd7d-4d1f-8fbb-460d80ce90b3`). The CI panic did not identify which key was missing.
+
+The test now accepts a candidate from either live state or the archive. It also observes the first build's barrier before enqueuing item two, replacing the 500 ms sleep. The two builds still have to reach the barrier before either can commit its candidate. This fixture has a 20-second barrier and a 30-second build limit. The separate tests using the four-second barrier keep that bound.
+
+With the same diagnostic delay and an explicit assertion that item one was archived as `Done`, the fixed test passed under both leak guards (nextest `69a2f207-c7cb-4841-9acd-d514e2cdca1a`). The diagnostic delay and assertion were removed after that check.
+
+All 59 concurrency and coding tests passed with three test threads under both leak guards on the final fixture (nextest `ff077ddc-797f-4611-b115-4e91fe6f4ff5`). The late-enqueue test passed in 2.261 seconds.
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -352,13 +363,12 @@ Attempt 4 failed on `workflow_work_enqueued_during_a_sweep_starts_without_waitin
    - `a_persons_message_to_a_busy_codex_goes_by_the_queue` (45568814028)
 
    The same process reads as group A are on their path. Log the held reason so a future failure can distinguish an unreadable process from the other send outcomes. `a_shell_in_the_pane_is_claude_gone` measured 6.398 s against a 6 s assertion and an 8 s torn-read cap. It panicked before checking the final notice. Capture the notice and the timer outcome so scheduling delay can be distinguished from taking the torn-read path.
-3. **Tests: four workflow runtime tests fail unexplained.** This is group K:
+3. **Tests: workflow runtime failures still needing investigation.** These are the remaining group K tests:
    - `ov1425_restarts_reviewed_tickets_in_place_with_one_notice` (45896599358)
    - `published_policy_is_pumped_without_start_commands_and_can_pause_and_resume` (45263849183)
    - `workflow_native_builds_overlap_each_on_its_own_hook_socket` (45875465012, 45745920454)
-   - `workflow_work_enqueued_during_a_sweep_starts_without_waiting` (45853106520)
 
-   The overlap test reports a one-minute build timeout in 45875465012 and a native session lost without a receipt in 45745920454. Check the first against its step deadline and the second against ov-1475's exit settlement fix. The published-policy test left one provision `Uncertain`. The reviewed-ticket test only printed its failed `WaitingReview` assertion. The sweep test only printed `result.is_ok()` even though it sends the state read and the revision-checked enqueue separately. Capture the receipt error and the revision at application to test whether a concurrent observation advanced it between the two messages.
+   The overlap test reports a one-minute build timeout in 45875465012 and a native session lost without a receipt in 45745920454. Check the first against its step deadline and the second against ov-1475's exit settlement fix. The published-policy test left one provision `Uncertain`. The reviewed-ticket test only printed its failed `WaitingReview` assertion. Run 45853106520 also failed the late-enqueue test at the receipt assertion. That older log omitted the refusal reason. The group S fix now reports the receipt error and holds the first build at the barrier while sending the enqueue.
 
 ## Verification on the assigned base
 
