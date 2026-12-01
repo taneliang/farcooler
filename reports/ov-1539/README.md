@@ -382,6 +382,7 @@ The completed attempts are in [`soak-46616973824.jsonl`](soak-46616973824.jsonl)
 | --- | --- | --- | --- | --- | --- |
 | 46616973824 | 1 | pass (142536668429) | pass (142547024924) | cancelled (142547024831) | 0 |
 | 46616973824 | 2 | cancelled (142559957563) | — | — | 0 |
+| 46616973824 | 3 | pass (142601570421) | pass (142608565000) | pass (142608564988) | 1 |
 
 GitHub cancelled shard 2/2 without assigning a runner or starting any steps. Its annotations cite macOS arm64 runner capacity. The archive and both shards were requested again on the same revision, with a streak of zero. [Cancelled shard job 142547024831](https://github.com/taneliang/farcooler/actions/runs/46616973824/job/142547024831)
 
@@ -421,7 +422,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46616973824 is the restart after the group T failure.
+- The 20-consecutive-pass acceptance item is open. Run 46616973824 passed both shards in attempt 3 after two runner-capacity cancellations, starting a new streak of one.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
