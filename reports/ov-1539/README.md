@@ -323,6 +323,8 @@ On this revision, all 13 stdio transport tests plus the held-queue admission and
 
 `landing/ov-1539` advanced to `334f3cd12`, which includes the group P compatibility fix and the corrected group R change. The streak restarts at zero. [CI run 46579889239](https://github.com/taneliang/farcooler/actions/runs/46579889239)
 
+All 13 stdio transport tests passed locally with three threads under both CI leak guards (nextest `54bf2d0e-0524-4648-9b4f-4f5f070c89d4`). The writer-sharing test passed in 5.789 seconds and the guards reported no leaks. `cargo clippy -p farcooler-daemon --test stdio_transport -- -D warnings` also passed.
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
