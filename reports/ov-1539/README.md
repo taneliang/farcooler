@@ -43,6 +43,8 @@ python3 reports/ov-1539/tools/table.py
 | N | Linux, seen in this branch's run: the native gate test's own `tmux` wrapper miscounted the probe failures it injects when two probes of one pane overlapped. | 1 (1) | **This ticket**, in the test's wrapper. |
 | O | macOS, seen in this branch's soak: a test made a git budget run out midway by timing alone, a 0.4 s `ls-files` against 0.7 s. | 1 (1) | **This ticket.** The second file's git hangs, so the budget always runs out there. |
 | P | macOS, seen in this branch's soak: a stdio test tears down its runtime directory while its detached runner can still write to it. | 1 leftover | **This ticket.** The fixture waits for the runner to release its ownership lock before reaping tmux and removing the directory. |
+| Q | macOS, seen on `main` after the scan window: the stopped tmux server's PID was still observable after the test's 300 ms post-SIGKILL grace. | 1 (1) | **This ticket.** The test waits for PID disappearance with a longer post-SIGKILL bound. |
+| R | macOS, seen in this branch's soak: the native build fixture raced the shortened unfinished-turn settlement deadline. | 1 (1) | **This ticket.** The engine's entry into the unfinished-turn wait releases the fixture's second turn. |
 
 Groups D, E, F, G and H were fixed before this ticket. Their last failures came before those fixes landed on `main`:
 
@@ -288,6 +290,10 @@ The stand-in slept for half a second after its first Stop and then attempted the
 
 The stand-in now waits for an explicit release. The test releases it after the engine reaches the unfinished-turn wait, and the stand-in checks that it still has the first turn's work before committing it. This test uses the production quiet period with a 30-second overall turn limit. The abandoned-turn test still uses the two-second quiet period and checks that an agent which never resumes fails with its edits preserved.
 
+### Soak with the group R fix
+
+`landing/ov-1539` advanced to `e5393fe92`. This revision includes the fixes through group R. The streak starts at zero. [CI run 46562746336](https://github.com/taneliang/farcooler/actions/runs/46562746336)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -323,7 +329,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46539372131 reached three consecutive passes before group R. The next soak restarts the count with the group R change.
+- The 20-consecutive-pass acceptance item is open. Run 46562746336 is soaking the group R change.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
