@@ -52,9 +52,9 @@ impl Drop for Process {
 }
 
 pub(super) async fn watch_landing_progress(workspace: &str, logs: Option<&Path>) -> std::convert::Infallible {
-    let Some(logs) = logs else { return std::future::pending().await };
+    let Some(logs) = logs else { match std::future::pending::<std::convert::Infallible>().await {} };
     let _ = ACTIVITY.try_with(|activity| activity.landing_logs.set(logs.to_owned()));
-    let Ok(board) = Uuid::parse_str(workspace) else { return std::future::pending().await };
+    let Ok(board) = Uuid::parse_str(workspace) else { match std::future::pending::<std::convert::Infallible>().await {} };
     let mut interval = tokio::time::interval(Duration::from_secs(5));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut shown = None;
