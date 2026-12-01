@@ -36,6 +36,7 @@
 use std::collections::HashMap;
 
 use clap::{Args, Subcommand, ValueEnum};
+use farcooler_client::workflow_presentation::LandingGroup;
 use farcooler_core::usage_words::{NOT_REPORTED, dollars, tokens};
 use farcooler_protocol::capability;
 use farcooler_protocol::v1::{self as pb, request, result};
@@ -335,8 +336,7 @@ async fn run_on<L: DispatchLink>(
                     text.push_str(&format!("\nRed-main fix: {ticket}\n"));
                 }
                 for group in value["workflow"]["landingGroups"].as_array().into_iter().flatten() {
-                    let Some((label, wait)) = group["label"].as_str().zip(group.get("ciWait")) else { continue };
-                    if let Ok(wait) = serde_json::from_value::<farcooler_workflow::LandingCiWait>(wait.clone()) {
+                    if let Ok(LandingGroup { label, ci_wait: Some(wait), .. }) = serde::Deserialize::deserialize(group) {
                         text.push_str(&format!("\n{label} · {}\n", wait.text(now)));
                     }
                 }
