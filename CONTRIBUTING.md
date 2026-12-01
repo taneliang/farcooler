@@ -137,7 +137,7 @@ and keeps only third-party artifacts after each Cargo invocation. A builder
 reuses those artifacts from `CARGO_TARGET_DIR="$FARCOOLER_SCRATCH/target"`.
 The seed starts at 85 GiB free, covering the landing check's 61 GiB, a 14 GiB
 seed budget and the 10 GiB margin. The largest pre-strip target measured
-9.9 GiB on main (ov-1560). Plan shows why the seed failed or is waiting for disk.
+10.6 GiB on main (ov-1560). Plan shows why the seed failed or is waiting for disk.
 The engine removes the previous seed by its recorded path once the new one is ready.
 
 Dev and test builds use `debug = "line-tables-only"` (ov-1516). Backtraces keep

@@ -32,6 +32,14 @@ The seeded run took **63% less wall time**. Both runs rebuilt 18 workspace crate
 
 Cargo timing excludes scratch setup. A separate APFS clone of the installed seed into this ticket's scratch took 0.13 seconds, including Python startup.
 
+## Refresh after main advanced
+
+GitHub main advanced to `8a5de371de18275a75534582ac6255a74e67c525`. The installed adapter ran the older script from that commit and hit the same Python exception. A clean archive of the new main with the patched script and an APFS clone of the previous dependency cache completed both Cargo commands in **320.77 seconds**. It started with **79.0 GiB** free. Its largest pre-strip target measured **10.62 GiB**, and the finished seed measured **1.79 GiB**. The 14 GiB seed budget leaves 3.38 GiB above that peak.
+
+After the engine finished cleaning up its failed attempt, I rechecked GitHub main and installed the completed seed. The live ledger now names `8a5de371de18275a75534582ac6255a74e67c525` and records the previous seed for engine cleanup.
+
 ## Verification
 
 The system Python self-test passed. The affected Rust suites passed 6 dependency-seed tests, 14 builder-resource tests, 13 Plan JSON tests, and 176 CLI Plan tests. The landing-policy suite passed all 26 tests, and `actionlint` accepted the CI change.
+
+The first landing gate timed out waiting for the host-key refusal message in the delayed Chromium walk. The fixture used to reload as soon as IndexedDB reported that the put request succeeded. An explicit transaction-abort probe showed that the old helper could report success while the edit was rolled back. The helper now waits for the transaction to commit, and the probe verified both abort reporting and persistence across an immediate reload. The full walk with the gate's 100 ms tunnel delay then passed, including host-key refusal without a passkey touch and 20.4 ms p95 keystroke echo after subtracting the configured round-trip delay.

@@ -584,15 +584,32 @@ const device = page =>
   })
 const edit = (page, change) =>
   page.evaluate(async change => {
-    const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
-    const store = () => db.transaction('device', 'readwrite').objectStore('device')
-    const d = await new Promise(r => (store().get('this').onsuccess = e => r(e.target.result)))
-    for (const [k, v] of Object.entries(change)) {
-      if (v === null) delete d[k]
-      else d[k] = v
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('farcooler')
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    try {
+      // Most callers reload immediately. A successful put request can still
+      // be rolled back until its transaction commits.
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction('device', 'readwrite')
+        transaction.oncomplete = resolve
+        transaction.onabort = () => reject(transaction.error ?? new Error('device edit was aborted'))
+        const store = transaction.objectStore('device')
+        const read = store.get('this')
+        read.onsuccess = () => {
+          const d = read.result
+          for (const [k, v] of Object.entries(change)) {
+            if (v === null) delete d[k]
+            else d[k] = v
+          }
+          store.put(d, 'this')
+        }
+      })
+    } finally {
+      db.close()
     }
-    await new Promise(r => (store().put(d, 'this').onsuccess = r))
-    db.close()
   }, change)
 const replySecret = page => page.evaluate(() => sessionStorage.getItem('fc-reply-secret'))
 const statusSays = (page, text, timeout = 120_000) =>
