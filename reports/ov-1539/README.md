@@ -313,8 +313,15 @@ The completed rounds are in [`soak-46564599724.jsonl`](soak-46564599724.jsonl).
 | 46564599724 | 1 | pass (142360591648) | pass (142372407481) | pass (142372407535) | 1 |
 | 46564599724 | 2 | pass (142379416472) | pass (142384301429) | pass (142384301433) | 2 |
 | 46564599724 | 3 | pass (142390174139) | pass (142395034286) | pass (142395034363) | 3 |
+| 46564599724 | 4 | cancelled (142410227776) | — | — | 0 |
+
+The push with the stdio compatibility fix superseded attempt 4. GitHub cancelled the archive and the unexpanded shard matrix job `142411640925` before either shard ran.
 
 On this revision, all 13 stdio transport tests plus the held-queue admission and mid-install Git budget tests passed under both local leak guards (nextest `b31092bb-e121-4f7f-9000-3238c140841d`). The stdio writer-sharing test passed in 5.679 seconds and the guards reported no leaks.
+
+### Soak with the Rust 1.85-compatible stdio lock
+
+`landing/ov-1539` advanced to `334f3cd12`, which includes the group P compatibility fix and the corrected group R change. The streak restarts at zero. [CI run 46579889239](https://github.com/taneliang/farcooler/actions/runs/46579889239)
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -351,7 +358,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46564599724 has three consecutive passes on the corrected group R change.
+- The 20-consecutive-pass acceptance item is open. Run 46579889239 is the soak on the revision with the stdio compatibility fix.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
