@@ -93,6 +93,48 @@ fn literal_operation_exact_quoted_data_and_supported_representatives() {
 }
 
 #[test]
+fn literal_operation_recognizes_the_canary_manager_link() {
+    let cli = "~/.local/bin/farcooler-canary";
+    for (args, kind) in [
+        ("task show ov-893", "task_show"),
+        ("task set ov-893 --status in_review", "task_set_in_review"),
+        ("task note ov-893 --kind decision --body 'keep going'", "task_note_decision"),
+        ("message orchestrator 'keep going'", "message_orchestrator"),
+    ] {
+        let op = operation(command(&format!(" \t{cli} {args}")));
+        assert_eq!(op["kind"], kind);
+        assert_eq!(op["lifecycle"], "completed");
+        if args.ends_with("'keep going'") {
+            assert_eq!(op["preview"], "keep going");
+        }
+    }
+    let start = json!({"type":"response_item","payload":{"type":"function_call",
+        "call_id":"canary-link","name":"exec_command",
+        "arguments":json!({"cmd":format!("{cli} task show ov-893")}).to_string()}});
+    assert_eq!(tools(&project([start]))[0]["operation"]["lifecycle"], "running");
+}
+
+#[test]
+fn literal_operation_rejects_other_tilde_expansions_and_nonexpanding_spellings() {
+    let tail = "/.local/bin/farcooler-canary";
+    for executable in [
+        format!("'~{tail}'"),
+        format!("\\~{tail}"),
+        format!("~other{tail}"),
+        format!("~{tail}-helper"),
+        format!("~'{tail}'"),
+        format!("$HOME{tail}"),
+    ] {
+        assert!(operation(command(&format!("{executable} task show ov-893"))).is_null(), "{executable}");
+    }
+    assert!(operation(command(&format!("~{tail} task show ov-893; true"))).is_null());
+    assert!(operation(command(&format!("{CLI} message orchestrator ~{tail}"))).is_null());
+    let mut argv = command("");
+    argv["payload"]["item"]["command"] = json!([format!("~{tail}"), "task", "show", "ov-893"]);
+    assert!(operation(argv).is_null(), "argv does not perform tilde expansion");
+}
+
+#[test]
 fn literal_operation_original_envelope_beats_a_disagreeing_hint_and_rejects_nonstring_argv() {
     let mut r = command(&format!("{CLI} task show ov-893"));
     r["payload"]["item"]["parsed_cmd"] = json!([{"cmd":"echo untrusted hint"}]);

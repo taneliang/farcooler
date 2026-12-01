@@ -5,7 +5,8 @@ use std::hash::{Hash, Hasher};
 use super::detail;
 
 const MAX_SOURCE: usize = 65_536;
-const EXECUTABLE: &str = "/Applications/Far Cooler Canary.app/Contents/Resources/farcooler";
+const BUNDLED_CLI: &str = "/Applications/Far Cooler Canary.app/Contents/Resources/farcooler";
+const CANARY_LINK: &str = "~/.local/bin/farcooler-canary";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,9 +45,18 @@ fn literal_words(script: &str) -> Option<Vec<(String, usize)>> {
     if script.len() > MAX_SOURCE || script.contains('\0') { return None; }
     let mut out = Vec::new();
     let mut chars = script.char_indices().peekable();
-    while let Some(&(_, c)) = chars.peek() {
+    while let Some(&(start, c)) = chars.peek() {
         if c == ' ' || c == '\t' { chars.next(); continue; }
         if c == '\n' || c == '\r' { return None; }
+        // Admit only the manager skill's exact, unquoted executable spelling.
+        // Tilde expansion everywhere else still makes the script nonliteral.
+        if out.is_empty() && c == '~' {
+            if script[start..].split([' ', '\t']).next()? != CANARY_LINK { return None; }
+            let end = start + CANARY_LINK.len();
+            while chars.next_if(|&(at, _)| at < end).is_some() {}
+            out.push((CANARY_LINK.to_string(), end));
+            continue;
+        }
         let mut word = String::new();
         let mut end = 0;
         let mut quote = None;
@@ -75,7 +85,7 @@ fn literal_words(script: &str) -> Option<Vec<(String, usize)>> {
                 _ => return None,
             }
         }
-        if quote.is_some() { return None; }
+        if quote.is_some() || (out.is_empty() && word == CANARY_LINK) { return None; }
         out.push((word, end));
         if out.len() > 512 { return None; }
     }
@@ -134,13 +144,13 @@ pub(super) fn recognize(name: &str, args: &Value) -> Option<(LiteralOperation, u
                 Some((s, base + encoded_prefix.len() - 1))
             }).collect::<Option<Vec<_>>>()?.into_iter().unzip()
         } else {
-            if argv.len() > 512 { return None; }
+            if argv.len() > 512 || argv.first()? == &CANARY_LINK { return None; }
             let mut ends = Vec::new();
             for i in 0..argv.len() { ends.push(offset + serde_json::to_string(&argv[..=i]).ok()?.len() - 1); }
             (argv.into_iter().map(str::to_string).collect(), ends)
         }
     };
-    if words.first()?.as_str() != EXECUTABLE { return None; }
+    if !matches!(words.first()?.as_str(), BUNDLED_CLI | CANARY_LINK) { return None; }
     let mut hasher = std::collections::hash_map::DefaultHasher::new(); words.hash(&mut hasher);
     let fingerprint = hasher.finish();
     // --json is the only admitted global flag; do not remove a message/body's data.

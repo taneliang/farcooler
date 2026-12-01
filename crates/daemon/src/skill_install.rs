@@ -171,11 +171,31 @@ the ones I keep, then offer to start one ticket.";
 const CODEX_POLICY: &str = "policy:\n  allow_implicit_invocation: false\n";
 
 pub(crate) fn manager_cli() -> String {
-    format!("~/.local/bin/{}", farcooler_protocol::CHANNEL.cli_binary_name())
+    let sibling = crate::service::cli_binary(std::env::current_exe().ok().as_deref());
+    let user = directories::UserDirs::new();
+    manager_cli_for(&sibling, user.as_ref().map(directories::UserDirs::home_dir))
 }
 
-/// Every copy of the skill for `harness`. The manager uses the installed
-/// channel link, so its commands follow updates and survive the app handoff.
+fn manager_cli_for(sibling: &str, home: Option<&Path>) -> String {
+    let name = farcooler_protocol::CHANNEL.cli_binary_name();
+    let sibling_path = Path::new(sibling);
+    // App links are opt-in and may still point at an older install. A Linux
+    // install already puts the sibling executable directly in this directory.
+    if let Some(home) = home && sibling_path.is_absolute() {
+        let installed = home.join(".local/bin").join(name);
+        if installed.is_file()
+            && let (Ok(target), Ok(sibling)) = (installed.canonicalize(), sibling_path.canonicalize())
+            && target == sibling
+        {
+            return format!("~/.local/bin/{name}");
+        }
+    }
+    farcooler_core::shell::shell_quote(sibling)
+}
+
+/// Every copy of the skill for `harness`. The manager prefers the installed
+/// channel link so its commands follow updates, with the sibling CLI for an
+/// app install without that link.
 /// The rep uses the executable path its command gate expects.
 ///
 /// The worktree copies are signed (`sign_markdown`, `sign_yaml`), because a
@@ -811,17 +831,59 @@ mod tests {
 
     #[test]
     fn the_manager_uses_the_installed_cli_to_update_the_runner() {
-        let bundled = "'/Applications/Far Cooler Canary.app/Contents/Resources/farcooler'";
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let link = bin.join(farcooler_protocol::CHANNEL.cli_binary_name());
         let cli = format!("~/.local/bin/{}", farcooler_protocol::CHANNEL.cli_binary_name());
-        for h in ALL {
-            let files = render(h, bundled);
-            let body = &files.iter().find(|f| f.relative.ends_with("SKILL.md")).unwrap().contents;
-            assert!(body.contains(&format!("{cli} task list")), "{h:?}");
-            assert!(body.contains(&format!("{cli} runner update --wait")), "{h:?}");
-            assert!(!body.contains(".app/"), "{h:?}");
-            assert!(!body.contains("app update"), "{h:?}");
-            assert!(!body.contains("{{"), "{h:?}: an unfilled placeholder reached an agent");
+        for relative in [
+            "Far Cooler Canary.app/Contents/Resources/farcooler",
+            ".local/share/farcooler-runner-canary/releases/1/farcooler-canary",
+        ] {
+            let sibling = home.path().join(relative);
+            std::fs::create_dir_all(sibling.parent().unwrap()).unwrap();
+            std::fs::write(&sibling, "").unwrap();
+            std::os::unix::fs::symlink(&sibling, &link).unwrap();
+            let manager = manager_cli_for(sibling.to_str().unwrap(), Some(home.path()));
+            for h in ALL {
+                let files = render_with_cli(h, &manager, sibling.to_str().unwrap());
+                let body = &files.iter().find(|f| f.relative.ends_with("SKILL.md")).unwrap().contents;
+                assert!(body.contains(&format!("{cli} task list")), "{h:?}, {relative}");
+                assert!(body.contains(&format!("{cli} runner update --wait")), "{h:?}, {relative}");
+                assert!(!body.contains(".app/"), "{h:?}");
+                assert!(!body.contains("app update"), "{h:?}");
+                assert!(!body.contains("{{"), "{h:?}: an unfilled placeholder reached an agent");
+            }
+            std::fs::remove_file(&link).unwrap();
         }
+        // Linux installs the executable directly at the channel path.
+        std::fs::write(&link, "").unwrap();
+        assert_eq!(manager_cli_for(link.to_str().unwrap(), Some(home.path())), cli);
+    }
+
+    #[test]
+    fn the_manager_falls_back_to_the_bundled_cli_without_a_matching_link() {
+        let home = tempfile::tempdir().unwrap();
+        let bundled = home.path().join("Far Cooler Canary.app/Contents/Resources/farcooler");
+        std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+        std::fs::write(&bundled, "").unwrap();
+        let bin = home.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let link = bin.join(farcooler_protocol::CHANNEL.cli_binary_name());
+        let other = home.path().join("other/farcooler");
+        let sibling = bundled.to_str().unwrap();
+        let quoted = farcooler_core::shell::shell_quote(sibling);
+
+        let manager = manager_cli_for(sibling, Some(home.path()));
+        assert_eq!(manager, quoted, "missing link");
+        let files = render_with_cli(Harness::Codex, &manager, "");
+        assert!(files[0].contents.contains(&format!("{quoted} task list")));
+
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        assert_eq!(manager_cli_for(sibling, Some(home.path())), quoted, "dangling link");
+        std::fs::create_dir(other.parent().unwrap()).unwrap();
+        std::fs::write(other, "").unwrap();
+        assert_eq!(manager_cli_for(sibling, Some(home.path())), quoted, "unrelated CLI");
     }
 
     /// The runner wakes the manager (ov-455), and the skill says what with,
