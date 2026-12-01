@@ -618,6 +618,37 @@ const statusSays = (page, text, timeout = 120_000) =>
     text,
     { timeout },
   )
+
+// The dial ends on a refusal or the work screen. Observe either so an
+// unexpected outcome fails when it appears, with the sentence on screen.
+async function waitForPinRefusal(page) {
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const status = document.getElementById('status')
+    const title = document.getElementById('status-title')
+    const detail = document.getElementById('status-detail')
+    const work = document.getElementById('work')
+    const inspect = () => {
+      if (!work.hidden) return finish('a terminal opened with the pin altered')
+      if (status.hidden) return
+      if (title.textContent === 'Sign in to studio') return finish('the altered pin reached Use Passkey')
+      if (title.textContent !== 'Can’t connect to studio') return
+      if (detail.textContent.includes('host key has changed')) return finish()
+      finish(`the altered pin was refused for a different reason: ${detail.textContent}`)
+    }
+    const observer = new MutationObserver(inspect)
+    const watchdog = setTimeout(() => finish(`the altered-pin dial did not finish: ${title.textContent} ${detail.textContent}`), 120_000)
+    const finish = problem => {
+      observer.disconnect()
+      clearTimeout(watchdog)
+      if (problem) reject(new Error(problem))
+      else resolve()
+    }
+    observer.observe(status, { attributeFilter: ['hidden'], childList: true, subtree: true })
+    observer.observe(work, { attributeFilter: ['hidden'] })
+    inspect()
+  }))
+}
+
 /// The screen waiting for another device, by way of Add Runner when that is
 /// what's showing (ov-1490).
 const enrolling = async page => {
@@ -1861,16 +1892,21 @@ try {
       // The pin altered: refused with the host-key sentence, no terminal, and
       // no touch: the passkey is never asked for a runner it doesn't trust.
       const enrolled = await device(page)
+      const alteredPin = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
       await edit(page, { runners: enrolled.runners.map(runner => ({
         ...runner,
-        host_key: 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        host_key: alteredPin,
       })) })
       await page.reload()
+      // Catch a rolled-back fixture edit before Connect can use the real pin.
+      const reloadedRunners = (await device(page))?.runners
+      if (!reloadedRunners?.length || reloadedRunners.some(runner => runner.host_key !== alteredPin)) {
+        throw new Error('the altered host key was missing from the device after reload')
+      }
       const pinned = touches
       await statusSays(page, 'Connect to studio')
       await page.click('#status-action')
-      await page.waitForFunction(() => document.getElementById('status-detail')?.textContent?.includes('host key has changed'), null, { timeout: 120_000 })
-      if (await page.isVisible('#work')) failures.push('a terminal opened with the pin altered')
+      await waitForPinRefusal(page)
       if (touches !== pinned) failures.push('the passkey was asked to sign for a runner whose pin was altered')
       console.log('csp-check: an altered pin was refused with the host-key sentence, without a touch')
       await shoot(page, 'refused')
