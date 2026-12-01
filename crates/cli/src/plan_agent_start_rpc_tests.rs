@@ -46,6 +46,28 @@ async fn snapshot_preserves_ticket_hold_and_models_through_rpc() {
     assert!(summary["state"]["items"][key].get("definition").is_none());
     let Seen::Held(seen) = snapshot(&mut link, workspace).await else { panic!("held snapshot") };
 
+    // Exercise command dispatch and the paged Plan projection with a marked ticket at rest.
+    for (sequence, enabled) in [(1, true), (2, false)] {
+        let state = service.store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+        let action = Action::SetRedMainFix {
+            mutation: farcooler_protocol::workflow_commands::Mutation {
+                id: format!("red-main-{sequence}"), revision: state.revision, epoch: state.epoch, sequence,
+            },
+            item: key.clone(), enabled,
+        };
+        let answer = link.call(crate::workflow::request(workspace, &action).unwrap()).await.unwrap();
+        let Some(result::Value::WorkflowReply(reply)) = answer.value else { panic!("workflow receipt") };
+        let receipt: Value = serde_json::from_str(&reply.json).unwrap();
+        assert!(receipt.pointer("/receipt/result/Ok").is_some(), "{receipt}");
+
+        let mut pages = farcooler_client::plan_json::WorkflowPlanPages::new(workspace);
+        let answer = link.call(pages.request()).await.unwrap();
+        let raw = pages.push(answer.value.unwrap()).unwrap().unwrap();
+        let plan = farcooler_client::plan_json::with_workflow_state(&pb::Plan::default(), workspace, Some(async { Ok(raw) }))
+            .await.unwrap();
+        assert_eq!(plan["red_main_fix"].as_str(), enabled.then_some(key.as_str()));
+    }
+
     // Run both CLI projections through the same reader used by workflow get.
     let mut state = service.store.workflow_state(&workspace.to_string()).unwrap().unwrap();
     state.source_sequences.extend((0u64..30_000)

@@ -469,9 +469,10 @@ impl Runtime {
         let store = Store::open(root.join("workflow.sqlite"))
             .map_err(|_| Error::Refused("cannot open fixture database"))?;
         let (send, inbox) = mpsc::channel(32);
+        let store = std::sync::Arc::new(store);
         let runtime = Self { inbox, send, next_lease: None, next_cleanup: None, orphan_cleanup_retries: BTreeMap::new(), next_process_log_prune: None, continuous: false,
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
-            exec: Exec { yielding: crate::yielding::Yielding::at(&root), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root)?)), root, store: std::sync::Arc::new(store), service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
+            exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root)?)), root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
                 seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, open_file_checks: None },
             notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
             _writer: writer, _repository_writer: repository_writer, _landing_writer: landing_writer };
@@ -635,8 +636,12 @@ impl Runtime {
         let mut count = 0;
         let workspaces = self.store.workflow_workspaces()?;
         let mut occupancy = Vec::new();
+        let mut priority_landing = None;
         for workspace in &workspaces {
             if let Some(state) = self.state(workspace)? {
+                if let Some((id, group)) = state.waiting_red_main_landing() {
+                    priority_landing = Some((workspace.clone(), id.to_owned(), group.resource.clone()));
+                }
                 for (id, item) in state.items.iter().filter(|(_, i)| owns_resource(i)) {
                     occupancy.push((workspace.clone(), id.clone(), item.resource.clone(), item.run.clone()));
                 }
@@ -651,7 +656,7 @@ impl Runtime {
                 .await.map_err(|_| Error::Refused("cleanup recovery worker failed"))?;
             self.trees_recovered = true;
         }
-        let fingerprint = digest(&occupancy);
+        let fingerprint = digest(&(occupancy, priority_landing));
         let released_or_recovered = self.last_occupancy.as_ref() != Some(&fingerprint);
         self.last_occupancy = Some(fingerprint);
         for workspace in &workspaces {

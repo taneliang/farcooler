@@ -99,7 +99,7 @@ pub fn member_ruling(method: M) -> Ruling {
     match method {
         M::WorkspaceSetWorkflow | M::WorkflowSettle | M::WorkflowResolveCancellation | M::WorkflowCutover => Owners(Why::Reshapes),
         M::WorkflowApprove | M::WorkflowReview => Decision,
-        M::WorkflowEnqueue | M::WorkflowCancel | M::WorkflowResolve | M::WorkflowRetry | M::WorkflowHold | M::WorkflowResumeTicket | M::WorkflowQueue
+        M::WorkflowEnqueue | M::WorkflowCancel | M::WorkflowResolve | M::WorkflowRetry | M::WorkflowHold | M::WorkflowResumeTicket | M::WorkflowSetRedMainFix | M::WorkflowQueue
         | M::WorkflowLeave | M::WorkflowTrack | M::WorkflowMove | M::WorkflowStart | M::WorkflowSendBack | M::WorkflowSetModel | M::WorkflowClose | M::WorkflowLanded | M::WorkflowReopen
         | M::WorkflowPropose | M::WorkflowDrafts | M::WorkflowPause | M::WorkflowResume => Engine,
         M::HostGet

@@ -491,7 +491,8 @@ impl Exec {
             let owner = matches!(binding.effect.kind,
                 EffectKind::Execute(StageKind::Run | StageKind::Build | StageKind::Review(Reviewer::Dispatch)))
                 .then(|| self.owner_path(binding));
-            let builder = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build)).then_some(&self.yielding);
+            let builder = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build))
+                .then(|| self.yielding.for_ticket(&binding.workspace, &binding.effect.item));
             let tree = self.tree(binding);
             let process = crate::effect_runner::owned_yielding(&tree, &command.argv, &command.environment,
                 &log, Duration::from_millis(command.timeout_ms), cancel, owner.as_deref(), builder);

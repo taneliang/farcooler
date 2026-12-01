@@ -48,6 +48,10 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
     let mut notices = Vec::new();
     match &input.command {
         Command::Advance => { controller(input)?; }
+        Command::SetRedMainFix { item, enabled } => {
+            controller(input)?;
+            next.set_red_main_fix(item, *enabled)?;
+        }
         Command::RefreshGroups { definition, policy_pin } => {
             controller(input)?;
             definition.validate()?;
@@ -258,7 +262,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 | Command::Resolve { item, .. } | Command::SendBack { item, .. } | Command::Close { item, .. }
                 | Command::SetModel { item, .. }
                 | Command::Land { item, .. } | Command::RepinPending { item, .. } => item,
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             };
             let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
             if matches!(command, Command::Hold { .. }) && item.deciding.is_some() {
@@ -916,7 +920,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     item.phase = Phase::Done;
                     item.failure = None; item.reason = None; item.brief = None; item.stopping = None;
                 }
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
             if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
                 item.stage != old.stage || item.iteration != old.iteration) {
@@ -1035,12 +1039,22 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
         ticket.fence = ticket.fence.checked_add(1).ok_or(Refusal::Limit)?;
         ticket.follows = None;
     }
+    if next.red_main_fix.as_ref().is_some_and(|id| next.items.get(id)
+        .is_none_or(|ticket| matches!(ticket.phase, Phase::Done | Phase::Cancelled) || ticket.follows.is_some()))
+    {
+        next.red_main_fix = None;
+    }
     // The runtime refreshes group rules after migration. The old rules must
     // not bind a just-migrated idle group back to its previous publication.
     if !matches!(input.command, Command::AdoptPublication { .. }) { consolidate_groups(&mut next)?; }
     // Completion of a prerequisite can release blocked work without another controller command.
-    let ready_ids: Vec<_> = next.items.iter().filter(|(_, i)| i.phase == Phase::Blocked && ready(&next, i, input))
+    let mut ready_ids: Vec<_> = next.items.iter().filter(|(_, i)| i.phase == Phase::Blocked && ready(&next, i, input))
         .map(|(id, _)| id.clone()).collect();
+    if let Some((id, _)) = next.waiting_red_main_landing()
+        && let Some(index) = ready_ids.iter().position(|ready| ready == id)
+    {
+        ready_ids[..=index].rotate_right(1);
+    }
     for id in ready_ids {
         let mut item = next.items.remove(&id).ok_or(Refusal::Missing)?;
         // Earlier eligible items may have acquired this resource during this sweep.

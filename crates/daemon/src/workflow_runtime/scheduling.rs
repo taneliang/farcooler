@@ -99,6 +99,12 @@ impl Runtime {
             if self.service_mode && self.store.workflow_board_deleted(workspace)? { continue; }
             let Some(state) = scan.boards.get(workspace).and_then(|b| b.state.as_ref()) else { continue };
             let mut keys: Vec<_> = state.items.keys().cloned().collect();
+            if let Some(marked) = state.red_main_fix.as_ref()
+                && state.items.get(marked).is_some_and(|item| item.phase == Phase::WaitingJoin)
+                && let Some(index) = keys.iter().position(|key| key == marked)
+            {
+                keys[..=index].rotate_right(1);
+            }
             let config = configs.get(workspace);
             let policy = config.and_then(|c| c.definition.start_policy.as_ref());
             if let Some(policy) = policy {
@@ -730,6 +736,15 @@ mod tests {
             publish_on(&runtime, board, d.clone());
             runtime.track_tickets(&(0..20).map(|i| (board.into(), format!("t{i}"), "todo".into())).collect::<Vec<_>>()).unwrap();
         }
+        let state = runtime.state("w").unwrap().unwrap();
+        let marked = runtime.wire_command("w", "orchestrator", Action::SetRedMainFix {
+            mutation: Mutation { id: "red-main-load".into(), revision: state.revision, epoch: state.epoch, sequence: 1 },
+            item: "t0".into(), enabled: true,
+        }).unwrap();
+        assert!(marked.pointer("/receipt/result/Ok").is_some(), "{marked}");
+        runtime.schedule_with_load(&["w".into(), "other".into()], 99, Some(6000)).unwrap();
+        assert!(runtime.state("w").unwrap().unwrap().items["t0"].definition.is_ticket(),
+            "the marked ticket still obeys the machine load limit");
         runtime.schedule_with_load(&["w".into(), "other".into()], 100, Some(2000)).unwrap();
         let busy: usize = ["w", "other"].iter().map(|w| runtime.state(w).unwrap().unwrap().items.values().filter(|i| active(i)).count()).sum();
         assert_eq!(busy, 1);

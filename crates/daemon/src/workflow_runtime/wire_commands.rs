@@ -355,7 +355,7 @@ impl Runtime {
         let mutation = match &action {
             Action::PublicationGrant { mutation, .. } | Action::Rollback { mutation, .. } | Action::Publish { mutation, .. } | Action::Enqueue { mutation, .. }
             | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Retry { mutation, .. }
-            | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. }
+            | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. } | Action::SetRedMainFix { mutation, .. }
             | Action::ResolveCancellation { mutation, .. } | Action::Queue { mutation, .. } | Action::Leave { mutation, .. } | Action::Settle { mutation, .. } | Action::Resolve { mutation, .. }
             | Action::Track { mutation, .. } | Action::Move { mutation, .. } | Action::Start { mutation, .. }
             | Action::SendBack { mutation, .. } | Action::SetModel { mutation, .. } | Action::Close { mutation, .. } | Action::Reopen { mutation, .. } | Action::Landed { mutation, .. } => mutation,
@@ -428,6 +428,10 @@ impl Runtime {
                         let input = input(Command::Review { item:item.clone(),run:run.clone(),evidence:evidence.clone(),passed:*passed,reason:reason.clone() },Grant::Decision { principal:decider.into() });
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                     }
+                }
+                Action::SetRedMainFix { item, enabled, .. } => {
+                    let input = input(Command::SetRedMainFix { item:item.clone(),enabled:*enabled }, Grant::Controller);
+                    self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                 }
                 Action::Cancel { item, run, pin, .. } | Action::Hold { item, run, pin, .. }
                 | Action::ResumeTicket { item, run, pin, .. } => {

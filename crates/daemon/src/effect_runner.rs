@@ -136,7 +136,7 @@ pub(crate) struct ProcessExit {
 #[allow(clippy::too_many_arguments)] // Keep the ownership boundary's inputs explicit, including yielding.
 pub(crate) async fn owned_yielding(tree: &Path, argv: &[String], environment: &std::collections::BTreeMap<String, String>,
     log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>, owner: Option<&Path>,
-    builder: Option<&crate::yielding::Yielding>) -> Result<ProcessExit, ProcessFailure>
+    builder: Option<crate::yielding::BuilderRegistration<'_>>) -> Result<ProcessExit, ProcessFailure>
 {
     let program = argv.first().ok_or_else(|| ProcessFailure::retry_safe(std::io::Error::other("empty argv")))?;
     let mut command = Command::new(program);
@@ -284,7 +284,7 @@ async fn held_timeout<F: std::future::Future>(limit: Duration, work: F, builder:
 }
 async fn supervise(mut command: Command, tree: &Path, log: &Path, limit: Duration,
     mut cancel: Option<tokio::sync::watch::Receiver<bool>>, owner: Option<&Path>,
-    builder: Option<&crate::yielding::Yielding>) -> Result<ProcessExit, ProcessFailure>
+    builder: Option<crate::yielding::BuilderRegistration<'_>>) -> Result<ProcessExit, ProcessFailure>
 {
     save_tail(log, b"").map_err(ProcessFailure::retry_safe)?;
     let (reader, writer) = std::os::unix::net::UnixStream::pair().map_err(ProcessFailure::retry_safe)?;
@@ -311,7 +311,7 @@ async fn supervise(mut command: Command, tree: &Path, log: &Path, limit: Duratio
     }
     // Forgotten (and continued) before the group is signalled below, so a recycled pgid is never stopped.
     let paused = match builder {
-        Some(y) => Some(y.builder(crate::yielding::Target::Group { pid, started: Owner::started_at(pid)? })),
+        Some(builder) => Some(builder.register(crate::yielding::Target::Group { pid, started: Owner::started_at(pid)? })),
         None => None,
     };
     let result = tokio::select! {

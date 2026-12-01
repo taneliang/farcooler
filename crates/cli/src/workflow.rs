@@ -109,6 +109,9 @@ pub enum WorkflowCmd {
     /// Retry a failed step within its published retry allowance. After the review send-back limit,
     /// rebuild in the existing checkout with the last finding and a fresh allowance at that gate.
     Retry { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    /// Mark or clear the ticket addressing a red landing target.
+    #[command(name = "red-main-fix")]
+    SetRedMainFix { workspace: Uuid, item: String, setting: crate::workspaces::OnOff, #[command(flatten)] identity: RoutineIdentity },
     /// Hold a ticket run, ending its active agent and keeping it out of landing.
     Hold { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Continue a ticket run held with workflow hold.
@@ -237,6 +240,9 @@ impl WorkflowCmd {
                 (workspace,Action::Landed { mutation:identity.mutation(),item,run,pin,sha })
             }
             Self::Reopen { workspace,item,column,identity } => (workspace,Action::Reopen { mutation:identity.mutation(),item,column }),
+            Self::SetRedMainFix { workspace, item, setting, identity } => (workspace, Action::SetRedMainFix {
+                mutation: identity.mutation()?, item, enabled: setting == crate::workspaces::OnOff::On,
+            }),
             Self::Hold { workspace,item,run,pin,identity } => (workspace,Action::Hold { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::ResumeTicket { workspace,item,run,pin,identity } => (workspace,Action::ResumeTicket { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::Retry { workspace,item,run,pin,identity } => (workspace,Action::Retry { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
@@ -257,7 +263,7 @@ impl WorkflowCmd {
             | Self::Retry {workspace,item,run,pin,identity} | Self::Cancel {workspace,item,run,pin,identity}
             | Self::SendBack {workspace,item,run,pin,identity,..} | Self::Model {workspace,item,run,pin,identity,..} => Some((*workspace,item,Some((run,pin)),None,identity)),
             Self::Start {workspace,item,run,pin,start_pin,identity,..} => Some((*workspace,item,Some((run,pin)),Some(start_pin),identity)),
-            Self::Track {workspace,item,identity,..} => Some((*workspace,item,None,None,identity)),
+            Self::Track {workspace,item,identity,..} | Self::SetRedMainFix {workspace,item,identity,..} => Some((*workspace,item,None,None,identity)),
             _ => None,
         }
     }
@@ -984,6 +990,25 @@ mod routine_tests {
                 if run == "r" && pin == "p"));
             let raw = serde_json::to_string(action).unwrap();
             assert_eq!(&farcooler_protocol::workflow_commands::parse(&raw).unwrap(), action);
+        }
+    }
+
+    #[tokio::test]
+    async fn ov_1567_cli_marks_and_unmarks_a_ticket() {
+        let workspace = Uuid::nil();
+        let workspace_arg = workspace.to_string();
+        for (setting, enabled) in [("on", true), ("off", false)] {
+            let crate::Command::Workflow(cmd) = crate::Cli::try_parse_from(
+                ["farcooler", "workflow", "red-main-fix", &workspace_arg, "ov-1", setting],
+            ).unwrap().command else { panic!("expected a workflow command") };
+            let mut link = Racing::default();
+            run_routine(&mut link, workspace, &cmd).await.unwrap();
+            let [action] = link.actions.as_slice() else { panic!("expected one mutation") };
+            assert_eq!(action.method(), "workflow.set_red_main_fix");
+            let value = serde_json::to_value(action).unwrap();
+            assert_eq!(value["item"], "ov-1");
+            assert_eq!(value["enabled"], enabled);
+            assert_eq!(farcooler_protocol::workflow_commands::parse(&value.to_string()).unwrap(), *action);
         }
     }
 

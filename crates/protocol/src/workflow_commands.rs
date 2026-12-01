@@ -50,6 +50,8 @@ pub enum Action {
     Hold { mutation: Mutation, item: String, run: String, pin: String },
     /// Continue a ticket run held with workflow hold.
     ResumeTicket { mutation: Mutation, item: String, run: String, pin: String },
+    /// Mark or clear the ticket addressing a red landing target.
+    SetRedMainFix { mutation: Mutation, item: String, enabled: bool },
     /// Settle a step left Uncertain whose outcome can be read from the runner itself: a Provision git never finished,
     /// believed only once the runner finds nothing of the tree (ov-1220). The step then fails, and can run again.
     Resolve { mutation: Mutation, item: String, run: String, pin: String },
@@ -121,6 +123,7 @@ impl Action {
             Self::Retry { .. } => "workflow.retry",
             Self::Hold { .. } => "workflow.hold",
             Self::ResumeTicket { .. } => "workflow.resume_ticket",
+            Self::SetRedMainFix { .. } => "workflow.set_red_main_fix",
             Self::Resolve { .. } => "workflow.resolve",
             Self::Queue { .. } => "workflow.queue",
             Self::Leave { .. } => "workflow.leave",

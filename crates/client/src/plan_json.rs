@@ -216,6 +216,9 @@ pub async fn with_workflow_state(
         Ok(raw) => {
             let (_, _, presentation) = decode_presentation(workspace, &raw, crate::workflow_presentation::Style::Apple)?;
             value["workflow"] = serde_json::to_value(presentation).expect("presentation serializes");
+            if let Some(ticket) = raw.pointer("/state/red_main_fix").and_then(Value::as_str) {
+                value["red_main_fix"] = ticket.into();
+            }
             for field in ["build_disk", "dependency_seed_warning", "landing_tree_holds"] {
                 if let Some(status) = raw.get(field) {
                     value[field] = status.clone();

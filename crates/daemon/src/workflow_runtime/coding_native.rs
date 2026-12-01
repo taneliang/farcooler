@@ -634,7 +634,8 @@ impl Exec {
         let mut output = tokio::spawn(crate::effect_runner::capture(stream, self.process_log(binding)));
         // A native builder pauses while a landing gate runs; a review never does (ov-1214).
         let _builder = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build))
-            .then(|| self.yielding.builder(crate::yielding::Target::Hold(self.native_hold_socket(binding))));
+            .then(|| self.yielding.for_ticket(&binding.workspace, &binding.effect.item)
+                .register(crate::yielding::Target::Hold(self.native_hold_socket(binding))));
         // Every ticket this run owns can watch and message it (ov-1171). Declared after `host`, so
         // all tickets are unlisted before the server is reaped, on success, failure or cancellation.
         let _watchable = crate::watch_view::publish_effect(&binding.workspace, &binding.effect, tmux.clone(), pane.clone());

@@ -184,6 +184,11 @@ impl Store {
             params![workspace, farcooler_workflow::TICKET_SOURCE], |r| r.get(0))?)
     }
 
+    /// The board and ticket currently marked as the red-main fix on this runner.
+    pub fn workflow_red_main_fix(&self) -> Result<Option<(String, String)>> {
+        red_main_fix(&self.conn())
+    }
+
     pub fn workflow_state(&self, workspace: &str) -> Result<Option<State>> {
         let raw: Option<String> = self.conn().query_row(
             "SELECT state FROM workflow_states WHERE workspace = ?1", [workspace], |r| r.get(0),
@@ -428,6 +433,14 @@ pub(crate) fn apply_in(tx: &Transaction<'_>, input: &Input, payload: &str, by: O
     moved: &mut Vec<crate::workflow_projection::BoardMove>) -> Result<Receipt> {
     apply_in_snapshot(tx, input, payload, by, moved).map(|(receipt, _)| receipt)
 }
+fn red_main_fix(conn: &rusqlite::Connection) -> Result<Option<(String, String)>> {
+    Ok(conn.query_row(
+        "SELECT workspace, json_extract(state, '$.red_main_fix') FROM workflow_states
+         WHERE json_type(state, '$.red_main_fix') = 'text' LIMIT 1",
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?)
+}
+
 fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Option<&crate::models::Actor>,
     moved: &mut Vec<crate::workflow_projection::BoardMove>) -> Result<(Receipt, Option<State>)> {
         let previous: Option<(String, String)> = tx.query_row(
@@ -469,11 +482,28 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
              AND resource IN (SELECT value FROM json_each(?2))"
         )?.query_map(params![input.workspace, serde_json::to_string(&relevant)?], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<_>>()?;
+        // A releasing board must leave the shared target available to the marked group's board.
+        // Record this just like other external occupancy so event replay sees the same order.
+        if state.items.values().any(|item| item.group_of.is_some()) || matches!(input.command, Command::Queue { .. }) {
+            let other: Option<String> = tx.query_row(
+                "SELECT state FROM workflow_states WHERE workspace != ?1
+                 AND json_type(state, '$.red_main_fix') = 'text' LIMIT 1",
+                [&input.workspace], |r| r.get(0),
+            ).optional()?;
+            if let Some(other) = other {
+                let other: State = serde_json::from_str(&other)?;
+                if let Some((_, group)) = other.waiting_red_main_landing()
+                    && relevant.contains(&group.resource)
+                {
+                    admitted.busy_resources.insert(group.resource.clone());
+                }
+            }
+        }
         let blocked:std::collections::BTreeSet<String>=tx.prepare("SELECT resource FROM engine_cutover_quarantine")?
             .query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let target=match &input.command {
             Command::Enqueue {resource,..} | Command::Start {resource,..} | Command::Reopen {resource,..} => Some(resource.as_str()),
-            Command::Approve {item,..}|Command::Review {item,..}|Command::Observe {item,..}|Command::Cancel {item,..}|Command::Hold {item}|Command::ResumeTicket {item}|Command::Retry {item}|Command::RestartReview {item}|Command::Queue {item}|Command::Leave {item}|Command::Move {item,..}|Command::Resolve {item,..}
+            Command::Approve {item,..}|Command::Review {item,..}|Command::Observe {item,..}|Command::Cancel {item,..}|Command::Hold {item}|Command::ResumeTicket {item}|Command::SetRedMainFix {item,..}|Command::Retry {item}|Command::RestartReview {item}|Command::Queue {item}|Command::Leave {item}|Command::Move {item,..}|Command::Resolve {item,..}
                 |Command::Decide {item,..}|Command::SendBack {item,..}|Command::SetModel {item,..}|Command::Close {item,..}|Command::Land {item,..}
                 |Command::RefreshJoin {item,..}|Command::RepinPending {item,..} => state.items.get(item).map(|i|i.resource.as_str()),
             Command::HoldQueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } => None,
@@ -485,6 +515,13 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
         let mut result = if quarantined { Err(Refusal::Resource) } else if raw.is_none() && input.grant != Grant::Controller {
             Err(Refusal::Unauthorized)
         } else { step(&state, &admitted) };
+        // The same immediate transaction owns the check and the committed mark across boards.
+        if result.is_ok() && matches!(input.command, Command::SetRedMainFix { enabled: true, .. })
+            && let Some((workspace, _)) = red_main_fix(tx)?
+            && workspace != input.workspace
+        {
+            result = Err(Refusal::TicketControl("A ticket on another board is already marked as the red-main fix.".into()));
+        }
         if result.as_ref().is_ok_and(|transition|transition.effects.iter().any(|effect|blocked.contains(&effect.resource))) { result=Err(Refusal::Resource); }
         if result.is_ok() {
             if let Some(why) = crate::workflow_ownership::start_held(tx, input)? { result = Err(Refusal::Held(why)); }

@@ -4,6 +4,7 @@
 //! be taken back without privilege, so a builder is paused with SIGSTOP and resumed with SIGCONT instead. The
 //! engine records each builder's process group (or its native agent's hold) while it runs, and each landing gate
 //! while it runs. Builders yield during a gate once they have no ticket in the machine-wide heavy queue.
+//! The builder for the marked red-main fix keeps running.
 //! When the last gate ends every automatically paused builder is continued. A pause is written to disk, so
 //! a daemon that died mid-gate continues what it had stopped when it starts again.
 mod heavy_queue;
@@ -30,9 +31,19 @@ pub(crate) enum Target {
 /// by hand, or by both. It is continued when neither pause remains.
 /// `held_for` and `held_since` count the time a gate has held it stopped and its hand pause has not (ov-1301), so its
 /// step's clocks can leave that time out: a hand pause already stops them itself.
-struct Builder { target: Target, manual: bool, held_for: Duration, held_since: Option<tokio::time::Instant> }
+struct Builder {
+    target: Target,
+    ticket: Option<(String, String)>,
+    manual: bool,
+    held_for: Duration,
+    held_since: Option<tokio::time::Instant>,
+}
 
 impl Builder {
+    fn yields_to_gate(&self, marked: Option<&(String, String)>) -> bool {
+        self.ticket.as_ref().is_none_or(|ticket| Some(ticket) != marked)
+    }
+
     fn count_hold(&mut self, held: bool) {
         match (held && !self.manual, self.held_since) {
             (true, None) => self.held_since = Some(tokio::time::Instant::now()),
@@ -51,6 +62,7 @@ impl Builder {
 struct State {
     gates: BTreeMap<u64, ()>,
     builders: BTreeMap<u64, Builder>,
+    red_main_fix: Option<(String, String)>,
     next: u64,
     paused: bool,
     ticking: bool,
@@ -60,6 +72,7 @@ pub(crate) struct Inner {
     state: Mutex<State>,
     record: Option<PathBuf>,
     queue: PathBuf,
+    store: Option<Arc<farcooler_store::Store>>,
     #[cfg(test)]
     _scratch: Option<tempfile::TempDir>,
 }
@@ -72,7 +85,7 @@ impl Default for Yielding {
     fn default() -> Self {
         let scratch = tempfile::tempdir().expect("isolated heavy queue");
         let queue = scratch.path().join(heavy_queue::NAME);
-        Self(Arc::new(Inner { state: Default::default(), record: None, queue, _scratch: Some(scratch) }))
+        Self(Arc::new(Inner { state: Default::default(), record: None, queue, store: None, _scratch: Some(scratch) }))
     }
 }
 
@@ -80,6 +93,17 @@ impl Default for Yielding {
 pub(crate) struct GateGuard(Yielding, u64);
 /// Held while a builder runs.
 pub(crate) struct BuilderGuard(Yielding, u64);
+
+/// Registration of a build once its process identity is available.
+pub(crate) struct BuilderRegistration<'a> {
+    yielding: &'a Yielding,
+    ticket: Option<(&'a str, &'a str)>,
+}
+impl BuilderRegistration<'_> {
+    pub(crate) fn register(self, target: Target) -> BuilderGuard {
+        self.yielding.register_builder(target, self.ticket.map(|(workspace, item)| (workspace.into(), item.into())))
+    }
+}
 impl Drop for GateGuard {
     fn drop(&mut self) { self.0.change(|s| { s.gates.remove(&self.1); }); }
 }
@@ -93,11 +117,15 @@ impl BuilderGuard {
     /// The orchestrator paused (`true`) or resumed (`false`) this builder by hand. A hand pause survives the end of
     /// a gate, and a hand resume leaves the builder stopped while a gate still holds it.
     pub(crate) fn manual(&self, on: bool) {
-        self.0.change(|s| { if let Some(b) = s.builders.get_mut(&self.1) {
-            b.manual = on;
-            b.count_hold(!s.gates.is_empty());
-            if !on && s.gates.is_empty() { signal(&b.target, libc::SIGCONT); }
-        } });
+        self.0.change(|s| {
+            if !on { self.0.0.refresh_mark(s); }
+            if let Some(b) = s.builders.get_mut(&self.1) {
+                b.manual = on;
+                let gate_holds = !s.gates.is_empty() && b.yields_to_gate(s.red_main_fix.as_ref());
+                b.count_hold(gate_holds);
+                if !on && !gate_holds { signal(&b.target, libc::SIGCONT); }
+            }
+        });
     }
     /// How long gates have held this builder stopped so far, and whether one holds it now (ov-1301). A step's time
     /// limit and quiet periods leave this out: a builder stopped for a gate is waiting, not slow.
@@ -148,7 +176,12 @@ fn stop_builders(state: &mut State, queue: &Path) -> bool {
 }
 
 fn stop_builders_with_snapshot(state: &mut State, queue: &Path, snapshot: impl FnOnce() -> Option<String>) -> bool {
-    if state.builders.values().all(|b| b.manual) {
+    let marked = state.red_main_fix.as_ref();
+    for b in state.builders.values_mut().filter(|b| !b.manual && !b.yields_to_gate(marked)) {
+        b.continue_from_gate();
+    }
+    let pausable = |b: &Builder| !b.manual && b.yields_to_gate(marked);
+    if !state.builders.values().any(pausable) {
         state.queue_latch = None;
         return true;
     }
@@ -158,10 +191,10 @@ fn stop_builders_with_snapshot(state: &mut State, queue: &Path, snapshot: impl F
     }
     let mut legacy_latches = heavy_queue::LegacyLatches::default();
     let Ok(ticketed) = ticketed_builders(&mut legacy_latches, queue, snapshot,
-        state.builders.iter().filter(|(_, b)| !b.manual))
+        state.builders.iter().filter(|(_, b)| pausable(b)))
         else { return false };
     let mut settled = true;
-    for (id, b) in state.builders.iter_mut().filter(|(_, b)| !b.manual) {
+    for (id, b) in state.builders.iter_mut().filter(|(_, b)| pausable(b)) {
         if ticketed.contains(id) {
             // Leave the whole builder runnable so the job's wrapper can reap its
             // children and remove its ticket. Any queued ticket may become head.
@@ -232,12 +265,12 @@ pub(crate) fn manual_pause_latch(builder: Option<&BuilderGuard>, hold: &Path) ->
 }
 
 impl Yielding {
-    fn new(record: Option<PathBuf>, queue: PathBuf) -> Self {
-        Self(Arc::new(Inner { state: Default::default(), record, queue, #[cfg(test)] _scratch: None }))
+    fn new(record: Option<PathBuf>, queue: PathBuf, store: Option<Arc<farcooler_store::Store>>) -> Self {
+        Self(Arc::new(Inner { state: Default::default(), record, queue, store, #[cfg(test)] _scratch: None }))
     }
 
     /// Persist pauses under `root`, and continue anything an earlier daemon left stopped.
-    pub(crate) fn at(root: &Path) -> Self {
+    pub(crate) fn at(root: &Path, store: Option<Arc<farcooler_store::Store>>) -> Self {
         let record = root.join("yielding.json");
         if let Ok(raw) = std::fs::read(&record) {
             match serde_json::from_slice::<Vec<Target>>(&raw) {
@@ -253,7 +286,7 @@ impl Yielding {
         let queue = root.join(heavy_queue::NAME);
         #[cfg(not(test))]
         let queue = heavy_queue::machine();
-        Self::new(Some(record), queue)
+        Self::new(Some(record), queue, store)
     }
 
     pub(crate) fn heavy_lock_waits(&self, groups: &std::collections::HashSet<i32>) -> std::collections::HashMap<i32, String> {
@@ -261,7 +294,7 @@ impl Yielding {
         let Ok(tickets) = heavy_queue::live_tickets(&self.0.queue) else { return Default::default() };
         heavy_queue::waiting(&self.0.queue, &tickets, groups)
     }
-    /// A landing gate started. Builders without heavy tickets yield until every gate has ended.
+    /// A landing gate started. Ordinary builders without heavy tickets yield until every gate has ended.
     pub(crate) fn gate(&self) -> GateGuard {
         let mut id = 0;
         self.change(|s| { s.next += 1; id = s.next; s.gates.insert(id, ()); });
@@ -275,6 +308,7 @@ impl Yielding {
             {
                 let mut state = self.0.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if !state.paused { return Err(std::io::Error::other("could not record the builder pause")); }
+                self.0.refresh_mark(&mut state);
                 if stop_builders(&mut state, &self.0.queue) { return Ok(gate); }
             }
             if tokio::time::Instant::now() >= deadline {
@@ -283,10 +317,26 @@ impl Yielding {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
-    /// A builder started. It yields if a gate is running and it has no heavy ticket.
+    pub(crate) fn for_ticket<'a>(&'a self, workspace: &'a str, item: &'a str) -> BuilderRegistration<'a> {
+        BuilderRegistration { yielding: self, ticket: Some((workspace, item)) }
+    }
+
+    pub(crate) fn unassigned(&self) -> BuilderRegistration<'_> {
+        BuilderRegistration { yielding: self, ticket: None }
+    }
+
+    #[cfg(test)]
     pub(crate) fn builder(&self, target: Target) -> BuilderGuard {
+        self.unassigned().register(target)
+    }
+
+    fn register_builder(&self, target: Target, ticket: Option<(String, String)>) -> BuilderGuard {
         let mut id = 0;
-        self.change(|s| { s.next += 1; id = s.next; s.builders.insert(id, Builder { target, manual: false, held_for: Duration::ZERO, held_since: None }); });
+        self.change(|s| {
+            s.next += 1;
+            id = s.next;
+            s.builders.insert(id, Builder { target, ticket, manual: false, held_for: Duration::ZERO, held_since: None });
+        });
         BuilderGuard(self.clone(), id)
     }
     /// Whether builders are paused now.
@@ -328,6 +378,7 @@ impl Yielding {
             return;
         }
         // Also covers a builder that is new, and children a native agent forked before it stopped.
+        self.0.refresh_mark(state);
         stop_builders(state, &self.0.queue);
         state.paused = true;
         if !state.ticking { state.ticking = self.tick(); }
@@ -357,10 +408,25 @@ impl Yielding {
                 let Some(inner) = weak.upgrade() else { return };
                 let mut state = inner.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if state.gates.is_empty() || !state.paused { state.ticking = false; return; }
+                inner.refresh_mark(&mut state);
                 stop_builders(&mut state, &inner.queue);
             }
         });
         true
+    }
+}
+
+impl Inner {
+    fn refresh_mark(&self, state: &mut State) {
+        if let Some(store) = &self.store
+            && !state.gates.is_empty()
+            && state.builders.values().any(|b| b.ticket.is_some())
+        {
+            match store.workflow_red_main_fix() {
+                Ok(marked) => state.red_main_fix = marked,
+                Err(error) => tracing::warn!(%error, "could not read the red-main fix mark"),
+            }
+        }
     }
 }
 

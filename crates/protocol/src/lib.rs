@@ -1072,6 +1072,7 @@ pub mod method {
         WorkflowRetry = "workflow.retry" => WORKFLOW_COMMANDS,
         WorkflowHold = "workflow.hold" => WORKFLOW_COMMANDS,
         WorkflowResumeTicket = "workflow.resume_ticket" => WORKFLOW_COMMANDS,
+        WorkflowSetRedMainFix = "workflow.set_red_main_fix" => WORKFLOW_COMMANDS,
         WorkflowResolve = "workflow.resolve" => WORKFLOW_COMMANDS,
         WorkflowQueue = "workflow.queue" => WORKFLOW_COMMANDS,
         WorkflowLeave = "workflow.leave" => WORKFLOW_COMMANDS,

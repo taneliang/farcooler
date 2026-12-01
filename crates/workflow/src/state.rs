@@ -230,6 +230,9 @@ pub const MAX_ITEMS: usize = 1024;
 pub struct Grouping { pub definition: Definition, pub policy_pin: String }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
+    /// The ticket addressing a red landing target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub red_main_fix: Option<String>,
     /// Published landing rules, adopted only by tickets at a join and groups that have not started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grouping: Option<Grouping>,
@@ -444,8 +447,35 @@ impl LandingCi {
     }
 }
 impl State {
+    pub(crate) fn set_red_main_fix(&mut self, item: &str, enabled: bool) -> Result<(), Refusal> {
+        if !crate::valid_id(item) { return Err(Refusal::Invalid); }
+        if enabled {
+            let ticket = self.items.get(item).ok_or(Refusal::Missing)?;
+            if ticket.group_of.is_some() || ticket.follows.is_some() || matches!(ticket.phase, Phase::Done | Phase::Cancelled) {
+                return Err(Refusal::TicketControl("Only a live independent ticket can be marked as the red-main fix.".into()));
+            }
+            if let Some(current) = self.red_main_fix.as_deref().filter(|current| *current != item) {
+                return Err(Refusal::TicketControl(format!("{current} is already marked as the red-main fix.")));
+            }
+            self.red_main_fix = Some(item.into());
+        } else if self.red_main_fix.as_deref() == Some(item) {
+            self.red_main_fix = None;
+        }
+        Ok(())
+    }
+
+    /// The marked ticket's group when it can take the landing target once it is free.
+    pub fn waiting_red_main_landing(&self) -> Option<(&str, &Item)> {
+        let ticket = self.items.get(self.red_main_fix.as_ref()?)?;
+        let id = ticket.grouped_in.as_deref()?;
+        let group = self.items.get(id)?;
+        (group.phase == Phase::Blocked && group.stage == 0 && group.deciding.is_none()
+            && group.pending.is_none() && group.candidate.is_none() && group.pushed.is_none())
+            .then_some((id, group))
+    }
+
     pub fn empty(workspace: String, epoch: u64) -> Self {
-        Self { grouping: None, schema: 1, workspace, epoch, revision: 0, items: BTreeMap::new(),
+        Self { red_main_fix: None, grouping: None, schema: 1, workspace, epoch, revision: 0, items: BTreeMap::new(),
             seen: BTreeSet::new(), source_sequences: BTreeMap::new(), archive: BTreeMap::new() }
     }
 }
@@ -510,6 +540,7 @@ pub enum Command {
     Retry { item: String },
     Hold { item: String },
     ResumeTicket { item: String },
+    SetRedMainFix { item: String, enabled: bool },
     /// Rebuild after an exhausted review, on the same checkout with fresh gate and step retry allowances.
     RestartReview { item: String },
     /// The orchestrator queues a ticket waiting at its `Join` step into the open group.

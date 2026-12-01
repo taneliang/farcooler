@@ -92,7 +92,7 @@ runpy.run_path(sys.argv.pop(1), run_name='__main__')
         dir.path().join("ready").exists()
     };
     if !late && !wait_ready() { end(holder); panic!("the builder did not acquire the lock"); }
-    let y = Yielding::new(None, dir.path().join(heavy_queue::NAME));
+    let y = Yielding::new(None, dir.path().join(heavy_queue::NAME), None);
     let _builder = y.builder(group(&holder));
     if late {
         let mut state = y.0.state.lock().unwrap();
@@ -215,14 +215,14 @@ async fn a_builder_that_ends_is_continued_and_never_signalled_again() {
 async fn a_daemon_that_died_during_a_gate_continues_what_it_stopped_when_it_starts_again() {
     let dir = tempfile::tempdir().unwrap();
     let child = builder();
-    let y = Yielding::at(dir.path());
+    let y = Yielding::at(dir.path(), None);
     let guard = y.builder(group(&child));
     let gate = y.gate();
     assert!(stopped(&child));
     assert!(dir.path().join("yielding.json").exists(), "the pause is written down");
     // The daemon dies: nothing runs its drops.
     std::mem::forget(guard); std::mem::forget(gate);
-    let _again = Yielding::at(dir.path());
+    let _again = Yielding::at(dir.path(), None);
     std::thread::sleep(Duration::from_millis(200));
     assert!(running(&child), "{:?}", states(&child));
     assert!(!dir.path().join("yielding.json").exists());
@@ -248,7 +248,7 @@ fn read_only(dir: &Path, on: bool) {
 #[tokio::test]
 async fn a_first_pause_that_cannot_be_recorded_stops_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let y = Yielding::at(dir.path());
+    let y = Yielding::at(dir.path(), None);
     let child = builder();
     let _guard = y.builder(group(&child));
     read_only(dir.path(), true);
@@ -263,7 +263,7 @@ async fn a_first_pause_that_cannot_be_recorded_stops_nothing() {
 #[tokio::test]
 async fn an_update_that_cannot_be_recorded_continues_what_was_stopped_and_keeps_the_old_record() {
     let dir = tempfile::tempdir().unwrap();
-    let y = Yielding::at(dir.path());
+    let y = Yielding::at(dir.path(), None);
     let (first, second) = (builder(), builder());
     let g1 = y.builder(group(&first));
     let gate = y.gate();
@@ -282,7 +282,7 @@ async fn an_update_that_cannot_be_recorded_continues_what_was_stopped_and_keeps_
 #[tokio::test]
 async fn a_restart_after_an_update_resumes_every_stopped_builder() {
     let dir = tempfile::tempdir().unwrap();
-    let y = Yielding::at(dir.path());
+    let y = Yielding::at(dir.path(), None);
     let (first, second) = (builder(), builder());
     let g1 = y.builder(group(&first));
     let gate = y.gate();
@@ -291,7 +291,7 @@ async fn a_restart_after_an_update_resumes_every_stopped_builder() {
     // A half-written update that died before its rename is left beside the record.
     std::fs::write(dir.path().join("yielding.json.tmp"), b"[{\"Gro").unwrap();
     std::mem::forget((g1, g2, gate));
-    let _again = Yielding::at(dir.path());
+    let _again = Yielding::at(dir.path(), None);
     std::thread::sleep(Duration::from_millis(200));
     assert!(running(&first) && running(&second), "{:?} {:?}", states(&first), states(&second));
     end(first); end(second);
@@ -301,7 +301,7 @@ async fn a_restart_after_an_update_resumes_every_stopped_builder() {
 async fn an_unreadable_record_is_kept_not_deleted() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("yielding.json"), b"[{\"Gro").unwrap();
-    let _y = Yielding::at(dir.path());
+    let _y = Yielding::at(dir.path(), None);
     assert!(dir.path().join("yielding.json").exists());
 }
 
@@ -403,7 +403,7 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
-    let y = Yielding::at(&dir);
+    let y = Yielding::at(&dir, None);
     let group = crate::native_hold::group(&socket).unwrap().unwrap();
     std::fs::create_dir_all(&y.0.queue).unwrap();
     let ticket = y.0.queue.join(format!("1-{group}.ticket"));

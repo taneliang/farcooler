@@ -331,6 +331,9 @@ async fn run_on<L: DispatchLink>(
                 if let Some(warning) = value["dependency_seed_warning"].as_str() {
                     text = format!("{warning}\n\n{text}");
                 }
+                if let Some(ticket) = value["red_main_fix"].as_str() {
+                    text.push_str(&format!("\nRed-main fix: {ticket}\n"));
+                }
                 if let Some(holds) = value["landing_tree_holds"].as_array() {
                     for hold in holds {
                         let path = hold["path"].as_str().unwrap_or_default();

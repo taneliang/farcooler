@@ -89,6 +89,59 @@ async fn ov_1548_a_held_candidate_cannot_join_a_landing_group_until_resumed() {
 }
 
 #[tokio::test]
+async fn ov_1567_the_red_main_landing_passes_waiting_groups() {
+    let (_dir, mut runtime) = lander("pass").await;
+    let mut definition = built(&runtime, &plan(Template::TicketPush, vec![Gate::Command(1)]));
+    definition.groups.get_mut("landing").unwrap().steps[2].progression =
+        Progression::AwaitApproval { principal: "owner".into() };
+    for item in ["active", "older", "fix"] { at_join(&mut runtime, item, &definition).await; }
+    assert!(command(&runtime, Command::Queue { item: "active".into() }).result.is_ok());
+    let state = until(&mut runtime, |s| s.items.values().any(|i| i.phase == Phase::WaitingApproval)).await;
+    let active = state.items["active"].grouped_in.clone().unwrap();
+
+    for item in ["older", "fix"] {
+        assert!(command(&runtime, Command::Queue { item: item.into() }).result.is_ok());
+    }
+    let queued = runtime.state("w").unwrap().unwrap();
+    let marked = runtime.wire_command("w", "orchestrator", farcooler_protocol::workflow_commands::Action::SetRedMainFix {
+        mutation: farcooler_protocol::workflow_commands::Mutation {
+            id: "mark-fix".into(), revision: queued.revision, epoch: queued.epoch, sequence: 1,
+        },
+        item: "fix".into(), enabled: true,
+    }).unwrap();
+    assert!(marked.pointer("/receipt/result/Ok").is_some(), "{marked}");
+    let state = runtime.state("w").unwrap().unwrap();
+    let older = state.items["older"].grouped_in.clone().unwrap();
+    let fix = state.items["fix"].grouped_in.clone().unwrap();
+    assert!(older < fix);
+    assert_eq!(phase_of(&state, &active), Some(Phase::WaitingApproval));
+    assert_eq!(phase_of(&state, &older), Some(Phase::Blocked));
+    assert_eq!(phase_of(&state, &fix), Some(Phase::Blocked));
+
+    let approve = |runtime: &Runtime, group: &str| {
+        let state = runtime.state("w").unwrap().unwrap();
+        let item = &state.items[group];
+        let session = runtime.decision_session(&runtime.controller(), "owner").unwrap();
+        let sequence = state.source_sequences.get("decision:owner").copied().unwrap_or(0) + 1;
+        let receipt = runtime.decide(&session, Request { id: format!("approve-{group}"), workspace: "w".into(),
+            expected_revision: state.revision, sequence, command: Command::Approve { item: group.into(),
+                run: item.run.clone(), pin: item.pin.clone(), candidate: item.candidate.clone() } }, 100).unwrap();
+        assert!(receipt.result.is_ok(), "{receipt:?}");
+    };
+    approve(&runtime, &active);
+    let state = until(&mut runtime, |s| [&older, &fix].iter().any(|id|
+        phase_of(s, id) == Some(Phase::WaitingApproval))).await;
+    assert_eq!(phase_of(&state, &fix), Some(Phase::WaitingApproval), "the red-main landing must check next");
+    assert_eq!(phase_of(&state, &older), Some(Phase::Blocked));
+    approve(&runtime, &fix);
+    let state = until(&mut runtime, |s| phase_of(s, "fix") == Some(Phase::Done)).await;
+    assert_eq!(state.red_main_fix, None);
+    until(&mut runtime, |s| phase_of(s, &older) == Some(Phase::WaitingApproval)).await;
+    approve(&runtime, &older);
+    until(&mut runtime, |s| phase_of(s, "older") == Some(Phase::Done)).await;
+}
+
+#[tokio::test]
 async fn a_per_ticket_push_template_lands_each_ticket_on_its_own() {
     let (_dir, mut runtime) = lander("pass").await;
     let definition = built(&runtime, &plan(Template::TicketPush, vec![Gate::Command(1)]));

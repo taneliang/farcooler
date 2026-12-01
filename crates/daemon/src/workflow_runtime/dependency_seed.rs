@@ -156,7 +156,7 @@ impl Exec {
             let _ = std::fs::remove_file(&log);
             let (_keep, cancel) = tokio::sync::watch::channel(false);
             let exit = crate::effect_runner::owned_yielding(&checkout, &command.argv, &environment, &log, Duration::from_millis(command.timeout_ms),
-                cancel, None, Some(&self.yielding)).await.map_err(|failure| Error::Io(failure.error))?;
+                cancel, None, Some(self.yielding.unassigned())).await.map_err(|failure| Error::Io(failure.error))?;
             if exit.code != Some(0) {
                 let status = exit.code.map_or_else(|| "ended without an exit code".to_string(),
                     |code| format!("exited with status {code}"));

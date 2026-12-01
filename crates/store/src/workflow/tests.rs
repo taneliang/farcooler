@@ -617,6 +617,71 @@ fn workflow_blocked_shared_resource_reopen_and_generation_handoff() {
 }
 
 #[test]
+fn ov_1567_the_red_main_group_gets_the_shared_target_across_boards() {
+    let store = Store::open_in_memory().unwrap();
+    let current = |workspace| store.workflow_state(workspace).unwrap().unwrap();
+    let control = |workspace, command| {
+        let revision = store.workflow_state(workspace).unwrap().map_or(0, |s| s.revision);
+        store.workflow_apply(&Input { id: format!("control-{revision}"), command,
+            expected_revision: revision, source_sequence: revision + 1, ..enqueue(workspace, "unused") }).unwrap()
+    };
+    let settle = |workspace, item| {
+        let state = current(workspace);
+        admit_item(&store, &state, item);
+        let evidence = Evidence { candidate: "candidate".into(), manifest: "manifest".into(),
+            receipt: "receipt".into(), policy_pin: "policy-1".into() };
+        let input = observe_item(&state, item, Outcome::Passed(evidence));
+        let receipt = store.workflow_apply(&input).unwrap();
+        assert!(receipt.result.is_ok(), "{receipt:?}");
+    };
+    let mut definition = Definition::coding();
+    let mut holder = definition.clone();
+    holder.stages = vec![definition.stages[1].clone()];
+    holder.max_reworks = 0;
+    holder.rework_target = None;
+    let enqueue = |item: &str, definition, resource: &str| Command::Enqueue {
+        item: item.into(), definition, policy_pin: "policy-1".into(), resource: resource.into(),
+        dependencies: BTreeSet::new(), initial_candidate: None,
+    };
+    assert!(control("ordinary", enqueue("holder", holder, "target")).result.is_ok());
+
+    definition.schema = 2;
+    definition.max_reworks = 0;
+    definition.rework_target = None;
+    let group_step = definition.stages[1].clone();
+    let join = &mut definition.stages[2];
+    join.kind = StageKind::Join { group: "landing".into(), adopt: false };
+    definition.stages.truncate(3);
+    definition.groups.insert("landing".into(),
+        GroupDef { limit: Some(1), exclusive: "target".into(), steps: vec![group_step] });
+    definition.validate().unwrap();
+    for board in ["ordinary", "repair"] {
+        assert!(control(board, enqueue("item", definition.clone(), board)).result.is_ok());
+        settle(board, "item");
+        settle(board, "item");
+        assert!(control(board, Command::Queue { item: "item".into() }).result.is_ok());
+    }
+    let mark = || Command::SetRedMainFix { item: "item".into(), enabled: true };
+    assert!(control("repair", mark()).result.is_ok());
+    assert!(matches!(control("ordinary", mark()).result, Err(Refusal::TicketControl(_))));
+
+    let group_phase = |board| {
+        let state = current(board);
+        state.items[state.items["item"].grouped_in.as_ref().unwrap()].phase.clone()
+    };
+    settle("ordinary", "holder");
+    assert_eq!(group_phase("ordinary"), Phase::Blocked, "the releasing board must wait for the marked group");
+    assert!(control("repair", Command::Advance).result.is_ok());
+    assert_eq!(group_phase("repair"), Phase::Running);
+
+    for board in ["ordinary", "repair"] {
+        let mut replay = State::empty(board.into(), 1);
+        for event in store.workflow_events(board).unwrap() { replay = step(&replay, &event).unwrap().state; }
+        assert_eq!(current(board), replay);
+    }
+}
+
+#[test]
 fn workflow_cross_workspace_dependents_cannot_block_completion_and_replay() {
     let path = temp();
     let store = Store::open(&path).unwrap();

@@ -127,6 +127,50 @@ exec REAL_TMUX "$@"
     native_gate_scenarios().await;
 }
 
+#[tokio::test]
+async fn ov_1567_the_red_main_builder_keeps_running_when_a_gate_starts() {
+    use farcooler_protocol::workflow_commands::{Action, Mutation};
+    let (dir, mut runtime, _fake) = native("cancel").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let mark = |enabled, sequence| {
+        let state = runtime.state("w").unwrap().unwrap();
+        let reply = runtime.wire_command("w", "orchestrator", Action::SetRedMainFix {
+            mutation: Mutation { id: format!("red-main-{sequence}"), revision: state.revision, epoch: state.epoch, sequence },
+            item: "one".into(), enabled,
+        }).unwrap();
+        assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
+    };
+
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let run = runtime.execute_coding("w", &binding, cancelled);
+    tokio::pin!(run);
+    started(&dir, &mut run).await;
+    mark(true, 1);
+    let plan = runtime.read_plan_get("w").unwrap();
+    let gate = runtime.yielding.admit_gate().await.unwrap();
+    let gate_state = || {
+        let pid = std::fs::read_to_string(dir.path().join("started")).unwrap();
+        let state = std::process::Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output().unwrap();
+        assert!(state.status.success(), "the builder should still be alive");
+        String::from_utf8(state.stdout).unwrap().trim().to_owned()
+    };
+    let at_start = gate_state();
+    mark(false, 2);
+    let did_pause = wait_until(tokio::time::Instant::now() + Duration::from_secs(3),
+        Duration::from_millis(20), || gate_state().starts_with('T')).await;
+    drop(gate);
+    cancel.send_replace(true);
+    run.await.unwrap();
+
+    assert!(!at_start.starts_with('T'), "the marked builder was paused when the gate started: {at_start}");
+    assert!(did_pause, "clearing the mark makes the active gate pause the builder");
+    assert_eq!(plan["state"]["red_main_fix"], "one");
+    assert!(runtime.read_plan_get("w").unwrap()["state"]["red_main_fix"].is_null());
+}
+
 /// Exercise the real pause and tmux reads independently of the failed-client
 /// regression above. A live-pane assertion alone misses tmux's automatic
 /// SIGCONT of a stopped pane supervisor: the agent must actually stay stopped.
