@@ -317,7 +317,8 @@ def rehearse(source, profile, temp, home, feed):
         assert code and "The app's runner is back on and answering." in output, output
         notice = "This moves the runner out of Far Cooler Canary for the first time."
         command = printed_command(output)
-        assert notice in output and command.startswith(f"launchctl bootout {job}; "), output
+        assert notice in output and command.startswith(
+            f"launchctl bootout {gui}/{BOOTSTRAP}; launchctl bootout {job}; "), output
         assert command.endswith(f"FARCOOLER_SERVICE_PROBE=register '{app.resolve()}/Contents/MacOS/FarCooler'")
         assert output.index(command) < output.index("The move failed")
         assert marker.is_file(), "launchd never started the hung runner"
@@ -356,10 +357,10 @@ def rehearse(source, profile, temp, home, feed):
         assert (release_root / "current").is_symlink() and all(path.exists() for path in plists)
         log("Installer killed: no runner answers, the app agent is unregistered, the new release is selected")
         log(f"Running exactly what it printed: {command}")
-        # The first step names the standalone job, which this kill left loaded.
+        # A step that finds nothing to undo fails, and the next one still runs.
         run("/bin/sh", "-c", command, env=env)
         restored = wait("the old runner to answer after the command", old_answers, 40)
-        assert not loaded(job) and not any(path.exists() for path in plists)
+        assert not loaded(job) and not loaded(login_job) and not any(path.exists() for path in plists)
         assert not (release_root / "current").is_symlink()
         assert new_cli.readlink() == old_cli
         log(f"OLD RUNNER ANSWERING AGAIN after the one command: pid {restored}")

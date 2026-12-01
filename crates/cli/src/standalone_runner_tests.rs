@@ -169,7 +169,7 @@ fn standalone_first_move_prints_its_one_recovery_command() {
     ];
     let command = recovery_command(&install, app, &before);
     assert_eq!(command, format!(
-        "launchctl bootout user/501/{LABEL}; \
+        "launchctl bootout gui/501/{LOGIN_LABEL}; launchctl bootout user/501/{LABEL}; \
          rm -f '/Users/it'\\''s me/Library/LaunchAgents/{LOGIN_LABEL}.plist' \
          '/Users/it'\\''s me/Library/LaunchAgents/{LABEL}.plist'; \
          rm -f '/root/current'; \

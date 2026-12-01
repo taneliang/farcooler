@@ -305,10 +305,11 @@ fn shell_quote(text: &str) -> String {
 
 /// The one line that puts the app's runner back by hand, for an installer that
 /// was interrupted before it could. It does what `recover_to_app` does: the
-/// standalone job stops, nothing starts it again, and the links go back.
+/// standalone jobs unload, nothing starts them again, and the links go back.
 fn recovery_command(install: &Install, app: &Path, before: &Snapshot) -> String {
     let quote = |path: &Path| shell_quote(&path.to_string_lossy());
     let mut steps = vec![
+        format!("launchctl bootout {}/{LOGIN_LABEL}", install.gui_domain()),
         format!("launchctl bootout {}", install.job()),
         format!("rm -f {} {}", quote(&install.login_plist_path()), quote(&install.plist_path())),
     ];
