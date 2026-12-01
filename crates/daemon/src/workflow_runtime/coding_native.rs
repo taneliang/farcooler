@@ -16,8 +16,6 @@ mod quiesce;
 
 #[cfg(test)]
 thread_local! { pub(super) static TEST_ARGV: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) }; }
-#[cfg(test)]
-tokio::task_local! { static TEST_UNFINISHED_TURN: std::sync::Arc<tokio::sync::Notify>; }
 use crate::native_hold::{self, Answer};
 
 /// How long a reviewer that has recorded its verdict may stay quiet before its turn is taken as over (ov-1082): a
@@ -387,7 +385,11 @@ impl Exec {
         // Expiry tests use a short wait. The resumed-turn fixture instead
         // synchronizes on entry to the wait and is bounded by its turn limit.
         #[cfg(test)]
-        let unfinished_quiet = TEST_UNFINISHED_TURN.try_with(|_| UNFINISHED_QUIET).unwrap_or(Duration::from_secs(2));
+        let unfinished_quiet = if self.native_unfinished_waiting.is_some() {
+            UNFINISHED_QUIET
+        } else {
+            Duration::from_secs(2)
+        };
         let mut claude_stop = None;
         let mut unread = PaneUnread::default();
         let mut exited_cleanly = false;
@@ -455,7 +457,7 @@ impl Exec {
                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
                             unfinished = Some(now);
                             #[cfg(test)]
-                            let _ = TEST_UNFINISHED_TURN.try_with(|waiting| waiting.notify_one());
+                            if let Some(waiting) = &self.native_unfinished_waiting { waiting.notify_one(); }
                         }
                         let closing = unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
                         match self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, closing).await? {

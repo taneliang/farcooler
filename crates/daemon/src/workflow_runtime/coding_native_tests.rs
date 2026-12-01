@@ -710,7 +710,8 @@ async fn workflow_native_build_that_ends_its_turn_uncommitted_is_kept_for_its_ne
     let (dir, mut runtime, _fake) = native("background").await;
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
     let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
-    let run = TEST_UNFINISHED_TURN.scope(waiting.clone(), finish(&mut runtime, "w"));
+    runtime.native_unfinished_waiting = Some(waiting.clone());
+    let run = finish(&mut runtime, "w");
     tokio::pin!(run);
     let state = tokio::select! {
         state = &mut run => state,

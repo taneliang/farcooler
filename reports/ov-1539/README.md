@@ -290,9 +290,13 @@ The stand-in slept for half a second after its first Stop and then attempted the
 
 The stand-in now waits for an explicit release. The test releases it after the engine reaches the unfinished-turn wait, and the stand-in checks that it still has the first turn's work before committing it. This test uses the production quiet period with a 30-second overall turn limit. The abandoned-turn test still uses the two-second quiet period and checks that an agent which never resumes fails with its edits preserved.
 
-### Soak with the group R fix
+The first version of this fix stored the release notification in a Tokio task-local on `finish`. The workflow loop moves the effect into its own task, so the wait saw no notification and fell back to the two-second quiet period. A guarded local run reproduced the original missing-commit failure in 3.839 seconds (nextest `87448cc7-4209-46d0-bc66-d35bb7e6cda1`). The notification now lives on the test's `Exec` and travels with the effect's copy into the spawned task.
 
-`landing/ov-1539` advanced to `e5393fe92`. This revision includes the fixes through group R. The streak starts at zero. [CI run 46562746336](https://github.com/taneliang/farcooler/actions/runs/46562746336)
+All 62 native coding tests passed with three test threads under the CI leak and tmux guards (nextest `f27c6b9d-8f8e-4fe8-9b9d-30729bf6fe2a`). The resumed-turn and abandoned-turn tests passed in 3.724 and 4.077 seconds respectively. The guards reported no leaks. The leak-check lint and self-test passed.
+
+### Soak with the initial group R change
+
+`landing/ov-1539` advanced to `e5393fe92`, which included the task-local implementation. [CI run 46562746336](https://github.com/taneliang/farcooler/actions/runs/46562746336)
 
 ## Proposed tickets, for the orchestrator to file
 
@@ -329,7 +333,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46562746336 is soaking the group R change.
+- The 20-consecutive-pass acceptance item is open. The corrected group R change requires a fresh streak.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
