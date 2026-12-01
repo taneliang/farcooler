@@ -86,6 +86,28 @@ impl Exec {
         LandingCi::Red { observed_ms, origin, inherited }
     }
 
+    /// Whether the nearest earlier commit CI ran on has no verdict yet. A group that pushed on top of one whose
+    /// CI is still running can't tell an inherited failure from its own, so its red waits for that verdict (ov-1578).
+    pub(super) async fn ancestor_ci_pending(&self, binding: &Binding, candidate: &str, poll: u32,
+        cancel: &tokio::sync::watch::Receiver<bool>) -> bool
+    {
+        const WALK: u32 = 64;
+        let mut commit = candidate.to_owned();
+        for depth in 0..WALK {
+            if *cancel.borrow() { return false; }
+            let Some(parent) = self.ci_parent(binding, &commit).await else { return false };
+            commit = parent.clone();
+            // Its own receipt names: a receipt is written once, and the walk below reads the same commits.
+            let numbered = 0xC000_0000 + (poll % 0x100_0000) * WALK + depth;
+            match self.ci_poll(binding, &parent, numbered, cancel).await {
+                Ok(Some(previous)) => return matches!(previous.status, CiStatus::Running | CiStatus::Queued | CiStatus::Unknown),
+                Ok(None) => continue,
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
     fn known_red_origin(&self, workspace: &str, sha: &str) -> Option<String> {
         let state = self.store.workflow_state(workspace).ok()??;
         let live = state.items.values().filter(|i| i.group_of.is_some() && i.pushed.as_deref() == Some(sha))
@@ -238,11 +260,15 @@ if candidate not in commits:
     registry.write_text('\n'.join(commits))
 run = 100 + commits.index(candidate)
 job = os.environ['TEST_JOB']
+# While `hold` exists and `release` doesn't, the first group's run is still going.
+if run == 102: registry.with_name('seen').open('a').write('x')
+going = run == 101 and registry.with_name('hold').exists() and not registry.with_name('release').exists()
 pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(
     binding=os.environ['FARCOOLER_OPERATION_BINDING'], repository='offline/repository',
-    failed_jobs=[job] if run > 100 else [],
+    failed_jobs=[job] if run > 100 and not going else [],
     run=dict(id=run, run_attempt=2, name=os.environ['FARCOOLER_CI_WORKFLOW'], head_sha=candidate,
-        status='completed', conclusion='failure' if run > 100 else 'success',
+        status='in_progress' if going else 'completed',
+        conclusion=None if going else ('failure' if run > 100 else 'success'),
         html_url='fixture://ci/' + str(run), created_at='2026-11-25T00:00:00Z', event='push'))))
 "#;
 
@@ -284,6 +310,10 @@ else:
     const SINGLE_TEST: TestStep = ("Run targeted Rust test", "farcooler-daemon", 1);
 
     async fn exercise(new_failure_step: Option<&str>, job: &str, steps: &[TestStep]) {
+        exercise_with(false, new_failure_step, job, steps).await;
+    }
+
+    async fn exercise_with(overlap: bool, new_failure_step: Option<&str>, job: &str, steps: &[TestStep]) {
         let (dir, runtime) = lander("pass").await;
         // Each build leaves two commits, so each push has one below its head that CI never ran on.
         let adapter = dir.path().join("adapter.py");
@@ -308,19 +338,51 @@ else:
         drop(runtime);
 
         let mut runtime = Runtime::open(&root).unwrap();
-        let definition = batched_push(&runtime, "any", 20_000);
+        let definition = batched_push(&runtime, "any", if overlap { 120_000 } else { 20_000 });
+        if overlap {
+            // The second group pushes on the first while its CI still runs; both then go red on the same tests.
+            std::fs::write(dir.path().join("hold"), "x").unwrap();
+            at_join(&mut runtime, "breaker", &definition).await;
+            at_join(&mut runtime, "later", &definition).await;
+            command(&runtime, Command::Queue { item: "breaker".into() });
+            command(&runtime, Command::Queue { item: "later".into() });
+            // Once both groups have pushed and CI has looked at the second several times while the first is still going, let the first finish.
+            let (store, release, seen) = (runtime.store.clone(), dir.path().join("release"), dir.path().join("seen"));
+            let observer = tokio::spawn(async move {
+                let observed = wait_until_async!(tokio::time::Instant::now() + Duration::from_secs(60),
+                    Duration::from_millis(20), async || {
+                        let state = store.workflow_state("w").unwrap().unwrap();
+                        state.items.values().filter(|i| i.group_of.is_some() && i.pushed.is_some()).count() == 2
+                            && std::fs::read_to_string(&seen).is_ok_and(|looks| looks.len() >= 5)
+                    });
+                std::fs::write(release, "go").unwrap();
+                observed
+            });
+            runtime.continuous = true;
+            runtime.pump(2).await.unwrap();
+            assert!(observer.await.unwrap(), "the second group must push and be looked at while the first run is going");
+            let state = until(&mut runtime, |s| phase_of(s, "breaker") == Some(Phase::Failed)
+                && matches!(phase_of(s, "later"), Some(Phase::Done | Phase::Failed))).await;
+            assert_eq!(phase_of(&state, "later"), Some(Phase::Done), "an inherited-only red must not fail the later group: {:?}", state.items["later"].reason);
+            let note = state.items["later"].landing_ci.as_ref().and_then(LandingCi::note).unwrap();
+            assert!(note.contains(&format!("{job} / {} — {} tests::one", steps[0].0, steps[0].1)), "{note}");
+            assert_eq!(state.items["later"].landed.as_deref(), Some(remote_head(&runtime).await.as_str()));
+            return;
+        }
         at_join(&mut runtime, "breaker", &definition).await;
         command(&runtime, Command::Queue { item: "breaker".into() });
         until(&mut runtime, |s| phase_of(s, "breaker") == Some(Phase::Failed)).await;
         let root_red = remote_head(&runtime).await;
         let new_failure = new_failure_step.is_some();
+        let expected = if new_failure { Phase::Failed } else { Phase::Done };
         let tickets: &[&str] = if new_failure { &["later"] } else { &["later", "third"] };
         for ticket in tickets {
             at_join(&mut runtime, ticket, &definition).await;
+            // The breaker's real red holds later groups; the marked fix passes it (ov-1578).
             assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, (*ticket), true));
             command(&runtime, Command::Queue { item: (*ticket).into() });
             let state = until(&mut runtime, |s| matches!(phase_of(s, ticket), Some(Phase::Done | Phase::Failed))).await;
-            assert_eq!(phase_of(&state, ticket), Some(Phase::Failed), "{ticket}");
+            assert_eq!(phase_of(&state, ticket), Some(expected.clone()), "{ticket}");
             assert!(super::coding_verbs_tests::set_red_main_fix(&runtime, (*ticket), false));
             assert_ne!(remote_head(&runtime).await, root_red);
             assert_eq!(phase_of(&state, "breaker"), Some(Phase::Failed));
@@ -330,21 +392,26 @@ else:
                 assert_eq!(fact["label"], "rejected");
                 assert!(fact["detail"]["landing_ci"]["Red"]["inherited"].is_null());
             } else {
-                assert_eq!(fact["label"], "rejected");
-                let verdict: LandingCi = serde_json::from_value(fact["detail"]["landing_ci"].clone()).unwrap();
-                let note = verdict.note().unwrap();
+                assert_eq!(fact["label"], "passed");
+                let note = state.items[*ticket].landing_ci.as_ref().and_then(LandingCi::note).unwrap();
                 for &(step, binary, test_count) in steps {
                     for test in ["tests::one", "tests::two"].into_iter().take(test_count) {
                         assert!(note.contains(&format!("{job} / {step} — {binary} {test}")), "{note}");
                     }
                 }
+                assert_eq!(state.items[*ticket].landed.as_deref(), Some(remote_head(&runtime).await.as_str()));
             }
         }
     }
 
     #[tokio::test]
-    async fn a_matching_red_run_records_the_inherited_failure() {
+    async fn a_red_main_only_fails_the_ticket_that_broke_it() {
         exercise(None, "Rust tests (1/4)", &[SHARD]).await;
+    }
+
+    #[tokio::test]
+    async fn a_group_pushed_during_the_first_ones_ci_still_lands_on_an_inherited_red() {
+        exercise_with(true, None, "Rust tests (1/4)", &[SHARD]).await;
     }
 
     #[tokio::test]
@@ -353,12 +420,12 @@ else:
     }
 
     #[tokio::test]
-    async fn an_inherited_failure_in_the_linux_tailcat_step_is_attributed() {
+    async fn an_inherited_failure_in_the_linux_tailcat_step_still_lands() {
         exercise(None, "Rust (ubuntu-24.04)", &[TAILCAT]).await;
     }
 
     #[tokio::test]
-    async fn an_inherited_single_test_failure_is_attributed() {
+    async fn an_inherited_single_test_failure_still_lands() {
         exercise(None, "Rust (ubuntu-24.04)", &[SINGLE_TEST]).await;
     }
 
@@ -368,7 +435,7 @@ else:
     }
 
     #[tokio::test]
-    async fn every_failing_test_step_in_a_job_is_named_in_the_verdict() {
+    async fn every_failing_test_step_in_a_job_is_named_in_the_landing_note() {
         exercise(None, "Rust (ubuntu-24.04)", &[TAILCAT, TAILCAT_INTEGRATION, SINGLE_TEST]).await;
     }
 

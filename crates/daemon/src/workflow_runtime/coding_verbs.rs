@@ -287,10 +287,7 @@ impl Exec {
     fn verb_outcome(binding: &Binding, kind: &StageKind, fact: VerbFact, raw: &[u8]) -> Result<Outcome> {
         let landing_ci: Option<LandingCi> = fact.detail.get("landing_ci").filter(|ci| !ci.is_null())
             .map(|ci| serde_json::from_value(ci.clone())).transpose()?;
-        // Older receipts could label a matching inherited failure as passed.
-        let label = if matches!(landing_ci, Some(LandingCi::Red { .. })) && fact.label == "passed" {
-            "rejected".into()
-        } else { fact.label };
+        let label = fact.label;
         let manifest = digest(&(binding, &fact.candidate, raw, &label));
         let receipt = if label == "passed" { digest(&("coding-receipt/v1", &manifest)) }
             else { format!("{}.verb.json", digest(&binding.effect)) };
@@ -502,7 +499,14 @@ impl Exec {
             }
             // An active controller or rerun owns the retry budget. Keep looking
             // even if the original CI wait has used up its patience.
+            // A red on top of a commit whose own CI is still running waits for it: the failure may be that commit's.
+            let parent_pending = !retry_pending && status == CiStatus::Failed && main && self.can_read_failed_tests()
+                && self.clock_ms() < deadline && self.ancestor_ci_pending(binding, &candidate, poll, &cancel).await;
             let label = match (retry_pending, status) {
+                (false, CiStatus::Failed) if parent_pending => {
+                    if pause(every, &cancel).await { return Ok(Outcome::Interrupted); }
+                    continue;
+                }
                 // A workflow still running can add a regression to an otherwise inherited failure.
                 (false, CiStatus::Failed) if main && self.can_read_failed_tests()
                     && required.iter().any(|check| matches!(check.status, CiStatus::Running | CiStatus::Queued | CiStatus::Unknown))
@@ -530,6 +534,8 @@ impl Exec {
                 _ => None,
             };
             if *cancel.borrow() { return Ok(Outcome::Interrupted); }
+            // A run whose only failures were already red on the base is attributed to that base: the group still lands, with the note (ov-1465).
+            let label = if landing_ci.as_ref().and_then(LandingCi::note).is_some() { "passed" } else { label };
             let mut detail = serde_json::json!({ "polls": poll + 1, "run": run, "landing_ci": landing_ci });
             if label != "passed" {
                 detail["failure"] = serde_json::to_value(self.ci_failure(binding, label, run.as_ref(), poll).await?)?;
