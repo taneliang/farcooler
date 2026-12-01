@@ -280,6 +280,12 @@ async fn a_cancelled_group_keeps_its_output_until_the_running_effect_settles() {
     let reason = hold["reasons"][0].as_str().unwrap();
     assert!(reason.contains("farcooler") && reason.contains(&format!("PID {}", std::process::id())), "{reason}");
     println!("cancelled hold: {} bytes, {reason}", hold["bytes"]);
+    let orphan_retries = runtime.release_orphan_builds(std::slice::from_ref(&tree)).await.unwrap();
+    assert!(orphan_retries.is_empty(), "the queued landing cleanup owns the retry");
+    // A still-blocked retry keeps the first inventory even if ignored output changes.
+    std::fs::OpenOptions::new().append(true).open(&archive).unwrap().set_len(bytes + 4096).unwrap();
+    runtime.release_builds_at(&["w".into()], now() + 16_000, || Ok(())).await.unwrap();
+    assert_eq!(runtime.read_plan_get("w").unwrap()["landing_tree_holds"][0], *hold);
     let started = std::time::Instant::now();
     drop(open);
     let reader = runtime.exec.clone();

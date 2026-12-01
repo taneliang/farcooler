@@ -621,14 +621,14 @@ async fn the_plan_shows_a_dependency_seed_failure_in_text_and_json() {
 #[tokio::test]
 async fn the_plan_shows_landing_tree_holds_in_text_and_json() {
     let holds = serde_json::json!([{
-        "item": "group-1", "path": "/workflow/tree-wf1-1", "bytes": 1048576,
+        "item": "group-1", "path": "/workflow/tree-wf1-1", "bytes": 1106350,
         "reasons": ["open files under folder: tmux (PID 42)"],
     }]);
     let mut link = Runner { landing_tree_holds: Some(holds.clone()), ..runner() };
     link.capabilities.push(capability::WORKFLOW_COMMANDS.into());
 
     let text = run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap();
-    assert!(text.contains("/workflow/tree-wf1-1 (1048576 bytes) — open files under folder: tmux (PID 42)"), "{text}");
+    assert!(text.contains("/workflow/tree-wf1-1 (1.1 MB) — open files under folder: tmux (PID 42)"), "{text}");
     assert_eq!(say_json(&mut link, "").await["landing_tree_holds"], holds);
 }
 

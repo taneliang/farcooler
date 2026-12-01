@@ -334,7 +334,7 @@ async fn run_on<L: DispatchLink>(
                 if let Some(holds) = value["landing_tree_holds"].as_array() {
                     for hold in holds {
                         let path = hold["path"].as_str().unwrap_or_default();
-                        let size = hold["bytes"].as_u64().map_or_else(|| "size unavailable".into(), |n| format!("{n} bytes"));
+                        let size = hold["bytes"].as_u64().map_or_else(|| "size unavailable".into(), display_tree_size);
                         let reasons = hold["reasons"].as_array().into_iter().flatten()
                             .filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(", ");
                         text.push_str(&format!("\nLanding tree held at {path} ({size}) — {reasons}\n"));
@@ -357,6 +357,16 @@ async fn run_on<L: DispatchLink>(
         Some(PlanCmd::Ticket(cmd)) => ticket::ticket(link, board, ws, cmd, actor, json, now).await,
         Some(PlanCmd::Ruling(cmd)) => ruling::ruling(link, board, ws, cmd, actor, json, now).await,
     }
+}
+
+fn display_tree_size(bytes: u64) -> String {
+    let mut size = bytes as f64;
+    for unit in ["kB", "MB", "GB", "TB", "PB", "EB"] {
+        if size < 1000.0 { break; }
+        size /= 1000.0;
+        if size < 999.95 { return format!("{size:.1} {unit}"); }
+    }
+    format!("{bytes} bytes")
 }
 
 /// `board`, or when it names no workspace the repository's Main: a plan is one

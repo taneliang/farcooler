@@ -133,10 +133,11 @@ impl Exec {
             let bytes = landing_tree_bytes(&path, metadata.dev(), true, Some(&mut nested))?;
             Ok::<_, std::io::Error>(((metadata.dev(), metadata.ino()), bytes, nested))
         }).await.map_err(|_| Error::Refused("landing tree inventory failed"))??;
+        let retained_tree = RetainedTree { path: tree.to_string_lossy().into_owned(), bytes: Some(bytes) };
         let retained = |why, retry: bool| CleanupResult {
             skipped: vec![why], retry,
             retry_at_ms: retry.then(|| now().saturating_add(CLEANUP_RETRY_INTERVAL.as_millis() as i64)),
-            retained_tree: Some(RetainedTree { path: tree.to_string_lossy().into_owned(), bytes: Some(bytes) }),
+            retained_tree: Some(retained_tree.clone()),
             ..CleanupResult::default()
         };
         if let Some(id) = repository_id {
@@ -171,8 +172,8 @@ impl Exec {
         let status = crate::git::git(tree, &["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"])
             .await.map_err(Error::Domain)?;
         let nested_check = swiftpm::check_nested_repositories(&nested).await;
-        if let Err(why) = self.check_landing_open_files(tree).await {
-            return Ok(Some(retained(why, true)));
+        if let Some(hold) = self.landing_open_file_hold(tree, retained_tree.clone()).await {
+            return Ok(Some(hold));
         }
         if self.private_tree_in_use(tree)? || !self.ended_group(effect)? {
             return Ok(Some(retained("landing tree still has a live run".into(), true)));

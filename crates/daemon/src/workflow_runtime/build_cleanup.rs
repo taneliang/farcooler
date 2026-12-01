@@ -1,6 +1,6 @@
 //! Non-gating build output release, driven by the engine's durable cleanup outbox.
 use super::*;
-use farcooler_workflow::cleanup::{CleanupEffect, CleanupResult, DEFAULT_BUILD_FOLDERS, valid_folder};
+use farcooler_workflow::cleanup::{CleanupEffect, CleanupResult, DEFAULT_BUILD_FOLDERS, RetainedTree, valid_folder};
 use std::{collections::BTreeMap, os::unix::ffi::OsStrExt, sync::{Arc, Mutex, Weak}};
 use tokio::sync::{OwnedMutexGuard, OwnedRwLockWriteGuard, RwLock};
 use tokio::time::Instant;
@@ -64,6 +64,8 @@ pub(super) async fn wait_for_retry(deadline: Option<tokio::time::Instant>) {
 const OPEN_FILE_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 pub(super) const CLEANUP_RETRY_INTERVAL: Duration = Duration::from_secs(15);
 pub(super) const CLEANUP_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(3600);
+// Leave time for both the retry and the final validation of a large tree.
+const LANDING_PROBE_BACKOFF: Duration = Duration::from_secs(40);
 
 #[derive(Default)]
 struct OpenFileCheckState {
@@ -71,10 +73,29 @@ struct OpenFileCheckState {
     blocked: BTreeMap<PathBuf, ProbeRetry>,
 }
 
+#[derive(Clone, Debug)]
 struct ProbeRetry {
     after: Duration,
     due: tokio::time::Instant,
     reason: String,
+}
+
+impl ProbeRetry {
+    fn new(reason: String, after: Duration) -> Self {
+        Self { after, due: Instant::now() + after, reason }
+    }
+
+    fn landing_hold(self, tree: RetainedTree) -> CleanupResult {
+        let delay = self.due.saturating_duration_since(Instant::now()).as_millis() as i64;
+        CleanupResult {
+            skipped: vec![self.reason],
+            retry: true,
+            // Round up so the durable deadline cannot precede the in-memory deadline.
+            retry_at_ms: Some(now().saturating_add(delay + 1)),
+            retained_tree: Some(tree),
+            ..CleanupResult::default()
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -93,7 +114,7 @@ impl OpenFileChecks {
         path: &Path,
         max_backoff: Duration,
         check: impl std::future::Future<Output = std::result::Result<(), String>>,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<(), ProbeRetry> {
         let mut state = self.0.lock().await;
         let now = tokio::time::Instant::now();
         // Forget paths that no longer appear in cleanup, with an extra
@@ -102,7 +123,7 @@ impl OpenFileChecks {
         if let Some(retry) = state.blocked.get(path)
             && now < retry.due
         {
-            return Err(retry.reason.clone());
+            return Err(retry.clone());
         }
         if let Some(finished) = state.last_finished {
             tokio::time::sleep_until(finished + OPEN_FILE_CHECK_INTERVAL).await;
@@ -110,34 +131,36 @@ impl OpenFileChecks {
         let result = check.await;
         let finished = tokio::time::Instant::now();
         state.last_finished = Some(finished);
-        match &result {
-            Ok(()) => { state.blocked.remove(path); }
+        match result {
+            Ok(()) => {
+                state.blocked.remove(path);
+                Ok(())
+            }
             Err(reason) => {
                 let after = state.blocked.get(path).map_or(CLEANUP_RETRY_INTERVAL, |retry|
                     (retry.after * 2).min(max_backoff));
-                state.blocked.insert(path.to_path_buf(), ProbeRetry {
-                    after, due: finished + after, reason: reason.clone(),
-                });
+                let retry = ProbeRetry { after, due: finished + after, reason };
+                state.blocked.insert(path.to_path_buf(), retry.clone());
+                Err(retry)
             }
         }
-        result
     }
 }
 
 impl Exec {
     pub(super) async fn check_open_files(&self, path: &Path) -> std::result::Result<(), String> {
-        self.probe_open_files(path, CLEANUP_MAINTENANCE_INTERVAL).await
+        self.probe_open_files(path, CLEANUP_MAINTENANCE_INTERVAL).await.map_err(|retry| retry.reason)
     }
 
-    pub(super) async fn check_landing_open_files(&self, path: &Path) -> std::result::Result<(), String> {
-        self.probe_open_files(path, CLEANUP_RETRY_INTERVAL).await
+    pub(super) async fn landing_open_file_hold(&self, path: &Path, tree: RetainedTree) -> Option<CleanupResult> {
+        self.probe_open_files(path, LANDING_PROBE_BACKOFF).await.err().map(|retry| retry.landing_hold(tree))
     }
 
-    async fn probe_open_files(&self, path: &Path, max_backoff: Duration) -> std::result::Result<(), String> {
+    async fn probe_open_files(&self, path: &Path, max_backoff: Duration) -> std::result::Result<(), ProbeRetry> {
         let check = check_open_files(path, #[cfg(test)] self.cleanup_test_probe.as_ref());
         match &self.open_file_checks {
             Some(checks) => checks.run(path, max_backoff, check).await,
-            None => check.await,
+            None => check.await.map_err(|reason| ProbeRetry::new(reason, CLEANUP_RETRY_INTERVAL)),
         }
     }
 
@@ -182,9 +205,22 @@ impl Exec {
     /// A legacy checkout can outlast all its run records. The private namespace
     /// identifies candidates, but only linked checkouts with no live user qualify.
     pub(super) async fn release_orphan_builds(&self, trees: &[PathBuf]) -> Result<BTreeMap<PathBuf, Instant>> {
+        if trees.is_empty() { return Ok(BTreeMap::new()); }
+        // Let a queued cleanup own its checkout. The legacy scan can take
+        // several recursive probes and inventory walks before the next retry.
+        let mut queued = BTreeSet::new();
+        for workspace in self.store.workflow_workspaces()? {
+            for record in self.store.workflow_pending_cleanups(&workspace)? {
+                let effect = record.effect;
+                if effect.directory.is_none() && effect.tree.is_none() {
+                    queued.insert(self.item_tree_for(&workspace, &effect.item, effect.restart.as_deref()));
+                }
+            }
+        }
         let mut bytes_freed = 0u64;
         let mut pending = BTreeMap::new();
         for tree in trees {
+            if queued.contains(tree) { continue; }
             let paths: BTreeSet<_> = DEFAULT_BUILD_FOLDERS.iter().chain(LEGACY_BUILD_FOLDERS)
                 .filter_map(|folder| checked_folder(tree, folder).ok().flatten())
                 .chain(cargo_cache_folders(tree)).collect();
@@ -277,7 +313,7 @@ impl Exec {
                     continue;
                 };
                 if !self.store.workflow_cleanup_begin(&effect, record.result.as_ref())? { continue; }
-                let mut result = match self.release_build_attempt(&effect, &tree, held, || {}).await {
+                let mut result = match self.release_build_attempt(&effect, &tree, held, record.result.as_ref(), || {}).await {
                     Ok(result) => result,
                     Err(error) => CleanupResult { skipped: vec![format!("cleanup unavailable: {error}")], ..CleanupResult::default() },
                 };
@@ -307,10 +343,10 @@ impl Exec {
     pub(super) async fn release_build_checked(&self, effect: &CleanupEffect, after_check: impl FnOnce()) -> Result<CleanupResult> {
         let tree = effect.tree.as_ref().map_or_else(|| self.item_tree_for(&effect.workspace, &effect.item, effect.restart.as_deref()), |t| PathBuf::from(&t.path));
         let held = self.tree_lock(&tree).try_write_owned().map_err(|_| Error::Refused("cleanup tree is busy"))?;
-        self.release_build_attempt(effect, &tree, held, after_check).await
+        self.release_build_attempt(effect, &tree, held, None, after_check).await
     }
     async fn release_build_attempt(&self, effect: &CleanupEffect, tree: &Path, tree_guard: OwnedRwLockWriteGuard<()>,
-        after_check: impl FnOnce()) -> Result<CleanupResult>
+        previous: Option<&CleanupResult>, after_check: impl FnOnce()) -> Result<CleanupResult>
     {
         let skip = |why: &str| CleanupResult { skipped: vec![why.into()], ..CleanupResult::default() };
         // The service shares this fence with provision_named, adoption and worktree.create.
@@ -361,6 +397,20 @@ impl Exec {
             }
         }
         let ended_group = self.ended_group(effect)?;
+        // Reuse the last measured size while a recursive probe still shows a hold.
+        // After it clears, the whole-tree path below verifies ownership, inventory
+        // and Git again and checks for open files immediately before deletion.
+        let previously_open = previous.filter(|result| {
+            result.retry && result.skipped.iter().any(|reason|
+                reason.starts_with("open files under folder") || reason.starts_with("open-file check "))
+        }).and_then(|result| result.retained_tree.as_ref())
+            .filter(|known| Path::new(&known.path) == tree);
+        if ended_group && effect.tree.is_none()
+            && let Some(known) = previously_open
+            && let Some(hold) = self.landing_open_file_hold(tree, known.clone()).await
+        {
+            return Ok(hold);
+        }
         if ended_group && !registered_private_checkout(tree).await {
             return Ok(skip("group has no matching Git registration"));
         }
@@ -735,17 +785,30 @@ async fn open_file_backoff_is_per_path_capped_and_cleared_by_success() {
     let blocked = Path::new("target");
     let other = Path::new("build");
     for seconds in [15, 30, 60, 120, 240, 480, 960, 1920, 3600, 3600] {
-        assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Err("open files".into()) }).await.unwrap_err(), "open files");
+        assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Err("open files".into()) }).await.unwrap_err().reason, "open files");
         let due = tokio::time::Instant::now() + Duration::from_secs(seconds);
         if seconds == 15 {
             checks.run(other, CLEANUP_MAINTENANCE_INTERVAL, async { Ok(()) }).await.unwrap();
         }
         tokio::time::sleep_until(due - Duration::from_secs(1)).await;
-        assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { panic!("probe started before deadline") }).await.unwrap_err(), "open files");
+        assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { panic!("probe started before deadline") }).await.unwrap_err().reason, "open files");
         tokio::time::sleep_until(due).await;
     }
     checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Ok(()) }).await.unwrap();
-    assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Err("new blocker".into()) }).await.unwrap_err(), "new blocker");
+    assert_eq!(checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Err("new blocker".into()) }).await.unwrap_err().reason, "new blocker");
     tokio::time::sleep(CLEANUP_RETRY_INTERVAL).await;
     checks.run(blocked, CLEANUP_MAINTENANCE_INTERVAL, async { Ok(()) }).await.unwrap();
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn landing_open_file_backoff_gives_a_persistent_holder_fewer_probes() {
+    let checks = OpenFileChecks::default();
+    let path = Path::new("landing");
+    for seconds in [15, 30, 40, 40] {
+        let retry = checks.run(path, LANDING_PROBE_BACKOFF, async { Err("open files".into()) }).await.unwrap_err();
+        assert_eq!(retry.due - Instant::now(), Duration::from_secs(seconds));
+        tokio::time::sleep_until(retry.due).await;
+    }
+    checks.run(path, LANDING_PROBE_BACKOFF, async { Ok(()) }).await.unwrap();
 }
