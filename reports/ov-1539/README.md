@@ -304,6 +304,8 @@ The corrected revision superseded attempt 1 while the macOS archive was running.
 
 `landing/ov-1539` advanced to `803100e31` with the effect-scoped signal. The streak starts at zero on this revision. [CI run 46564599724](https://github.com/taneliang/farcooler/actions/runs/46564599724)
 
+On this revision, all 13 stdio transport tests plus the held-queue admission and mid-install Git budget tests passed under both local leak guards (nextest `b31092bb-e121-4f7f-9000-3238c140841d`). The stdio writer-sharing test passed in 5.679 seconds and the guards reported no leaks.
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
