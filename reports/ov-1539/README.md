@@ -237,9 +237,11 @@ Each round waits for both shards, then reruns. It stops at the first failure ([`
 
 Every test passed in all four rounds. Round 4 failed both shards only on a leftover `.tmpXXXXXX` folder, which is group I. The new leak-check details traced it, and this ticket now fixes it.
 
-The first run on the group I fix, 46216774384 (06084189a), passed both macOS shards (jobs 141205864303 and 141205864312). Its Linux failures led to group N and the leak-check self-test fix. Run 46229044853 on 3eab65231 then passed seven rounds before group O failed in round eight. The job IDs are in [`soak-46229044853.jsonl`](soak-46229044853.jsonl).
+The first run on the group I fix, 46216774384 (06084189a), passed the archive (job 141202636399) and both macOS shards (jobs 141205864303 and 141205864312) in attempt 1. Its Linux failures led to group N and the leak-check self-test fix, so the next revision started a new streak. [Attempt record](soak-46216774384.jsonl)
 
-Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all fixes through group O. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and shard 1/2 was cancelled, interrupting the streak. Attempt 3 passed both shards. Attempt 4 passed shard 2/2 (job 142129549912). All 1,904 tests passed on shard 1/2 (job 142129549973), and the leak check failed on one leftover. The outcomes and job IDs are in [`soak-46274303848.jsonl`](soak-46274303848.jsonl). Each failure or cancellation ends the streak.
+Run 46229044853 on 3eab65231 then passed seven rounds before group O failed in round eight. The job IDs are in [`soak-46229044853.jsonl`](soak-46229044853.jsonl).
+
+Run 46274303848 on `landing/ov-1539` at ce6f2b54a includes all fixes through group O. Attempt 1 passed both shards. Attempt 2 passed shard 2/2 and GitHub cancelled shard 1/2 (job 142047089121) because a macOS arm64 runner did not pick it up, interrupting the streak. Attempt 3 passed both shards. Attempt 4 passed shard 2/2 (job 142129549912). All 1,904 tests passed on shard 1/2 (job 142129549973), and the leak check failed on one leftover. The outcomes and job IDs are in [`soak-46274303848.jsonl`](soak-46274303848.jsonl). [Cancelled shard job](https://github.com/taneliang/farcooler/actions/runs/46274303848/job/142047089121)
 
 ### P. Detached stdio runner outlives its fixture
 
