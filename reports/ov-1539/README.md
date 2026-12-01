@@ -349,6 +349,10 @@ With the same diagnostic delay and an explicit assertion that item one was archi
 
 All 59 concurrency and coding tests passed with three test threads under both leak guards on the final fixture (nextest `ff077ddc-797f-4611-b115-4e91fe6f4ff5`). The late-enqueue test passed in 2.261 seconds.
 
+### Soak with the late-enqueue sweep fix
+
+`landing/ov-1539` advanced to `a524bfda8`, which includes group S and the earlier fixes. The streak restarts at zero. [CI run 46596992883](https://github.com/taneliang/farcooler/actions/runs/46596992883)
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -383,7 +387,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46579889239 has 0 consecutive passes on the revision with the stdio compatibility fix.
+- The 20-consecutive-pass acceptance item is open. Run 46579889239 reached three passes before the late-enqueue failure. Run 46596992883 is the restart with that fix.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
