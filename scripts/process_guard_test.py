@@ -101,7 +101,11 @@ class ProcessGuardTests(unittest.TestCase):
                     owner.wait(timeout=8)
                     if killed == 'finished':
                         self.assertEqual(owner.returncode, 1)
-                        self.assertIn(f'LEAKED processes [{pids[1]}]', (root / 'owner.log').read_text())
+                        report = (root / 'owner.log').read_text()
+                        self.assertIn(f'LEAKED processes [{pids[1]}]', report)
+                        # ov-1574: each leaked process is named by its
+                        # command line and parent, not only its PID.
+                        self.assertRegex(report, rf'process-guard:   {pids[1]}, parent \d+: \S.* test\.py\n')
                     self.assertTrue(until(lambda: not any(running(pid) for pid in pids)),
                                     f'{entry} left test processes alive after {killed}: {pids}')
                     self.assertIsNone(bystander.poll(), 'another run was signaled')
@@ -213,6 +217,14 @@ class ProcessGuardTests(unittest.TestCase):
                          'real-runner regression needs cargo and cargo-nextest')
     def test_real_nextest_dies_with_owner(self):
         self.exercise_real_cargo_runner('nextest')
+
+    def test_leak_description_names_command_and_parent(self):
+        child = subprocess.Popen(['sleep', '30'])
+        try:
+            self.assertEqual(process_guard.describe(child.pid), f'{child.pid}, parent {os.getpid()}: sleep 30')
+        finally:
+            child.kill()
+            child.wait()
 
     def test_normal_result_and_environment_survive(self):
         with tempfile.TemporaryDirectory(prefix='fc-result-', dir='/tmp') as scratch:

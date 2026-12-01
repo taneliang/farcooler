@@ -99,6 +99,40 @@ def process_states():
         yield int(pid), state.startswith('Z')
 
 
+def describe(pid):
+    """'PID, parent PPID: command line' for a leak report (ov-1574).
+
+    A bare PID names nothing once the run is over; the command line and the
+    parent say which test started it and what still holds it. Best effort: a
+    process that exits mid-read is reported with what was read.
+    """
+    parent, command = '?', ''
+    try:
+        if sys.platform == 'darwin':
+            import ctypes
+            proc = ctypes.CDLL('/usr/lib/libproc.dylib')
+            # struct proc_bsdinfo: pbi_ppid is the fifth uint32; pbi_comm is
+            # char[16] at byte 48 (after 11 uint32 fields and a reserved one).
+            info = (ctypes.c_uint32 * 64)()
+            if proc.proc_pidinfo(pid, 3, ctypes.c_uint64(0), info, ctypes.sizeof(info)) > 0:
+                parent = str(info[4])
+                command = bytes(info)[48:64].split(b'\0')[0].decode(errors='replace')
+            # The full argument list needs ps, which macOS sandboxing may refuse.
+            listing = subprocess.run(['ps', '-o', 'command=', '-p', str(pid)],
+                                     capture_output=True, text=True, timeout=5)
+            command = listing.stdout.strip() or command
+        else:
+            stat = Path(f'/proc/{pid}/stat').read_text()
+            # The name in parentheses may hold spaces; the parent is the
+            # second field after it.
+            parent = stat[stat.rindex(')') + 2:].split()[1]
+            raw = Path(f'/proc/{pid}/cmdline').read_bytes().rstrip(b'\0')
+            command = shlex.join(arg.decode(errors='replace') for arg in raw.split(b'\0')) if raw else ''
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        pass
+    return f'{pid}, parent {parent}: {command or "(command line unavailable)"}'
+
+
 def members(session):
     """Live PIDs still in our session, even after nextest has been reparented."""
     found = []
@@ -207,7 +241,8 @@ def supervise(read, timeout, idle, check_leaks, argv):
             while pids := members(os.getsid(0)):
                 if time.monotonic() >= deadline:
                     print(f'process-guard: LEAKED processes {pids} after {shlex.join(argv)}',
-                          file=sys.stderr, flush=True)
+                          *(f'process-guard:   {describe(pid)}' for pid in pids),
+                          sep='\n', file=sys.stderr, flush=True)
                     return code or 1
                 time.sleep(0.05)
         return code
