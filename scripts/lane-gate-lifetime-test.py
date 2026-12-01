@@ -150,9 +150,11 @@ class FixtureProcessGroups(unittest.TestCase):
                 try:
                     deadline = time.monotonic() + START_CEILING
                     ready_pids = []
+                    rows = {}
                     while owner.poll() is None and time.monotonic() < deadline:
                         # Read the announcement before taking the snapshot. The
-                        # worker holds the fixtures here until we signal it.
+                        # worker holds the fixtures here until we signal it. A
+                        # prior ps scan can miss a PID that is published later.
                         if not ready_pids and ready.exists():
                             ready_pids = list(map(int, ready.read_text().split()))
                         rows = observe_groups()
@@ -165,7 +167,9 @@ class FixtureProcessGroups(unittest.TestCase):
                                 break
                         time.sleep(.05)
                     else:
-                        self.fail(f'self-test never paused with live fixtures: {ready_pids}\n' + output())
+                        self.fail(f'self-test never paused with live fixtures '
+                                  f'(ready PIDs={ready_pids}, owner exit={owner.poll()})\n'
+                                  f'last ps rows (pid: (ppid, pgid, stat)): {rows}\n{output()}')
 
                     if isinstance(outcome, signal.Signals):
                         owner.send_signal(outcome)
