@@ -29,6 +29,8 @@ SCRIPT_USERS = {
     '.github/workflows/claude-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/doc-comments.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/linux-binaries.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
+    '.github/workflows/macos-rust-soak-round.yml': {'wire'},  # Wire checks workflow syntax and macOS capacity; live shards run only in Actions.
+    '.github/workflows/macos-rust-soak.yml': {'wire'},  # Wire checks workflow syntax and controller capacity.
     '.github/workflows/nightly.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/openai-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/ov1186-cache.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -160,6 +162,8 @@ SCRIPT_USERS = {
     'scripts/mac-runner-public-keys.txt': None,  # Full: runner manifest trust anchor; retain conservative fallback.
     'scripts/macos-bundle-native-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-entitlements-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/macos-rust-soak-test.py': {'wire'},  # ci.yml wire invokes the controller regression tests.
+    'scripts/macos-rust-soak.py': {'wire'},  # The wire regression tests import the controller; live polling runs only in Actions.
     'scripts/macos-rust-tests.json': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-rust-tests.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-test-partitions.py': None,  # Full: transitive gate users not established; retain conservative fallback.
