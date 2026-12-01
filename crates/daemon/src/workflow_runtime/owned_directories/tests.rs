@@ -227,8 +227,7 @@ async fn build_review_send_back_and_landing_release_owned_output() {
         .or_else(|| state.archive.iter().find(|(_, item)| item.group.is_some()).map(|(id, _)| id)).unwrap();
     assert_eq!(phase_of(&state, group), Some(Phase::Done));
     let group_tree = runtime.item_tree("w", group);
-    assert!(group_tree.join(".git").is_file());
-    assert!(!group_tree.join("apps/android/app/build/outputs/apk/debug/app-debug.apk").exists());
+    assert!(!group_tree.exists(), "the landing checkout and its build output are released together");
     let after = available(&runtime.root);
     let records = runtime.store.workflow_cleanups("w").unwrap();
     let gate_logs = records.iter().filter(|r| r.effect.item == *group)

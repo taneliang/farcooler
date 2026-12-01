@@ -276,6 +276,21 @@ impl Store {
         self.read_outbox("workspace = ?1", rusqlite::params![workspace])
     }
 
+    /// Plan and Needs You read committed items without the runtime's process observations.
+    /// Once a held build is admitted for its retry, the previous hold is only history.
+    pub fn workflow_project_disk_waits(&self, state: &mut State) -> Result<()> {
+        let mut waiting = state.items.values_mut().filter(|item| item.build_disk_wait().is_some()).peekable();
+        if waiting.peek().is_none() { return Ok(()); }
+        let conn = self.conn();
+        let mut pending = conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM workflow_outbox
+            WHERE workspace=?1 AND id=?2 AND active=1 AND dispatch_state IN ('pending','claimed'))")?;
+        for item in waiting {
+            let held: bool = pending.query_row(params![state.workspace, item.pending], |row| row.get(0))?;
+            if !held { item.failure = None; }
+        }
+        Ok(())
+    }
+
     /// Dispatch and slot positions need current effects, plus cancelled effects
     /// that the runtime still owns until their workers have stopped.
     pub fn workflow_dispatch_effects(&self, workspace: &str, running: &[&str]) -> Result<Vec<StoredEffect>> {

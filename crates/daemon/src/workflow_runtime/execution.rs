@@ -118,7 +118,8 @@ impl Exec {
                 let claimed = stored.has_live_claim(now_ms);
                 if (activities.contains_key(&key) || claimed) && pool.is_some() {
                     holders.push((pool, format!("{}/{}", board, stored.effect.item)));
-                } else if let Some(pool) = pool && stored.can_wait_for_slot() {
+                } else if let Some(pool) = pool && stored.can_wait_for_slot()
+                    && board_state.and_then(|s| s.items.get(&stored.effect.item)).and_then(Item::build_disk_wait).is_none() {
                     queued.push(Placed::new(&board, &stored.effect, pool));
                 }
                 if stored.active && board == workspace { effects.insert(stored.effect.id.clone(), stored); }
@@ -162,7 +163,12 @@ impl Exec {
             let position = queued.iter().filter(|p| Some(p.pool) == pool)
                 .position(|p| p.workspace == workspace && p.effect == key.1).map(|i| i + 1);
             let holding = holders.iter().filter(|(p, _)| *p == pool).map(|(_, h)| h.clone()).collect();
-            let view = execution_view(dispatch, position, holding);
+            let mut view = execution_view(dispatch, position, holding);
+            if view.phase == Phase::WaitingSlot && let Some(reason) = item.build_disk_wait() {
+                view.text = reason.into();
+                view.position = None;
+                view.holders.clear();
+            }
             if view.phase == Phase::Running && item.group_of.is_some()
                 && matches!(stored.map(|s| &s.effect.kind), Some(EffectKind::Execute(StageKind::Run)))
                 && let Some(activity) = activity

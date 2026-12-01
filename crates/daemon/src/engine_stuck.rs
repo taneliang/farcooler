@@ -164,15 +164,20 @@ pub fn list() -> Vec<Stuck> {
     all
 }
 
-/// The engine stores the result of an inconclusive probe on the fenced item.
-pub(crate) fn uncertain(store: &farcooler_store::Store) -> Vec<Stuck> {
+/// Read blocks the engine has committed so they survive a runner restart.
+pub(crate) fn persisted_blocks(store: &farcooler_store::Store) -> Vec<Stuck> {
     use farcooler_workflow::Phase;
     let mut items = Vec::new();
     for workspace in store.workflow_workspaces().unwrap_or_default() {
-        let Ok(Some(state)) = store.workflow_state(&workspace) else { continue };
+        let Ok(Some(mut state)) = store.workflow_state(&workspace) else { continue };
+        let _ = store.workflow_project_disk_waits(&mut state);
         for (item, run) in state.items {
-            if run.phase != Phase::Uncertain || leftover_wait(&workspace, &run).is_some() { continue; }
-            let Some(question) = run.failure else { continue };
+            let question = if run.phase == Phase::Uncertain && leftover_wait(&workspace, &run).is_none() {
+                run.failure
+            } else {
+                run.build_disk_wait().map(str::to_owned)
+            };
+            let Some(question) = question else { continue };
             items.push(Stuck { workspace: workspace.clone(), item, since_ms: run.since_ms, question });
         }
     }
@@ -385,7 +390,7 @@ pub(crate) fn listen(watcher: &std::sync::Arc<crate::watch::Watcher>) {
 
 pub(crate) fn announce() { announce_change(None); }
 
-fn announce_change(board: Option<uuid::Uuid>) {
+pub(crate) fn announce_change(board: Option<uuid::Uuid>) {
     let live: Vec<_> = listeners().lock().map(|mut all| {
         all.retain(|w| w.strong_count() > 0);
         all.iter().filter_map(|w| w.upgrade()).collect()

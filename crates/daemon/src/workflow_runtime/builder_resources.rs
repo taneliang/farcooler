@@ -16,7 +16,7 @@ pub(super) const SEED_PEAK: u64 = 20 * GIB;
 /// A seed holds its whole peak while it pauses for a landing check, so it starts only when the
 /// check would still have its need with the seed at full size.
 pub(super) const SEED_MIN_FREE: u64 = LANDING_NEED + SEED_PEAK + BUILD_MARGIN;
-pub(super) const LOW_DISK_PREFIX: &str = "resource hold: Waiting for disk space to start this build.";
+const RESOURCE_HOLD_PREFIX: &str = "resource hold: ";
 
 /// The variable a debug `farcoolerd` reads as its free disk, in bytes, so an integration test's
 /// builds don't wait on how full this machine is. A release build never reads it.
@@ -30,7 +30,7 @@ fn free_bytes(path: &Path) -> std::io::Result<u64> {
 
 /// What the ticket says while its build waits for space. The runner checks again about once a minute.
 pub(super) fn low_disk(free: u64) -> String {
-    format!("{LOW_DISK_PREFIX} {} GB is free, and builds start at {} GB so a landing check keeps the {} GB it needs. \
+    format!("{RESOURCE_HOLD_PREFIX}{BUILD_DISK_WAIT} {} GB is free, and builds start at {} GB so a landing check keeps the {} GB it needs. \
         It starts by itself once space is free.", free / GIB, MIN_FREE / GIB, LANDING_NEED / GIB)
 }
 
@@ -41,16 +41,28 @@ impl Exec {
 
     /// The same, for a build that needs `need` free to start.
     pub(super) fn short_of_space(&self, tree: &Path, need: u64) -> Result<Option<u64>> {
+        let free = self.available_bytes(tree)?;
+        Ok((free < need).then_some(free))
+    }
+
+    fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
         #[cfg(test)]
-        if let Some(bytes) = self.build_free_bytes { return Ok((bytes < need).then_some(bytes)); }
+        if let Some(bytes) = self.build_free_bytes { return Ok(bytes); }
         #[cfg(debug_assertions)]
         if let Some(free) = std::env::var(TEST_FREE_BYTES).ok().and_then(|v| v.parse::<u64>().ok()) {
-            return Ok((free < need).then_some(free));
+            return Ok(free);
         }
-        let free = free_bytes(&self.root)?.min(free_bytes(tree)?);
-        Ok((free < need).then_some(free))
+        let free = free_bytes(&self.root)?;
+        if tree == self.root { Ok(free) } else { Ok(free.min(free_bytes(tree)?)) }
+    }
+
+    pub(super) fn build_disk_status(&self) -> serde_json::Value {
+        let free = self.available_bytes(&self.root).ok();
+        let warning = free.filter(|&bytes| bytes < MIN_FREE).map(|bytes| format!(
+            "The engine has {} GB free. Builds need {} GB free to start.", bytes / GIB, MIN_FREE / GIB));
+        serde_json::json!({ "free_bytes": free, "min_free_bytes": MIN_FREE, "warning": warning })
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

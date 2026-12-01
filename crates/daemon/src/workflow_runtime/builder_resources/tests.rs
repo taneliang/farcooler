@@ -65,7 +65,7 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     let item = &state.items["one"];
     assert_eq!((&item.phase, item.attempt), (&Phase::Running, 1));
     let reason = item.failure.as_deref().unwrap();
-    assert!(reason.starts_with(LOW_DISK_PREFIX) && reason.contains("70 GB is free") && reason.contains("71 GB")
+    assert!(item.build_disk_wait().is_some() && reason.contains("70 GB is free") && reason.contains("71 GB")
         && reason.contains("61 GB"), "{reason}");
     assert!(!dir.path().join("started").exists(), "a held build never launches");
     let view = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap().to_string();
@@ -76,6 +76,44 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     assert!(dir.path().join("started").exists());
     assert_eq!(state.items["one"].phase, Phase::Done);
     assert!(state.items["one"].failure.is_none());
+}
+
+pub(crate) async fn disk_held_build(ws: &str) -> (tempfile::TempDir, std::sync::Arc<Store>, State, serde_json::Value) {
+    let (dir, mut runtime) = configured(false, "pass").await;
+    runtime.build_free_bytes = Some(63 << 30);
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, ws, "one", definition);
+    for time in 2..10 { runtime.pump(time).await.unwrap(); }
+    let view = runtime.wire_command(ws, "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap();
+    let state = runtime.state(ws).unwrap().unwrap();
+    (dir, runtime.store.clone(), state, view)
+}
+
+#[tokio::test]
+async fn disk_warning_uses_the_build_admission_threshold() {
+    use super::super::admission_tests::{factory, receipt, request};
+    use farcooler_protocol::{accepts::WORKFLOW_PLAN, v1::{Plan, Scope}};
+    use farcooler_transport::{Handler, Peer};
+    let (_service_dir, svc, repo) = crate::test_support::fixture().await;
+    let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    for free in [MIN_FREE - 1, MIN_FREE] {
+        runtime.build_free_bytes = Some(free);
+        let rpc = factory(&svc, &runtime, Peer { client_id: None, scope: Scope::Control }, None);
+        let mut req = request(workspace, &farcooler_protocol::workflow_commands::Action::Get);
+        req.accepts.push(WORKFLOW_PLAN.into());
+        let raw = receipt(&rpc.handle(req).await);
+        let plan = farcooler_client::plan_json::with_workflow_state(&Plan::default(), workspace,
+            Some(async { Ok(raw) })).await.unwrap();
+        let disk = &plan["build_disk"];
+        assert_eq!(disk["min_free_bytes"].as_u64(), Some(MIN_FREE));
+        assert_eq!(disk["free_bytes"].as_u64(), Some(free));
+        if free < MIN_FREE {
+            assert!(disk["warning"].as_str().is_some_and(|text| text.contains("71 GB")), "{disk}");
+        } else {
+            assert!(disk["warning"].is_null(), "{disk}");
+        }
+    }
 }
 
 /// The hold is the landing check's 61 GB need plus a 10 GB margin, on the fuller volume.
@@ -256,7 +294,7 @@ async fn a_low_disk_hold_never_touches_adopted_output() {
     runtime.build_free_bytes = Some(MIN_FREE - 1);
     for time in 2..20 { runtime.pump(time).await.unwrap(); }
     let state = runtime.state(&workspace).unwrap().unwrap();
-    assert!(state.items["one"].failure.as_deref().is_some_and(|f| f.starts_with(LOW_DISK_PREFIX)), "{:?}", state.items["one"]);
+    assert!(state.items["one"].build_disk_wait().is_some(), "{:?}", state.items["one"]);
     assert_eq!(std::fs::read_to_string(tree.join("target/keep")).unwrap(), "personal output");
 }
 

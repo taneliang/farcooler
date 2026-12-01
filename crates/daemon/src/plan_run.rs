@@ -28,13 +28,16 @@ pub fn run_of(state: &State, key: &str) -> Option<pb::TicketRun> {
         },
         _ => ("", String::new()),
     };
+    let disk_wait = item.build_disk_wait();
+    let phase = if disk_wait.is_some() { &Phase::WaitingSlot } else { &item.phase };
     Some(pb::TicketRun {
         run: item.run.clone(),
-        phase: serde_json::to_value(&item.phase).ok()?.as_str()?.to_string(),
+        phase: serde_json::to_value(phase).ok()?.as_str()?.to_string(),
         stage_kind: stage.map(|s| serde_json::to_string(&s.kind)).transpose().ok()?.unwrap_or_default(),
         gate: gate.into(),
         gate_principal: principal,
-        reason: item.failed_reason().or_else(|| item.execution.as_ref().map(|view| view.text.clone())),
+        reason: disk_wait.map(str::to_owned).or_else(|| item.failed_reason())
+            .or_else(|| item.execution.as_ref().map(|view| view.text.clone())),
         send_back_refused: None,
     })
 }

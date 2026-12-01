@@ -27,7 +27,7 @@ async fn an_uncertain_build_whose_receipt_is_missing_is_checked_once_then_backed
     }
     let item = &runtime.state("w").unwrap().unwrap().items["one"];
     assert_eq!(item.phase, Phase::Uncertain, "a process may still be running");
-    let needs = crate::engine_stuck::uncertain(&runtime.store);
+    let needs = crate::engine_stuck::persisted_blocks(&runtime.store);
     assert_eq!(needs.len(), 1, "one item after repeated inconclusive checks");
     assert_eq!(needs[0].item, "one");
     assert!(needs[0].question.contains("one") && needs[0].question.contains("command may still be running"), "{needs:?}");
@@ -59,7 +59,7 @@ async fn an_uncertain_build_that_never_started_fails_after_the_grace_period_and_
     runtime.pump(1_000 + FIRST_MS - 1_000).await.unwrap();
     let state = runtime.state("w").unwrap().unwrap();
     assert_eq!(state.items["one"].phase, Phase::Uncertain);
-    assert!(crate::engine_stuck::uncertain(&runtime.store).is_empty());
+    assert!(crate::engine_stuck::persisted_blocks(&runtime.store).is_empty());
     runtime.pump(1_000 + FIRST_MS + 1_000).await.unwrap();
     let state = runtime.state("w").unwrap().unwrap();
     assert_eq!(state.items["one"].phase, Phase::Failed);
@@ -178,7 +178,7 @@ exec "$REAL_GIT" "$@"
         assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Uncertain);
         assert!(!runtime.git_settlement(&binding).exists());
         assert!(!runtime.unstarted_recorded(&binding).unwrap());
-        let needs = crate::engine_stuck::uncertain(&runtime.store);
+        let needs = crate::engine_stuck::persisted_blocks(&runtime.store);
         assert_eq!(needs.len(), 1);
         let finding = if legacy { "a process in the repository or worktree may still be running" }
             else { "provisioning Git process may still be running" };
@@ -193,7 +193,7 @@ exec "$REAL_GIT" "$@"
         }
         let state = runtime.state("w").unwrap().unwrap();
         assert_eq!((state.items["one"].stage, &state.items["one"].phase), (1, &Phase::Running));
-        assert!(crate::engine_stuck::uncertain(&runtime.store).is_empty());
+        assert!(crate::engine_stuck::persisted_blocks(&runtime.store).is_empty());
     }
 }
 

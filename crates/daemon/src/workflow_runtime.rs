@@ -54,6 +54,8 @@ mod review_agent;
 mod fold_trees;
 mod spotlight;
 mod builder_resources;
+#[cfg(test)]
+pub(crate) use builder_resources::tests::disk_held_build;
 mod places;
 pub use places::{DEFAULT_EFFECT_CAP, DEFAULT_LANDING_PLACES, DEFAULT_WORK_PLACES};
 use places::{Placed, Places, Pool};
@@ -1120,6 +1122,9 @@ impl Runtime {
                 self.restart_pacing.started(workspace, &effect, per_minute);
                 let activity = std::sync::Arc::new(execution::Activity::default());
                 self.activities.lock().unwrap().insert((workspace.clone(), effect.id.clone()), activity.clone());
+                if item.build_disk_wait().is_some() {
+                    crate::engine_stuck::announce_change(Uuid::parse_str(workspace).ok());
+                }
                 let binding = Binding::new(workspace, &effect, claim.resource_generation, item.iteration, &base);
                 // Any I/O failure beyond admission is ambiguous, not a retry permission.
                 let (cancel, cancelled) = tokio::sync::watch::channel(false);
@@ -1165,13 +1170,18 @@ impl Runtime {
         #[cfg(test)]
         if !resolving && self.fail_observe.swap(false, std::sync::atomic::Ordering::SeqCst) { return Err(Error::Refused("injected write failure")); }
         let uncertain = outcome == Outcome::Uncertain;
+        let disk_wait = matches!(effect.kind, EffectKind::Execute(StageKind::Build)) && matches!(&outcome, Outcome::ResourceHold(_));
         let quarantine = matches!(&outcome, Outcome::SafeFailureBecause(reason)
             if reason.starts_with(crate::engine_stuck::QUARANTINE_PREFIX));
         let limit = matches!(&outcome, Outcome::SafeFailureBecause(reason)
             if crate::provider_limit::parse(reason).is_some());
         match self.write_result(workspace, effect, outcome, resolving, now_ms)? {
             Ok(()) => {
-                if quarantine || limit { crate::engine_stuck::announce(); }
+                if disk_wait {
+                    crate::engine_stuck::announce_change(Uuid::parse_str(workspace).ok());
+                } else if quarantine || limit {
+                    crate::engine_stuck::announce();
+                }
                 Ok(true)
             }
             Err(reason) => {

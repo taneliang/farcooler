@@ -502,7 +502,7 @@ async fn build_cleanup_cancelled_group_defers_output_while_a_source_file_is_open
 }
 
 #[tokio::test]
-async fn build_cleanup_ended_group_with_empty_output_policy_keeps_its_output() {
+async fn build_cleanup_ended_group_with_empty_output_policy_releases_its_checkout() {
     use super::coding_verbs_tests::command;
     let (_dir, mut runtime, group, tree) = building_group(Some(vec![])).await;
     let archive = seed_nextest_archive(&tree);
@@ -511,8 +511,8 @@ async fn build_cleanup_ended_group_with_empty_output_policy_keeps_its_output() {
     let record = runtime.store.workflow_cleanups("w").unwrap().into_iter()
         .find(|r| r.effect.item == group).unwrap();
     assert!(record.effect.folders.is_empty());
-    assert_eq!(record.result.unwrap(), Default::default());
-    assert!(archive.exists(), "the published policy disables output deletion");
+    assert!(record.result.unwrap().bytes_freed > 0);
+    assert!(!archive.exists() && !tree.exists(), "whole checkout release is independent of the output policy");
 }
 
 #[tokio::test]

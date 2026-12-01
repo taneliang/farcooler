@@ -93,7 +93,13 @@ pub(super) fn ticket_status(plan: &pb::Plan, l: &pb::TicketLine, now: i64) -> St
 
 /// A ticket's row: its key and title, then where it is.
 pub(super) fn ticket_row(plan: &pb::Plan, l: &pb::TicketLine, now: i64) -> String {
-    format!("{} · {}", ticket_label(plan, &l.task_id), ticket_status(plan, l, now))
+    let status = ticket_status(plan, l, now);
+    let label = ticket_label(plan, &l.task_id);
+    if let Some(reason) = l.run.as_ref().filter(|run| run.phase == "WaitingSlot")
+        .and_then(|run| run.reason.as_deref()) {
+        return format!("{label} · {status} · {reason}");
+    }
+    format!("{label} · {status}")
 }
 
 fn ordinal(n: u32) -> String {

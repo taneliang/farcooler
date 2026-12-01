@@ -1,4 +1,4 @@
-//! Finished groups release verified build output and retain their linked checkouts.
+//! Finished landing groups release their checkout when it can be safely removed.
 use super::*;
 use super::coding_verbs_tests::{at_join, batched_push, command, lander, outbox, phase_of, until};
 
@@ -75,11 +75,10 @@ async fn a_landed_group_releases_build_output_instead_of_parking_it() {
     let first = group_of(&state);
     assert_eq!(phase_of(&state, &first), Some(Phase::Done), "the landed group stays on the board");
     let tree = runtime.item_tree("w", &first);
-    assert!(tree.exists());
-    assert!(!tree.join("apps/android/app/build/outputs/apk/debug/app-debug.apk").exists());
+    assert!(!tree.exists(), "the landed checkout is released");
     assert!(branch_exists(&runtime, "w", &first).await, "its commits aren't merged into the local checkout, so its branch stays");
     let listed = adapters::git(&runtime.repository(), &["worktree", "list", "--porcelain"]).await.unwrap();
-    assert!(listed.contains(tree.to_str().unwrap()), "the checkout stays registered: {listed}");
+    assert!(!listed.contains(tree.to_str().unwrap()), "the checkout is unregistered: {listed}");
 
     at_join(&mut runtime, "two", &definition).await;
     command(&runtime, Command::Queue { item: "two".into() });
@@ -91,7 +90,7 @@ async fn a_landed_group_releases_build_output_instead_of_parking_it() {
     let records = runtime.store.workflow_cleanups("w").unwrap();
     let cleanup = records.iter().find(|r| r.effect.item == first && r.effect.directory.is_none()).expect("group cleanup recorded");
     assert!(cleanup.result.as_ref().unwrap().bytes_freed > 1);
-    assert_eq!(trees(&runtime).len(), 4, "ticket and group source checkouts remain");
+    assert_eq!(trees(&runtime).len(), 2, "only the builder checkouts remain");
 }
 
 fn folder_name_of(item: &str) -> String { adapters::folder_name(&digest(&("w", item))) }
@@ -121,7 +120,7 @@ async fn recovery_preserves_an_unowned_legacy_trees_files_and_detached_commits()
 }
 
 #[tokio::test]
-async fn a_failed_group_keeps_its_source_tree() {
+async fn a_failed_group_releases_its_landing_tree_and_reports_the_bytes() {
     let (_dir, mut runtime) = lander("gate-fail").await;
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "one", &definition).await;
@@ -129,7 +128,13 @@ async fn a_failed_group_keeps_its_source_tree() {
     let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Failed)).await;
     let group = group_of(&state);
     assert_eq!(phase_of(&state, &group), Some(Phase::Failed), "the failed group stays on the board");
-    assert!(runtime.item_tree("w", &group).join(".git").is_file());
+    assert!(!runtime.item_tree("w", &group).exists(), "the failed landing must release its tree");
+    assert!(runtime.item_tree("w", "one").join(".git").is_file(), "the builder's tree stays");
+    assert!(branch_exists(&runtime, "w", &group).await, "the landing branch keeps the commits");
+    let view = runtime.read_get("w").unwrap();
+    assert!(view["build_cleanup"].as_array().unwrap().iter().any(|record|
+        record["effect"]["item"] == group && record["result"]["bytes_freed"].as_u64().is_some_and(|bytes| bytes > 0)));
+
 }
 
 /// The fold tree of a group that is still working stays, and so does a run's tree under the old name while the run
@@ -165,7 +170,7 @@ async fn recovery_keeps_unowned_live_and_unknown_discarded_trees() {
 }
 
 #[tokio::test]
-async fn a_split_group_keeps_its_tree_while_its_halves_rebuild() {
+async fn a_split_group_releases_its_tree_after_rejection() {
     let (_dir, mut runtime) = lander("batch-fail").await;
     let definition = batched_push(&runtime, "any", 5000);
     for item in ["x", "a", "b"] { at_join(&mut runtime, item, &definition).await; }
@@ -176,7 +181,7 @@ async fn a_split_group_keeps_its_tree_while_its_halves_rebuild() {
     for item in ["x", "a", "b"] {
         until(&mut runtime, |s| phase_of(s, item) == Some(Phase::Done)).await;
     }
-    assert!(runtime.item_tree("w", &split).join(".git").is_file(), "the rejected parent checkout is retained");
+    assert!(!runtime.item_tree("w", &split).exists(), "the rejected parent checkout is released");
 }
 
 #[tokio::test]
@@ -185,16 +190,20 @@ async fn a_cancelled_group_keeps_its_output_until_the_running_effect_settles() {
     super::build_cleanup_tests::review_built_group(&mut runtime, &group).await;
     let archive = super::build_cleanup_tests::seed_nextest_archive(&tree);
     let bytes = archive.metadata().unwrap().len();
+    let open = File::open(tree.join(".git")).unwrap();
     command(&runtime, Command::Cancel { item: group.clone(), reason: None });
     let active = runtime.tree_lock(&tree).try_read_owned().unwrap();
     runtime.release_builds(&["w".into()]).await.unwrap();
     assert!(archive.exists(), "an in-flight gate still owns the tree");
     drop(active);
     runtime.release_builds(&["w".into()]).await.unwrap();
-    assert!(tree.exists() && !archive.exists());
+    assert!(archive.exists(), "an open file protects the entire landing tree");
+    drop(open);
+    runtime.release_builds_at(&["w".into()], i64::MAX, || Ok(())).await.unwrap();
+    assert!(!tree.exists(), "the cancelled checkout is released once idle");
     let board = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap();
     assert!(board["build_cleanup"].as_array().unwrap().iter().any(|r|
-        r["effect"]["item"] == group && r["result"]["bytes_freed"] == bytes));
+        r["effect"]["item"] == group && r["result"]["bytes_freed"].as_u64().is_some_and(|freed| freed > bytes)));
 }
 
 async fn interrupted_group_recovery(missing_git_link: bool, missing_result: bool) {

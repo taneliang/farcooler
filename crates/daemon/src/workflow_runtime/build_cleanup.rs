@@ -13,9 +13,9 @@ const LEGACY_PUBLISHED_DEFAULTS: &[&str] = &["target", "apps/android/app/build",
 
 pub(super) const OUTPUT_INTERRUPTED: &str = "build output cleanup interrupted; bytes freed unknown";
 pub(super) const CLEANUP_RETRY: Duration = Duration::from_secs(1);
-const CHECKOUT_RETRY: Duration = Duration::from_secs(5 * 60);
+pub(super) const CHECKOUT_RETRY: Duration = Duration::from_secs(5 * 60);
 
-const LEGACY_GROUP_INTERRUPTED: &str = "group tree cleanup interrupted; bytes freed unknown";
+pub(super) const GROUP_INTERRUPTED: &str = "group tree cleanup interrupted; bytes freed unknown";
 
 #[derive(Clone, Default)]
 pub(super) struct TreeLocks(Arc<Mutex<BTreeMap<PathBuf, Weak<RwLock<()>>>>>);
@@ -218,7 +218,7 @@ impl Exec {
         Ok(pending)
     }
 
-    fn private_tree_in_use(&self, tree: &Path) -> Result<bool> {
+    pub(super) fn private_tree_in_use(&self, tree: &Path) -> Result<bool> {
         let key = self.tree_key(tree);
         for workspace in self.store.workflow_workspaces()? {
             if let Some(state) = self.state(&workspace)? {
@@ -272,14 +272,14 @@ impl Exec {
                     Ok(result) => result,
                     Err(error) => CleanupResult { skipped: vec![format!("cleanup unavailable: {error}")], ..CleanupResult::default() },
                 };
-                let output_unknown = result.skipped.iter().any(|s| s.contains(OUTPUT_INTERRUPTED))
+                let output_unknown = result.skipped.iter().any(|s| s.contains(OUTPUT_INTERRUPTED) || s.starts_with(GROUP_INTERRUPTED))
                     || record.result.as_ref().is_some_and(|r| r.skipped.iter()
-                        .any(|s| s.contains(OUTPUT_INTERRUPTED) || s.starts_with(LEGACY_GROUP_INTERRUPTED)));
+                        .any(|s| s.contains(OUTPUT_INTERRUPTED) || s.starts_with(GROUP_INTERRUPTED)));
                 // Completed folders are absent on retry; preserve their byte count exactly once.
                 result.bytes_freed = result.bytes_freed.saturating_add(record.result.map_or(0, |r| r.bytes_freed));
                 if output_unknown {
                     result.bytes_freed = 0;
-                    if !result.skipped.iter().any(|s| s.contains(OUTPUT_INTERRUPTED)) {
+                    if !result.skipped.iter().any(|s| s.contains(OUTPUT_INTERRUPTED) || s.starts_with(GROUP_INTERRUPTED)) {
                         result.skipped.push(OUTPUT_INTERRUPTED.into());
                     }
                 }
@@ -356,6 +356,10 @@ impl Exec {
             return Ok(skip("group has no matching Git registration"));
         }
         after_check();
+        if ended_group && effect.tree.is_none()
+            && let Some(result) = self.release_landing_tree(effect, tree, held.clone()).await? {
+            return Ok(result);
+        }
         let selective = adopted.is_some() || ended_group;
         let mut result = CleanupResult::default();
         let mut paths = BTreeSet::new();

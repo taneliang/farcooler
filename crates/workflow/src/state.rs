@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 use crate::{Definition, StageKind, OperationSpec, CiRetry, CiRun};
 
+/// The stable start of a build's recorded disk hold, after the resource-hold marker.
+pub const BUILD_DISK_WAIT: &str = "Waiting for disk space to start this build.";
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Refusal {
     Definition, Invalid, Duplicate, Stale, Unauthorized, Missing, Blocked, Resource,
@@ -300,6 +303,16 @@ impl Item {
             .filter(|(_, stage)| stage.kind == StageKind::Build);
         builds.clone().find(|(_, stage)| stage.id == target)
             .or_else(|| builds.next()).map(|(index, _)| index)
+    }
+
+    /// The recorded resource hold belongs to the pending build even after a runner restart.
+    pub fn build_disk_wait(&self) -> Option<&str> {
+        if !matches!(self.phase, Phase::Running | Phase::WaitingSlot) || self.pending.is_none()
+            || !self.definition.stages.get(self.stage).is_some_and(|stage| stage.kind == StageKind::Build) {
+            return None;
+        }
+        self.failure.as_deref()?.strip_prefix("resource hold: ")
+            .filter(|reason| reason.starts_with(BUILD_DISK_WAIT))
     }
 
     pub fn failed_reason(&self) -> Option<String> {

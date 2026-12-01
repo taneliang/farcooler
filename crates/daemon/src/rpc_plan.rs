@@ -405,6 +405,9 @@ pub(crate) async fn read_plan(
     }
     crate::plan_stage::annotate(svc, &plan, &mut wire);
     if let Ok(Some(mut state)) = svc.store.workflow_state(&workspace.to_string()) {
+        if let Err(error) = svc.store.workflow_project_disk_waits(&mut state) {
+            tracing::warn!(%error, "workflow disk waits unreadable");
+        }
         let refusals = svc.store.workflow_send_back_refusals(&state).unwrap_or_else(|error| {
             tracing::warn!(%error, "workflow send-back receipts unreadable");
             Default::default()

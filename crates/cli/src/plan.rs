@@ -31,6 +31,7 @@
 //! One read draws the overview, so a heartbeat reads `plan --json` instead of
 //! `task list` plus a `task show` per card. `plan --json` is exactly
 //! the shared client Plan JSON, including the engine presentation the apps decode.
+//! Its `build_disk.warning` uses the runner's build admission threshold.
 
 use std::collections::HashMap;
 

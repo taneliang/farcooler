@@ -2415,3 +2415,7 @@ mod answer_tests;
 #[cfg(test)]
 #[path = "rpc/idle_spawn_tests.rs"]
 mod idle_spawn_tests;
+
+#[cfg(test)]
+#[path = "rpc/disk_tests.rs"]
+mod disk_tests;

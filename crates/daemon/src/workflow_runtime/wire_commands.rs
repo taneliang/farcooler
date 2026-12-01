@@ -167,7 +167,7 @@ impl Exec {
             }
         }
         let stops = self.plan_stops(workspace, state.as_ref());
-        Ok(serde_json::json!({"schema": 1, "state": state, "stops": stops}))
+        Ok(serde_json::json!({"schema": 1, "state": state, "stops": stops, "build_disk": self.build_disk_status()}))
     }
 
     /// Reads committed records, local stop receipts and the latest disk sample without driving effects.
