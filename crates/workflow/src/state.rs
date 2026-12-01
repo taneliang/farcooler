@@ -8,6 +8,7 @@ pub const BUILD_DISK_WAIT: &str = "Waiting for disk space to start this build.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Refusal {
+    TicketControl(String),
     Definition, Invalid, Duplicate, Stale, Unauthorized, Missing, Blocked, Resource,
     Phase, Evidence, Limit,
     /// A send-back cannot be accepted; the sentence identifies the exhausted budget.
@@ -37,6 +38,8 @@ pub enum Phase { Blocked, WaitingApproval, WaitingReview, Running, WaitingSlot, 
     Joined,
     /// The live runner has yet to hear from the agent. This phase is only projected on reads.
     Stalled,
+    /// A controller has suspended this run. Its prior phase is kept in `held_from`.
+    Held,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
@@ -128,6 +131,12 @@ pub struct Item {
     /// A move to another model is stopping the agent: once it has stopped, the step runs again (ov-1515).
     #[serde(default, skip_serializing_if = "is_false")]
     pub resume_after_stop: bool,
+    /// The phase to restore after a ticket hold. Set before fencing any active execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_from: Option<Phase>,
+    /// The current build has already used its automatic zero-token relaunch.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub startup_relaunched: bool,
     /// The worktree the orchestrator named at Start, and main's commit then (ov-967). `None`: a private tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree: Option<RunTree>,
@@ -494,6 +503,8 @@ pub enum Command {
     Close { item: String, resolution: CloseResolution },
     /// A controller runs a failed item's step again, within `MAX_RETRIES`.
     Retry { item: String },
+    Hold { item: String },
+    ResumeTicket { item: String },
     /// Rebuild after an exhausted review, on the same checkout with fresh gate and step retry allowances.
     RestartReview { item: String },
     /// The orchestrator queues a ticket waiting at its `Join` step into the open group.
@@ -562,6 +573,8 @@ pub enum Outcome {
     LabeledWithReason { label: String, evidence: Evidence, reason: String },
     /// A `SafeFailure` that says why, in a sentence kept on the run as its `failure` (ov-1058).
     SafeFailureBecause(String),
+    /// A native builder was ended and verified quiescent before it produced tokens.
+    BuildStartupTimeout,
     /// A safe failure backed by a durable settlement journal.
     SafeFailureWithReceipt { reason: Option<String>, receipt: String },
     /// A temporary resource refusal; retry without spending an attempt or a back-edge.

@@ -40,7 +40,10 @@ pub(super) use crate::workflow_summary::HIDDEN;
 pub(super) struct Prepared { pub tree: Option<RunTree>, pub close_verified: bool, pub queue_hold: Option<String> }
 
 fn command_reply(receipt: Receipt) -> serde_json::Value {
-    let reason = receipt.send_back_reason();
+    let reason = match &receipt.result {
+        Err(Refusal::TicketControl(reason)) => Some(reason.clone()),
+        _ => receipt.send_back_reason(),
+    };
     let mut reply = serde_json::json!({"schema":1,"receipt":receipt});
     if let Some(reason) = reason { reply["receipt"]["reason"] = reason.into(); }
     reply
@@ -344,6 +347,7 @@ impl Runtime {
         let mutation = match &action {
             Action::PublicationGrant { mutation, .. } | Action::Rollback { mutation, .. } | Action::Publish { mutation, .. } | Action::Enqueue { mutation, .. }
             | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Retry { mutation, .. }
+            | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. }
             | Action::ResolveCancellation { mutation, .. } | Action::Queue { mutation, .. } | Action::Leave { mutation, .. } | Action::Settle { mutation, .. } | Action::Resolve { mutation, .. }
             | Action::Track { mutation, .. } | Action::Move { mutation, .. } | Action::Start { mutation, .. }
             | Action::SendBack { mutation, .. } | Action::SetModel { mutation, .. } | Action::Close { mutation, .. } | Action::Reopen { mutation, .. } | Action::Landed { mutation, .. } => mutation,
@@ -417,11 +421,17 @@ impl Runtime {
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                     }
                 }
-                Action::Cancel { item, run, pin, .. } => {
+                Action::Cancel { item, run, pin, .. } | Action::Hold { item, run, pin, .. }
+                | Action::ResumeTicket { item, run, pin, .. } => {
                     if !state.items.get(item).is_some_and(|i| &i.run == run && &i.pin == pin) {
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Stale))?
                     } else {
-                        let input = input(Command::Cancel { item:item.clone() , reason: None },Grant::Controller);
+                        let command = match &action {
+                            Action::Hold { .. } => Command::Hold { item: item.clone() },
+                            Action::ResumeTicket { .. } => Command::ResumeTicket { item: item.clone() },
+                            _ => Command::Cancel { item: item.clone(), reason: None },
+                        };
+                        let input = input(command, Grant::Controller);
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                     }
                 }
@@ -462,6 +472,15 @@ impl Runtime {
                     if !state.items.get(item).is_some_and(|i| &i.run == run && &i.pin == pin) {
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Stale))?
                     } else {
+                        // Stalled is a read-time phase. The execution still owns the step.
+                        if state.items[item].phase == Phase::Running
+                            && self.execution_state(workspace)?.is_some_and(|view| view.items[item].phase == Phase::Stalled)
+                        {
+                            let reason = format!("The stalled step still owns its execution. Run `farcooler workflow hold {workspace} {item}`, then once it reads Held run `farcooler workflow resume-ticket {workspace} {item}`.");
+                            let receipt = self.store.workflow_wire_write_by(workspace, &id, &payload, actor,
+                                Write::Refuse(Refusal::TicketControl(reason)))?;
+                            return Ok(command_reply(receipt));
+                        }
                         // Keep ordinary Retry events replayable with their original meaning.
                         let command = if state.items[item].review_restart_stage().is_some() {
                             Command::RestartReview { item: item.clone() }

@@ -57,6 +57,38 @@ async fn the_lander_fixtures_repositories_start_no_background_git() {
 }
 
 #[tokio::test]
+async fn ov_1548_a_held_candidate_cannot_join_a_landing_group_until_resumed() {
+    let (_dir, mut runtime) = lander("pass").await;
+    let definition = built(&runtime, &plan(Template::BatchedPush, vec![Gate::Command(1)]));
+    let first = remote_head(&runtime).await;
+    at_join(&mut runtime, "one", &definition).await;
+    let before = runtime.state("w").unwrap().unwrap();
+    assert!(command(&runtime, Command::Hold { item: "one".into() }).result.is_ok());
+    let held = runtime.state("w").unwrap().unwrap();
+    let item = &held.items["one"];
+    let queue = farcooler_protocol::workflow_commands::Action::Queue {
+        mutation: farcooler_protocol::workflow_commands::Mutation {
+            id: "queue-held-candidate".into(), revision: held.revision, epoch: held.epoch, sequence: 1,
+        },
+        item: "one".into(), run: item.run.clone(), pin: item.pin.clone(),
+    };
+    let refused = runtime.wire_command("w", "orchestrator", queue).unwrap();
+    assert_eq!(refused["receipt"]["result"]["Err"], "Phase");
+    runtime.pump(20).await.unwrap();
+    let held = runtime.state("w").unwrap().unwrap();
+    assert_eq!(held.items["one"].phase, Phase::Held);
+    assert_eq!(held.items["one"].candidate, before.items["one"].candidate);
+    assert_eq!(remote_head(&runtime).await, first);
+    assert_eq!(outbox(&runtime, StageKind::Push), 0);
+
+    assert!(command(&runtime, Command::ResumeTicket { item: "one".into() }).result.is_ok());
+    assert_eq!(phase_of(&runtime.state("w").unwrap().unwrap(), "one"), Some(Phase::WaitingJoin));
+    assert!(command(&runtime, Command::Queue { item: "one".into() }).result.is_ok());
+    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    assert_ne!(remote_head(&runtime).await, first);
+}
+
+#[tokio::test]
 async fn a_per_ticket_push_template_lands_each_ticket_on_its_own() {
     let (_dir, mut runtime) = lander("pass").await;
     let definition = built(&runtime, &plan(Template::TicketPush, vec![Gate::Command(1)]));

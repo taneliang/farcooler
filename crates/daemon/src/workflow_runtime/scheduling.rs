@@ -25,7 +25,7 @@ struct Board {
 
 fn active(item: &Item) -> bool {
     !item.definition.is_ticket() && item.group_of.is_none()
-        && !matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::WaitingJoin | Phase::Joined)
+        && !matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::WaitingJoin | Phase::Joined | Phase::Held)
 }
 fn finished(state: &State, key: &str) -> bool {
     state.items.get(key).is_some_and(|i| i.phase == Phase::Done)

@@ -51,7 +51,7 @@ fn step_state(index: usize, current: usize, phase: &Phase) -> &'static str {
     if *phase == Phase::Done || index < current { return "Done"; }
     if index > current { return "Not started"; }
     match phase {
-        Phase::WaitingSlot => "Waiting for a slot", Phase::Starting => "Starting", Phase::Stalled => "Stalled",
+        Phase::WaitingSlot => "Waiting for a slot", Phase::Starting => "Starting", Phase::Stalled => "Stalled", Phase::Held => "Held",
         Phase::Running => "Running", Phase::Cancelling => "Stopping",
         Phase::WaitingApproval => "Awaiting approval", Phase::WaitingReview => "Awaiting review",
         Phase::Blocked | Phase::WaitingJoin | Phase::Joined => "Waiting",

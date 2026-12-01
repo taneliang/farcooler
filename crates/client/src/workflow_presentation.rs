@@ -34,7 +34,10 @@ pub enum Reason {
     EffectUncertain, Reworking, EvidenceInvalidated, Completed, Failed, Cancelling, Cancelled,
     /// The runner stopped the run on changes in its worktree, and says which (ov-979).
     WorktreeChanged,
+    Held,
 }
+pub(crate) const HELD_NOTE: &str = "Resume the ticket to continue from this step.";
+
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionKind { InspectLatestEvidence, InspectUncertainty, Approve, AcceptReview, RequestRework, RejectReview, Cancel, Retry }
@@ -239,6 +242,7 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
             Phase::WaitingReview => Reason::ReviewRequired,
             Phase::Running => Reason::Automatic,
             Phase::WaitingSlot | Phase::Starting | Phase::Stalled => Reason::DependenciesOrResource,
+            Phase::Held => Reason::Held,
             Phase::Uncertain => Reason::EffectUncertain,
             Phase::Cancelling => Reason::Cancelling,
             Phase::Done => Reason::Completed,

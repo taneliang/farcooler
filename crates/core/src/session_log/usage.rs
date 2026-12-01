@@ -387,6 +387,22 @@ impl LogUsage {
     }
 }
 
+/// Whether this transcript record reports nonzero model usage before a turn completes.
+pub fn has_tokens(record: &Value) -> bool {
+    match record["type"].as_str() {
+        Some("event_msg") if record["payload"]["type"] == "token_count" => {
+            let counts = &record["payload"]["info"]["total_token_usage"];
+            ["total_tokens", "input_tokens", "output_tokens"].iter()
+                .any(|key| counts[*key].as_u64().is_some_and(|count| count > 0))
+        }
+        Some("assistant") if record["message"]["model"] != "<synthetic>" => {
+            claude_counts(&record["message"]["usage"]).is_some_and(|counts|
+                counts.input > 0 || counts.output > 0 || counts.cache_read > 0 || counts.cache_write > 0)
+        }
+        _ => false,
+    }
+}
+
 /// `message.usage`, or `None` where the line carries none.
 fn claude_counts(usage: &Value) -> Option<TokenCounts> {
     let usage = usage.as_object()?;

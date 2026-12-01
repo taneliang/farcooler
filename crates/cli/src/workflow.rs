@@ -109,6 +109,10 @@ pub enum WorkflowCmd {
     /// Retry a failed step within its published retry allowance. After the review send-back limit,
     /// rebuild in the existing checkout with the last finding and a fresh allowance at that gate.
     Retry { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    /// Hold a ticket run, ending its active agent and keeping it out of landing.
+    Hold { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    /// Continue a ticket run held with workflow hold.
+    ResumeTicket { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Settle an uncertain build or worktree step, or a build waiting for detached processes. For a native build,
     /// a saved result can settle the step once its hold confirms the agent exited and its process group is empty.
     /// For a worktree step, the runner checks for a directory, registered worktree or branch before allowing a retry.
@@ -233,6 +237,8 @@ impl WorkflowCmd {
                 (workspace,Action::Landed { mutation:identity.mutation(),item,run,pin,sha })
             }
             Self::Reopen { workspace,item,column,identity } => (workspace,Action::Reopen { mutation:identity.mutation(),item,column }),
+            Self::Hold { workspace,item,run,pin,identity } => (workspace,Action::Hold { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
+            Self::ResumeTicket { workspace,item,run,pin,identity } => (workspace,Action::ResumeTicket { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::Retry { workspace,item,run,pin,identity } => (workspace,Action::Retry { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::Pause { .. } | Self::Resume { .. } => return Err("steering is a live step command".into()),
             Self::Resolve { workspace,item,run,pin,identity } => (workspace,Action::Resolve { mutation:identity.mutation(),item,run,pin }),
@@ -247,6 +253,7 @@ impl WorkflowCmd {
     fn routine(&mut self) -> Option<RoutineBindings<'_>> {
         match self {
             Self::Queue {workspace,item,run,pin,identity} | Self::Leave {workspace,item,run,pin,identity}
+            | Self::Hold {workspace,item,run,pin,identity} | Self::ResumeTicket {workspace,item,run,pin,identity}
             | Self::Retry {workspace,item,run,pin,identity} | Self::Cancel {workspace,item,run,pin,identity}
             | Self::SendBack {workspace,item,run,pin,identity,..} | Self::Model {workspace,item,run,pin,identity,..} => Some((*workspace,item,Some((run,pin)),None,identity)),
             Self::Start {workspace,item,run,pin,start_pin,identity,..} => Some((*workspace,item,Some((run,pin)),Some(start_pin),identity)),
@@ -962,6 +969,24 @@ mod routine_tests {
             Ok(if self.actions.len() <= self.stale { serde_json::json!({"receipt":{"result":{"Err":"Stale"}}}) } else { serde_json::json!({"receipt":{"result":{"Ok":null}}}) })
         }
     }
+    #[tokio::test]
+    async fn hold_and_resume_ticket_resolve_the_current_run_in_one_command() {
+        let workspace = Uuid::nil();
+        for (verb, method) in [("hold", "workflow.hold"), ("resume-ticket", "workflow.resume_ticket")] {
+            let workspace_arg = workspace.to_string();
+            let crate::Command::Workflow(cmd) = crate::Cli::try_parse_from(
+                ["farcooler", "workflow", verb, &workspace_arg, "ov-1"]).unwrap().command else { panic!() };
+            let mut link = Racing::default();
+            run_routine(&mut link, workspace, &cmd).await.unwrap();
+            let [action] = link.actions.as_slice() else { panic!("expected one mutation") };
+            assert_eq!(action.method(), method);
+            assert!(matches!(action, Action::Hold { run, pin, .. } | Action::ResumeTicket { run, pin, .. }
+                if run == "r" && pin == "p"));
+            let raw = serde_json::to_string(action).unwrap();
+            assert_eq!(&farcooler_protocol::workflow_commands::parse(&raw).unwrap(), action);
+        }
+    }
+
     #[tokio::test]
     async fn queue_resolves_and_retries_stale_at_most_three_times() {
         let ws="00000000-0000-0000-0000-000000000001";

@@ -991,7 +991,9 @@ impl Exec {
             }
             if self.is_native_agent(binding) {
                 if let Some(reason) = self.verify_native_settlement(binding, fact.exit)? {
-                    return Ok(Outcome::SafeFailureBecause(reason));
+                    return Ok(if reason == super::coding_native::BUILD_STARTUP_TIMEOUT && *kind == StageKind::Build {
+                        Outcome::BuildStartupTimeout
+                    } else { Outcome::SafeFailureBecause(reason) });
                 }
             }
             if fact.exit != Some(0) {

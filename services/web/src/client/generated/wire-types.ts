@@ -391,6 +391,8 @@ export enum Phase {
 	Joined = "Joined",
 	/** The live runner has yet to hear from the agent. This phase is only projected on reads. */
 	Stalled = "Stalled",
+	/** A controller has suspended this run. Its prior phase is kept in `held_from`. */
+	Held = "Held",
 }
 
 /**
@@ -687,6 +689,7 @@ export enum Reason {
 	Cancelled = "Cancelled",
 	/** The runner stopped the run on changes in its worktree, and says which (ov-979). */
 	WorktreeChanged = "WorktreeChanged",
+	Held = "Held",
 }
 
 export interface ReasonCard {

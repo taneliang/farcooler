@@ -46,6 +46,10 @@ pub enum Action {
     Close { mutation: Mutation, item: String, run: String, pin: String, resolution: farcooler_workflow::CloseResolution },
     /// Run a failed item's step again. A controller's command, like cancel.
     Retry { mutation: Mutation, item: String, run: String, pin: String },
+    /// Hold a ticket run, ending its active agent and keeping it out of landing.
+    Hold { mutation: Mutation, item: String, run: String, pin: String },
+    /// Continue a ticket run held with workflow hold.
+    ResumeTicket { mutation: Mutation, item: String, run: String, pin: String },
     /// Settle a step left Uncertain whose outcome can be read from the runner itself: a Provision git never finished,
     /// believed only once the runner finds nothing of the tree (ov-1220). The step then fails, and can run again.
     Resolve { mutation: Mutation, item: String, run: String, pin: String },
@@ -115,6 +119,8 @@ impl Action {
             Self::ResolveCancellation { .. } => "workflow.resolve_cancellation",
             Self::Close { .. } => "workflow.close",
             Self::Retry { .. } => "workflow.retry",
+            Self::Hold { .. } => "workflow.hold",
+            Self::ResumeTicket { .. } => "workflow.resume_ticket",
             Self::Resolve { .. } => "workflow.resolve",
             Self::Queue { .. } => "workflow.queue",
             Self::Leave { .. } => "workflow.leave",

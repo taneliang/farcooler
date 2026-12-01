@@ -138,7 +138,7 @@ if mode in ('background', 'abandon'):
     pathlib.Path('result.txt').write_text('started before the wait')
     hook('Stop')
     time.sleep(30 if mode == 'abandon' else 0.5)
-if mode == 'move':
+if mode in ('move', 'zero-tokens'):
     # Each agent says who it is and whether it found the last one's uncommitted work, then stays at work.
     work = pathlib.Path('result.txt')
     with open(pathlib.Path(os.environ['STARTED']).with_name('agents'), 'a') as f:
@@ -184,6 +184,7 @@ else:
         "foreign-only" => 300,
         "hook-disconnect" | "commit-then-interrupt" => 15_000,
         "move" => 30_000,
+        "zero-tokens" => 600_000,
         _ => 5000,
     };
     if mode == "active-steering" && matches!(agent, "claude" | "codex") {
@@ -324,6 +325,125 @@ async fn ov_1308_window_refusal_fails_with_tmux_reason() {
         let reopened = Runtime::open(&dir.path().join("runtime")).unwrap();
         assert_eq!(reopened.state("w").unwrap().unwrap().items["one"].failure.as_ref(), Some(&reason));
     }
+}
+
+#[tokio::test]
+async fn ov_1548_zero_tokens_ends_two_native_panes_and_fails_the_build() {
+    let (dir, mut runtime, _fake) = native("zero-tokens").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let started = dir.path().join("started");
+    let mut first_tree = None;
+    for attempt in 1..=2 {
+        let binding = admitted(&runtime).await;
+        assert_eq!(binding.effect.kind, EffectKind::Execute(StageKind::Build));
+        let tree = runtime.tree(&binding);
+        assert_eq!(first_tree.get_or_insert_with(|| tree.clone()), &tree);
+        let (_cancel, cancel) = tokio::sync::watch::channel(false);
+        let expire = async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
+            }).await.expect("the fake builder launched");
+            let pid: i32 = std::fs::read_to_string(&started).unwrap().parse().unwrap();
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_secs(170)).await;
+            assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the builder gets three minutes");
+            tokio::time::advance(Duration::from_secs(10)).await;
+            tokio::time::resume();
+            pid
+        };
+        let (outcome, pid) = tokio::join!(
+            tokio::time::timeout(Duration::from_secs(190), runtime.execute_coding("w", &binding, cancel)), expire);
+        let outcome = outcome.unwrap().unwrap();
+        assert_eq!(outcome, Outcome::BuildStartupTimeout);
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "settlement proves the process exited");
+        assert_eq!(server(&runtime.root, &binding).pane_life("%0", terminal(&binding)).await.unwrap(),
+            farcooler_tmux::PaneLife::Gone);
+        let recovered = runtime.reconcile_coding(&binding).await.unwrap();
+        assert_eq!(recovered, outcome, "the same timeout survives recovery");
+        assert!(runtime.observe("w", &binding.effect, outcome, false, 2 + attempt).unwrap());
+        std::fs::remove_file(&started).unwrap();
+    }
+    let state = runtime.state("w").unwrap().unwrap();
+    let item = &state.items["one"];
+    assert_eq!(item.phase, Phase::Failed);
+    assert!(item.failure.as_deref().unwrap().contains("no tokens within 3 minutes on either launch"));
+    assert_eq!(item.retries, 0);
+    assert!(runtime.store.workflow_outbox("w").unwrap().iter().all(|entry| !entry.active));
+    assert_eq!(std::fs::read_to_string(dir.path().join("agents")).unwrap().lines().count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn ov_1548_a_token_record_disarms_the_startup_deadline() {
+    let clock = super::super::native_control::ActiveClock::new();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    let mut startup = BuildStartup { transcript: Some(path.clone()), ..Default::default() };
+    tokio::time::advance(FIRST_TOKENS_WITHIN - Duration::from_secs(1)).await;
+    assert!(!startup.expired(Agent::Codex, &clock));
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(startup.expired(Agent::Codex, &clock));
+    std::fs::write(path, concat!(
+        r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"output_tokens":1}}}}"#,
+        "\n",
+    )).unwrap();
+    assert!(!startup.expired(Agent::Codex, &clock));
+    tokio::time::advance(FIRST_TOKENS_WITHIN).await;
+    assert!(!startup.expired(Agent::Codex, &clock));
+}
+
+#[tokio::test]
+async fn ov_1548_orchestrator_can_hold_and_resume_a_live_builder() {
+    use farcooler_protocol::workflow_commands::{Action, Mutation};
+    let (dir, mut runtime, _fake) = native("cancel").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let owner = dir.path().join("started");
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let control = |name: &str, sequence: u64| {
+        let state = runtime.state("w").unwrap().unwrap();
+        let item = &state.items["one"];
+        let mutation = Mutation { id: format!("{name}-{sequence}"), revision: state.revision, epoch: state.epoch, sequence };
+        (mutation, "one".to_owned(), item.run.clone(), item.pin.clone())
+    };
+    let hold = async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !owner.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.expect("the fake builder launched");
+        let pid: i32 = std::fs::read_to_string(&owner).unwrap().parse().unwrap();
+        let (mutation, item, run, pin) = control("hold", 1);
+        let held = runtime.wire_command("w", "orchestrator", Action::Hold { mutation, item, run, pin }).unwrap();
+        assert!(held.pointer("/receipt/result/Ok").is_some(), "{held}");
+        assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Cancelling);
+        let (mutation, item, run, pin) = control("resume", 2);
+        let early = runtime.wire_command("w", "orchestrator", Action::ResumeTicket { mutation, item, run, pin }).unwrap();
+        assert!(early["receipt"]["reason"].as_str().unwrap().contains("still stopping"));
+        cancel.send_replace(true);
+        pid
+    };
+    let (_, pid) = tokio::join!(runtime.execute_coding("w", &binding, cancelled), hold);
+    runtime.pump(3).await.unwrap();
+    let held = runtime.state("w").unwrap().unwrap();
+    assert_eq!(held.items["one"].phase, Phase::Held);
+    assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+    runtime.pump(4).await.unwrap();
+    assert!(runtime.store.workflow_outbox("w").unwrap().iter().all(|entry| !entry.active));
+    let root = runtime.root.clone();
+    drop(runtime);
+    let runtime = Runtime::open(&root).unwrap();
+    let state = runtime.state("w").unwrap().unwrap();
+    assert_eq!(state.items["one"].phase, Phase::Held);
+    let action = Action::ResumeTicket { mutation: Mutation { id: "resume-held".into(), revision: state.revision,
+        epoch: state.epoch, sequence: 3 }, item: "one".into(), run: state.items["one"].run.clone(), pin: state.items["one"].pin.clone() };
+    let reply = runtime.wire_command("w", "orchestrator", action).unwrap();
+    assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
+    let resumed = admitted(&runtime).await;
+    assert_eq!(resumed.effect.kind, EffectKind::Execute(StageKind::Build));
+    assert_ne!(binding.effect.id, resumed.effect.id);
+    assert_eq!(runtime.tree(&binding), runtime.tree(&resumed));
 }
 
 #[tokio::test]

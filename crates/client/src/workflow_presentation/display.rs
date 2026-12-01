@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) fn phase_label(phase: &Phase, style: Style) -> String {
     style.label(match phase {
-        Phase::WaitingSlot => "Waiting for a slot", Phase::Starting => "Starting", Phase::Stalled => "Stalled",
+        Phase::WaitingSlot => "Waiting for a slot", Phase::Starting => "Starting", Phase::Stalled => "Stalled", Phase::Held => "Held",
         Phase::Blocked => "Waiting", Phase::WaitingApproval => "Awaiting approval",
         Phase::WaitingReview => "Awaiting review", Phase::Running => "Running",
         Phase::Uncertain => "Outcome uncertain", Phase::Cancelling => "Cancelling",
@@ -56,6 +56,7 @@ pub(super) fn reason_card(kind: Reason, style: Style) -> ReasonCard {
         Reason::Cancelling => ("Cancelling", "The engine is waiting for the operation to stop."),
         Reason::Cancelled => ("Cancelled", "This run has been cancelled."),
         Reason::WorktreeChanged => ("Worktree has changes", "The run stopped on changes in its worktree."),
+        Reason::Held => ("Held", super::HELD_NOTE),
     };
     ReasonCard { kind, label: style.label(label), text: text.into() }
 }

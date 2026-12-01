@@ -15,11 +15,13 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
-        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, tree: None, sent_back: Vec::new(), brief: None, follows: None, followers: Vec::new(),
+        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), brief: None, follows: None, followers: Vec::new(),
     }
 }
 #[path = "model_reducer.rs"]
 mod model_reducer;
+#[path = "ticket_hold.rs"]
+mod ticket_hold;
 #[path = "hook_reducer.rs"]
 mod hook_reducer;
 #[path = "state_validity.rs"]
@@ -82,7 +84,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     continue;
                 }
                 if (!restart && item.policy_pin == *policy_pin) || item.stopping.is_some() || item.deciding.is_some()
-                    || matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::Cancelling | Phase::Uncertain)
+                    || matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::Cancelling | Phase::Uncertain | Phase::Held)
                 { return Err(Refusal::Phase); }
                 if *restart {
                     if item.grouped_in.is_some() { return Err(Refusal::Phase); }
@@ -251,7 +253,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             let id = match command {
                 Command::Approve { item, .. } | Command::Review { item, .. }
                 | Command::Observe { item, .. } | Command::Cancel { item, .. } | Command::Retry { item } | Command::RestartReview { item }
-                | Command::Queue { item } | Command::Leave { item } | Command::RefreshJoin { item, .. }
+                | Command::Hold { item } | Command::ResumeTicket { item } | Command::Queue { item } | Command::Leave { item } | Command::RefreshJoin { item, .. }
                 | Command::HoldQueue { item, .. } | Command::Move { item, .. }
                 | Command::Resolve { item, .. } | Command::SendBack { item, .. } | Command::Close { item, .. }
                 | Command::SetModel { item, .. }
@@ -259,6 +261,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             };
             let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
+            if matches!(command, Command::Hold { .. }) && item.deciding.is_some() {
+                return Err(Refusal::TicketControl("Wait for the current decision to settle before holding this ticket.".into()));
+            }
             // Manual moves supersede a read-only decision without needing to stop an operation.
             if item.deciding.is_some() {
                 if matches!(command, Command::Observe { .. } | Command::Resolve { .. }) { return Err(Refusal::Stale); }
@@ -429,7 +434,10 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             }
                             item.stopping = None;
                             item.pending = None;
-                            if std::mem::take(&mut item.resume_after_stop) && item.closed.is_none() {
+                            if item.held_from.is_some() {
+                                item.phase = Phase::Held;
+                                item.run = item.stopped_from.take().ok_or(Refusal::Invalid)?;
+                            } else if std::mem::take(&mut item.resume_after_stop) && item.closed.is_none() {
                                 // The old agent is gone: the step queues again, in the same tree, on its new model.
                                 model_reducer::requeue(&mut item)?;
                                 item.stopped_from = None;
@@ -603,6 +611,23 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 enter(&mut item, id, input, &mut effects)?;
                             }
                         }
+                        Outcome::BuildStartupTimeout => {
+                            if item.run.starts_with("cancel:") || item.definition.stages[item.stage].kind != StageKind::Build {
+                                return Err(Refusal::Phase);
+                            }
+                            item.pending = None;
+                            if item.startup_relaunched {
+                                item.startup_relaunched = false;
+                                let why = "The builder produced no tokens within 3 minutes on either launch. Both panes were ended.";
+                                item.failure = Some(why.into());
+                                fail(&mut item, why, None);
+                            } else {
+                                item.startup_relaunched = true;
+                                item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
+                                item.run = run_id(&item, id, input);
+                                launch(&mut item, id, input, &mut effects)?;
+                            }
+                        }
                         Outcome::LaunchRefused(reason) => {
                             if item.run.starts_with("cancel:") { return Err(Refusal::Phase); }
                             if valid_rework_reason(reason) { item.failure = Some(reason.clone()); }
@@ -689,15 +714,20 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     if item.phase == Phase::Joined { detach(&mut next, id, &mut item)?; }
                     item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
                     item.closed = Some(resolution.clone());
+                    item.held_from = None;
                     if let Some(operation) = item.pending.take() {
                         // The close survives a crash while Stop is outstanding. Its stop receipt, not the
                         // caller's claim, makes the final move, so no active worker is abandoned.
-                        item.phase = Phase::Cancelling;
-                        item.stopping = Some(operation.clone());
-                        let stop_run = format!("cancel:{}", run_id(&item, id, input));
-                        item.stopped_from = Some(std::mem::replace(&mut item.run, stop_run));
-                        emit(&mut item, id, input, EffectKind::Stop { operation }, &mut effects);
+                        stop_execution(&mut item, id, input, operation, &mut effects);
                     } else { finish_close(&mut item); }
+                }
+                Command::Hold { .. } => {
+                    controller(input)?;
+                    ticket_hold::hold(&mut next, &mut item, id, input, &mut effects)?;
+                }
+                Command::ResumeTicket { .. } => {
+                    controller(input)?;
+                    ticket_hold::resume(&mut item, id, input, &mut effects)?;
                 }
                 Command::Cancel { reason, .. } => {
                     controller(input)?;
@@ -718,12 +748,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     }
                     item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
                     item.cancel_reason = reason.clone();
+                    item.held_from = None;
                     if let Some(operation) = item.pending.take() {
-                        item.phase = Phase::Cancelling;
-                        item.stopping = Some(operation.clone());
-                        let stop_run = format!("cancel:{}", run_id(&item, id, input));
-                        item.stopped_from = Some(std::mem::replace(&mut item.run, stop_run));
-                        emit(&mut item, id, input, EffectKind::Stop { operation }, &mut effects);
+                        stop_execution(&mut item, id, input, operation, &mut effects);
                     } else { item.phase = Phase::Cancelled; }
                 }
                 Command::Queue { .. } => {
@@ -758,7 +785,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
-                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, tree: None, sent_back: Vec::new(), brief: None, follows: None, followers: Vec::new() });
+                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), brief: None, follows: None, followers: Vec::new() });
                             gid
                         }
                     };
@@ -890,6 +917,10 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     item.failure = None; item.reason = None; item.brief = None; item.stopping = None;
                 }
                 Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+            }
+            if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
+                item.stage != old.stage || item.iteration != old.iteration) {
+                item.startup_relaunched = false;
             }
             next.items.insert(id.clone(), item);
             for (from, members) in spawn.drain(..) {
@@ -1129,7 +1160,8 @@ fn consolidate_groups(state: &mut State) -> Result<(), Refusal> {
 }
 
 pub fn owns_resource(item: &Item) -> bool {
-    !matches!(item.phase, Phase::Blocked | Phase::Done | Phase::Failed | Phase::Cancelled
+    let phase = if item.phase == Phase::Held { item.held_from.as_ref().unwrap_or(&Phase::Blocked) } else { &item.phase };
+    !matches!(phase, Phase::Blocked | Phase::Done | Phase::Failed | Phase::Cancelled
         | Phase::WaitingJoin | Phase::Joined)
 }
 /// A new group's id: the revision it opens at, zero-padded, so ids sort in the order groups opened.
@@ -1175,6 +1207,14 @@ fn run_id(item: &Item, id: &str, input: &Input) -> String {
         Some(start) => digest(&(binding, start)),
         None => digest(&binding),
     }
+}
+/// Fence the old run and wait for a stop receipt before resuming or closing it.
+fn stop_execution(item: &mut Item, id: &str, input: &Input, operation: String, effects: &mut Vec<Effect>) {
+    item.phase = Phase::Cancelling;
+    item.stopping = Some(operation.clone());
+    let stop_run = format!("cancel:{}", run_id(item, id, input));
+    item.stopped_from = Some(std::mem::replace(&mut item.run, stop_run));
+    emit(item, id, input, EffectKind::Stop { operation }, effects);
 }
 fn enter(item: &mut Item, id: &str, input: &Input, effects: &mut Vec<Effect>) -> Result<(), Refusal> {
     // Once pushed, only this group's CI and follow-up steps remain. Keep their admission fence

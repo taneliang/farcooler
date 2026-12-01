@@ -193,7 +193,7 @@ impl Runtime {
         let mut plan = std::collections::BTreeMap::new();
         for (id, item) in &state.items {
             if item.policy_pin == current.pin || item.definition.is_ticket()
-                || matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled | Phase::Cancelling | Phase::Uncertain) {
+                || matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled | Phase::Cancelling | Phase::Uncertain | Phase::Held) {
                 continue;
             }
             let same = match compatible.entry(&item.policy_pin) {

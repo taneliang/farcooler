@@ -40,6 +40,11 @@ pub(super) fn valid_state(state: &State) -> bool {
             item.execution.is_none() && valid_id(id) && item.pin == item.definition.pin()
                 && if item.group_of.is_some() { item.definition.validate_group() } else { item.definition.validate() }.is_ok()
                 && valid_membership(state, id, item)
+                && (item.phase != Phase::Held || (item.held_from.is_some() && item.pending.is_none() && item.stopping.is_none()))
+                && item.held_from.as_ref().is_none_or(|phase|
+                    matches!(item.phase, Phase::Held | Phase::Cancelling | Phase::Uncertain)
+                    && matches!(phase, Phase::Blocked | Phase::Running | Phase::WaitingApproval | Phase::WaitingReview
+                        | Phase::WaitingJoin))
                 && (item.pushed.is_none() || (item.group_of.is_some() && item.pushed.as_deref().is_some_and(valid_id)))
                 && valid_id(&item.policy_pin) && valid_id(&item.resource)
                 // A compatible publication may retain usage above its lowered limits.

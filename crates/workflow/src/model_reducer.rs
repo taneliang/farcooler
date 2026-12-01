@@ -35,6 +35,7 @@ pub(super) fn back_to_build(item: &mut Item) -> Result<(), Refusal> {
 
 /// A run's step waits for its resource again, like new work.
 pub(super) fn requeue(item: &mut Item) -> Result<(), Refusal> {
+    item.startup_relaunched = false;
     item.refused_launch = None;
     item.attempt = 1;
     item.failure = None;
@@ -100,7 +101,7 @@ pub(super) fn set_model(item: &mut Item, id: &str, input: &Input, model: &str, s
     if item.definition.is_ticket() { return keep_for_start(item, model, step); }
     if item.group_of.is_some() || item.follows.is_some()
         || item.stopping.is_some() || item.closed.is_some()
-        || matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Cancelling | Phase::Uncertain)
+        || matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Cancelling | Phase::Uncertain | Phase::Held)
     { return Err(Refusal::Phase); }
     let step = match step {
         Some(step) => step.to_owned(),
@@ -127,11 +128,7 @@ pub(super) fn set_model(item: &mut Item, id: &str, input: &Input, model: &str, s
         item.deciding = None;
         item.resume_after_stop = true;
         item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
-        item.phase = Phase::Cancelling;
-        item.stopping = Some(operation.clone());
-        let stop_run = format!("cancel:{}", run_id(item, id, input));
-        item.stopped_from = Some(std::mem::replace(&mut item.run, stop_run));
-        emit(item, id, input, EffectKind::Stop { operation }, effects);
+        stop_execution(item, id, input, operation, effects);
     }
     Ok(())
 }

@@ -296,7 +296,7 @@ fn a_stopped_run_shows_why() {
 fn phases() -> Vec<Phase> {
     vec![Phase::Blocked, Phase::WaitingApproval, Phase::WaitingReview, Phase::Running, Phase::Uncertain,
         Phase::Cancelling, Phase::Done, Phase::Failed, Phase::Cancelled, Phase::WaitingJoin, Phase::Joined,
-        Phase::WaitingSlot, Phase::Starting, Phase::Stalled]
+        Phase::WaitingSlot, Phase::Starting, Phase::Stalled, Phase::Held]
 }
 fn kinds() -> Vec<StageKind> {
     vec![StageKind::Provision, StageKind::Build, StageKind::Check, StageKind::Review(Reviewer::Dispatch),
@@ -308,7 +308,7 @@ fn kinds() -> Vec<StageKind> {
 fn reasons() -> Vec<Reason> {
     vec![Reason::Automatic, Reason::ApprovalRequired, Reason::ReviewRequired, Reason::DependenciesOrResource,
         Reason::EffectUncertain, Reason::Reworking, Reason::EvidenceInvalidated, Reason::Completed, Reason::Failed,
-        Reason::Cancelling, Reason::Cancelled, Reason::WorktreeChanged]
+        Reason::Cancelling, Reason::Cancelled, Reason::WorktreeChanged, Reason::Held]
 }
 fn actions() -> Vec<ActionKind> {
     vec![ActionKind::InspectLatestEvidence, ActionKind::InspectUncertainty, ActionKind::Approve,
@@ -317,7 +317,7 @@ fn actions() -> Vec<ActionKind> {
 fn phase_slot(p: &Phase) -> usize {
     match p { Phase::Blocked => 0, Phase::WaitingApproval => 1, Phase::WaitingReview => 2, Phase::Running => 3,
         Phase::Uncertain => 4, Phase::Cancelling => 5, Phase::Done => 6, Phase::Failed => 7, Phase::Cancelled => 8,
-        Phase::WaitingJoin => 9, Phase::Joined => 10, Phase::WaitingSlot => 11, Phase::Starting => 12, Phase::Stalled => 13 }
+        Phase::WaitingJoin => 9, Phase::Joined => 10, Phase::WaitingSlot => 11, Phase::Starting => 12, Phase::Stalled => 13, Phase::Held => 14 }
 }
 fn kind_slot(k: &StageKind) -> usize {
     match k { StageKind::Provision => 0, StageKind::Build => 1, StageKind::Check => 2, StageKind::Review(_) => 3,
@@ -331,7 +331,7 @@ fn reason_slot(r: &Reason) -> usize {
     match r { Reason::Automatic => 0, Reason::ApprovalRequired => 1, Reason::ReviewRequired => 2,
         Reason::DependenciesOrResource => 3, Reason::EffectUncertain => 4, Reason::Reworking => 5,
         Reason::EvidenceInvalidated => 6, Reason::Completed => 7, Reason::Failed => 8, Reason::Cancelling => 9,
-        Reason::Cancelled => 10, Reason::WorktreeChanged => 11 }
+        Reason::Cancelled => 10, Reason::WorktreeChanged => 11, Reason::Held => 12 }
 }
 fn action_slot(a: &ActionKind) -> usize {
     match a { ActionKind::InspectLatestEvidence => 0, ActionKind::InspectUncertainty => 1, ActionKind::Approve => 2,
@@ -346,9 +346,9 @@ fn every_variant_is_listed() {
         slots.sort();
         assert_eq!(slots, (0..of).collect::<Vec<_>>(), "the {what} list in `labels` misses a variant, or lists one twice");
     }
-    filled(&phases(), phase_slot, 14, "Phase");
+    filled(&phases(), phase_slot, 15, "Phase");
     filled(&kinds(), kind_slot, 21, "StageKind");
-    filled(&reasons(), reason_slot, 12, "Reason");
+    filled(&reasons(), reason_slot, 13, "Reason");
     filled(&actions(), action_slot, 8, "ActionKind");
 }
 

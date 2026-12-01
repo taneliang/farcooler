@@ -294,7 +294,17 @@ mod tests {
             assert_eq!(state.items[ticket].phase, Phase::Stalled);
             assert_eq!(state.items[ticket].execution.as_ref().unwrap().text, items[0].question);
 
+            use farcooler_protocol::workflow_commands::{Action, Mutation};
+            let item = &state.items[ticket];
+            let retry = Action::Retry { mutation: Mutation { id: "retry-stalled".into(), revision: state.revision,
+                epoch: state.epoch, sequence: 1 }, item: ticket.into(), run: item.run.clone(), pin: item.pin.clone() };
+            let answer = runtime.wire_command("w", "orchestrator", retry.clone()).unwrap();
+            let guidance = answer["receipt"]["reason"].as_str().unwrap();
+            assert!(guidance.contains("farcooler workflow hold w ov-1469"), "{guidance}");
+            assert!(guidance.contains("farcooler workflow resume-ticket w ov-1469"), "{guidance}");
+
             startup.observe(true, false, None, None);
+            assert_eq!(runtime.wire_command("w", "orchestrator", retry).unwrap(), answer, "a retried request keeps its receipt");
             assert!(crate::engine_stuck::list().is_empty());
             assert_eq!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Running);
         }).await;

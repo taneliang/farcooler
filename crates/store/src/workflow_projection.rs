@@ -87,7 +87,7 @@ pub(crate) fn place(item: &Item) -> (TaskStatus, Stage) {
         Phase::Done => (TaskStatus::Done, Stage::Landed),
         Phase::Cancelled => (TaskStatus::Cancelled, Stage::Dropped),
         // Nothing has started: it waits its turn or its dependencies.
-        Phase::Blocked => (TaskStatus::Todo, Stage::Waiting),
+        Phase::Blocked | Phase::Held => (TaskStatus::Todo, Stage::Waiting),
         // Built and waiting to land, or queued into a batch: nobody here has a decision to make.
         Phase::WaitingJoin | Phase::Joined => (TaskStatus::InReview, Stage::Landing),
         // Only a person can move these on, or the controller can cancel a failed run.

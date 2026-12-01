@@ -533,7 +533,8 @@ impl Runtime {
                 }
                 self.validate_definition(definition)?;
             }
-            Command::Cancel { .. } | Command::Retry { .. } | Command::Queue { .. } | Command::Leave { .. } | Command::Move { .. } | Command::SetModel { .. } => {}
+            Command::Cancel { .. } | Command::Retry { .. } | Command::Hold { .. } | Command::ResumeTicket { .. }
+            | Command::Queue { .. } | Command::Leave { .. } | Command::Move { .. } | Command::SetModel { .. } => {}
             _ => return Err(Error::Refused("not a controller command")),
         }
         self.apply(request, "controller", Grant::Controller, now_ms)

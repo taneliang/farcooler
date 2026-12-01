@@ -578,6 +578,8 @@ public enum WirePhase: String, Codable, Equatable, Sendable {
 	case joined = "Joined"
 	/// The live runner has yet to hear from the agent. This phase is only projected on reads.
 	case stalled = "Stalled"
+	/// A controller has suspended this run. Its prior phase is kept in `held_from`.
+	case held = "Held"
 }
 
 /// The engine's run of a ticket, from the plan's line for it (ov-1040):
@@ -1039,6 +1041,7 @@ public enum WireReason: String, Codable, Equatable, Sendable {
 	case cancelled = "Cancelled"
 	/// The runner stopped the run on changes in its worktree, and says which (ov-979).
 	case worktreeChanged = "WorktreeChanged"
+	case held = "Held"
 }
 
 public struct WireReasonCard: Codable, Equatable, Sendable {

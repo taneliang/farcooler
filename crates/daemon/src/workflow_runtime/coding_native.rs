@@ -35,6 +35,54 @@ const UNFINISHED_QUIET: Duration = Duration::from_secs(30 * 60);
 #[cfg(test)]
 const UNFINISHED_QUIET: Duration = Duration::from_secs(2);
 
+const FIRST_TOKENS_WITHIN: Duration = Duration::from_secs(3 * 60);
+pub(super) const BUILD_STARTUP_TIMEOUT: &str = "The builder produced no tokens within 3 minutes of launch.";
+
+#[derive(Default)]
+struct BuildStartup {
+    progressed: bool,
+    transcript: Option<PathBuf>,
+    checked: Option<(PathBuf, u64)>,
+}
+
+impl BuildStartup {
+    fn expired(&mut self, agent: Agent, clock: &super::native_control::ActiveClock) -> bool {
+        if !self.progressed {
+            self.progressed = self.transcript.as_deref().is_some_and(|path|
+                transcript_progress(agent, path, &mut self.checked));
+        }
+        !self.progressed && clock.now() >= FIRST_TOKENS_WITHIN
+    }
+}
+
+/// Read bounded output from the current session. Startup hooks and terminal animation alone are not progress.
+fn transcript_progress(agent: Agent, path: &Path, checked: &mut Option<(PathBuf, u64)>) -> bool {
+    use farcooler_core::session_log::{TurnEvent, cursor, usage};
+    use std::io::{Read, Seek, SeekFrom};
+    use std::os::unix::fs::OpenOptionsExt;
+    const TAIL: u64 = 512 * 1024;
+    let mut scan = || -> Option<bool> {
+        let mut file = std::fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() { return None; }
+        let end = meta.len();
+        if checked.as_ref().is_some_and(|(previous, len)| previous == path && *len == end) { return None; }
+        file.seek(SeekFrom::Start(end.saturating_sub(TAIL))).ok()?;
+        let mut bytes = Vec::new();
+        file.take(TAIL).read_to_end(&mut bytes).ok()?;
+        *checked = Some((path.to_owned(), end));
+        let text = String::from_utf8_lossy(&bytes);
+        Some(text.lines().filter(|line| line.starts_with('{')).any(|line| match agent {
+            Agent::Cursor => cursor::parse_line(line).iter().any(|event| matches!(event,
+                TurnEvent::Said { text, .. } if !text.is_empty()) || matches!(event, TurnEvent::Did { .. })),
+            Agent::Codex | Agent::Claude =>
+                serde_json::from_str(line).is_ok_and(|record| usage::has_tokens(&record)),
+        }))
+    };
+    scan().unwrap_or(false)
+}
+
 /// A startup refusal ends the turn even if the harness leaves its interactive prompt alive. This is
 /// negative evidence only; screen text can never supply a successful result.
 fn startup_refusal(agent: Agent, output: &str) -> Option<String> {
@@ -332,6 +380,8 @@ impl Exec {
         let mut heard = clock.now();
         let mut verdict = None;
         let building = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build));
+        let mut startup = BuildStartup::default();
+        let mut token_check = tokio::time::Instant::now();
         let mut unfinished: Option<Duration> = None;
         let mut claude_stop = None;
         let mut unread = PaneUnread::default();
@@ -348,6 +398,12 @@ impl Exec {
                         // was in flight. Read queued hooks before taking the exit.
                         exited_cleanly = true;
                         continue;
+                    }
+                    if building && !startup.progressed && token_check.elapsed() >= Duration::from_secs(1) {
+                        token_check = tokio::time::Instant::now();
+                        if startup.expired(agent, clock) {
+                            return Ok((false, hooks, Some(BUILD_STARTUP_TIMEOUT.into())));
+                        }
                     }
                     let owner: NativeOwner = serde_json::from_slice(&self.bytes(&self.native_path(binding, "owner"))?)?;
                     let tmux = server(&self.root, binding);
@@ -441,6 +497,11 @@ impl Exec {
             if session.as_ref() != Some(sid) {
                 let _ = stream.get_mut().write_all(b"{}\n").await;
                 continue;
+            }
+            if building && !startup.progressed {
+                if fact.transcript_path.is_some() { startup.transcript = fact.transcript_path; }
+                // A model tool call is positive evidence even when its usage record hasn't flushed yet.
+                startup.progressed = matches!(line.event.as_str(), "PreToolUse" | "PostToolUse");
             }
             heard = clock.now();
             heard_from.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -580,6 +641,8 @@ impl Exec {
         // Before the barrier, so a tmux older than 3.7 still learns the agent's first bracketed-paste request (ov-1263).
         crate::watch::answer_wake::engine::follow_bracketing(id, runtime.clone(), owner.pane.clone()).await;
         let startup = crate::engine_stuck::Startup::new(&binding.workspace, &binding.effect.item, self.native_agent(binding)?.as_str());
+        // Start timing as the barrier is released. Time paused by the runner is credited back.
+        let clock = super::native_control::ActiveClock::held_by(_builder.as_ref());
         tmux.send_keys(&window.pane_id, "\n").await.map_err(|_| Error::Refused("native launch delivery uncertain"))?;
         // A build stopped on a question, or never heard from, is told in Needs You (ov-1077).
         let heard_from = std::sync::atomic::AtomicBool::new(false);
@@ -591,8 +654,6 @@ impl Exec {
         let _steerable = crate::engine_steering::publish(&binding.workspace, &binding.effect.item, id,
             self.native_agent(binding)?.as_str(), self.run_model(binding), review, self.steering_tickets(binding)?, send);
         let _inbox = super::native_messages::Inbox { store:&self.store, id };
-        // Its quiet periods, like its time limit, leave out time a landing gate held it stopped (ov-1301).
-        let clock = super::native_control::ActiveClock::held_by(_builder.as_ref());
         let turn = self.native_turn(&listener, binding, &heard_from, &clock);
         let cancel_signal = cancel.clone();
         let mut stop_reply = None;

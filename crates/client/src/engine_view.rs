@@ -438,7 +438,7 @@ fn status(phase: &Phase, stage: Option<&Stage>, style: Style) -> String {
 fn tone(phase: &Phase) -> Tone {
     match phase {
         Phase::Failed | Phase::Uncertain | Phase::Stalled => Tone::Failed,
-        Phase::Blocked | Phase::WaitingSlot | Phase::WaitingApproval | Phase::WaitingReview => Tone::Waiting,
+        Phase::Blocked | Phase::WaitingSlot | Phase::WaitingApproval | Phase::WaitingReview | Phase::Held => Tone::Waiting,
         _ => Tone::Normal,
     }
 }
@@ -462,6 +462,7 @@ fn reason(item: &Item, step: &Stage, phase: &Phase, state: &State, position: Opt
             if waiting.is_empty() { Some("The runner hasn’t reported what’s blocking this step.".into()) }
             else { Some(format!("Waiting for {}.", waiting.join(", "))) }
         }
+        Phase::Held => Some(words::HELD_NOTE.into()),
         Phase::Failed => (item.failure.is_none()).then(|| "The runner hasn’t reported why this step failed.".into()),
         Phase::WaitingSlot | Phase::Uncertain | Phase::Starting | Phase::Stalled => item.execution.as_ref().map(|e| e.text.clone())
             .or_else(|| Some("The runner hasn’t reported an execution reason.".into())),
