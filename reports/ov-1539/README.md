@@ -325,6 +325,14 @@ On this revision, all 13 stdio transport tests plus the held-queue admission and
 
 All 13 stdio transport tests passed locally with three threads under both CI leak guards (nextest `54bf2d0e-0524-4648-9b4f-4f5f070c89d4`). The writer-sharing test passed in 5.789 seconds and the guards reported no leaks. `cargo clippy -p farcooler-daemon --test stdio_transport -- -D warnings` also passed.
 
+The Linux Rust checks passed on attempt 1. The separate Wire compatibility job failed its Swift localization ratchet. [Linux job 142418509911](https://github.com/taneliang/farcooler/actions/runs/46579889239/job/142418509911) · [Wire compatibility job 142411758340](https://github.com/taneliang/farcooler/actions/runs/46579889239/job/142411758340)
+
+The completed rounds are in [`soak-46579889239.jsonl`](soak-46579889239.jsonl).
+
+| Run | Attempt | Archive job | Shard 1/2 job | Shard 2/2 job | Consecutive passes |
+| --- | --- | --- | --- | --- | --- |
+| 46579889239 | 1 | pass (142411758253) | pass (142418509819) | pass (142418509835) | 1 |
+
 ## Proposed tickets, for the orchestrator to file
 
 1. **Engine: process reads refuse callers under load.** This is group A in production. A slow read on a busy Mac fails closed as if the process were unreadable. That refuses an orchestrator's command, or holds a message with "couldn’t read the agent pane’s processes". Options:
@@ -360,7 +368,7 @@ Cargo outputs stayed in `$FARCOOLER_SCRATCH/target`. The CI wrapper gave tests a
 ## Not done
 
 - I did not change any production deadline (proposed ticket 1).
-- The 20-consecutive-pass acceptance item is open. Run 46579889239 is the soak on the revision with the stdio compatibility fix.
+- The 20-consecutive-pass acceptance item is open. Run 46579889239 has one consecutive pass on the revision with the stdio compatibility fix.
 - The orchestrator still needs to file the follow-ups for groups J and K.
 - Linux shard 2/4's `a_landing_gate_keeps…` failed 1 of 21 local runs at line 121, with output I did not keep (group N).
 - I did not check how often the two quarantined tests failed on Linux CI, where `quarantine.py` reruns them and reports a pass after a failure as flaky. The scan covers 648 Linux jobs and was too slow to finish here. Neither test is among the macOS failures, where CI runs them without the quarantine.
