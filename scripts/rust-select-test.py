@@ -145,7 +145,7 @@ class DocsAndWorkflowTests(unittest.TestCase):
             self.assertEqual(shadow.select(repo, meta, [("M", "leaf/DOC.md")])[0], ["leaf"])
 
     def test_everything_still_selects_everything(self):
-        for path in ["Cargo.lock", "Cargo.toml", "crates/cli/build.rs", "rust-toolchain.toml", ".config/nextest.toml",
+        for path in ["Cargo.lock", "Cargo.toml", "crates/cli/build.rs", "rust-toolchain", ".config/nextest.toml",
                      "test/fixtures/a.json", "crates/cli/fixtures/a.json", "unmapped/thing.bin", "crates/protocol/src/lib.rs"]:
             with self.subTest(path=path):
                 names, reasons, full = self.choose(("M", path), ("A", "reports/ov-1/README.md"))
@@ -154,10 +154,10 @@ class DocsAndWorkflowTests(unittest.TestCase):
                 self.assertEqual(reasons, [f"full: M {path}"])
 
     def test_every_reason_is_listed(self):
-        _, reasons, full = self.choose(("M", "Cargo.lock"), ("M", "rust-toolchain.toml"), ("D", "crates/cli/src/lib.rs"),
+        _, reasons, full = self.choose(("M", "Cargo.lock"), ("M", "rust-toolchain"), ("D", "crates/cli/src/lib.rs"),
                                        ("A", "reports/ov-1/README.md"), ("M", "Cargo.lock"))
         self.assertTrue(full)
-        self.assertEqual(reasons, ["full: M Cargo.lock", "full: M rust-toolchain.toml", "full: D crates/cli/src/lib.rs"])
+        self.assertEqual(reasons, ["full: M Cargo.lock", "full: M rust-toolchain", "full: D crates/cli/src/lib.rs"])
 
     WORKFLOW = "name: CI\non:\n  push:\nenv:\n  A: 1\njobs:\n  rust:\n    steps:\n      - run: cargo test\n  swift:\n    steps:\n      - run: swift test\n  relay:\n    steps:\n      - run: vitest\n"
 

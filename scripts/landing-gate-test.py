@@ -303,16 +303,37 @@ class DiskTests(unittest.TestCase):
                     patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("FARCOOLER_")}, clear=True), \
                     patch.object(lane, "run_jobs", side_effect=error), \
                     patch.object(lane, "toolchain_preflight", return_value={}), \
+                    patch.object(lane, "checked_rust_version", return_value="rustc (fixture)"), \
                     patch.object(lane, "print_summary") as summary, \
                     redirect_stdout(io.StringIO()):
                 args = ["--worktree", str(ROOT), "--base", "HEAD", "--only", "wire", "--log-dir", temporary]
                 if isinstance(error, OSError):
                     self.assertEqual(lane.main(args), 1)
-                    self.assertIn(lane.DISK_FULL, summary.call_args.args[0][0][2])
+                    self.assertIn(lane.DISK_FULL, summary.call_args.args[0][-1][2])
                 else:
                     with self.assertRaisesRegex(RuntimeError, "unexpected failure"):
                         lane.main(args)
-                    self.assertIn("unexpected failure", summary.call_args.args[0][0][2])
+                    self.assertIn("unexpected failure", summary.call_args.args[0][-1][2])
+
+    def test_landing_rejects_rust_version_mismatch_before_running_builds(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("FARCOOLER_")}, clear=True), \
+                patch.object(lane, "jobs_for", return_value={"rust": []}), \
+                patch.object(lane, "run_quick") as quick_checks, \
+                patch.object(lane, "run_jobs") as builds, \
+                patch.object(lane, "summary_path", return_value=None), \
+                redirect_stdout(io.StringIO()) as report:
+            rustc = Path(temporary) / "rustc"
+            rustc.write_text("#!/bin/sh\necho 'rustc 0.0.0'\n")
+            rustc.chmod(0o700)
+            os.environ["RUSTC"] = str(rustc)
+            args = ["--landing", "--base", "HEAD", "--only", "rust", "--log-dir", temporary]
+            self.assertEqual(lane.main(args), 1)
+            pin = (ROOT / "rust-toolchain").read_text().strip()
+            self.assertIn(f"Rust version mismatch: expected {pin} from rust-toolchain, found rustc 0.0.0",
+                          report.getvalue())
+            quick_checks.assert_not_called()
+            builds.assert_not_called()
 
     def test_low_disk_wrapper_refuses_within_a_minute_without_deleting(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -716,6 +737,7 @@ class LandingTests(unittest.TestCase):
                 (repo / "scripts").mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, repo / "scripts" / name)
             write(".github/workflows/ci.yml", (ROOT / ".github/workflows/ci.yml").read_text())
+            write("rust-toolchain", (ROOT / "rust-toolchain").read_text())
             write("Cargo.toml", '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n')
             for crate in ("daemon", "untouched"):
                 write(f"crates/{crate}/Cargo.toml",
@@ -723,7 +745,7 @@ class LandingTests(unittest.TestCase):
                       '[features]\ntailcat = []\ntailcat-helper = []\n')
             write(source, good)
             write("crates/untouched/src/lib.rs", bad)
-            commit("base", ".github", "Cargo.toml", "crates")
+            commit("base", ".github", "Cargo.toml", "crates", "rust-toolchain")
             base = git("rev-parse", "HEAD")
             env = {**os.environ, **command["environment"], "PATH": os.environ["PATH"],
                    "HOME": os.environ["HOME"], "FARCOOLER_BASE": base,
@@ -754,6 +776,7 @@ class LandingTests(unittest.TestCase):
             commit("repair Clippy lint", source)
             repaired = check()
             self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+            self.assertIn(f"lane-gate: rustc {(ROOT / 'rust-toolchain').read_text().strip()} ", repaired.stdout)
             self.assertIn("cargo clippy -p farcooler-daemon --all-targets -- -D warnings", repaired.stdout)
             self.assertIn("cargo clippy -p farcooler-daemon --features tailcat --all-targets -- -D warnings", repaired.stdout)
             self.assertNotIn("farcooler-untouched", repaired.stdout + repaired.stderr)

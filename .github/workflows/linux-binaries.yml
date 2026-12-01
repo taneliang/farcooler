@@ -54,9 +54,8 @@ jobs:
           # asks `version.sh` which tag is on HEAD, and a checkout that fetched
           # none would answer `local` for a build that is anything but.
           fetch-tags: true
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      # Releases can rebuild tags from before the repository had a Rust pin.
+      - run: rustup toolchain install --profile minimal --no-self-update --target "${{ matrix.target }}" "$(cat rust-toolchain 2>/dev/null || echo stable)"
       # Keyed by target, because the default key is not. rust-cache builds its
       # key out of the JOB id — `build` — and the RUNNER's platform, and neither
       # of those varies across this matrix: both arms read and wrote the single

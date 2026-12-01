@@ -169,6 +169,7 @@ jobs:
       - run: python3 scripts/ci-runner-retry-test.py
       # The flaky-test quarantine list (ov-1229): well formed, unexpired, naming real tests.
       - run: python3 scripts/quarantine.py --lint
+      - run: rustup toolchain install --profile minimal --no-self-update --component clippy "$(cat rust-toolchain)"
       - run: python3 scripts/rust-select-test.py
       - run: python3 scripts/rust-shards.py --self-test
       # Builders' dependency seed keeps third-party units only (ov-1516).
@@ -177,9 +178,6 @@ jobs:
         with:
           python-version: '3.11'
       - run: python3 scripts/macos-rust-tests.py --self-test --check
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
       - run: python3 scripts/landing-gate-test.py
       # Reproduce a gate launched by scripts/heavy: private test queues must
       # still lock even though the parent already holds the machine queue.
@@ -474,12 +472,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-          # aarch64 Linux, added alongside the host target rather than in
-          # place of it — see the `farcooler-tailcat` check below for why.
-          targets: aarch64-unknown-linux-musl
+      - name: Install and report the pinned Rust toolchain
+        run: |
+          # The musl stdlib is used by the farcooler-tailcat cross-target check.
+          rustup toolchain install --profile minimal --no-self-update --component clippy --target aarch64-unknown-linux-musl "$(cat rust-toolchain)"
+          rustc --version
       - uses: Swatinem/rust-cache@v2
         with:
           # The key names what this job builds, not only where (ov-1165): the
@@ -811,7 +808,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
         with:
           key: rust-test-archive
@@ -847,6 +844,7 @@ jobs:
       FARCOOLER_TEST_SHELL: /bin/sh
     steps:
       - uses: actions/checkout@v4
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: taiki-e/install-action@v2.87.28
         with:
           tool: cargo-nextest@0.9.148
@@ -952,7 +950,7 @@ jobs:
       # not package passed CI (ov-1544). Before the Rust build: seconds.
       - name: Test the standalone runner package
         run: python3 scripts/mac-runner-package-test.py
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-latest
@@ -991,6 +989,7 @@ jobs:
       FARCOOLER_TEST_SHELL: /bin/sh
     steps:
       - uses: actions/checkout@v4
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: taiki-e/install-action@v2.87.28
         with:
           tool: cargo-nextest@0.9.148
@@ -1149,7 +1148,7 @@ jobs:
           # succeeds. scripts/version.sh now refuses a shallow clone outright,
           # so without this the bundle step fails rather than lying.
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
         with:
           # Release build of the whole bundle (daemon, CLI, client, vt) (ov-1165).
@@ -1332,7 +1331,7 @@ jobs:
           # Whole history, as `swift` has it. Nothing in this job asks
           # `version.sh` for the build number, so this is only for parity.
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       # Cache both FFI libraries and the CLI/daemon/filter in the dev-profile
       # feature graph build-test-native.sh and the Mac wrapper share (ov-1183).
       - uses: Swatinem/rust-cache@v2
@@ -1496,9 +1495,7 @@ jobs:
           # build.sh asks scripts/version.sh which channel the tree stamps,
           # and that reads tags and the commit count.
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
       - uses: Swatinem/rust-cache@v2
         with:
           # The repo's own workspace too, for the client core's wasm32 check
@@ -1557,9 +1554,7 @@ jobs:
           # build.sh asks scripts/version.sh which channel the tree stamps,
           # and that reads tags and the commit count.
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/web

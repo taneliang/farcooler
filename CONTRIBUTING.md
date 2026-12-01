@@ -44,8 +44,13 @@ platform writes its renderer.
 
 ## Prerequisites
 
-- **Rust**, stable, 1.85 or later. If `cargo` isn't on your `PATH` (rustup puts
-  it in `~/.cargo/bin`), `apps/macos/build-app.sh` fails at its CLI step.
+- **Rust**, pinned in `rust-toolchain` for CI and the local landing gate. From
+  the repository root, install Clippy and the targets used by the landing checks.
+  ```sh
+  rustup toolchain install --profile minimal --component clippy \
+    --target aarch64-unknown-linux-musl,wasm32-unknown-unknown "$(cat rust-toolchain)"
+  ```
+  Put rustup's `~/.cargo/bin` on your `PATH` so Cargo uses the repository pin.
 - **tmux 3.x** and **git**, for the daemon and its tests. A few daemon tests
   also want `git-lfs` and `fish`; with `CI` set they fail rather than skip when
   one is missing.

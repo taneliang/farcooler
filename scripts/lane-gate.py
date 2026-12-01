@@ -114,7 +114,8 @@ CI_JOBS_NOT_RUN = {
 }
 
 # Steps that set up a CI runner rather than check anything.
-SETUP = re.compile(r"apt-get|brew install|sdkmanager|ci-install-tmux\.sh|Install git-lfs|Install fish|sshd -V")
+RUST_INSTALL = "rustup toolchain install"
+SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-tmux\.sh|Install git-lfs|Install fish|sshd -V")
 # What the web job downloads for Linux x86 (wasm-bindgen, binaryen, Chromium),
 # through scripts/gh-download.sh since ov-1030 (curl before it).
 WEB_LINUX_ONLY = re.compile(
@@ -547,6 +548,30 @@ def node_check(path, major, arch, timeout=1):
         return False
 
 
+def checked_rust_version(repo, env):
+    pin = repo / "rust-toolchain"
+    try:
+        expected = pin.read_text().strip()
+    except OSError as e:
+        raise ValueError(f"cannot read Rust version from {pin}: {e.strerror}") from e
+    if not re.fullmatch(r"\d+\.\d+\.\d+", expected):
+        raise ValueError(f"{pin} must contain an exact Rust version")
+
+    rustc = env.get("RUSTC") or env.get("CARGO_BUILD_RUSTC") or "rustc"
+    try:
+        out = subprocess.run([rustc, "--version"], cwd=repo, env=env,
+                             capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ValueError(f"could not check Rust {expected} with {rustc} --version: {e}") from e
+    if out.returncode:
+        raise ValueError(f"could not check Rust {expected}: {out.stderr.strip() or f'{rustc} exited {out.returncode}'}")
+    version = out.stdout.strip()
+    if version.split()[:2] != ["rustc", expected]:
+        raise ValueError(f"Rust version mismatch: expected {expected} from rust-toolchain, found {version or 'no version'}")
+    print(f"lane-gate: {version}", flush=True)
+    return version
+
+
 def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candidates=None):
     """Resolve only tools used by selected jobs, before any job starts."""
     system = system or sys.platform
@@ -891,6 +916,8 @@ def check_clippy(args):
     env.setdefault("CARGO_BUILD_JOBS", "4")
     if scratch := os.environ.get("FARCOOLER_SCRATCH"):
         env.setdefault("CARGO_TARGET_DIR", str(pathlib.Path(scratch) / "target"))
+    if not args.dry_run:
+        checked_rust_version(repo, env)
     packages = changed_rust_packages(repo, files, env)
     if not packages:
         print("lane-gate: Clippy skipped (no changed Rust files belong to a current workspace crate)")
@@ -1085,6 +1112,14 @@ def gate(args):
     tracked_before = tracked_state(repo)
     rows, failed = [], True  # until run_jobs says otherwise: an exception is a failure
     try:
+        # CI's setup steps tell us which selected jobs need Rust.
+        if not args.quick_only and any(RUST_INSTALL in step.run for job in chosen for step in plans[job]):
+            try:
+                version = checked_rust_version(repo, base_env(repo, tmp, ctx))
+            except ValueError as e:
+                rows.append(("lane-gate", "rustc --version", f"FAIL: {e}", "", ""))
+                return 1
+            rows.append(("lane-gate", "rustc --version", version, "", ""))
         failed = run_quick(quick, rows, repo, tmp, ctx, logdir, args)
         if not failed and not args.quick_only:
             try:
