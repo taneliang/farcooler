@@ -35,6 +35,41 @@ cache = load("gate_sccache")
 
 
 class LandingTimeoutTests(unittest.TestCase):
+    def test_workflow_lint_retries_its_cold_cache_fetch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "git").write_text("""#!/bin/bash
+if [ "$1" = init ]; then mkdir -p "$3"; fi
+if [ "$1" = fetch ]; then
+  echo fetch >> "$TEST_CALLS"
+  [ "$(wc -l < "$TEST_CALLS")" -eq 2 ]
+fi
+""")
+            (root / "go").write_text("""#!/bin/bash
+echo "$1" >> "$TEST_CALLS"
+if [ "$1" = build ]; then [ "$GOPROXY" = off ] && touch "$3"; fi
+""")
+            for tool in ("git", "go"):
+                (root / tool).chmod(0o700)
+            calls = root / "calls"
+            env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                   "TEST_CALLS": str(calls), "ACTIONLINT_CACHE": str(root / "cache")}
+            step = lane.Step("wire", "Workflow lint", "./scripts/actionlint.sh --print-bin\n")
+            result, _, _, ok, _, output = lane.run_step_safely(step, ROOT, env, root, root, landing=True)
+            self.assertTrue(ok, output)
+            self.assertEqual(result, "pass")
+            self.assertIn("git fetch exited 1, retrying once", output)
+            self.assertEqual(calls.read_text().splitlines(), ["fetch", "fetch", "mod", "build"])
+
+    def test_swift_dependency_resolution_uses_the_selected_xcode(self):
+        selection = lane.Step("swift-tests", "Check the runner has Xcode 27", "echo selection\n")
+        tests = lane.Step("swift-tests", "Test AgentKit and the Mac app", "./apps/macos/test.sh\n")
+        steps = [selection, tests]
+        lane.plan_dependency_downloads({"swift-tests": steps}, ["swift-tests"])
+        self.assertEqual([step.run.splitlines()[0] for step in steps], [
+            "cargo fetch --locked", selection.run.strip(), "swift package resolve", tests.run.strip(),
+        ])
+
     def test_hung_fetch_is_attempted_twice_and_fails_the_step(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

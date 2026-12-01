@@ -621,8 +621,12 @@ def plan_dependency_downloads(plans, chosen):
         if job == "web" and any(not step.skip and "cd test/turnsrv && go build" in step.run for step in steps):
             downloads.append(Step(job, "Download browser test Go modules", "go mod download\n", "services/web/test/turnsrv"))
         if job == "swift-tests":
-            downloads.append(Step(job, "Resolve Swift package dependencies",
-                                  "swift package resolve\n", "apps/macos"))
+            # Match the compiler used by the test step, including on hosts
+            # whose default Xcode cannot read this package's manifest.
+            ready = next((i + 1 for i, step in enumerate(steps)
+                          if step.name == "Check the runner has Xcode 27" and not step.skip), 0)
+            steps.insert(ready, Step(job, "Resolve Swift package dependencies",
+                                     "swift package resolve\n", "apps/macos"))
         steps[:0] = downloads
 
 
@@ -659,7 +663,10 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
     cwd = repo / step.cwd if step.cwd else repo
     log = logdir / f"{step.job}-{abs(hash(step.run)) % 10**8}.log"
     started = time.monotonic()
-    command = bound_network_commands(step.run) if landing else step.run
+    command = step.run
+    if landing:
+        command = bound_network_commands(command)
+        e["FARCOOLER_LANDING_PYTHON"] = sys.executable
     with (active_step(logdir, step) if landing else contextlib.nullcontext()), open(log, "w") as f:
         # The supervisor owns the step's session, including when the gate dies.
         # It also reaps children before returning a failure to fail-fast callers.

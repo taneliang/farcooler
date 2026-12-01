@@ -19,15 +19,33 @@ cache=${ACTIONLINT_CACHE:-$HOME/.cache/farcooler-actionlint}
 key=$REV-$(shasum -a 256 "$patch_file" | cut -c1-12)
 bin=$cache/$key/actionlint
 
+network() {
+  local seconds=$1
+  shift
+  if [ -n "${FARCOOLER_LANDING_PYTHON:-}" ]; then
+    "$FARCOOLER_LANDING_PYTHON" "$root/scripts/process_guard.py" --network "$seconds" "$@"
+  else
+    "$@"
+  fi
+}
+
 build() {
   [ -x "$bin" ] && return
   local src
   src=$(mktemp -d)
-  git clone -q https://github.com/rhysd/actionlint "$src/s"
-  git -C "$src/s" checkout -q "$REV"
-  git -C "$src/s" apply "$patch_file"
+  git init -q "$src/s"
   mkdir -p "$cache/$key"
-  (cd "$src/s" && go build -o "$bin" ./cmd/actionlint)
+  (
+    cd "$src/s"
+    network 120 git fetch -q --no-tags https://github.com/rhysd/actionlint "$REV"
+    git checkout -q "$REV"
+    git apply "$patch_file"
+    if [ -n "${FARCOOLER_LANDING_PYTHON:-}" ]; then
+      network 300 go mod download
+      export GOPROXY=off
+    fi
+    go build -o "$bin" ./cmd/actionlint
+  )
   rm -rf "$src"
 }
 
