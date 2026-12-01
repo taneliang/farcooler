@@ -17,8 +17,15 @@ use rustix::io::Errno;
 use crate::Fallible;
 use crate::daemon_link::{self, Link};
 
-const LOGIN_LABEL: &str = "com.farcooler.daemon.canary.bootstrap";
-const APP_LABEL: &str = "com.farcooler.daemon.canary";
+// Rehearsal overrides, as for `LABEL`.
+const LOGIN_LABEL: &str = match option_env!("FARCOOLER_REHEARSAL_LOGIN_LABEL") {
+    Some(label) => label,
+    None => "com.farcooler.daemon.canary.bootstrap",
+};
+const APP_LABEL: &str = match option_env!("FARCOOLER_REHEARSAL_APP_LABEL") {
+    Some(label) => label,
+    None => "com.farcooler.daemon.canary",
+};
 const APP_ID: &str = "com.farcooler.FarCooler.canary";
 const CLI: &str = "farcooler-canary";
 const DAEMON: &str = "farcoolerd-canary";
@@ -169,8 +176,20 @@ pub(crate) async fn activate(
     check_app_stopped(&install, &runtime, app.is_some())?;
     let socket = runtime.join("farcoolerd.sock");
     let database = runtime.join("farcooler.db");
-    background.is_loaded()?;
+    let standalone_serving = background.is_loaded()?;
     login.is_loaded()?;
+    // Unless the standalone job already serves this Mac, the app's runner is
+    // what a failed activation has to bring back: no earlier release can.
+    let first_move = app.clone().filter(|_| !standalone_serving);
+    if first_move.is_some()
+        && let Some(refusal) = farcooler_store::read_schema(&database)?.and_then(one_way_refusal)
+    {
+        return Err(refusal.into());
+    }
+    let recovery = first_move.as_deref().map(|app| recovery_command(&install, app));
+    if let Some(command) = &recovery {
+        println!("{}", first_move_notice(command));
+    }
 
     if installed == Some(build) && app.is_none() && !background.changed() && !login.changed() {
         // Recovery also covers an interrupted bootstrap after the current link moved.
@@ -193,8 +212,16 @@ pub(crate) async fn activate(
     }
     check_app_stopped(&install, &runtime, app.is_some())?;
     let reservation = reserve(&runtime, &socket, &database, wait).await?;
-    drain(reservation.link, &socket, &database, reservation.legacy).await?;
+    let before = snapshot_links(&current, &links);
+    let drained = drain(reservation.link, &socket, &database, reservation.legacy).await;
+    // On a first move even a failed stop may leave no runner, so it's
+    // recovered from like any later step.
+    let drained = match drained {
+        Err(error) if first_move.is_none() => return Err(error),
+        other => other,
+    };
     let activation = async {
+        drained?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while job_pid(&install.job())?.is_some() {
             if tokio::time::Instant::now() >= deadline {
@@ -204,7 +231,7 @@ pub(crate) async fn activate(
         }
 
         if let Some(app) = app {
-            unregister_app(&app).await?;
+            probe_app(&app, "unregister", "state:  notRegistered").await?;
         }
         check_app_stopped(&install, &runtime, false)?;
         // Unload before replacing the plist so a retry can bootstrap the
@@ -220,6 +247,15 @@ pub(crate) async fn activate(
         wait_for_job(&install, &socket, BUILD).await
     }.await;
     if let Err(error) = activation {
+        if let (Some(app), Some(command)) = (first_move, recovery) {
+            return Err(match recover_to_app(&install, &app, [&login, &background], &before, &socket).await {
+                Ok(()) => format!("The move failed: {error} The app's runner is back on and answering."),
+                Err(why) => format!(
+                    "The move failed: {error} The app's runner couldn't be turned back on automatically: \
+                     {why} Run this on this Mac:\n  {command}"
+                ),
+            }.into());
+        }
         if let Some(previous) = previous {
             let rollback = async {
                 if login.changed() {
@@ -245,6 +281,132 @@ pub(crate) async fn activate(
     }
     println!("Standalone canary runner build {build} is running.");
     Ok(())
+}
+
+/// Why a failed first move couldn't be undone, if it couldn't. The database
+/// is at the app runner's schema, so a build that raises the oldest schema
+/// allowed to open it past that would lock the app's runner out.
+fn one_way_refusal(schema: farcooler_store::DatabaseSchema) -> Option<String> {
+    if schema.upgrade_here_keeps_its_build() {
+        return None;
+    }
+    let (old, new) = (schema.version, farcooler_store::DatabaseSchema::here());
+    Some(format!(
+        "Nothing was changed. A failed move couldn't be undone automatically: this build upgrades the \
+         runner database from schema {old} to {new}, and the app's runner can't open it after that. \
+         Update Far Cooler Canary to a build that uses schema {new}, open it once, quit it, and run \
+         this again."
+    ))
+}
+
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// The one line that puts the app's runner back by hand, whatever state an
+/// interrupted move left behind. It also stops the next login from starting
+/// the standalone runner.
+fn recovery_command(install: &Install, app: &Path) -> String {
+    format!(
+        "launchctl bootout {}; rm -f {}; FARCOOLER_SERVICE_PROBE=register {}",
+        install.job(),
+        shell_quote(&install.login_plist_path().to_string_lossy()),
+        shell_quote(&app.join("Contents/MacOS/FarCooler").to_string_lossy()),
+    )
+}
+
+fn first_move_notice(command: &str) -> String {
+    format!(
+        "This moves the runner out of Far Cooler Canary for the first time. If the new runner fails, \
+         the installer turns the app's runner back on by itself. Keep this command. If the runner still \
+         doesn't answer, run it on this Mac:\n  {command}"
+    )
+}
+
+/// Where each link pointed, or `None` where there was none.
+type Snapshot = Vec<(PathBuf, Option<PathBuf>)>;
+
+fn snapshot_links(current: &Path, links: &[(PathBuf, &str)]) -> Snapshot {
+    std::iter::once(current).chain(links.iter().map(|(link, _)| link.as_path()))
+        .map(|link| (link.to_owned(), fs::read_link(link).ok()))
+        .collect()
+}
+
+/// Take the standalone runner back off this account: its LaunchAgents, its
+/// selected release, and the links, which go back where they pointed. The
+/// release itself stays for any process that already runs from it.
+fn remove_standalone_files(install: &Install, before: &Snapshot) -> Vec<String> {
+    let remove = |path: &Path| match fs::remove_file(path) {
+        Err(err) if err.kind() != ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    };
+    let plists = [install.login_plist_path(), install.plist_path()];
+    let removed = plists.iter().map(|path| (path, remove(path)));
+    let restored = before.iter().map(|(link, target)| (link, match target {
+        Some(target) => atomic_link(link, target),
+        None => remove(link),
+    }));
+    removed.chain(restored)
+        .filter_map(|(path, result)| result.err().map(|err| format!("{}: {err}.", path.display())))
+        .collect()
+}
+
+async fn register_app(app: &Path, pause: Duration) -> Fallible {
+    let mut attempt = 1;
+    loop {
+        let result = probe_app(app, "register", "state:  registered").await;
+        // macOS can refuse a registration made right after an unregister.
+        // One that waits for a person's approval won't change by asking again.
+        match result {
+            Err(error) if attempt < 3 && !error.to_string().contains("awaitingApproval") => {}
+            other => return other,
+        }
+        attempt += 1;
+        tokio::time::sleep(pause).await;
+    }
+}
+
+/// Wait for the app bundle's own build to answer.
+async fn wait_for_app(app: &Path, socket: &Path) -> Fallible {
+    let expected = version_of(&app.join("Contents/Resources/farcooler"))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(Ok(link)) = tokio::time::timeout(Duration::from_secs(1), daemon_link::dial(socket)).await
+            && same_build(link.daemon_build(), &expected)
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(POLL).await;
+    }
+    Err("The app's runner didn't answer.".into())
+}
+
+/// Every step runs even after one fails; what decides is whether the app's
+/// runner is registered and answering at the end.
+async fn recover_to_app(
+    install: &Install, app: &Path, agents: [&LaunchAgent; 2], before: &Snapshot, socket: &Path,
+) -> Result<(), String> {
+    eprintln!("The move failed. Turning the app's runner back on.");
+    let mut errors = Vec::new();
+    for agent in agents {
+        if let Err(error) = agent.bootout() {
+            errors.push(error.to_string());
+        }
+    }
+    // A new runner that's still exiting holds the lock the old one needs.
+    if let Err(error) = wait_for_runtime_stop(socket).await {
+        errors.push(error.to_string());
+    }
+    errors.extend(remove_standalone_files(install, before));
+    let registered = register_app(app, Duration::from_secs(2)).await;
+    let restored = match registered {
+        Ok(()) => wait_for_app(app, socket).await,
+        error => error,
+    };
+    restored.map_err(|error| {
+        errors.push(error.to_string());
+        errors.join(" ")
+    })
 }
 
 fn release_build(path: &Path) -> Option<u64> {
@@ -300,13 +462,15 @@ fn check_app_stopped(install: &Install, runtime: &Path, migrating: bool) -> Fall
     Ok(())
 }
 
-async fn unregister_app(app: &Path) -> Fallible {
+/// Ask the app to register or unregister its LaunchAgent, and require the
+/// state it reports back.
+async fn probe_app(app: &Path, action: &str, expected: &str) -> Fallible {
     let output = tokio::time::timeout(Duration::from_secs(15), tokio::process::Command::new(
         app.join("Contents/MacOS/FarCooler")
-    ).env("FARCOOLER_SERVICE_PROBE", "unregister").kill_on_drop(true).output()).await??;
-    let state = success(output, "unregister the app's LaunchAgent")?;
-    if !state.lines().any(|line| line == "state:  notRegistered") {
-        return Err(format!("The app's LaunchAgent was not unregistered. App response: {}", state.trim()).into());
+    ).env("FARCOOLER_SERVICE_PROBE", action).kill_on_drop(true).output()).await??;
+    let state = success(output, &format!("{action} the app's LaunchAgent"))?;
+    if !state.lines().any(|line| line == expected) {
+        return Err(format!("The app's LaunchAgent didn't {action}. App response: {}", state.trim()).into());
     }
     Ok(())
 }
@@ -502,7 +666,11 @@ fn publish_links(links: &[(PathBuf, &str)], current: &Path) -> Fallible {
 }
 
 fn installed_version(current: &Path) -> Result<String, Box<dyn std::error::Error>> {
-    let output = Command::new(current.join(CLI)).arg("--version").output()?;
+    version_of(&current.join(CLI))
+}
+
+fn version_of(cli: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let output = Command::new(cli).arg("--version").output()?;
     let version = success(output, "read installed CLI version")?;
     Ok(version.split_whitespace().last().ok_or("Installed CLI returned no version.")?.to_owned())
 }

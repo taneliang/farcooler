@@ -117,6 +117,13 @@ impl DatabaseSchema {
         self.version > CURRENT_SCHEMA_VERSION
     }
 
+    /// Whether the build that runs this database now can still open it after
+    /// this build has migrated it, taking that build's schema to be the
+    /// database's. For a move that has to be able to go back.
+    pub fn upgrade_here_keeps_its_build(&self) -> bool {
+        self.version == 0 || self.version >= CURRENT_SCHEMA_VERSION || COMPATIBLE_DOWN_TO <= self.version
+    }
+
     /// The schema this build writes.
     pub fn here() -> u32 {
         CURRENT_SCHEMA_VERSION

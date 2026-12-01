@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Rehearse a Mac's first move off the app, including one that fails (ov-1572).
+
+Everything lives in a scratch HOME under scratch launchd labels, so it can run
+on a Mac whose real runner is working. Build the new runner with those labels
+and a target directory of its own, then run:
+
+    export CARGO_TARGET_DIR="$FARCOOLER_SCRATCH/rehearsal-target"
+    FARCOOLER_CHANNEL=canary \\
+    FARCOOLER_REHEARSAL_STANDALONE_LABEL=com.farcooler.rehearsal.standalone \\
+    FARCOOLER_REHEARSAL_LOGIN_LABEL=com.farcooler.rehearsal.bootstrap \\
+    FARCOOLER_REHEARSAL_APP_LABEL=com.farcooler.rehearsal.app \\
+        cargo build -p farcooler-cli -p farcooler-daemon --bins
+    python3 scripts/mac-runner-first-move-rehearsal.py \\
+        "/Applications/Far Cooler Canary.app" "$CARGO_TARGET_DIR/debug"
+
+The app bundle is only read: its CLI and daemon are copied. The fixture's app
+executable stands in for ServiceManagement by loading and unloading a plist
+like the one in the bundle, so SMAppService itself is not exercised here.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import plistlib
+import runpy
+import shutil
+import socket
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+HANDOFF = runpy.run_path(str(ROOT / "scripts/mac-runner-handoff-test.py"))
+run, environment = HANDOFF["run"], HANDOFF["environment"]
+RUNTIME, RESOURCES = HANDOFF["RUNTIME"], HANDOFF["APP_RESOURCES"]
+STANDALONE = "com.farcooler.rehearsal.standalone"
+BOOTSTRAP = "com.farcooler.rehearsal.bootstrap"
+APP = "com.farcooler.rehearsal.app"
+UID = os.getuid()
+HIDDEN = []  # (path, replacement) pairs kept out of the log
+STARTED = time.monotonic()
+
+
+def log(text):
+    for path, name in HIDDEN:
+        text = text.replace(path, name)
+    print(f"[{time.monotonic() - STARTED:7.2f}s] {text}", flush=True)
+
+
+def loaded(job):
+    return run("/bin/launchctl", "print", job, check=False).returncode == 0
+
+
+def job_pid(job):
+    out = run("/bin/launchctl", "print", job, check=False).stdout
+    return next((int(line.split()[-1]) for line in out.splitlines() if line.strip().startswith("pid = ")), None)
+
+
+def wait(what, ready, seconds=20):
+    end = time.monotonic() + seconds
+    while not (value := ready()):
+        if time.monotonic() >= end:
+            raise RuntimeError(f"Timed out waiting for {what}")
+        time.sleep(0.1)
+    return value
+
+
+def peer_pid(endpoint):
+    """Who accepts on the socket. Connecting never starts a runner; a CLI call would."""
+    with socket.socket(socket.AF_UNIX) as peer:
+        try:
+            peer.connect(str(endpoint))
+            return peer.getsockopt(0, 2)  # SOL_LOCAL, LOCAL_PEERPID
+        except OSError:
+            return None
+
+
+class Watch:
+    """Sample the socket to time how long no runner accepts on it."""
+
+    def __init__(self, endpoint):
+        self.endpoint, self.samples, self.done = endpoint, [], threading.Event()
+        self.thread = threading.Thread(target=self.sample)
+
+    def sample(self):
+        while not self.done.is_set():
+            self.samples.append((time.monotonic(), peer_pid(self.endpoint)))
+            self.done.wait(0.05)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.done.set()
+        self.thread.join()
+
+    def outage(self, old):
+        """From the last answer by `old` to the first answer by anyone else."""
+        last = max(t for t, pid in self.samples if pid == old)
+        return next(t for t, pid in self.samples if t > last and pid not in (None, old)) - last
+
+
+def data_folder(runtime):
+    """The data folder as it stands: file count, and the database's identity."""
+    files = [p for p in runtime.rglob("*") if stat.S_ISREG(p.lstat().st_mode)]
+    database = runtime / "farcooler.db"
+    with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True) as conn:
+        dump = "\n".join(conn.iterdump())
+        meta = dict(conn.execute("SELECT key, value FROM meta"))
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        rows = {t: hashlib.sha256(repr(conn.execute(f'SELECT * FROM "{t}"').fetchall()).encode()).hexdigest()
+                for t in tables}
+    sidecars = {name: hashlib.sha256((runtime / name).read_bytes()).hexdigest()
+                for name in ("farcooler.db", "farcooler.db-wal") if (runtime / name).exists()}
+    return dict(files=sorted(str(p.relative_to(runtime)) for p in files), inode=database.stat().st_ino,
+                bytes=sidecars, dump=hashlib.sha256(dump.encode()).hexdigest(), rows=rows,
+                schema=meta.get("schema_version"), floor=meta.get("compatible_down_to"))
+
+
+def describe(label, state):
+    hashes = ", ".join(f"{name} sha256 {digest[:16]}" for name, digest in state["bytes"].items())
+    log(f"Data folder {label}: {len(state['files'])} files; database inode {state['inode']}; {hashes}; "
+        f"contents (SQL dump) sha256 {state['dump'][:16]}; schema {state['schema']}, floor {state['floor']}")
+
+
+def compare(before, after, labels):
+    added = sorted(set(after["files"]) - set(before["files"]))
+    removed = sorted(set(before["files"]) - set(after["files"]))
+    changed = sorted(t for t in set(before["rows"]) | set(after["rows"])
+                     if before["rows"].get(t) != after["rows"].get(t))
+    log(f"  {labels}: file count {len(before['files'])} -> {len(after['files'])}; added {added or 'none'}; "
+        f"removed {removed or 'none'}; database bytes {'identical' if before['bytes'] == after['bytes'] else 'differ'}; "
+        f"tables with changed rows: {', '.join(changed) or 'none'}")
+    assert before["inode"] == after["inode"], "the database file was replaced"
+    assert (before["schema"], before["floor"]) == (after["schema"], after["floor"]), "the schema moved"
+    assert not removed or all(name.endswith(("-wal", "-shm")) for name in removed), removed
+
+
+def fixture_app(source, home, domain):
+    """Copies of the app's runner, in a bundle whose agent has a scratch label."""
+    bundle = home / "Far Cooler Canary.app"
+    resources = bundle / RESOURCES
+    resources.mkdir(parents=True)
+    info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
+    info["FarCoolerAgentLabel"] = APP
+    (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+    for name in ("farcoolerd", "farcooler"):
+        shutil.copy(source / RESOURCES / name, resources / name)
+        run("/usr/bin/codesign", "-f", "-s", "-", resources / name)
+    # The shipped agent's keys. BundleProgram resolves only under SMAppService,
+    # and HOME must be set or launchd would hand the daemon the real one.
+    agent = plistlib.loads((source / "Contents/Library/LaunchAgents/com.farcooler.daemon.canary.plist").read_bytes())
+    del agent["BundleProgram"]
+    output = str(home / "app-runner.log")
+    agent.update(Label=APP, ProgramArguments=[str(resources / "farcoolerd")], StandardOutPath=output,
+                 StandardErrorPath=output, EnvironmentVariables=dict(
+                     HOME=str(home), PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"))
+    plist = home / "app-agent.plist"
+    plist.write_bytes(plistlib.dumps(agent))
+    probe = bundle / "Contents/MacOS/FarCooler"
+    probe.parent.mkdir()
+    # Each call also snapshots the data folder: at unregister the old runner has
+    # stopped and the new one hasn't started; at register, the reverse.
+    probe.write_text(f"""#!/bin/sh
+echo "$FARCOOLER_SERVICE_PROBE" >> '{home}/probe.log'
+'{sys.executable}' '{__file__}' --snapshot '{home}' "$FARCOOLER_SERVICE_PROBE"
+case "$FARCOOLER_SERVICE_PROBE" in
+unregister) /bin/launchctl bootout {domain}/{APP}; echo "state:  notRegistered" ;;
+register) /bin/launchctl bootstrap {domain} '{plist}' && echo "state:  registered" ;;
+*) exit 1 ;;
+esac
+""")
+    probe.chmod(0o700)
+    return bundle, plist
+
+
+def rehearse(source, profile, temp, home, feed):
+    env = environment(home)
+    gui = f"gui/{UID}"
+    domain = gui if loaded(gui) else f"user/{UID}"
+    app_job, job, login_job = f"{domain}/{APP}", f"user/{UID}/{STANDALONE}", f"{gui}/{BOOTSTRAP}"
+    app, app_plist = fixture_app(source, home, domain)
+    old_cli = app / RESOURCES / "farcooler"
+    new_cli = home / ".local/bin/farcooler-canary"
+    new_cli.parent.mkdir(parents=True)
+    new_cli.symlink_to(old_cli)
+    new_cli.with_name("farcoolerd-canary").symlink_to(app / RESOURCES / "farcoolerd")
+    runtime = home / RUNTIME
+    endpoint = runtime / "farcoolerd.sock"
+    release_root = home / ".local/share/farcooler-runner-canary"
+    plists = [home / f"Library/LaunchAgents/{label}.plist" for label in (STANDALONE, BOOTSTRAP)]
+    server = None
+
+    def installer(label):
+        process = subprocess.Popen(["/bin/bash", str(feed.installer), "--migrate-app", str(app)], env=env,
+                                   text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        lines = []
+        for line in process.stdout:
+            lines.append(line)
+            log(f"  {label} installer: {line.rstrip()}")
+        return process.wait(timeout=10), "".join(lines)
+
+    def old_answers():
+        pid = job_pid(app_job)
+        return pid if pid and peer_pid(endpoint) == pid else None
+
+    try:
+        log(f"App build {plistlib.loads((app / 'Contents/Info.plist').read_bytes())['CFBundleVersion']}: "
+            f"{run(old_cli, '--version', env=env).stdout.strip()}; new build: "
+            f"{run(profile / 'farcooler', '--version', env=env).stdout.strip()}")
+        log(f"Old runner under launchd as {app_job}; scratch HOME {home}")
+        run("/bin/launchctl", "bootstrap", domain, app_plist, env=env)
+        wait("the old runner", old_answers)
+
+        repo = home / "repo"
+        repo.mkdir()
+        run("git", "-C", repo, "init", "-b", "main", env=env)
+        run("git", "-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "--allow-empty", "-m", "initial", env=env)
+        run(old_cli, "root", "add", home.resolve(), env=env)
+        run(old_cli, "repo", "register", repo.resolve(), env=env)
+        run(old_cli, "workspace", "create", "repo", "--name", "Keep", "--prefix", "keep", env=env)
+        tree = json.loads(run(old_cli, "--json", "worktree", "create", "repo", "keep-tree",
+                                         "--branch", "keep-tree", "--workspace", "Keep", env=env).stdout)
+        install_id = (runtime / "install-id").read_text().strip()
+        server = f"farcooler-{install_id}"
+        run(old_cli, "terminal", "create", tree["id"], "--preset", "shell", env=env)
+
+        def panes():
+            return run("tmux", "-L", server, "list-panes", "-a", "-F", "#{pane_id} pid #{pane_pid}",
+                       env=env).stdout.strip()
+
+        # A stand-in agent: a long-lived process in the pane that keeps working.
+        beat, agent_pid = home / "agent.beat", home / "agent.pid"
+        pane = panes().split()[0]
+        run("tmux", "-L", server, "send-keys", "-t", pane,
+            f"sh -c 'echo $$ > {agent_pid}; while :; do echo . >> {beat}; sleep 0.2; done'", "Enter", env=env)
+        wait("the stand-in agent", lambda: beat.exists() and agent_pid.exists())
+        agent = int(agent_pid.read_text())
+        terminals = panes()
+        log(f"tmux panes: {terminals}; stand-in agent pid {agent}")
+
+        def survived(when):
+            assert panes() == terminals, (panes(), terminals)
+            os.kill(agent, 0)
+            count = beat.stat().st_size
+            wait("the agent to keep working", lambda: beat.stat().st_size > count, 5)
+            assert int(agent_pid.read_text()) == agent
+            assert "Keep" in run(old_cli, "--json", "workspace", "list", env=env).stdout
+            assert tree["id"] in run(old_cli, "--json", "worktree", "list", env=env).stdout
+            log(f"{when}: same tmux panes ({terminals}), agent pid {agent} alive and still writing; "
+                "workspace and worktree listed")
+
+        def untouched(old):
+            assert old_answers() == old, "the old runner was disturbed"
+            assert not (release_root / "current").is_symlink()
+            assert not any(path.exists() for path in plists)
+            assert not (home / "probe.log").exists()
+            assert new_cli.readlink() == old_cli
+
+        old = old_answers()
+        log("PHASE 1: a build the app's runner couldn't read after the move is refused")
+        database = runtime / "farcooler.db"
+        schema = int(data_folder(runtime)["schema"])
+
+        def set_schema(value):
+            with sqlite3.connect(database, timeout=10) as conn:
+                conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(value),))
+
+        HANDOFF["publish"](feed, 899999, profile)
+        # Make the database look one schema older than the new build writes.
+        set_schema(schema - 1)
+        try:
+            code, output = installer("one-way")
+        finally:
+            set_schema(schema)
+        assert code and "Nothing was changed. A failed move couldn't be undone automatically" in output, output
+        untouched(old)
+        log(f"Refused with the old runner (pid {old}) untouched: no release selected, no plist, app never asked")
+
+        log("PHASE 2: the new runner never answers within its 30 seconds")
+        hung_source = temp / "hung.c"
+        marker = home / "hung.pid"
+        hung_source.write_text('#include <stdio.h>\n#include <unistd.h>\nint main(void) {\n'
+                               f'  FILE *f = fopen("{marker}", "w"); fprintf(f, "%d", getpid()); fclose(f);\n'
+                               '  for (;;) pause();\n}\n')
+        hung = temp / "hung-daemon"
+        run("/usr/bin/cc", hung_source, "-o", hung)
+        run("/usr/bin/codesign", "-f", "-s", "-", hung)
+        feed.publish(900000, profile / "farcooler", hung, profile / "farcooler-lfs-filter")
+        describe("while the old runner serves, before the move", data_folder(runtime))
+        began = time.monotonic()
+        with Watch(endpoint) as watch:
+            code, output = installer("failing")
+            # Nothing runs between the installer and this but the wait.
+            restored = wait("the old runner to answer again", old_answers)
+            time.sleep(0.2)
+        took = time.monotonic() - began
+        assert code and "The app's runner is back on and answering." in output, output
+        notice = "This moves the runner out of Far Cooler Canary for the first time."
+        command = (f"launchctl bootout {job}; rm -f '{plists[1]}'; "
+                   f"FARCOOLER_SERVICE_PROBE=register '{app.resolve()}/Contents/MacOS/FarCooler'")
+        assert notice in output and command in output, output
+        assert output.index(command) < output.index("The move failed")
+        assert marker.is_file(), "launchd never started the hung runner"
+        assert took >= 30, took
+        assert (home / "probe.log").read_text().split() == ["unregister", "register"]
+        assert restored != old
+        assert not loaded(job) and not loaded(login_job)
+        assert not (release_root / "current").is_symlink()
+        assert not any(path.exists() for path in plists)
+        assert new_cli.readlink() == old_cli
+        log(f"OLD RUNNER ANSWERING AGAIN: {app_job} pid {restored} (was {old}), with no person involved")
+        log(f"DOWNTIME, failed move: {watch.outage(old):.1f}s with no runner accepting connections "
+            f"(installer ran {took:.1f}s)")
+        assert run(old_cli, "status", env=env).returncode == 0
+        assert (runtime / "install-id").read_text().strip() == install_id
+        survived("After the failed move")
+        stopped = json.loads((home / "snapshot-unregister.json").read_text())
+        resumed = json.loads((home / "snapshot-register.json").read_text())
+        describe("with the old runner stopped, before the new one", stopped)
+        describe("after the failed new one, before the old restarts", resumed)
+        compare(stopped, resumed, "across the failed new runner")
+        assert stopped["bytes"] == resumed["bytes"] and stopped["dump"] == resumed["dump"]
+        describe("after recovery", data_folder(runtime))
+
+        log("PHASE 3: the same Mac then moves with a good build")
+        before = restored
+        (home / "snapshot-unregister.json").unlink()
+        HANDOFF["publish"](feed, 900001, profile)
+        with Watch(endpoint) as watch:
+            code, output = installer("good")
+            assert code == 0 and "build 900001 is running" in output, output
+            time.sleep(0.2)
+        new = job_pid(job)
+        assert new and peer_pid(endpoint) == new and not loaded(app_job)
+        log(f"DOWNTIME, successful move: {watch.outage(before):.1f}s; {job} pid {new} answers")
+        assert (runtime / "install-id").read_text().strip() == install_id
+        survived("After the successful move")
+        stopped = json.loads((home / "snapshot-unregister.json").read_text())
+        after = data_folder(runtime)
+        describe("with the old runner stopped, before the good move", stopped)
+        describe("with the new runner serving", after)
+        compare(stopped, after, "old runner stopped -> new runner serving")
+        # The migration question, answered by what happened: the new build
+        # opened the app build's database and ran no migration.
+        assert int(after["schema"]) == schema
+        log(f"SCHEMA: the app's runner and the new build both use schema {schema}; no migration ran")
+        log("PASS")
+    except BaseException:
+        runner_log = home / "app-runner.log"
+        if runner_log.exists():
+            log(f"old runner log tail:\n{runner_log.read_text()[-3000:]}")
+        raise
+    finally:
+        for target in (login_job, job, app_job):
+            run("/bin/launchctl", "bootout", target, check=False)
+        for target in (login_job, job, app_job):
+            wait(f"{target} to unload", lambda target=target: not loaded(target))
+        if server:
+            run("tmux", "-L", server, "kill-server", env=env, check=False)
+
+
+def main():
+    if sys.argv[1:2] == ["--snapshot"]:
+        home, action = pathlib.Path(sys.argv[2]), sys.argv[3]
+        state = data_folder(home / RUNTIME)
+        (home / f"snapshot-{action}.json").write_text(json.dumps(state))
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=pathlib.Path)
+    parser.add_argument("profile", type=pathlib.Path)
+    args = parser.parse_args()
+    profile = args.profile.resolve()
+    built = (profile / "farcooler").read_bytes()
+    # A CLI without the scratch labels would act on this account's real jobs.
+    if any(label.encode() not in built for label in (STANDALONE, BOOTSTRAP, APP)) or any(
+            label in built for label in (b"com.farcooler.daemon.canary.standalone",
+                                         b"com.farcooler.daemon.canary.bootstrap")):
+        raise SystemExit("Build the CLI with the three rehearsal labels first. See this script's help.")
+    jobs = [f"{domain}/{UID}/{label}" for domain in ("user", "gui") for label in (STANDALONE, BOOTSTRAP, APP)]
+    if UID == 0 or any(loaded(job) for job in jobs):
+        raise SystemExit("Run as a regular Mac user with the rehearsal's jobs unloaded.")
+    agents = pathlib.Path.home() / "Library/LaunchAgents"
+
+    def real_account():
+        """Read only: what this rehearsal must leave exactly as it was."""
+        return (sorted((p.name, p.stat().st_mtime_ns) for p in agents.glob("*")),
+                job_pid(f"gui/{UID}/com.farcooler.daemon.canary"),
+                loaded(f"user/{UID}/com.farcooler.daemon.canary.standalone"))
+
+    before = real_account()
+    with tempfile.TemporaryDirectory(dir=os.environ.get("FARCOOLER_SCRATCH")) as temp:
+        temp = pathlib.Path(temp)
+        # Only this alias is outside scratch: sun_path can't fit the socket's
+        # name beneath the scratch directory.
+        short = pathlib.Path("/tmp") / ("f" + uuid.uuid4().hex[:6])
+        short.symlink_to(temp, target_is_directory=True)
+        HIDDEN.extend([(str(temp.resolve()), "$SCRATCH"), (str(temp), "$SCRATCH"),
+                       ("/private" + str(short), "$SCRATCH"), (str(short), "$SCRATCH"),
+                       (str(profile), "$BUILD"), (str(pathlib.Path.home()), "~"), (f"/{UID}/", "/$UID/")])
+        try:
+            feed = runpy.run_path(str(ROOT / "scripts/mac-runner-package-test.py"))["FixtureFeed"](temp)
+            rehearse(args.app.resolve(), profile, temp, short / "m", feed)
+        finally:
+            short.unlink()
+            after = real_account()
+            same = before == after
+            log(f"Real account unchanged (~/Library/LaunchAgents names and times, the app agent's pid, "
+                f"no real standalone job): {same}")
+            assert same, (before, after)
+
+
+if __name__ == "__main__":
+    main()

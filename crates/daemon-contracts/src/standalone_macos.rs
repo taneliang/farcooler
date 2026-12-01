@@ -3,7 +3,13 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub const LABEL: &str = "com.farcooler.daemon.canary.standalone";
+/// `scripts/mac-runner-first-move-rehearsal.py` compiles in scratch labels so
+/// it can run beside a real runner. Read at compile time only: no shipped
+/// build can be pointed at another job.
+pub const LABEL: &str = match option_env!("FARCOOLER_REHEARSAL_STANDALONE_LABEL") {
+    Some(label) => label,
+    None => "com.farcooler.daemon.canary.standalone",
+};
 pub const INSTALL_LOCK: &str = "activate.lock";
 
 pub fn install_root(home: &Path) -> PathBuf {

@@ -151,6 +151,100 @@ fn standalone_migration_refuses_a_running_app_for_the_same_runtime() {
     let app = File::create(runtime.join("app.sock.lock")).unwrap();
     app.lock().unwrap();
     assert!(app_owns_runtime(runtime).unwrap());
+    // Closing alone can lag: a test spawning a process on another thread
+    // shares this descriptor until its child execs.
+    app.unlock().unwrap();
     drop(app);
     assert!(!app_owns_runtime(runtime).unwrap());
+}
+
+#[test]
+fn standalone_first_move_prints_its_one_recovery_command() {
+    let install = Install { home: "/Users/it's me".into(), root: "/unused".into(), domain: "user/501".into() };
+    let app = Path::new("/Applications/Far Cooler Canary.app");
+    let command = recovery_command(&install, app);
+    assert_eq!(command, format!(
+        "launchctl bootout user/501/{LABEL}; \
+         rm -f '/Users/it'\\''s me/Library/LaunchAgents/{LOGIN_LABEL}.plist'; \
+         FARCOOLER_SERVICE_PROBE=register '/Applications/Far Cooler Canary.app/Contents/MacOS/FarCooler'"
+    ));
+    assert_eq!(first_move_notice(&command), format!(
+        "This moves the runner out of Far Cooler Canary for the first time. If the new runner fails, \
+         the installer turns the app's runner back on by itself. Keep this command. If the runner still \
+         doesn't answer, run it on this Mac:\n  {command}"
+    ));
+}
+
+#[test]
+fn standalone_first_move_refuses_an_upgrade_the_app_could_not_read() {
+    let here = farcooler_store::DatabaseSchema::here();
+    let at = |version| farcooler_store::DatabaseSchema { version, compatible_down_to: None };
+    assert_eq!(one_way_refusal(at(here)), None);
+    let refusal = one_way_refusal(at(here - 1)).unwrap();
+    assert_eq!(refusal, format!(
+        "Nothing was changed. A failed move couldn't be undone automatically: this build upgrades the \
+         runner database from schema {} to {here}, and the app's runner can't open it after that. \
+         Update Far Cooler Canary to a build that uses schema {here}, open it once, quit it, and run \
+         this again.", here - 1
+    ));
+}
+
+/// A stand-in for the app executable that answers the register probe.
+fn fake_app(dir: &Path, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let app = dir.join("Fixture.app");
+    let exe = app.join("Contents/MacOS/FarCooler");
+    fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    fs::write(&exe, format!("#!/bin/sh\n[ \"$FARCOOLER_SERVICE_PROBE\" = register ] || exit 9\n{script}\n")).unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+    app
+}
+
+#[tokio::test]
+async fn standalone_first_move_recovery_retries_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen");
+    // SMAppService can refuse a registration made right after an unregister.
+    let app = fake_app(dir.path(), &format!(
+        "if [ -e '{0}' ]; then echo 'state:  registered'; else : > '{0}'; echo 'state:  notRegistered'; fi",
+        seen.display()
+    ));
+    register_app(&app, Duration::from_millis(10)).await.unwrap();
+}
+
+#[tokio::test]
+async fn standalone_first_move_recovery_does_not_accept_an_unapproved_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = fake_app(dir.path(), "echo 'state:  awaitingApproval'");
+    let error = register_app(&app, Duration::from_millis(10)).await.unwrap_err();
+    assert!(error.to_string().contains("awaitingApproval"), "{error}");
+}
+
+#[test]
+fn standalone_first_move_recovery_removes_the_half_made_install() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().to_owned();
+    let install = Install { root: install_root(&home), home, domain: "user/999".into() };
+    let current = install.root.join("current");
+    let links = install.links();
+    // Before the move: the CLI links point into the app, and one is absent.
+    for (link, binary) in &links[..2] {
+        atomic_link(link, &Path::new("/Applications/Old.app").join(binary)).unwrap();
+    }
+    let before = snapshot_links(&current, &links);
+    atomic_link(&current, Path::new("releases/2-new")).unwrap();
+    publish_links(&links, &current).unwrap();
+    write_plist(&install.plist_path(), b"new", false).unwrap();
+    write_plist(&install.login_plist_path(), b"new", false).unwrap();
+
+    let errors = remove_standalone_files(&install, &before);
+
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(fs::symlink_metadata(&current).is_err(), "no release stays selected");
+    assert!(!install.plist_path().exists() && !install.login_plist_path().exists(),
+        "nothing may start the failed runner at the next login");
+    for (link, binary) in &links[..2] {
+        assert_eq!(fs::read_link(link).unwrap(), Path::new("/Applications/Old.app").join(binary));
+    }
+    assert!(fs::symlink_metadata(&links[2].0).is_err());
 }
