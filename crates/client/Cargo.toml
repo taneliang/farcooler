@@ -134,6 +134,8 @@ libc.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+# `phone_path_tests` ends stragglers with `kill`, on every platform that runs the tests (ov-1599).
+libc.workspace = true
 # A software key signs as the Secure Enclave would, for the step-up tests (ov-856).
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 # `test-util` for tokio's pausable clock: the foreground probe's deadline
