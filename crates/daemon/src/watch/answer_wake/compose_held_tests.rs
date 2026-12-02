@@ -342,6 +342,37 @@ async fn a_command_is_held_through_a_registry_written_in_place() {
     assert!(si.log().contains("COMMAND /init"), "{}", si.log());
 }
 
+/// A retry whose process read misses its deadline (a loaded runner's slow
+/// `ps`) is not the agent gone: the command stays held, and is typed on the
+/// next try that reads (ov-1576). Given up at the first miss, it was never
+/// typed: the stand-in logged only its modes, as CI run 46180652734 saw.
+#[tokio::test]
+async fn a_command_is_held_through_a_process_read_that_misses_its_deadline() {
+    let b = board().await;
+    b.watcher.with_timing(|t| t.held_retry = Duration::from_secs(3600));
+    let (agent, si) = idle_claude(&b).await;
+    rows_open(&b, agent.id);
+    si.show("working").await;
+    b.screen_with(agent.id, "esc to interrupt").await;
+    b.doing(agent.id, AgentActivity::Working).await;
+    let _hook = hook_on_submit(&b, &si);
+    assert_eq!(b.watcher.compose_into(agent.id, "/init", &[]).await.expect("held"), Turn::During);
+    si.show("idle").await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    let pid_file = si.control.with_extension("ps-pid");
+    let told = tokio::time::timeout(
+        Duration::from_secs(5),
+        super::STALLED_PS.scope(("args=", pid_file), b.watcher.tell_held_once_for_test(agent.id)),
+    )
+    .await
+    .expect("a try returns while ps is stalled");
+    assert!(told, "given up at the first miss: {:?}", not_sent(agent.id));
+    assert!(b.svc.store.holds_compose(agent.id).unwrap());
+    nothing_typed(&si);
+    assert!(!b.watcher.tell_held_once_for_test(agent.id).await);
+    assert!(si.log().contains("COMMAND /init"), "{}", si.log());
+}
+
 /// The registry file of the one claude stand-in `si` is.
 fn registry_of(si: &StandIn) -> PathBuf {
     let sessions = si.control.parent().unwrap().join("config").join("sessions");

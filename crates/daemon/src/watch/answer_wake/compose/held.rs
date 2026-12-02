@@ -71,7 +71,7 @@ pub(crate) const TORN_FOR: Duration = Duration::from_secs(10);
 /// on a registry read that finds no live claude, and the held message is
 /// then given up. `TORN` is here for `TORN_FOR`, which `tell_held_once`
 /// counts.
-const STILL_HELD: &[&str] = &[HOLD, TORN, "draft", "typing", "prompt"];
+const STILL_HELD: &[&str] = &[HOLD, TORN, super::super::PROCESS_UNREADABLE, "draft", "typing", "prompt"];
 
 /// The panes with a teller running, each pane's slot, and whether the line
 /// kept across a restart has been picked up.
@@ -221,7 +221,11 @@ impl Watcher {
             }
             let files: Vec<PathBuf> = hold.files.iter().map(PathBuf::from).collect();
             let mut tried = self.compose_checked(id, &hold.text, &hold.images, &files).await;
-            if matches!(tried, Err(DomainError::Conflict { what: TORN })) {
+            // A registry caught mid-write, or a process read that missed its
+            // deadline, passes on its own: tried again for `torn_cap`, then
+            // given up (ov-1576: a loaded runner's slow `ps` gave a held
+            // command up as `process_unreadable` at its first miss).
+            if matches!(tried, Err(DomainError::Conflict { what: TORN | super::super::PROCESS_UNREADABLE })) {
                 if self.torn_for(id, true) >= self.timing().torn_cap {
                     tried = Err(DomainError::Conflict { what: "unconfirmable" });
                 }
