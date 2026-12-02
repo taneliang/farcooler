@@ -5,10 +5,26 @@ use farcooler_protocol::workflow_config::AdapterConfiguration;
 use farcooler_store::workflow_publication::{Configuration, notification_configuration_pin, runs_the_same};
 
 fn carries_progress(previous: &Configuration, current: &Configuration) -> bool {
-    if previous.adapter != current.adapter || previous.notifications != current.notifications {
-        return false;
-    }
+    if previous.notifications != current.notifications { return false; }
     let mut definition = previous.definition.clone();
+    match (&previous.adapter, &current.adapter) {
+        (old, new) if old == new => {}
+        // The build seed only warms the cache a builder starts from, after a landing; it changes nothing a run's
+        // steps do. Turning it on must not restart every run in flight (ov-1552). Steps name their configuration
+        // by its digest, so that digest moves with the seed.
+        (Some(AdapterConfiguration::Coding(old)), Some(AdapterConfiguration::Coding(new))) => {
+            let mut seeded = old.clone();
+            seeded.dependency_seed = new.dependency_seed.clone();
+            if &seeded != new { return false; }
+            let (from, to) = (old.pin(), new.pin());
+            let steps = definition.stages.iter_mut()
+                .chain(definition.groups.values_mut().flat_map(|group| group.steps.iter_mut()));
+            for argument in steps.flat_map(|step| step.operation.arguments.iter_mut()) {
+                if *argument == from { argument.clone_from(&to); }
+            }
+        }
+        _ => return false,
+    }
     definition.start_policy = current.definition.start_policy.clone();
     definition.limits = current.definition.limits.clone();
     definition.send_backs = current.definition.send_backs;
@@ -254,19 +270,77 @@ impl Runtime {
         let Some(current) = self.store.workflow_configuration(workspace)? else { return Ok(false) };
         let Some(state) = self.state(workspace)? else { return Ok(false) };
         let mut items = self.publication_plan(&state, &current)?;
-        if items.is_empty() { return Ok(false); }
+        if items.is_empty() {
+            self.places().moving.retain(|(board, _), _| board != workspace);
+            return Ok(false);
+        }
         let unsettled: BTreeSet<_> = self.store.workflow_outbox(workspace)?.into_iter()
             .filter(|effect| effect.active && matches!(effect.dispatch_state.as_str(), "admitted" | "uncertain"))
             .map(|effect| effect.effect.item).collect();
         let busy = |id: &String| unsettled.contains(id) || state.items[id].deciding.is_some();
-        // Restart together so a publication produces one notice. In-place moves
-        // can proceed independently as soon as their effect is quiescent.
-        let restart_busy = items.iter().any(|(id, restart)| *restart && busy(id));
-        items.retain(|id, restart| !busy(id) && !(*restart && restart_busy));
-        if items.is_empty() { return Ok(false); }
-        Ok(self.internal(workspace, Command::AdoptPublication {
-            definition: current.definition, policy_pin: current.pin, items,
-        }, Grant::Controller, now_ms)?.result.is_ok())
+        // Each run moves as soon as its own step is quiet. Holding every restart until the last busy run ended
+        // stopped all work for 85 minutes on Nov 29 while two builds ran (ov-1552); a run that waits to move
+        // starts nothing, so the hold reached every ticket. Only a landing group and its tickets move together,
+        // because the engine releases the tickets in the same step that cancels their group.
+        let mut held: BTreeMap<String, String> = BTreeMap::new();
+        for (id, restart) in &items {
+            if !busy(id) { continue; }
+            let item = &state.items[id];
+            held.insert(id.clone(), "This run moves onto the newly published workflow when its current step ends.".into());
+            if !*restart { continue; }
+            let group = item.grouped_in.as_ref().filter(|group| items.get(*group) == Some(&true))
+                .or(item.group_of.is_some().then_some(id));
+            if let Some(group) = group {
+                let together = format!("This run moves onto the newly published workflow with its landing group, \
+                    once {id} finishes its current step.");
+                held.entry(group.clone()).or_insert_with(|| together.clone());
+                for member in state.items.get(group).into_iter().flat_map(|g| &g.members) {
+                    held.entry(member.item.clone()).or_insert_with(|| together.clone());
+                }
+            }
+        }
+        items.retain(|id, _| !held.contains_key(id));
+        let mut refused = None;
+        let moved = !items.is_empty() && {
+            let restarted = items.values().filter(|restart| **restart).count();
+            let count = items.len();
+            let receipt = self.internal(workspace, Command::AdoptPublication {
+                definition: current.definition, policy_pin: current.pin, items: items.clone(),
+            }, Grant::Controller, now_ms)?;
+            match receipt.result {
+                Ok(_) => {
+                    tracing::info!(%workspace, moved = count, restarted, waiting = held.len(),
+                        "runs moved onto the published workflow");
+                    true
+                }
+                Err(refusal) => {
+                    let why = match &refusal {
+                        Refusal::Held(sentence) => sentence.clone(),
+                        Refusal::Resource => "Another board holds what this run works on.".into(),
+                        Refusal::Stale => "The workflow was published again while it moved.".into(),
+                        Refusal::Phase => "A run changed step while it moved.".into(),
+                        _ => "The engine refused the move.".into(),
+                    };
+                    let reason = format!("This run can't move onto the newly published workflow yet. {why} \
+                        The runner tries again every second.");
+                    // Said once per refusal, not once per retry.
+                    let first = items.keys().next().map(|id| (workspace.to_owned(), id.clone()));
+                    if first.and_then(|key| self.places().moving.get(&key).cloned()).as_ref() != Some(&reason) {
+                        tracing::warn!(%workspace, ?refusal, items = ?items.keys().collect::<Vec<_>>(),
+                            "the engine refused to move runs onto the published workflow");
+                    }
+                    refused = Some(reason);
+                    false
+                }
+            }
+        };
+        let mut places = self.places();
+        places.moving.retain(|(board, _), _| board != workspace);
+        let refused = refused.iter().flat_map(|reason| items.keys().map(move |id| (id.clone(), reason.clone())));
+        for (id, reason) in held.into_iter().chain(refused) {
+            places.moving.insert((workspace.to_owned(), id), reason);
+        }
+        Ok(moved)
     }
 
     pub(super) fn validate_item_launch(&mut self, workspace: &str, item: &Item) -> Result<()> {
@@ -295,3 +369,7 @@ impl Runtime {
         self.validate_native_host()
     }
 }
+
+#[cfg(test)]
+#[path = "publication_moves_tests.rs"]
+mod publication_moves_tests;

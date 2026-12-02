@@ -43,13 +43,47 @@ impl Placed {
 
 /// How many places each pool has, what holds them and what waits, as the last scan left them. Shared, so a test can
 /// read it while a sweep runs; `workflow get` reads it from the runtime.
-pub(crate) struct Places { pub agent: usize, pub landing: usize, pub work: usize, pub holding: Vec<Placed>, pub waiting: Vec<Placed> }
+pub(crate) struct Places { pub agent: usize, pub landing: usize, pub work: usize, pub holding: Vec<Placed>, pub waiting: Vec<Placed>,
+    /// Runs that wait to move onto a newly published workflow, by (workspace, item), with why they still wait. A run
+    /// that waits to move starts nothing, whatever places are free (ov-1552).
+    pub moving: BTreeMap<(String, String), String> }
 impl Default for Places {
     fn default() -> Self {
         Self { agent: DEFAULT_EFFECT_CAP, landing: DEFAULT_LANDING_PLACES, work: DEFAULT_WORK_PLACES,
-            holding: Vec::new(), waiting: Vec::new() }
+            holding: Vec::new(), waiting: Vec::new(), moving: BTreeMap::new() }
     }
 }
+
+/// Said of a step whose run has not yet moved onto the newly published workflow, until the runner says why.
+pub(crate) const WAITS_TO_MOVE: &str = "This run moves onto the newly published workflow before its next step starts. \
+    The runner moves it within a second unless something holds it.";
+
+/// True when `effect` may not start because its run still carries an older publication than `published`. Only
+/// admitted operations and post-push group accounting continue on the previous publication while a move waits.
+pub(crate) fn waits_to_move(effect: &Effect, item: &Item, published: Option<&str>) -> bool {
+    matches!(effect.kind, EffectKind::Execute(_)) && item.pushed.is_none()
+        && published.is_some_and(|pin| pin != item.policy_pin)
+}
+
+/// Said on the plan of a run that waits on a step but has not moved onto the newly published workflow: no free
+/// slot starts it. `workflow get` names what holds it, under `places.moving`.
+pub(crate) const PLAN_WAITS_TO_MOVE: &str = "Waiting to move onto the newly published workflow; a free slot won't \
+    start it until then. workflow get says what holds it.";
+
+/// Lay the move wait onto a stored run the plan reads (ov-1552), as `engine_stuck::project_leftover_wait` does for
+/// its waits. `published` is the board's published pin. True when it did.
+pub(crate) fn project_move_wait(published: Option<&str>, item: &mut Item) -> bool {
+    if item.phase != Phase::WaitingSlot || item.execution.is_some() || item.pushed.is_some()
+        || item.definition.is_ticket() || published.is_none_or(|pin| pin == item.policy_pin) {
+        return false;
+    }
+    item.execution = Some(farcooler_workflow::ExecutionView {
+        phase: item.phase.clone(), position: None, holders: Vec::new(), text: PLAN_WAITS_TO_MOVE.into(),
+        heavy_lock_wait: None, landing_check: None, landing_wait: None,
+    });
+    true
+}
+
 impl Places {
     /// Runner-wide configuration: all workspaces share the same CPU budget.
     pub(crate) fn load(root: &Path) -> Result<Self> {
@@ -78,6 +112,9 @@ impl Places {
     pub(super) fn view_with_waiting(&self, workspace: &str, queue: &[Placed]) -> serde_json::Value {
         let entry = |p: &Placed| serde_json::json!({"item": p.item, "effect": p.effect, "kind": p.kind, "since_ms": p.since_ms});
         let mut view = serde_json::Map::new();
+        let moving: serde_json::Map<_, _> = self.moving.iter().filter(|((board, _), _)| board == workspace)
+            .map(|((_, item), why)| (item.clone(), why.clone().into())).collect();
+        if !moving.is_empty() { view.insert("moving".into(), moving.into()); }
         for pool in Pool::ALL {
             let held: Vec<_> = self.holding.iter().filter(|p| p.pool == pool).collect();
             let key = serde_json::to_value(pool).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();

@@ -412,8 +412,10 @@ pub(crate) async fn read_plan(
             tracing::warn!(%error, "workflow send-back receipts unreadable");
             Default::default()
         });
+        let published = svc.store.workflow_configuration(&state.workspace).ok().flatten().map(|c| c.pin);
         for item in state.items.values_mut() {
             crate::engine_stuck::project_leftover_wait(&state.workspace, item);
+            crate::workflow_runtime::project_move_wait(published.as_deref(), item);
         }
         crate::plan_run::annotate(&state, &mut wire, &refusals);
     }

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use farcooler_workflow::{Dispatch, execution_view};
 use farcooler_store::workflow::StoredEffect;
+use super::places::waits_to_move;
 
 #[derive(Default)]
 pub(crate) struct Activity {
@@ -135,6 +136,10 @@ impl Exec {
         Ok(self.execution_snapshot(workspace)?.map(|(state, _)| state))
     }
 
+    /// The publication new steps must run under, when the runner owns its boards' publications.
+    fn published_pin(&self, workspace: &str) -> Result<Option<String>> {
+        Ok(if self.service_mode { self.store.workflow_configuration(workspace)?.map(|c| c.pin) } else { None })
+    }
     pub(super) fn execution_snapshot(&self, workspace: &str) -> Result<Option<(State, Vec<Placed>)>> {
         let Some(mut state) = self.state(workspace)? else { return Ok(None) };
         let activities = self.activities.lock().map_err(|_| Error::Refused("execution observations unavailable"))?.clone();
@@ -151,6 +156,7 @@ impl Exec {
             if effects_in_board.is_empty() { continue; }
             let other = if board == workspace { None } else { self.state(&board)? };
             let board_state = if board == workspace { Some(&state) } else { other.as_ref() };
+            let board_pin = self.published_pin(&board)?;
             if let Some(board_state) = board_state {
                 self.order_effects(board_state, &mut effects_in_board)?;
             }
@@ -163,12 +169,15 @@ impl Exec {
                 if (activities.contains_key(&key) || claimed) && pool.is_some() {
                     holders.push((pool, format!("{}/{}", board, stored.effect.item)));
                 } else if let Some(pool) = pool && stored.can_wait_for_slot()
-                    && board_state.and_then(|s| s.items.get(&stored.effect.item)).and_then(Item::build_disk_wait).is_none() {
+                    && board_state.and_then(|s| s.items.get(&stored.effect.item)).is_none_or(|item|
+                        item.build_disk_wait().is_none() && !waits_to_move(&stored.effect, item, board_pin.as_deref())) {
                     queued.push(Placed::new(&board, &stored.effect, pool));
                 }
                 if stored.active && board == workspace { effects.insert(stored.effect.id.clone(), stored); }
             }
         }
+        let published = self.published_pin(workspace)?;
+        let moving = self.places().moving.clone();
         for (id, item) in state.items.iter_mut().filter(|(_, i)| matches!(i.phase, Phase::Running | Phase::WaitingSlot | Phase::Uncertain | Phase::Cancelling)) {
             let key = (workspace.to_owned(), item.pending.clone().unwrap_or_default());
             let activity = activities.get(&key);
@@ -212,6 +221,13 @@ impl Exec {
             let mut view = execution_view(dispatch, position, holding);
             if view.phase == Phase::WaitingSlot && let Some(reason) = item.build_disk_wait() {
                 view.text = reason.into();
+                view.position = None;
+                view.holders.clear();
+            } else if view.phase == Phase::WaitingSlot
+                && stored.is_some_and(|s| waits_to_move(&s.effect, item, published.as_deref()))
+            {
+                // Not a slot wait: free places would not start it (ov-1552).
+                view.text = moving.get(&(workspace.to_owned(), id.clone())).map_or(WAITS_TO_MOVE, String::as_str).into();
                 view.position = None;
                 view.holders.clear();
             }

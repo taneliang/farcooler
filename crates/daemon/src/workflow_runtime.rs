@@ -58,7 +58,8 @@ mod builder_resources;
 pub(crate) use builder_resources::tests::disk_held_build;
 mod places;
 pub use places::{DEFAULT_EFFECT_CAP, DEFAULT_LANDING_PLACES, DEFAULT_WORK_PLACES};
-use places::{Placed, Places, Pool};
+use places::{Placed, Places, Pool, WAITS_TO_MOVE};
+pub(crate) use places::project_move_wait;
 mod build_cleanup;
 mod dependency_seed;
 mod disk_usage;
@@ -1064,6 +1065,10 @@ impl Runtime {
                 if let EffectKind::Stop { operation } = &effect.kind {
                     if running.iter().any(|j| &j.effect.id == operation && &j.workspace == workspace) { continue; }
                 }
+                // Only admitted operations and post-push group accounting may
+                // continue on the previous publication while a migration waits. Such a step is
+                // not in any pool's line: `workflow get` says why it waits (ov-1552).
+                if places::waits_to_move(&effect, item, published.as_ref().map(|c| c.pin.as_str())) { continue; }
                 // A stop and a wait take no place; everything else waits for a free place in its own pool, so a
                 // landing group or a provision never waits behind a build (ov-1198).
                 let pool = Pool::of(&effect, item);
@@ -1071,12 +1076,6 @@ impl Runtime {
                     && running.iter().filter(|j| j.pool == Some(pool)).count() >= self.places().cap(pool)
                 {
                     waiting.push(Placed::new(workspace, &effect, pool));
-                    continue;
-                }
-                // Only admitted operations and post-push group accounting may
-                // continue on the previous publication while a migration waits.
-                if matches!(effect.kind, EffectKind::Execute(_)) && item.pushed.is_none()
-                    && published.as_ref().is_some_and(|c| c.pin != item.policy_pin) {
                     continue;
                 }
                 if self.restart_pacing.delayed(workspace, &effect) {
