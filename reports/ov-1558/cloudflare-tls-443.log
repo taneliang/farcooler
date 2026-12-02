@@ -1,0 +1,15 @@
+# node test/browser/rtc-walk.mjs --engines none --cloudflare <file> (ov-1558)
+# 2026-12-01 ~23:3x PST, this Mac (home network; its public address is not recorded).
+# Browser: Playwright's Chromium, launched with --force-webrtc-ip-handling-policy=disable_non_proxied_udp.
+# Runner end: the walk's stand-in (headless Chromium), relayed through Cloudflare over UDP. Relay: rtc-stub.mjs.
+# Credential file: ~/.config/farcooler/turn-ice-1h.json, minted 2026-11-28 07:50 (88 h before this run).
+
+## Run 1: the file as minted
+rtc-walk: chromium UDP blocked, Cloudflare TURN over TLS on 443: Connected through a relay; chosen pair relay over tls via turns:turn.cloudflare.com:443, round trip 16 ms; a terminal and a chat worked; Connect to live pane 816 ms
+rtc-walk: chromium UDP blocked, only Cloudflare TURN over UDP: no connection, and the page says "This browser and studio couldn’t reach each other over this network, directly or through a relay. Check both connections, or try another network."
+rtc-walk: every case passed, with no CSP violations
+
+## Run 2: the same file with one character of the credential changed (a scratch copy, deleted after)
+rtc-walk: chromium UDP blocked, Cloudflare TURN over TLS on 443: no live pane; on screen: Can’t connect to studio
+rtc-walk: chromium UDP blocked, only Cloudflare TURN over UDP: no connection, and the page says "This browser and studio couldn’t reach each other over this network, directly or through a relay. Check both connections, or try another network."
+rtc-walk: chromium UDP blocked, Cloudflare TURN over TLS on 443: no live pane; on screen: Can’t connect to studio

@@ -71,6 +71,11 @@ local TURN server (`test/turnsrv`, in Go):
 node test/browser/rtc-walk.mjs --turnsrv "$TMPDIR/turnsrv" --fake-daemon <fake_daemon>
 ```
 
+`--cloudflare FILE` adds Chromium with its own UDP blocked, relayed through
+real Cloudflare over TLS on 443. FILE holds short-lived credentials from
+`generate-ice-servers`. CI doesn't run it, and `--engines none` runs it alone
+(ov-1558).
+
 Playwright's Linux WebKit, which CI runs, is built without WebAuthn. The walks'
 software passkey then also supplies `PublicKeyCredential`, and `rtc-walk.mjs`
 prints a line saying so. Without it, the page stops at "This browser can’t use
