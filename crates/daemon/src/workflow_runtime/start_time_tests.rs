@@ -101,9 +101,8 @@ async fn a_hold_is_still_named_after_the_sweep_ends_with_nothing_running() {
     assert_eq!(read["places"]["held"]["two"]["why"], places::PACED_RESTART, "{read}");
     assert_eq!(read["state"]["items"]["two"]["execution"]["text"], places::PACED_RESTART, "{read}");
     assert_eq!(runtime.read_plan_get("w").unwrap()["state"]["items"]["two"]["execution"]["text"], places::PACED_RESTART);
-    if let Some(row) = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "two") {
-        assert_eq!(row["hold"], places::PACED_RESTART, "{read}");
-    }
+    let row = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "two").unwrap_or_else(|| panic!("the held step has a waiting row: {read}"));
+    assert_eq!(row["hold"], places::PACED_RESTART, "{read}");
 }
 
 #[tokio::test]
@@ -123,7 +122,50 @@ async fn a_landing_step_held_by_the_landing_lock_is_named() {
     assert_eq!(read["places"]["held"]["one"]["why"], places::LANDING_BUSY, "{read}");
     assert_eq!(read["state"]["items"]["one"]["execution"]["text"], places::LANDING_BUSY, "{read}");
     assert_eq!(runtime.read_plan_get("w").unwrap()["state"]["items"]["one"]["execution"]["text"], places::LANDING_BUSY);
-    if let Some(row) = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "one") {
-        assert_eq!(row["hold"], places::LANDING_BUSY, "{read}");
+    let row = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "one").unwrap_or_else(|| panic!("the held step has a waiting row: {read}"));
+    assert_eq!(row["hold"], places::LANDING_BUSY, "{read}");
+}
+
+/// What starts a waiting step when nothing else happens is the runner's own idle scan: no app, no message, no
+/// finished step. A hold lifts silently (the landing lock is released) and only that scan can notice.
+#[tokio::test]
+async fn an_idle_runner_starts_a_step_whose_hold_lifted_within_five_seconds() {
+    let (_dir, mut runtime) = configured(false, "fast-checks").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue_item(&mut runtime, "w", "one", definition);
+    let mut state = runtime.state("w").unwrap().unwrap();
+    let item = state.items.get_mut("one").unwrap();
+    item.group_of = Some(farcooler_workflow::GroupOf { name: "main".into(), pin: item.pin.clone() });
+    runtime.store.workflow_state_for_tests(&state).unwrap();
+    let first = crate::landing_update::try_update(&runtime.root.clone()).unwrap().expect("the lock is free");
+    for second in 1..=60 { runtime.pump(second * 1000).await.unwrap(); }
+    let held = runtime.read_get("w").unwrap();
+    assert_eq!(held["places"]["held"]["one"]["why"], places::LANDING_BUSY, "{held}");
+    let places = runtime.places.clone();
+    let shown = places.clone();
+    let places_view = move || shown.lock().unwrap().view("w");
+    let held = move || places.lock().unwrap().view("w")["held"].get("one").is_some_and(|hold| hold["why"] == places::LANDING_BUSY);
+    assert!(held(), "the step is held before the runner runs by itself");
+    // From here the runner runs by itself, as the service does, and is sent nothing. The service looks for the
+    // landing lock one folder above its root, so a runner update holds that one now.
+    drop(first);
+    let home = runtime.root.parent().unwrap().to_path_buf();
+    let update = crate::landing_update::try_update(&home).unwrap().expect("the lock is free");
+    runtime.exec.service_mode = true;
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let runner = tokio::spawn(async move { let result = runtime.run(shutdown).await; (runtime, result) });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(held(), "the lock is still held, so the step has not started: {:?}", places_view());
+    drop(update);
+    let lifted = tokio::time::Instant::now();
+    let mut started = false;
+    while lifted.elapsed() < Duration::from_secs(5) {
+        if !held() { started = true; break; }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    eprintln!("hold lifted after {:?}", lifted.elapsed());
+    stop.send(true).unwrap();
+    let (_runtime, result) = runner.await.unwrap();
+    result.unwrap();
+    assert!(started, "the idle runner started the step within five seconds of the hold lifting (the idle scan is one second; the other wakes are over ten)");
 }
