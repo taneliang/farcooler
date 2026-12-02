@@ -50,7 +50,7 @@ def commit(text):
     subprocess.check_call(['/usr/bin/git', 'add', '--', 'result.txt'])
     subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', text])
 def at_prompt():
-    # A wait loop the agent backgrounded, in its own group as Claude's shells are, that never ends by itself.
+    # A wait loop the agent backgrounded, left in the agent's own process group, that never ends by itself.
     shell = subprocess.Popen(['/bin/sh', '-c', 'while :; do sleep 0.2; done'])
     (root / 'shell').write_text(str(shell.pid))
     hook('Stop')
@@ -115,7 +115,8 @@ at_prompt()
     let steer = async {
         // The engine read the build as at its prompt, with its work uncommitted. Send while the turn runs: the
         // message is admitted by the live run.
-        waiting.notified().await;
+        tokio::time::timeout(std::time::Duration::from_secs(15), waiting.notified()).await
+            .expect("the engine never read the build as at its prompt");
         let sent = watcher.message_send(pb::Request { method: "message.send".into(),
             payload: Some(request::Payload::MessageSend(pb::MessageSend {
                 to: task.clone(), text: "Use the new API".into(), actor: "manager".into(),
