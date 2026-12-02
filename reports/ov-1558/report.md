@@ -13,7 +13,7 @@ The fix is one command, and only the owner can run it: `farcooler-canary join` f
 
 What this pass added:
 
-- **The canary relay deploy of this branch is queued.** Run 46836402411 deploys `164c28db7` (which contains `919ef6ae9`) to canary. Its state is below.
+- **This branch is on the canary relay.** Run 46836402411 deployed `164c28db7` (which contains `919ef6ae9`) to canary at 09:15 UTC on Dec 2, so canary now offers TURN over TLS on 443. Details below.
 - **STUN on `stun.cloudflare.com:443` answers**, both to a raw Binding request and from real Chromium and Firefox (`stun-443.log`). Playwright's WebKit gathers no server-reflexive candidate from *any* STUN server, so it is no evidence for Safari's direct path.
 - **ov-1582 is filed:** a runner paired the old way should register itself, or say it needs Add Runner, instead of leaving a log line.
 
@@ -79,9 +79,9 @@ Result on this Mac, on the home network: connected through a relay over TLS to p
 
 Run 46836402411 (`relay.yml`, `workflow_dispatch` on this branch) deploys `164c28db7`, this branch's head before this pass. That holds `919ef6ae9`. It was dispatched at 07:53 UTC on Dec 2. GitHub's API doesn't return a dispatch's inputs, so the channel shows only when the job's "Choose the environment" step runs. The input defaults to canary.
 
-- **State at 08:25 UTC: queued, not deployed.** `relay.yml` shares the `background-macos` concurrency group with the macOS soak and the canary app builds (ov-1190), with `queue: max`. A soak round that started at 06:57 was still running, with canary builds, a tunnel run and doc-comment runs queued ahead.
+- **Deployed at 09:15 UTC.** The job's "Choose the environment" step chose `channel="canary"`. Its tests passed, migrations applied, and Deploy succeeded. It waited about 80 minutes first: `relay.yml` shares the `background-macos` concurrency group with the macOS soak and the canary app builds (ov-1190), with `queue: max`.
 - **It can be undone without anyone deciding to.** Any push to main that touches `services/relay/**` redeploys main's relay to canary, and that drops 443 again until this branch lands. Since the base, main's only new commit is `9f448b11e`, which doesn't touch the relay.
-- **How to tell it is live.** The relay has no version endpoint, and `ice_servers` goes only to a signed-in device's socket. So the evidence is the run's success, or a signed-in browser's `ice_servers` message listing `turns:turn.cloudflare.com:443?transport=tcp`.
+- **What isn't shown.** The relay has no version endpoint, and `ice_servers` goes only to a signed-in device's socket. So no signed-in browser has yet been seen receiving `turns:turn.cloudflare.com:443?transport=tcp` from canary. The owner's walk shows it in a browser's WebRTC internals.
 
 ## STUN on port 443
 
@@ -156,7 +156,7 @@ If any step fails, note the step, the runner line's words and the time, so the r
 - The second pass:
   - `stun-probe.mjs`: whether a real browser gets a server-reflexive candidate from one STUN URL, with a port nothing answers on as the control.
   - `stun-443.log`, and this report's second-pass notes.
-  - Dispatched run 46836402411 to put the branch on the canary relay. Filed ov-1582.
+  - Watched run 46836402411 put the branch on the canary relay. Filed ov-1582.
 
 ## Checks run
 
@@ -171,4 +171,4 @@ If any step fails, note the step, the runner line's words and the time, so the r
 | `stun-probe.mjs`, Chromium and Firefox (second pass) | 6 of 6, exit 0; the `:3477` control finds nothing in both |
 | `stun-probe.mjs --engines webkit` | fails both answering cases, exit 1: the probe can fail |
 
-No secret was printed, logged or committed. The walk reads the credential file and prints only URLs, which carry no credential. The STUN logs hash this Mac's public address. Only the canary relay was asked to deploy, by run 46836402411. No flag was changed.
+No secret was printed, logged or committed. The walk reads the credential file and prints only URLs, which carry no credential. The STUN logs hash this Mac's public address. Only the canary relay was deployed, by run 46836402411. No flag was changed.
