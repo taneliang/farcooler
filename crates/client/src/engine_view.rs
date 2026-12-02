@@ -342,7 +342,7 @@ impl Projection<'_> {
             self.stops.get(owner).filter(|stop| stop.run == item.run).map(|stop| stop.text.clone())
         }).or_else(|| item.reason.as_ref().filter(|_| phase == Phase::Failed).cloned());
         let reason = item.queue_hold.as_ref().map(|hold| hold.reason.clone())
-            .or_else(|| item.fold_return_note().map(str::to_owned))
+            .or_else(|| item.fold_return_note(state).map(str::to_owned))
             .or_else(|| reason(item, step, &phase, state, position, style))
             .filter(|reason| Some(reason) != failure.as_ref() && !(phase == Phase::Failed && failure.is_some()));
         let current_failure = matches!(phase, Phase::Failed | Phase::Uncertain | Phase::Blocked | Phase::WaitingSlot);
@@ -350,7 +350,7 @@ impl Projection<'_> {
             .and_then(|text| text.lines().find(|line| !line.trim().is_empty())).map(str::to_owned);
         let status = match (queue.map(|q| q.pool.as_str()), &phase) {
             (Some("agent"), Phase::WaitingSlot) => style.label("Waiting for an agent slot"),
-            _ if item.fold_return_note().is_some() => style.label("Waiting to land again after a conflict with main"),
+            _ if item.fold_return_note(state).is_some() => style.label("Waiting to land again after a conflict with main"),
             _ => status(&phase, Some(step), style),
         };
         let review = match (&step.kind, &phase) {
@@ -571,6 +571,27 @@ mod tests {
         let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
         assert_eq!(ticket.status, "Waiting to Land Again After a Conflict with Main");
         assert!(ticket.reason.as_deref().unwrap().starts_with("Waiting to land again after a conflict with main."));
+    }
+
+    #[test]
+    fn a_returned_ticket_in_a_running_group_does_not_say_it_waits_to_land() {
+        let mut state = State::empty("w".into(), 1);
+        let definition = Definition::coding();
+        enqueue(&mut state, "ov-1", &definition);
+        enqueue(&mut state, "group-1", &definition);
+        state.items.get_mut("group-1").unwrap().phase = Phase::Running;
+        let item = state.items.get_mut("ov-1").unwrap();
+        item.phase = Phase::Joined;
+        item.grouped_in = Some("group-1".into());
+        item.fold_returned = Some(farcooler_workflow::FoldReturned { first: true, ..Default::default() });
+        assert!(state.items["ov-1"].fold_return_note(&state).is_none());
+        state.items.get_mut("group-1").unwrap().phase = Phase::Blocked;
+        assert!(state.items["ov-1"].fold_return_note(&state).is_some());
+        state.items.get_mut("group-1").unwrap().phase = Phase::Running;
+        let view = project(&state, Some(&definition), &Places::default(), &BTreeMap::new(), None, Style::Apple);
+        let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
+        assert_ne!(ticket.status, "Waiting to Land Again After a Conflict with Main");
+        assert!(!ticket.reason.as_deref().unwrap_or("").contains("land again"));
     }
 
     #[test]

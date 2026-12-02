@@ -368,9 +368,16 @@ impl Item {
     }
 
     /// Plain words for a ticket that is back in the landing queue after its fold conflicted with main.
-    pub fn fold_return_note(&self) -> Option<&'static str> {
-        (self.goes_first() && matches!(self.phase, Phase::WaitingJoin | Phase::Joined))
-            .then_some("Waiting to land again after a conflict with main. It goes first once it is queued.")
+    /// Shown only while it waits: not yet queued, or queued into a group that has not started.
+    pub fn fold_return_note(&self, state: &State) -> Option<&'static str> {
+        let waiting = match self.phase {
+            Phase::WaitingJoin => true,
+            Phase::Joined => self.grouped_in.as_ref().and_then(|g| state.items.get(g))
+                .is_some_and(|group| group.phase == Phase::Blocked),
+            _ => false,
+        };
+        (self.goes_first() && waiting)
+            .then_some("Waiting to land again after a conflict with main. It goes first in the landing queue.")
     }
 
     /// Count a return for a fold conflict. Past MAX_FOLD_RETURNS it fails at `build` with the conflict named, and

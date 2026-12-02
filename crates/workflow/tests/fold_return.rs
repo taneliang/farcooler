@@ -130,7 +130,7 @@ fn a_ticket_returned_by_a_fold_conflict_lands_ahead_of_groups_queued_later() {
     let returned = log.group_of("a");
     assert!(returned > waiting, "{returned} opened after {waiting}");
     assert_eq!(log.state.items[&returned].phase, Phase::Blocked);
-    assert_eq!(log.state.items["a"].fold_return_note(), Some("Waiting to land again after a conflict with main. It goes first once it is queued."));
+    assert_eq!(log.state.items["a"].fold_return_note(&log.state), Some("Waiting to land again after a conflict with main. It goes first in the landing queue."));
     // The target frees: the returned ticket's group takes it, not the older one.
     conflict(&mut log, &running, &["lib.rs"]);
     assert_eq!(log.state.items[&returned].phase, Phase::Running, "the conflicted ticket lands first");
@@ -201,7 +201,7 @@ fn an_earlier_conflict_does_not_lift_the_send_back_limit_or_the_front_place() {
     let ticket = &log.state.items["a"];
     assert_eq!(ticket.phase, Phase::Failed);
     assert!(!ticket.goes_first());
-    assert_eq!(ticket.fold_return_note(), None);
+    assert_eq!(ticket.fold_return_note(&log.state), None);
     let limit = ticket.definition.send_back_limit();
     for _ in 0..limit {
         log.run(Command::SendBack { item: "a".into(), reason: "Fix the gate.".into() }, Grant::Controller);
@@ -260,7 +260,11 @@ fn a_lone_member_named_in_a_conflict_goes_first_and_spends_no_send_back() {
     assert!(ticket.goes_first());
     assert_eq!(ticket.counted_send_backs(), 0);
     rebuild_and_queue(&mut log, "a");
-    assert!(log.state.items["a"].fold_return_note().is_some());
+    assert!(log.state.items["a"].goes_first());
+    // Its group took the free target at once, so the ticket is landing, not waiting.
+    let group = log.group_of("a");
+    assert_eq!(log.state.items[&group].phase, Phase::Running);
+    assert_eq!(log.state.items["a"].fold_return_note(&log.state), None);
     assert_eq!(digest(&log.state), log.replay_digest());
 }
 
