@@ -94,7 +94,6 @@ ol.steps > li > h3 { margin: 0; }
 /* Real captures, light or dark with the page. */
 figure.shot { margin: 24px 0 0; }
 figure.shot img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--frame); box-shadow: var(--shadow); }
-figure.shot.phone { max-width: 320px; }
 figure.shot.narrow { max-width: 520px; }
 figure.shot figcaption { font-size: 14px; color: var(--text-3); margin-top: 10px; text-wrap: pretty; }
 

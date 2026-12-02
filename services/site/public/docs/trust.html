@@ -39,19 +39,17 @@
 <p>Claude Code, Codex and Cursor send your code to their own model providers, exactly as they do in your terminal. Far Cooler adds no model or server in between.</p>
 
 <h2>How your devices reach it</h2>
-<p>Only over SSH. The Mac and the phones reach a runner the way you do, and each device’s key goes on its own line in that account’s <code>~/.ssh/authorized_keys</code>. There’s no Far Cooler password and no certificate to manage.</p>
+<p>Only over SSH. The Mac reaches a runner the way you do, and each device’s key goes on its own line in that account’s <code>~/.ssh/authorized_keys</code>. There’s no Far Cooler password and no certificate to manage.</p>
 <p>The apps can also reach a runner through <b>Tailcat</b>, a tunnel the runner opens outward, so a runner behind a router needs no open port. What travels through it is your ordinary SSH connection, which the runner’s own SSH server authenticates as it would any other.</p>
 
 <h2>What goes through Far Cooler’s relay</h2>
-<p>The relay exists because a sleeping phone can only be woken by a push from Apple or Google. It knows your account, your devices and the runners you’ve paired, and for teams, the team’s members, invites, runners and each device’s public key.</p>
+<p>The relay handles account, enrollment and notification requests. It knows your account, your devices and the runners you’ve paired, and for teams, the team’s members, invites, runners and each device’s public key.</p>
 <p>A notification passes through it with a title and one short line: the agent’s question while it’s blocked, or what it’s doing. Your runner shortens that line and removes anything shaped like a password, token or key before it’s sent. A secret written as an ordinary sentence isn’t caught. The relay keeps an agent’s latest line for the lock screen’s Live Activity, and nothing more of it.</p>
 <p>It never receives your code, a conversation, or a terminal’s output.</p>
 <p>The apps have no analytics or crash-reporting library. The relay counts how much it’s used, under an identifier that changes every month and is never your account.</p>
 
 <h2>What the apps keep</h2>
 <ul>
-  <li><b>iPhone:</b> its SSH key, in the Keychain, on this device only, so it’s never in a backup.</li>
-  <li><b>Android:</b> its SSH key, encrypted with a key held by the Android Keystore.</li>
   <li><b>Sign-in:</b> through WorkOS. The relay never stores a password.</li>
 </ul>
 
@@ -62,7 +60,6 @@
 <ul>
   <li><b>Notifications</b>, to tell you when something needs you.</li>
   <li><b>The camera</b>, only when you scan the code on a device you’re adding.</li>
-  <li><b>Face ID</b>, on iPhone, before adding a device to your runners.</li>
   <li><b>Login item</b> approval on the Mac, for the background service.</li>
 </ul>
 
@@ -87,7 +84,6 @@
     <li><a href="/docs/lanes">Lanes and Landing</a></li>
     <li><a href="/docs/needs-you">Needs You and Rulings</a></li>
     <li><a href="/docs/agents">Agents</a></li>
-    <li><a href="/docs/phones">Phones and the Watch</a></li>
     <li><a href="/docs/teams">Teams</a></li>
     <li><a href="/docs/member-logins">Member Logins</a></li>
   </ul>
