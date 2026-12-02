@@ -1,0 +1,19 @@
+name = "farcooler-relay-e2e"
+main = "entry.ts"
+compatibility_date = "2025-07-18"
+[[d1_databases]]
+binding = "DB"
+database_name = "farcooler-canary"
+database_id = "local-e2e"
+migrations_dir = "../../services/relay/migrations"
+[[durable_objects.bindings]]
+name = "SIGNAL"
+class_name = "Signal"
+[[migrations]]
+tag = "v1-signal"
+new_sqlite_classes = ["Signal"]
+[vars]
+WORKOS_CLIENT_ID = "client_e2e"
+WORKOS_ISSUER = "https://api.workos.com/user_management/client_e2e"
+CHANNEL = "canary"
+PASSKEY_RP_ID = "app.canary.farcooler.com"

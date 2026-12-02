@@ -1,0 +1,9 @@
+#!/bin/sh
+key=${1#--key=}
+while IFS= read -r line; do
+  case "$line" in
+    identity) : > "$key"; chmod 600 "$key"; echo ok ;;
+    blob) echo "ok test" ;;
+    *) echo ok ;;
+  esac
+done
