@@ -13,7 +13,7 @@ import { certifyDevice, deviceChallenge, registerDeviceKeys, revokeDeviceKeys } 
 import { confirmHeldDevice } from './hold'
 import { acceptInvite, createInvite, listInvites, previewInvite, revokeInvite } from './invites'
 import { runnerKeys } from './inventory'
-import { claimRunner, listRunners, registerRunner, removeRunner, removeRunnerRole } from './runners'
+import { claimRunner, listOldPaired, listRunners, registerRunner, removeRunner, removeRunnerRole } from './runners'
 import { createTeam, listAudit, listMembers, me, readmit, removeMember, setRole } from './teams'
 
 export const DIRECTORY_PREFIX = '/v1/directory/'
@@ -35,6 +35,7 @@ const ROUTES: Record<string, (request: Request, env: Env) => Promise<Response>> 
   'invites/preview': previewInvite,
   'runners/register': registerRunner,
   'runners/claim': claimRunner,
+  'runners/old-paired': listOldPaired,
   'runners/remove': removeRunner,
   'runners/keys': runnerKeys,
   'runners/roles/remove': removeRunnerRole,

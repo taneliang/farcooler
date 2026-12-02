@@ -14,6 +14,7 @@
 /// role written is the owner, who is already the runner's admin.
 
 import { installKey, json, sha256, TOKEN_LIFETIME_MS, type Env } from '../index'
+import { ROW_RETENTION_MS } from '../bounds'
 import { recheckSignaling } from '../signal'
 import { parsePublicKey, verifySignature, type PublicKey } from '../sshsig'
 import { audit, bodyOf, isConstraint, nameOf, requireUser, teamFor, type RunnerRole } from './common'
@@ -414,6 +415,38 @@ export async function removeRunnerAs(env: Env, account: string, id: string): Pro
   ])
   await recheckSignaling(env, [runner.id])
   return json({ ok: true })
+}
+
+/// The account's runners paired the old way (`/v1/daemons`) that have no
+/// directory row (ov-1582). The relay refuses such a runner's web-session
+/// socket with 403 'not a runner', so no browser can ever reach it, and nothing
+/// else says why. The page lists them so it can say they need Add Runner.
+///
+/// A token counts only while it is live and has been heard from within the
+/// retention window, and is not itself a registered runner's. Registering a
+/// runner retires its old tokens at the new token's first beat (ov-529), so it
+/// leaves this list then. One entry per install, the newest.
+export async function listOldPaired(request: Request, env: Env): Promise<Response> {
+  const account = await requireUser(request, env)
+  if (account instanceof Response) return account
+  const now = Date.now()
+  const rows = await env.DB.prepare(
+    `SELECT d.id, COALESCE(d.name, d.label) AS name, d.install_id, d.last_seen_at FROM daemons d
+     WHERE d.account_id = ?1 AND d.last_seen_at >= ?2 AND (d.expires_at IS NULL OR d.expires_at > ?3)
+       AND NOT EXISTS (SELECT 1 FROM runners r WHERE r.daemon_id = d.id)
+     ORDER BY d.last_seen_at DESC`,
+  )
+    .bind(account, now - ROW_RETENTION_MS, now)
+    .all<{ id: string; name: string; install_id: string | null; last_seen_at: number }>()
+  const seen = new Set<string>()
+  const runners: { name: string; lastSeenAt: number }[] = []
+  for (const row of rows.results ?? []) {
+    const key = row.install_id ?? `daemon:${row.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    runners.push({ name: row.name, lastSeenAt: row.last_seen_at })
+  }
+  return json({ runners })
 }
 
 /// A team's runners: each one's owner, who may reach it and as what, and when

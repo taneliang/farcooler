@@ -6,6 +6,7 @@
 import { fingerprint, freshnessMs, joinCommand, makeOffer, mergeRunnerGrants, newReplySecret, offerIsStale, openCliReply, openReply, unenrolledRunners as unenrolledIn } from 'fc-web'
 
 import { drawUnenrolled, joinCommandFor, unenrolledRunners } from './add-runner'
+import { drawOldPaired, oldPairedRunners } from './old-paired'
 import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, sealedRefusal } from './copy'
 import { type Device, type Granted, saveDevice } from './device'
 import { drawCode } from './qr'
@@ -157,6 +158,11 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       $('unenrolled-failed').hidden = listed !== null
       $('unenrolled').hidden = !listed?.length
       drawUnenrolled($('unenrolled-list'), listed ?? [], null, Date.now())
+    })
+    void oldPairedRunners(relayRaw).then(old => {
+      if (mine !== adding) return
+      $('old-paired').hidden = !old.length
+      drawOldPaired($('old-paired-list'), old)
     })
     const made = await joinCommandFor({ call: relayRaw, command: joinCommand }, offer).catch(() => null)
     if (mine !== adding) return

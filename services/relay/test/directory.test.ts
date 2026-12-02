@@ -1372,3 +1372,37 @@ describe('routing', () => {
     expect((await as('alice', 'constructor')).status).toBe(404)
   })
 })
+
+// ov-1582: the relay refuses an old-paired runner's web-session socket, so the
+// page needs to be told which runners those are.
+describe('runners paired the old way and never registered (ov-1582)', () => {
+  const oldPaired = async (user: string) => (await as(user, 'runners/old-paired')).body.runners
+
+  it('lists a runner that beats but has no directory row', async () => {
+    const old = await pairOldWay('alice', 'box')
+    expect(await oldPaired('alice')).toEqual([])
+    expect(await beats(old)).toBe(200)
+    const listed = await oldPaired('alice')
+    expect(listed).toHaveLength(1)
+    expect(listed[0].name).toBe('This Mac')
+    expect(JSON.stringify(listed)).not.toContain(old)
+  })
+
+  it("lists only the caller's own runners", async () => {
+    await beats(await pairOldWay('alice', 'box'))
+    expect(await oldPaired('bob')).toEqual([])
+  })
+
+  it('stops listing it once the runner is registered', async () => {
+    const old = await pairOldWay('alice', 'box')
+    await beats(old)
+    const { token } = (await register('alice', { install: 'box' })).body
+    // The new token is a runner's, so it is never listed; the old one goes at its first beat.
+    expect(await beats(token)).toBe(200)
+    expect(await oldPaired('alice')).toEqual([])
+  })
+
+  it('needs a signed-in account', async () => {
+    expect((await call('/v1/directory/runners/old-paired', {})).status).toBe(401)
+  })
+})
