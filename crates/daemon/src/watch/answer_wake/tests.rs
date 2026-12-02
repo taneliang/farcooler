@@ -399,6 +399,9 @@ fn the_process_in_front_is_the_one_under_the_shell() {
     // A wrapper that isn't a shell is what's in front, and isn't an agent.
     let node = "100 1 Ss+ fish\n101 100 S+ node\n102 101 S+ /x/codex\n";
     assert_eq!(in_front(node), Some((101, "node".into())));
+    // A wait loop the agent runs in its own group (ov-1583): the loop's `sleep` is the agent's work, not in front.
+    let waiting = "100 1 Ss+ fish\n101 100 S+ /x/claude\n103 101 S+ /bin/sh\n104 103 S+ sleep\n";
+    assert_eq!(in_front(waiting), Some((101, "/x/claude".into())));
     assert_eq!(in_front("100 1 Ss zsh\n101 100 S /x/claude\n"), None, "nothing in the foreground");
     assert_eq!(in_front("100 1 S+ /x/claude\n200 1 S+ /x/codex\n"), None, "two in front");
 }

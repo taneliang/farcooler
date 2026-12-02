@@ -334,6 +334,49 @@ fn an_agent_that_ends_its_own_stray_ends() {
     drop(stray);
 }
 
+/// ov-1583: a fixture the agent's tests leaked (here a stray naming a file in this test's own scratch root, as a test
+/// tmux server names its config) left the group, but it is the run's, and ending the run ends it. A cancel used to
+/// wait on one in Uncertain ("Waiting for processes left by the agent to exit: tmux") until someone killed it by hand.
+#[test]
+fn ending_a_run_ends_the_test_fixtures_it_leaked_in_the_temp_folder() {
+    let config = farcooler_core::scratch::dir("fixture").join("tmux.conf");
+    let quoted = farcooler_core::shell::shell_quote(config.to_str().unwrap());
+    let mut h = hold(&format!("{STRAY} {quoted} & echo $! > stray; while :; do sleep 1; done"));
+    let stray = Stray(pid_in(h.dir.path(), "stray"));
+    for _ in 0..100 { if work(h.dir.path()) > 0 { break; } std::thread::sleep(Duration::from_millis(10)); }
+    assert_eq!(ask_blocking(&h.socket, "end-now", Duration::from_secs(30)), Answer::Said("ended".into()),
+        "the leaked fixture kept the run from ending");
+    assert!(!h.socket.exists());
+    assert_eq!(h.child.wait().unwrap().code(), Some(128 + libc::SIGTERM));
+    for _ in 0..200 { if job_exited(stray.0) { break; } std::thread::sleep(Duration::from_millis(10)); }
+    assert!(job_exited(stray.0), "the fixture (PID {}) outlived the run", stray.0);
+    drop(stray);
+}
+
+/// Only a command that names a test scratch root (`farcooler_core::scratch`) under the temp folder is a fixture.
+#[test]
+fn a_fixture_names_a_test_scratch_root_in_the_temp_folder() {
+    let temps = ["/var/folders/ab/xyz/T".to_owned(), "/private/var/folders/ab/xyz/T".to_owned()];
+    for fixture in [
+        "tmux -L farcooler-1 -f /var/folders/ab/xyz/T/fc-t4512-3fa9c/fixture-0/tmux.conf new-session -d",
+        "/usr/bin/perl /private/var/folders/ab/xyz/T/fc-t77-0/x",
+        "farcoolerd --home /var/folders/ab/xyz/T//fc-t12-ab",
+    ] {
+        assert!(super::names_fixture(fixture, &temps), "{fixture}");
+    }
+    for other in [
+        "/bin/sh -c while :; do sleep 0.2; done",
+        "tmux -L farcooler-1 -f /Users/me/Library/tmux.conf",
+        "cat /var/folders/ab/xyz/T/fc-tmp/file",
+        "cat /var/folders/ab/xyz/T/fc-t/file",
+        "cat /var/folders/ab/xyz/T/fc-t12/file",
+        "cat /tmp/fc-t12-ab/file",
+        "cat /var/folders/ab/xyz/Tother/fc-t12-ab",
+    ] {
+        assert!(!super::names_fixture(other, &temps), "{other}");
+    }
+}
+
 /// A pid stops being the agent's the moment the hold reaps it, so the hold signals nothing after that, even when the
 /// number is (as here) a live process.
 #[test]
@@ -359,7 +402,7 @@ const NATIVE: [(&str, Rule); 6] = [
 ];
 #[derive(Clone, Copy)]
 enum Rule { NoSignals, OnlySignalGroup, NoProcessListing }
-const SIGNALS: [&str; 5] = ["libc::kill(", "killpg(", "libc::raise(", "sigqueue(", "Command::new(\"kill\")"];
+const SIGNALS: [&str; 6] = ["libc::kill(", "killpg(", "libc::raise(", "sigqueue(", "Command::new(\"kill\")", "pidfd_send_signal"];
 const LISTINGS: [&str; 3] = ["under_tty(", "proc_table::", "foreground::parse("];
 
 /// What `rule` finds wrong with a file's text. Test modules are left out: they assert with `kill(pid, 0)`.
@@ -382,8 +425,19 @@ fn violations(text: &str, rule: Rule) -> Vec<String> {
             let relay = body("fn relay(");
             let relayed = relay.lines().filter(|l| l.contains("libc::kill(hold,")).count();
             let spawned = relay.matches("libc::posix_spawn(&mut hold,").count() == 1 && relay.matches("hold =").count() == 0;
-            let fine = only("fn signal_group(") && group == 1 && (calls.len() == 1
-                || (calls.len() == 2 && only("fn relay(") && relayed == 1 && spawned));
+            // A fixture the agent's tests leaked (ov-1583): one signal in each platform's `signal_fixture`, at the pid
+            // it has just confirmed is still that fixture.
+            let fixture: usize = shipped.split("fn signal_fixture(").skip(1)
+                .map(|rest| rest.split("\n}\n").next().unwrap_or("").lines()
+                    .filter(|l| SIGNALS.iter().any(|n| l.contains(n))).count())
+                .sum();
+            let confirmed: usize = shipped.split("fn signal_fixture(").skip(1)
+                .map(|rest| rest.split("\n}\n").next().unwrap_or("").lines()
+                    .filter(|l| l.contains("libc::kill(pid, libc::SIGKILL)") || l.contains("SYS_pidfd_send_signal, fd,")).count())
+                .sum();
+            let relay_ok = only("fn relay(") && relayed == 1 && spawned;
+            let fine = only("fn signal_group(") && group == 1 && fixture == confirmed && fixture <= 2
+                && (calls.len() == 1 + fixture || (relay_ok && calls.len() == 2 + fixture));
             if fine { Vec::new() } else { calls }
         }
     }
@@ -409,6 +463,10 @@ fn the_signal_check_catches_what_it_forbids() {
     assert!(!violations("fn f() { unsafe { libc::killpg(g, 9); } }\n", Rule::NoSignals).is_empty());
     let hold = "fn signal_group(held: &Held, signal: i32) -> bool {\n    unsafe { libc::killpg(held.leader.0, signal) == 0 }\n}\n";
     assert!(violations(hold, Rule::OnlySignalGroup).is_empty());
+    let fixture = "fn signal_fixture(pid: i32, id: u64) -> bool {\n    unsafe { libc::kill(pid, libc::SIGKILL) == 0 }\n}\n";
+    assert!(violations(&format!("{hold}{fixture}"), Rule::OnlySignalGroup).is_empty(), "a confirmed fixture");
+    let other = "fn signal_fixture(pid: i32, id: u64) -> bool {\n    unsafe { libc::kill(pid, libc::SIGTERM) == 0 }\n}\n";
+    assert!(!violations(&format!("{hold}{other}"), Rule::OnlySignalGroup).is_empty(), "another signal in it");
     let second = format!("{hold}fn other(pid: i32) {{ unsafe {{ libc::killpg(pid, 9); }} }}\n");
     assert!(!violations(&second, Rule::OnlySignalGroup).is_empty(), "a second signal call");
     let elsewhere = "fn signal_group(held: &Held, signal: i32) -> bool {\n    unsafe { libc::killpg(found_pid, signal) == 0 }\n}\n";

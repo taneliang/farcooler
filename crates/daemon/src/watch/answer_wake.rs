@@ -1237,8 +1237,19 @@ pub(crate) fn in_front(listing: &str) -> Option<(i32, String)> {
         matches!(name, "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "elvish" | "xonsh")
     };
     let in_group = |pid: i32| rows.iter().find(|r| r.0 == pid);
+    // Under a process that isn't a shell, a process is that one's work, however deep: an agent's tool shell running a
+    // `sleep` in a wait loop is not a second thing in front of the agent (ov-1583). Bounded, against a cycle in a read
+    // that straddles a pid's reuse.
+    let shells_above = |mut ppid: i32| {
+        for _ in 0..rows.len() {
+            let Some(parent) = in_group(ppid) else { return true };
+            if !shell(&parent.2) { return false; }
+            ppid = parent.1;
+        }
+        false
+    };
     let mut front = rows.iter().filter(|(pid, ppid, comm)| {
-        let parent_ok = in_group(*ppid).is_none_or(|p| shell(&p.2));
+        let parent_ok = shells_above(*ppid);
         let only_waiting = shell(comm) && rows.iter().any(|r| r.1 == *pid);
         parent_ok && !only_waiting
     });

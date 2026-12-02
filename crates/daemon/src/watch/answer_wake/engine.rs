@@ -2,7 +2,7 @@
 //! (ov-1171). The watch stream stays read-only. A later build of the same card never inherits a message.
 use std::time::Duration;
 
-use farcooler_core::{activity::Registry, composer};
+use farcooler_core::{activity::{Background, Registry}, composer};
 use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::{PendingWake, WakeKind, models::{Actor, Task}};
 
@@ -106,7 +106,7 @@ impl Watcher {
         let text = self.message_text(wake, task);
         // A busy Claude takes context on its next tool call. No Enter, draft modification or
         // permission decision: the native host owns and authenticates this run's hook connection.
-        let idle = match between(preset, pid).await {
+        let idle = match between(preset, pid, Background::None).await {
             Ok(idle) => idle,
             Err(_) => return Some(self.refuse_unreadable(wake, task, false)),
         };
@@ -182,8 +182,8 @@ impl<'a> IdlePrompt<'a> {
         tty: &'a str, agent: (&'static str, i32)) -> Result<Option<Self>, Held> {
         let rules = Registry::built_in();
         let Ok(screen) = tmux.capture_screen(pane).await else { return Ok(None) };
-        if !between(agent.0, agent.1).await?
-            || rules.classify(agent.0, &screen) != AgentActivity::Idle
+        let Some(background) = at_prompt(&rules, agent.0, &screen) else { return Ok(None) };
+        if !between(agent.0, agent.1, background).await?
             || composer::read(agent.0, &screen) != composer::Composer::Empty
             || bracketed(tmux, pane, terminal).await != Some(true) {
             return Ok(None);
@@ -204,8 +204,8 @@ impl<'a> IdlePrompt<'a> {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 let Ok(screen) = self.tmux.capture_screen(self.pane).await else { break };
                 if expected.shown_by(&composer::read(preset, &screen)) {
-                    if between(preset, pid).await? && self.rules.classify(preset, &screen) == AgentActivity::Idle
-                        && foreground(self.tty).await? == Some(self.agent) {
+                    if let Some(background) = at_prompt(&self.rules, preset, &screen)
+                        && between(preset, pid, background).await? && foreground(self.tty).await? == Some(self.agent) {
                         return Ok(self.tmux.send_bytes_hex(self.pane, "0d").await.is_ok());
                     }
                     break;
@@ -236,11 +236,19 @@ async fn bracketed(tmux: &farcooler_tmux::TmuxServer, pane: &str, terminal: uuid
     record.bracketed(pid)
 }
 
-// Claude's spinner can disappear before its turn does. Its live session registry wins over the screen.
-async fn between(preset: &str, pid: i32) -> Result<bool, Held> {
+/// The agent's main loop at its prompt on `screen`, beside nothing but background shells, and the background work it
+/// shows. A builder that ended its turn beside a shell it backgrounded takes a message as its next turn (ov-1583), as
+/// the fleet's agents do (ov-795); background agents are work its turn still waits on.
+fn at_prompt(rules: &Registry, preset: &str, screen: &str) -> Option<Background> {
+    let background = rules.background_work(preset, screen);
+    (rules.classify_main(preset, screen) == AgentActivity::Idle && background != Background::Agents).then_some(background)
+}
+
+// Claude's spinner can disappear before its turn does. Its live session registry wins over the screen: beside the
+// `background` the screen shows, as `registry_turn::said_beside` reads it (`shell` is between turns beside shells).
+async fn between(preset: &str, pid: i32, background: Background) -> Result<bool, Held> {
     if preset != "claude" { return Ok(true); }
-    let Some(config) = super::registry_turn::config_of(pid).await? else { return Ok(false) };
-    Ok(super::registry_turn::said(&config, pid) == super::registry_turn::Said::Idle)
+    Ok(super::registry_turn::said_beside_of(pid, background).await? == super::registry_turn::Said::Idle)
 }
 
 #[cfg(not(test))]

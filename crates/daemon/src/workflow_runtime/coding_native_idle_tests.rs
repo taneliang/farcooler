@@ -1,0 +1,135 @@
+//! ov-1583: a Claude builder that ends its turn and sits at its prompt while only background shells run is between
+//! turns. The ov-1580 builder committed, ended its turn beside a wait loop it had backgrounded, and showed Stalled for
+//! 35 minutes; a message to it stayed queued, since its screen read as working.
+use super::*;
+use farcooler_protocol::v1::{self as pb, request, result};
+use farcooler_store::models::Actor;
+
+/// The stand-in Claude (`stand_in.pl`) at its prompt in `shells` mode: two background shells counted on its mode line,
+/// its session registry `shell`. `agent` runs first in the pane and execs into it; a submitted message execs
+/// `agent` again with the message as its argument.
+struct AtPrompt { dir: tempfile::TempDir, runtime: Runtime, binding: Binding, command: CodingCommand,
+    svc: std::sync::Arc<crate::service::Service>, _service_dir: crate::test_support::ScratchDir, task: String, workspace: Uuid }
+
+async fn at_prompt(agent: &str) -> AtPrompt {
+    let (dir, mut runtime, _fake) = tests::native("pass").await;
+    let (service_dir, svc, repo) = crate::test_support::fixture().await;
+    runtime.store = svc.store.clone();
+    let ws = svc.store.ensure_main_workspace(repo).unwrap();
+    let task = svc.store.create_task(ws.id, "Build beside a background shell", Actor::User).unwrap();
+    let workspace = ws.id.to_string();
+    let definition = runtime.configured_definition().unwrap();
+    super::super::tests::enqueue(&mut runtime, &workspace, &task.key, definition);
+    runtime.pump(2).await.unwrap();
+    let state = runtime.state(&workspace).unwrap().unwrap();
+    let effect = runtime.store.workflow_outbox(&workspace).unwrap().into_iter().find(|s| s.active).unwrap().effect;
+    let claim = runtime.store.workflow_claim_effect(&workspace, &effect.id, "idle-beside-shells", state.revision,
+        state.epoch, 10, 100).unwrap().unwrap();
+    let base = runtime.pin_base(&workspace, &effect).await.unwrap();
+    assert!(runtime.store.workflow_admit_effect(&claim, 10).unwrap());
+    let binding = Binding::new(&workspace, &effect, claim.resource_generation, state.items[&task.key].iteration, &base);
+
+    let claude = dir.path().join("claude");
+    std::fs::copy(farcooler_core::programs::find("perl").unwrap(), &claude).unwrap();
+    let stand_in = include_str!("../watch/answer_wake/stand_in.pl").replace(
+        r#"logit("SUBMIT " . logged($sent));"#,
+        r#"exec('/usr/bin/python3', $ENV{IDLE_AGENT}, $sent) or die $!;"#);
+    std::fs::write(dir.path().join("composer.pl"), stand_in).unwrap();
+    let script = dir.path().join("agent.py");
+    std::fs::write(&script, format!(r#"import json, os, pathlib, socket, subprocess, sys, time
+root = pathlib.Path(os.environ['STARTED']).parent
+def hook(event, **extra):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(os.environ['FARCOOLER_NATIVE_HOOK_SOCKET'])
+        takes = ['followup'] if event == 'Stop' else []
+        payload = dict(session_id=os.environ['FARCOOLER_NATIVE_SESSION'], cwd=os.getcwd(), **extra)
+        s.sendall((json.dumps(dict(agent='claude', event=event, takes=takes, payload=payload))+'\n').encode())
+        assert json.loads(s.makefile().readline()) == {{}}
+def commit(text):
+    pathlib.Path('result.txt').write_text(text)
+    subprocess.check_call(['/usr/bin/git', 'add', '--', 'result.txt'])
+    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', text])
+def at_prompt():
+    # A wait loop the agent backgrounded, in its own group as Claude's shells are, that never ends by itself.
+    shell = subprocess.Popen(['/bin/sh', '-c', 'while :; do sleep 0.2; done'])
+    (root / 'shell').write_text(str(shell.pid))
+    hook('Stop')
+    pathlib.Path(os.environ['STARTED']).touch()
+    os.execv(root / 'claude', [str(root / 'claude'), str(root / 'composer.pl'), 'claude', str(root / 'control'), str(root / 'composer.log')])
+{agent}
+"#)).unwrap();
+    std::fs::write(dir.path().join("control"), "shells").unwrap();
+    let config = dir.path().join("config");
+    std::fs::create_dir(&config).unwrap();
+    TEST_ARGV.with(|p| *p.borrow_mut() = Some(vec!["/usr/bin/python3".into(), script.to_string_lossy().into_owned()]));
+    let mut command = runtime.exec.coding_command(&binding).unwrap();
+    command.timeout_ms = 20_000;
+    command.environment.insert("CLAUDE_CONFIG_DIR".into(), config.to_string_lossy().into_owned());
+    command.environment.insert("IDLE_AGENT".into(), script.to_string_lossy().into_owned());
+    AtPrompt { dir, runtime, binding, command, svc, _service_dir: service_dir, task: task.key, workspace: ws.id }
+}
+
+fn alive(pid: i32) -> bool { unsafe { libc::kill(pid, 0) == 0 } }
+
+/// A build that committed and ended its turn with only background shells left is finished: the engine ends the
+/// shells and the step completes, well inside its time limit.
+#[tokio::test]
+async fn a_committed_claude_build_at_its_prompt_beside_shells_finishes_and_its_shells_end() {
+    let AtPrompt { dir, runtime, binding, command, _service_dir, .. } = at_prompt(r#"
+prompt_file = os.environ.get('TEST_LAUNCHED_PROMPT_FILE')
+hook('UserPromptSubmit', prompt=pathlib.Path(prompt_file).read_text() if prompt_file else os.environ['TEST_LAUNCHED_PROMPT'])
+commit('candidate beside a shell')
+at_prompt()
+"#).await;
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let started = tokio::time::Instant::now();
+    let completion = runtime.exec.run_native(&binding, &command, cancelled).await.unwrap();
+    let log = std::fs::read_to_string(runtime.process_log(&binding)).unwrap_or_default();
+    assert_eq!(completion.code, Some(0), "the build should have finished at its prompt: {log}");
+    assert!(started.elapsed() < Duration::from_secs(15), "it waited for its turn limit: {:?}", started.elapsed());
+    let shell: i32 = std::fs::read_to_string(dir.path().join("shell")).unwrap().trim().parse().unwrap();
+    assert!(!alive(shell), "the background shell (PID {shell}) outlived the build");
+}
+
+/// A message to a build sitting at its prompt beside a running shell is typed in and submitted at once, not kept
+/// queued for a turn's end that has already happened.
+#[tokio::test]
+async fn a_message_to_a_claude_build_at_its_prompt_beside_shells_is_submitted_at_once() {
+    let AtPrompt { dir, mut runtime, binding, command, svc, _service_dir, task, workspace } = at_prompt(r#"
+if len(sys.argv) > 1:
+    assert 'Use the new API' in sys.argv[1], sys.argv[1]
+    hook('UserPromptSubmit', prompt=sys.argv[1])
+    commit('steered candidate')
+    hook('Stop')
+    time.sleep(30)
+prompt_file = os.environ.get('TEST_LAUNCHED_PROMPT_FILE')
+hook('UserPromptSubmit', prompt=pathlib.Path(prompt_file).read_text() if prompt_file else os.environ['TEST_LAUNCHED_PROMPT'])
+# Nothing committed yet: the engine keeps the build for its next turn (ov-1090).
+pathlib.Path('result.txt').write_text('started before the wait')
+at_prompt()
+"#).await;
+    let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
+    runtime.native_unfinished_waiting = Some(waiting.clone());
+    let watcher = crate::watch::Watcher::new(svc.clone());
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let steer = async {
+        // The engine read the build as at its prompt, with its work uncommitted. Send while the turn runs: the
+        // message is admitted by the live run.
+        waiting.notified().await;
+        let sent = watcher.message_send(pb::Request { method: "message.send".into(),
+            payload: Some(request::Payload::MessageSend(pb::MessageSend {
+                to: task.clone(), text: "Use the new API".into(), actor: "manager".into(),
+                workspace_id: workspace.as_bytes().to_vec().into(), ..Default::default()
+            })), ..Default::default()
+        }, crate::people::Person::Owner).await.unwrap();
+        assert!(matches!(sent, result::Value::MessageSent(_)));
+    };
+    let (completion, ()) = tokio::join!(runtime.exec.run_native(&binding, &command, cancelled), steer);
+    let log = std::fs::read_to_string(runtime.process_log(&binding)).unwrap_or_default();
+    assert_eq!(completion.unwrap().code, Some(0), "{log}");
+    assert_eq!(std::fs::read_to_string(runtime.tree(&binding).join("result.txt")).unwrap(), "steered candidate",
+        "the message was never submitted at the prompt");
+    assert!(svc.store.pending_message_wakes().unwrap().is_empty());
+    let shell: i32 = std::fs::read_to_string(dir.path().join("shell")).unwrap().trim().parse().unwrap();
+    assert!(!alive(shell), "the background shell (PID {shell}) outlived the build");
+}

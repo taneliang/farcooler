@@ -917,3 +917,7 @@ mod quiesce_order_tests;
 #[cfg(test)]
 #[path = "coding_native_unread_tests.rs"]
 mod unread_tests;
+
+#[cfg(test)]
+#[path = "coding_native_idle_tests.rs"]
+mod idle_tests;

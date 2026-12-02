@@ -9,6 +9,8 @@
 //! until the group is empty. A pid is not reused while its process is unreaped, nor while it is in use as a process
 //! group id, on Linux or macOS, so from `fork` until the hold reaps the child, `killpg(leader, _)` reaches this group
 //! and no other. Every signal the engine sends a native agent is that call, made here, in [`signal_group`].
+//! The one exception is a test fixture the agent's tests leaked and left behind (ov-1583), in [`signal_fixture`]:
+//! see [`end_fixtures`].
 //!
 //! The daemon never signals the agent. It asks the hold over `<socket>` to `pause`, `stop`, `cont` or `end`. The hold reads
 //! the process table only to wait (is anything left in the group, is all of it stopped); while the leader is
@@ -45,6 +47,10 @@ pub const FLAG: &str = "--native-hold";
 const GRACE: Duration = Duration::from_secs(1);
 /// How long `end` waits, once the group is empty, for descendants that left it before it answers `unsettled`.
 const STRAY_WAIT: Duration = Duration::from_secs(5);
+/// How long `end` gives a test fixture it ended to go, before it answers `unsettled` for it as for any stray.
+const FIXTURE_WAIT: Duration = Duration::from_secs(2);
+/// How often `end` reads the strays' command lines for fixtures while it waits on them.
+const FIXTURE_LOOK: Duration = Duration::from_millis(200);
 /// How often the hold learns its lineage while the agent runs. Only macOS learns: see [`Lineage`].
 const LEARN_EVERY: Duration = Duration::from_millis(100);
 const PAUSE_ACK: [u8; 1] = *b"1";
@@ -479,6 +485,8 @@ fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
     signal_group(held, libc::SIGTERM);
     let started = Instant::now();
     let mut emptied: Option<Instant> = None;
+    let mut fixtures: Option<Instant> = None;
+    let mut fixture_look: Option<Instant> = None;
     let mut clear = 0;
     while clear < 2 {
         let look = held.lineage.look(leader);
@@ -499,9 +507,14 @@ fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
         let group_gone = look.as_ref().is_some_and(|l| l.group == 0) && exit_code(leader).is_some();
         match look {
             Some(l) if group_gone && l.strays.is_empty() => clear += 1,
-            Some(_) if group_gone => {
+            Some(l) if group_gone => {
                 clear = 0;
-                if emptied.get_or_insert_with(Instant::now).elapsed() >= wait { return Ended::Unsettled; }
+                if fixture_look.is_none_or(|at| at.elapsed() >= FIXTURE_LOOK) {
+                    fixture_look = Some(Instant::now());
+                    if end_fixtures(&l) { fixtures.get_or_insert_with(Instant::now); }
+                }
+                let ending_fixtures = fixtures.is_some_and(|at| at.elapsed() < FIXTURE_WAIT);
+                if emptied.get_or_insert_with(Instant::now).elapsed() >= wait && !ending_fixtures { return Ended::Unsettled; }
             }
             _ => clear = 0,
         }
@@ -574,6 +587,70 @@ pub(crate) fn detached_reason(leftovers: &[Leftover]) -> String {
         process_list(&commands))
 }
 
+/// End the strays in `look` that are test fixtures the agent's tests leaked (ov-1583): a tmux server or scratch daemon
+/// a test started and never ended, which left the group (tmux daemonizes) and names its test's scratch root in the
+/// temp folder (`names_fixture`). It is the run's, found by the hold's own lineage, and nothing else will end it: a
+/// cancel used to sit in Uncertain on one until someone killed it by hand. Whether any was signalled.
+fn end_fixtures(look: &Look) -> bool {
+    let temps = temp_folders();
+    let mut ended = false;
+    for &(pid, id) in &look.stray_ids {
+        let Some((_, args)) = crate::process_reads::command_of(pid) else { continue };
+        if names_fixture(&args, &temps) { ended |= signal_fixture(pid, id, &temps); }
+    }
+    ended
+}
+
+/// Kill the fixture `pid`, which a look found with identity `id`, if it still is that process. macOS: its 64-bit
+/// unique id, never reused, read again just before the signal. Linux: a pidfd pins the process, its command line is
+/// read again once it is pinned, and the signal goes to the descriptor, not the number.
+#[cfg(target_os = "macos")]
+fn signal_fixture(pid: i32, id: u64, _temps: &[String]) -> bool {
+    if pid <= 1 || unique_ids(pid).map(|ids| ids.id) != Some(id) { return false; }
+    // SAFETY: `kill` takes no pointers; `pid` was this fixture an instant ago, by its unique id.
+    unsafe { libc::kill(pid, libc::SIGKILL) == 0 }
+}
+#[cfg(target_os = "linux")]
+fn signal_fixture(pid: i32, _id: u64, temps: &[String]) -> bool {
+    if pid <= 1 { return false; }
+    // SAFETY: integer arguments only.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
+    if fd < 0 { return false; }
+    let fixture = crate::process_reads::read_command_of(pid).is_some_and(|(_, args)| names_fixture(&args, temps));
+    // SAFETY: `fd` is the pidfd just opened; a null siginfo is allowed.
+    let sent = fixture && unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, libc::SIGKILL,
+        std::ptr::null::<libc::siginfo_t>(), 0) } == 0;
+    // SAFETY: `fd` is ours, closed once.
+    unsafe { libc::close(fd); }
+    sent
+}
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn signal_fixture(_pid: i32, _id: u64, _temps: &[String]) -> bool { false }
+
+/// The temp folder, as the agent's tests see it and as the kernel resolves it (`/var` is `/private/var` on macOS).
+fn temp_folders() -> Vec<String> {
+    let temp = std::env::temp_dir();
+    let mut folders = vec![temp.to_string_lossy().trim_end_matches('/').to_owned()];
+    if let Ok(real) = temp.canonicalize() { folders.push(real.to_string_lossy().trim_end_matches('/').to_owned()); }
+    folders.retain(|folder| !folder.is_empty());
+    folders
+}
+
+/// Whether the command line `args` names a test scratch root in one of `temps`: `<temp>/fc-t<pid>-<hex>`, the root
+/// `farcooler_core::scratch` gives each test process, where a test's tmux server keeps its config and a scratch
+/// daemon its home (ov-1583).
+fn names_fixture(args: &str, temps: &[String]) -> bool {
+    temps.iter().filter(|temp| !temp.is_empty()).any(|temp| args.match_indices(temp.as_str()).any(|(at, _)| {
+        let starts_a_path = args[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || c == '=');
+        let Some(rest) = args[at + temp.len()..].strip_prefix('/') else { return false };
+        let Some(rest) = rest.trim_start_matches('/').strip_prefix("fc-t") else { return false };
+        let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        let Some(rest) = rest[digits..].strip_prefix('-') else { return false };
+        let hex = rest.find(|c: char| !c.is_ascii_hexdigit()).unwrap_or(rest.len());
+        starts_a_path && digits > 0 && hex > 0 && rest[hex..].chars().next().is_none_or(|c| c == '/' || c.is_whitespace())
+    }))
+}
+
 /// Full commands distinguish, for example, one Python test script from another.
 fn command_line(process: &Leftover) -> String {
     crate::process_reads::command_of(process.pid)
@@ -601,8 +678,9 @@ pub(crate) fn settled_exit(socket: &Path) -> Option<i32> {
     recorded_exit(socket)
 }
 
-/// What one look found alive: members of the agent's group (the leader among them), and descendants outside it.
-struct Look { group: usize, jobs: Vec<Leftover>, strays: Vec<Leftover> }
+/// What one look found alive: members of the agent's group (the leader among them), and descendants outside it, with
+/// each one's pid and identity (`Row::id`) in `stray_ids`.
+struct Look { group: usize, jobs: Vec<Leftover>, strays: Vec<Leftover>, stray_ids: Vec<(i32, u64)> }
 
 impl Lineage {
     const LEARNS: bool = cfg!(target_os = "macos");
@@ -626,7 +704,7 @@ impl Lineage {
             if self.known.len() == before { break; }
         }
         let me = std::process::id() as i32;
-        let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new() };
+        let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new(), stray_ids: Vec::new() };
         for row in rows.into_iter().filter(|row| row.pid != me) {
             if row.pgid == leader {
                 look.group += 1;
@@ -638,6 +716,7 @@ impl Lineage {
                 // Remember matches from responsibility as well: descendants can be reparented.
                 self.known.insert(row.id);
                 look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command) });
+                look.stray_ids.push((row.pid, row.id));
             }
         }
         look.jobs.sort_unstable_by_key(|p| p.pid);

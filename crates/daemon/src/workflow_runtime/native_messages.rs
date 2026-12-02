@@ -11,9 +11,13 @@ use tokio::io::AsyncWriteExt;
 pub(super) struct ClaudeStop(Option<Duration>);
 
 impl ClaudeStop {
+    /// Claude at its prompt after Stop. Background shells beside an idle main loop don't count against it (ov-1583):
+    /// the ov-1580 builder committed and sat at its prompt beside a wait loop it had backgrounded, read as working for
+    /// 35 minutes. The engine ends such shells with the build. Background agents are work the turn waits on.
     pub(super) async fn idle(&mut self, tmux: &farcooler_tmux::TmuxServer, pane: &str, now: Duration, heard: Duration) -> bool {
         static ACTIVITY: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(Registry::built_in);
-        if !tmux.capture_screen(pane).await.is_ok_and(|screen| ACTIVITY.classify("claude", &screen) == AgentActivity::Idle) {
+        if !tmux.capture_screen(pane).await.is_ok_and(|screen| ACTIVITY.classify_main("claude", &screen) == AgentActivity::Idle
+            && ACTIVITY.background_work("claude", &screen) != farcooler_core::activity::Background::Agents) {
             self.0 = None;
             return false;
         }
