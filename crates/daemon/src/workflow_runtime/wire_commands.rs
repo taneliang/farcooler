@@ -301,6 +301,19 @@ impl CommandHandle {
         if self.is_closed() { return Err(Error::Refused("runtime inbox closed")); }
         Ok(value)
     }
+    /// `Receipt`: the receipt a failure reason cites, read like `read_logs`, off the single writer (ov-1593).
+    pub(crate) async fn read_receipt(&self, admission:Admission, id:String) -> Result<serde_json::Value> {
+        if self.is_closed() { return Err(Error::Refused("runtime inbox closed")); }
+        let action = Action::Receipt { id: id.clone() };
+        admission.recheck().and_then(|()| admission.permits(&action)).map_err(Error::Domain)?;
+        let reader = self.reader.clone();
+        let workspace = admission.workspace();
+        let value = tokio::task::spawn_blocking(move || reader.read_receipt(&workspace, &id))
+            .await.map_err(|_| Error::Refused("workflow read worker failed"))??;
+        admission.recheck().and_then(|()| admission.permits(&action)).map_err(Error::Domain)?;
+        if self.is_closed() { return Err(Error::Refused("runtime inbox closed")); }
+        Ok(value)
+    }
     pub(crate) async fn preview_publication(&self, admission: Admission, action: Action) -> Result<usize> {
         let (send, receive) = oneshot::channel();
         self.send.send(Inbox::PublicationPreview(Box::new(admission), Box::new(action), send)).await
@@ -352,6 +365,7 @@ impl Runtime {
             return self.exec.read_get(workspace);
         }
         if let Action::Logs { item } = &action { return self.exec.item_process_logs(workspace, item); }
+        if let Action::Receipt { id } = &action { return self.exec.read_receipt(workspace, id); }
         let mutation = match &action {
             Action::PublicationGrant { mutation, .. } | Action::Rollback { mutation, .. } | Action::Publish { mutation, .. } | Action::Enqueue { mutation, .. }
             | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Retry { mutation, .. }
@@ -359,7 +373,7 @@ impl Runtime {
             | Action::ResolveCancellation { mutation, .. } | Action::Queue { mutation, .. } | Action::Leave { mutation, .. } | Action::Settle { mutation, .. } | Action::Resolve { mutation, .. }
             | Action::Track { mutation, .. } | Action::Move { mutation, .. } | Action::Start { mutation, .. }
             | Action::SendBack { mutation, .. } | Action::SetModel { mutation, .. } | Action::Close { mutation, .. } | Action::Reopen { mutation, .. } | Action::Landed { mutation, .. } => mutation,
-            Action::Get | Action::GetPage { .. } | Action::Logs { .. } | Action::History { .. } | Action::ArchiveItem { .. } | Action::Propose { .. } | Action::Drafts { .. } | Action::PreviewPublication { .. } => unreachable!(),
+            Action::Get | Action::GetPage { .. } | Action::Logs { .. } | Action::History { .. } | Action::ArchiveItem { .. } | Action::Receipt { .. } | Action::Propose { .. } | Action::Drafts { .. } | Action::PreviewPublication { .. } => unreachable!(),
         };
         if !valid_id(&mutation.id) || mutation.id.len() > 100 { return Err(Error::Refused("invalid command id")); }
         let id = format!("wire:{principal}:{}", mutation.id);
@@ -619,7 +633,7 @@ impl Runtime {
                     let input = input(Command::Reopen { item:item.clone(),definition,policy_pin,resource:Exec::item_resource(workspace, item) },Grant::Controller);
                     self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                 }
-                Action::Get | Action::GetPage { .. } | Action::Logs { .. } | Action::History { .. } | Action::ArchiveItem { .. } | Action::Propose { .. } | Action::Drafts { .. } | Action::PreviewPublication { .. } => unreachable!(),
+                Action::Get | Action::GetPage { .. } | Action::Logs { .. } | Action::History { .. } | Action::ArchiveItem { .. } | Action::Receipt { .. } | Action::Propose { .. } | Action::Drafts { .. } | Action::PreviewPublication { .. } => unreachable!(),
             }
         };
         // A board tracks its cards once it has a published workflow, so the cards already on it come under the engine now (ov-962).

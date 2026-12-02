@@ -37,6 +37,7 @@ macro_rules! wait_until_async {
     }};
 }
 mod coding_native;
+mod failure_reason;
 mod native_control;
 mod native_messages;
 

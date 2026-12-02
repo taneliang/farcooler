@@ -73,6 +73,10 @@ if stage == 'build':
         sys.exit(0)
     if mode == 'build-timeout':
         time.sleep(30)
+    if mode == 'build-crash':
+        for line in range(20): print('build line ' + str(line), flush=True)
+        print('\x1b[31mpanicked: the last words\x1b[0m', file=sys.stderr, flush=True)
+        sys.exit(3)
     pathlib.Path('result.txt').write_text('candidate iteration ' + iteration + ' run ' + os.environ['FARCOOLER_WORKFLOW_RUN'])
     if mode == 'cancel':
         started = pathlib.Path(os.environ['STARTED'])

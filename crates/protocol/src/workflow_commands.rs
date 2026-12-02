@@ -27,6 +27,8 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")] item: Option<String> },
     /// The exact archived ticket's phase and restart identity, even outside Get's preview.
     ArchiveItem { item: String },
+    /// A receipt by the id a failure reason cites (`(receipt …)`): a step's journal or a stored command's receipt (ov-1593).
+    Receipt { id: String },
     /// Owner in person grants or revokes this workspace orchestrator's publication authority.
     PublicationGrant { mutation: Mutation, enabled: bool },
     /// Restore the last publication's previous immutable bundle. Owner in person only.
@@ -112,7 +114,7 @@ fn is_false(b: &bool) -> bool { !*b }
 impl Action {
     pub fn method(&self) -> &'static str {
         match self {
-            Self::Get | Self::GetPage { .. } | Self::Logs { .. } | Self::History { .. } | Self::ArchiveItem { .. } => "workflow.get",
+            Self::Get | Self::GetPage { .. } | Self::Logs { .. } | Self::History { .. } | Self::ArchiveItem { .. } | Self::Receipt { .. } => "workflow.get",
             Self::PublicationGrant { .. } | Self::Rollback { .. } | Self::Publish { .. } | Self::PreviewPublication { .. } => "workspace.set_workflow",
             Self::Enqueue { .. } => "workflow.enqueue",
             Self::Approve { .. } => "workflow.approve",

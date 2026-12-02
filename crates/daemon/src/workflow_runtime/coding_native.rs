@@ -576,7 +576,9 @@ impl Exec {
                             unfinished = Some(clock.now());
                             continue;
                         }
-                        return Ok((reason == EndReason::EndTurn, hooks, None));
+                        // A turn that ended other than by finishing says how (ov-1593).
+                        let failure = super::failure_reason::turn_end(&reason);
+                        return Ok((reason == EndReason::EndTurn, hooks, failure));
                     }
                 }
             }

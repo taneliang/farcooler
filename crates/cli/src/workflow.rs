@@ -69,6 +69,9 @@ pub enum WorkflowCmd {
     Bundle { workspace: Uuid },
     /// Read one ticket's recent process logs across runs. Use `history logs --item` for all retained entries.
     Logs { workspace: Uuid, item: String },
+    /// Print a receipt by the id a failure reason cites, as in `(receipt wf1:….json)`. The runner reads it from its
+    /// own folder, so a cited receipt can always be read.
+    Receipt { workspace: Uuid, id: String },
     /// Read a page of retained history. Concatenate chunk strings using next_offset, then parse the JSON.
     History {
         workspace: Uuid,
@@ -197,6 +200,7 @@ impl WorkflowCmd {
             Self::Rollback { .. } => return Err("rollback is prepared from current state".into()),
             Self::Get { workspace, .. } | Self::Bundle { workspace } => (workspace, Action::Get),
             Self::Logs { workspace, item } => (workspace,Action::Logs { item }),
+            Self::Receipt { workspace, id } => (workspace,Action::Receipt { id }),
             Self::History { workspace, section, offset, item } =>
                 (workspace, Action::History { section: serde_json::from_value(section.into())?, offset, item }),
             Self::Enqueue { workspace,item,pin,identity } => (workspace,Action::Enqueue { mutation:identity.mutation(),item,pin }),
@@ -414,7 +418,7 @@ pub async fn send(link:&mut crate::Link, workspace:Uuid, action:Action, json:boo
         read_snapshot(link, workspace, false).await?
     } else {
         let call = link.call(request(workspace,&action)?);
-        let reply = if matches!(action, Action::Logs { .. } | Action::History { .. } | Action::ArchiveItem { .. }) { read_deadline(call).await?? } else { call.await? };
+        let reply = if matches!(action, Action::Logs { .. } | Action::History { .. } | Action::ArchiveItem { .. } | Action::Receipt { .. }) { read_deadline(call).await?? } else { call.await? };
         let result::Value::WorkflowReply(reply) = expect_value(reply.value)? else { return Err("unexpected workflow reply".into()) };
         if reply.schema != 1 { return Err("unsupported workflow reply schema".into()); }
         serde_json::from_str(&reply.json)?
@@ -659,6 +663,15 @@ mod tests {
     fn workflow_get_accepts_full() {
         let args = ["farcooler", "workflow", "get", "00000000-0000-0000-0000-000000000000", "--full", "--json"];
         assert!(crate::Cli::try_parse_from(args).is_ok());
+    }
+    #[test]
+    fn workflow_receipt_reads_a_cited_receipt_under_workflow_get() {
+        // ov-1593: the receipt a failure reason cites is read through the runner, which keeps it.
+        let cli = crate::Cli::try_parse_from(["farcooler", "workflow", "receipt", "00000000-0000-0000-0000-000000000000", "wf1:ab.json"]).unwrap();
+        let crate::Command::Workflow(cmd) = cli.command else { panic!("not a workflow command") };
+        let (_, action) = cmd.action().unwrap();
+        assert_eq!(action, Action::Receipt { id: "wf1:ab.json".into() });
+        assert_eq!(request(Uuid::nil(), &action).unwrap().method, "workflow.get");
     }
     #[test]
     fn workflow_logs_reads_one_items_tails_under_workflow_get() {

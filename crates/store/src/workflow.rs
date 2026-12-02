@@ -314,6 +314,12 @@ impl Store {
         let rows = stmt.query_map([workspace], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
+    /// A command's stored receipt by its id, as a failure reason cites it (ov-1593): the command, then its receipt,
+    /// both JSON. `None` when this workspace has none by that id.
+    pub fn workflow_stored_receipt(&self, workspace: &str, id: &str) -> Result<Option<(String, String)>> {
+        Ok(self.conn().query_row("SELECT payload, receipt FROM workflow_receipts WHERE workspace = ?1 AND id = ?2",
+            params![workspace, id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
     pub fn workflow_notices(&self, workspace: &str, after_revision: u64) -> Result<Vec<WorkflowNotice>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(

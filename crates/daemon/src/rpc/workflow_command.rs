@@ -49,6 +49,8 @@ impl Rpc {
                 return crate::workflow_drafts::handle(svc, &self.watcher, workspace, &action),
             Action::Logs { item } =>
                 handle.read_logs(admission, item).await.map_err(domain_error)?.to_string(),
+            Action::Receipt { id } =>
+                handle.read_receipt(admission, id).await.map_err(domain_error)?.to_string(),
             Action::Get if wants(BUNDLE_VIEW) => handle.read_bundle(admission).await.map_err(|error| match error {
                 Error::Domain(refusal) => refusal,
                 _ => DomainError::OperationFailed,

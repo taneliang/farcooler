@@ -15,6 +15,9 @@ struct ProcessFact {
     exit: Option<i32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     interrupted: bool,
+    /// The step's time limit ended the process (ov-1593). A cancel also leaves no exit code, so only this says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    timed_out: bool,
     log_digest: String,
     #[serde(default)]
     log_path: Option<PathBuf>,
@@ -239,7 +242,7 @@ impl Exec {
     }
     // Reconstruct immutable expected argv/environment without reading mutable
     // launch files. Only fresh execution validates those files.
-    fn bound_command(&self, binding: &Binding, launch: bool, managed_build: bool) -> Result<CodingCommand> {
+    pub(super) fn bound_command(&self, binding: &Binding, launch: bool, managed_build: bool) -> Result<CodingCommand> {
         let config = self.coding.as_ref().ok_or(Error::Refused("missing coding config"))?;
         let operation = &binding.effect.operation;
         let EffectKind::Execute(kind) = &binding.effect.kind else { return Err(Error::Refused("not an execution")); };
@@ -484,6 +487,7 @@ impl Exec {
             }
             None => None,
         };
+        let mut timed_out = false;
         let exit = async {
             if self.is_native_agent(binding) {
                 return self.run_native(binding, &command, cancel).await;
@@ -504,8 +508,10 @@ impl Exec {
             match exit {
                 Ok(exit) => Ok(exit),
                 // The deadline killed a now-quiescent group. Retain that answer so recovery sees a failure.
-                Err(failure) if owner.is_some() && failure.retry_safe && failure.error.kind() == std::io::ErrorKind::TimedOut =>
-                    Ok(ProcessExit { code: None, cancelled: false }),
+                Err(failure) if owner.is_some() && failure.retry_safe && failure.error.kind() == std::io::ErrorKind::TimedOut => {
+                    timed_out = true;
+                    Ok(ProcessExit { code: None, cancelled: false })
+                }
                 Err(failure) if failure.retry_safe => Err(Error::Io(failure.error)),
                 Err(failure) => {
                     tracing::warn!(error = %failure.error, "configured process settlement remains unproved");
@@ -524,16 +530,16 @@ impl Exec {
                 let pinned = self.bound_command(binding, false, true)?;
                 (pinned.argv, pinned.environment)
             } else { (command.argv, pinned_environment) };
-            self.write_process_fact(binding, argv, environment, exit.code, interrupted)?;
+            self.write_process_fact(binding, argv, environment, exit.code, interrupted, timed_out)?;
         }
         if let Some(ledger) = &ledger { named_tree::end_gate(ledger)?; }
         exit.map(|_| ())
     }
     fn write_process_fact(&self, binding: &Binding, argv: Vec<String>, environment: std::collections::BTreeMap<String, String>,
-        exit: Option<i32>, interrupted: bool) -> Result<()> {
+        exit: Option<i32>, interrupted: bool, timed_out: bool) -> Result<()> {
         let log = self.process_log(binding);
         let fact = ProcessFact { binding: binding.clone(), argv, environment, managed_build: true,
-            exit, interrupted, log_path: Some(log.clone()), log_digest: digest(&self.bytes(&log)?) };
+            exit, interrupted, timed_out, log_path: Some(log.clone()), log_digest: digest(&self.bytes(&log)?) };
         durable(&self.fact_path(binding), &serde_json::to_vec(&fact)?)
     }
     pub(super) fn effect_pending(&self, binding: &Binding) -> Result<bool> {
@@ -622,7 +628,7 @@ impl Exec {
     pub(super) fn write_native_fact(&self, binding: &Binding, completed: Option<bool>, restarting: bool) -> Result<()> {
         let command = self.bound_command(binding, false, true)?;
         self.write_process_fact(binding, command.argv, command.environment,
-            completed.map(|passed| if passed { 0 } else { 1 }), restarting && completed.is_none())
+            completed.map(|passed| if passed { 0 } else { 1 }), restarting && completed.is_none(), false)
     }
     async fn provision_checkout(&self, workspace: &str, binding: &Binding, tree: &Path) -> Result<Option<String>> {
         if binding.effect.reuse_checkout {
@@ -990,7 +996,7 @@ impl Exec {
                         return Err(Error::Refused("the interrupted process could not be ended"));
                     }
                     let command = self.bound_command(binding, false, true)?;
-                    self.write_process_fact(binding, command.argv, command.environment, None, true)?;
+                    self.write_process_fact(binding, command.argv, command.environment, None, true, false)?;
                 }
             }
             let (fact, raw) = self.settled_process(binding)?;
@@ -1014,7 +1020,13 @@ impl Exec {
                             .and_then(|item| item.definition.stages.get(item.stage))
                             .is_some_and(|stage| stage.routes.contains_key("rejected"))
                     });
-                if !routed_check { return Ok(Outcome::SafeFailure); }
+                // A bare failure told the orchestrator nothing (ov-1593): say how the process ended.
+                if !routed_check {
+                    return Ok(match self.exit_reason(binding, fact.exit, fact.timed_out) {
+                        Some(reason) => Outcome::SafeFailureBecause(reason),
+                        None => Outcome::SafeFailure,
+                    });
+                }
                 let output = self.bytes(&self.process_log(binding))?;
                 let command = fact.argv.join(" ");
                 let (job, _) = cut_at(&command, 256);
