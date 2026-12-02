@@ -2,13 +2,7 @@ import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import worker from '../src/index'
-import {
-  CERTIFY_NAMESPACE,
-  CHALLENGES_PER_ACCOUNT,
-  certifyStatement,
-  REGISTER_NAMESPACE,
-  registerStatement,
-} from '../src/directory/devices'
+import { CHALLENGES_PER_ACCOUNT, REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
 import { parsePublicKey, verifySignature } from '../src/sshsig'
 import wranglerToml from '../wrangler.toml?raw'
 import fixture from './fixtures/device-proof.json'
@@ -112,14 +106,6 @@ describe('a device registering its Key A', () => {
       .run()
     const body = { label: 'Mac', challenge: fixture.challenge, keyA: fixture.publicKey, proofA: fixture.proof }
     expect((await as(account, 'devices/register', body)).body).toEqual({ device: expect.any(String), state: 'trusted' })
-  })
-
-  it("accepts the client's certificate signer, byte for byte", async () => {
-    const c = fixture.certificate
-    const keyA = (await parsePublicKey(c.keyA))!.fingerprint
-    expect(certifyStatement(c.account, keyA, null, c.node)).toBe(c.statement)
-    const signer = await verifySignature(c.certificate, CERTIFY_NAMESPACE, c.statement)
-    expect(signer?.fingerprint).toBe((await parsePublicKey(c.voucherPublicKey))!.fingerprint)
   })
 
   it('refuses a proof used twice', async () => {
@@ -269,38 +255,32 @@ describe("a team member's registered keys", () => {
     const laptop = await makeKey()
     const old = await makeKey()
     expect((await registered('bob', phone)).body.state).toBe('trusted')
-    expect((await registered('bob', laptop)).body.state).toBe('pending')
+    expect((await registered('bob', laptop)).body.state).toBe('trusted')
     const oldId = (await registered('bob', old)).body.device
-    // Certified, then revoked: a key that was good once and isn't now.
-    await as('bob', 'devices/certify', {
-      device: oldId,
-      certificate: await phone.sign(CERTIFY_NAMESPACE, certifyStatement('bob', await fingerprint(old), null, null)),
-    })
+    // On the account, then revoked: a key that was good once and isn't now.
     await as('bob', 'devices/revoke', { device: oldId })
     const erins = await makeKey()
     await registered('erin', erins)
     return { team, other, phone, laptop, erins }
   }
 
-  it('are read by an admin of their team: trusted and certified Key A only', async () => {
-    const { team, phone, erins } = await acme()
+  it('are read by an admin of their team: every Key A still on their account, none revoked', async () => {
+    const { team, phone, laptop, erins } = await acme()
     const roster = await as('alice', 'teams/members', { team })
     expect(roster.status).toBe(200)
-    expect(keysOf(roster.body, 'bob')).toEqual([await fingerprint(phone)])
+    expect(keysOf(roster.body, 'bob')).toEqual([await fingerprint(phone), await fingerprint(laptop)])
+    // Nothing is held back from an admin any more (R-76 went with ov-1601).
+    expect(roster.body.members.every((m: any) => !('held' in m))).toBe(true)
     expect(keysOf(roster.body, 'erin')).toEqual([await fingerprint(erins)])
     // A member with nothing registered is told as none, not left out.
     expect(keysOf(roster.body, 'alice')).toEqual([])
     expect(keysOf(roster.body, 'dan')).toEqual([])
   })
 
-  it('include a pending device once another of theirs certifies it', async () => {
+  it('include a row left pending or certified from before ov-1601', async () => {
     const { team, phone, laptop } = await acme()
-    const me = await as('bob', 'me')
-    const pending = me.body.devices.find((d: any) => d.state === 'pending').id
-    await as('bob', 'devices/certify', {
-      device: pending,
-      certificate: await phone.sign(CERTIFY_NAMESPACE, certifyStatement('bob', await fingerprint(laptop), null, null)),
-    })
+    await env.DB.prepare(`UPDATE device_keys SET state = 'pending' WHERE key_a_fingerprint = ?`).bind(await fingerprint(laptop)).run()
+    await env.DB.prepare(`UPDATE device_keys SET state = 'certified' WHERE key_a_fingerprint = ?`).bind(await fingerprint(phone)).run()
     const roster = await as('alice', 'teams/members', { team })
     expect(keysOf(roster.body, 'bob')).toEqual([await fingerprint(phone), await fingerprint(laptop)])
   })

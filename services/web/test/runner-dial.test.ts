@@ -99,17 +99,17 @@ describe('finding the runner to signal', () => {
   it.each([
     [null, 'device_unlisted'],
     [{ id: 'd', state: 'revoked' }, 'device_unlisted'],
-    [{ id: 'd', state: 'pending' }, 'device_pending'],
   ])('says why this browser can’t signal at all: %j', async (device, word) => {
     const w = world({ device })
     await expect(w.dialer.dial(GRANT)).rejects.toThrow(new Error(word))
     expect(w.dialed).toEqual([])
   })
 
-  it('looks again after a pending device is approved', async () => {
-    const w = world({ device: { id: 'device-1', state: 'pending' } })
-    await expect(w.dialer.dial(GRANT)).rejects.toThrow('device_pending')
-    w.setDevice({ id: 'device-1', state: 'certified' })
+  // ov-1601: signing in is the whole of a device's standing on the account,
+  // so a row the relay wrote before then as `pending` or `certified` dials
+  // like any other. Whether the runner admits it is the runner's call.
+  it.each(['trusted', 'pending', 'certified'])('dials from a device on the account whatever its old state: %s', async state => {
+    const w = world({ device: { id: 'device-1', state } })
     expect(w.id(await w.dialer.dial(GRANT))).toBe('runner-a')
   })
 

@@ -409,7 +409,7 @@ describe('what the relay holds of a reply', () => {
 
 
 describe('device-signed teammate reply authority (ov-1020)', () => {
-  it('pins only current admin runners and rooted, confirmed devices, independently of the poster’s ciphertext', async () => {
+  it('pins only current admin runners and devices still on the account, independently of the poster’s ciphertext', async () => {
     await team('signing-team', [['carol', 'admin'], [ALICE, 'member']])
     const now = Date.now()
     for (const [id, state, reset, parent] of [
@@ -428,12 +428,15 @@ describe('device-signed teammate reply authority (ov-1020)', () => {
       VALUES ('runner', 'carol', 'admin', 'signed', ?)` ).bind(now).run()
     await post('carol')
     let answer = (await take(ALICE)).body.replies[0]
-    expect(answer.authority.devices.sort()).toEqual(['SHA256:certified', 'SHA256:trusted'])
+    // Every device not revoked, whatever an old row says (ov-1601).
+    expect(answer.authority.devices.sort()).toEqual(
+      ['SHA256:certified', 'SHA256:held', 'SHA256:held-child', 'SHA256:pending', 'SHA256:trusted', 'SHA256:unrooted'],
+    )
     expect(answer.authority.runners).toEqual(['SHA256:runner'])
     // Revocation and role loss are read now, even when the ciphertext was
     // posted before them. No enrollment feature flag can turn this off.
     await post('carol')
-    await env.DB.prepare(`UPDATE device_keys SET state = 'revoked' WHERE id = 'trusted'`).run()
+    await env.DB.prepare(`UPDATE device_keys SET state = 'revoked' WHERE account_id = 'carol'`).run()
     await env.DB.prepare(`DELETE FROM runner_roles WHERE runner_id = 'runner'`).run()
     answer = (await take(ALICE)).body.replies[0]
     expect(answer.authority).toEqual({ devices: [], runners: [] })

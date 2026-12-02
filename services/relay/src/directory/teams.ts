@@ -9,33 +9,24 @@
 import { json, type Env } from '../index'
 import { recheckSignaling } from '../signal'
 import { audit, bodyOf, nameOf, requireUser, teamFor, TEAM_ROLES, type TeamRole } from './common'
-import { holds, TRUST_RESET_HOLD_MS, type HoldRow } from './hold'
 
 /// Who the caller is: their teams with their role in each, and their devices.
 export async function me(request: Request, env: Env): Promise<Response> {
   const account = await requireUser(request, env, env.DIRECTORY_ME_LIMIT)
   if (account instanceof Response) return account
 
-  const [who, teams, devices, confirmed] = await env.DB.batch([
+  const [who, teams, devices] = await env.DB.batch([
     env.DB.prepare(`SELECT email FROM accounts WHERE id = ?`).bind(account),
     env.DB.prepare(
       `SELECT t.id, t.name, t.personal_of, m.role FROM memberships m JOIN teams t ON t.id = m.team_id
        WHERE m.account_id = ? ORDER BY t.personal_of IS NULL, t.name`,
     ).bind(account),
     env.DB.prepare(
-      `SELECT id, label, key_a, key_a_fingerprint, key_b, key_b_fingerprint, node_key, state,
-              certified_by, created_at, certified_at, revoked_at, trusted_at, trust_reset
+      `SELECT id, label, key_a, key_a_fingerprint, key_b, key_b_fingerprint, node_key, state, created_at, revoked_at, trusted_at
        FROM device_keys WHERE account_id = ? ORDER BY created_at`,
     ).bind(account),
-    env.DB.prepare(
-      `SELECT c.device_id, t.name, c.confirmed_at FROM device_hold_confirmations c
-       JOIN device_keys d ON d.id = c.device_id JOIN teams t ON t.id = c.team_id
-       WHERE d.account_id = ? ORDER BY c.confirmed_at`,
-    ).bind(account),
   ])
-  const confirmations = confirmed.results as { device_id: string; name: string; confirmed_at: number }[]
   const email = (who.results[0] as { email: string | null } | undefined)?.email ?? null
-  const held = holds(devices.results as unknown as HoldRow[], Date.now()).since
   return json({
     user: { id: account, email },
     teams: (teams.results as { id: string; name: string; personal_of: string | null; role: TeamRole }[]).map(t => ({
@@ -52,27 +43,14 @@ export async function me(request: Request, env: Env): Promise<Response> {
       keyB: d.key_b,
       keyBFingerprint: d.key_b_fingerprint,
       nodeKey: d.node_key,
-      state: d.state,
-      certifiedBy: d.certified_by,
+      // `trusted` or `revoked`: signing in is a device's whole standing on
+      // the account (ov-1601). A row from before then that still says
+      // `pending` or `certified` is on the account like any other.
+      state: d.state === 'revoked' ? 'revoked' : 'trusted',
       createdAt: d.created_at,
-      certifiedAt: d.certified_at,
       revokedAt: d.revoked_at,
-      // When it was trusted on first use: its `createdAt` for one trusted as
-      // it arrived, later for one already on the account trusted when it
-      // signed in again (R-75), which each app's banner announces. Kept once set; null for
-      // a device never trusted on first use, and for rows from before it was kept.
+      // When it joined the account; null for rows from before it was kept.
       trustedAt: d.trusted_at,
-      // Whether that trust was R-75's reset, a new device's included, rather
-      // than the account's first device: what the apps announce as one.
-      trustReset: d.trust_reset === 1,
-      // When teams' admins are sent its key unless one confirms it first
-      // (R-76, `hold.ts`): for a device trusted by the reset, or certified by
-      // one, until its hold ends; null otherwise. What each app says the
-      // device is waiting out.
-      heldUntil: held.has(d.id as string) ? held.get(d.id as string)! + TRUST_RESET_HOLD_MS : null,
-      // Each team whose admin lifted its hold, and when (fix round 1, M1):
-      // what each app's banner announces, since the push can be cut off.
-      holdConfirmations: confirmations.filter(c => c.device_id === d.id).map(c => ({ team: c.name, at: c.confirmed_at })),
     })),
   })
 }
@@ -102,19 +80,12 @@ export async function createTeam(request: Request, env: Env): Promise<Response> 
 /// Everyone in a team, for anyone in it but a billing member.
 ///
 /// With `DEVICE_KEYS_ENFORCED` set (ruling R-72; off by default), each member
-/// also comes, to the team's admins, with `keys`: the Key A
-/// fingerprint of each of their devices that is trusted or certified (ov-549).
-/// That is what a runner admin's scan checks a teammate's code against
-/// (`crates/ceremony/src/teammate.rs`). A pending device isn't listed:
-/// nothing vouched for it, and a stolen session can register one. A revoked
-/// one isn't either. Nobody else gets the field at all, so its absence says
-/// "not told", and an empty list says "none registered".
-///
-/// A device trusted by R-75's reset, and any it certified, is held out of
-/// `keys` for `TRUST_RESET_HOLD_MS` (ruling R-76, `hold.ts`), unless an admin
-/// of this team confirmed it in person after the hold began. It comes instead
-/// in `held`, as `{key, until}`, beside `keys` and to the same admins, so an
-/// admin's scan of it can say it's waiting out a hold and offer the confirm.
+/// also comes, to the team's admins, with `keys`: the Key A fingerprint of
+/// each of their devices still on their account (ov-549). That is what a
+/// runner admin's scan checks a teammate's code against
+/// (`crates/ceremony/src/teammate.rs`). A revoked device isn't listed.
+/// Nobody else gets the field at all, so its absence says "not told", and an
+/// empty list says "none registered".
 export async function listMembers(request: Request, env: Env): Promise<Response> {
   const account = await requireUser(request, env)
   if (account instanceof Response) return account
@@ -142,38 +113,20 @@ export async function listMembers(request: Request, env: Env): Promise<Response>
           .all<{ account_id: string; email: string | null; removed_at: number }>()
       : null
   // Joined through the membership, so only this team's members' keys can
-  // come back, whoever else holds a device. Every device of theirs is read,
-  // in any state, so a chain through a voucher that's no longer confirmed
-  // is seen as broken rather than missed (fix round 1, H1).
+  // come back, whoever else holds a device.
   const enforced = found.role === 'admin' && env.DEVICE_KEYS_ENFORCED === '1'
-  const [devices, confirmations] = enforced
-    ? await env.DB.batch([
-        env.DB.prepare(
-          `SELECT d.id, d.account_id, d.key_a_fingerprint, d.state, d.trust_reset, d.trusted_at, d.certified_by
+  const keys = enforced
+    ? (
+        await env.DB.prepare(
+          `SELECT d.account_id, d.key_a_fingerprint
            FROM device_keys d JOIN memberships m ON m.account_id = d.account_id AND m.team_id = ?
-           ORDER BY d.created_at`,
-        ).bind(found.team.id),
-        env.DB.prepare(`SELECT device_id, confirmed_at FROM device_hold_confirmations WHERE team_id = ?`).bind(found.team.id),
-      ])
-    : [null, null]
-  const keys = devices ? (devices.results as (HoldRow & { account_id: string; key_a_fingerprint: string })[]) : null
-  const standing = keys ? holds(keys, Date.now()) : { since: new Map<string, number>(), unrooted: new Set<string>() }
-  const since = standing.since
-  // Only confirmed devices whose chain reaches a trusted one are listed,
-  // in either list.
-  const listable = (k: HoldRow) => (k.state === 'trusted' || k.state === 'certified') && !standing.unrooted.has(k.id)
-  const confirmedAt = new Map(
-    ((confirmations?.results ?? []) as { device_id: string; confirmed_at: number }[]).map(c => [c.device_id, c.confirmed_at]),
-  )
-  // R-76: held is held until the hold ends, or an admin of THIS team
-  // confirmed it after the hold began.
-  const isHeld = (id: string) => since.has(id) && !((confirmedAt.get(id) ?? -1) >= since.get(id)!)
-  const keysOf = (account: string) =>
-    keys!.filter(k => k.account_id === account && listable(k) && !isHeld(k.id)).map(k => k.key_a_fingerprint)
-  const heldOf = (account: string) =>
-    keys!
-      .filter(k => k.account_id === account && listable(k) && isHeld(k.id))
-      .map(k => ({ key: k.key_a_fingerprint, until: since.get(k.id)! + TRUST_RESET_HOLD_MS }))
+           WHERE d.state != 'revoked' ORDER BY d.created_at`,
+        )
+          .bind(found.team.id)
+          .all<{ account_id: string; key_a_fingerprint: string }>()
+      ).results
+    : null
+  const keysOf = (account: string) => keys!.filter(k => k.account_id === account).map(k => k.key_a_fingerprint)
   return json({
     team: { id: found.team.id, name: found.team.name, personal: found.team.personal_of !== null },
     members: rows.results.map(m => ({
@@ -181,7 +134,7 @@ export async function listMembers(request: Request, env: Env): Promise<Response>
       email: m.email,
       role: m.role,
       joinedAt: m.joined_at,
-      ...(keys ? { keys: keysOf(m.account_id), held: heldOf(m.account_id) } : {}),
+      ...(keys ? { keys: keysOf(m.account_id) } : {}),
     })),
     ...(removed ? { removed: removed.results.map(r => ({ user: r.account_id, email: r.email, removedAt: r.removed_at })) } : {}),
   })

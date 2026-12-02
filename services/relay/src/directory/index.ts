@@ -1,7 +1,7 @@
 /// The team directory's routes (ov-487, phase 1 of ov-480).
 ///
 /// Users, teams, memberships, runners and who may reach them, devices with
-/// their public keys and certificates, invites, and the audit log. Every route
+/// their public keys, invites, and the audit log. Every route
 /// is a POST with a WorkOS session, like the rest of the relay.
 ///
 /// The directory never holds a private key and never grants access to a
@@ -9,8 +9,7 @@
 /// needs a runner admin's signed grant (phase 4).
 
 import { json, type Env } from '../index'
-import { certifyDevice, deviceChallenge, registerDeviceKeys, revokeDeviceKeys } from './devices'
-import { confirmHeldDevice } from './hold'
+import { certifyAnswer, deviceChallenge, registerDeviceKeys, revokeDeviceKeys } from './devices'
 import { acceptInvite, createInvite, listInvites, previewInvite, revokeInvite } from './invites'
 import { createInvitation, listInvitations, myInvitations, removeInvitation } from './invitations'
 import { runnerKeys } from './inventory'
@@ -27,7 +26,6 @@ const ROUTES: Record<string, (request: Request, env: Env) => Promise<Response>> 
   'teams/members/remove': removeMember,
   'teams/members/readmit': readmit,
   'teams/audit': listAudit,
-  'teams/devices/confirm': confirmHeldDevice,
   'teams/runners': listRunners,
   'teams/invites/create': createInvite,
   'teams/invites/list': listInvites,
@@ -46,7 +44,7 @@ const ROUTES: Record<string, (request: Request, env: Env) => Promise<Response>> 
   'runners/invitations/list': listInvitations,
   'devices/challenge': deviceChallenge,
   'devices/register': registerDeviceKeys,
-  'devices/certify': certifyDevice,
+  'devices/certify': certifyAnswer,
   'devices/revoke': revokeDeviceKeys,
 }
 

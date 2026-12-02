@@ -38,17 +38,10 @@ export function shownLabel(label: string): string {
   return cut || 'a device'
 }
 
-/// What `devices/register` and `devices/revoke` send, by event. `trusted` is
-/// a device trusted on first use by R-75's reset (ov-561), because none of
-/// the account's devices was confirmed any more: a new one, or one already on
-/// the account signing in again.
-///
-/// `confirmed` is a team's admin lifting the hold on a device trusted by the
-/// reset (R-76, ov-565 fix round 1 M1), with `team` the team's name.
+/// What `devices/register` and `devices/revoke` send, by event.
 export function deviceNotice(
-  event: 'added' | 'removed' | 'trusted' | 'confirmed',
+  event: 'added' | 'removed',
   label: string,
-  team = '',
 ): { title: string; subtitle: string } {
   const name = shownLabel(label)
   switch (event) {
@@ -61,16 +54,6 @@ export function deviceNotice(
       return {
         title: 'A device was removed from your account',
         subtitle: `“${name}” is no longer one of your devices. If you didn’t remove it, check your device keys in Far Cooler’s settings.`,
-      }
-    case 'trusted':
-      return {
-        title: 'A device is now confirmed on your account',
-        subtitle: `None of your devices was confirmed, so “${name}” was confirmed when it signed in. If it isn’t yours, remove it from your device keys in Far Cooler’s settings.`,
-      }
-    case 'confirmed':
-      return {
-        title: 'A team admin confirmed one of your devices',
-        subtitle: `An admin of “${shownLabel(team)}” confirmed “${name}”, so that team’s runners can add it now. If it isn’t yours, remove it from your device keys in Far Cooler’s settings.`,
       }
   }
 }

@@ -39,8 +39,8 @@
 /// (`requireSession`), and refuse before anything reaches the runner unless
 /// all of these hold (`enrolled`):
 ///
-/// - `device` is one of the caller's own devices, trusted or certified: not
-///   pending, not revoked;
+/// - `device` is one of the caller's own devices, not revoked. Signing in
+///   made it one (ov-1601); the next rule is what decides;
 /// - one of that device's keys is on the runner, as the runner last reported
 ///   its keys (`runner_inventory`, ov-510). That is what "enrolled on the
 ///   runner" means: the key a grant put there;
@@ -304,7 +304,7 @@ async function enrolled(request: Request, env: Env): Promise<Enrolled | Response
 async function isEnrolled(env: Env, runner: string, account: string, device: string, opened?: number): Promise<boolean> {
   const found = await env.DB.prepare(
     `SELECT 1 AS ok FROM device_keys d JOIN runners n ON n.id = ?3
-     WHERE d.id = ?1 AND d.account_id = ?2 AND d.state IN ('trusted', 'certified')
+     WHERE d.id = ?1 AND d.account_id = ?2 AND d.state != 'revoked'
        AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?2 AND a.sessions_revoked_at >= ?4)
        AND EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.account_id = ?2)
        AND EXISTS (

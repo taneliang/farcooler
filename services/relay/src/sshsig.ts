@@ -2,16 +2,15 @@
 /// for a device's Key A, a passkey.
 ///
 /// The directory holds public keys and checks signatures made with the private
-/// halves, which never leave a device. Two things here need that: a device
-/// proving it holds the key it registers, and a person's existing device
-/// certifying their new one (ov-480 §3). The runner checks grants with the
+/// halves, which never leave a device: a device proving it holds the key it
+/// registers (ov-480 §3), and a passkey approving an account change
+/// (`account-web.ts`). The runner checks grants with the
 /// same format in Rust (`ssh-key`'s `SshSig`, phase 4), so this follows
 /// OpenSSH's PROTOCOL.sshsig exactly rather than inventing a wire format, and
 /// the tests check it against a signature `ssh-keygen` made.
 ///
-/// `parsePublicKey` and `verifySignature` are Ed25519 only. A runner's key, a
-/// Key B and a certificate's signer are always Ed25519, and a runner checks a
-/// certificate offline, in Rust.
+/// `parsePublicKey` and `verifySignature` are Ed25519 only. A runner's key and
+/// a Key B are always Ed25519.
 ///
 /// A device's Key A may also be a passkey (ov-766): a WebAuthn ES256
 /// credential presented as `sk-ecdsa-sha2-nistp256@openssh.com`, the way

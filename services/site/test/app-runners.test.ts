@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import worker, { type Env } from '../src/index'
-import { runnersPage, auditPage, confirmedSentence, dayOf, holdSentence, shownLabel, stampOf } from '../src/app/runners'
+import { runnersPage, auditPage, shownLabel } from '../src/app/runners'
 import labels from '../../../test/fixtures/device-labels.json'
 
 // Runners, a runner's keys, My Devices and the audit log on the web (ov-562),
@@ -334,49 +334,30 @@ describe('the audit log', () => {
 })
 
 describe('My Devices', () => {
-  it('says how a device trusted again was confirmed, and what to do with none confirmed (R-75)', async () => {
-    const again = DEVICE({ id: 'd4', label: 'Phone', state: 'trusted', createdAt: Date.UTC(2026, 9, 1), trustedAt: Date.UTC(2026, 9, 1), trustReset: true })
-    relay(routes({ me: () => Response.json(ME('admin', [again])) }))
-    expect(await text(await get('/app/devices'))).toContain('Confirmed when it signed in, since none of your devices was confirmed')
-    const stranded = DEVICE({ id: 'd5', label: 'Tablet', state: 'pending' })
-    relay(routes({ me: () => Response.json(ME('admin', [stranded, DEVICE({ id: 'd6', state: 'revoked', revokedAt: Date.UTC(2026, 9, 2) })])) }))
+  // ov-1601: signing in is a device's whole standing, so a live device's row
+  // says nothing about being confirmed, whatever an old row's state says.
+  it('says nothing of confirming, holds or resets for any device on the account', async () => {
+    const devices = [
+      DEVICE({ id: 'd4', label: 'Phone', state: 'trusted', trustReset: true, heldUntil: Date.now() + 86_400_000 }),
+      DEVICE({ id: 'd5', label: 'Tablet', state: 'pending' }),
+      DEVICE({ id: 'd8', label: 'Laptop', state: 'certified', holdConfirmations: [{ team: 'Acme', at: Date.UTC(2026, 9, 15) }] }),
+    ]
+    relay(routes({ me: () => Response.json(ME('admin', devices)) }))
     const html = await text(await get('/app/devices'))
-    expect(html).toContain('Do that on the device you want to keep')
-    expect(html).not.toContain('Scan its code from one of your confirmed devices')
-  })
-
-  it('says when a device waiting out a trust reset’s hold can be added by team admins (R-76)', async () => {
-    const until = Date.now() + 3 * 86_400_000
-    const held = DEVICE({ id: 'd7', label: 'Phone', state: 'trusted', trustReset: true, heldUntil: until })
-    const child = DEVICE({ id: 'd8', label: 'Laptop', state: 'certified', heldUntil: until })
-    const over = DEVICE({ id: 'd9', label: 'Tablet', state: 'trusted', trustReset: true, heldUntil: Date.now() - 1000 })
-    relay(routes({ me: () => Response.json(ME('admin', [held, child, over])) }))
-    const html = await text(await get('/app/devices'))
-    const sentence = holdSentence(stampOf(until))
-    expect(html).toContain(`Confirmed when it signed in, since none of your devices was confirmed. ${sentence}`)
-    expect(html).toContain(`Confirmed by another of your devices. ${sentence}`)
-    expect(html.split('team admins can').length - 1).toBe(2)
-  })
-
-  it('says each team whose admin lifted a device’s hold (ov-565 fix round 1, M1)', async () => {
-    const at = Date.UTC(2026, 9, 15)
-    const lifted = DEVICE({ id: 'd10', label: 'Phone', state: 'trusted', trustReset: true, holdConfirmations: [{ team: 'Acme\u202e', at }] })
-    relay(routes({ me: () => Response.json(ME('admin', [lifted])) }))
-    const html = await text(await get('/app/devices'))
-    expect(confirmedSentence('Acme', dayOf(at))).toBe('An admin of “Acme” confirmed it on Oct 15, 2026, so that team’s runners can add it now.')
-    expect(html).toContain(confirmedSentence('Acme', dayOf(at)))
-    expect(html).not.toContain('\u202e')
+    for (const label of ['Phone', 'Tablet', 'Laptop']) expect(html).toContain(label)
+    const list = html.slice(html.indexOf('<ul class="list">'), html.indexOf('</ul>'))
+    for (const label of ['Phone', 'Tablet', 'Laptop']) expect(list).toContain(label)
+    expect(list).not.toMatch(/confirm|hold|team admins can|Scan its code|signed in, since/i)
   })
 
   it('lists each device with its key words and the day it was added, like the apps', async () => {
-    relay(routes({ me: () => Response.json(ME('admin', [DEVICE(), DEVICE({ id: 'd2', label: 'Phone', state: 'pending', keyAFingerprint: 'SHA256:' + 'q'.repeat(43), createdAt: Date.UTC(2026, 9, 1) })])) }))
+    relay(routes({ me: () => Response.json(ME('admin', [DEVICE(), DEVICE({ id: 'd2', label: 'Phone', keyAFingerprint: 'SHA256:' + 'q'.repeat(43), createdAt: Date.UTC(2026, 9, 1) })])) }))
     const html = await text(await get('/app/devices'))
     expect(html).toContain('Work MacBook')
     expect(html).toContain('SHA256:abcdefgh…IJKLMNOP')
     expect(html).toContain('Added Sep 3, 2026')
-    expect(html).toContain('Confirmed as the first device on your account')
     expect(html).toContain('SHA256:qqqqqqqq…qqqqqqqq')
-    expect(html).toContain('Not confirmed yet.')
+    expect(html).toContain('Added Oct 1, 2026')
   })
 
   it('shows a label the way the apps do: no quote marks, 40 characters at most', async () => {

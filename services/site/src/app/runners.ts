@@ -63,19 +63,6 @@ export interface DeviceRow {
   state: string
   createdAt: number | null
   revokedAt: number | null
-  /// When it was trusted on first use; later than `createdAt` for one trusted
-  /// again because none of the account's devices was confirmed (R-75).
-  trustedAt?: number | null
-  /// Whether that trust was R-75's reset, a new device's included, rather than
-  /// the account's first device.
-  trustReset?: boolean
-  /// When teams' admins are sent its key unless one confirms it in person
-  /// first (R-76, ov-565): for a device trusted by the reset, or confirmed by
-  /// one, until its hold ends. The relay's clock decides it.
-  heldUntil?: number | null
-  /// Each team whose admin lifted its hold, and when (ov-565 fix round 1,
-  /// M1). The web has no banner, so the row says it.
-  holdConfirmations?: { team: string; at: number }[]
 }
 
 const teamPath = (team: TeamRef) => `/app/teams/${encodeURIComponent(team.id)}`
@@ -200,7 +187,6 @@ const KEY_REASONS: Record<string, string> = {
   granted: 'It belongs to a teammate’s device, and their role covers it.',
   no_device: 'No one’s device has registered this key.',
   revoked_device: 'The device it belonged to was removed.',
-  uncertified_device: 'Its device hasn’t been confirmed yet.',
   not_in_team: 'Its owner isn’t in this team anymore.',
   no_grant: 'Its owner doesn’t hold a role on this runner.',
   outside_fence: 'Its owner holds a role here, but this line sits outside the part of the file Far Cooler manages.',
@@ -413,56 +399,19 @@ ${older === null ? '' : `<div class="actions left"><a class="button" href="${tex
   )
 }
 
-const DEVICE_STATES: Record<string, string> = {
-  trusted: 'Confirmed as the first device on your account',
-  certified: 'Confirmed by another of your devices',
-  pending: 'Not confirmed yet. Scan its code from one of your confirmed devices.',
-  revoked: 'Removed. Its key can’t be added back.',
-}
-
-/// What a row says of its state. `anyConfirmed` is whether any of the
-/// account's devices is: with none, the next to open Far Cooler or sign in is
-/// confirmed (R-75, ov-561), the same copy as the apps' Device Keys list.
-function deviceState(d: DeviceRow, anyConfirmed: boolean): string {
-  if (d.state === 'trusted' && d.trustReset === true) {
-    return 'Confirmed when it signed in, since none of your devices was confirmed'
-  }
-  if (d.state === 'pending' && !anyConfirmed) {
-    return 'Not confirmed. None of your devices is confirmed, so whichever opens Far Cooler or signs in next becomes confirmed. Do that on the device you want to keep, then confirm the others from it.'
-  }
-  return Object.hasOwn(DEVICE_STATES, d.state) ? DEVICE_STATES[d.state] : DEVICE_STATES.pending
-}
-
-/// What a held device means for the person's teams, the same words as the
-/// apps' Device Keys list.
-export const holdSentence = (until: string) =>
-  `Your team admins can’t add it to runners until ${until}, unless one confirms it with you in person.`
-
-/// A team's admin lifting a device's hold, the same words as the apps' banner.
-export const confirmedSentence = (team: string, day: string) =>
-  `An admin of “${shownLabel(team)}” confirmed it on ${day}, so that team’s runners can add it now.`
-
-function deviceRow(d: DeviceRow, anyConfirmed: boolean, now: number): string {
+function deviceRow(d: DeviceRow): string {
   const words = keyWords(d.keyAFingerprint)
   const added = dayOf(d.createdAt) ? `Added ${dayOf(d.createdAt)}` : ''
   const removed = d.state === 'revoked' && dayOf(d.revokedAt) ? `Removed ${dayOf(d.revokedAt)}` : ''
-  const confirmed = d.state === 'trusted' || d.state === 'certified'
-  // Waiting out its hold (R-76): what that means for the person's teams.
-  const held = confirmed && typeof d.heldUntil === 'number' && d.heldUntil > now ? stampOf(d.heldUntil) : ''
-  const state = deviceState(d, anyConfirmed) + (held ? `. ${holdSentence(held)}` : '')
+  const state = d.state === 'revoked' ? 'Removed. Its key can’t be added back.' : ''
   const meta = [words ? mono(words) : '', added ? text(added) : '', removed ? text(removed) : ''].filter(Boolean).join(' · ')
-  const lifted = (Array.isArray(d.holdConfirmations) ? d.holdConfirmations : [])
-    .filter(c => c && typeof c.team === 'string' && dayOf(c.at))
-    .map(c => `<span class="meta">${text(confirmedSentence(c.team, dayOf(c.at)))}</span>`)
-    .join('')
-  return `<li><div class="row"><span class="main"><span class="name">${text(shownLabel(d.label))}</span><span class="meta">${meta}</span><span class="meta">${text(state)}</span>${lifted}</span></div></li>`
+  return `<li><div class="row"><span class="main"><span class="name">${text(shownLabel(d.label))}</span><span class="meta">${meta}</span>${state ? `<span class="meta">${text(state)}</span>` : ''}</span></div></li>`
 }
 
-export function devicesPage(devices: DeviceRow[], viewer: Viewer, now = Date.now()): string {
+export function devicesPage(devices: DeviceRow[], viewer: Viewer): string {
   const live = devices.filter(d => d.state !== 'revoked')
   const gone = devices.filter(d => d.state === 'revoked')
-  const anyConfirmed = devices.some(d => d.state === 'trusted' || d.state === 'certified')
-  const section = (list: DeviceRow[]) => list.map(d => deviceRow(d, anyConfirmed, now)).join('\n')
+  const section = (list: DeviceRow[]) => list.map(deviceRow).join('\n')
   return document(
     'My Devices – Far Cooler',
     `<main class="wrap page">

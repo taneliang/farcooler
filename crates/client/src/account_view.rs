@@ -18,9 +18,9 @@ pub fn view(overview: &Value, here: Option<&str>, now: i64) -> Value {
     let list = |key: &str| overview.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     // The relay lists a browser as `kind: "browser"`, a Mac app by its second
     // key and a phone app otherwise (account-web.ts). Removing an app device
-    // while no confirmed browser is left would leave nothing to sign in with.
+    // while no browser is left would leave nothing to sign in with.
     let raw = list("devices");
-    let web_left = raw.iter().any(|d| d.get("kind").and_then(Value::as_str) == Some("browser") && d.get("confirmed").and_then(Value::as_bool) != Some(false));
+    let web_left = raw.iter().any(|d| d.get("kind").and_then(Value::as_str) == Some("browser"));
     let devices: Vec<Value> = raw.iter().map(|d| device(d, here, now, web_left)).collect();
     let installs: Vec<Value> = list("installs").iter().map(|i| install(i, now)).collect();
     let runners: Vec<Value> = list("runners").iter().map(|r| runner(r, now)).collect();
@@ -91,7 +91,7 @@ pub fn refusal(word: &str) -> &'static str {
             "Far Cooler couldn’t verify it was you, so nothing changed. Try again, and unlock your passkey with your fingerprint, face or PIN when your browser asks."
         }
         "unconfirmed" => {
-            "This browser isn’t a confirmed device on your account, so it can’t make changes here. Use a browser or device that already opens your runners."
+            "This browser’s passkey isn’t one of your account’s devices any more, so it can’t make changes here. Use a browser or device that already opens your runners."
         }
         "challenge" => "That took too long, so nothing changed. Try again.",
         "gone" => "It was already gone.",
@@ -159,13 +159,7 @@ fn device(d: &Value, here: Option<&str>, now: i64, web_left: bool) -> Value {
         Some("phone") => "Phone app",
         _ => "Device",
     };
-    let badge = if mine {
-        Some("This browser")
-    } else if d.get("confirmed").and_then(Value::as_bool) == Some(false) {
-        Some("Waiting to be confirmed")
-    } else {
-        None
-    };
+    let badge = mine.then_some("This browser");
     let effect = if mine {
         "This browser won’t open your runners any more. To use it again, you’ll add it from another device."
     } else {
@@ -174,7 +168,7 @@ fn device(d: &Value, here: Option<&str>, now: i64, web_left: bool) -> Value {
     let detail = format!("{kind} · {}", seen(at(d), now, "Not seen yet"));
     let is_app = matches!(d.get("kind").and_then(Value::as_str), Some("mac" | "phone"));
     let why = (is_app && !web_left)
-        .then(|| "No browser is confirmed on this account, so removing an app would leave nothing to sign in with. Add a browser first.".to_string());
+        .then(|| "No browser is on this account, so removing an app would leave nothing to sign in with. Add a browser first.".to_string());
     row("remove-device", id(d), "devices/remove", "device", text(d, "label", "A device"), detail, badge, why, effect)
 }
 
@@ -227,8 +221,8 @@ mod tests {
         json!({
             "email": "kim@example.com",
             "devices": [
-                { "id": "d-here", "label": "This Mac’s Safari", "kind": "browser", "fingerprint": "SHA256:here", "confirmed": true, "addedAt": 0, "lastSeenAt": NOW - 30_000 },
-                { "id": "d-long", "label": "Kim’s extremely long-named Chromebook Pro on the third floor of the studio by the window", "kind": "phone", "fingerprint": "SHA256:other", "confirmed": false, "addedAt": 0, "lastSeenAt": null },
+                { "id": "d-here", "label": "This Mac’s Safari", "kind": "browser", "fingerprint": "SHA256:here", "addedAt": 0, "lastSeenAt": NOW - 30_000 },
+                { "id": "d-long", "label": "Kim’s extremely long-named Chromebook Pro on the third floor of the studio by the window", "kind": "phone", "fingerprint": "SHA256:other", "addedAt": 0, "lastSeenAt": null },
             ],
             "installs": [{ "id": "i-1", "label": "Kim’s iPhone", "kind": "apple", "lastSeenAt": NOW - 3 * 3_600_000 }],
             "runners": [
@@ -250,7 +244,7 @@ mod tests {
         assert_eq!(devices[0]["detail"], "Browser · Seen just now");
         assert_eq!(devices[0]["badge"], "This browser");
         assert_eq!(devices[1]["detail"], "Phone app · Not seen yet");
-        assert_eq!(devices[1]["badge"], "Waiting to be confirmed");
+        assert_eq!(devices[1]["badge"], Value::Null);
         assert_eq!(rows(&v, 1)[0]["detail"], "iPhone, iPad or Mac app · Seen 3 hours ago");
         let runners = rows(&v, 2);
         assert_eq!(runners[0]["detail"], "Runner · Seen 10 days ago");
@@ -262,18 +256,17 @@ mod tests {
     }
 
     #[test]
-    fn an_app_device_stays_while_no_confirmed_browser_is_left() {
+    fn an_app_device_stays_while_no_browser_is_left() {
         let mut overview = sample();
         let with_browser = rows(&view(&overview, None, NOW), 0);
         assert_eq!(with_browser[1]["why"], Value::Null);
         overview["devices"] = json!([
-            { "id": "d-app", "label": "Kim’s iPhone", "kind": "phone", "fingerprint": "SHA256:a", "confirmed": true, "addedAt": 0, "lastSeenAt": null },
-            { "id": "d-web", "label": "Pending browser", "kind": "browser", "fingerprint": "SHA256:b", "confirmed": false, "addedAt": 0, "lastSeenAt": null },
+            { "id": "d-app", "label": "Kim’s iPhone", "kind": "phone", "fingerprint": "SHA256:a", "addedAt": 0, "lastSeenAt": null },
+            { "id": "d-mac", "label": "Kim’s Mac", "kind": "mac", "fingerprint": "SHA256:b", "addedAt": 0, "lastSeenAt": null },
         ]);
         let rows = rows(&view(&overview, None, NOW), 0);
-        assert!(rows[0]["why"].as_str().unwrap().starts_with("No browser is confirmed"));
-        // The browser itself is never refused by this rule.
-        assert_eq!(rows[1]["why"], Value::Null);
+        assert!(rows[0]["why"].as_str().unwrap().starts_with("No browser is on this account"));
+        assert!(rows[1]["why"].as_str().unwrap().starts_with("No browser is on this account"));
     }
 
     #[test]

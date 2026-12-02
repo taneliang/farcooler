@@ -130,8 +130,8 @@ export type Registered = { ok: true } | { ok: false; word: 'declined' | 'unreach
 /// Register this browser's passkey with the directory as `label`, with one
 /// touch. The relay mints a challenge, wasm builds what the passkey signs and
 /// the proof from its answer, and `devices/register` checks the proof. The
-/// device then waits on the directory as pending until the person's phone
-/// certifies it.
+/// browser is then one of the account's devices; each runner still decides
+/// for itself whether to admit it (ov-1601).
 export async function registerDevice(deps: RegisterDeps, account: string, keyLine: string, label: string): Promise<Registered> {
   // The relay is given the key as a bare two-token line, as the phones give it.
   const bare = keyLine.trim().split(/\s+/).slice(0, 2).join(' ')

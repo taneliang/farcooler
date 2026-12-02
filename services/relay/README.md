@@ -47,70 +47,43 @@ audit log.
 
 It holds **public keys only**, each admitted with an SSH signature made by its
 private half (`src/sshsig.ts`, the format `ssh-keygen -Y sign` writes). A
-person's first device is trusted on first use, and every later one needs a
-certificate signed by one of their trusted devices, so the directory can't add
-a device to anyone's profile on its own. A device proves its key over a
-challenge the relay chose (`devices/challenge`, migration 0024), which the
-registration spends, so a copied proof registers nothing (ov-549). A team's
-admins can see each member's trusted and certified Key A fingerprints in
+device proves its key over a challenge the relay chose (`devices/challenge`,
+migration 0024), which the registration spends, so a copied proof registers
+nothing (ov-549). A team's admins can see each member's Key A fingerprints in
 `teams/members`; nobody else sees any.
 
-That last part is behind **`DEVICE_KEYS_ENFORCED`** (ruling R-72), off by
+**Signing in is a device's whole standing on the account** (the owner's model,
+Dec 2, ov-1601). WorkOS's two-step sign-in, or the team's enterprise SSO,
+decides who the person is, and a device that registers under that session is
+one of their devices at once: `devices/register` answers `state: 'trusted'`
+for the first device and every later one. There is no waiting state, no device
+vouching for another, no reset and no hold. What a device can *reach* is
+decided by each runner, never here: a runner admits only keys in its own
+`authorized_keys`, put there by its own CLI (`join`, `client enroll`), and the
+relay can only remove or reduce (ov-1588). Rows written before ov-1601 may
+still say `pending` or `certified`; every reader asks only whether a row is
+revoked, and one that signs in again is written back as `trusted`.
+`devices/certify` stays only for native app builds from before then: it writes
+nothing and answers that the device is already confirmed.
+
+That `keys` list is behind **`DEVICE_KEYS_ENFORCED`** (ruling R-72), off by
 default: unset, `teams/members` sends no `keys` at all, which the teammate rule
 (`crates/client/src/ceremony/teammate.rs`) reads as "not told" and so checks
-nothing. Set it to `1` (a `[vars]` entry per environment) only once the apps
-that certify in person have shipped: the same-account ceremony signs a
-certificate for the Key A it scanned and posts it to `devices/certify`, naming
-the device by that key (ov-550). Before that, only each person's first device
-is listed, and every admin's scan of a teammate's other devices is refused.
+nothing. Set it to `1` (a `[vars]` entry per environment) to turn the match on.
 `scripts/device-keys-readiness.py --env canary|preview|stable` reads each
 environment's migrations, phone builds and unannounced devices and says which of
 these gates are ready, without changing anything.
 
-First-use trust can't tell a person's real first device from one a stolen
-session registered first, so the person is told (ov-549 review M1). The record
-is `directory/me`, which lists every device key with `createdAt` and
-`revokedAt`, and no route deletes a row: each signed-in app shows a banner for
-any device added or removed since it last showed one, until the person
-dismisses it, and its Settings lists the keys with their key words, the date
-each was added, and Remove. A push to each app install
+A stolen session can register a device too, so the person is told (ov-549
+review M1). The record is `directory/me`, which lists every device key with
+`createdAt` and `revokedAt`, and no route deletes a row: each signed-in app
+shows a banner for any device added or removed since it last showed one, until
+the person dismisses it, and its Settings lists the keys with their key words,
+the date each was added, and Remove. A push to each app install
 (`src/directory/notices.ts`, on Android its own `account.devices` channel) is
 only a hint, since the same session could delete every push install first.
-
-An account with no trusted or certified device left starts over (ruling R-75,
-ov-561): the next of its devices to register, a new one or a pending one
-signing in again, is trusted on first use, as a first device is. That's how a
-person who removed an impostor that was trusted first gets their own devices
-back, with no support desk or admin step. `trustedAt` in `directory/me`
-(migration 0025) dates it, and each app's banner announces it. The risk is a
-stolen session that removes every confirmed device and then signs in: each
-removal and the new trust show on every app, but the person has to end that
-session too, or it can do the same again.
-
-So a device trusted by that reset waits out a hold (ruling R-76, ov-565,
-`src/directory/hold.ts`): for 72 hours (`TRUST_RESET_HOLD_MS`) its Key A is
-left out of the `keys` that `teams/members` sends a team's admins, and so is
-every device it certifies in that time. It's listed in `held` instead, with
-the moment the hold ends, and `directory/me` gives the same moment as
-`heldUntil`, which each app shows on the device's row. That's the person's
-time to see the reset announced and remove a device that isn't theirs before
-any admin's scan takes it as theirs. A person recovering their own account
-needn't wait: an admin of their team who scans the device with them in person
-confirms it (`teams/devices/confirm`, migration 0027), and that team lists it
-at once. The confirmation is for that team only, never the admin's own
-account, and never a later reset. Each confirmation is pushed to the person
-and kept in `directory/me` as the device's `holdConfirmations`, so every
-app's banner announces it even if the push never arrives.
-
-A certified device whose chain of vouchers doesn't reach a trusted device (a
-voucher removed, sent back to pending, or a cycle) is listed nowhere, in
-neither `keys` nor `held`. A certified device whose node key changes goes back
-to pending and takes everything it certified with it, as a removal does.
-
-A known window (ov-565 review Low 3): a device certified by a held one shares
-that device's hold, so one certified late in it waits only what's left. Its
-own arrival is announced as soon as it registers, but the person may have
-less than 72 hours to see that before the team's admins are sent its key.
+Removing a device ends its signaling sessions on every runner of the account
+at once (`recheckSignaling`), and no other device depends on it.
 
 A device keeps the label it first registered with (ov-560 R2), and every label
 is stored and shown without format characters (bidi controls, zero-width
@@ -134,20 +107,11 @@ a teammate's runner refuses it. **Make a New Key** in the phone's Settings is
 the way back (ov-569):
 
 1. The phone makes a new Key A and registers it like any new device, so it's
-   pending unless R-75's reset trusts it.
-2. It's confirmed the usual way: by the old key, on the phone, if that key is
-   still confirmed, and otherwise by scanning the phone's code from another
-   confirmed device.
-3. The phone moves its own line on each runner it reaches to the new key,
+   on the account at once.
+2. The phone moves its own line on each runner it reaches to the new key,
    through the runner's `client.rekey`. The runner never asks the relay.
-4. It revokes the old key here, naming the new one as `successor` when the
-   old key confirmed it. Then `devices/revoke` moves what the old key
-   confirmed to the successor rather than back to pending, and the successor
-   takes the old key's place: its trust, with the same `trustedAt` and
-   reset flag so an R-76 hold runs to the same end, or its voucher. The
-   successor must be a device the old key certified (its `certified_by` is
-   the old key's device). Only the old private key can sign that certificate,
-   so a session without the phone can't name a device of its own.
+3. It revokes the old key here. A `successor` that older phone builds name is
+   accepted and changes nothing: no device depends on another.
 
 A runner is identified by its **runner key**, an Ed25519 key it keeps in its
 own runtime directory, never by its install id, which any Unix user on the
@@ -193,7 +157,7 @@ phone apps made with `devices/revoke`, `daemons/revoke` and `signout-all`:
 removing a device, an install or a runner, and signing out everywhere. Each
 change also asks for a passkey signature, with the person verified, over a
 statement naming the account, a spent-on-use challenge, the change and its
-subject, from a trusted or certified device of the account. The web Worker
+subject, from a device on the account (not revoked). The web Worker
 forwards these routes and not the session-only ones. Every change only takes
 access away.
 
@@ -246,12 +210,11 @@ The device signature still covers it, so the browser shows it as not enrolled
 and never dials it, while the runners that did attest enroll as usual. At least
 one runner must attest: with none, the phone posts nothing.
 
-The read includes independent `authority` for each teammate poster: current
-rooted trusted/certified device fingerprints and registered runner fingerprints
-that the poster administers in a team shared with the reader. Pending, revoked,
-unrooted and reset-held devices are excluded, regardless of the roster feature
-flag. Reset-held devices remain conservatively excluded here until their hold
-ends, even if a team's admin already confirmed them. The browser checks every
+The read includes independent `authority` for each teammate poster: the
+fingerprints of the poster's devices still on their account and the registered
+runner fingerprints that the poster administers in a team shared with the
+reader. Revoked devices are excluded, regardless of the roster feature flag.
+The browser checks every
 enrolled runner's attestation and pin, and the whole device signature, against
 this authority (a pending entry turned enrolled meets both checks);
 missing, legacy and mismatched proofs fail closed. `granted_by` must also match
@@ -307,7 +270,7 @@ hibernating WebSocket to it and a browser calls it over HTTPS.
   `{messages, cursor, ended}`, waiting up to 25 s for a message.
 
 `open` and `send` refuse, with one 404, unless the session's account owns
-`device`, the device is trusted or certified, one of its keys is in the
+`device`, the device is not revoked, one of its keys is in the
 runner's last reported `authorized_keys` (the inventory), and the account is
 in the runner's team. `poll` answers only the account that opened the
 session. The relay rebuilds every message from the fields it checked.

@@ -238,7 +238,6 @@ export type KeyReason =
   | 'granted' //             inside the fence, within the role of someone who holds one here
   | 'no_device' //           no profile claims this key
   | 'revoked_device' //      its device was revoked
-  | 'uncertified_device' //  its device is not yet certified, so no grant could have admitted it
   | 'not_in_team' //         its owner has left, or was removed from, the team
   | 'no_grant' //            its owner is in the team and holds no role on this runner
   | 'outside_fence' //       its owner holds a role, but the line is not in the fence (or is in authorized_keys2)
@@ -267,7 +266,7 @@ const COVERS: Record<string, readonly string[]> = {
 /// Label one key against whoever claims it (ov-480 §3, with the review's
 /// tightening, ov-510 H1, H2):
 ///
-/// - known: a trusted or certified device of a person who is in the team and
+/// - known: a device on the account (not revoked) of a person who is in the team and
 ///   holds a role on this runner, on a line inside the fence that Far Cooler
 ///   wrote, whose scope the role covers. A bare line above the fence is
 ///   shell no matter what the role says, so it is never known;
@@ -278,8 +277,8 @@ const COVERS: Record<string, readonly string[]> = {
 ///   left, lost its grant) is orphaned, and one granted properly later is known;
 /// - orphaned: not planted, and claimed by a device whose owner has no claim
 ///   here (left the team, no role, revoked) or whose line exceeds the grant;
-/// - unknown: the rest: nobody claims it, or it's a CA line, or it's a device
-///   not yet certified, and it was there from the start.
+/// - unknown: the rest: nobody claims it, or it's a CA line, and it was there
+///   from the start.
 export function labelKey(
   key: Pick<Stored, 'inside' | 'firstSeenAt' | 'scope' | 'file' | 'everKnown'>,
   claim: Claim | undefined,
@@ -306,7 +305,6 @@ function basis(
   if (claim.state === 'revoked') return { label: 'orphaned', reason: 'revoked_device' }
   if (!claim.member) return { label: 'orphaned', reason: 'not_in_team' }
   if (!claim.role) return { label: 'orphaned', reason: 'no_grant' }
-  if (claim.state === 'pending') return { label: 'unknown', reason: 'uncertified_device' }
   if (!key.inside || key.file !== 'authorized_keys') return { label: 'orphaned', reason: 'outside_fence' }
   if (key.scope === 'other') return { label: 'orphaned', reason: 'unmanaged_line' }
   if (!COVERS[claim.role]?.includes(key.scope)) return { label: 'orphaned', reason: 'exceeds_grant' }

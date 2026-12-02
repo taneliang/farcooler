@@ -43,7 +43,7 @@ import type { Session } from './workos'
 export const ACCOUNT_WEB_PREFIX = '/v1/account/web/'
 
 /// The SSH signature namespace an account change is signed in: never valid
-/// as a registration or a certificate, and neither of those is valid here.
+/// as a registration, and a registration is never valid here.
 export const CHANGE_NAMESPACE = 'farcooler-account-v1'
 
 /// What a passkey signs to make one change. Names the account, the relay's
@@ -75,7 +75,7 @@ export async function accountWeb(request: Request, env: Env, path: string): Prom
       const device = idOf(body.device)
       if (!device) return json({ error: 'device' }, 400)
       const passed = await stepUp(env, account, body, 'remove-device', device)
-      return passed ?? (await revokeDevice(env, account, device, null))
+      return passed ?? (await revokeDevice(env, account, device))
     }
     case 'installs/remove': {
       const install = idOf(body.install)
@@ -138,10 +138,9 @@ async function signOutRoute(env: Env, session: Session, body: Record<string, unk
 /// 1. `proof` is a signature over `changeStatement` for this account,
 ///    challenge, change and subject, by `keyA`, a passkey on this channel's
 ///    app host, with the person verified (`proof`);
-/// 2. `keyA` is a device of this account's that is trusted or certified:
-///    the same rule signaling uses (`signal.ts`), so a passkey a stolen
-///    session registered, which waits as pending, makes no change
-///    (`unconfirmed`);
+/// 2. `keyA` is a device on this account, not revoked: the same rule
+///    signaling uses (`signal.ts`). A passkey from another account, or one
+///    removed, makes no change (`unconfirmed`);
 /// 3. the challenge is this account's, unexpired and unspent, and is spent
 ///    now, by one DELETE whose change count decides (`challenge`).
 ///
@@ -162,7 +161,7 @@ export async function stepUp(
   if (signer?.fingerprint !== key.fingerprint) return json({ error: 'proof' }, 403)
 
   const device = await env.DB.prepare(
-    `SELECT id FROM device_keys WHERE key_a_fingerprint = ? AND account_id = ? AND state IN ('trusted', 'certified')`,
+    `SELECT id FROM device_keys WHERE key_a_fingerprint = ? AND account_id = ? AND state != 'revoked'`,
   )
     .bind(key.fingerprint, account)
     .first<{ id: string }>()
@@ -192,7 +191,7 @@ async function overview(env: Env, account: string): Promise<Response> {
   const [who, devices, installs, runners, pairings] = await env.DB.batch([
     env.DB.prepare(`SELECT email FROM accounts WHERE id = ?`).bind(account),
     env.DB.prepare(
-      `SELECT id, label, key_a, key_a_fingerprint, key_b_fingerprint, state, created_at, last_seen_at FROM device_keys
+      `SELECT id, label, key_a, key_a_fingerprint, key_b_fingerprint, created_at, last_seen_at FROM device_keys
        WHERE account_id = ? AND state != 'revoked' ORDER BY created_at`,
     ).bind(account),
     env.DB.prepare(`SELECT id, platform, label, updated_at FROM devices WHERE account_id = ? ORDER BY updated_at DESC`).bind(account),
@@ -209,7 +208,7 @@ async function overview(env: Env, account: string): Promise<Response> {
        WHERE d.account_id = ? AND NOT EXISTS (SELECT 1 FROM runners n WHERE n.daemon_id = d.id) ORDER BY d.created_at DESC`,
     ).bind(account),
   ])
-  type Device = { id: string; label: string; key_a: string; key_a_fingerprint: string; key_b_fingerprint: string | null; state: string; created_at: number; last_seen_at: number | null }
+  type Device = { id: string; label: string; key_a: string; key_a_fingerprint: string; key_b_fingerprint: string | null; created_at: number; last_seen_at: number | null }
   type Install = { id: string; platform: string; label: string; updated_at: number }
   type Runner = { id: string; name: string; team: string; personal: number; role: string; last_seen_at: number | null; runs_it: number }
   type Pairing = { id: string; label: string; last_seen_at: number | null }
@@ -221,7 +220,6 @@ async function overview(env: Env, account: string): Promise<Response> {
       kind: d.key_a.startsWith('sk-') ? 'browser' : d.key_b_fingerprint ? 'mac' : 'phone',
       // So the page can tell which row is the browser it is in.
       fingerprint: d.key_a_fingerprint,
-      confirmed: d.state !== 'pending',
       addedAt: d.created_at,
       lastSeenAt: d.last_seen_at,
     })),

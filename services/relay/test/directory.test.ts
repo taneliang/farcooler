@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import worker, { installKey } from '../src/index'
-import { CERTIFY_NAMESPACE, certifyStatement, REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
+import { REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
 import { RUNNER_NAMESPACE, runnerKey, runnerStatement } from '../src/directory/runners'
 import { parsePublicKey, verifySignature } from '../src/sshsig'
 import daemonFixture from './fixtures/runner-proof.json'
@@ -966,26 +966,18 @@ async function registerDevice(user: string, device: Device, overrides: Record<st
   })
 }
 
-/// `voucher` signs a certificate for `device`, as one of `user`'s devices.
-async function certificate(user: string, voucher: TestKey, device: Device): Promise<string> {
-  return await voucher.sign(
-    CERTIFY_NAMESPACE,
-    certifyStatement(user, await fingerprint(device.keyA), device.keyB ? await fingerprint(device.keyB) : null, device.node ?? null),
-  )
-}
-
 describe('devices', () => {
-  it("trust a person's first device, and hold every later one until certified", async () => {
+  /// ov-1601: signing in is a device's whole standing on the account.
+  it('make every device that signs in one of the account’s at once, the first and every later one', async () => {
     const phone = { keyA: await makeKey() }
     const mac = { keyA: await makeKey(), keyB: await makeKey(), node: `nodekey:${'ab'.repeat(32)}` }
-    expect((await registerDevice('alice', phone)).body).toEqual({ device: expect.any(String), state: 'trusted' })
-    const pending = await registerDevice('alice', mac)
-    expect(pending.body.state).toBe('pending')
-
-    const certified = await as('alice', 'devices/certify', { device: pending.body.device, certificate: await certificate('alice', phone.keyA, mac) })
-    expect(certified.body).toEqual({ device: pending.body.device, state: 'certified' })
+    const browser = { keyA: await makeKey() }
+    for (const device of [phone, mac, browser]) {
+      expect((await registerDevice('alice', device)).body).toEqual({ device: expect.any(String), state: 'trusted' })
+    }
     const me = await as('alice', 'me')
-    expect(me.body.devices.map((d: any) => d.state)).toEqual(['trusted', 'certified'])
+    expect(me.body.devices.map((d: any) => d.state)).toEqual(['trusted', 'trusted', 'trusted'])
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM device_keys WHERE state != 'trusted'`).first()).toEqual({ n: 0 })
   })
 
   it('store public keys only, without their comments', async () => {
@@ -1017,8 +1009,8 @@ describe('devices', () => {
     // Signed by the right key, but for someone else's profile.
     const forBob = registerStatement('bob', challenge, await fingerprint(phone.keyA), null, null)
     expect((await registerDevice('alice', phone, { challenge, proofA: await phone.keyA.sign(REGISTER_NAMESPACE, forBob) })).body).toEqual({ error: 'proofA' })
-    // Signed by the right key, in another namespace.
-    expect((await registerDevice('alice', phone, { challenge, proofA: await phone.keyA.sign(CERTIFY_NAMESPACE, statement) })).body).toEqual({ error: 'proofA' })
+    // Signed by the right key, in another namespace (the old certificates' one).
+    expect((await registerDevice('alice', phone, { challenge, proofA: await phone.keyA.sign('farcooler-certify-v1', statement) })).body).toEqual({ error: 'proofA' })
     expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM device_keys`).first())).toEqual({ n: 0 })
   })
 
@@ -1065,25 +1057,19 @@ describe('devices', () => {
     expect((await registerDevice('alice', phone, { keyA: line })).body).toEqual({ error: 'keyA' })
   })
 
-  /// R3: the certificate covers the node key, so a new one can't ride on it.
-  it('send a certified device back for certifying when its node key changes', async () => {
-    const phone = { keyA: await makeKey() }
+  it('keep a device on the account when its node key changes, and record the change', async () => {
     const laptop = { keyA: await makeKey(), node: `nodekey:${'aa'.repeat(32)}` }
-    await registerDevice('alice', phone)
     const id = (await registerDevice('alice', laptop)).body.device
-    await as('alice', 'devices/certify', { device: id, certificate: await certificate('alice', phone.keyA, laptop) })
-
     const moved = await registerDevice('alice', { ...laptop, node: `nodekey:${'bb'.repeat(32)}` })
-    expect(moved.body).toEqual({ device: id, state: 'pending' })
-    expect(await env.DB.prepare(`SELECT node_key, certificate, certified_by FROM device_keys WHERE id = ?`).bind(id).first()).toEqual({
+    expect(moved.body).toEqual({ device: id, state: 'trusted' })
+    expect(await env.DB.prepare(`SELECT node_key, state FROM device_keys WHERE id = ?`).bind(id).first()).toEqual({
       node_key: `nodekey:${'bb'.repeat(32)}`,
-      certificate: null,
-      certified_by: null,
+      state: 'trusted',
     })
     expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit WHERE action = 'device.node_changed'`).first()).toEqual({ n: 1 })
     // The same node key again changes nothing.
-    await as('alice', 'devices/certify', { device: id, certificate: await certificate('alice', phone.keyA, { ...laptop, node: `nodekey:${'bb'.repeat(32)}` }) })
-    expect((await registerDevice('alice', { ...laptop, node: `nodekey:${'bb'.repeat(32)}` })).body.state).toBe('certified')
+    await registerDevice('alice', { ...laptop, node: `nodekey:${'bb'.repeat(32)}` })
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit WHERE action = 'device.node_changed'`).first()).toEqual({ n: 1 })
   })
 
   it('answer the same device when it registers again', async () => {
@@ -1092,117 +1078,85 @@ describe('devices', () => {
     expect((await registerDevice('alice', phone, { label: 'Renamed' })).body).toEqual(first)
   })
 
-  describe('certificates', () => {
-    async function aliceWithPending() {
-      const phone = { keyA: await makeKey() }
-      const laptop = { keyA: await makeKey() }
-      await registerDevice('alice', phone)
-      const pending = (await registerDevice('alice', laptop)).body.device
-      return { phone, laptop, pending }
-    }
+  /// Rows from before ov-1601 may still say `pending` or `certified`.
+  it('treat a row left pending or certified as on the account, and write it back as trusted when it signs in', async () => {
+    const laptop = { keyA: await makeKey() }
+    const tablet = { keyA: await makeKey() }
+    const laptopId = (await registerDevice('alice', laptop)).body.device
+    const tabletId = (await registerDevice('alice', tablet)).body.device
+    await env.DB.prepare(`UPDATE device_keys SET state = 'pending', trusted_at = NULL WHERE id = ?`).bind(laptopId).run()
+    await env.DB.prepare(`UPDATE device_keys SET state = 'certified' WHERE id = ?`).bind(tabletId).run()
+    expect((await as('alice', 'me')).body.devices.map((d: any) => d.state)).toEqual(['trusted', 'trusted'])
 
-    it("must be signed by one of the same person's trusted devices", async () => {
-      const { laptop, pending } = await aliceWithPending()
-      const stranger = await makeKey()
-      expect((await as('alice', 'devices/certify', { device: pending, certificate: await certificate('alice', stranger, laptop) })).body).toEqual({ error: 'certificate' })
-
-      // Bob's trusted device can't vouch for Alice's.
-      const bobPhone = { keyA: await makeKey() }
-      await registerDevice('bob', bobPhone)
-      expect((await as('alice', 'devices/certify', { device: pending, certificate: await certificate('alice', bobPhone.keyA, laptop) })).body).toEqual({ error: 'certificate' })
-      expect((await env.DB.prepare(`SELECT state FROM device_keys WHERE id = ?`).bind(pending).first())).toEqual({ state: 'pending' })
-    })
-
-    it("can't be signed by the pending device itself, or another pending one", async () => {
-      const { laptop, pending } = await aliceWithPending()
-      expect((await as('alice', 'devices/certify', { device: pending, certificate: await certificate('alice', laptop.keyA, laptop) })).body).toEqual({ error: 'certificate' })
-      const tablet = { keyA: await makeKey() }
-      await registerDevice('alice', tablet)
-      expect((await as('alice', 'devices/certify', { device: pending, certificate: await certificate('alice', tablet.keyA, laptop) })).body).toEqual({ error: 'certificate' })
-    })
-
-    it("can't be signed by a revoked device", async () => {
-      const { phone, laptop, pending } = await aliceWithPending()
-      const phoneId = (await as('alice', 'me')).body.devices[0].id
-      expect((await as('alice', 'devices/revoke', { device: phoneId })).body).toEqual({ ok: true, uncertified: 0 })
-      expect((await as('alice', 'devices/certify', { device: pending, certificate: await certificate('alice', phone.keyA, laptop) })).body).toEqual({ error: 'certificate' })
-    })
-
-    /// R1: the voucher read as trusted, then revoked before the write.
-    it('never come from a device revoked mid-certify (R-52)', async () => {
-      const { phone, laptop, pending } = await aliceWithPending()
-      const phoneId = (await as('alice', 'me')).body.devices[0].id
-      const signed = await certificate('alice', phone.keyA, laptop)
-      const result = await racing(
-        /SET state = 'certified'/,
-        async () => {
-          expect((await as('alice', 'devices/revoke', { device: phoneId })).status).toBe(200)
-        },
-        () => as('alice', 'devices/certify', { device: pending, certificate: signed }),
-      )
-      expect(result.status).toBe(409)
-      expect(await env.DB.prepare(`SELECT state, certified_by FROM device_keys WHERE id = ?`).bind(pending).first()).toEqual({
-        state: 'pending',
-        certified_by: null,
-      })
-      expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit WHERE action = 'device.certified'`).first()).toEqual({ n: 0 })
-    })
-
-    it('must name the device it certifies', async () => {
-      const { phone, pending } = await aliceWithPending()
-      const other = { keyA: await makeKey() }
-      expect((await as('alice', 'devices/certify', { device: pending, certificate: await certificate('alice', phone.keyA, other) })).body).toEqual({ error: 'certificate' })
-    })
-
-    it("can't be applied by anyone but the device's owner", async () => {
-      const { phone, laptop, pending } = await aliceWithPending()
-      expect((await as('mallory', 'devices/certify', { device: pending, certificate: await certificate('alice', phone.keyA, laptop) })).status).toBe(404)
-    })
+    expect((await registerDevice('alice', laptop)).body).toEqual({ device: laptopId, state: 'trusted' })
+    const row = await env.DB.prepare(`SELECT state, trusted_at FROM device_keys WHERE id = ?`).bind(laptopId).first<any>()
+    expect(row.state).toBe('trusted')
+    expect(row.trusted_at).toEqual(expect.any(Number))
   })
 
-  it('take back every certificate a revoked device signed, down the chain (R-52)', async () => {
+  /// What native builds from before ov-1601 still ask: answered, never acted on.
+  it('answer devices/certify as already confirmed, and write nothing', async () => {
+    const phone = { keyA: await makeKey() }
+    const laptop = { keyA: await makeKey() }
+    const phoneId = (await registerDevice('alice', phone)).body.device
+    const laptopId = (await registerDevice('alice', laptop)).body.device
+    const before = await env.DB.prepare(`SELECT * FROM device_keys ORDER BY id`).all()
+    const audits = await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit`).first()
+
+    const byId = await as('alice', 'devices/certify', { device: laptopId, certificate: 'anything at all' })
+    expect([byId.status, byId.body]).toEqual([409, { error: 'state', state: 'trusted' }])
+    const byKey = await as('alice', 'devices/certify', { keyA: laptop.keyA.line })
+    expect([byKey.status, byKey.body]).toEqual([409, { error: 'state', state: 'trusted' }])
+    // Another account's device, or one never registered, is nobody's here.
+    expect((await as('mallory', 'devices/certify', { device: laptopId })).status).toBe(404)
+    expect((await as('alice', 'devices/certify', { keyA: (await makeKey()).line })).status).toBe(404)
+    await as('alice', 'devices/revoke', { device: phoneId })
+    expect((await as('alice', 'devices/certify', { device: phoneId })).body).toEqual({ error: 'state', state: 'revoked' })
+
+    const after = await env.DB.prepare(`SELECT * FROM device_keys WHERE id = ?`).bind(laptopId).first()
+    expect(after).toEqual(before.results.find((d: any) => d.id === laptopId))
+    // Only the revoke above wrote an audit line.
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit`).first()).toEqual({ n: (audits as any).n + 1 })
+  })
+
+  it('cut only the removed device: every other one stays on the account', async () => {
     const phone = { keyA: await makeKey() }
     const laptop = { keyA: await makeKey() }
     const tablet = { keyA: await makeKey() }
     const phoneId = (await registerDevice('alice', phone)).body.device
     const laptopId = (await registerDevice('alice', laptop)).body.device
-    await as('alice', 'devices/certify', { device: laptopId, certificate: await certificate('alice', phone.keyA, laptop) })
     const tabletId = (await registerDevice('alice', tablet)).body.device
-    await as('alice', 'devices/certify', { device: tabletId, certificate: await certificate('alice', laptop.keyA, tablet) })
-
-    expect((await as('alice', 'devices/revoke', { device: phoneId })).body).toEqual({ ok: true, uncertified: 2 })
-    const states = await env.DB.prepare(`SELECT id, state, certified_by, certificate FROM device_keys ORDER BY created_at`).all()
+    expect((await as('alice', 'devices/revoke', { device: phoneId })).body).toEqual({ ok: true })
+    const states = await env.DB.prepare(`SELECT id, state FROM device_keys ORDER BY created_at`).all()
     expect(states.results).toEqual([
-      { id: phoneId, state: 'revoked', certified_by: null, certificate: null },
-      { id: laptopId, state: 'pending', certified_by: null, certificate: null },
-      { id: tabletId, state: 'pending', certified_by: null, certificate: null },
+      { id: phoneId, state: 'revoked' },
+      { id: laptopId, state: 'trusted' },
+      { id: tabletId, state: 'trusted' },
     ])
-    // The tablet can no longer vouch for anything. (A new watch would be
-    // trusted on first use now, since nothing is confirmed (R-75), so the
-    // tablet tries the laptop.)
-    expect((await as('alice', 'devices/certify', { device: laptopId, certificate: await certificate('alice', tablet.keyA, laptop) })).body).toEqual({ error: 'certificate' })
-    const lines = await env.DB.prepare(`SELECT subject FROM audit WHERE action = 'device.uncertified' ORDER BY subject`).all()
-    expect(lines.results.map((r: any) => r.subject).sort()).toEqual([laptopId, tabletId].sort())
+    expect((await as('alice', 'devices/revoke', { device: phoneId })).body).toEqual({ ok: false })
   })
 
   it("leave another person's devices alone when one is revoked", async () => {
-    const phone = { keyA: await makeKey() }
-    const laptop = { keyA: await makeKey() }
-    await registerDevice('bob', phone)
-    const laptopId = (await registerDevice('bob', laptop)).body.device
-    await as('bob', 'devices/certify', { device: laptopId, certificate: await certificate('bob', phone.keyA, laptop) })
+    const laptopId = (await registerDevice('bob', { keyA: await makeKey() })).body.device
     const alicePhone = (await registerDevice('alice', { keyA: await makeKey() })).body.device
-    expect((await as('alice', 'devices/revoke', { device: alicePhone })).body.uncertified).toBe(0)
-    expect(await env.DB.prepare(`SELECT state FROM device_keys WHERE id = ?`).bind(laptopId).first()).toEqual({ state: 'certified' })
+    expect((await as('alice', 'devices/revoke', { device: alicePhone })).body).toEqual({ ok: true })
+    expect((await as('alice', 'devices/revoke', { device: laptopId })).status).toBe(404)
+    expect(await env.DB.prepare(`SELECT state FROM device_keys WHERE id = ?`).bind(laptopId).first()).toEqual({ state: 'trusted' })
   })
 
-  /// R-75 (ov-561): with none confirmed, the next device starts over, as a
-  /// first device does. `device-trust.test.ts` covers the rest of the rule.
-  it('trust a new device on first use again once none is confirmed', async () => {
+  /// A removal that lands between a sign-in's read and its write is never undone.
+  it('never bring back a device revoked while it signs in again', async () => {
     const phone = { keyA: await makeKey() }
     const id = (await registerDevice('alice', phone)).body.device
-    await as('alice', 'devices/revoke', { device: id })
-    expect((await registerDevice('alice', { keyA: await makeKey() })).body.state).toBe('trusted')
+    const result = await racing(
+      /SET node_key = \?1, state = 'trusted'/,
+      async () => {
+        expect((await as('alice', 'devices/revoke', { device: id })).body).toEqual({ ok: true })
+      },
+      () => registerDevice('alice', phone),
+    )
+    expect(result.body).toEqual({ error: 'revoked' })
+    expect(await env.DB.prepare(`SELECT state FROM device_keys WHERE id = ?`).bind(id).first()).toEqual({ state: 'revoked' })
   })
 
   it('keep a revoked key from coming back', async () => {

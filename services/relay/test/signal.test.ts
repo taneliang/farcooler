@@ -418,13 +418,25 @@ describe('who may reach a runner', () => {
     await refusedBeforeRunner(line, () => browser('mallory', withTurn).open(runner.id, dev))
   })
 
-  it('refuses a device that is pending or revoked', async () => {
+  it('refuses a device that is revoked', async () => {
     const { runner, line, browser: alice } = await scene('alice')
-    for (const state of ['pending', 'revoked']) {
-      const key = await fp(`alice-${state}`)
+    const key = await fp('alice-revoked')
+    const dev = await device('alice', key, 'revoked')
+    await onRunner(runner.token, [key])
+    await refusedBeforeRunner(line, () => alice.open(runner.id, dev))
+  })
+
+  // ov-1601: signing in is a device's whole standing on the account, so a row
+  // left `pending` or `certified` from before then is on the account. Its key
+  // on the runner is what lets the offer through; the runner decides the rest.
+  it('passes a row left pending or certified to the runner, as any device on the account', async () => {
+    const { runner, line, browser: alice } = await scene('alice')
+    for (const state of ['pending', 'certified']) {
+      const key = await fp(`alice-${state}-${runner.id}`)
       const dev = await device('alice', key, state)
       await onRunner(runner.token, [key])
-      await refusedBeforeRunner(line, () => alice.open(runner.id, dev))
+      expect((await alice.open(runner.id, dev)).status).toBe(200)
+      expect((await line.next()).session).toEqual(expect.any(String))
     }
   })
 
@@ -813,7 +825,7 @@ describe('a revoked device or a removed member', () => {
     await line.next()
     line.send({ session, type: 'answer', sdp: ANSWER })
     await settle()
-    await env.DB.prepare(`UPDATE device_keys SET state = 'pending' WHERE id = ?`).bind(dev).run()
+    await env.DB.prepare(`UPDATE device_keys SET state = 'revoked' WHERE id = ?`).bind(dev).run()
 
     const polled = await alice.poll(runner.id, session)
     expect(polled.status).toBe(404)

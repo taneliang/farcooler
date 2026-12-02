@@ -5,6 +5,11 @@
 //! nothing else the relay says. Naming an enrolled device's id, the owner's
 //! account, or a level gets a stranger's key nothing, and the relay's `end`
 //! still closes a session the moment it arrives.
+//!
+//! Since ov-1601 signing in alone makes a device one of the account's, so the
+//! relay passes on offers from devices this runner never enrolled. The door is
+//! what keeps them out: only a key its own CLI put in `authorized_keys`
+//! (`join`, `client enroll`) is answered.
 
 mod common;
 
@@ -61,4 +66,36 @@ async fn a_device_the_runner_revoked_is_not_readmitted_by_the_relay() {
         other => panic!("a revoked device was readmitted on the relay's word: {other:?}"),
     }
     assert_eq!(rig.door.live(), 0);
+}
+
+/// The owner's new browser, honestly relayed: signed in, so on the account,
+/// with its real key, and never enrolled here. Refused before anything binds,
+/// and answered (here, as a bad offer, since the SDP is a stub) only once this
+/// runner's own enrollment holds its key, the way `client enroll` puts it there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_device_confirmed_by_sign_in_alone_is_refused_until_this_runner_enrolls_it() {
+    let echo = common::echo_server().await;
+    let rig = common::Rig::new(echo, |_| {});
+    const SIGNED_IN: &str = "SHA256:owners-new-browser-signed-in-not-enrolled";
+    let offer = |session: &str| Inbound::Offer {
+        session: session.into(),
+        sdp: "v=0\r\n".into(),
+        device: Device { id: "dk_new_browser".into(), account: "owner".into(), fingerprints: vec![SIGNED_IN.into()] },
+    };
+
+    let mut before = rig.route("before-enroll");
+    rig.door.handle(offer("before-enroll")).await;
+    match next(&mut before).await {
+        Outbound::End { reason, .. } => assert_eq!(reason, "not_enrolled", "a device the runner never enrolled was let in"),
+        other => panic!("a device the runner never enrolled was answered: {other:?}"),
+    }
+    assert_eq!(rig.door.live(), 0);
+
+    rig.enrolled.0.lock().unwrap().insert(SIGNED_IN.into(), "dev-new-browser".into());
+    let mut after = rig.route("after-enroll");
+    rig.door.handle(offer("after-enroll")).await;
+    match next(&mut after).await {
+        Outbound::End { reason, .. } => assert_eq!(reason, "bad_offer", "an enrolled device's offer was not taken past the door"),
+        other => panic!("unexpected reply to an enrolled device's stub offer: {other:?}"),
+    }
 }

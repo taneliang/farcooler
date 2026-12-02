@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import worker from '../src/index'
-import { CERTIFY_NAMESPACE, certifyStatement, REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
+import { REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
 import { parseDeviceKey, parsePublicKey, verifyDeviceSignature, verifySignature } from '../src/sshsig'
 import wranglerToml from '../wrangler.toml?raw'
 import fixture from './fixtures/passkey-proof.json'
@@ -10,7 +10,8 @@ import { makeKey, makePasskey, type PasskeyTweak, type TestKey, type TestPasskey
 
 // A passkey as a device's Key A (ov-766, ov-752 slice 3): a browser's WebAuthn
 // credential, presented as `sk-ecdsa-sha2-nistp256@openssh.com`, registering
-// and being certified in the directory. Against the real migration chain in
+// in the directory, where it is one of the account's devices at once
+// (ov-1601). Against the real migration chain in
 // workerd's D1, through the routes.
 //
 // `fixtures/passkey-proof.json` was signed by Chromium's virtual
@@ -249,42 +250,26 @@ describe('a passkey registering as Key A (ov-766)', () => {
   })
 })
 
-describe('a passkey device and certificates (ov-766)', () => {
-  it('is certified by its Key A, by an Ed25519 device', async () => {
+describe('a passkey device on an account that already has one (ov-1601)', () => {
+  // The owner's case, Dec 2: an app was on the account, then a browser
+  // joined. The browser is on the account the moment it signs in.
+  it('is on the account at once, as the account’s first device is', async () => {
     const [phone, passkey] = await Promise.all([makeKey(), makePasskey(RP_ID)])
     expect((await as('alice', 'devices/register', await proven('alice', phone))).body.state).toBe('trusted')
-    expect((await as('alice', 'devices/register', await proven('alice', passkey))).body.state).toBe('pending')
-    const certificate = await phone.sign(CERTIFY_NAMESPACE, certifyStatement('alice', await fingerprint(passkey), null, null))
-    expect(await as('alice', 'devices/certify', { keyA: passkey.line, certificate })).toEqual({
-      status: 200,
-      body: { device: expect.any(String), state: 'certified' },
-    })
+    const browser = await as('alice', 'devices/register', await proven('alice', passkey))
+    expect(browser.body).toEqual({ device: expect.any(String), state: 'trusted' })
+    const me = await as('alice', 'me')
+    expect(me.body.devices.map((d: any) => d.state)).toEqual(['trusted', 'trusted'])
   })
 
-  it('never signs a certificate itself: a runner checks those offline, Ed25519 alone', async () => {
-    const [passkey, phone] = await Promise.all([makePasskey(RP_ID), makeKey()])
-    expect((await as('alice', 'devices/register', await proven('alice', passkey))).body.state).toBe('trusted')
-    expect((await as('alice', 'devices/register', await proven('alice', phone))).body.state).toBe('pending')
-    const certificate = await passkey.sign(CERTIFY_NAMESPACE, certifyStatement('alice', await fingerprint(phone), null, null))
-    expect(await as('alice', 'devices/certify', { keyA: phone.line, certificate })).toEqual({
-      status: 403,
-      body: { error: 'certificate' },
-    })
-  })
-
-  it("is confirmed by a team's admin by its Key A, when held", async () => {
+  it('has no certificate or hold route left to change it', async () => {
     const team = (await as('alice', 'teams/create', { name: 'Acme' })).body.team.id
-    const invite = await as('alice', 'teams/invites/create', { team, uses: 1, role: 'member' })
-    expect((await as('bob', 'invites/accept', { code: invite.body.code })).status).toBe(200)
-    // Bob's first device, removed, so his passkey is trusted by R-75's reset and held.
-    const old = await makeKey()
-    const oldId = (await as('bob', 'devices/register', await proven('bob', old))).body.device
-    expect((await as('bob', 'devices/revoke', { device: oldId })).body.ok).toBe(true)
     const passkey = await makePasskey(RP_ID)
-    expect((await as('bob', 'devices/register', await proven('bob', passkey))).body.state).toBe('trusted')
-    expect(await as('alice', 'teams/devices/confirm', { team, user: 'bob', keyA: passkey.line })).toEqual({
-      status: 200,
-      body: { ok: true },
+    await as('alice', 'devices/register', await proven('alice', passkey))
+    expect((await as('alice', 'teams/devices/confirm', { team, user: 'bob', keyA: passkey.line })).status).toBe(404)
+    expect(await as('alice', 'devices/certify', { keyA: passkey.line, certificate: 'x' })).toEqual({
+      status: 409,
+      body: { error: 'state', state: 'trusted' },
     })
   })
 })

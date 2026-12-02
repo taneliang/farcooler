@@ -380,8 +380,8 @@ function keyLineOf(passkey: Passkey): string {
 
 // MARK: Registering
 
-/// Put this browser's passkey on the account's device list, so the phone can
-/// certify it and it shows there as a device (ov-771). One touch. Tried as soon
+/// Put this browser's passkey on the account's device list, where it is one
+/// of the account's devices at once (ov-771, ov-1601). One touch. Tried as soon
 /// as it is needed; if the browser refuses to prompt without a click (Safari),
 /// a button asks for the click.
 async function register(session: Session): Promise<void> {

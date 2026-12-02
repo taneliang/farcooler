@@ -1,9 +1,10 @@
 //! This browser's registration with the account's device directory (ov-771).
 //!
-//! The directory lists a person's devices, and a device on the list is
-//! `pending` until one of their other devices certifies it. A browser's phone
-//! can only certify a browser the directory already knows, so the browser
-//! registers its passkey (Key A) when it makes it, before it shows a code.
+//! The directory lists a person's devices, and a browser that registers while
+//! signed in is one of them at once (ov-1601): signing in is its standing on
+//! the account, and each runner decides for itself what it admits. The
+//! browser registers its passkey (Key A) when it makes it, before it shows a
+//! code.
 //!
 //! Registering proves the browser holds the key: an SSH signature
 //! (`ssh-keygen -Y sign`'s SSHSIG format) by Key A over a statement naming the
@@ -17,9 +18,8 @@
 //! (it signs with the fence's Ed25519), so this is the one place the browser
 //! spells the statement, and `tests/a_passkey_registers_with_the_directory.rs`
 //! holds it to the relay's fixture. Like the phones' it names no node key and
-//! no Key B: the certificate a phone signs covers the Key A only
-//! (`device_keys::certificate_for_scanned`), and a relay holding a node key
-//! would expect the statement to cover it.
+//! no Key B, and a relay holding a node key would expect the statement to
+//! cover it.
 
 use base64ct::{Base64, Encoding as _};
 use sha2::{Digest as _, Sha512};

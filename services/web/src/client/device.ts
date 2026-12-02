@@ -64,7 +64,7 @@ export interface Device {
   /// New clients check whether the shared copy opens instead (ov-1009).
   vaultSealed?: string
   /// Whether this passkey is registered with the account's device directory
-  /// (ov-771), so a phone can certify it.
+  /// (ov-771).
   registered?: boolean
   /// The offer on screen, as its JSON, until a reply is taken or it expires.
   offer?: string

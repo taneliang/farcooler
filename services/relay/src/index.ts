@@ -103,11 +103,9 @@ export interface Env extends PasskeyConfig {
   FCM_SERVICE_ACCOUNT: string
   WEB_PUSH_PUBLIC_KEY?: string
   WEB_PUSH_PRIVATE_JWK?: string
-  /// `"1"` to give a team's admins each member's vouched-for Key A in
+  /// `"1"` to give a team's admins the Key A of each member's devices in
   /// `teams/members`, which turns on the teammate rule's key match (ov-549,
-  /// ruling R-72). Off, unset, until later devices can be certified in person:
-  /// before that only a person's first device is ever listed, so the match
-  /// would refuse every other one. See the README.
+  /// ruling R-72). Off, unset. See the README.
   DEVICE_KEYS_ENFORCED?: string
   /// One Durable Object per runner: its WebRTC signaling (ov-1534, `signal.ts`).
   SIGNAL: DurableObjectNamespace

@@ -28,7 +28,6 @@
 /// offering the reply. Same-account replies still require the in-person code.
 
 import { requireAccount } from './session'
-import { holds, type HoldRow } from './directory/hold'
 import { readLimited } from './heartbeat-body'
 import { json, type Env } from './index'
 
@@ -199,19 +198,17 @@ export function looksSealed(sealed: string): boolean {
 }
 
 /// Current authority, read after taking the ciphertext. Runner identities are
-/// their registered keys, not a phone's local ids. A device held after an
-/// account reset is withheld here even if the feature flag for roster UI is off.
+/// their registered keys, not a phone's local ids. A device is the poster's
+/// while it is on their account, not revoked (ov-1601).
 async function replyAuthority(env: Env, poster: string, reader: string): Promise<{ devices: string[]; runners: string[] }> {
-  const devices = await env.DB.prepare(`SELECT id, state, trust_reset, trusted_at, certified_by, key_a_fingerprint
-    FROM device_keys WHERE account_id = ?`).bind(poster).all<HoldRow & { key_a_fingerprint: string }>()
-  const standing = holds(devices.results, Date.now())
-  const eligible = devices.results.filter(d => (d.state === 'trusted' || d.state === 'certified')
-    && !standing.unrooted.has(d.id) && !standing.since.has(d.id))
+  const devices = await env.DB.prepare(`SELECT key_a_fingerprint FROM device_keys WHERE account_id = ? AND state != 'revoked'`)
+    .bind(poster)
+    .all<{ key_a_fingerprint: string }>()
   const runners = await env.DB.prepare(`SELECT DISTINCT n.runner_key_fingerprint FROM runners n
     JOIN runner_roles r ON r.runner_id = n.id AND r.account_id = ? AND r.role IN ('owner', 'admin')
     JOIN memberships p ON p.team_id = n.team_id AND p.account_id = ? AND p.role IN ('admin', 'member')
     JOIN memberships m ON m.team_id = n.team_id AND m.account_id = ? AND m.role IN ('admin', 'member')
     JOIN teams t ON t.id = n.team_id AND t.personal_of IS NULL`).bind(poster, poster, reader)
     .all<{ runner_key_fingerprint: string }>()
-  return { devices: eligible.map(d => d.key_a_fingerprint), runners: runners.results.map(r => r.runner_key_fingerprint) }
+  return { devices: devices.results.map(d => d.key_a_fingerprint), runners: runners.results.map(r => r.runner_key_fingerprint) }
 }

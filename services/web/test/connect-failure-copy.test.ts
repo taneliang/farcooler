@@ -15,7 +15,7 @@ const WEB_ERROR_WORDS = [
 ]
 const DIAL_WORDS = [
   'not_enrolled', 'runner_offline', 'busy', 'signed_out', 'signaling', 'no_answer', 'no_path', 'no_relay', 'no_sshd',
-  'device_pending', 'device_unlisted', 'io',
+  'device_unlisted', 'io',
 ]
 
 describe('connectFailure', () => {

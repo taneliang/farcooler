@@ -100,7 +100,7 @@ describe('making a change', () => {
   it('says every refusal in the view’s plain words, and a Member’s in their row’s', () => {
     const team = view.sections[2].rows[1]
     expect(said(view, 'not_admin', team)).toBe('Only an admin of Acme can remove this runner.')
-    expect(said(view, 'unconfirmed', null)).toContain('isn’t a confirmed device on your account')
+    expect(said(view, 'unconfirmed', null)).toContain('isn’t one of your account’s devices any more')
     expect(said(view, 'internal', null)).toBe(view.refusals.unreachable)
   })
 
@@ -158,7 +158,7 @@ describe('the sheet', () => {
     const yes = confirm.all().find(n => n.textContent === 'Remove')!
     await yes.onclick!()
     // Refused: the row stays, and says why.
-    expect(dialog.text()).toContain('This browser isn’t a confirmed device on your account')
+    expect(dialog.text()).toContain('This browser’s passkey isn’t one of your account’s devices any more')
     expect(dialog.find('Kim’s iPhone')).toBeDefined()
     expect(yes.disabled).toBe(false)
   })

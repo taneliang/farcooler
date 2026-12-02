@@ -12,7 +12,7 @@ import { makeKey, makePasskey, type PasskeyTweak, type TestPasskey } from './ssh
 
 // The web app's account page (ov-1549): the account's devices, installs and
 // runners, and removing one or signing out everywhere, each only after a
-// verified passkey signature from a confirmed device of the account. Through
+// verified passkey signature from a device on the account. Through
 // the routes, against the real migration chain in workerd's D1.
 //
 // Each refusal below is one check in `stepUp` or in a route: take the check
@@ -73,8 +73,7 @@ async function fingerprint(key: TestPasskey): Promise<string> {
 }
 
 /// A browser passkey of `user`'s on the directory, registered as the web app
-/// registers one. The account's first device is trusted on first use; a
-/// later one waits as pending.
+/// registers one. Every one is on the account at once (ov-1601).
 async function browser(user: string, label = 'Chrome on the studio Mac'): Promise<{ key: TestPasskey; id: string; state: string }> {
   const key = await makePasskey(RP_ID)
   const challenge = (await directory(user, 'devices/challenge')).body.challenge
@@ -159,7 +158,6 @@ describe('the account overview', () => {
         label: 'Firefox on a very long named workstation in the back office of the studio',
         kind: 'browser',
         fingerprint: await fingerprint(own.key),
-        confirmed: true,
         addedAt: expect.any(Number),
         lastSeenAt: 1234,
       },
@@ -242,14 +240,26 @@ describe('removing an app install', () => {
     expect(await installCount(phone)).toBe(1)
   })
 
-  it('is refused for a passkey that is pending, revoked or another account’s', async () => {
+  // ov-1601: a second browser is on the account the moment it signs in, so
+  // its passkey makes changes like the first one's.
+  it('is made by any browser on the account, the second one included', async () => {
     await browser('alice')
-    const pending = await browser('alice', 'Second browser')
-    expect(pending.state).toBe('pending')
+    const second = await browser('alice', 'Second browser')
+    expect(second.state).toBe('trusted')
     const phone = await install('alice')
-    expect((await web('alice', 'installs/remove', { install: phone, ...(await signed('alice', pending.key, 'remove-install', phone)) })).body).toEqual({
+    expect((await web('alice', 'installs/remove', { install: phone, ...(await signed('alice', second.key, 'remove-install', phone)) })).body).toEqual({ ok: true })
+    expect(await installCount(phone)).toBe(0)
+  })
+
+  it('is refused for a passkey that was removed, or is another account’s', async () => {
+    const kept = await browser('alice')
+    const removed = await browser('alice', 'Second browser')
+    const phone = await install('alice')
+    expect((await directory('alice', 'devices/revoke', { device: removed.id })).body).toEqual({ ok: true })
+    expect((await web('alice', 'installs/remove', { install: phone, ...(await signed('alice', removed.key, 'remove-install', phone)) })).body).toEqual({
       error: 'unconfirmed',
     })
+    expect(kept.state).toBe('trusted')
 
     const mallory = await browser('mallory')
     expect((await web('alice', 'installs/remove', { install: phone, ...(await signed('alice', mallory.key, 'remove-install', phone)) })).body).toEqual({

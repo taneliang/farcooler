@@ -308,13 +308,15 @@ describe('the four labels', () => {
     expect(labelsOf(await keysOf('alice', runner.id)).bob).toEqual(['orphaned', 'no_grant'])
   })
 
-  it('call a device that is not yet certified unknown, since no signed grant could have admitted it', async () => {
+  // ov-1601: a row left pending from before then is on the account like any
+  // other, so a granted line of it is known.
+  it('label a granted key of a row left pending as known, like any device on the account', async () => {
     const runner = await runnerFor('alice', 'i1')
     await joinTeam(runner.team, 'alice', 'bob')
     await device('bob', await fp('bob'), 'pending')
     await grant(runner.id, 'bob')
-    await beat(runner.token, HASH_A, [{ fingerprint: await fp('bob'), comment: 'bob', inside: true }])
-    expect(labelsOf(await keysOf('alice', runner.id)).bob).toEqual(['unknown', 'uncertified_device'])
+    await beat(runner.token, HASH_A, [{ fingerprint: await fp('bob'), comment: 'bob', inside: true, scope: 'control' }])
+    expect(labelsOf(await keysOf('alice', runner.id)).bob).toEqual(['known', 'granted'])
   })
 })
 

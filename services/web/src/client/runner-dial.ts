@@ -67,9 +67,10 @@ export class RunnerDialer {
     if (this.device) return this.device
     me ??= await this.directory('directory/me', {})
     const mine = this.deps.fingerprint(this.keyLine())
-    const rows: any[] = (me.devices ?? []).filter((d: any) => d.keyAFingerprint === mine && d.state !== 'revoked')
-    const usable = rows.find(d => d.state === 'trusted' || d.state === 'certified')
-    if (!usable) throw new Error(rows.some(d => d.state === 'pending') ? 'device_pending' : 'device_unlisted')
+    // Signing in made it one of the account's devices (ov-1601); the runner
+    // decides whether it may connect.
+    const usable = (me.devices ?? []).find((d: any) => d.keyAFingerprint === mine && d.state !== 'revoked')
+    if (!usable) throw new Error('device_unlisted')
     return (this.device = usable.id as string)
   }
 

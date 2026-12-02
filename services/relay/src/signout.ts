@@ -1,9 +1,9 @@
 /// Sign out everywhere (ov-564): end every session an account has.
 ///
-/// Why it exists: a stolen session can register a device and, on an account
-/// with no confirmed device, win first-use trust (R-75). Removing the
-/// impostor's device doesn't end its session, so it can register again. This
-/// is the one thing that does.
+/// Why it exists: a stolen session can register a device, and signing in is a
+/// device's whole standing on the account (ov-1601). Removing the impostor's
+/// device doesn't end its session, so it can register again. This is the one
+/// thing that does.
 ///
 /// Two halves, because a session is two things:
 ///
