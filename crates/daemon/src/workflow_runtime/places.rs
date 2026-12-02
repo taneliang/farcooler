@@ -151,9 +151,13 @@ impl Places {
             value["pool"] = serde_json::json!(p.pool);
             value["position"] = serde_json::json!(position);
             value["free_place"] = serde_json::json!(used < self.cap(p.pool));
-            value["hold"] = serde_json::json!(p.hold.clone().unwrap_or_else(|| format!(
-                "Every {} place is in use ({used} of {}).", match p.pool { Pool::Agent => "agent", Pool::Landing => "landing", Pool::Work => "work" },
-                self.cap(p.pool))));
+            let free = used < self.cap(p.pool);
+            value["hold"] = serde_json::json!(p.hold.clone().unwrap_or_else(|| if free {
+                "A place is free, so this step starts on the runner's next scan.".to_string()
+            } else {
+                format!("Every {} place is in use ({used} of {}).", match p.pool { Pool::Agent => "agent", Pool::Landing => "landing", Pool::Work => "work" },
+                    self.cap(p.pool))
+            }));
             value
         }).collect();
         view.insert("waiting".into(), serde_json::json!(waiting));

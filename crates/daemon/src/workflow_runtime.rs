@@ -629,7 +629,7 @@ impl Runtime {
         }
         self.note_holding(&running);
         self.places().waiting.clear();
-        self.places().held.clear();
+        // `held` stays until the next scan replaces it, as `moving` does, so an idle runner still names its holds.
         result
     }
     async fn sweep_loop(&mut self, now_ms: i64, inbox: &mut mpsc::Receiver<Inbox>,

@@ -86,3 +86,44 @@ async fn a_busy_worktree_is_named() {
     assert_eq!(read["state"]["items"]["one"]["execution"]["text"], places::TREE_BUSY);
     assert_eq!(runtime.read_plan_get("w").unwrap()["state"]["items"]["one"]["execution"]["text"], places::TREE_BUSY);
 }
+
+#[tokio::test]
+async fn a_hold_is_still_named_after_the_sweep_ends_with_nothing_running() {
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    for item in ["one", "two"] { enqueue_item(&mut runtime, "w", item, definition.clone()); }
+    runtime.retain_interrupted_runs().unwrap();
+    let first = effect_of(&runtime, "one");
+    runtime.restart_pacing.started("w", &first, 1);
+    // A whole sweep: it ends with nothing running, as an idle runner's does.
+    runtime.pump(10_000).await.unwrap();
+    let read = runtime.read_get("w").unwrap();
+    assert_eq!(read["places"]["held"]["two"]["why"], places::PACED_RESTART, "{read}");
+    assert_eq!(read["state"]["items"]["two"]["execution"]["text"], places::PACED_RESTART, "{read}");
+    assert_eq!(runtime.read_plan_get("w").unwrap()["state"]["items"]["two"]["execution"]["text"], places::PACED_RESTART);
+    if let Some(row) = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "two") {
+        assert_eq!(row["hold"], places::PACED_RESTART, "{read}");
+    }
+}
+
+#[tokio::test]
+async fn a_landing_step_held_by_the_landing_lock_is_named() {
+    let (_dir, mut runtime) = configured(false, "fast-checks").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue_item(&mut runtime, "w", "one", definition);
+    // A step of a landing group takes the landing lock to start; its earlier stages do not.
+    let mut state = runtime.state("w").unwrap().unwrap();
+    let item = state.items.get_mut("one").unwrap();
+    item.group_of = Some(farcooler_workflow::GroupOf { name: "main".into(), pin: item.pin.clone() });
+    runtime.store.workflow_state_for_tests(&state).unwrap();
+    // A runner update holds the landing lock, so the run goes as far as its first landing step and waits there.
+    let _update = crate::landing_update::try_update(&runtime.root.clone()).unwrap().expect("the lock is free");
+    for second in 1..=60 { runtime.pump(second * 1000).await.unwrap(); }
+    let read = runtime.read_get("w").unwrap();
+    assert_eq!(read["places"]["held"]["one"]["why"], places::LANDING_BUSY, "{read}");
+    assert_eq!(read["state"]["items"]["one"]["execution"]["text"], places::LANDING_BUSY, "{read}");
+    assert_eq!(runtime.read_plan_get("w").unwrap()["state"]["items"]["one"]["execution"]["text"], places::LANDING_BUSY);
+    if let Some(row) = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "one") {
+        assert_eq!(row["hold"], places::LANDING_BUSY, "{read}");
+    }
+}
