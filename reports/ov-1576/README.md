@@ -26,8 +26,19 @@ loops, none failed). ov-1575's stretched deadlines make the miss rarer; the tell
 
 ## Second round (review of 20d39966d)
 
-- `soak-after.txt` replaced: the five tests plus the new held-teller test, 50 runs in a row under 8 busy loops, host
-  load 18 to 23: **50 of 50 runs passed, all six tests each**.
-- Mutation for the held test: the old `held.rs` (no `process_unreadable` retry) fails the new test with "given up at
-  the first miss: Not sent: “/init”. The runner couldn’t read the agent pane’s processes." (first-round
-  `mutation-all.txt` still holds for the wake mutations).
+- `process_unreadable` is retried like a torn registry (`held.rs`, ov-1576).
+- Mutation for the held test: the old `held.rs` (no `process_unreadable` retry) fails
+  `a_command_is_held_through_a_process_read_that_misses_its_deadline` with "given up at the first miss: Not sent:
+  “/init”. The runner couldn’t read the agent pane’s processes."
+
+## Third round (review of 9fa622265)
+
+- At `torn_cap`, only a torn registry becomes `unconfirmable`. A process read that kept missing is given up as
+  `process_unreadable`, so the pane says "The runner couldn’t read the agent pane’s processes. Check the terminal."
+  and not the generic "couldn’t type it". Doc comments on `TORN`, `TORN_FOR`, `STILL_HELD` and `Tellers::torn_since`
+  and `torn_for` now say so.
+- New test `a_process_read_that_keeps_missing_is_given_up_as_unreadable`: `ps` stalled on every try, `torn_cap`
+  900 ms; the hold is given up, nothing is typed, and the rows say the processes couldn’t be read. Against the
+  previous `held.rs` it fails: `given up with the wrong reason: ["Not sent: “/init”. The runner couldn’t type it."]`.
+- `soak-after.txt` replaced: the five tests plus the two held-teller tests, 50 runs in a row under 8 busy loops;
+  1-minute host load 15.1 to 24.3 as the file records: **50 of 50 runs passed, all seven tests each**.

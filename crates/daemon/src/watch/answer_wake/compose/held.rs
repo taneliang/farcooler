@@ -56,21 +56,25 @@ pub(crate) const GIVE_UP_MS: i64 = 4 * 60 * 60 * 1_000;
 
 /// What `compose_checked` refuses with when claude's registry file is there
 /// but doesn't parse: claude's own write caught half-way, most likely. Held
-/// like `HOLD` and tried again, but only for `TORN_FOR` (ov-645); a file that
-/// is missing or stale is `unconfirmable` at once.
+/// like `HOLD` and tried again, but only for `TORN_FOR` (ov-645), then given
+/// up as `unconfirmable`; a file that is missing or stale is `unconfirmable`
+/// at once. A process read that misses its deadline is tried again for the
+/// same time, then given up as itself (ov-1576).
 pub(super) const TORN: &str = "torn";
 
-/// How long the registry may read torn, try after try, before the held
-/// message is given up as `unconfirmable`: a write is over in milliseconds,
-/// so a file still torn after this is a format the runner doesn't know, and
-/// would otherwise hold a message for `GIVE_UP_MS`.
+/// How long the registry may read torn, or the pane's processes may read
+/// as unreadable, try after try, before the held message is given up (a torn
+/// registry as `unconfirmable`, a process read as `process_unreadable`): a
+/// write is over in milliseconds, so a file still torn after this is a format
+/// the runner doesn't know, and would otherwise hold a message for
+/// `GIVE_UP_MS`.
 pub(crate) const TORN_FOR: Duration = Duration::from_secs(10);
 
 /// The gate's refusals that keep a held message held: nothing was typed,
 /// and each passes on its own. Not `unconfirmable`: `session_of` returns it
 /// on a registry read that finds no live claude, and the held message is
-/// then given up. `TORN` is here for `TORN_FOR`, which `tell_held_once`
-/// counts.
+/// then given up. `TORN` and `PROCESS_UNREADABLE` are here for `TORN_FOR`,
+/// which `tell_held_once` counts; at that cap each is given up.
 const STILL_HELD: &[&str] = &[HOLD, TORN, super::super::PROCESS_UNREADABLE, "draft", "typing", "prompt"];
 
 /// The panes with a teller running, each pane's slot, and whether the line
@@ -83,8 +87,8 @@ pub(crate) struct Tellers {
     /// Panes whose composed message waits in the box for its Enter
     /// (`pending`): a send meanwhile is held behind it.
     pub(super) pending: HashMap<Uuid, super::pending::Waiting>,
-    /// When each pane's registry first read torn, in a run of tries that
-    /// all did (`torn_for`).
+    /// When each pane's registry first read torn, or its processes
+    /// unreadable, in a run of tries that all did (`torn_for`).
     torn_since: HashMap<Uuid, Instant>,
     /// Each pane's parked messages wait on this, which the watcher wakes
     /// when that pane's activity moves (`pending`, "Parked", ov-827).
@@ -225,20 +229,27 @@ impl Watcher {
             // deadline, passes on its own: tried again for `torn_cap`, then
             // given up (ov-1576: a loaded runner's slow `ps` gave a held
             // command up as `process_unreadable` at its first miss).
+            let mut capped = false;
             if matches!(tried, Err(DomainError::Conflict { what: TORN | super::super::PROCESS_UNREADABLE })) {
                 if self.torn_for(id, true) >= self.timing().torn_cap {
-                    tried = Err(DomainError::Conflict { what: "unconfirmable" });
+                    capped = true;
+                    // Only a torn registry becomes `unconfirmable`; a process
+                    // read that kept missing is given up as itself, so the
+                    // pane says the processes couldn't be read.
+                    if matches!(tried, Err(DomainError::Conflict { what: TORN })) {
+                        tried = Err(DomainError::Conflict { what: "unconfirmable" });
+                    }
                 }
             } else {
                 self.torn_for(id, false);
             }
             // A given-up run is over: the next message's torn reads count
             // from their own first (ov-645 review).
-            if matches!(tried, Err(DomainError::Conflict { what: "unconfirmable" })) {
+            if capped || matches!(tried, Err(DomainError::Conflict { what: "unconfirmable" })) {
                 self.torn_for(id, false);
             }
             match tried {
-                Err(DomainError::Conflict { what }) if STILL_HELD.contains(&what) => {
+                Err(DomainError::Conflict { what }) if !capped && STILL_HELD.contains(&what) => {
                     let _ = self.service.store.claim_compose_hold(hold.id, false);
                     return true;
                 }
@@ -270,8 +281,8 @@ impl Watcher {
         self.tell_held_once(id).await
     }
 
-    /// How long `id`'s registry has read torn, try after try: started by a
-    /// `torn` try, and ended by anything else.
+    /// How long `id`'s registry has read torn, or its processes unreadable,
+    /// try after try: started by such a try, and ended by anything else.
     fn torn_for(&self, id: Uuid, torn: bool) -> Duration {
         let mut tellers = self.composed_held.lock().unwrap_or_else(|e| e.into_inner());
         if !torn {

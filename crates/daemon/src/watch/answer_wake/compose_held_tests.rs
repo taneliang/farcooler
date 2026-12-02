@@ -373,6 +373,41 @@ async fn a_command_is_held_through_a_process_read_that_misses_its_deadline() {
     assert!(si.log().contains("COMMAND /init"), "{}", si.log());
 }
 
+/// A process read that keeps missing its deadline is given up at `torn_cap`
+/// as itself, not as `unconfirmable`: the person is told the runner couldn't
+/// read the pane's processes (ov-1576).
+#[tokio::test]
+async fn a_process_read_that_keeps_missing_is_given_up_as_unreadable() {
+    let b = board().await;
+    b.watcher.with_timing(|t| (t.held_retry, t.torn_cap) = (Duration::from_secs(3600), Duration::from_millis(900)));
+    let (agent, si) = idle_claude(&b).await;
+    rows_open(&b, agent.id);
+    si.show("working").await;
+    b.screen_with(agent.id, "esc to interrupt").await;
+    b.doing(agent.id, AgentActivity::Working).await;
+    assert_eq!(b.watcher.compose_into(agent.id, "/init", &[]).await.expect("held"), Turn::During);
+    si.show("idle").await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    let pid_file = si.control.with_extension("ps-pid");
+    let stalled = async {
+        for _ in 0..20 {
+            if !b.watcher.tell_held_once_for_test(agent.id).await {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), super::STALLED_PS.scope(("args=", pid_file), stalled))
+        .await
+        .expect("the hold is given up at the cap");
+    assert!(!b.svc.store.holds_compose(agent.id).unwrap());
+    nothing_typed(&si);
+    let said = not_sent(agent.id);
+    assert!(
+        said.iter().any(|t| t.contains("couldn’t read the agent pane’s processes")),
+        "given up with the wrong reason: {said:?}"
+    );
+}
+
 /// The registry file of the one claude stand-in `si` is.
 fn registry_of(si: &StandIn) -> PathBuf {
     let sessions = si.control.parent().unwrap().join("config").join("sessions");
