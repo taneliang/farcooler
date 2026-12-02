@@ -32,9 +32,48 @@ pub(crate) struct Runner {
 
 /// Take down any tmux server the service started, as the daemon's own
 /// harnesses do and for their reason: nothing else ever will.
+///
+/// A rep started here runs a real `claude` whose command line names the scratch
+/// directory (`CLAUDE_CONFIG_DIR=<dir>`). The tmux server going does not end it
+/// at once, and a straggler writes its config back after the directory and the
+/// process-wide root are gone, which the leak check reports (ov-1562). So the
+/// processes that name the directory, and what they started, are ended too.
 impl Drop for Runner {
     fn drop(&mut self) {
+        let stragglers = processes_naming(self._dir.path());
         farcooler_tmux::reap_server(self.service.tmux.socket());
+        end_processes(&stragglers);
+    }
+}
+
+/// The ids of the processes whose command line names `dir`, and of everything under them.
+fn processes_naming(dir: &std::path::Path) -> Vec<i32> {
+    fn lines(args: &[&str]) -> Vec<i32> {
+        let out = std::process::Command::new("pgrep").args(args).output();
+        out.map(|out| String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse().ok()).collect()).unwrap_or_default()
+    }
+    let mut found = lines(&["-f", "--", &dir.to_string_lossy()]);
+    let mut next = 0;
+    while next < found.len() {
+        let children = lines(&["-P", &found[next].to_string()]);
+        for pid in children {
+            if !found.contains(&pid) { found.push(pid); }
+        }
+        next += 1;
+    }
+    found
+}
+
+/// Kill what is still alive of `pids` and wait, for no more than three seconds, for them to go.
+fn end_processes(pids: &[i32]) {
+    let alive = |pid: i32| unsafe { libc::kill(pid, 0) == 0 };
+    for &pid in pids {
+        // SAFETY: a signal to a process this runner started.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while pids.iter().any(|&pid| alive(pid)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
 

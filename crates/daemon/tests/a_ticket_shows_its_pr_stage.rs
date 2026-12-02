@@ -56,7 +56,7 @@ async fn a_read_after(dir: &std::path::Path, before: usize) {
 }
 
 /// A board with cards 3 (two threads open) and 9 (queued at 2) in review, read.
-async fn a_board_at_rest() -> (tempfile::TempDir, common::DaemonChild, SocketClient, pb::Workspace, Vec<pb::Task>) {
+async fn a_board_at_rest() -> (farcooler_core::scratch::Scratch, common::DaemonChild, SocketClient, pb::Workspace, Vec<pb::Task>) {
     let (dir, daemon, mut client, workspace) = a_runner().await;
     let cards = cards_and_prs(&mut client, &workspace, dir.path(), 13).await;
     for card in [&cards[2], &cards[8]] {

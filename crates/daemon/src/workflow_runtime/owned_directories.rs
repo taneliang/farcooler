@@ -56,13 +56,22 @@ impl Exec {
         #[cfg(test)]
         if let Some(parent) = self.root.parent() { return Ok(parent.to_path_buf()); }
         // An integration test links this crate without `cfg(test)`, so its engine would fill the real
-        // /tmp with empty folders (about 25 a run, ov-1562). Its harness keeps them in a process-wide
-        // scratch directory that is removed when the test process ends. An installed or built daemon
-        // is not a Cargo harness and keeps /tmp.
+        // /tmp with empty folders (about 25 a run, ov-1562). That holds for a test's own process and
+        // for a `farcoolerd` it spawns, which is not a Cargo harness. A debug build whose engine root
+        // is under the temporary directory is a test's: keep scratch beside the root, which the test
+        // removes. Failing that, a Cargo harness keeps it in a process-wide scratch directory removed
+        // at exit. An installed or built daemon with a real home keeps /tmp, so a running engine's
+        // folders are untouched.
         #[cfg(debug_assertions)]
-        if std::env::current_exe().is_ok_and(|exe| farcooler_core::scratch::cargo_profile(&exe).is_some()) {
-            static HARNESS_BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-            return Ok(HARNESS_BASE.get_or_init(|| { let dir = farcooler_core::scratch::dir("engine"); dir.canonicalize().unwrap_or(dir) }).clone());
+        {
+            let in_temp = |path: &Path| path.canonicalize().is_ok_and(|path| {
+                [std::env::temp_dir(), "/tmp".into()].iter().any(|temp| temp.canonicalize().is_ok_and(|temp| path.starts_with(temp)))
+            });
+            if let Some(parent) = self.root.parent().filter(|parent| in_temp(parent)) { return Ok(parent.canonicalize()?); }
+            if std::env::current_exe().is_ok_and(|exe| farcooler_core::scratch::cargo_profile(&exe).is_some()) {
+                static HARNESS_BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+                return Ok(HARNESS_BASE.get_or_init(|| { let dir = farcooler_core::scratch::dir("engine"); dir.canonicalize().unwrap_or(dir) }).clone());
+            }
         }
         Ok(Path::new("/tmp").canonicalize()?)
     }

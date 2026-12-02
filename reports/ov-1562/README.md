@@ -20,24 +20,37 @@ remove what they make.
   not a harness and still uses `/tmp`, so a running engine's folders are
   untouched. Nothing in `/private/tmp` was deleted.
 
-## Counts
+## Second round: a spawned daemon
 
-Entries in each folder, before and after the daemon integration tests that
-made them (`workflow_service_over_socket`, `engine_flow_per_skill`,
-`workflow_draft_approval`, `survey_over_the_socket`, `landing_over_the_socket`,
-`rpc_over_socket`, `a_device_registers_its_own_node_key`), the daemon lib tests
-for survey, scratch sweep and owned directories, and the client phone tests.
+`a_legacy_runner_joins_a_non_landing_build_while_landing_admissions_are_fenced`
+runs the real `farcoolerd` binary from `target/debug`, which is not a Cargo
+harness, so its scratch went to `/private/tmp`: one folder per run (428 to 429,
+three runs in a row). `scratch_base` now also keeps scratch beside the engine
+root when that root is under the temporary directory, which the test removes.
+An installed daemon has a home outside it and still uses `/tmp`. Run alone, the
+test now adds nothing (411 to 410, the hourly sweep took one).
 
-| Folder | Before | After |
+The phone tests' `Runner` now ends the `claude` processes that name its scratch
+directory (and their children) when it drops, so none writes its config back
+after the directory is gone.
+
+## Counts: one full shard
+
+The old folders were moved out of `/tmp` for the run (nothing deleted; they
+were put back afterwards). Then
+`scripts/test-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --partition hash:1/4`
+ran 1,905 tests (1,903 passed): it reported "the run left nothing in TMPDIR or
+the preferences folder".
+
+| Folder | Before | After the shard |
 | --- | ---: | ---: |
-| `/tmp/fc-t` | 397 | 397 |
-| `/tmp/fc-phone` | 202 | 202 |
-| `/tmp/fc-ny` | 13 | 13 |
-| `/private/tmp/farcooler-scratch-wf1-*` | 423 | 423 |
+| `/tmp/fc-t` | absent (398 moved aside) | absent |
+| `/tmp/fc-phone` | absent (202 moved aside) | absent |
+| `/tmp/fc-ny` | absent (13 moved aside) | absent |
+| `/private/tmp/farcooler-scratch-wf1-*` | 410 | 410 |
 
-Nothing was added. The old entries are still there: I didn't delete them, and
-they are a day or more old, so the hourly sweep takes the empty scratch ones.
+Two tests failed, `a_big_verdict_is_not_lost_to_the_exit_that_follows_it` (cli)
+and `a_permission_denied_from_the_mac_says_so_to_the_model` (client). Both fail
+the same way on the base commit a2cef850d, so this change does not cause them.
 
-**Not done:** this is the set of tests that write these folders, not one full
-local run of everything. The Swift tests were edited but not run (they need an
-unlocked screen).
+The Swift tests were edited but not run (they need an unlocked screen).

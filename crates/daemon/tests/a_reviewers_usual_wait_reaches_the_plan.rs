@@ -71,7 +71,7 @@ fn timing_calls(dir: &std::path::Path) -> usize {
 
 /// Four tickets in review: card 1's PR waits on alice, bob and a team; cards 2 to 4 merged,
 /// each first reviewed by alice 30, 40 and 50 minutes after it was ready.
-async fn a_board_with_history() -> (tempfile::TempDir, common::DaemonChild, SocketClient, pb::Workspace, pb::Task) {
+async fn a_board_with_history() -> (farcooler_core::scratch::Scratch, common::DaemonChild, SocketClient, pb::Workspace, pb::Task) {
     let (dir, daemon, mut client, workspace) =
         a_runner_with(&[("FARCOOLER_TEST_KICK_FLOOR_MS", "500"), ("FARCOOLER_TEST_TIMING_EVERY_MS", "500")]).await;
     let mut cards = Vec::new();
