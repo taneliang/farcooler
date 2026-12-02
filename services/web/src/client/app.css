@@ -512,3 +512,14 @@ button.danger { color: var(--danger); }
 .devices fieldset { border: 0; margin: 0; padding: 0; }
 .devices fieldset label { color: var(--text); font-size: 15px; margin-top: 4px; overflow-wrap: anywhere; }
 .devices .compare-code { text-align: center; padding-left: 0.25em; font: 600 clamp(28px, 11vw, 44px)/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.25em; color: var(--text); }
+/* A runner's invitations on its Account row (ov-1588): below the row, full
+   width, the teammate and level stacking on a phone. */
+.account-invitations { flex: 1 1 100%; border-left: 2px solid var(--rule); padding-left: var(--s3); }
+.account-invitations h4 { font-size: 14px; font-weight: 600; margin: var(--s2) 0 var(--s1); overflow-wrap: anywhere; }
+.account-invitations p { margin: 0 0 var(--s2); color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
+.account-invitations .account-note { color: var(--text); }
+.account-invitations ul { margin: 0 0 var(--s2); }
+.account-invite { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s3); }
+.account-invite label { display: grid; gap: 4px; flex: 1 1 12rem; min-width: 0; font-size: 13px; color: var(--text-2); }
+.account-invite select { min-width: 0; width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 9px; background: var(--card); color: var(--text); font: inherit; text-overflow: ellipsis; }
+.account-invite button { flex: none; }

@@ -10,6 +10,30 @@
     "doneIncomplete": "Every session on your account has ended here. A few may take some minutes to end everywhere.",
     "title": "Sessions"
   },
+  "invitations": {
+    "failed": "Far Cooler couldn’t change the invitations. Check your connection, then try again.",
+    "invitedAs": {
+      "member": "Invited as a Member",
+      "viewer": "Invited as a Viewer"
+    },
+    "lead": "An invitation shows a teammate how to get on this runner. It doesn’t let them in by itself: they get on once their browser is added on the runner, from its own terminal.",
+    "level": "Invite As",
+    "levels": {
+      "member": "Member",
+      "viewer": "Viewer"
+    },
+    "loadFailed": "Far Cooler couldn’t load the invitations. Check your connection, then try again.",
+    "loading": "Loading invitations…",
+    "nobody": "Everyone else in this team owns this runner or is invited already.",
+    "none": "No one is invited yet.",
+    "open": "Invite",
+    "send": "Send Invitation",
+    "sent": "Invited. They’ll see how to get on this runner when they next open Add Runner.",
+    "takeBack": "Take Back",
+    "takenBack": "Invitation taken back.",
+    "unnamed": "A teammate",
+    "who": "Teammate"
+  },
   "loadFailed": "Far Cooler couldn’t load your devices and runners. Check your connection, then close this and open it again.",
   "loading": "Loading your devices and runners…",
   "refusals": {
@@ -83,6 +107,8 @@
           "detail": "Runner · Seen 10 days ago",
           "field": "runner",
           "id": "r-own",
+          "invite": false,
+          "inviteTitle": null,
           "name": "Studio",
           "removed": "Removed “Studio”.",
           "route": "runners/remove",
@@ -95,6 +121,8 @@
           "detail": "Runner in Acme · Seen 2 minutes ago",
           "field": "runner",
           "id": "r-team",
+          "invite": true,
+          "inviteTitle": "Invitations to Build farm",
           "name": "Build farm",
           "removed": "Removed “Build farm”.",
           "route": "runners/remove",
@@ -107,6 +135,8 @@
           "detail": "Older pairing · Not connected yet",
           "field": "pairing",
           "id": "p-1",
+          "invite": false,
+          "inviteTitle": null,
           "name": "Old Mac mini",
           "removed": "Removed “Old Mac mini”.",
           "route": "runners/remove",

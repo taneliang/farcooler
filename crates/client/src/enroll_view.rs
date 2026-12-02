@@ -117,8 +117,8 @@ fn invitation(by: Option<String>, name: &str, level: &str) -> String {
     let level = if level == "viewer" { "a Viewer" } else { "a Member" };
     format!(
         "{who} invited you to {name} as {level}. The invitation doesn’t let you in by itself. \
-         To open {name}, sign in to it over SSH yourself and run the command below on it, \
-         or ask someone who can sign in to {name} to add this browser from there."
+         To open {name}, sign in to it over SSH and run the command below in its terminal, \
+         or send the command to someone who can sign in to {name} and ask them to run it there."
     )
 }
 
@@ -204,8 +204,8 @@ mod tests {
         assert_eq!(
             said(r#"{"say":"invitation","by":"alice@example.test","name":"Studio","level":"member"}"#),
             "alice@example.test invited you to Studio as a Member. The invitation doesn’t let you in by itself. \
-             To open Studio, sign in to it over SSH yourself and run the command below on it, \
-             or ask someone who can sign in to Studio to add this browser from there."
+             To open Studio, sign in to it over SSH and run the command below in its terminal, \
+             or send the command to someone who can sign in to Studio and ask them to run it there."
         );
         assert!(said(r#"{"say":"invitation","by":null,"name":"Studio","level":"viewer"}"#).starts_with("An admin invited you to Studio as a Viewer."));
         assert_eq!(said(r#"{"say":"decline_runner","name":"Studio"}"#), "Decline the Invitation to Studio");

@@ -48,6 +48,32 @@ pub fn view(overview: &Value, here: Option<&str>, now: i64) -> Value {
             "doneIncomplete": "Every session on your account has ended here. A few may take some minutes to end everywhere.",
         },
         "refusals": REFUSALS.iter().map(|w| (w.to_string(), Value::from(refusal(w)))).collect::<serde_json::Map<_, _>>(),
+        "invitations": invitations(),
+    })
+}
+
+/// The words for a runner's invitations (ov-1588), shown on its row to
+/// whoever may give one. An invitation grants nothing, so nothing here says
+/// it gives access: the person gets on when their browser is added on the
+/// runner itself.
+fn invitations() -> Value {
+    json!({
+        "open": "Invite",
+        "lead": "An invitation shows a teammate how to get on this runner. It doesn’t let them in by itself: they get on once their browser is added on the runner, from its own terminal.",
+        "loading": "Loading invitations…",
+        "loadFailed": "Far Cooler couldn’t load the invitations. Check your connection, then try again.",
+        "none": "No one is invited yet.",
+        "nobody": "Everyone else in this team owns this runner or is invited already.",
+        "who": "Teammate",
+        "level": "Invite As",
+        "levels": { "member": "Member", "viewer": "Viewer" },
+        "invitedAs": { "member": "Invited as a Member", "viewer": "Invited as a Viewer" },
+        "unnamed": "A teammate",
+        "send": "Send Invitation",
+        "sent": "Invited. They’ll see how to get on this runner when they next open Add Runner.",
+        "takeBack": "Take Back",
+        "takenBack": "Invitation taken back.",
+        "failed": "Far Cooler couldn’t change the invitations. Check your connection, then try again.",
     })
 }
 
@@ -182,7 +208,13 @@ fn runner(r: &Value, now: i64) -> Value {
     };
     let detail = format!("{kind} · {}", seen(at(r), now, "Not connected yet"));
     let (action, field) = if pairing { ("remove-pairing", "pairing") } else { ("remove-runner", "runner") };
-    row(action, id(r), "runners/remove", field, text(r, "label", "A runner"), detail, None, why, effect)
+    let name = text(r, "label", "A runner");
+    let mut out = row(action, id(r), "runners/remove", field, name, detail, None, why, effect);
+    // Whoever may invite a teammate to it (ov-1588), as the relay says.
+    let invites = !pairing && r.get("invites").and_then(Value::as_bool) == Some(true);
+    out["invite"] = Value::from(invites);
+    out["inviteTitle"] = if invites { Value::from(format!("Invitations to {name}")) } else { Value::Null };
+    out
 }
 
 #[cfg(test)]
@@ -201,7 +233,7 @@ mod tests {
             "installs": [{ "id": "i-1", "label": "Kim’s iPhone", "kind": "apple", "lastSeenAt": NOW - 3 * 3_600_000 }],
             "runners": [
                 { "id": "r-own", "label": "Studio", "team": null, "lastSeenAt": NOW - 10 * 86_400_000, "removable": true, "pairing": false },
-                { "id": "r-team", "label": "Build farm", "team": "Acme", "lastSeenAt": NOW - 120_000, "removable": false, "pairing": false },
+                { "id": "r-team", "label": "Build farm", "team": "Acme", "lastSeenAt": NOW - 120_000, "removable": false, "invites": true, "pairing": false },
                 { "id": "p-1", "label": "Old Mac mini", "team": null, "lastSeenAt": null, "removable": true, "pairing": true },
             ],
         })
@@ -252,6 +284,24 @@ mod tests {
     }
 
     #[test]
+    fn a_runner_offers_invitations_only_where_the_relay_says_and_never_says_they_grant() {
+        let v = view(&sample(), None, NOW);
+        let runners = rows(&v, 2);
+        assert_eq!(runners.iter().map(|r| r["invite"].clone()).collect::<Vec<_>>(), [json!(false), json!(true), json!(false)]);
+        assert_eq!(runners[1]["inviteTitle"], "Invitations to Build farm");
+        assert_eq!(runners[0]["inviteTitle"], Value::Null);
+        // An older pairing is never offered, whatever the relay says.
+        let paired = runner(&json!({ "id": "p", "label": "x", "pairing": true, "invites": true }), NOW);
+        assert_eq!(paired["invite"], false);
+        let words = &v["invitations"];
+        assert!(words["lead"].as_str().unwrap().contains("doesn’t let them in by itself"));
+        for (_, said) in words.as_object().unwrap() {
+            let said = said.to_string();
+            assert!(!said.contains("access") && !said.contains("grant"), "{said}");
+        }
+    }
+
+    #[test]
     fn this_browsers_own_row_says_what_removing_it_costs() {
         let devices = rows(&view(&sample(), Some("SHA256:here"), NOW), 0);
         assert!(devices[0]["confirm"].as_str().unwrap().starts_with("Remove “This Mac’s Safari”? This browser won’t open"));
@@ -280,7 +330,12 @@ mod tests {
 
     #[test]
     fn bundled_view_is_the_shared_view() {
+        let actual = view(&sample(), Some("SHA256:here"), NOW);
+        if std::env::var_os("UPDATE_ACCOUNT_VIEW").is_some() {
+            let pretty = serde_json::to_string_pretty(&actual).unwrap() + "\n";
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/testdata/account-view.json"), pretty).unwrap();
+        }
         let fixture: Value = serde_json::from_str(include_str!("testdata/account-view.json")).unwrap();
-        assert_eq!(view(&sample(), Some("SHA256:here"), NOW), fixture);
+        assert_eq!(actual, fixture);
     }
 }

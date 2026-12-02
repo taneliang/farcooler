@@ -34,3 +34,47 @@ export async function declineInvitation(call: Call, account: string, invitation:
   const answer = await call('directory/runners/invitations/remove', { runner: invitation.runner, user: account }).catch(() => null)
   return answer?.status === 200
 }
+
+/// An admin's side (ov-1588): one runner's invitations, as the Account sheet
+/// lists them on its row.
+export interface Invited {
+  user: string
+  email: string | null
+  level: 'viewer' | 'member'
+}
+
+export interface Teammate {
+  user: string
+  email: string | null
+}
+
+/// The runner's invitations and who else in its team could be invited, or
+/// null when the relay can't say, so the sheet says so rather than showing an
+/// empty list as if it were true.
+export async function runnerInvitations(call: Call, runner: string): Promise<{ invited: Invited[]; teammates: Teammate[] } | null> {
+  const answer = await call('directory/runners/invitations/list', { runner }).catch(() => null)
+  if (answer?.status !== 200 || !Array.isArray(answer.body?.invitations) || !Array.isArray(answer.body?.teammates)) return null
+  const email = (value: unknown) => (typeof value === 'string' && value.trim() ? value : null)
+  const invited = (answer.body.invitations as unknown[]).flatMap((row): Invited[] => {
+    const { user, level, email: e } = (row ?? {}) as Record<string, unknown>
+    if (typeof user !== 'string' || (level !== 'viewer' && level !== 'member')) return []
+    return [{ user, email: email(e), level }]
+  })
+  const teammates = (answer.body.teammates as unknown[]).flatMap(row => {
+    const { user, email: e } = (row ?? {}) as Record<string, unknown>
+    return typeof user === 'string' ? [{ user, email: email(e) }] : []
+  })
+  return { invited, teammates }
+}
+
+/// Invite a teammate. It grants nothing; the relay checks the asker may.
+export async function invite(call: Call, runner: string, user: string, level: 'viewer' | 'member'): Promise<boolean> {
+  const answer = await call('directory/runners/invitations/create', { runner, user, level }).catch(() => null)
+  return answer?.status === 200
+}
+
+/// Take one back: it goes at once.
+export async function takeBack(call: Call, runner: string, user: string): Promise<boolean> {
+  const answer = await call('directory/runners/invitations/remove', { runner, user }).catch(() => null)
+  return answer?.status === 200 || answer?.status === 404
+}

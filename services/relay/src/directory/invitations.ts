@@ -19,6 +19,8 @@
 ///   person invited, declining.
 /// - `runners/invitations/mine {}`: the caller's own, for runners of teams
 ///   they are still in.
+/// - `runners/invitations/list {runner}`: one runner's, and who else in its
+///   team could be invited, for whoever may invite to it.
 
 import { json, type Env } from '../index'
 import { audit, bodyOf, requireUser, teamFor, type RunnerRole } from './common'
@@ -130,5 +132,45 @@ export async function myInvitations(request: Request, env: Env): Promise<Respons
       invitedAt: r.invited_at,
       invitedBy: r.invited_by_email,
     })),
+  })
+}
+
+/// One runner's invitations, and who else in its team could be invited, for
+/// whoever may invite to it (the admin's side of Add Runner's list). Not the
+/// runner's owner, who has it; not the asker; not someone already invited.
+export async function listInvitations(request: Request, env: Env): Promise<Response> {
+  const account = await requireUser(request, env)
+  if (account instanceof Response) return account
+  const runner = await runnerFor(env, account, await bodyOf(request))
+  if (runner instanceof Response) return runner
+  if (!runner.mayInvite) return json({ error: 'forbidden' }, 403)
+  const [invited, teammates] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT i.account_id, a.email, i.level, i.invited_at, b.email AS invited_by_email
+       FROM runner_invitations i
+       JOIN memberships m ON m.team_id = ?2 AND m.account_id = i.account_id AND m.role IN ('admin', 'member')
+       JOIN accounts a ON a.id = i.account_id
+       LEFT JOIN accounts b ON b.id = i.invited_by
+       WHERE i.runner_id = ?1 ORDER BY i.invited_at, i.account_id`,
+    ).bind(runner.id, runner.team_id),
+    env.DB.prepare(
+      `SELECT m.account_id, a.email FROM memberships m JOIN accounts a ON a.id = m.account_id
+       WHERE m.team_id = ?2 AND m.role IN ('admin', 'member') AND m.account_id != ?3
+         AND NOT EXISTS (SELECT 1 FROM runner_roles r WHERE r.runner_id = ?1 AND r.account_id = m.account_id AND r.role = 'owner')
+         AND NOT EXISTS (SELECT 1 FROM runner_invitations i WHERE i.runner_id = ?1 AND i.account_id = m.account_id)
+       ORDER BY a.email, m.account_id`,
+    ).bind(runner.id, runner.team_id, account),
+  ])
+  type Invited = { account_id: string; email: string | null; level: Level; invited_at: number; invited_by_email: string | null }
+  type Teammate = { account_id: string; email: string | null }
+  return json({
+    invitations: (invited.results as Invited[]).map(r => ({
+      user: r.account_id,
+      email: r.email,
+      level: r.level,
+      invitedAt: r.invited_at,
+      invitedBy: r.invited_by_email,
+    })),
+    teammates: (teammates.results as Teammate[]).map(r => ({ user: r.account_id, email: r.email })),
   })
 }

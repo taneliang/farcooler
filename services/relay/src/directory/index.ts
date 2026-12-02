@@ -12,7 +12,7 @@ import { json, type Env } from '../index'
 import { certifyDevice, deviceChallenge, registerDeviceKeys, revokeDeviceKeys } from './devices'
 import { confirmHeldDevice } from './hold'
 import { acceptInvite, createInvite, listInvites, previewInvite, revokeInvite } from './invites'
-import { createInvitation, myInvitations, removeInvitation } from './invitations'
+import { createInvitation, listInvitations, myInvitations, removeInvitation } from './invitations'
 import { runnerKeys } from './inventory'
 import { claimRunner, listOldPaired, listRunners, registerRunner, removeRunner, removeRunnerRole } from './runners'
 import { createTeam, listAudit, listMembers, me, readmit, removeMember, setRole } from './teams'
@@ -43,6 +43,7 @@ const ROUTES: Record<string, (request: Request, env: Env) => Promise<Response>> 
   'runners/invitations/create': createInvitation,
   'runners/invitations/remove': removeInvitation,
   'runners/invitations/mine': myInvitations,
+  'runners/invitations/list': listInvitations,
   'devices/challenge': deviceChallenge,
   'devices/register': registerDeviceKeys,
   'devices/certify': certifyDevice,

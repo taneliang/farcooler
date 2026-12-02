@@ -94,7 +94,7 @@ const runners = async () => (await env.DB.prepare(`SELECT name FROM runners ORDE
 const audited = async () => (await env.DB.prepare(`SELECT action FROM audit ORDER BY id`).all<{ action: string }>()).results.map(r => r.action)
 
 beforeEach(async () => {
-  for (const table of ['join_tickets', 'ceremony_replies', 'runner_roles', 'runners', 'daemons', 'audit']) {
+  for (const table of ['join_tickets', 'ceremony_replies', 'runner_invitations', 'runner_roles', 'runners', 'daemons', 'audit']) {
     await env.DB.prepare(`DELETE FROM ${table}`).run()
   }
 })
@@ -185,6 +185,61 @@ describe('farcooler join (ov-1490)', () => {
     const taken = await joinAs('join-mallory')
     expect([taken.status, taken.body.error]).toEqual([409, 'registered'])
     expect(await runners()).toEqual([{ name: 'studio' }])
+  })
+
+  /// An invitation's second way on (ov-1588): someone who can sign in to a
+  /// teammate's runner runs the invitee's command there. The browser is
+  /// enrolled by the runner itself; the relay adds nothing, and says the
+  /// runner is already in a team the invitee is in, so the command ends as
+  /// done rather than telling them to claim a teammate's runner.
+  it("ends cleanly for an invitee on a teammate's runner, which stays the owner's", async () => {
+    const BOB = 'join-bob'
+    for (const user of [ALICE, BOB]) expect((await call('/v1/directory/me', {}, user)).status).toBe(200)
+    const team = (await call('/v1/directory/teams/create', { name: 'Acme' }, ALICE)).body.team.id
+    const code = (await call('/v1/directory/teams/invites/create', { team, uses: 1, role: 'member' }, ALICE)).body.code
+    expect((await call('/v1/directory/invites/accept', { code }, BOB)).status).toBe(200)
+    const box = await makeKey('runner')
+    const issuedAt = Date.now()
+    const made = await call(
+      '/v1/directory/runners/register',
+      {
+        team,
+        install: 'join-install',
+        name: 'studio',
+        runnerKey: box.line,
+        issuedAt,
+        proof: await box.sign(RUNNER_NAMESPACE, runnerStatement('register', ALICE, team, 'join-install', RELAY, issuedAt)),
+      },
+      ALICE,
+    )
+    expect(made.status).toBe(200)
+    const runner = made.body.runner
+    expect((await call('/v1/directory/runners/invitations/create', { runner, user: BOB, level: 'viewer' }, ALICE)).body).toEqual({ ok: true })
+
+    const t = await ticket(BOB)
+    const claim = (await call('/v1/join/reply', { ticket: t.ticket, sealed: fixture.sealed })).body.claim
+    expect((await call('/v1/join/approve', { ceremony: CEREMONY }, BOB)).status).toBe(200)
+    const joined = await call('/v1/join/register', await proof(box, claim, t.team, BOB))
+    expect([joined.status, joined.body]).toEqual([409, { error: 'in_team' }])
+
+    // Nothing granted or moved: one runner, Alice's, in Acme, with no token for Bob.
+    const roles = await env.DB.prepare(`SELECT account_id, role FROM runner_roles WHERE runner_id = ?`).bind(runner).all()
+    expect(roles.results).toEqual([{ account_id: ALICE, role: 'owner' }])
+    expect((await env.DB.prepare(`SELECT team_id FROM runners WHERE id = ?`).bind(runner).first())?.team_id).toBe(team)
+    expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM daemons WHERE account_id = ?`).bind(BOB).first<{ n: number }>())?.n).toBe(0)
+    // The invitation has done its job and goes; the claim is spent.
+    expect((await call('/v1/directory/runners/invitations/mine', {}, BOB)).body.invitations).toEqual([])
+    expect(await audited()).toContain('runner.invitation_accepted')
+    expect((await call('/v1/join/register', await proof(box, claim, t.team, BOB))).status).toBe(404)
+
+    // Someone in no team with it is still refused, as before.
+    await env.DB.prepare(`DELETE FROM ceremony_replies`).run()
+    await env.DB.prepare(`DELETE FROM join_tickets`).run()
+    const t2 = await ticket('join-mallory')
+    const claim2 = (await call('/v1/join/reply', { ticket: t2.ticket, sealed: fixture.sealed })).body.claim
+    expect((await call('/v1/join/approve', { ceremony: CEREMONY }, 'join-mallory')).status).toBe(200)
+    const taken = await call('/v1/join/register', await proof(box, claim2, t2.team, 'join-mallory'))
+    expect([taken.status, taken.body.error]).toEqual([409, 'registered'])
   })
 
   it('keeps no ticket or claim in the clear', async () => {

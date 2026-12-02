@@ -33,7 +33,10 @@ class Element {
       this.children.push(node)
     }
   }
-  replaceChildren() { this.children = [] }
+  replaceChildren(...nodes: Element[]) {
+    this.children = []
+    this.append(...nodes)
+  }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(n => n !== this) }
   setAttribute(name: string, value: string) { this.attributes[name] = value }
   addEventListener() {}
@@ -139,7 +142,8 @@ describe('the sheet', () => {
     expect(dialog.find('This browser')).toBeDefined()
     const team = dialog.find('Build farm')!.parent!.parent!
     expect(team.text()).toContain('Only an admin of Acme can remove this runner.')
-    expect(team.all().some(n => n.tag === 'button')).toBe(false)
+    // No Remove; the relay says this account may invite to it (ov-1588).
+    expect(team.all().filter(n => n.tag === 'button').map(b => b.textContent)).toEqual(['Invite'])
     const own = dialog.find('Studio')!.parent!.parent!
     expect(own.all().filter(n => n.tag === 'button').map(b => b.textContent)).toEqual(['Remove'])
   })
@@ -185,6 +189,80 @@ describe('the sheet', () => {
     expect(calls.at(-1)!.body.proof).toBe('proof of sign-out-everywhere ')
     expect(signedOut).toHaveBeenCalledOnce()
     expect(dialog.text()).toContain(view.everywhere.done)
+  })
+
+  describe('invitations to a runner (ov-1588)', () => {
+    const listed = {
+      status: 200,
+      body: {
+        invitations: [{ user: 'carol', email: 'carol@example.com', level: 'viewer', invitedAt: 1, invitedBy: 'kim@example.com' }],
+        teammates: [{ user: 'dave', email: LONG }, { user: 'erin', email: null }],
+      },
+    }
+    const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0)) }
+    async function panel(answers: Record<string, Answer> = { 'directory/runners/invitations/list': listed }) {
+      const got = await opened(answers)
+      const row = got.dialog.find('Build farm')!.parent!.parent!
+      await row.find('Invite')!.onclick!()
+      await settle()
+      return { ...got, row, panel: () => row.all().find(n => n.className === 'account-invitations') }
+    }
+
+    it('is offered only on a runner the relay says this account may invite to', async () => {
+      const { dialog } = await opened()
+      expect(dialog.all().filter(n => n.textContent === 'Invite').length).toBe(1)
+      expect(dialog.find('Studio')!.parent!.parent!.find('Invite')).toBeUndefined()
+    })
+
+    it('lists who is invited and who could be, saying it lets no one in by itself', async () => {
+      const { panel: shown, calls } = await panel()
+      const text = shown()!.text()
+      expect(text).toContain('Invitations to Build farm')
+      expect(text).toContain('doesn’t let them in by itself')
+      expect(text).toContain('carol@example.com | Invited as a Viewer')
+      // Long names whole, and someone with no email named plainly.
+      const options = shown()!.all().filter(n => n.tag === 'option').map(n => n.textContent)
+      expect(options).toEqual([LONG, 'A teammate', 'Member', 'Viewer'])
+      expect(calls.filter(c => c.route === 'directory/runners/invitations/list').map(c => c.body)).toEqual([{ runner: 'r-team' }])
+    })
+
+    it('invites the chosen teammate at the chosen level, with no passkey, and lists it again', async () => {
+      const { panel: shown, calls } = await panel()
+      const selects = shown()!.all().filter(n => n.tag === 'select') as any[]
+      selects[1].value = 'viewer'
+      await shown()!.find('Send Invitation')!.onclick!()
+      await settle()
+      expect(calls.find(c => c.route === 'directory/runners/invitations/create')!.body).toEqual({ runner: 'r-team', user: 'dave', level: 'viewer' })
+      expect(calls.some(c => c.route === 'directory/devices/challenge')).toBe(false)
+      expect(shown()!.text()).toContain('Invited. They’ll see how to get on this runner')
+      expect(calls.filter(c => c.route === 'directory/runners/invitations/list').length).toBe(2)
+    })
+
+    it('takes one back at once, and says so', async () => {
+      const { panel: shown, calls } = await panel()
+      await shown()!.find('Take Back')!.onclick!()
+      await settle()
+      expect(calls.find(c => c.route === 'directory/runners/invitations/remove')!.body).toEqual({ runner: 'r-team', user: 'carol' })
+      expect(shown()!.text()).toContain('Invitation taken back.')
+    })
+
+    it('says so when the list can’t be read or a change fails, rather than showing an empty list', async () => {
+      const failed = await panel({ 'directory/runners/invitations/list': { status: 502, body: {} } })
+      expect(failed.panel()!.text()).toContain(view.invitations.loadFailed)
+      expect(failed.panel()!.text()).not.toContain(view.invitations.none)
+
+      const refused = await panel({ 'directory/runners/invitations/list': listed, 'directory/runners/invitations/create': { status: 403, body: { error: 'forbidden' } } })
+      await refused.panel()!.find('Send Invitation')!.onclick!()
+      await settle()
+      expect(refused.panel()!.text()).toContain(view.invitations.failed)
+    })
+
+    it('closes on a second press', async () => {
+      const { row, panel: shown } = await panel()
+      expect(shown()).toBeDefined()
+      await row.find('Invite')!.onclick!()
+      expect(shown()).toBeUndefined()
+    })
   })
 
   it('stays signed in when the passkey is declined', async () => {

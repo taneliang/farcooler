@@ -516,6 +516,7 @@ describe('registering a runner', () => {
         owner: 'alice',
         unclaimed: false,
         access: [{ user: 'alice', email: 'alice@example.test', role: 'owner', grantedAt: expect.any(Number) }],
+        invitations: [],
       },
     ])
     expect(await auditActions(made.body.team)).toEqual(['runner.registered'])
@@ -725,6 +726,35 @@ describe('inviting someone to a runner (ov-1588)', () => {
     expect((await as('alice', 'runners/invitations/remove', { runner, user: 'carol' })).body).toEqual({ ok: true })
     expect((await as('carol', 'runners/invitations/mine')).body.invitations).toEqual([])
     expect(await auditActions(team)).toEqual(expect.arrayContaining(['runner.invitation_declined', 'runner.invitation_removed']))
+  })
+
+  it('lists, to whoever may invite, who is invited and who else in the team could be', async () => {
+    for (const user of ['alice', 'bob', 'carol', 'dave']) await signIn(user)
+    const team = await teamWith('alice', ['bob', 'carol', 'dave'])
+    const runner = (await register('bob', { team, install: 'box', name: 'Studio' })).body.runner
+    await as('bob', 'runners/invitations/create', { runner, user: 'carol', level: 'viewer' })
+
+    expect((await as('bob', 'runners/invitations/list', { runner })).body).toEqual({
+      invitations: [{ user: 'carol', email: 'carol@example.test', level: 'viewer', invitedAt: expect.any(Number), invitedBy: 'bob@example.test' }],
+      // Not the owner, not the asker, not someone already invited.
+      teammates: [
+        { user: 'alice', email: 'alice@example.test' },
+        { user: 'dave', email: 'dave@example.test' },
+      ],
+    })
+    expect((await as('alice', 'runners/invitations/list', { runner })).body.teammates).toEqual([{ user: 'dave', email: 'dave@example.test' }])
+    expect((await as('carol', 'runners/invitations/list', { runner })).status).toBe(403)
+    expect((await as('mallory', 'runners/invitations/list', { runner })).status).toBe(404)
+  })
+
+  it("is listed beside the runner's access in the team's runners, which stays its ownership", async () => {
+    for (const user of ['alice', 'bob', 'carol']) await signIn(user)
+    const team = await teamWith('alice', ['bob', 'carol'])
+    const runner = (await register('bob', { team, install: 'box', name: 'Studio' })).body.runner
+    await as('alice', 'runners/invitations/create', { runner, user: 'carol' })
+    const listed = (await as('carol', 'teams/runners', { team })).body.runners[0]
+    expect(listed.access).toEqual([{ user: 'bob', email: 'bob@example.test', role: 'owner', grantedAt: expect.any(Number) }])
+    expect(listed.invitations).toEqual([{ user: 'carol', email: 'carol@example.test', level: 'member', invitedAt: expect.any(Number), invitedBy: 'alice@example.test' }])
   })
 
   it('stops showing once the person leaves the team', async () => {

@@ -16,7 +16,9 @@
 /// - `/v1/join/register` (claim), `{claim, install, name, runnerKey,
 ///   issuedAt, proof}`: once approved, the runner is added to the account on
 ///   its own signature, exactly as `directory/runners/register` adds one.
-///   Answers `{runner, team, token}`, once; before approval, 409 `waiting`.
+///   Answers `{runner, team, token}`, once; before approval, 409 `waiting`;
+///   for a runner already in another team the person is in, 409 `in_team`
+///   and nothing added (`inTeam`, ov-1588).
 ///
 /// **What a ticket is worth.** It grants no access to any runner: the browser's
 /// key travels in the command the person copies, never through here, so this
@@ -185,5 +187,32 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env)
   // a claim adds one runner and a stale proof doesn't use it up.
   const spent = await env.DB.prepare(`DELETE FROM join_tickets WHERE claim_hash = ? AND approved_at IS NOT NULL`).bind(claimHash).run()
   if ((spent.meta?.changes ?? 0) !== 1) return gone()
-  return await register(env, proven)
+  return (await inTeam(env, proven.account, proven.team, proven.key.fingerprint)) ?? (await register(env, proven))
+}
+
+/// A runner already in another team the person is in, and not theirs: an
+/// invitation's way on (ov-1588), where someone who can sign in to a
+/// teammate's runner ran the person's command there. The runner has enrolled
+/// the browser itself, and the person already sees the runner through that
+/// team, so there is nothing to add: no role, no token, no move. Their
+/// invitation to it has done its job and goes, which only takes something
+/// away. Anyone outside the runner's team is answered by `register` as before,
+/// and its owner is offered `runners/claim` there.
+async function inTeam(env: Env, account: string, team: string, fingerprint: string): Promise<Response | null> {
+  const runner = await env.DB.prepare(
+    `SELECT n.id, n.team_id FROM runners n
+     JOIN memberships m ON m.team_id = n.team_id AND m.account_id = ?1 AND m.role IN ('admin', 'member')
+     WHERE n.runner_key_fingerprint = ?2 AND n.team_id != ?3
+       AND NOT EXISTS (SELECT 1 FROM runner_roles r WHERE r.runner_id = n.id AND r.account_id = ?1 AND r.role = 'owner')`,
+  )
+    .bind(account, fingerprint, team)
+    .first<{ id: string; team_id: string }>()
+  if (!runner) return null
+  const gone = await env.DB.prepare(`DELETE FROM runner_invitations WHERE runner_id = ? AND account_id = ? RETURNING level`)
+    .bind(runner.id, account)
+    .first<{ level: string }>()
+  if (gone) {
+    await audit(env, { team: runner.team_id, actor: account, action: 'runner.invitation_accepted', subject: account, detail: { runner: runner.id, level: gone.level } }).run()
+  }
+  return json({ error: 'in_team' }, 409)
 }

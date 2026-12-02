@@ -166,7 +166,7 @@ describe('the account overview', () => {
     ])
     expect(answer.body.installs).toEqual([{ id: phone, label: 'Kim’s iPhone', kind: 'apple', lastSeenAt: expect.any(Number) }])
     expect(answer.body.runners).toEqual([
-      { id: runner.id, label: 'Build box', team: 'alice’s team', lastSeenAt: null, removable: true, pairing: false },
+      { id: runner.id, label: 'Build box', team: 'alice’s team', lastSeenAt: null, removable: true, invites: true, pairing: false },
     ])
     const text = JSON.stringify(answer.body)
     expect(text).not.toContain(runner.token)
@@ -184,7 +184,24 @@ describe('the account overview', () => {
     const answer = await web('bob', 'overview')
     expect(answer.body.devices).toEqual([])
     expect(answer.body.installs).toEqual([])
-    expect(answer.body.runners).toEqual([expect.objectContaining({ id: runner.id, removable: false })])
+    expect(answer.body.runners).toEqual([expect.objectContaining({ id: runner.id, removable: false, invites: false })])
+  })
+
+  it('offers invitations (ov-1588) on a shared team’s runner to whoever may give one, and never on a personal one', async () => {
+    const team = await teamOf('alice')
+    const invite = await directory('alice', 'teams/invites/create', { team, uses: 1, role: 'member' })
+    expect((await directory('bob', 'invites/accept', { code: invite.body.code })).status).toBe(200)
+    const alices = await runnerIn('alice', team, 'Alice’s box')
+    const bobs = await runnerIn('bob', team, 'Bob’s box')
+    const personal = (await directory('bob', 'me')).body.teams.find((t: any) => t.personal).id
+    const alone = await runnerIn('bob', personal, 'Laptop')
+
+    const invites = async (user: string) =>
+      Object.fromEntries((await web(user, 'overview')).body.runners.map((r: any) => [r.id, r.invites]))
+    // A Member may invite to the runner they own, and not to someone else's.
+    expect(await invites('bob')).toEqual({ [alices.id]: false, [bobs.id]: true, [alone.id]: false })
+    // A team admin may invite to any of the team's.
+    expect(await invites('alice')).toEqual({ [alices.id]: true, [bobs.id]: true })
   })
 
   it('needs a session', async () => {

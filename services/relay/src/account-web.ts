@@ -198,7 +198,8 @@ async function overview(env: Env, account: string): Promise<Response> {
     env.DB.prepare(`SELECT id, platform, label, updated_at FROM devices WHERE account_id = ? ORDER BY updated_at DESC`).bind(account),
     // A billing member's teams list no runners, as `teams/runners` doesn't.
     env.DB.prepare(
-      `SELECT n.id, n.name, t.name AS team, t.personal_of IS NOT NULL AS personal, m.role, d.last_seen_at
+      `SELECT n.id, n.name, t.name AS team, t.personal_of IS NOT NULL AS personal, m.role, d.last_seen_at,
+         EXISTS (SELECT 1 FROM runner_roles r WHERE r.runner_id = n.id AND r.account_id = m.account_id AND r.role IN ('owner', 'admin')) AS runs_it
        FROM memberships m JOIN teams t ON t.id = m.team_id JOIN runners n ON n.team_id = t.id
        LEFT JOIN daemons d ON d.id = n.daemon_id
        WHERE m.account_id = ? AND m.role IN ('admin', 'member') ORDER BY t.personal_of IS NULL, t.name, n.name, n.created_at`,
@@ -210,7 +211,7 @@ async function overview(env: Env, account: string): Promise<Response> {
   ])
   type Device = { id: string; label: string; key_a: string; key_a_fingerprint: string; key_b_fingerprint: string | null; state: string; created_at: number; last_seen_at: number | null }
   type Install = { id: string; platform: string; label: string; updated_at: number }
-  type Runner = { id: string; name: string; team: string; personal: number; role: string; last_seen_at: number | null }
+  type Runner = { id: string; name: string; team: string; personal: number; role: string; last_seen_at: number | null; runs_it: number }
   type Pairing = { id: string; label: string; last_seen_at: number | null }
   return json({
     email: (who.results[0] as { email: string | null } | undefined)?.email ?? null,
@@ -239,6 +240,10 @@ async function overview(env: Env, account: string): Promise<Response> {
         // Only a team admin removes a runner (`runners/remove`); a Member is
         // told so, and the route refuses them before any passkey is asked.
         removable: r.role === 'admin',
+        // Who may invite a teammate to it (`runners/invitations/create`,
+        // ov-1588): a team admin, or the runner's owner or admin. A personal
+        // team has nobody else in it to invite.
+        invites: !r.personal && (r.role === 'admin' || r.runs_it === 1),
         pairing: false,
       })),
       ...(pairings.results as Pairing[]).map(p => ({
@@ -247,6 +252,7 @@ async function overview(env: Env, account: string): Promise<Response> {
         team: null,
         lastSeenAt: p.last_seen_at,
         removable: true,
+        invites: false,
         pairing: true,
       })),
     ],

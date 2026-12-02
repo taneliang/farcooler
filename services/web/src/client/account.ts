@@ -5,9 +5,12 @@
 /// verified, and the relay checks that signature and that this browser is a
 /// confirmed device of the account before it changes anything
 /// (services/relay/src/account-web.ts). Each change only takes something
-/// away. What the sheet says, and which rows may be removed, come from
+/// away. A runner's invitations (ov-1588) are the one thing added here, and
+/// they take no passkey because they grant nothing. What the sheet says, and which rows may be removed, come from
 /// crates/client `account_view` (R-112); this draws it and makes the calls.
 /// Names come from other devices and are set as text, never as markup.
+
+import { invite, runnerInvitations, takeBack } from './invitations'
 
 export type ChangeAction = 'remove-device' | 'remove-install' | 'remove-runner' | 'remove-pairing' | 'sign-out-everywhere'
 
@@ -18,6 +21,10 @@ export interface Answer {
 
 /// One row, as `account_view` words it.
 export interface Row {
+  /// A runner whose invitations this account may give (ov-1588), and the
+  /// heading its panel shows.
+  invite?: boolean
+  inviteTitle?: string | null
   action: ChangeAction
   id: string
   route: string
@@ -43,6 +50,27 @@ export interface AccountView {
   sections: { title: string; lead: string; rows: Row[] }[]
   everywhere: { title: string; detail: string; button: string; asking: string; done: string; doneIncomplete: string }
   refusals: Record<string, string>
+  invitations: InvitationWords
+}
+
+/// `account_view`'s words for a runner's invitations (ov-1588).
+export interface InvitationWords {
+  open: string
+  lead: string
+  loading: string
+  loadFailed: string
+  none: string
+  nobody: string
+  who: string
+  level: string
+  levels: Record<'member' | 'viewer', string>
+  invitedAs: Record<'member' | 'viewer', string>
+  unnamed: string
+  send: string
+  sent: string
+  takeBack: string
+  takenBack: string
+  failed: string
 }
 
 /// What a refusal says: the row's own reason for `not_admin`, otherwise the
@@ -195,6 +223,27 @@ export class AccountSheet {
       words.append(badge)
     }
     const actions = el('div', 'account-row-actions')
+    if (row.invite && view.invitations) {
+      const open = el('button', 'quiet')
+      open.type = 'button'
+      open.textContent = view.invitations.open
+      open.setAttribute('aria-expanded', 'false')
+      let panel: HTMLElement | null = null
+      open.onclick = () => {
+        if (panel) {
+          panel.remove()
+          panel = null
+          open.setAttribute('aria-expanded', 'false')
+          return
+        }
+        const shown = el('div', 'account-invitations')
+        panel = shown
+        item.append(shown)
+        open.setAttribute('aria-expanded', 'true')
+        void this.invitations(view.invitations, shown, row, generation, () => panel === shown)
+      }
+      actions.append(open)
+    }
     if (row.why) {
       const why = el('span', 'account-why')
       why.textContent = row.why
@@ -253,6 +302,80 @@ export class AccountSheet {
     item.append(ask)
   }
 
+  /// A runner's invitations (ov-1588): who is invited, each with Take Back,
+  /// and a teammate to invite. Nothing here asks for a passkey: an invitation
+  /// grants nothing, and taking one back only takes it away.
+  private async invitations(words: InvitationWords, panel: HTMLElement, row: Row, generation: number, shown: () => boolean, said = ''): Promise<void> {
+    const heading = el('h4')
+    heading.textContent = row.inviteTitle ?? ''
+    const lead = el('p')
+    lead.textContent = words.lead
+    const note = el('p', 'account-note')
+    note.setAttribute('role', 'status')
+    note.textContent = said || words.loading
+    panel.replaceChildren(heading, lead, note)
+    const listed = await runnerInvitations(this.deps.call, row.id)
+    if (generation !== this.generation || !shown()) return
+    if (!listed) {
+      note.textContent = words.loadFailed
+      return
+    }
+    note.textContent = said
+    const again = (done: boolean, ok: string) => {
+      if (generation !== this.generation || !shown()) return
+      void this.invitations(words, panel, row, generation, shown, done ? ok : words.failed)
+    }
+    const name = (who: { email: string | null }) => who.email ?? words.unnamed
+
+    if (!listed.invited.length) {
+      const none = el('p')
+      none.textContent = words.none
+      panel.append(none)
+    } else {
+      const list = el('ul')
+      for (const person of listed.invited) {
+        const item = el('li')
+        const text = el('div', 'account-row-words')
+        const who = el('strong')
+        who.textContent = name(person)
+        const as = el('span')
+        as.textContent = words.invitedAs[person.level]
+        text.append(who, as)
+        const back = el('button', 'quiet')
+        back.type = 'button'
+        back.textContent = words.takeBack
+        back.setAttribute('aria-label', `${words.takeBack}: ${name(person)}`)
+        back.onclick = async () => {
+          back.disabled = true
+          again(await takeBack(this.deps.call, row.id, person.user), words.takenBack)
+        }
+        item.append(text, back)
+        list.append(item)
+      }
+      panel.append(list)
+    }
+
+    if (!listed.teammates.length) {
+      const nobody = el('p')
+      nobody.textContent = words.nobody
+      panel.append(nobody)
+      return
+    }
+    const form = el('div', 'account-invite')
+    const who = picker(words.who, listed.teammates.map(t => [t.user, name(t)]))
+    const level = picker(words.level, [['member', words.levels.member], ['viewer', words.levels.viewer]])
+    const send = el('button', 'quiet')
+    send.type = 'button'
+    send.textContent = words.send
+    send.onclick = async () => {
+      send.disabled = true
+      const chosen = level.select.value === 'viewer' ? 'viewer' : 'member'
+      again(await invite(this.deps.call, row.id, who.select.value, chosen), words.sent)
+    }
+    form.append(who.label, level.label, send)
+    panel.append(form)
+  }
+
   private everywhere(view: AccountView, generation: number): HTMLElement {
     const words = view.everywhere
     const section = el('section', 'account-section')
@@ -292,6 +415,23 @@ export class AccountSheet {
     if (!who) return { ok: false, word: 'no_passkey' }
     return await change(this.deps, who, action, route, fields, subject)
   }
+}
+
+/// A labeled choice, its first option chosen. Names are set as text.
+function picker(title: string, options: [string, string][]): { label: HTMLLabelElement; select: HTMLSelectElement } {
+  const label = el('label')
+  const words = el('span')
+  words.textContent = title
+  const select = el('select')
+  for (const [value, text] of options) {
+    const option = el('option')
+    option.value = value
+    option.textContent = text
+    select.append(option)
+  }
+  select.value = options[0]?.[0] ?? ''
+  label.append(words, select)
+  return { label, select }
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, ...classes: string[]): HTMLElementTagNameMap[K] {

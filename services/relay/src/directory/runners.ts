@@ -458,7 +458,7 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
   const found = await teamFor(env, account, body?.team, ['admin', 'member'])
   if (found instanceof Response) return found
 
-  const [runners, roles] = await env.DB.batch([
+  const [runners, roles, invited] = await env.DB.batch([
     env.DB.prepare(
       `SELECT n.id, n.name, n.created_at, d.last_seen_at, d.version FROM runners n
        LEFT JOIN daemons d ON d.id = n.daemon_id
@@ -469,11 +469,24 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
        JOIN runners n ON n.id = r.runner_id JOIN accounts a ON a.id = r.account_id
        WHERE n.team_id = ? ORDER BY r.granted_at`,
     ).bind(found.team.id),
+    // Only people still in the team, as `runners/invitations/mine` shows them.
+    env.DB.prepare(
+      `SELECT i.runner_id, i.account_id, a.email, i.level, i.invited_at, b.email AS invited_by_email
+       FROM runner_invitations i JOIN runners n ON n.id = i.runner_id
+       JOIN memberships m ON m.team_id = n.team_id AND m.account_id = i.account_id AND m.role IN ('admin', 'member')
+       JOIN accounts a ON a.id = i.account_id LEFT JOIN accounts b ON b.id = i.invited_by
+       WHERE n.team_id = ? ORDER BY i.invited_at, i.account_id`,
+    ).bind(found.team.id),
   ])
   type Role = { runner_id: string; account_id: string; email: string | null; role: RunnerRole; granted_at: number }
   const byRunner = new Map<string, Role[]>()
   for (const role of roles.results as Role[]) {
     byRunner.set(role.runner_id, [...(byRunner.get(role.runner_id) ?? []), role])
+  }
+  type Invited = { runner_id: string; account_id: string; email: string | null; level: string; invited_at: number; invited_by_email: string | null }
+  const invitations = new Map<string, Invited[]>()
+  for (const row of invited.results as Invited[]) {
+    invitations.set(row.runner_id, [...(invitations.get(row.runner_id) ?? []), row])
   }
   type Runner = { id: string; name: string; created_at: number; last_seen_at: number | null; version: string | null }
   return json({
@@ -491,7 +504,21 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
         // one): nobody in the directory can grant access until someone with a
         // shell on the box claims it (`runners/claim`).
         unclaimed: !people.some(p => p.role === 'owner' || p.role === 'admin'),
+        // The runner's ownership record. In practice only its owner: the
+        // signed grants that would have put others here were never built,
+        // and under the owner's rule (ov-1588) never will be. Add Runner reads
+        // it as "runners in your account" (crates/web `approve.rs`), so an
+        // invitation is never listed here, where it would read as access.
         access: people.map(p => ({ user: p.account_id, email: p.email, role: p.role, grantedAt: p.granted_at })),
+        // What an admin's "access" for a person is: an invitation, which
+        // grants nothing until the runner itself enrolls their browser.
+        invitations: (invitations.get(n.id) ?? []).map(i => ({
+          user: i.account_id,
+          email: i.email,
+          level: i.level,
+          invitedAt: i.invited_at,
+          invitedBy: i.invited_by_email,
+        })),
       }
     }),
   })

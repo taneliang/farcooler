@@ -107,9 +107,7 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
                 return Ok(());
             }
             (409, Some("waiting"), _) => {}
-            (409, Some("registered" | "elsewhere"), _) => {
-                return Err("Your browser can open this runner, but another account or team already lists it. To move it here, run `farcooler runner claim` and see docs/runners.md.".into());
-            }
+            (409, Some(word @ ("in_team" | "registered" | "elsewhere")), _) => return listed_elsewhere(word, &label),
             (429, ..) | (500.., ..) => {}
             _ => break,
         }
@@ -121,6 +119,34 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
     .into())
 }
 
+/// The relay's answer when this runner is already listed somewhere, as what
+/// the person reads: done, or what to do instead. The browser is enrolled
+/// here either way; only the account listing differs.
+fn listed_elsewhere(word: &str, label: &str) -> Fallible {
+    match elsewhere_words(word, label) {
+        Ok(done) => {
+            println!("{done}");
+            Ok(())
+        }
+        Err(instead) => Err(instead.into()),
+    }
+}
+
+fn elsewhere_words(word: &str, label: &str) -> Result<String, String> {
+    match word {
+        // A teammate's runner, reached by an invitation (ov-1588): the person
+        // already sees it through that team, so there is nothing to add.
+        "in_team" => Ok(format!("Added. Your browser can open {label} now. It’s already in a team you’re in, so it stays listed there.")),
+        // Theirs, in another team of theirs: moving it is theirs to do.
+        "elsewhere" => Err(format!(
+            "{label} let your browser in, but it’s listed in another of your teams, so it wasn’t added again. To move it here, run `farcooler runner claim` and see docs/runners.md."
+        )),
+        _ => Err(format!(
+            "{label} let your browser in, but another account lists it in a team you aren’t in, so it isn’t in your account. Ask an admin of that team to add you to it."
+        )),
+    }
+}
+
 /// This computer's name as its owner would say it.
 fn computer_name() -> String {
     std::process::Command::new("hostname")
@@ -130,4 +156,22 @@ fn computer_name() -> String {
         .map(|name| name.trim().trim_end_matches(".local").to_string())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "Runner".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::elsewhere_words;
+
+    #[test]
+    fn an_invitee_on_a_teammates_runner_is_done_and_nobody_is_told_to_claim_it() {
+        assert_eq!(
+            elsewhere_words("in_team", "studio"),
+            Ok("Added. Your browser can open studio now. It’s already in a team you’re in, so it stays listed there.".into())
+        );
+        let outsider = elsewhere_words("registered", "studio").unwrap_err();
+        assert!(!outsider.contains("claim"), "{outsider}");
+        assert!(outsider.contains("Ask an admin of that team"), "{outsider}");
+        // Only the owner, whose runner is in another of their teams, is offered the move.
+        assert!(elsewhere_words("elsewhere", "studio").unwrap_err().contains("farcooler runner claim"));
+    }
 }

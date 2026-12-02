@@ -59,9 +59,19 @@ import { withHeaders } from './headers'
 ///   a session alone, so they are not here. Signing out everywhere ends this
 ///   browser's session too, so its cookie goes with the answer.
 ///
+/// - `directory/runners/invitations/mine`, `.../list`, `.../create` and
+///   `.../remove` (ov-1588): invitations to a runner. None of them grants
+///   anything: an invitation is read by nothing that admits anyone (signaling
+///   still needs a key the runner itself reported), so a session is enough, as
+///   on the phone apps. The relay checks each: `mine` is the caller's own;
+///   `list` and `create` are for a team admin or the runner's owner or admin,
+///   and only name people in the runner's team; `remove` is for them, or the
+///   person declining their own. `list` shows an inviter their teammates'
+///   emails, which a team's admins and members can already read.
+///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/
