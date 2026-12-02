@@ -17,11 +17,15 @@ What this pass added:
 - **STUN on `stun.cloudflare.com:443` answers**, both to a raw Binding request and from real Chromium and Firefox (`stun-443.log`). Playwright's WebKit gathers no server-reflexive candidate from *any* STUN server, so it is no evidence for Safari's direct path.
 - **ov-1582 is filed:** a runner paired the old way should register itself, or say it needs Add Runner, instead of leaving a log line.
 
+**Third pass, 2026-12-02 (sent back again).** Nothing has changed for the three blocked lines. The runner's last dial, at 09:11:53 UTC, was refused with 403 like every one before it, so the owner still hasn't run the join. This lane can't run it (`join` refuses inside an agent's pane and needs the owner's signed-in browser), so it can't produce the echo, refusal or 20-session logs. Sending this lane back again won't change that. One of the two ways above has to happen first: the owner runs the join, or the coordinator splits the three lines into a follow-up ticket.
+
+This pass only corrected the TURN-443 row below, which still said canary didn't offer 443.
+
 | Acceptance item | Result |
 |---|---|
 | Chromium, Firefox and WebKit each open a terminal over WebRTC on the canary relay with the real runner, type and see the echo; log committed | **Not met: blocked.** The runner is refused at the relay (below). Walking it also needs the owner's sign-in and passkey in each browser, which a lane can't do. |
 | The authorized-keys check, the host-key pin and the passkey step-up each shown refusing a wrong value in the real path | **Not met.** Same blocker. Each check is covered only against the stand-in today. The owner's walk below includes a refusal step for each. |
-| TURN over TLS on 443 with UDP blocked, from a real browser against real Cloudflare | **Met for the browser's half.** Real Chromium, with its own UDP blocked, reached `turns:turn.cloudflare.com:443`; the terminal and chat worked. The runner end was the walk's stand-in, behind the stub relay. Log: `cloudflare-tls-443.log`. The deployed canary relay does **not** offer 443 yet (below). |
+| TURN over TLS on 443 with UDP blocked, from a real browser against real Cloudflare | **Met for the browser's half.** Real Chromium, with its own UDP blocked, reached `turns:turn.cloudflare.com:443`; the terminal and chat worked. The runner end was the walk's stand-in, behind the stub relay. Log: `cloudflare-tls-443.log`. Canary has offered TURN over TLS on 443 since run 46836402411 deployed it at 09:15 UTC on Dec 2, but no signed-in browser has yet been seen receiving the 443 URL from it (below). |
 | Direct-path rate and time to first byte over 20 real sessions, with the network | **Not met.** No real session exists to count. How to count them once the runner is registered is below. Run them from Chromium, Firefox or Safari, not Playwright's WebKit, which never finds a direct path (`stun-443.log`). |
 | `FARCOOLER_RTC_ICE_HOSTS=*` removed or limited to test builds; what `TURN_HOSTS` in `connect-src` does and does not restrict | **Met.** Removed from every build. `TURN_HOSTS` restricts nothing (below). |
 | What real Safari coverage exists, and a five-minute manual Safari and iPhone check | **Met.** There is none. The check is below. |
@@ -72,7 +76,7 @@ Result on this Mac, on the home network: connected through a relay over TLS to p
 **What this does not show:**
 
 - The runner's own half on 443. ov-1543 showed that against real Cloudflare (`over_tls_443`, 20 of 20).
-- The deployed relay offering 443. Before this branch, canary minted from `/credentials/generate`, which lists TLS only on 5349. Commit `919ef6ae9` switches it to `generate-ice-servers`, which adds UDP 443, TCP 80 and TLS 443. Until that commit is deployed, a browser on a network that only allows port 443 has no path to any runner. The deploy is under "Deploying 443 to the canary relay" below.
+- The deployed relay offering 443. Before this branch, canary minted from `/credentials/generate`, which lists TLS only on 5349. Commit `919ef6ae9` switches it to `generate-ice-servers`, which adds UDP 443, TCP 80 and TLS 443. It reached canary at 09:15 UTC on Dec 2; production and preview still have no TLS on 443, so there a browser on a network that only allows port 443 has no path to any runner until this branch lands. The deploy is under "Deploying 443 to the canary relay" below.
 - Firefox or WebKit with UDP blocked. Neither has a switch for it.
 
 ## Deploying 443 to the canary relay
