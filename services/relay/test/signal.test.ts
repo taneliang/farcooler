@@ -60,12 +60,25 @@ beforeEach(() => {
   turnReply = () => {
     n += 1
     return new Response(
+      // As generate-ice-servers answers (checked against Cloudflare, Dec 1,
+      // 2026, ov-1558): STUN without a credential, then TURN on its primary
+      // and alternate ports. Port 53 is here because Cloudflare has listed it.
       JSON.stringify({
-        iceServers: {
-          urls: ['stun:stun.cloudflare.com:3478', 'turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:5349?transport=tcp'],
-          username: `minted-user-${n}`,
-          credential: `minted-credential-${n}`,
-        },
+        iceServers: [
+          { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53'] },
+          {
+            urls: [
+              'turn:turn.cloudflare.com:3478?transport=udp',
+              'turn:turn.cloudflare.com:3478?transport=tcp',
+              'turns:turn.cloudflare.com:5349?transport=tcp',
+              'turn:turn.cloudflare.com:443?transport=udp',
+              'turn:turn.cloudflare.com:80?transport=tcp',
+              'turns:turn.cloudflare.com:443?transport=tcp',
+            ],
+            username: `minted-user-${n}`,
+            credential: `minted-credential-${n}`,
+          },
+        ],
       }),
     )
   }
@@ -588,7 +601,9 @@ describe('TURN credentials', () => {
     expect(first.status).toBe(200)
     expect(minted).toHaveLength(2)
     for (const call of minted) {
-      expect(call.url).toBe(`https://rtc.live.cloudflare.com/v1/turn/keys/${TURN_KEY_ID}/credentials/generate`)
+      // generate-ice-servers, not generate: only it lists the alternate
+      // ports, and so TURN over TLS on 443 (ov-1558).
+      expect(call.url).toBe(`https://rtc.live.cloudflare.com/v1/turn/keys/${TURN_KEY_ID}/credentials/generate-ice-servers`)
       expect(call.authorization).toBe(`Bearer ${TURN_TOKEN}`)
       expect(call.body.ttl).toBe(TURN_TTL_S)
     }
@@ -597,7 +612,9 @@ describe('TURN credentials', () => {
     const ice = first.body.ice_servers
     expect(ice).toMatchObject({ type: 'ice_servers', username: 'minted-user-1', credential: 'minted-credential-1', ttl: TURN_TTL_S })
     expect(ice.stun_only).toBeUndefined()
-    expect(ice.urls).toEqual(expect.arrayContaining([...STUN_URLS, 'turn:turn.cloudflare.com:3478?transport=udp']))
+    expect(ice.urls).toEqual(expect.arrayContaining([...STUN_URLS, 'turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:443?transport=tcp', 'turn:turn.cloudflare.com:443?transport=udp']))
+    // Browsers block port 53, so a URL on it only times out (Cloudflare's docs).
+    expect(ice.urls.filter((u: string) => /:53(\?|$)/.test(u))).toEqual([])
     expect(second.body.ice_servers.username).toBe('minted-user-2')
 
     // The runner gets each session's own.
@@ -639,6 +656,12 @@ describe('TURN credentials', () => {
     // An answer with no TURN address in it is no credential either.
     turnReply = () => new Response(JSON.stringify({ iceServers: { urls: ['stun:x.example'], username: 'u', credential: 'c' } }))
     expect((await browser('alice', withTurn).open(runner.id, dev)).body.ice_servers.stun_only).toBe('refused')
+    turnReply = () => new Response(JSON.stringify({ iceServers: [{ urls: ['stun:x.example'] }, { urls: ['stun:y.example'], username: 'u', credential: 'c' }] }))
+    expect((await browser('alice', withTurn).open(runner.id, dev)).body.ice_servers.stun_only).toBe('refused')
+
+    // The older generate endpoint's one object is still read.
+    turnReply = () => new Response(JSON.stringify({ iceServers: { urls: ['turns:turn.cloudflare.com:5349?transport=tcp'], username: 'u', credential: 'c' } }))
+    expect((await browser('alice', withTurn).open(runner.id, dev)).body.ice_servers.credential).toBe('c')
   })
 })
 

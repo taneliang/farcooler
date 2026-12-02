@@ -57,7 +57,9 @@ impl farcooler_rtc::Enrollment for FenceEnrollment {
     }
 }
 
-/// Overrides which STUN and TURN hosts the relay may point web sessions at.
+/// Overrides which STUN and TURN hosts the relay may point web sessions at:
+/// a comma-separated list of names or addresses. There is no wildcard; a `*`
+/// is dropped (ov-1558).
 pub const ICE_HOSTS_VAR: &str = "FARCOOLER_RTC_ICE_HOSTS";
 
 /// Start answering web sessions for this runner. Never fails: a runner with
@@ -68,8 +70,11 @@ pub fn start(service: &crate::service::Service) -> Door {
     let (out_tx, out_rx) = tokio::sync::mpsc::channel(256);
     let mut config = Config::new(sshd);
     // Cloudflare's STUN and TURN hosts unless the owner names others, for a
-    // relay that hands out its own servers (comma-separated, or `*`).
+    // relay that hands out its own servers (comma-separated, each by name).
     if let Ok(hosts) = std::env::var(ICE_HOSTS_VAR) {
+        if hosts.contains('*') {
+            tracing::warn!("{ICE_HOSTS_VAR} names a wildcard; it is ignored, and only the hosts it names are used");
+        }
         config.ice_hosts = farcooler_rtc::ice::Hosts::parse(&hosts);
         tracing::info!(hosts = ?config.ice_hosts, "web sessions use the ICE servers named in {ICE_HOSTS_VAR}");
     }

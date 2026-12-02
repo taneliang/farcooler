@@ -29,14 +29,23 @@ import type { Env } from './index'
 /// new signaling session and restarts ICE with fresh credentials.
 export const TURN_TTL_S = 3600
 
-/// Cloudflare's STUN, keyless and free. Both ports, because some networks
-/// that block 3478 leave 53 open.
-export const STUN_URLS = ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53'] as const
+/// Cloudflare's STUN, keyless and free, on its primary and alternate ports.
+/// Not 53: browsers block it, so a URL there only times out (Cloudflare's
+/// docs; this list named 53 until ov-1558).
+export const STUN_URLS = ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:443'] as const
 
 /// Cloudflare's credential endpoint. The key id is a var; it is not a secret.
+///
+/// `generate-ice-servers`, not `generate`: on Dec 1, 2026 `generate` listed
+/// TURN on 3478 and TLS on 5349 only, and this one adds UDP on 443, TCP on 80
+/// and TLS on 443 (ov-1558). A network that lets out nothing but 443 is the
+/// case TURN over TLS is for.
 export function turnEndpoint(keyId: string): string {
-  return `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate`
+  return `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`
 }
+
+/// Whether an ICE URL is on port 53, which browsers won't use.
+const onPort53 = (url: string) => /^[a-z]+:(?:\[[^\]]*\]|[^:?]*):53(?:\?|$)/i.test(url)
 
 /// Why a session got STUN only: this relay holds no TURN key, or Cloudflare
 /// refused or failed to mint.
@@ -94,12 +103,14 @@ export async function iceServers(env: Env): Promise<IceServers> {
   }
   // Cloudflare's own list carries its STUN too; ours go first either way, so
   // a page that only reads the first URL still finds a server.
-  const urls = [...new Set([...STUN_URLS, ...minted.urls])]
+  const urls = [...new Set([...STUN_URLS, ...minted.urls])].filter(u => !onPort53(u))
   return { urls, username: minted.username, credential: minted.credential, ttl: TURN_TTL_S }
 }
 
-/// `{iceServers: {urls, username, credential}}`, as the generate endpoint
-/// answers, with only addresses an ICE agent would take kept.
+/// `{iceServers: [{urls}, {urls, username, credential}]}`, as
+/// generate-ice-servers answers (or the one object `generate` answers with),
+/// with only addresses an ICE agent would take kept. The credential is the
+/// one entry's that carries it; the URLs are every entry's.
 async function credentialsOf(response: Response): Promise<{ urls: string[]; username: string; credential: string } | null> {
   let body: unknown
   try {
@@ -108,12 +119,15 @@ async function credentialsOf(response: Response): Promise<{ urls: string[]; user
     return null
   }
   const servers = (body as { iceServers?: unknown } | null)?.iceServers
-  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return null
-  const { urls, username, credential } = servers as Record<string, unknown>
-  const list = (typeof urls === 'string' ? [urls] : Array.isArray(urls) ? urls : []).filter(
-    (u): u is string => typeof u === 'string' && ICE_URL.test(u),
-  )
+  const entries = (Array.isArray(servers) ? servers : [servers]).filter((e): e is Record<string, unknown> => !!e && typeof e === 'object' && !Array.isArray(e))
+  if (!entries.length) return null
+  const list = entries
+    .flatMap(({ urls }) => (typeof urls === 'string' ? [urls] : Array.isArray(urls) ? urls : []))
+    .filter((u): u is string => typeof u === 'string' && ICE_URL.test(u))
   if (!list.some(u => u.startsWith('turn'))) return null
+  const keyed = entries.filter(e => e.username !== undefined || e.credential !== undefined)
+  if (keyed.length !== 1) return null
+  const { username, credential } = keyed[0]
   if (typeof username !== 'string' || !username || username.length > 512) return null
   if (typeof credential !== 'string' || !credential || credential.length > 512) return null
   return { urls: list, username, credential }
