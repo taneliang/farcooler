@@ -13,8 +13,7 @@ pub(crate) enum RunnerCmd {
         #[arg(long)]
         from: Option<PathBuf>,
     },
-    /// Update this Mac's standalone canary runner.
-    #[cfg(target_os = "macos")]
+    /// Update this Mac's standalone canary runner. Parses everywhere; off macOS it refuses when run.
     Update {
         /// Wait for in-flight landing checks and pushes to finish.
         #[arg(long)]
@@ -63,4 +62,21 @@ pub(crate) enum RunnerCmd {
     /// ssh, as `sign-registration` does. Prints the proof as JSON for the
     /// relay's `runners/claim`.
     Claim(runner_proof::ProofArgs),
+}
+
+/// What `runner update` says off macOS, where there is no standalone runner to update.
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) const UPDATE_MAC_ONLY: &str = "The standalone runner update is only available on a Mac.";
+
+#[cfg(test)]
+mod update_tests {
+    use clap::Parser;
+
+    #[test]
+    fn runner_update_parses_on_every_platform_and_refuses_off_the_mac() {
+        let cli = crate::Cli::try_parse_from(["farcooler", "runner", "update", "--wait"]).expect("parses everywhere");
+        assert!(matches!(cli.command, crate::Command::RunnerCmd(super::RunnerCmd::Update { wait: true })));
+        assert!(super::UPDATE_MAC_ONLY.contains("only available on a Mac"));
+        assert!(!super::UPDATE_MAC_ONLY.contains("error"));
+    }
 }

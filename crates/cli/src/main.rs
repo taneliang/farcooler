@@ -1201,6 +1201,8 @@ async fn run() -> Fallible {
         }
         #[cfg(target_os = "macos")]
         Command::RunnerCmd(RunnerCmd::Update { wait }) => standalone_runner::update(runner, wait, cli.json),
+        #[cfg(not(target_os = "macos"))]
+        Command::RunnerCmd(RunnerCmd::Update { wait: _ }) => Err(runner_cmd::UPDATE_MAC_ONLY.into()),
         #[cfg(target_os = "macos")]
         Command::RunnerCmd(RunnerCmd::StandaloneActivate { build, payload, migrate_app, wait }) => {
             standalone_runner::activate(runner, build, &payload, migrate_app.as_deref(), wait).await
