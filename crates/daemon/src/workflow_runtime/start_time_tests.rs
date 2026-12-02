@@ -1,0 +1,88 @@
+//! A waiting step starts within a minute, and anything holding it is named (ov-1592).
+//!
+//! The runner owns this: no Mac app is connected to these runtimes, and the clock is the one each sweep is handed.
+use super::*;
+use super::coding_tests::configured;
+use super::concurrency_tests::{enqueue_item, hold_builds, watch};
+
+async fn launch(runtime: &mut Runtime, now_ms: i64) -> Vec<Running> {
+    let (mut running, mut futures, mut count) = (Vec::new(), Vec::new(), 0);
+    runtime.launch_ready(&["w".into()], now_ms, &mut running, &mut futures, &mut count).await.unwrap();
+    running
+}
+
+fn effect_of(runtime: &Runtime, item: &str) -> Effect {
+    runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.active && s.effect.item == item).unwrap().effect
+}
+
+#[tokio::test]
+async fn a_waiting_step_with_a_free_slot_starts_within_sixty_seconds_with_no_app() {
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue_item(&mut runtime, "w", "one", definition);
+    assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].stage, 0, "the first step has not run yet");
+    // The service scans once a second. Nothing here connects an app, and no place is held.
+    let mut started_at = None;
+    for second in 1..=60 {
+        runtime.pump(second * 1000).await.unwrap();
+        if runtime.state("w").unwrap().unwrap().items["one"].stage > 0 { started_at = Some(second); break; }
+    }
+    assert!(started_at.is_some_and(|second| second <= 60), "the step started within sixty seconds: {started_at:?}");
+}
+
+#[tokio::test]
+async fn a_full_pool_is_named_with_how_long_the_step_has_waited() {
+    let (dir, mut runtime) = configured(false, "pass").await;
+    let (hold, go) = hold_builds(dir.path());
+    runtime.set_effect_cap(1);
+    let definition = runtime.configured_definition().unwrap();
+    for item in ["one", "two"] { enqueue_item(&mut runtime, "w", item, definition.clone()); }
+    runtime.pump(2).await.unwrap();
+    std::fs::write(&hold, "x").unwrap();
+    let places = runtime.places.clone();
+    let watcher = watch(&runtime, go, move |_| {
+        let view = places.lock().unwrap().view("w");
+        let rows = view["waiting"].as_array().unwrap();
+        rows.len() == 1 && rows[0]["free_place"] == false && rows[0]["waited_ms"].as_i64().is_some_and(|ms| ms >= 0)
+            && rows[0]["hold"] == "Every agent place is in use (1 of 1)."
+    });
+    runtime.pump(3).await.unwrap();
+    assert!(watcher.await.unwrap(), "workflow get names the full pool while a step waits for it");
+}
+
+#[tokio::test]
+async fn a_paced_restart_is_named_and_the_plan_says_the_same() {
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    for item in ["one", "two"] { enqueue_item(&mut runtime, "w", item, definition.clone()); }
+    runtime.retain_interrupted_runs().unwrap();
+    // One interrupted run has started, so the other waits its turn although every place is free.
+    let first = effect_of(&runtime, "one");
+    runtime.restart_pacing.started("w", &first, 1);
+    let running = launch(&mut runtime, 10_000).await;
+    assert!(running.iter().all(|job| job.effect.item != "two"), "the paced run did not start");
+    let read = runtime.read_get("w").unwrap();
+    assert_eq!(read["places"]["held"]["two"]["why"], places::PACED_RESTART, "{read}");
+    assert!(read["places"]["held"]["two"]["waited_ms"].as_i64().is_some());
+    let row = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "two").unwrap().clone();
+    assert_eq!((row["free_place"].clone(), row["hold"].clone()), (true.into(), places::PACED_RESTART.into()), "{read}");
+    assert_eq!(read["state"]["items"]["two"]["execution"]["text"], places::PACED_RESTART);
+    let plan = runtime.read_plan_get("w").unwrap();
+    assert_eq!(plan["state"]["items"]["two"]["execution"]["text"], places::PACED_RESTART, "{plan}");
+}
+
+#[tokio::test]
+async fn a_busy_worktree_is_named() {
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue_item(&mut runtime, "w", "one", definition);
+    let effect = effect_of(&runtime, "one");
+    let lock = runtime.tree_lock(&runtime.effect_tree("w", &effect));
+    let _cleanup = lock.write().await;
+    let running = launch(&mut runtime, 10_000).await;
+    assert!(running.is_empty(), "a step cannot start in a worktree that is in use");
+    let read = runtime.read_get("w").unwrap();
+    assert_eq!(read["places"]["held"]["one"]["why"], places::TREE_BUSY, "{read}");
+    assert_eq!(read["state"]["items"]["one"]["execution"]["text"], places::TREE_BUSY);
+    assert_eq!(runtime.read_plan_get("w").unwrap()["state"]["items"]["one"]["execution"]["text"], places::TREE_BUSY);
+}

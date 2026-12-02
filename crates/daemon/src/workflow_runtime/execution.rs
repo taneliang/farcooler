@@ -171,7 +171,9 @@ impl Exec {
                 } else if let Some(pool) = pool && stored.can_wait_for_slot()
                     && board_state.and_then(|s| s.items.get(&stored.effect.item)).is_none_or(|item|
                         item.start_wait().is_none() && !waits_to_move(&stored.effect, item, board_pin.as_deref())) {
-                    queued.push(Placed::new(&board, &stored.effect, pool));
+                    let mut placed = Placed::new(&board, &stored.effect, pool);
+                    placed.hold = self.places().held.get(&(board.clone(), stored.effect.item.clone())).map(|(_, why)| why.clone());
+                    queued.push(placed);
                 }
                 if stored.active && board == workspace { effects.insert(stored.effect.id.clone(), stored); }
             }
@@ -219,7 +221,13 @@ impl Exec {
                 .position(|p| p.workspace == workspace && p.effect == key.1).map(|i| i + 1);
             let holding = holders.iter().filter(|(p, _)| *p == pool).map(|(_, h)| h.clone()).collect();
             let mut view = execution_view(dispatch, position, holding);
-            if view.phase == Phase::WaitingSlot && let Some(reason) = item.start_wait() {
+            let held = self.places().held.get(&(workspace.to_owned(), id.clone())).map(|(_, why)| why.clone());
+            if view.phase == Phase::WaitingSlot && let Some(why) = held.filter(|_| item.start_wait().is_none()) {
+                // The runner holds this step for a reason a free place would not lift (ov-1592).
+                view.text = why;
+                view.position = None;
+                view.holders.clear();
+            } else if view.phase == Phase::WaitingSlot && let Some(reason) = item.start_wait() {
                 view.text = reason.into();
                 view.position = None;
                 view.holders.clear();

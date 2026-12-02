@@ -629,6 +629,7 @@ impl Runtime {
         }
         self.note_holding(&running);
         self.places().waiting.clear();
+        self.places().held.clear();
         result
     }
     async fn sweep_loop(&mut self, now_ms: i64, inbox: &mut mpsc::Receiver<Inbox>,
@@ -892,9 +893,11 @@ impl Runtime {
         count: &mut usize) -> Result<()>
     {
         let mut waiting = Vec::new();
-        let result = self.launch_ready_noting(workspaces, now_ms, running, futures, count, &mut waiting).await;
+        let mut held = BTreeMap::new();
+        let result = self.launch_ready_noting(workspaces, now_ms, running, futures, count, &mut waiting, &mut held).await;
         self.note_holding(running);
         self.places().waiting = waiting;
+        self.places().held = held;
         result
     }
     fn advance_blocked(&mut self, workspaces: &[String], now_ms: i64) -> Result<()> {
@@ -931,7 +934,8 @@ impl Runtime {
         Ok(())
     }
     async fn launch_ready_noting(&mut self, workspaces: &[String], now_ms: i64, running: &mut Vec<Running>,
-        futures: &mut Vec<Slot>, count: &mut usize, waiting: &mut Vec<Placed>) -> Result<()>
+        futures: &mut Vec<Slot>, count: &mut usize, waiting: &mut Vec<Placed>,
+        held: &mut BTreeMap<(String, String), (i64, String)>) -> Result<()>
     {
         for workspace in workspaces {
             if self.adopt_publication(workspace, now_ms)? { *count += 1; }
@@ -1082,12 +1086,18 @@ impl Runtime {
                     waiting.push(Placed::new(workspace, &effect, pool));
                     continue;
                 }
+                let mut hold = |why: &str| { held.insert((workspace.clone(), effect.item.clone()), (effect.created_ms, why.into())); };
                 if self.restart_pacing.delayed(workspace, &effect) {
-                    if let Some(pool) = pool { waiting.push(Placed::new(workspace, &effect, pool)); }
+                    hold(places::PACED_RESTART);
+                    if let Some(pool) = pool {
+                        let mut placed = Placed::new(workspace, &effect, pool);
+                        placed.hold = Some(places::PACED_RESTART.into());
+                        waiting.push(placed);
+                    }
                     continue;
                 }
                 let tree = self.effect_tree(workspace, &effect);
-                let Ok(tree) = self.tree_lock(&tree).try_read_owned() else { continue };
+                let Ok(tree) = self.tree_lock(&tree).try_read_owned() else { hold(places::TREE_BUSY); continue };
                 let landing = match &effect.kind {
                     EffectKind::Execute(StageKind::Land | StageKind::Push | StageKind::PushCandidate | StageKind::PushBranch) => true,
                     EffectKind::Execute(StageKind::Run | StageKind::Check | StageKind::Review(Reviewer::Agent | Reviewer::Dispatch)) =>
@@ -1096,8 +1106,8 @@ impl Runtime {
                 };
                 let landing = if landing {
                     let home = if self.service_mode { self.root.parent().unwrap_or(&self.root) } else { &self.root };
-                    let Some(hold) = crate::landing_update::try_landing(home)? else { continue };
-                    Some(hold)
+                    let Some(lock) = crate::landing_update::try_landing(home)? else { hold(places::LANDING_BUSY); continue };
+                    Some(lock)
                 } else { None };
                 let Some(claim) = self.store.workflow_claim_effect(workspace, &effect.id,
                     &format!("runtime:{}", self.instance), state.revision, state.epoch,
@@ -1444,6 +1454,8 @@ mod tests;
 mod coding_tests;
 #[cfg(test)]
 mod concurrency_tests;
+#[cfg(test)]
+mod start_time_tests;
 #[cfg(test)]
 mod observe_tests;
 #[cfg(test)]

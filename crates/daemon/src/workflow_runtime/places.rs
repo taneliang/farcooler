@@ -33,24 +33,39 @@ impl Pool {
 /// One effect that holds a place, or waits for one.
 #[derive(Clone)]
 pub(crate) struct Placed { pub workspace: String, pub item: String, pub effect: String, pub kind: EffectKind,
-    pub pool: Pool, pub since_ms: i64 }
+    pub pool: Pool, pub since_ms: i64,
+    /// Why this step waits although a place may be free: the runner's pacing of restarts (ov-1592).
+    pub hold: Option<String> }
 impl Placed {
     pub(crate) fn new(workspace: &str, effect: &Effect, pool: Pool) -> Self {
         Self { workspace: workspace.into(), item: effect.item.clone(), effect: effect.id.clone(), kind: effect.kind.clone(),
-            pool, since_ms: effect.created_ms }
+            pool, since_ms: effect.created_ms, hold: None }
     }
 }
+
+/// Said of a step that waits for the runner to pace restarts, though its pool has a free place.
+pub(crate) const PACED_RESTART: &str = "Waiting its turn after a runner restart: the runner starts one interrupted \
+    run at a time, spaced across a minute, so every run does not start at once.";
+/// Said of a step whose worktree is in use by cleanup or another step of the same run.
+pub(crate) const TREE_BUSY: &str = "Waiting for its worktree: cleanup or another step is using it, and this step \
+    starts as soon as that ends.";
+/// Said of a landing step that waits for the runner's landing lock.
+pub(crate) const LANDING_BUSY: &str = "Waiting for the landing lock: a runner update or another landing step holds \
+    it, and this step starts as soon as it is free.";
 
 /// How many places each pool has, what holds them and what waits, as the last scan left them. Shared, so a test can
 /// read it while a sweep runs; `workflow get` reads it from the runtime.
 pub(crate) struct Places { pub agent: usize, pub landing: usize, pub work: usize, pub holding: Vec<Placed>, pub waiting: Vec<Placed>,
     /// Runs that wait to move onto a newly published workflow, by (workspace, item), with why they still wait. A run
     /// that waits to move starts nothing, whatever places are free (ov-1552).
-    pub moving: BTreeMap<(String, String), String> }
+    pub moving: BTreeMap<(String, String), String>,
+    /// Steps the last scan held for a reason other than a full pool or a move, by (workspace, item): when the step
+    /// began waiting, and why it still waits (ov-1592).
+    pub held: BTreeMap<(String, String), (i64, String)> }
 impl Default for Places {
     fn default() -> Self {
         Self { agent: DEFAULT_EFFECT_CAP, landing: DEFAULT_LANDING_PLACES, work: DEFAULT_WORK_PLACES,
-            holding: Vec::new(), waiting: Vec::new(), moving: BTreeMap::new() }
+            holding: Vec::new(), waiting: Vec::new(), moving: BTreeMap::new(), held: BTreeMap::new() }
     }
 }
 
@@ -106,15 +121,22 @@ impl Places {
     /// waiting effect's place in its pool's line. Another board's effects are counted, never named.
     #[cfg(test)]
     pub(crate) fn view(&self, workspace: &str) -> serde_json::Value {
-        self.view_with_waiting(workspace, &self.waiting)
+        self.view_with_waiting(workspace, &self.waiting, super::now())
     }
 
-    pub(super) fn view_with_waiting(&self, workspace: &str, queue: &[Placed]) -> serde_json::Value {
-        let entry = |p: &Placed| serde_json::json!({"item": p.item, "effect": p.effect, "kind": p.kind, "since_ms": p.since_ms});
+    /// Each waiting row says how long it has waited, whether its pool has a free place, and what holds it when it is
+    /// not only the full pool; `held` lists the steps the runner holds for another reason (ov-1592).
+    pub(super) fn view_with_waiting(&self, workspace: &str, queue: &[Placed], now_ms: i64) -> serde_json::Value {
+        let waited = |since_ms: i64| now_ms.saturating_sub(since_ms).max(0);
+        let entry = |p: &Placed| serde_json::json!({"item": p.item, "effect": p.effect, "kind": p.kind, "since_ms": p.since_ms,
+            "waited_ms": waited(p.since_ms)});
         let mut view = serde_json::Map::new();
         let moving: serde_json::Map<_, _> = self.moving.iter().filter(|((board, _), _)| board == workspace)
             .map(|((_, item), why)| (item.clone(), why.clone().into())).collect();
         if !moving.is_empty() { view.insert("moving".into(), moving.into()); }
+        let held: serde_json::Map<_, _> = self.held.iter().filter(|((board, _), _)| board == workspace)
+            .map(|((_, item), (since_ms, why))| (item.clone(), serde_json::json!({"why": why, "waited_ms": waited(*since_ms)}))).collect();
+        if !held.is_empty() { view.insert("held".into(), held.into()); }
         for pool in Pool::ALL {
             let held: Vec<_> = self.holding.iter().filter(|p| p.pool == pool).collect();
             let key = serde_json::to_value(pool).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
@@ -125,8 +147,13 @@ impl Places {
         let waiting: Vec<_> = queue.iter().enumerate().filter(|(_, p)| p.workspace == workspace).map(|(index, p)| {
             let position = 1 + queue[..index].iter().filter(|q| q.pool == p.pool).count();
             let mut value = entry(p);
+            let used = self.holding.iter().filter(|h| h.pool == p.pool).count();
             value["pool"] = serde_json::json!(p.pool);
             value["position"] = serde_json::json!(position);
+            value["free_place"] = serde_json::json!(used < self.cap(p.pool));
+            value["hold"] = serde_json::json!(p.hold.clone().unwrap_or_else(|| format!(
+                "Every {} place is in use ({used} of {}).", match p.pool { Pool::Agent => "agent", Pool::Landing => "landing", Pool::Work => "work" },
+                self.cap(p.pool))));
             value
         }).collect();
         view.insert("waiting".into(), serde_json::json!(waiting));
