@@ -1,0 +1,9 @@
+# worktree metadata lock disabled; published-policy with work pool 5; --stress-count 150 --test-threads 12
+        FAIL [   0.387s] [ 85/150] (1/2) farcooler-daemon workflow_runtime::scheduling::tests::published_policy_is_pumped_without_start_commands_and_can_pause_and_resume
+        FAIL [   0.491s] [ 76/150] (1/2) farcooler-daemon workflow_runtime::scheduling::tests::published_policy_is_pumped_without_start_commands_and_can_pause_and_resume
+     Summary [ 408.840s] 150/150 stress run iterations: 148 passed, 2 failed
+b reached Build after provisioning (phase: Uncertain)
+d reached Build after provisioning (phase: Uncertain)
+
+# same, lock enabled
+     Summary [ 412.189s] 150/150 stress run iterations: 150 passed

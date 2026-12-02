@@ -355,7 +355,11 @@ async fn ov1425_restarts_reviewed_tickets_in_place_with_one_notice() {
     }
     for clock in 2..6 { runtime.pump(clock).await.unwrap(); }
     let state = runtime.state(&workspace).unwrap().unwrap();
-    assert!(keys.iter().all(|key| state.items[*key].phase == Phase::WaitingReview));
+    // Name where each ticket stopped: a CI failure that printed only this line left its cause to inference (ov-1577).
+    for key in keys {
+        let item = &state.items[key];
+        assert_eq!(item.phase, Phase::WaitingReview, "{key} at stage {}: {:?}", item.stage, item.failed_reason());
+    }
 
     // A compatible publication preserves the original review evidence and allows it to be decided.
     definition.send_backs = Some(2);

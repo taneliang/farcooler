@@ -113,7 +113,7 @@ if mode == 'barrier':
     (d / session).write_text(os.environ['FARCOOLER_NATIVE_HOOK_SOCKET'])
     t = time.time()
     while len(list(d.iterdir())) < 2:
-        if time.time() - t > 4: sys.exit(9)
+        if time.time() - t > 20: sys.exit(9)
         time.sleep(0.05)
 if mode in ('no-changes', 'no-changes-bare', 'dirty-no-commit'):
     if mode == 'dirty-no-commit':
@@ -195,7 +195,10 @@ else:
     process.timeout_ms = match mode {
         "foreign-only" => 300,
         "hook-disconnect" | "commit-then-interrupt" => 15_000,
-        "background" | "move" => 30_000,
+        // The barrier waits up to 20 seconds for the other build, and the turn must outlast that wait and the
+        // commit after it. With 5 seconds against a 4-second wait, a second launch a few seconds late on a loaded
+        // runner ran the first build past its limit (ov-1577, run 45875465012).
+        "background" | "move" | "barrier" => 30_000,
         "zero-tokens" => 600_000,
         _ => 5000,
     };
@@ -689,7 +692,7 @@ async fn workflow_native_builds_overlap_each_on_its_own_hook_socket() {
     let definition = runtime.configured_definition().unwrap();
     super::super::concurrency_tests::enqueue_item(&mut runtime, "w", "one", definition.clone());
     super::super::concurrency_tests::enqueue_item(&mut runtime, "w", "two", definition);
-    // Each build waits (up to four seconds) for the other to start, so only an overlap passes.
+    // Each build waits (up to 20 seconds) for the other to start, so only an overlap passes.
     for time in 2..5 { runtime.pump(time).await.unwrap(); }
     let state = runtime.state("w").unwrap().unwrap();
     for id in ["one", "two"] {

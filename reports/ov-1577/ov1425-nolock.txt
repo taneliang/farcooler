@@ -1,0 +1,2 @@
+# ov1425, worktree metadata lock disabled, --stress-count 60 --test-threads 6
+     Summary [ 162.541s] 60/60 stress run iterations: 60 passed

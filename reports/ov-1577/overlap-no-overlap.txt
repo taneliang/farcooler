@@ -1,0 +1,2 @@
+   2   FAIL [  25.455s] (1/1) farcooler-daemon workflow_runtime::coding_native::tests::workflow_native_builds_overlap_each_on_its_own_hook_socket
+   1 failure: Some("The agent's turn ended before it finished: the native session was lost without a receipt. Its work stays in the worktree for the step's next attempt, a retry or a send-back.")
