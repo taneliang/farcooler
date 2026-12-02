@@ -651,6 +651,9 @@ struct KeyRefusedMacTests {
     /// Read off what happened, not the clock, so a loaded machine can't fail
     /// it: the fake runs under `/bin/sh` (nothing freshly written is exec'd,
     /// ov-551), hangs, and leaves a child of its own holding the pipe.
+    /// Both outlive any delay a busy machine puts between the deadline and
+    /// this test resuming (CI run 46919586865 took 79 s, past a 60-second
+    /// child; ov-1584), so only a probe that waits for the child sees it gone.
     @Test func aProbeThatHangsIsKilledAndNotWaitedOn() async throws {
         let dir = try scratch()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -658,9 +661,9 @@ struct KeyRefusedMacTests {
         let script = dir.appendingPathComponent("ssh.sh")
         try """
             echo "the fake ssh is up" >&2
-            sleep 60 >&2 &
+            sleep 300 >&2 &
             echo $! > '\(child.path)'
-            exec sleep 60
+            exec sleep 300
             """.write(to: script, atomically: true, encoding: .utf8)
 
         let run = await DaemonClient.runProbe(
@@ -669,9 +672,9 @@ struct KeyRefusedMacTests {
         #expect(run.killed, "the deadline didn't kill it")
         let childPid = (try? String(contentsOf: child, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         let pid = try #require(childPid, "the fake never got going, so nothing held the pipe")
+        defer { kill(pid, SIGKILL) }
         // Still alive: the probe came back without waiting for it.
         #expect(kill(pid, 0) == 0, "the probe waited for the pipe's last writer")
-        kill(pid, SIGKILL)
         #expect(run.stderr.contains("the fake ssh is up"), "\(run.stderr)")
     }
 
