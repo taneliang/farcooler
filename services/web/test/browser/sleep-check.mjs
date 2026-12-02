@@ -63,10 +63,6 @@ const jsonOut = flag('--json')
 const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
 const split = args.includes('--split')
 
-const toml = readFileSync('wrangler.toml', 'utf8')
-const canary = toml.slice(toml.indexOf('[env.canary.vars]'))
-const setting = name => canary.match(new RegExp(`^${name} = "([^"]*)"`, 'm'))?.[1] ?? ''
-const env = { TURN_HOSTS: setting('TURN_HOSTS') }
 const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
 const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
 const origin = `https://${HOST}`
@@ -75,7 +71,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'fc-sleep-'))
 const bundled = join(scratch, 'shell-server.mjs')
 await build({ entryPoints: ['test/browser/shell-server.ts'], bundle: true, platform: 'node', format: 'esm', outfile: bundled, logLevel: 'error' })
 const { shellHandler } = await import(pathToFileURL(bundled).href)
-const handle = shellHandler(path => (existsSync(join(dist, path)) ? readFileSync(join(dist, path)) : null), env, { csp: [] })
+const handle = shellHandler(path => (existsSync(join(dist, path)) ? readFileSync(join(dist, path)) : null), { csp: [] })
 
 const me = execFileSync('/usr/bin/id', ['-un']).toString().trim()
 const sshd = await scratchSshd(scratch, fakeDaemon)

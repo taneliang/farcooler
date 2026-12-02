@@ -163,17 +163,49 @@ const shoot = async (page, name, focus) => {
   await page.setViewportSize(size)
 }
 
-// The canary channel's TURN hosts, from wrangler.toml.
-const toml = readFileSync('wrangler.toml', 'utf8')
-const canary = toml.slice(toml.indexOf('[env.canary.vars]'))
-const setting = name => canary.match(new RegExp(`^${name} = "([^"]*)"`, 'm'))?.[1] ?? ''
-const env = { TURN_HOSTS: setting('TURN_HOSTS') }
-
 // The app host this bundle signs for: crates/web's rpId(), from the channel
 // stamped into it (Channel::app_host). A local build is canary's.
 const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
 const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
 const origin = `https://${HOST}`
+
+/// The shell's policy, directive by directive (ov-1590), written out here
+/// rather than taken from src/headers.ts, so the walk runs under exactly this
+/// and a change to any directive, loosening or not, fails the check before the
+/// walk starts. Script is the build's one module by its URL; the rest is in
+/// shellCsp's comment.
+const shellFilesBuilt = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).files
+const POLICY = {
+  'default-src': "'none'",
+  'script-src': `${origin}${shellFilesBuilt['app.js']} 'wasm-unsafe-eval'`,
+  'style-src': `${origin}${shellFilesBuilt['app.css']}`,
+  'img-src': `${origin}/a/ blob:`,
+  'connect-src': "'self'",
+  'worker-src': `${origin}/web-push-worker.js`,
+  'manifest-src': `${origin}${shellFilesBuilt['app.webmanifest']}`,
+  'object-src': "'none'",
+  'form-action': "'self' https://api.workos.com",
+  'frame-ancestors': "'none'",
+  'base-uri': "'none'",
+  'require-trusted-types-for': "'script'",
+  'trusted-types': 'fc',
+  'report-to': 'csp',
+  'report-uri': '/csp',
+}
+/// How the policy `csp` differs from POLICY: one line per directive.
+function policyDiffers(csp) {
+  const served = {}
+  for (const part of (csp ?? '').split(';')) {
+    const [name, ...sources] = part.trim().split(/\s+/)
+    if (!name) continue
+    if (name in served) return [`${name} is given twice`]
+    served[name] = sources.join(' ')
+  }
+  const names = new Set([...Object.keys(POLICY), ...Object.keys(served)])
+  return [...names]
+    .filter(name => served[name] !== POLICY[name])
+    .map(name => `${name} is ${name in served ? JSON.stringify(served[name]) : 'missing'}, not ${name in POLICY ? JSON.stringify(POLICY[name]) : 'absent'}`)
+}
 // Another child of the parent domain, which must not be able to use the
 // passkey (ov-767 acceptance 2).
 const SIBLING = HOST === 'app.farcooler.com' ? 'www.farcooler.com' : 'canary.farcooler.com'
@@ -198,7 +230,7 @@ const read = path => {
 }
 /// How long the stub relay holds `directory/me`, for the slow-start step.
 let meDelay = 0
-const handle = shellHandler(read, env, reports, { meDelay: () => meDelay })
+const handle = shellHandler(read, reports, { meDelay: () => meDelay })
 /// The relay's join, ceremony-reply and runner-list routes, for the join walk.
 const joinStub = joining ? await startJoinStub() : null
 /// Signaling, and the runner end of each data channel.
@@ -1668,6 +1700,15 @@ try {
   // A step that times out stops the walk, and the violations it caused are
   // still reported: they are usually why it timed out.
   try {
+    // The policy the shell is served under, from the Worker's own code, before
+    // anything runs under it.
+    const shellPolicy = (await handle(new Request(`${origin}/`))).headers.get('content-security-policy')
+    const differs = policyDiffers(shellPolicy)
+    if (differs.length) {
+      for (const d of differs) failures.push(`the shell's CSP: ${d}`)
+      throw new WalkDone()
+    }
+    console.log(`csp-check: the shell's CSP is the expected ${Object.keys(POLICY).length} directives`)
     if (joining) {
       await joinWalk({
         session, launch, startRunner: () => runner, stub: joinStub, cli: workdayCli, me, shoot, origin, device,
@@ -1990,7 +2031,7 @@ try {
 
   await new Promise(r => setTimeout(r, 500))
   for (const v of violations) failures.push(`CSP violation: ${v.directive} blocked ${v.blocked || '(inline)'} at ${v.source} ${v.sample ?? ''}`)
-  if (!reports.registered) failures.push('the page never registered its passkey with the directory before showing its code')
+  if (!reports.registered && !failures.some(f => f.startsWith("the shell's CSP"))) failures.push('the page never registered its passkey with the directory before showing its code')
   for (const r of reports.csp) failures.push(`CSP report: ${r.slice(0, 300)}`)
   for (const e of errors) if (!/Failed to load resource/.test(e)) failures.push(e)
 } finally {

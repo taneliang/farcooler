@@ -54,11 +54,16 @@ rmSync(out, { recursive: true, force: true })
 mkdirSync(join(out, 'a'), { recursive: true })
 
 const files = {}
+/// Each emitted file's Subresource Integrity value, for index.html's
+/// `{{integrity:<name>}}`: the browser refuses the script or stylesheet unless
+/// its bytes are these (ov-1590), on top of the CSP naming its URL.
+const integrity = {}
 const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 16)
 function emit(name, ext, bytes) {
   const file = `a/${name}.${hashOf(bytes)}.${ext}`
   writeFileSync(join(out, file), bytes)
   files[`${name}.${ext}`] = `/${file}`
+  integrity[`${name}.${ext}`] = `sha384-${createHash('sha384').update(bytes).digest('base64')}`
 }
 
 const wasmDir = process.env.WEB_WASM_DIR
@@ -143,9 +148,9 @@ emit('app', 'js', Buffer.from(chunks[0].code))
 emit('app', 'css', styles())
 
 let html = readFileSync('src/client/index.html', 'utf8')
-html = html.replace(/\{\{([a-z0-9_.-]+)\}\}/g, (_, key) => {
+html = html.replace(/\{\{(integrity:)?([a-z0-9_.-]+)\}\}/g, (_, sri, key) => {
   if (!files[key]) throw new Error(`index.html names ${key}, which the build didn't make`)
-  return files[key]
+  return sri ? integrity[key] : files[key]
 })
 writeFileSync(join(out, 'index.html'), html)
 writeFileSync(join(out, 'version.json'), JSON.stringify({ build: buildId, channel, files }, null, 2) + '\n')

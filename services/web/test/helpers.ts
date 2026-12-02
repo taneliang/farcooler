@@ -21,7 +21,7 @@ export const SESSION = `__Host-fc_session=${b64({ a: ACCESS, r: 'refresh_SECRET'
 /// Files by path, as build.sh would leave them in dist/.
 export const FILES: Record<string, BodyInit> = {
   '/index.html': SHELL,
-  '/version.json': '{"build":"abc","channel":"canary","files":{}}',
+  '/version.json': JSON.stringify({ build: 'abc', channel: 'canary', files: { 'app.js': '/a/app.0123456789abcdef.js', 'app.css': '/a/app.0123456789abcdef.css', 'app.webmanifest': '/a/app.0123456789abcdef.webmanifest' } }),
   '/a/app.0123456789abcdef.js': JS,
   '/a/farcooler_web.0123456789abcdef.wasm.br': WASM,
   '/a/icon.0123456789abcdef.svg': '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
@@ -45,7 +45,6 @@ export function envWith(over: Partial<WebEnv> = {}): WebEnv {
     APP_WORKOS_CLIENT_ID: 'client_TEST',
     WEB_CLIENT: 'owner',
     WEB_ACCOUNTS: OWNER,
-    TURN_HOSTS: 'turn.cloudflare.com',
     ...over,
   }
 }

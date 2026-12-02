@@ -21,7 +21,7 @@ import { asset, isAsset, version } from './assets'
 import { cspReport } from './csp-report'
 import type { WebEnv } from './env'
 import { admitted, open } from './flag'
-import { page, redirect, shellCsp, withHeaders } from './headers'
+import { page, redirect, shellCsp, shellFiles, withHeaders } from './headers'
 import { limitedPage, notAvailablePage, notFoundPage, signInFailedPage, signInPage, unreachablePage } from './pages'
 
 export type { WebEnv } from './env'
@@ -84,15 +84,16 @@ async function home(request: Request, url: URL, env: Configured & WebEnv): Promi
   if (me.kind !== 'ok') return page(unreachablePage(), 502, {}, cookies)
   if (!admitted(env, me.body?.user?.id)) return page(notAvailablePage(true), 200, {}, cookies)
 
-  const shell = await env.ASSETS.fetch(new URL('/index.html', url.origin))
-  if (shell.status !== 200) return page(unreachablePage(), 503, {}, cookies)
+  const [shell, built] = await Promise.all([env.ASSETS.fetch(new URL('/index.html', url.origin)), env.ASSETS.fetch(new URL('/version.json', url.origin))])
+  const files = built.status === 200 ? shellFiles(await built.text()) : null
+  if (shell.status !== 200 || !files) return page(unreachablePage(), 503, {}, cookies)
   return withHeaders(
     shell.body,
     200,
     {
       'cache-control': 'no-store',
       'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': shellCsp(env),
+      'content-security-policy': shellCsp(url.origin, files),
       'reporting-endpoints': 'csp="/csp"',
       'x-frame-options': 'DENY',
     },

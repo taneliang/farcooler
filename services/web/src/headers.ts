@@ -4,11 +4,8 @@
 /// Two policies, because there are two kinds of page:
 /// - The Worker's own pages (sign-in, "Not available yet", errors) run no
 ///   script at all, under the site's /app policy.
-/// - The client shell runs this origin's script and wasm, and connects to this
-///   origin (signaling is its /api/relay) and the TURN servers, and nothing
-///   else.
-
-import type { WebEnv } from './env'
+/// - The client shell runs the build's one script and its wasm, and connects
+///   to this origin alone (signaling is its /api/relay).
 
 /// On every response, page or file.
 export const BASE_HEADERS: Record<string, string> = {
@@ -30,34 +27,66 @@ export const BASE_HEADERS: Record<string, string> = {
 export const PAGE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https://api.workos.com; frame-ancestors 'none'; base-uri 'none'"
 
-/// A hostname. Nothing that could end a CSP source or start a new directive
-/// gets through, and no wildcard.
-const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/
+/// The files the shell loads by name, from build.sh's version.json: its one
+/// script, its one stylesheet and its manifest. Each is a hashed path under
+/// /a/ (a name never changes content, src/assets.ts), so naming the file in
+/// the policy pins the exact bytes the build made.
+export interface ShellFiles {
+  script: string
+  style: string
+  manifest: string
+}
 
-/// The client shell's policy. `wasm-unsafe-eval` compiles the wasm module and
-/// is not `unsafe-eval`; Trusted Types refuse any string-to-script sink but
-/// through the one policy named `fc`. A TURN host that isn't shaped like one
-/// is left out, never passed through.
+const HASHED = (ext: string) => new RegExp(`^/a/[A-Za-z0-9_-]+\\.[0-9a-f]{8,64}\\.${ext}$`)
+
+/// The shell's files from version.json's text, or null when any is missing or
+/// isn't a hashed path under /a/: nothing that could end a CSP source or start
+/// a new directive gets into the policy.
+export function shellFiles(text: string): ShellFiles | null {
+  let files: Record<string, unknown>
+  try {
+    files = JSON.parse(text)?.files ?? {}
+  } catch {
+    return null
+  }
+  const script = files['app.js']
+  const style = files['app.css']
+  const manifest = files['app.webmanifest']
+  if (typeof script !== 'string' || !HASHED('js').test(script)) return null
+  if (typeof style !== 'string' || !HASHED('css').test(style)) return null
+  if (typeof manifest !== 'string' || !HASHED('webmanifest').test(manifest)) return null
+  return { script, style, manifest }
+}
+
+/// The client shell's policy (ov-1590). Whoever runs script in this origin can
+/// use an enrolled browser's key while the page is open, so it is as narrow as
+/// the app allows:
 ///
-/// The data channel to a runner (tunnel.ts) is WebRTC, which `connect-src`
-/// does not govern: no engine holds an ICE server to it (the browser walk
-/// relays through a TURN server the policy doesn't name, with no violation).
-/// The TURN hosts are named so the policy still lists where the page's
-/// connections go. Signaling is `'self'`.
-export function shellCsp(env: WebEnv): string {
-  const turn = (env.TURN_HOSTS ?? '')
-    .split(/\s+/)
-    .filter(h => HOST.test(h))
-    .map(h => `https://${h}`)
+/// - Script is the build's one module, by its exact URL, and nothing else: no
+///   inline script, no eval, no other file on this origin. `wasm-unsafe-eval`
+///   compiles the wasm module and is not `unsafe-eval`.
+/// - Styles are the one stylesheet; images are the build's own files under
+///   /a/ and the blob: URLs chat makes from a runner's bytes (no data:); the
+///   service worker and the manifest are each one URL. No fonts, frames,
+///   objects or media sources.
+/// - `connect-src` is this origin alone. The relay is reached through its
+///   /api/relay, and the data channel to a runner (tunnel.ts) is WebRTC,
+///   which `connect-src` does not govern in any engine (rtc-walk.mjs relays
+///   through a TURN server the policy doesn't name, with no violation), so a
+///   TURN host there only let a script fetch() one more host.
+/// - Trusted Types refuse any string-to-script sink but through the one policy
+///   named `fc` (web-push.ts, the service worker's URL).
+/// - `form-action` keeps AuthKit: Sign Out's POST redirects to its logout.
+export function shellCsp(origin: string, files: ShellFiles): string {
   return [
     "default-src 'none'",
-    "script-src 'self' 'wasm-unsafe-eval'",
-    "style-src 'self'",
-    "img-src 'self' data: blob:",
-    "font-src 'self'",
-    ['connect-src', "'self'", ...turn].join(' '),
-    "worker-src 'self'",
-    "manifest-src 'self'",
+    `script-src ${origin}${files.script} 'wasm-unsafe-eval'`,
+    `style-src ${origin}${files.style}`,
+    `img-src ${origin}/a/ blob:`,
+    "connect-src 'self'",
+    `worker-src ${origin}/web-push-worker.js`,
+    `manifest-src ${origin}${files.manifest}`,
+    "object-src 'none'",
     "form-action 'self' https://api.workos.com",
     "frame-ancestors 'none'",
     "base-uri 'none'",

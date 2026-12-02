@@ -65,12 +65,6 @@ APP_WORKOS_CLIENT_ID = "client_01M03MXEFY8BCKCEJCXARCHMMX"
 # pins it) until slice 17 of the plan.
 WEB_CLIENT = ""
 WEB_ACCOUNTS = ""
-# Where the shell's CSP lets the page connect besides itself (src/headers.ts):
-# Cloudflare's TURN server, which relays a WebRTC session whose browser and
-# runner can't reach each other directly. Signaling is this origin's
-# /api/relay. The ICE servers a session actually uses come from the relay
-# (services/relay/src/turn.ts).
-TURN_HOSTS = "turn.cloudflare.com"
 
 # The limit on sign-in and refresh per visitor, for the reason the site gives
 # for its own (services/site/wrangler.toml): every call from this Worker reaches
@@ -115,7 +109,6 @@ APP_WORKOS_CLIENT_ID = "client_01M03MZKRH5ZPR160DATT149WX"
 # in WEB_ACCOUNTS.
 WEB_CLIENT = "everyone"
 WEB_ACCOUNTS = ""
-TURN_HOSTS = "turn.cloudflare.com"
 
 [[env.canary.unsafe.bindings]]
 name = "APP_AUTH_LIMIT"

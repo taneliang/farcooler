@@ -7,8 +7,7 @@
 /// every visitor here is an admitted account, `acct-test`.
 
 import { asset, isAsset, version } from '../../src/assets'
-import type { WebEnv } from '../../src/env'
-import { shellCsp, withHeaders } from '../../src/headers'
+import { shellCsp, shellFiles, withHeaders } from '../../src/headers'
 
 export interface Reports {
   /// Bodies posted to /csp, as the browser sent them.
@@ -32,7 +31,7 @@ export interface ShellOptions {
   meDelay?: () => number
 }
 
-export function shellHandler(dist: (path: string) => Uint8Array | null, env: Pick<WebEnv, 'TURN_HOSTS'>, reports: Reports, options: ShellOptions = {}) {
+export function shellHandler(dist: (path: string) => Uint8Array | null, reports: Reports, options: ShellOptions = {}) {
   const assets = {
     async fetch(input: URL | string): Promise<Response> {
       const bytes = dist(new URL(input).pathname)
@@ -112,10 +111,13 @@ export function shellHandler(dist: (path: string) => Uint8Array | null, env: Pic
     }
     if (path === '/') {
       const shell = dist('/index.html')
+      const built = dist('/version.json')
+      const files = built && shellFiles(new TextDecoder().decode(built))
+      if (!shell || !files) throw new Error('dist/ has no index.html, or its version.json names no shell files')
       return withHeaders(shell, 200, {
         'cache-control': 'no-store',
         'content-type': 'text/html; charset=utf-8',
-        'content-security-policy': shellCsp(env as WebEnv),
+        'content-security-policy': shellCsp(url.origin, files),
         'reporting-endpoints': 'csp="/csp"',
         'x-frame-options': 'DENY',
       })

@@ -14,6 +14,4 @@ export interface WebEnv extends AppEnv {
   WEB_CLIENT?: string
   /// Account ids, separated by commas or spaces. Read only for "owner".
   WEB_ACCOUNTS?: string
-  /// The TURN servers' hostnames, separated by spaces, for the shell's CSP.
-  TURN_HOSTS?: string
 }

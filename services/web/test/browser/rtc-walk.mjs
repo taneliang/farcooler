@@ -62,9 +62,6 @@ const relayedDirect = (flag('--relayed-direct') ?? '').split(',')
 const shots = flag('--screenshots')
 if (shots) mkdirSync(shots, { recursive: true })
 
-const toml = readFileSync('wrangler.toml', 'utf8')
-const canary = toml.slice(toml.indexOf('[env.canary.vars]'))
-const env = { TURN_HOSTS: canary.match(/^TURN_HOSTS = "([^"]*)"/m)?.[1] ?? '' }
 const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
 const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
 const origin = `https://${HOST}`
@@ -74,7 +71,7 @@ const bundled = join(scratch, 'shell-server.mjs')
 await build({ entryPoints: ['test/browser/shell-server.ts'], bundle: true, platform: 'node', format: 'esm', outfile: bundled, logLevel: 'error' })
 const { shellHandler } = await import(pathToFileURL(bundled).href)
 const reports = { csp: [] }
-const handle = shellHandler(path => (existsSync(join(dist, path)) ? readFileSync(join(dist, path)) : null), env, reports)
+const handle = shellHandler(path => (existsSync(join(dist, path)) ? readFileSync(join(dist, path)) : null), reports)
 
 // A certificate for the TLS listener, made here and thrown away with the walk.
 const cert = join(scratch, 'turn-cert.pem')

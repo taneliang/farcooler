@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { shellCsp } from '../src/headers'
-import { envWith, get, relay, SESSION } from './helpers'
+import { shellCsp, shellFiles } from '../src/headers'
+import { envWith, FILES as FILES_IN_DIST, get, ORIGIN, relay, SESSION } from './helpers'
 
 // The shell's content security policy and the headers on every response
 // (plan-763 §1). Each directive is asserted, so loosening any one goes red.
@@ -18,19 +18,21 @@ function directives(csp: string | null): Record<string, string> {
 }
 
 describe("the shell's CSP", () => {
-  it('is exactly the plan\'s policy', async () => {
+  const FILES = { script: '/a/app.0123456789abcdef.js', style: '/a/app.0123456789abcdef.css', manifest: '/a/app.0123456789abcdef.webmanifest' }
+
+  it('is exactly the narrowest policy the app runs under (ov-1590)', async () => {
     relay()
     const res = await get('/', envWith(), { headers: { cookie: SESSION } })
     expect(directives(res.headers.get('content-security-policy'))).toEqual({
       'default-src': "'none'",
-      'script-src': "'self' 'wasm-unsafe-eval'",
-      'style-src': "'self'",
-      'img-src': "'self' data: blob:",
-      'font-src': "'self'",
-      // Signaling is this origin's own /api/relay; beside it, only TURN.
-      'connect-src': "'self' https://turn.cloudflare.com",
-      'worker-src': "'self'",
-      'manifest-src': "'self'",
+      'script-src': `${ORIGIN}/a/app.0123456789abcdef.js 'wasm-unsafe-eval'`,
+      'style-src': `${ORIGIN}/a/app.0123456789abcdef.css`,
+      'img-src': `${ORIGIN}/a/ blob:`,
+      // Signaling is this origin's own /api/relay; WebRTC isn't connect-src's.
+      'connect-src': "'self'",
+      'worker-src': `${ORIGIN}/web-push-worker.js`,
+      'manifest-src': `${ORIGIN}/a/app.0123456789abcdef.webmanifest`,
+      'object-src': "'none'",
       'form-action': "'self' https://api.workos.com",
       'frame-ancestors': "'none'",
       'base-uri': "'none'",
@@ -44,16 +46,34 @@ describe("the shell's CSP", () => {
   })
 
   it('never allows unsafe-eval or unsafe-inline script', () => {
-    const csp = directives(shellCsp(envWith()))
+    const csp = directives(shellCsp(ORIGIN, FILES))
     expect(csp['default-src']).toBe("'none'")
     expect(csp['script-src']).not.toContain("'unsafe-eval'")
     expect(csp['script-src']).not.toContain("'unsafe-inline'")
   })
 
-  it('lists the TURN hosts from TURN_HOSTS, and drops anything not shaped like a host', () => {
-    const csp = directives(shellCsp(envWith({ TURN_HOSTS: "turn.example.com *.cloudflare.com evil.com;script-src * https://x.com 'unsafe-inline'" })))
-    expect(csp['connect-src']).toBe("'self' https://turn.example.com")
-    expect(csp['script-src']).toBe("'self' 'wasm-unsafe-eval'")
+  it('takes only hashed paths under /a/ from version.json', () => {
+    const files = (f: Record<string, string>) => JSON.stringify({ files: { 'app.js': FILES.script, 'app.css': FILES.style, 'app.webmanifest': FILES.manifest, ...f } })
+    expect(shellFiles(files({}))).toEqual(FILES)
+    for (const bad of ["/a/app.0123456789abcdef.js; script-src *", '/a/app.js', '/index.html', 'https://evil.example/a/app.0123456789abcdef.js', "/a/app.0123456789abcdef.js 'unsafe-inline'"]) {
+      expect(shellFiles(files({ 'app.js': bad })), bad).toBeNull()
+    }
+    expect(shellFiles(files({ 'app.css': '/a/app.0123456789abcdef.js' }))).toBeNull()
+    expect(shellFiles('{"files":{}}')).toBeNull()
+    expect(shellFiles('not json')).toBeNull()
+  })
+
+  it('serves no shell when version.json names no files', async () => {
+    relay()
+    const original = FILES_IN_DIST['/version.json']
+    FILES_IN_DIST['/version.json'] = '{"files":{}}'
+    try {
+      const res = await get('/', envWith(), { headers: { cookie: SESSION } })
+      expect(res.status).toBe(503)
+      expect(res.headers.get('content-security-policy')).not.toContain('script-src')
+    } finally {
+      FILES_IN_DIST['/version.json'] = original
+    }
   })
 })
 

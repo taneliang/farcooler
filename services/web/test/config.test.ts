@@ -67,9 +67,9 @@ describe("the web client's wrangler.toml", () => {
     expect(web.vars.canary.WEB_ACCOUNTS).toBe('')
   })
 
-  it('names Cloudflare’s TURN host, and nothing of Tailcat’s', () => {
+  it('names no TURN host for the CSP (ov-1590), and nothing of Tailcat’s', () => {
     for (const env of ['production', 'canary']) {
-      expect(web.vars[env].TURN_HOSTS, env).toBe('turn.cloudflare.com')
+      expect(web.vars[env].TURN_HOSTS, env).toBeUndefined()
       expect(Object.keys(web.vars[env]).filter(k => k.startsWith('DERP')), env).toEqual([])
     }
     expect(webToml).not.toMatch(/ipn\.dev|tailcat\.dev/)

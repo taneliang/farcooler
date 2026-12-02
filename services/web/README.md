@@ -1,7 +1,8 @@
 # Web client
 
 The Worker behind app.farcooler.com (and app.canary.farcooler.com). Its shell's
-Content-Security-Policy is built from `wrangler.toml` (`src/headers.ts`).
+Content-Security-Policy names the build's exact files from `version.json`
+(`src/headers.ts`).
 
 ## The signed-in app
 
@@ -58,9 +59,10 @@ servers come with each session from the relay. A connection that dies is dialed
 again as a new session, with no reload. The runner line says "Connected
 directly" or "Connected through a relay".
 
-`TURN_HOSTS` in `wrangler.toml` (top-level `[vars]` and `[env.canary.vars]`)
-is listed in the shell's `connect-src`. No browser engine holds an ICE server
-to that directive, so the list records where the page's traffic can go.
+The shell's `connect-src` is `'self'` alone: no browser engine holds an ICE
+server to that directive, so the TURN host is not listed (ov-1590). The whole
+policy, and why each directive is what it is, is `shellCsp` in
+`src/headers.ts`.
 
 `test/browser/rtc-walk.mjs` walks the direct, relayed and changed-network paths
 in Chromium, WebKit and Firefox against a stub relay (`rtc-stub.mjs`) and a
