@@ -66,7 +66,10 @@ export async function startTurn(binary, { cert, key } = {}) {
 /// ICE servers as the relay hands them out. With no URL given there is nothing
 /// to ask, so the list names a STUN port nobody listens on: what a STUN-only
 /// relay that can't be reached looks like.
-export const iceFor = urls => (urls.length ? { urls, username: 'rtc', credential: 'rtc', ttl: 3600 } : { urls: ['stun:127.0.0.1:9'], ttl: 3600, stun_only: 'no_key' })
+/// A walk may also hand over servers with their own credential, as
+/// `{urls, username, credential}` (real Cloudflare's, read from a file).
+export const iceFor = urls =>
+  !Array.isArray(urls) ? { ...urls, ttl: 3600 } : urls.length ? { urls, username: 'rtc', credential: 'rtc', ttl: 3600 } : { urls: ['stun:127.0.0.1:9'], ttl: 3600, stun_only: 'no_key' }
 
 /// The stand-in runner's page: one peer connection per session. Runs in the
 /// browser, so it takes only what it is passed.

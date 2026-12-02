@@ -32,6 +32,14 @@
 // (macOS's firewall holds incoming UDP to an unsigned binary, ov-1502): their
 // direct case accepts a relayed path, and says so. CI names none.
 //
+// --cloudflare FILE adds the same UDP-blocked case against real Cloudflare
+// (ov-1558): FILE holds short-lived credentials from generate-ice-servers, as
+// the relay mints them (services/relay/src/turn.ts). Chromium is handed only
+// `turns:turn.cloudflare.com:443`; the runner end is relayed through
+// Cloudflare over UDP. The page's own stats must show the pair it chose is
+// relayed over TLS to port 443. The control hands it only TURN over UDP.
+// Nothing from the file is printed. `--engines none` runs this case alone.
+//
 // No CSP violation is allowed (but for what WebKit raises by itself, see
 // `open` and `shoot`), and the TURN servers here are not in the policy: no engine holds an
 // ICE server to connect-src.
@@ -57,7 +65,23 @@ const dist = resolve(flag('--dist') ?? 'dist')
 const fakeDaemon = flag('--fake-daemon') && resolve(flag('--fake-daemon'))
 const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
 if (!fakeDaemon || !turnsrv) throw new Error('--fake-daemon BINARY and --turnsrv BINARY are required')
-const engineNames = (flag('--engines') ?? 'chromium,webkit,firefox').split(',')
+const engineNames = (flag('--engines') ?? 'chromium,webkit,firefox').split(',').filter(e => e && e !== 'none')
+const cloudflare = flag('--cloudflare') && cloudflareIce(resolve(flag('--cloudflare')))
+
+/// The TURN entry of a generate-ice-servers answer (or the one object the
+/// older generate endpoint gives), as `{urls, username, credential}`.
+function cloudflareIce(file) {
+  const servers = JSON.parse(readFileSync(file, 'utf8')).iceServers
+  const turn = (Array.isArray(servers) ? servers : [servers]).find(e => e?.credential)
+  if (!turn) throw new Error(`${file} holds no TURN credential`)
+  const urls = Array.isArray(turn.urls) ? turn.urls : [turn.urls]
+  const pick = re => urls.find(u => re.test(u))
+  const tls = pick(/^turns:turn\.cloudflare\.com:443\?transport=tcp$/)
+  const udp = pick(/^turn:turn\.cloudflare\.com:(443|3478)\?transport=udp$/)
+  if (!tls || !udp) throw new Error(`${file} offers no TURN over TLS on 443 or no TURN over UDP; it offers ${urls.join(' ')}`)
+  const as = list => ({ urls: list, username: turn.username, credential: turn.credential })
+  return { tls: as([tls]), udp: as([udp]), udpOnly: as(urls.filter(u => u.startsWith('turn:') && u.endsWith('transport=udp'))) }
+}
 const relayedDirect = (flag('--relayed-direct') ?? '').split(',')
 const shots = flag('--screenshots')
 if (shots) mkdirSync(shots, { recursive: true })
@@ -88,7 +112,10 @@ let turn = await startTurn(turnsrv, { cert, key })
 /// running now. The runner end uses TURN over UDP, as the runner does.
 let use = { browser: [], standInRelayOnly: false }
 const rtc = await startRtc({
-  ice: { browser: () => use.browser.map(kind => turn.urls[kind]), runner: () => [turn.urls.udp] },
+  ice: {
+    browser: () => (Array.isArray(use.browser) ? use.browser.map(kind => turn.urls[kind]) : use.browser),
+    runner: () => use.runner ?? [turn.urls.udp],
+  },
   standInPolicy: () => (use.standInRelayOnly ? 'relay' : 'all'),
 })
 await rtc.runner('studio', sshd.port)
@@ -316,7 +343,60 @@ async function udpBlocked() {
   }
 }
 
+/// Chromium sending no UDP of its own, through real Cloudflare.
+async function cloudflareTls() {
+  const s = await open('chromium', { args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] })
+  const { page, context } = s
+  // Keep the page's peer connections, to read which pair it chose.
+  await context.addInitScript(() => {
+    const Base = window.RTCPeerConnection
+    window.RTCPeerConnection = class extends Base {
+      constructor(...a) {
+        super(...a)
+        ;(window.__pcs ??= []).push(this)
+      }
+    }
+  })
+  /// The chosen pair's local candidate on the newest peer connection.
+  const chosen = () =>
+    page.evaluate(async () => {
+      const pc = window.__pcs?.at(-1)
+      if (!pc) return null
+      const stats = [...(await pc.getStats()).values()]
+      const transport = stats.find(r => r.type === 'transport' && r.selectedCandidatePairId)
+      const pair = stats.find(r => r.id === transport?.selectedCandidatePairId)
+      const local = stats.find(r => r.id === pair?.localCandidateId)
+      return local && { type: local.candidateType, relayProtocol: local.relayProtocol, url: local.url, rttMs: pair.currentRoundTripTime * 1000 }
+    })
+  try {
+    await step('chromium', 'UDP blocked, Cloudflare TURN over TLS on 443', async () => {
+      use = { browser: cloudflare.tls, runner: cloudflare.udp, standInRelayOnly: true }
+      const ms = await connect(s)
+      await pathSays(page, RELAY)
+      const local = await chosen()
+      assert(local?.type === 'relay' && local.relayProtocol === 'tls', `the chosen pair is not relayed over TLS: ${JSON.stringify(local)}`)
+      assert(/^turns:turn\.cloudflare\.com:443\b/.test(local.url ?? ''), `the chosen relay is not Cloudflare on 443: ${local.url}`)
+      await terminalAndChat(page, 'cloudflare-tls')
+      return `${RELAY}; chosen pair relay over ${local.relayProtocol} via ${local.url.split('?')[0]}, round trip ${Math.round(local.rttMs)} ms; a terminal and a chat worked; Connect to live pane ${ms} ms`
+    })
+    await step('chromium', 'UDP blocked, only Cloudflare TURN over UDP', async () => {
+      use = { browser: cloudflare.udpOnly, runner: cloudflare.udp, standInRelayOnly: true }
+      await page.goto(origin)
+      await statusSays(page, 'Connect to studio')
+      await page.click('#status-action')
+      await statusSays(page, 'couldn’t reach each other', 60_000)
+      return `no connection, and the page says "${(await page.textContent('#status-detail'))?.trim()}"`
+    })
+    for (const v of s.violations) failures.push(`chromium CSP violation: ${v}`)
+    for (const e of s.errors) failures.push(`chromium ${e}`)
+  } finally {
+    await s.browser.close()
+    use = { browser: [], standInRelayOnly: false }
+  }
+}
+
 try {
+  if (cloudflare) await cloudflareTls()
   for (const engine of engineNames) {
     try {
       await engineRun(engine)
