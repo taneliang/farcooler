@@ -21,9 +21,22 @@ What this pass added:
 
 This pass only corrected the TURN-443 row below, which still said canary didn't offer 443.
 
+**Fourth pass, 2026-12-02 (sent back a third time).** Still blocked, and this pass checked the one route that doesn't need the owner's own runner.
+
+- **The real runner is still refused.** The dial at 09:21:53 UTC got 403 like every one before it, so the owner hasn't run the join.
+- **The scratch route needs a human too.** The manager's restart plan (Dec 1) asked for a scratch account made with a Playwright virtual passkey, and a scratch runner under its own `FARCOOLER_HOME`. No earlier pass tried it or said why not. Here is why it stops:
+  - On canary, Sign In goes to WorkOS AuthKit (`stalwart-arch-79-canary.authkit.app`). Its Sign Up form asks only for a first name, a last name and an email, then Continue. It has no passkey, social or test-user option.
+  - So a new account needs an email address someone can read. No agent here has a mailbox. The repo has no canary test user (`scripts/workos-test.sh` only checks client ids).
+  - The passkey only comes after that. The app enrolls a browser's passkey once WorkOS has signed it in, so a virtual authenticator can't replace the email step.
+  - I didn't submit the form, so no stray user was left in WorkOS.
+  - The runner half would work from here. `join`'s pane refusal is the live daemon refusing an enrollment from one of its own panes. A scratch daemon has no panes, so this lane could run its `join`. I haven't tested this.
+- **So either of two owner steps unblocks lines 1, 2 and 4.** Each takes about two minutes:
+  - **(a)** Run step 1 of the owner's walk below, `farcooler-canary join` from Add Runner. This lane then walks the real runner on this Mac, but each browser still needs the owner's sign-in and passkey.
+  - **(b)** Or create one scratch canary user in the WorkOS dashboard with a verified email and a password. Put its email and password in a file only this Mac's user can read (`chmod 600`), and give the lane the path. The lane then signs in with Playwright, enrolls a virtual passkey, joins a scratch runner, and runs the three-engine echo, the three refusals and the 20 sessions with no one watching. Afterward it removes the scratch runner and the account's devices, and the owner deletes the user. **(b) is my recommendation:** it never touches the owner's account or live runner, and it can be rerun after every release.
+
 | Acceptance item | Result |
 |---|---|
-| Chromium, Firefox and WebKit each open a terminal over WebRTC on the canary relay with the real runner, type and see the echo; log committed | **Not met: blocked.** The runner is refused at the relay (below). Walking it also needs the owner's sign-in and passkey in each browser, which a lane can't do. |
+| Chromium, Firefox and WebKit each open a terminal over WebRTC on the canary relay with the real runner, type and see the echo; log committed | **Not met: blocked.** The runner is refused at the relay (below). Walking it also needs the owner's sign-in and passkey in each browser, which a lane can't do. A scratch account would avoid that, but canary's sign-up needs an email inbox (fourth pass, above). |
 | The authorized-keys check, the host-key pin and the passkey step-up each shown refusing a wrong value in the real path | **Not met.** Same blocker. Each check is covered only against the stand-in today. The owner's walk below includes a refusal step for each. |
 | TURN over TLS on 443 with UDP blocked, from a real browser against real Cloudflare | **Met for the browser's half.** Real Chromium, with its own UDP blocked, reached `turns:turn.cloudflare.com:443`; the terminal and chat worked. The runner end was the walk's stand-in, behind the stub relay. Log: `cloudflare-tls-443.log`. Canary has offered TURN over TLS on 443 since run 46836402411 deployed it at 09:15 UTC on Dec 2, but no signed-in browser has yet been seen receiving the 443 URL from it (below). |
 | Direct-path rate and time to first byte over 20 real sessions, with the network | **Not met.** No real session exists to count. How to count them once the runner is registered is below. Run them from Chromium, Firefox or Safari, not Playwright's WebKit, which never finds a direct path (`stun-443.log`). |
