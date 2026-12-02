@@ -1,0 +1,28 @@
+# ov-1558: does STUN on stun.cloudflare.com:443 answer? Run on this Mac, home network, 2026-12-02T08:22:46Z.
+# Mapped addresses are hashed; the same hash means the same public address. 3477 is the control: nothing answers there.
+
+## Raw STUN Binding over UDP (Python socket, RFC 5389)
+udp stun.cloudflare.com:3478 server=…0 try=1: Binding Success (9 ms) mapped=IPv4#7e4e3597
+udp stun.cloudflare.com:3478 server=…0 try=2: Binding Success (8 ms) mapped=IPv4#7e4e3597
+udp stun.cloudflare.com:3478 server=…0 try=3: Binding Success (8 ms) mapped=IPv4#7e4e3597
+udp stun.cloudflare.com:443 server=…0 try=1: Binding Success (7 ms) mapped=IPv4#7e4e3597
+udp stun.cloudflare.com:443 server=…0 try=2: Binding Success (8 ms) mapped=IPv4#7e4e3597
+udp stun.cloudflare.com:443 server=…0 try=3: Binding Success (7 ms) mapped=IPv4#7e4e3597
+udp stun.cloudflare.com:3477 server=…0 try=1: no answer mapped=IPv4#-
+udp stun.cloudflare.com:3477 server=…0 try=2: no answer mapped=IPv4#-
+udp stun.cloudflare.com:3477 server=…0 try=3: no answer mapped=IPv4#-
+
+## Real browsers: node services/web/test/browser/stun-probe.mjs (a srflx candidate means the STUN server answered)
+ok   chromium 156.0.8078.4: stun:stun.cloudflare.com:3478 -> 2 srflx of 4 candidates (expected some)
+ok   chromium 156.0.8078.4: stun:stun.cloudflare.com:443 -> 2 srflx of 4 candidates (expected some)
+ok   chromium 156.0.8078.4: stun:stun.cloudflare.com:3477 -> 0 srflx of 2 candidates (expected none)
+ok   firefox 157.0: stun:stun.cloudflare.com:3478 -> 2 srflx of 7 candidates (expected some)
+ok   firefox 157.0: stun:stun.cloudflare.com:443 -> 2 srflx of 7 candidates (expected some)
+ok   firefox 157.0: stun:stun.cloudflare.com:3477 -> 0 srflx of 4 candidates (expected none)
+exit=0
+
+## Playwright WebKit, same probe: no srflx from any server (it gathers only mDNS host candidates)
+FAIL webkit 27.2: stun:stun.cloudflare.com:3478 -> 0 srflx of 2 candidates (expected some)
+FAIL webkit 27.2: stun:stun.cloudflare.com:443 -> 0 srflx of 2 candidates (expected some)
+ok   webkit 27.2: stun:stun.cloudflare.com:3477 -> 0 srflx of 2 candidates (expected none)
+exit=1

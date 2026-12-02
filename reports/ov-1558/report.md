@@ -6,12 +6,23 @@
 
 The fix is one command, and only the owner can run it: `farcooler-canary join` from Add Runner (steps below). Until then, Tailcat and Go stay (ov-1538 still waits on this).
 
+**Second pass, 2026-12-02 (sent back).** The runner was still refused at 08:11 UTC, so the owner hasn't run the join yet. Three acceptance lines stay blocked on it, and there are two ways to close them:
+
+- **The coordinator asks the owner for step 1 of the owner's walk** (the join). Then this ticket is sent back once more to run the three-engine echo, the three refusals and the 20 sessions against the real runner, and commit those logs.
+- **Or the owner splits those three lines into a follow-up ticket.**
+
+What this pass added:
+
+- **The canary relay deploy of this branch is queued.** Run 46836402411 deploys `164c28db7` (which contains `919ef6ae9`) to canary. Its state is below.
+- **STUN on `stun.cloudflare.com:443` answers**, both to a raw Binding request and from real Chromium and Firefox (`stun-443.log`). Playwright's WebKit gathers no server-reflexive candidate from *any* STUN server, so it is no evidence for Safari's direct path.
+- **ov-1582 is filed:** a runner paired the old way should register itself, or say it needs Add Runner, instead of leaving a log line.
+
 | Acceptance item | Result |
 |---|---|
 | Chromium, Firefox and WebKit each open a terminal over WebRTC on the canary relay with the real runner, type and see the echo; log committed | **Not met: blocked.** The runner is refused at the relay (below). Walking it also needs the owner's sign-in and passkey in each browser, which a lane can't do. |
 | The authorized-keys check, the host-key pin and the passkey step-up each shown refusing a wrong value in the real path | **Not met.** Same blocker. Each check is covered only against the stand-in today. The owner's walk below includes a refusal step for each. |
 | TURN over TLS on 443 with UDP blocked, from a real browser against real Cloudflare | **Met for the browser's half.** Real Chromium, with its own UDP blocked, reached `turns:turn.cloudflare.com:443`; the terminal and chat worked. The runner end was the walk's stand-in, behind the stub relay. Log: `cloudflare-tls-443.log`. The deployed canary relay does **not** offer 443 yet (below). |
-| Direct-path rate and time to first byte over 20 real sessions, with the network | **Not met.** No real session exists to count. How to count them once the runner is registered is below. |
+| Direct-path rate and time to first byte over 20 real sessions, with the network | **Not met.** No real session exists to count. How to count them once the runner is registered is below. Run them from Chromium, Firefox or Safari, not Playwright's WebKit, which never finds a direct path (`stun-443.log`). |
 | `FARCOOLER_RTC_ICE_HOSTS=*` removed or limited to test builds; what `TURN_HOSTS` in `connect-src` does and does not restrict | **Met.** Removed from every build. `TURN_HOSTS` restricts nothing (below). |
 | What real Safari coverage exists, and a five-minute manual Safari and iPhone check | **Met.** There is none. The check is below. |
 
@@ -37,7 +48,7 @@ So the relay never sends this runner an offer, and the browser sees it as offlin
 
 **The fix.** `farcooler-canary join <code>` registers the runner and saves the token the relay returns (`crates/cli/src/join.rs`). The daemon reads `push.json` before every dial, so the next dial (within 10 minutes) uses the new token. `join` refuses to run inside an agent's pane, and it needs a signed-in browser's code, so the owner has to run it.
 
-Any other runner paired the old way is refused in the same way. A follow-up ticket should make the app register such a runner, or at least show this state, rather than leaving a log line.
+Any other runner paired the old way is refused in the same way. **ov-1582** (filed on Dec 2) makes the app register such a runner, or at least show this state, rather than leaving a log line.
 
 ## TURN over TLS on 443, against real Cloudflare
 
@@ -61,8 +72,25 @@ Result on this Mac, on the home network: connected through a relay over TLS to p
 **What this does not show:**
 
 - The runner's own half on 443. ov-1543 showed that against real Cloudflare (`over_tls_443`, 20 of 20).
-- The deployed relay offering 443. Today it doesn't: canary mints from `/credentials/generate`, which lists TLS only on 5349. Commit `919ef6ae9` on this branch switches it to `generate-ice-servers`, which adds UDP 443, TCP 80 and TLS 443. Until that commit is deployed, a browser on a network that only allows port 443 has no path to any runner.
+- The deployed relay offering 443. Before this branch, canary minted from `/credentials/generate`, which lists TLS only on 5349. Commit `919ef6ae9` switches it to `generate-ice-servers`, which adds UDP 443, TCP 80 and TLS 443. Until that commit is deployed, a browser on a network that only allows port 443 has no path to any runner. The deploy is under "Deploying 443 to the canary relay" below.
 - Firefox or WebKit with UDP blocked. Neither has a switch for it.
+
+## Deploying 443 to the canary relay
+
+Run 46836402411 (`relay.yml`, `workflow_dispatch` on this branch) deploys `164c28db7`, this branch's head before this pass. That holds `919ef6ae9`. It was dispatched at 07:53 UTC on Dec 2. GitHub's API doesn't return a dispatch's inputs, so the channel shows only when the job's "Choose the environment" step runs. The input defaults to canary.
+
+- **State at 08:25 UTC: queued, not deployed.** `relay.yml` shares the `background-macos` concurrency group with the macOS soak and the canary app builds (ov-1190), with `queue: max`. A soak round that started at 06:57 was still running, with canary builds, a tunnel run and doc-comment runs queued ahead.
+- **It can be undone without anyone deciding to.** Any push to main that touches `services/relay/**` redeploys main's relay to canary, and that drops 443 again until this branch lands. Since the base, main's only new commit is `9f448b11e`, which doesn't touch the relay.
+- **How to tell it is live.** The relay has no version endpoint, and `ice_servers` goes only to a signed-in device's socket. So the evidence is the run's success, or a signed-in browser's `ice_servers` message listing `turns:turn.cloudflare.com:443?transport=tcp`.
+
+## STUN on port 443
+
+The relay hands every browser `stun:stun.cloudflare.com:443` as well as `:3478` (`STUN_URLS` in `turn.ts`). That has now been shown to answer (`stun-443.log`, on this Mac's home network, Dec 2):
+
+- **Raw Binding over UDP:** 3 of 3 answered on 443 and 3 of 3 on 3478, in 7 to 9 ms, with the same mapped address. The control port 3477 got no answer.
+- **Real browsers** (`services/web/test/browser/stun-probe.mjs`): Chromium 156 and Firefox 157 each gathered server-reflexive candidates from `:443` and `:3478` alone, and none from the `:3477` control. A srflx candidate exists only when the server answered.
+- **Not shown:** STUN on 443 from a network that blocks 3478. 443 is meant for that network, but this Mac's network allows both.
+- **Playwright's WebKit (27.2) gathers no server-reflexive candidate from any STUN server,** Cloudflare's or Google's. It produces two mDNS host candidates and never finishes gathering. The walks still work in WebKit, because they relay through TURN. So every WebKit walk relays, and none says anything about Safari's direct path.
 
 ## `FARCOOLER_RTC_ICE_HOSTS` and `TURN_HOSTS`
 
@@ -88,6 +116,7 @@ Result on this Mac, on the home network: connected through a relay over TLS to p
 - "WebKit" in `rtc-walk.mjs`, `sleep-check.mjs` and CI is Playwright's WebKit build.
   - It runs WebKit's WebRTC, but not Safari's: no Safari network stack, no iCloud Keychain passkeys, no Intelligent Tracking Prevention, and none of Safari's own permission prompts.
   - The walks give it a software passkey. On Linux (CI) they also stand in `PublicKeyCredential`.
+  - On this Mac it finds no server-reflexive address from any STUN server (`stun-443.log`), so it always relays. Whether real Safari finds a direct path is shown only by the manual check below (step 4 names the path).
 - iPhone Safari has never loaded the WebRTC client.
 
 ## The owner's walk (about 15 minutes, once)
@@ -120,10 +149,14 @@ If any step fails, note the step, the runner line's words and the time, so the r
 ## What changed on this branch
 
 - `919ef6ae9`: the relay mints from `generate-ice-servers`, which adds TLS on 443. `FARCOOLER_RTC_ICE_HOSTS` has no wildcard.
-- This commit:
+- `164c28db7`:
   - `rtc-walk.mjs --cloudflare FILE`: the UDP-blocked case against real Cloudflare, with the chosen pair read from the page's own stats. `--engines none` runs that case alone.
   - `rtc-stub.mjs`: `iceFor` passes through a server object that carries its own credential.
   - This report and its logs.
+- The second pass:
+  - `stun-probe.mjs`: whether a real browser gets a server-reflexive candidate from one STUN URL, with a port nothing answers on as the control.
+  - `stun-443.log`, and this report's second-pass notes.
+  - Dispatched run 46836402411 to put the branch on the canary relay. Filed ov-1582.
 
 ## Checks run
 
@@ -135,5 +168,7 @@ If any step fails, note the step, the runner line's words and the time, so the r
 | `cargo test -p farcooler-rtc --lib ice` | 5 of 5 |
 | `cargo test -p farcooler-daemon --lib web_door` | 2 of 2 |
 | `cargo clippy -p farcooler-rtc -p farcooler-daemon --all-targets -- -D warnings` | clean |
+| `stun-probe.mjs`, Chromium and Firefox (second pass) | 6 of 6, exit 0; the `:3477` control finds nothing in both |
+| `stun-probe.mjs --engines webkit` | fails both answering cases, exit 1: the probe can fail |
 
-No secret was printed, logged or committed. The walk reads the credential file and prints only URLs, which carry no credential. No relay was deployed and no flag was changed.
+No secret was printed, logged or committed. The walk reads the credential file and prints only URLs, which carry no credential. The STUN logs hash this Mac's public address. Only the canary relay was asked to deploy, by run 46836402411. No flag was changed.
