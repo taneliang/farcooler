@@ -30,7 +30,7 @@ mod state_validity;
 mod resource_reducer;
 #[path = "group_fold.rs"]
 mod group_fold;
-use group_fold::{conflict_brief, consolidate_groups, has_room, waiting_group};
+use group_fold::{conflict_brief, consolidate_groups, has_room};
 use resource_reducer::ready;
 use state_validity::valid_state;
 fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Transition, Refusal> {
