@@ -391,7 +391,7 @@ ${keysSection(view.keys, runner.access)}
 <h2>Claude</h2>
 <p class="note">Sign in to Claude from the Far Cooler app on your Mac or phone.</p>
 <h2>Projects</h2>
-<p class="note">A runner’s projects stay on the runner, so the web can’t list them yet. Open this runner in Far Cooler on your Mac or iPhone to see them.</p>
+<p class="note">A runner’s projects stay on the runner, so the web can’t list them yet. Open this runner in Far Cooler on your Mac to see them.</p>
 <h2>Activity</h2>
 ${activity}
 </main>`,
@@ -471,7 +471,7 @@ ${crumb('/app', 'My Teams')}
 <p class="lede">Each device that signs in to Far Cooler adds its key here, so your team’s admins can add it to runners as yours.</p>
 ${live.length ? `<ul class="list">\n${section(live)}\n</ul>` : '<p class="note">No device keys yet. Each device adds its key when it signs in.</p>'}
 ${gone.length ? `<h2>Removed</h2>\n<ul class="list">\n${section(gone)}\n</ul>` : ''}
-<p class="note">To tell two devices apart, compare the words under each with the ones that device shows for itself in Far Cooler’s settings. To remove a device you don’t recognize, open those settings on your Mac or iPhone.</p>
+<p class="note">To tell two devices apart, compare the words under each with the ones that device shows for itself in Far Cooler’s settings. To remove a device you don’t recognize, open those settings on your Mac.</p>
 <p class="note">If you think someone else has your session, <a href="/app/sign-out-everywhere">Sign Out Everywhere…</a> ends every session on your account.</p>
 </main>`,
     viewer,
