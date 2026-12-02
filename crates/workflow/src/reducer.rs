@@ -476,7 +476,13 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                     let mut ticket = next.items.remove(member).ok_or(Refusal::Missing)?;
                                     ticket.grouped_in = None;
                                     if let Some(build) = ticket.definition.stages.iter().position(|s| s.kind == StageKind::Build) {
-                                        ticket.brief = Some(conflict_brief(evidence, files)?);
+                                        // A diagnosed conflict is a fold return too (ov-1542): front place, own limit.
+                                        let brief = conflict_brief(evidence, files)?;
+                                        if ticket.count_fold_return(build, &brief) {
+                                            next.items.insert(member.clone(), ticket);
+                                            continue;
+                                        }
+                                        ticket.brief = Some(brief);
                                         ticket.candidate = None; ticket.stage = build; ticket.attempt = 1;
                                         ticket.fence = ticket.fence.checked_add(1).ok_or(Refusal::Limit)?;
                                         ticket.phase = Phase::Blocked;

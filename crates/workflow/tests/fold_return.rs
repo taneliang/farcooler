@@ -232,3 +232,76 @@ fn a_send_back_that_no_conflict_caused_still_counts() {
     let refused = log.try_run(Command::SendBack { item: "a".into(), reason: "Fix it.".into() }, Grant::Controller);
     assert!(matches!(refused, Err(Refusal::SendBackRefused(_))), "{refused:?}");
 }
+
+/// The coding template's shape: the fold's conflict route splits the group back to its base.
+fn split_ticket() -> Definition {
+    let mut d = verb_ticket();
+    d.stages[3].limit = 0; d.stages[3].routes.clear();
+    let g = d.groups.get_mut("landing").unwrap();
+    g.steps[1].routes.insert("conflict".into(), Target::Split { step: "base".into(), otherwise: Box::new(Target::Fail) });
+    d
+}
+fn conflict_in(log: &mut Log, group: &str, members: &[&str], files: &[&str]) {
+    walk_to(log, group, "fold");
+    let e = log.evidence(group);
+    log.outcome(group, Outcome::FoldConflict { members: Some(members.iter().map(|m| m.to_string()).collect()),
+        evidence: e, files: files.iter().map(|f| f.to_string()).collect() });
+}
+
+#[test]
+fn a_lone_member_named_in_a_conflict_goes_first_and_spends_no_send_back() {
+    let mut log = Log::new();
+    log.enqueue("a", split_ticket());
+    while log.state.items["a"].phase != Phase::WaitingJoin { log.pass("a"); }
+    log.queue("a");
+    let group = log.group_of("a");
+    conflict_in(&mut log, &group, &["a"], &["state.rs"]);
+    let ticket = &log.state.items["a"];
+    assert!(ticket.goes_first());
+    assert_eq!(ticket.counted_send_backs(), 0);
+    rebuild_and_queue(&mut log, "a");
+    assert!(log.state.items["a"].fold_return_note().is_some());
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
+
+#[test]
+fn only_the_conflicting_member_of_a_mixed_batch_goes_first() {
+    let mut log = Log::new();
+    // "x" holds the landing target, so "a" and "b" queue into one waiting group.
+    for name in ["x", "a", "b"] {
+        log.enqueue(name, split_ticket());
+        while log.state.items[name].phase != Phase::WaitingJoin { log.pass(name); }
+        log.queue(name);
+    }
+    let group = log.group_of("a");
+    assert_eq!(log.group_of("b"), group);
+    let running = log.group_of("x");
+    conflict_in(&mut log, &running, &["x"], &["lib.rs"]);
+    assert_eq!(log.state.items[&group].phase, Phase::Running);
+    conflict_in(&mut log, &group, &["a"], &["state.rs"]);
+    assert!(log.state.items["a"].goes_first());
+    assert!(!log.state.items["b"].goes_first());
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
+
+#[test]
+fn a_ticket_that_conflicts_every_time_fails_past_its_own_limit_naming_the_files() {
+    let mut log = Log::new();
+    log.enqueue("a", split_ticket());
+    while log.state.items["a"].phase != Phase::WaitingJoin { log.pass("a"); }
+    log.queue("a");
+    let mut group = log.group_of("a");
+    for _ in 1..=MAX_FOLD_RETURNS {
+        conflict_in(&mut log, &group, &["a"], &["coding_native.rs", "state.rs"]);
+        assert_eq!(log.state.items["a"].phase, Phase::Running);
+        assert_eq!(log.state.items["a"].counted_send_backs(), 0);
+        rebuild_and_queue(&mut log, "a");
+        group = log.group_of("a");
+    }
+    conflict_in(&mut log, &group, &["a"], &["coding_native.rs", "state.rs"]);
+    let ticket = &log.state.items["a"];
+    assert_eq!(ticket.phase, Phase::Failed);
+    let reason = ticket.failed_reason().unwrap();
+    assert!(reason.contains("coding_native.rs") && reason.contains("state.rs"), "{reason}");
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
