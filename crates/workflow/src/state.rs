@@ -149,6 +149,10 @@ pub struct Item {
     /// Each time the orchestrator sent the run back to its build step, oldest first (ov-968).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sent_back: Vec<SendBack>,
+    /// A ticket whose group's fold conflicted with main and sent it back to rebuild (ov-1542). It lands ahead of
+    /// tickets that queued later, and a conflict is not the ticket's fault, so it spends no send-back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold_returned: Option<FoldReturned>,
     /// Why the run was last sent back to build, by the orchestrator or a review, until that build passes. Every
     /// build effect carries it, so the agent is told (ov-968).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -201,6 +205,18 @@ pub struct GroupFailure {
     #[serde(default, skip_serializing_if = "is_false")]
     pub split: bool,
 }
+/// What a ticket has spent on fold conflicts (ov-1542): returns the engine made by itself since the last person's
+/// send-back, and the send-backs a person made for a conflict, which the send-back limit does not count.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoldReturned {
+    pub returns: u8,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub send_backs: u8,
+}
+fn is_zero_u8(n: &u8) -> bool { *n == 0 }
+/// How many times a fold conflict may return one ticket by itself before it fails. A conflict is another ticket
+/// landing first, so this is far above the send-back limit.
+pub const MAX_FOLD_RETURNS: u8 = 10;
 /// One send-back: who asked (the input), when (the revision), from which step to which, on which run, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendBack { pub id: String, pub revision: u64, pub run: String, pub from: String, pub to: String, pub reason: String }
@@ -336,6 +352,34 @@ impl Item {
             StageKind::Run if self.group_of.is_some() && reason.starts_with(PROCESS_LIMIT_WAIT) => Some(reason),
             _ => None,
         }
+    }
+
+    /// Send-backs that count toward the limit: a person's send-back for a fold conflict does not.
+    pub fn counted_send_backs(&self) -> usize {
+        self.sent_back.len().saturating_sub(self.fold_returned.as_ref().map_or(0, |f| usize::from(f.send_backs)))
+    }
+
+    /// Plain words for a ticket that is back in the landing queue after its fold conflicted with main.
+    pub fn fold_return_note(&self) -> Option<&'static str> {
+        (self.fold_returned.is_some() && matches!(self.phase, Phase::WaitingJoin | Phase::Joined))
+            .then_some("Waiting to land again after a conflict with main. It goes first once it is queued.")
+    }
+
+    /// Count a return for a fold conflict. Past MAX_FOLD_RETURNS it fails at `build` with the conflict named, and
+    /// answers true (ov-1542).
+    pub(crate) fn count_fold_return(&mut self, build: usize, conflict: &str) -> bool {
+        let returns = self.fold_returned.get_or_insert_with(FoldReturned::default).returns;
+        if returns < MAX_FOLD_RETURNS {
+            if let Some(f) = &mut self.fold_returned { f.returns = returns + 1; }
+            return false;
+        }
+        self.stage = build;
+        self.brief = Some(conflict.to_owned());
+        let cause = format!("Landing conflicted with main {MAX_FOLD_RETURNS} times in a row. The last conflict: {conflict}");
+        self.failure = Some(cause.clone());
+        self.phase = Phase::Failed;
+        self.reason = Some(format_reason(&self.definition.stages[build].id, &cause, None));
+        true
     }
 
     pub fn landing_timeout(&self) -> Option<&str> {

@@ -22,6 +22,14 @@ pub(super) fn advance(next: &mut State, input: &Input, effects: &mut Vec<Effect>
     {
         ready_ids[..=index].rotate_right(1);
     }
+    // A group carrying a ticket whose fold conflicted lands before groups that queued later (ov-1542).
+    // The sort is stable, so a red-main fix keeps its place and the rest stay oldest first.
+    ready_ids.sort_by_key(|id| {
+        let first = next.waiting_red_main_landing().is_some_and(|(red, _)| red == id);
+        let returned = next.items.get(id).is_some_and(|g| g.group_of.is_some()
+            && g.members.iter().any(|m| next.items.get(&m.item).is_some_and(|t| t.fold_returned.is_some())));
+        (!first, !returned)
+    });
     for id in ready_ids {
         let mut item = next.items.remove(&id).ok_or(Refusal::Missing)?;
         // Earlier eligible items may have acquired this resource during this sweep.

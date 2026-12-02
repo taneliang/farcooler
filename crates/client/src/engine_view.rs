@@ -342,6 +342,7 @@ impl Projection<'_> {
             self.stops.get(owner).filter(|stop| stop.run == item.run).map(|stop| stop.text.clone())
         }).or_else(|| item.reason.as_ref().filter(|_| phase == Phase::Failed).cloned());
         let reason = item.queue_hold.as_ref().map(|hold| hold.reason.clone())
+            .or_else(|| item.fold_return_note().map(str::to_owned))
             .or_else(|| reason(item, step, &phase, state, position, style))
             .filter(|reason| Some(reason) != failure.as_ref() && !(phase == Phase::Failed && failure.is_some()));
         let current_failure = matches!(phase, Phase::Failed | Phase::Uncertain | Phase::Blocked | Phase::WaitingSlot);
@@ -349,6 +350,7 @@ impl Projection<'_> {
             .and_then(|text| text.lines().find(|line| !line.trim().is_empty())).map(str::to_owned);
         let status = match (queue.map(|q| q.pool.as_str()), &phase) {
             (Some("agent"), Phase::WaitingSlot) => style.label("Waiting for an agent slot"),
+            _ if item.fold_return_note().is_some() => style.label("Waiting to land again after a conflict with main"),
             _ => status(&phase, Some(step), style),
         };
         let review = match (&step.kind, &phase) {
@@ -362,7 +364,7 @@ impl Projection<'_> {
         };
         let send_backs = (!item.definition.is_ticket()).then(|| {
             let limit = item.definition.send_back_limit();
-            let used = u8::try_from(item.sent_back.len()).unwrap_or(u8::MAX);
+            let used = u8::try_from(item.counted_send_backs()).unwrap_or(u8::MAX);
             let label = |id: &str| item.definition.stages.iter().find(|s| s.id == id)
                 .map_or_else(|| id.to_owned(), |stage| stage_name(stage, style));
             SendBacks { limit, remaining: limit.saturating_sub(used), history: item.sent_back.iter().map(|b| SendBack {
@@ -555,6 +557,20 @@ mod tests {
         let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
         assert_eq!(ticket.summary.as_deref(), Some(why));
         assert_eq!(ticket.reason.as_deref(), Some(why));
+    }
+
+    #[test]
+    fn a_ticket_returned_by_a_fold_conflict_says_it_waits_to_land_again() {
+        let mut state = State::empty("w".into(), 1);
+        let definition = Definition::coding();
+        enqueue(&mut state, "ov-1", &definition);
+        let item = state.items.get_mut("ov-1").unwrap();
+        item.phase = Phase::WaitingJoin;
+        item.fold_returned = Some(farcooler_workflow::FoldReturned::default());
+        let view = project(&state, Some(&definition), &Places::default(), &BTreeMap::new(), None, Style::Apple);
+        let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
+        assert_eq!(ticket.status, "Waiting to Land Again After a Conflict with Main");
+        assert!(ticket.reason.as_deref().unwrap().starts_with("Waiting to land again after a conflict with main."));
     }
 
     #[test]

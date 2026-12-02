@@ -15,7 +15,7 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
-        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), brief: None, follows: None, followers: Vec::new(),
+        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(),
     }
 }
 #[path = "model_reducer.rs"]
@@ -802,7 +802,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
-                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), brief: None, follows: None, followers: Vec::new() });
+                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new() });
                             gid
                         }
                     };
@@ -895,7 +895,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     let stage = &item.definition.stages[item.stage];
                     let refused = |cause: &str| Refusal::SendBackRefused(format_reason(&stage.id, cause, None));
                     let limit = item.definition.send_back_limit();
-                    if item.sent_back.len() >= usize::from(limit) {
+                    let fold = item.fold_returned.is_some();
+                    if !fold && item.counted_send_backs() >= usize::from(limit) {
                         return Err(refused(&format!("The send-back limit of {limit} has been reached.")));
                     }
                     if stage.limit > 0 && item.back_edges.get(&stage.id).copied().unwrap_or(0) >= stage.limit {
@@ -911,6 +912,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     }
                     item.sent_back.push(SendBack { id: input.id.clone(), revision: input.expected_revision, run: item.run.clone(),
                         from: item.definition.stages[item.stage].id.clone(), to: item.definition.stages[to].id.clone(), reason: reason.clone() });
+                    if let Some(f) = &mut item.fold_returned { f.returns = 0; f.send_backs = f.send_backs.saturating_add(1); }
                     item.brief = Some(reason.clone());
                     item.failure = None;
                     item.reason = None;
@@ -1018,6 +1020,12 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 .position(|s| s.kind == StageKind::Build).map(|build| (reason, build))) {
                 // A stale base is integration work, not a rejected review. It spends no back edge or iteration.
                 // Queue like other join returns; enter() still enforces dependencies, resources and approval.
+                // Another ticket landing first is no fault of this one: it lands ahead of later tickets once
+                // rebuilt (ov-1542), and fails only after MAX_FOLD_RETURNS conflicts in a row.
+                if ticket.count_fold_return(build, reason) {
+                    next.items.insert(member.item, ticket);
+                    continue;
+                }
                 ticket.brief = Some(reason.clone());
                 ticket.candidate = None;
                 ticket.stage = build;

@@ -50,6 +50,7 @@ fn every_field_set() -> Value {
         "moved": ["build"], "resume_after_stop": true, "held_from": "Running", "startup_relaunched": true,
         "tree": { "name": "n", "branch": "b", "path": "/p", "base": "0123456789012345678901234567890123456789" },
         "sent_back": [{ "id": "i", "revision": 1, "run": "r", "from": "gate-0", "to": "build", "reason": "why" }],
+        "fold_returned": { "returns": 1, "send_backs": 1 },
     });
     let more = json!({
         "restart": "restart-input", "reuse_checkout": true, "carried_progress": true, "reason": "gate: failed", "stopped_from": "stopped-run",

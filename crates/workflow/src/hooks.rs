@@ -115,7 +115,7 @@ pub(crate) fn fire(item: &mut Item, id: &str, input: &Input, point: HookPoint,
                 if item.retries < item.definition.execution_limits().retries || item.refused_launch == Some(item.fence) {
                     moves.push("retry");
                 }
-                if item.sent_back.len() < usize::from(item.definition.send_back_limit())
+                if (item.fold_returned.is_some() || item.counted_send_backs() < usize::from(item.definition.send_back_limit()))
                     && item.definition.stages[..=item.stage].iter().rev().take_while(|s| !lands(&s.kind))
                         .any(|s| s.kind == StageKind::Build) { moves.push("send_back"); }
             }

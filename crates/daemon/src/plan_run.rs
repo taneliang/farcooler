@@ -37,6 +37,7 @@ pub fn run_of(state: &State, key: &str) -> Option<pb::TicketRun> {
         gate: gate.into(),
         gate_principal: principal,
         reason: disk_wait.map(str::to_owned).or_else(|| item.failed_reason())
+            .or_else(|| item.fold_return_note().map(str::to_owned))
             .or_else(|| {
                 let group = state.items.get(item.grouped_in.as_ref()?)?;
                 group.failed_reason().or_else(|| group.failure.clone())

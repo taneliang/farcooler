@@ -56,6 +56,7 @@ pub const ITEM_FIELDS: &[(&str, Decision)] = &[
     ("resume_after_stop", Decision::Refused("a move to another model is still stopping its agent")),
     ("tree", Decision::Mapped("coding data tree")),
     ("sent_back", Decision::Mapped("closed visits ending sent, with the reason")),
+    ("fold_returned", Decision::Dropped("it only orders the landing queue and keeps a conflict off the send-back count; the pipeline has its own returns")),
     ("brief", Decision::Mapped("Token::brief")),
     ("follows", Decision::Refused("the pipeline has no followers yet (ov-1266 report, item 15)")),
     ("followers", Decision::Refused("the pipeline has no followers yet (ov-1266 report, item 15)")),
