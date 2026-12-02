@@ -1,0 +1,4 @@
+$ node synced.mjs make state.json app.canary.farcooler.com
+{"made":"PTzLIwSWfR0kIhVkRIpbM+Y3zzbtVw9yZlgiRF3zS6A="}
+$ node synced.mjs replace state.json
+{"before":["PTzLIwSWfR0kIhVkRIpbM+Y3zzbtVw9yZlgiRF3zS6A="],"made":"cCzGzVXMUIjbiJKASIi2n9cDYZIkoE0VdFo+mwun4Ig=","after":["cCzGzVXMUIjbiJKASIi2n9cDYZIkoE0VdFo+mwun4Ig="],"oldStillHeld":false}

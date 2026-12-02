@@ -1,0 +1,13 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running tests/ov1589_synced_sshd.rs ($CARGO_TARGET_DIR/debug/build/farcooler-web/6c0c3c7c2e119566/out/ov1589_synced_sshd-6c0c3c7c2e119566)
+running 1 test
+enrolled line (profile A): sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBPNIsrIRwYKzkTf4BtDa/0uK6ZbG48a73BKBMO001iQ9sivWglje4bDte0a3xN0y+aWcchErQKslQWQDDyVcpBsAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t profile-a
+profile B answered PRF: false
+profile B flags 00011101 counter 2
+sshd: debug1: userauth-request for user <user> service ssh-connection method publickey [preauth]
+sshd: debug1: userauth_pubkey: publickey test pkalg sk-ecdsa-sha2-nistp256@openssh.com pkblob ECDSA-SK SHA256:MmuIYFwZQfq2FRvMFy2QoqRi1p5HhKWqeTT9wQVO9NA [preauth]
+sshd: Postponed publickey for <user> from 127.0.0.1 port 52033 ssh2 [preauth]
+sshd: debug1: userauth-request for user <user> service ssh-connection method publickey [preauth]
+sshd: Accepted publickey for <user> from 127.0.0.1 port 52033 ssh2: ECDSA-SK SHA256:MmuIYFwZQfq2FRvMFy2QoqRi1p5HhKWqeTT9wQVO9NA
+test ov1589_profile_b_signs_in_with_the_line_profile_a_enrolled ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.41s

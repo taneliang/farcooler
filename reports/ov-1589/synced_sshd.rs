@@ -1,10 +1,14 @@
 //! ov-1589 research: does a runner's sshd admit browser B, which has only the
 //! synced copy of the passkey browser A enrolled? Not part of CI: copy it to
-//! crates/web/tests/ and run with
+//! crates/web/tests/, copy synced.mjs into services/web/ (so it finds
+//! playwright-core), and from crates/web run
 //!
-//!   OV1589_STATE=<state.json> OV1589_HARNESS=<synced.mjs> cargo test --test ov1589_synced_sshd -- --nocapture
+//!   OV1589_STATE=<state.json> OV1589_HARNESS=<services/web/synced.mjs> CHROME_PATH=<chromium> \
+//!     cargo test --test ov1589_synced_sshd -- --nocapture
 //!
-//! after `node synced.mjs make <state.json> <rpId>`. The authorized_keys line
+//! after `node synced.mjs make <state.json> app.canary.farcooler.com`. Put an
+//! arm64 `node` first on PATH: the test spawns `node`, and an x86_64 one fails
+//! there with "Bad CPU type in executable". The authorized_keys line
 //! is made from profile A's SPKI, exactly as an enrollment writes it; every
 //! signature comes from Chromium's WebAuthn stack in profile B.
 
