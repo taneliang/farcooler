@@ -46,7 +46,7 @@ struct RunnerTeamTests {
         var registerAnswer: Result<DirectoryReply, AccountError> = .success(
             DirectoryReply(status: 200, body: ["runner": "r", "team": "team-personal", "token": RunnerTeamTests.token]))
 
-        init(status: String = "paired · relay https://relay.test") throws {
+        init(status: String = "paired · relay https://relay.test", webLinkRefused: Int = 0) throws {
             dir = FileManager.default.temporaryDirectory.appendingPathComponent("ov528-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let proof = #"{"install":"i1","runnerKey":"ssh-ed25519 AAAA","relay":"https://relay.test","issuedAt":1790000000000,"proof":"SIG"}"#
@@ -57,6 +57,7 @@ struct RunnerTeamTests {
                 case "$*" in
                 *sign-registration*|*"runner claim"*) cat '\(dir.path)/proof.json' ;;
                 *"push pair"*) cat > '\(dir.path)/stdin' ;;
+                *"--json status"*) echo '{"webLinkRefused":\(webLinkRefused)}' ;;
                 *"push status"*) echo '\(status)' ;;
                 *"push forget"*) echo forgotten ;;
                 esac
@@ -134,6 +135,25 @@ struct RunnerTeamTests {
         defer { unpaired.clean() }
         await unpaired.runners.refreshLocalPairing()
         #expect(unpaired.runners.localPaired == false)
+    }
+
+    /// ov-1582: a runner paired the old way is refused for web sessions with
+    /// 403 "not a runner", and the only trace was a line in the daemon's log.
+    @Test func aRunnerTheRelayRefusedForWebSessionsSaysSoAndNamesTheFix() async throws {
+        let refused = try Scratch(webLinkRefused: 403)
+        defer { refused.clean() }
+        await refused.runners.refreshLocalPairing()
+        #expect(refused.runners.localWebRefusal == 403)
+        let note = try #require(Runners.webRefusalNote(refused.runners.localWebRefusal))
+        #expect(note.contains("Add to Team…"))
+        #expect(note.contains("older way"))
+        let fine = try Scratch()
+        defer { fine.clean() }
+        await fine.runners.refreshLocalPairing()
+        #expect(fine.runners.localWebRefusal == 0)
+        #expect(Runners.webRefusalNote(0) == nil)
+        #expect(Runners.webRefusal(inStatusJSON: "Welcome\n{\"webLinkRefused\":403}") == 403)
+        #expect(Runners.webRefusal(inStatusJSON: "{}") == 0)
     }
 
     @Test func aBannerBeforeStatusDoesNotPassForPairedAndNeitherLineIsUnknown() {

@@ -43,6 +43,11 @@ final class Runners: ObservableObject {
     /// run. Not stored: `push status` is the authority and answers in a moment.
     @Published private(set) var localPaired: Bool?
 
+    /// The status the relay last refused this Mac's runner's web-session
+    /// token with (`Host.web_link_refused`), 0 when it hasn't (ov-1582). 403 is
+    /// a runner paired the old way, which no browser can reach.
+    @Published private(set) var localWebRefusal = 0
+
     /// For tests. A stand-in for the `farcooler` binary, so the arguments and
     /// stdin a pairing really sends can be read back from a file.
     var executableForTesting: String?
@@ -231,6 +236,32 @@ final class Runners: ObservableObject {
         let result = await CLI.run(["push", "status"], executable: executableForTesting, interpreter: interpreterForTesting)
         guard result.ok else { return }
         localPaired = Self.paired(inStatus: result.output)
+        // Whether the relay lets the web reach it. A runner too old to say
+        // answers nothing, which reads as not refused.
+        let status = await CLI.run(["--json", "status"], executable: executableForTesting, interpreter: interpreterForTesting)
+        if status.ok { localWebRefusal = Self.webRefusal(inStatusJSON: status.output) }
+    }
+
+    /// `status --json`'s `webLinkRefused`, from the first `{` so a login
+    /// shell's banner before it can't hide it. 0 when absent or unreadable.
+    static func webRefusal(inStatusJSON output: String) -> Int {
+        guard let start = output.firstIndex(of: "{"),
+            let body = try? JSONSerialization.jsonObject(with: Data(output[start...].utf8)) as? [String: Any]
+        else { return 0 }
+        return body["webLinkRefused"] as? Int ?? 0
+    }
+
+    /// What to tell a person whose runner the relay refused for web sessions:
+    /// what is wrong in their words, and the menu item that fixes it. Nil
+    /// when nothing was refused.
+    static func webRefusalNote(_ status: Int) -> String? {
+        switch status {
+        case 0: return nil
+        case 403:
+            return "The web can’t reach this runner yet. It was paired an older way, so the relay doesn’t list it. Choose Add to Team… from its bell menu to register it."
+        default:
+            return "The relay refused this runner’s sign-in with \(status), so the web can’t reach it. Choose Add to Team… from its bell menu to sign it in again."
+        }
     }
 
     /// `push status`'s answer, from its last line that says either thing, so a

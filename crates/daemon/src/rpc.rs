@@ -867,6 +867,7 @@ impl Rpc {
                     svc.claude_key_exports_for(&self.peer),
                 );
                 host.caller_key_fingerprint = caller_key;
+                host.web_link_refused = crate::web_door::refused();
                 Ok(result::Value::Host(host))
             }
 

@@ -10,6 +10,7 @@
 //! redialed with backoff; sessions already up keep running, since their bytes
 //! go peer to peer and only their trickle used the socket.
 
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -68,20 +69,27 @@ pub enum Closed {
 }
 
 /// Keep the socket up for as long as the runner runs. `pairing` is asked
-/// before every dial; `out` is what `door` sends. Never returns.
-pub async fn run(pairing: impl Fn() -> Option<Pairing>, door: Door, mut out: mpsc::Receiver<Outbound>) {
+/// before every dial; `out` is what `door` sends. `refused` holds the status
+/// of the relay's last refusal while there is one (0 otherwise), so the
+/// daemon can say so where a person looks (ov-1582). Never returns.
+pub async fn run(pairing: impl Fn() -> Option<Pairing>, door: Door, mut out: mpsc::Receiver<Outbound>, refused: &AtomicU16) {
     let mut backoff = Duration::from_secs(1);
     loop {
         let Some(p) = pairing() else {
-            drain_for(&mut out, UNPAIRED_WAIT).await;
+            refused.store(0, Ordering::Relaxed);
+            drain_for(&mut out, UNPAIRED_WAIT, || false).await;
             continue;
         };
         let started = std::time::Instant::now();
-        let closed = connect_once(&p, &door, &mut out).await;
+        let closed = connect_once(&p, &door, &mut out, refused).await;
         let wait = match closed {
             Closed::Refused(status) => {
                 tracing::warn!(status, "the relay refused this runner's token for web sessions");
-                REFUSED_WAIT
+                refused.store(status, Ordering::Relaxed);
+                // Over as soon as the runner is paired again (Add Runner
+                // saves a new token), not only at the end of the wait.
+                drain_for(&mut out, REFUSED_WAIT, || pairing().is_none_or(|now| now != p)).await;
+                continue;
             }
             Closed::Dropped => {
                 if started.elapsed() > Duration::from_secs(60) {
@@ -92,24 +100,27 @@ pub async fn run(pairing: impl Fn() -> Option<Pairing>, door: Door, mut out: mps
                 wait
             }
         };
-        drain_for(&mut out, wait).await;
+        drain_for(&mut out, wait, || false).await;
     }
 }
 
 /// Wait, dropping what sessions send meanwhile: with no socket there is
-/// nowhere to send it, and a stale candidate is worse than none.
-async fn drain_for(out: &mut mpsc::Receiver<Outbound>, wait: Duration) {
+/// nowhere to send it, and a stale candidate is worse than none. Returns
+/// early once `done` says so, which it is asked every few seconds.
+async fn drain_for(out: &mut mpsc::Receiver<Outbound>, wait: Duration, done: impl Fn() -> bool) {
     let until = tokio::time::Instant::now() + wait;
+    let mut look = tokio::time::interval(Duration::from_secs(5));
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(until) => return,
+            _ = look.tick() => if done() { return },
             m = out.recv() => if m.is_none() { tokio::time::sleep_until(until).await; return },
         }
     }
 }
 
 /// One connection, from dial to close.
-pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Outbound>) -> Closed {
+pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Outbound>, refused: &AtomicU16) -> Closed {
     let Some(url) = socket_url(&p.relay) else {
         tracing::warn!(relay = %p.relay, "the relay address is not https; no web sessions");
         return Closed::Refused(0);
@@ -135,6 +146,7 @@ pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Out
         }
         Err(_) => return Closed::Dropped,
     };
+    refused.store(0, Ordering::Relaxed);
     tracing::info!("listening for web sessions through the relay");
     let (mut tx, mut rx) = ws.split();
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);

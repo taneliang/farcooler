@@ -144,6 +144,8 @@ pub fn host(
         // Whose key this caller came in with: `host.get` fills it for the
         // caller's own line (ov-818). Empty here.
         caller_key_fingerprint: String::new(),
+        // Filled in by the caller that holds the link's state (ov-1582).
+        web_link_refused: 0,
     }
 }
 

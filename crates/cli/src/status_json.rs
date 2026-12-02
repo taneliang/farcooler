@@ -47,6 +47,9 @@ pub(crate) fn status_json(
         // Whether this runner's task notices reach the owner's devices as
         // pushes (ov-94): the Mac then leaves them to the push.
         "pushPaired": host.push_paired,
+        // The status the relay refused this runner's web-session token with
+        // (ov-1582): 403 is a runner paired the old way. 0 when it has not.
+        "webLinkRefused": host.web_link_refused,
         // Which agents the runner can start, by program name (ov-205). Null
         // from a runner too old to say, whose empty list means nothing.
         "agentsFound": capabilities

@@ -1356,6 +1356,13 @@ message Host {
   // whose key is refused later counts the refusal only when it was this key
   // that was offered and refused.
   string caller_key_fingerprint = 20;
+  // The HTTP status the relay last answered this runner's web-session socket
+  // with when it refused the token (ov-1582): 403 is a runner paired the old
+  // way, which the relay's directory has no row for, so no browser can reach it
+  // until Add Runner registers it. 401 is a token the relay no longer knows.
+  // 0 while the socket is up, never refused, or from a runner from before. The
+  // status only; never the token.
+  uint32 web_link_refused = 21;
 }
 
 // One extra read-only folder (ov-232).

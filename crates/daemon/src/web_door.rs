@@ -60,6 +60,14 @@ impl farcooler_rtc::Enrollment for FenceEnrollment {
 /// Overrides which STUN and TURN hosts the relay may point web sessions at.
 pub const ICE_HOSTS_VAR: &str = "FARCOOLER_RTC_ICE_HOSTS";
 
+/// The status the relay last refused this runner's token with, 0 while it
+/// hasn't (ov-1582). `Host.web_link_refused` carries it to the apps.
+static REFUSED: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+pub fn refused() -> u32 {
+    REFUSED.load(std::sync::atomic::Ordering::Relaxed).into()
+}
+
 /// Start answering web sessions for this runner. Never fails: a runner with
 /// no pairing simply dials nothing until it has one.
 pub fn start(service: &crate::service::Service) -> Door {
@@ -74,12 +82,13 @@ pub fn start(service: &crate::service::Service) -> Door {
         tracing::info!(hosts = ?config.ice_hosts, "web sessions use the ICE servers named in {ICE_HOSTS_VAR}");
     }
     let door = Door::new(config, enrollment, out_tx);
+    let door_for_link = door.clone();
     let runtime = crate::paths::runtime_dir().ok();
     let pairing = move || {
         let p = crate::push::Pairing::load_in(runtime.as_deref()?)?;
         Some(Pairing { relay: p.relay, token: p.token })
     };
-    tokio::spawn(farcooler_rtc::link::run(pairing, door.clone(), out_rx));
+    tokio::spawn(async move { farcooler_rtc::link::run(pairing, door_for_link, out_rx, &REFUSED).await });
     door
 }
 
