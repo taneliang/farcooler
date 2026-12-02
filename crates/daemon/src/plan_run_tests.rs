@@ -181,7 +181,7 @@ fn a_ticket_waiting_to_land_again_after_a_fold_conflict_says_so_on_the_plan() {
     let mut state = state_with("ov-1497", false);
     let item = state.items.get_mut("ov-1497").unwrap();
     item.phase = Phase::WaitingJoin;
-    item.fold_returned = Some(farcooler_workflow::FoldReturned::default());
+    item.fold_returned = Some(farcooler_workflow::FoldReturned { first: true, ..Default::default() });
     let reason = run_of(&state, "ov-1497").unwrap().reason.unwrap();
     assert!(reason.starts_with("Waiting to land again after a conflict with main"), "{reason}");
 }

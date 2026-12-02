@@ -38,20 +38,9 @@ impl Log {
     }
     fn pass(&mut self, item: &str) -> Transition { let e = self.evidence(item); self.outcome(item, Outcome::Passed(e)) }
     fn reject(&mut self, item: &str) -> Transition { let e = self.evidence(item); self.outcome(item, Outcome::Rejected(e)) }
-    fn label(&mut self, item: &str, label: &str) -> Transition {
-        let e = self.evidence(item); self.outcome(item, Outcome::Labeled(label.into(), e))
-    }
     fn queue(&mut self, item: &str) -> Transition { self.run(Command::Queue { item: item.into() }, Grant::Controller) }
     fn stage(&self, item: &str) -> String {
         let i = &self.state.items[item]; i.definition.stages[i.stage].id.clone()
-    }
-    /// Run a ticket until it waits at its join step.
-    fn join_group(&mut self, item: &str) {
-        self.enqueue(item, ticket());
-        while self.state.items[item].phase != Phase::WaitingJoin { self.pass(item); }
-    }
-    fn groups(&self) -> Vec<(&String, &Item)> {
-        self.state.items.iter().filter(|(_, i)| i.group_of.is_some()).collect()
     }
     fn group_of(&self, member: &str) -> String { self.state.items[member].grouped_in.clone().unwrap() }
     fn replay_digest(&self) -> String {
@@ -84,14 +73,6 @@ fn ticket() -> Definition {
     d.groups.insert("landing".into(), GroupDef { limit: Some(2), exclusive: "ref:origin:main".into(), steps: vec![base, fold, gate] });
     d
 }
-/// Base passes, the fold makes `result`, the gate passes it: the group is done.
-fn finish_with(log: &mut Log, group: &str, result: &str) -> Transition {
-    log.pass(group);
-    let e = Evidence { candidate: result.into(), ..log.evidence(group) };
-    log.outcome(group, Outcome::Passed(e));
-    log.pass(group)
-}
-fn pass_group(log: &mut Log, group: &str, steps: usize) { for _ in 0..steps { log.pass(group); } }
 fn verb(id: &str, kind: StageKind) -> Stage { let mut s = action(id); s.kind = kind; s }
 /// The batched push as a group of verbs with no routes at all: every label but `passed` falls to `Fail`.
 fn verb_ticket() -> Definition {
@@ -134,7 +115,7 @@ fn a_ticket_returned_by_a_fold_conflict_lands_ahead_of_groups_queued_later() {
     let first = verb_group(&mut log, verb_ticket());
     // Another ticket takes the landing target while "a" rebuilds, and two more queue behind it.
     conflict(&mut log, &first, &["state.rs"]);
-    assert!(log.state.items["a"].fold_returned.is_some());
+    assert!(log.state.items["a"].goes_first());
     for name in ["x", "b", "c"] {
         log.enqueue(name, verb_ticket());
         while log.state.items[name].phase != Phase::WaitingJoin { log.pass(name); }
@@ -196,15 +177,43 @@ fn fold_conflicts_spend_no_send_back_and_fail_only_past_their_own_limit_naming_t
     let reason = ticket.failed_reason().unwrap();
     assert!(reason.contains("coding_native.rs") && reason.contains("state.rs"), "{reason}");
     assert!(reason.contains(&format!("{MAX_FOLD_RETURNS} times")), "{reason}");
-    // The orchestrator restarts it by hand: the default limit is 3, and a conflict is not counted against it.
+    // The orchestrator restarts it by hand: that one send-back answers the conflict, so it spends none of the limit.
+    log.run(Command::SendBack { item: "a".into(), reason: "Rebase onto main again.".into() }, Grant::Controller);
+    let ticket = &log.state.items["a"];
+    assert_eq!((ticket.sent_back.len(), ticket.counted_send_backs()), (1, 0));
+    assert!(ticket.goes_first(), "it still lands first once rebuilt");
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
+
+#[test]
+fn an_earlier_conflict_does_not_lift_the_send_back_limit_or_the_front_place() {
+    let mut log = Log::new();
+    let mut definition = verb_ticket();
+    definition.stages[3].limit = 0; definition.stages[3].routes.clear();
+    let group = verb_group(&mut log, definition);
+    conflict(&mut log, &group, &["state.rs"]);
+    assert!(log.state.items["a"].goes_first());
+    rebuild_and_queue(&mut log, "a");
+    // The gate rejects it: another reason, so the conflict no longer counts.
+    let group = log.group_of("a");
+    walk_to(&mut log, &group, "gate");
+    log.reject(&group);
+    let ticket = &log.state.items["a"];
+    assert_eq!(ticket.phase, Phase::Failed);
+    assert!(!ticket.goes_first());
+    assert_eq!(ticket.fold_return_note(), None);
     let limit = ticket.definition.send_back_limit();
-    for n in 1..=limit + 2 {
-        log.run(Command::SendBack { item: "a".into(), reason: "Rebase onto main again.".into() }, Grant::Controller);
-        let ticket = &log.state.items["a"];
-        assert_eq!(ticket.sent_back.len(), usize::from(n));
-        assert_eq!(ticket.counted_send_backs(), 0);
+    for _ in 0..limit {
+        log.run(Command::SendBack { item: "a".into(), reason: "Fix the gate.".into() }, Grant::Controller);
+        assert!(!log.state.items["a"].goes_first());
         while log.state.items["a"].phase != Phase::WaitingJoin { log.pass("a"); }
+        log.queue("a");
+        let group = log.group_of("a");
+        walk_to(&mut log, &group, "gate");
+        log.reject(&group);
     }
+    let refused = log.try_run(Command::SendBack { item: "a".into(), reason: "Fix it.".into() }, Grant::Controller);
+    assert!(matches!(refused, Err(Refusal::SendBackRefused(_))), "{refused:?}");
     assert_eq!(digest(&log.state), log.replay_digest());
 }
 

@@ -895,7 +895,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     let stage = &item.definition.stages[item.stage];
                     let refused = |cause: &str| Refusal::SendBackRefused(format_reason(&stage.id, cause, None));
                     let limit = item.definition.send_back_limit();
-                    let fold = item.fold_returned.is_some();
+                    let fold = item.fold_failed();
                     if !fold && item.counted_send_backs() >= usize::from(limit) {
                         return Err(refused(&format!("The send-back limit of {limit} has been reached.")));
                     }
@@ -912,7 +912,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     }
                     item.sent_back.push(SendBack { id: input.id.clone(), revision: input.expected_revision, run: item.run.clone(),
                         from: item.definition.stages[item.stage].id.clone(), to: item.definition.stages[to].id.clone(), reason: reason.clone() });
-                    if let Some(f) = &mut item.fold_returned { f.returns = 0; f.send_backs = f.send_backs.saturating_add(1); }
+                    if fold && let Some(f) = &mut item.fold_returned { f.returns = 0; f.failed = false; f.send_backs = f.send_backs.saturating_add(1); }
+                    else { item.clear_fold_return(); }
                     item.brief = Some(reason.clone());
                     item.failure = None;
                     item.reason = None;
@@ -1033,6 +1034,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 ticket.fence = ticket.fence.checked_add(1).ok_or(Refusal::Limit)?;
                 ticket.phase = Phase::Blocked;
             } else {
+                // Returned or ended for another reason than a conflict: no front place, no free send-back.
+                ticket.clear_fold_return();
                 if let Some(brief) = &gate_brief { ticket.brief = Some(brief.clone()); }
                 route(&mut ticket, &member.item, input, label, None, Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
                 if ticket.phase == Phase::Done && inherited.is_some() {

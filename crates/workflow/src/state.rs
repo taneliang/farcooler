@@ -205,13 +205,21 @@ pub struct GroupFailure {
     #[serde(default, skip_serializing_if = "is_false")]
     pub split: bool,
 }
-/// What a ticket has spent on fold conflicts (ov-1542): returns the engine made by itself since the last person's
-/// send-back, and the send-backs a person made for a conflict, which the send-back limit does not count.
+/// What a ticket has spent on fold conflicts (ov-1542). A conflict excuses only the return it caused: once the
+/// ticket is returned for any other reason, `first` and `returns` clear and the send-back limit binds again.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoldReturned {
+    /// Conflicts in a row that the engine has returned the ticket for by itself.
     pub returns: u8,
+    /// Send-backs a person made for a conflict, which the send-back limit does not count.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub send_backs: u8,
+    /// The last conflict has not been got past yet: the ticket lands ahead of later ones and says why it waits.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub first: bool,
+    /// The conflict failed the ticket, so the one send-back that restarts it spends none of the limit.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub failed: bool,
 }
 fn is_zero_u8(n: &u8) -> bool { *n == 0 }
 /// How many times a fold conflict may return one ticket by itself before it fails. A conflict is another ticket
@@ -361,18 +369,20 @@ impl Item {
 
     /// Plain words for a ticket that is back in the landing queue after its fold conflicted with main.
     pub fn fold_return_note(&self) -> Option<&'static str> {
-        (self.fold_returned.is_some() && matches!(self.phase, Phase::WaitingJoin | Phase::Joined))
+        (self.goes_first() && matches!(self.phase, Phase::WaitingJoin | Phase::Joined))
             .then_some("Waiting to land again after a conflict with main. It goes first once it is queued.")
     }
 
     /// Count a return for a fold conflict. Past MAX_FOLD_RETURNS it fails at `build` with the conflict named, and
     /// answers true (ov-1542).
     pub(crate) fn count_fold_return(&mut self, build: usize, conflict: &str) -> bool {
-        let returns = self.fold_returned.get_or_insert_with(FoldReturned::default).returns;
-        if returns < MAX_FOLD_RETURNS {
-            if let Some(f) = &mut self.fold_returned { f.returns = returns + 1; }
+        let f = self.fold_returned.get_or_insert_with(FoldReturned::default);
+        f.first = true;
+        if f.returns < MAX_FOLD_RETURNS {
+            f.returns += 1;
             return false;
         }
+        f.failed = true;
         self.stage = build;
         self.brief = Some(conflict.to_owned());
         let cause = format!("Landing conflicted with main {MAX_FOLD_RETURNS} times in a row. The last conflict: {conflict}");
@@ -381,6 +391,17 @@ impl Item {
         self.reason = Some(format_reason(&self.definition.stages[build].id, &cause, None));
         true
     }
+
+    /// Whether a fold conflict put this ticket at the front of the landing queue.
+    pub fn goes_first(&self) -> bool { self.fold_returned.as_ref().is_some_and(|f| f.first) }
+
+    /// The ticket was returned for a reason other than a fold conflict: it keeps no place at the front.
+    pub(crate) fn clear_fold_return(&mut self) {
+        if let Some(f) = &mut self.fold_returned { f.returns = 0; f.first = false; f.failed = false; }
+    }
+
+    /// Whether a send-back now answers a fold conflict that failed the ticket, so it spends none of the limit.
+    pub fn fold_failed(&self) -> bool { self.fold_returned.as_ref().is_some_and(|f| f.failed) }
 
     pub fn landing_timeout(&self) -> Option<&str> {
         self.failure.as_deref().filter(|why| why.starts_with(LANDING_CHECK_TIMEOUT))

@@ -566,7 +566,7 @@ mod tests {
         enqueue(&mut state, "ov-1", &definition);
         let item = state.items.get_mut("ov-1").unwrap();
         item.phase = Phase::WaitingJoin;
-        item.fold_returned = Some(farcooler_workflow::FoldReturned::default());
+        item.fold_returned = Some(farcooler_workflow::FoldReturned { first: true, ..Default::default() });
         let view = project(&state, Some(&definition), &Places::default(), &BTreeMap::new(), None, Style::Apple);
         let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
         assert_eq!(ticket.status, "Waiting to Land Again After a Conflict with Main");
