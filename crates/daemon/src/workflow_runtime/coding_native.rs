@@ -31,6 +31,16 @@ const VERDICT_QUIET: Duration = Duration::from_secs(1);
 /// the agent's last hook, whichever is later. Past it, the build has given up: its step fails and runs again in the
 /// same tree, which still holds the work.
 const UNFINISHED_QUIET: Duration = Duration::from_secs(30 * 60);
+/// How long a Claude build may sit at its prompt beside background shells before its turn is taken as over (ov-1583).
+/// Claude starts a new turn when a background shell exits, so a build can amend its candidate after a test run. A
+/// shell that never exits (ov-1580's until-grep wait loop held a committed build at its prompt for 35 minutes) must
+/// not hold the step: past this, the step ends and the hold ends the shells. Measured from the prompt's first idle
+/// read or the agent's last hook, whichever is later. Messages don't wait on it. A reviewer waits on its shells for
+/// its verdict, within the step's time limit.
+#[cfg(not(test))]
+pub(super) const SHELL_QUIET: Duration = Duration::from_secs(10 * 60);
+#[cfg(test)]
+pub(super) const SHELL_QUIET: Duration = Duration::from_secs(4);
 
 const FIRST_TOKENS_WITHIN: Duration = Duration::from_secs(3 * 60);
 pub(super) const BUILD_STARTUP_TIMEOUT: &str = "The builder produced no tokens within 3 minutes of launch.";
@@ -452,14 +462,14 @@ impl Exec {
                     if let Some(stop) = &mut claude_stop {
                         if verdict.is_some() { return Ok((true, hooks, None)); }
                         let now = clock.now();
-                        if !stop.idle(&tmux, &owner.pane, now, heard).await { continue; }
+                        let Some(settled) = stop.idle(&tmux, &owner.pane, now, heard, building.then_some(SHELL_QUIET)).await else { continue };
                         if unfinished.is_none() && building && self.unfinished_build(binding, &tree).await.ok().flatten().is_some() {
                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
                             unfinished = Some(now);
                             #[cfg(test)]
                             if let Some(waiting) = &self.native_unfinished_waiting { waiting.notify_one(); }
                         }
-                        let closing = unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
+                        let closing = settled && unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
                         match self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, closing).await? {
                             IdleDirection::Empty if closing => return Ok((true, hooks, None)),
                             IdleDirection::Submitted => {

@@ -11,18 +11,24 @@ use tokio::io::AsyncWriteExt;
 pub(super) struct ClaudeStop(Option<Duration>);
 
 impl ClaudeStop {
-    /// Claude at its prompt after Stop. Background shells beside an idle main loop don't count against it (ov-1583):
-    /// the ov-1580 builder committed and sat at its prompt beside a wait loop it had backgrounded, read as working for
-    /// 35 minutes. The engine ends such shells with the build. Background agents are work the turn waits on.
-    pub(super) async fn idle(&mut self, tmux: &farcooler_tmux::TmuxServer, pane: &str, now: Duration, heard: Duration) -> bool {
+    /// Claude at its prompt after Stop: `None` while it works or is redrawing, else whether its turn may be taken as
+    /// over. Background shells beside an idle main loop don't count as work (ov-1583): a message is typed in at once.
+    /// They hold the turn's end, since Claude starts a new turn when one exits: for `shell_quiet` if given (a build;
+    /// the hold ends any shell left past it), else until they exit (a reviewer waiting on a test run for its verdict,
+    /// bounded by the step's time limit). Background agents are work the turn waits on.
+    pub(super) async fn idle(&mut self, tmux: &farcooler_tmux::TmuxServer, pane: &str, now: Duration, heard: Duration,
+        shell_quiet: Option<Duration>) -> Option<bool> {
+        use farcooler_core::activity::Background;
         static ACTIVITY: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(Registry::built_in);
-        if !tmux.capture_screen(pane).await.is_ok_and(|screen| ACTIVITY.classify_main("claude", &screen) == AgentActivity::Idle
-            && ACTIVITY.background_work("claude", &screen) != farcooler_core::activity::Background::Agents) {
+        let background = tmux.capture_screen(pane).await.ok().and_then(|screen| (ACTIVITY.classify_main("claude", &screen)
+            == AgentActivity::Idle).then(|| ACTIVITY.background_work("claude", &screen)));
+        let Some(background) = background.filter(|work| *work != Background::Agents) else {
             self.0 = None;
-            return false;
-        }
+            return None;
+        };
         // Let Claude redraw after Stop and start a new turn when a background shell exits.
-        now.saturating_sub((*self.0.get_or_insert(now)).max(heard)) >= Duration::from_millis(500)
+        let quiet = now.saturating_sub((*self.0.get_or_insert(now)).max(heard));
+        (quiet >= Duration::from_millis(500)).then(|| background == Background::None || shell_quiet.is_some_and(|hold| quiet >= hold))
     }
 }
 
