@@ -29,6 +29,9 @@ export interface ShellOptions {
   /// How long `directory/me` takes to answer, in ms, asked on each request: a
   /// slow relay or link, for the start screen's count (ov-869).
   meDelay?: () => number
+  /// The account's devices `directory/me` lists, asked on each request: none
+  /// when not given. A web passkey's shows as an sk-ecdsa `keyA`.
+  devices?: () => unknown[]
 }
 
 export function shellHandler(dist: (path: string) => Uint8Array | null, reports: Reports, options: ShellOptions = {}) {
@@ -57,7 +60,7 @@ export function shellHandler(dist: (path: string) => Uint8Array | null, reports:
     if (path === '/api/relay/directory/me') {
       const delay = options.meDelay?.() ?? 0
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
-      return withHeaders(JSON.stringify({ user: { id: 'acct-test', email: 'owner@example.com' } }), 200, { 'content-type': 'application/json' })
+      return withHeaders(JSON.stringify({ user: { id: 'acct-test', email: 'owner@example.com' }, devices: options.devices?.() ?? [] }), 200, { 'content-type': 'application/json' })
     }
     // The relay's device directory and sealed-reply routes the enroll flow calls
     // (ov-771), as far as the page can tell: a challenge it minted, a

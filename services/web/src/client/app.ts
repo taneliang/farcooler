@@ -65,7 +65,7 @@ import { type RecoveryPresenter, type RecoveryView, SavedCopies } from './saved-
 import { StartWatch } from './start'
 import { dial, type Path, type RunnerConn } from './tunnel'
 import { RunnerDialer } from './runner-dial'
-import { b64url, deriveKeys, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
+import { b64url, deriveKeys, fromB64url, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -163,6 +163,13 @@ interface Session {
   vault?: { key: CryptoKey; uv: boolean }
   copyWork?: Promise<void>
   signingOut?: boolean
+  /// The account's sealed copies, when this browser has no passkey of its own
+  /// yet: their credential ids are the passkeys Make Passkey mustn't replace.
+  vaults: Vault[]
+  /// How many web passkeys the account has registered as devices, revoked
+  /// ones aside. A new passkey may replace one of these without this page
+  /// knowing its id, so the screen says so first (ov-1596).
+  passkeyDevices: number
 }
 
 // MARK: The sealed copy
@@ -269,6 +276,13 @@ async function restoreWith(session: Session, vaults: Vault[], migrated: boolean)
   else void firstScreen(session)
 }
 
+/// How many of `devices` (`directory/me`'s) are web passkeys still on the
+/// account: an sk-ecdsa Key A, which only a passkey has here.
+function passkeyDevices(devices: unknown): number {
+  if (!Array.isArray(devices)) return 0
+  return devices.filter(d => typeof d?.keyA === 'string' && d.keyA.startsWith('sk-ecdsa-sha2-nistp256@openssh.com ') && d.state !== 'revoked').length
+}
+
 /// The account's sealed copies, or none when the relay has none or can't say.
 async function listCopies(): Promise<Vault[]> {
   const answer = await relayRaw('web/vault').catch(() => null)
@@ -279,32 +293,84 @@ async function listCopies(): Promise<Vault[]> {
 // MARK: The passkey
 
 /// Ask for this browser's passkey, from a button.
+///
+/// A passkey made here under this account's user handle replaces any the
+/// browser's password manager already holds for it, and a synced one is then
+/// gone from every browser using it, with each runner line enrolled for it
+/// (ov-1596). So Make Passkey never names a passkey the page knows by id
+/// (`exists` instead), and when the account has one it can't name, the screen
+/// says what a new one replaces before the person chooses it.
 function passkeyScreen(session: Session, migrated: boolean, notice = ''): void {
   const why = migrated ? 'Far Cooler now signs in to your runners with a passkey instead of a key kept in this site’s storage, so this browser needs adding again. ' : ''
+  const held = session.passkeyDevices > 0
   status(
     'Make a passkey for this browser',
     notice ||
-      `${why}Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner.`,
-    {
-      label: 'Make Passkey',
-      run: () =>
-        void makePasskey(rpId(), session.user, session.email).then(
-          async passkey => {
-            session.device.passkey = passkey
-            await saveDevice(session.device)
-            session.keyLine = keyLineOf(passkey)
-            void firstScreen(session)
-          },
-          e =>
-            passkeyScreen(
-              session,
-              migrated,
-              (e as Error).message === 'declined'
-                ? 'Far Cooler didn’t get a passkey. Select Make Passkey and follow your browser’s prompt.'
-                : 'This browser couldn’t make a passkey Far Cooler can use. Use a current version of Chrome, Safari, Edge or Firefox.',
-            ),
-        ),
-    },
+      (held
+        ? `${why}Your account already has a Far Cooler passkey. If this browser’s password manager holds it, a new passkey replaces it there, and your other browsers that use it stop connecting to your runners until you add them again.`
+        : `${why}Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner.`),
+    { label: held ? 'Make New Passkey' : 'Make Passkey', run: () => void makeAndKeep(session, migrated, knownPasskeys(session)) },
+    session.vaults.length ? () => restoreScreen(session, session.vaults, migrated) : undefined,
+    'Use Existing Passkey',
+  )
+}
+
+/// The account's passkeys this page can name: those with a sealed copy.
+function knownPasskeys(session: Session): Uint8Array[] {
+  const ids: Uint8Array[] = []
+  for (const vault of session.vaults) {
+    try {
+      ids.push(fromB64url(vault.credential))
+    } catch {
+      // Not an id this page can name; the relay checks its shape on save.
+    }
+  }
+  return ids
+}
+
+/// Make the passkey, excluding `exclude`, and keep it.
+async function makeAndKeep(session: Session, migrated: boolean, exclude: Uint8Array[]): Promise<void> {
+  let passkey: Passkey
+  try {
+    passkey = await makePasskey(rpId(), session.user, session.email, exclude)
+  } catch (e) {
+    const word = (e as Error).message
+    if (word === 'exists') return existsScreen(session, migrated)
+    return passkeyScreen(
+      session,
+      migrated,
+      word === 'declined'
+        ? 'Far Cooler didn’t get a passkey. Select Make Passkey and follow your browser’s prompt.'
+        : 'This browser couldn’t make a passkey Far Cooler can use. Use a current version of Chrome, Safari, Edge or Firefox.',
+    )
+  }
+  session.device.passkey = passkey
+  await saveDevice(session.device)
+  session.keyLine = keyLineOf(passkey)
+  void firstScreen(session)
+}
+
+/// The browser refused a new passkey because it already holds the account's:
+/// use that one. Replacing it is offered, behind a screen that says what it
+/// breaks, for a passkey that no longer works.
+function existsScreen(session: Session, migrated: boolean): void {
+  status(
+    'This browser already has your passkey',
+    'Your password manager already holds your Far Cooler passkey. Use it here, and your other browsers keep working. A new passkey would replace it, and every browser that uses it would stop connecting to your runners.',
+    { label: 'Use Passkey', run: () => void restoreWith(session, session.vaults, migrated) },
+    () => replaceScreen(session, migrated),
+    'Replace Passkey',
+  )
+}
+
+/// The one way to replace a passkey the page knows: asked, after saying what
+/// it costs.
+function replaceScreen(session: Session, migrated: boolean): void {
+  status(
+    'Replace your passkey?',
+    'Your password manager keeps one Far Cooler passkey for this account, and a new one takes its place. Your other browsers that use it stop connecting to your runners, and you’ll need to add each browser to your runners again.',
+    { label: 'Replace Passkey', run: () => void makeAndKeep(session, migrated, []) },
+    () => existsScreen(session, migrated),
   )
 }
 
@@ -1354,12 +1420,15 @@ async function start(watch: StartWatch): Promise<void> {
     email,
     user: await userHandle(account),
     dialer: runnerDialer(account, () => session.keyLine),
+    vaults: [],
+    passkeyDevices: passkeyDevices(me?.devices),
   }
   signedIn = session
   mountWebPush($<HTMLButtonElement>('web-push'), $('web-push-note'))
   // Nothing kept here, as after the browser cleared this site's storage: the
   // account's sealed copies, if it has any, bring it back with one touch.
   const vaults = device.passkey ? [] : await listCopies()
+  session.vaults = vaults
   watch.done()
   if (!device.passkey && vaults.length) restoreScreen(session, vaults, migrated)
   else if (!device.passkey) passkeyScreen(session, migrated)

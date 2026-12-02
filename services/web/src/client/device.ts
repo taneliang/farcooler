@@ -155,8 +155,8 @@ export async function userHandle(account: string): Promise<Uint8Array> {
 /// Make this browser's passkey, for `rpId` (crates/web's `rpId()`, this
 /// build's app host, never `location`), under `user` (`userHandle`, worked
 /// out beforehand so nothing is awaited between the click and the prompt). Call it from a click: Safari shows no
-/// prompt otherwise. Throws `declined`, or `no_passkey` when the browser can't
-/// make an ES256 passkey or won't say its public key.
+/// prompt otherwise. Throws `declined`, `exists` (above), or `no_passkey` when
+/// the browser can't make an ES256 passkey or won't say its public key.
 ///
 /// - `residentKey: 'required'`, so a later slice can find it without the
 ///   stored id (plan-763 slice 16).
@@ -165,7 +165,13 @@ export async function userHandle(account: string): Promise<Uint8Array> {
 /// - ES256 only: the one algorithm OpenSSH's sk keys have.
 /// - `prf`, so the passkey can give the keys back after this site's storage
 ///   is cleared (vault.ts, ov-779).
-export async function makePasskey(rpId: string, user: Uint8Array, email: string): Promise<Passkey> {
+/// - `exclude`, the account's passkeys this page knows by id (the sealed
+///   copies'). Under the same user handle, an authenticator that holds one of
+///   them would otherwise replace it, and with a synced passkey that breaks
+///   every other browser using it and each runner line enrolled for it
+///   (ov-1596). Holding one, the browser refuses instead: `exists`. Pass none
+///   only after the person has been told it replaces their passkey and asked.
+export async function makePasskey(rpId: string, user: Uint8Array, email: string, exclude: Uint8Array[]): Promise<Passkey> {
   let credential: PublicKeyCredential
   try {
     credential = (await navigator.credentials.create({
@@ -176,6 +182,7 @@ export async function makePasskey(rpId: string, user: Uint8Array, email: string)
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
         authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'discouraged' },
         attestation: 'none',
+        excludeCredentials: exclude.map(id => ({ type: 'public-key' as const, id: id as Uint8Array<ArrayBuffer> })),
         timeout: 120_000,
         // A security key answers PRF only for a credential made with it
         // (CTAP2 hmac-secret); a passkey manager ignores or grants it.
@@ -183,7 +190,7 @@ export async function makePasskey(rpId: string, user: Uint8Array, email: string)
       },
     })) as PublicKeyCredential
   } catch (e) {
-    throw new Error(declined(e) ? 'declined' : 'no_passkey')
+    throw new Error(e instanceof DOMException && e.name === 'InvalidStateError' ? 'exists' : declined(e) ? 'declined' : 'no_passkey')
   }
   const response = credential?.response as AuthenticatorAttestationResponse | undefined
   const spki = response?.getPublicKey?.()

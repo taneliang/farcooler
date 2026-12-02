@@ -1652,6 +1652,7 @@ jobs:
           WORK_VIEW_BIN="${CARGO_TARGET_DIR:-../../target}/debug/examples/work_view_bin" \
             node test/browser/board-check.mjs
       - run: node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+      - run: node test/browser/passkey-keep-check.mjs
       - run: node test/browser/sleep-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split
       # Which way a session reaches its runner, in all three engines (ov-1536):
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.
