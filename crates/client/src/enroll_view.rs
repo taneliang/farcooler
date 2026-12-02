@@ -26,6 +26,13 @@ pub enum Say {
     SetUp,
     SetUpRunner { name: String },
 
+    // An admin's "access" for this person on a runner (ov-1588): an
+    // invitation, which grants nothing until a device is enrolled there.
+    Invitations,
+    Invitation { by: Option<String>, name: String, level: String },
+    Decline,
+    DeclineRunner { name: String },
+
     // Devices.
     DevicesTitle { runner: Option<String> },
     DevicesDetail { runner: Option<String> },
@@ -70,6 +77,10 @@ pub fn words(say: Say) -> String {
         Say::LastHeard { at, now } => last_heard(at, now),
         Say::SetUp => "Set Up".into(),
         Say::SetUpRunner { name } => format!("Set Up {name}"),
+        Say::Invitations => "Invitations".into(),
+        Say::Invitation { by, name, level } => invitation(by, &name, &level),
+        Say::Decline => "Decline".into(),
+        Say::DeclineRunner { name } => format!("Decline the Invitation to {name}"),
         Say::DevicesTitle { runner } => format!("Devices on {}", named(runner)),
         Say::DevicesDetail { runner } => {
             format!("These can open {}. Remove one you’ve lost or no longer use: it stops opening it at once.", named(runner))
@@ -97,6 +108,18 @@ pub fn words(say: Say) -> String {
 
 fn remove_button(confirming: bool) -> &'static str {
     if confirming { "Confirm Remove" } else { "Remove" }
+}
+
+/// An invitation says who asked and the two ways on, and never that the person
+/// has access, because they don't (ov-1588).
+fn invitation(by: Option<String>, name: &str, level: &str) -> String {
+    let who = by.filter(|b| !b.trim().is_empty()).unwrap_or_else(|| "An admin".into());
+    let level = if level == "viewer" { "a Viewer" } else { "a Member" };
+    format!(
+        "{who} invited you to {name} as {level}. The invitation doesn’t let you in by itself. \
+         To open {name}, sign in to it over SSH yourself and run the command below on it, \
+         or ask someone who can sign in to {name} to add this browser from there."
+    )
 }
 
 fn last_heard(at: Option<i64>, now: i64) -> String {
@@ -174,6 +197,18 @@ mod tests {
             "iPhone can no longer open studio. mini refused. This browser isn’t connected to box. If iPhone was added there, connect and remove it too."
         );
         assert_eq!(say(&[], &["studio refused."], &["box"]), "studio refused.");
+    }
+
+    #[test]
+    fn an_invitation_says_it_grants_nothing_and_the_two_ways_on() {
+        assert_eq!(
+            said(r#"{"say":"invitation","by":"alice@example.test","name":"Studio","level":"member"}"#),
+            "alice@example.test invited you to Studio as a Member. The invitation doesn’t let you in by itself. \
+             To open Studio, sign in to it over SSH yourself and run the command below on it, \
+             or ask someone who can sign in to Studio to add this browser from there."
+        );
+        assert!(said(r#"{"say":"invitation","by":null,"name":"Studio","level":"viewer"}"#).starts_with("An admin invited you to Studio as a Viewer."));
+        assert_eq!(said(r#"{"say":"decline_runner","name":"Studio"}"#), "Decline the Invitation to Studio");
     }
 
     #[test]

@@ -5,7 +5,8 @@
 
 import { fingerprint, freshnessMs, joinCommand, makeOffer, mergeRunnerGrants, newReplySecret, offerIsStale, openCliReply, openReply, unenrolledRunners as unenrolledIn } from 'fc-web'
 
-import { drawUnenrolled, joinCommandFor, unenrolledRunners } from './add-runner'
+import { drawInvitations, drawUnenrolled, joinCommandFor, unenrolledRunners } from './add-runner'
+import { declineInvitation, myInvitations } from './invitations'
 import { drawOldPaired, oldPairedRunners } from './old-paired'
 import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, sealedRefusal } from './copy'
 import { type Device, type Granted, saveDevice } from './device'
@@ -164,6 +165,17 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       $('old-paired').hidden = !old.length
       drawOldPaired($('old-paired-list'), old)
     })
+    const showInvitations = () => {
+      const opens = (device.runners ?? []).filter(r => !r.why).map(r => r.label)
+      void myInvitations(relayRaw, opens).then(invited => {
+        if (mine !== adding) return
+        $('invitations').hidden = !invited.length
+        drawInvitations($('invitations-list'), invited, invitation => {
+          void declineInvitation(relayRaw, device.account, invitation).then(showInvitations)
+        })
+      })
+    }
+    showInvitations()
     const made = await joinCommandFor({ call: relayRaw, command: joinCommand }, offer).catch(() => null)
     if (mine !== adding) return
     if (!made) {

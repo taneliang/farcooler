@@ -487,6 +487,8 @@ button.danger { color: var(--danger); }
 .unenrolled li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
 .unenrolled li strong { overflow-wrap: anywhere; }
 .unenrolled li span { color: var(--text-2); font-size: 13px; }
+.invitations li span { flex: 1 1 32ch; max-width: 68ch; overflow-wrap: anywhere; }
+.invitations li button { flex: none; align-self: flex-start; }
 .runner-tools { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
 .side-unenrolled { margin-top: var(--s3); max-height: 9em; overflow-y: auto; }
 /* Shown at phone width too, where the shell hides the other groups' headings:

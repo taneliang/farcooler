@@ -64,6 +64,29 @@ pub enum Inbound {
     },
 }
 
+/// What a frame from the relay may do on this runner (ov-1588).
+///
+/// The owner's rule, Dec 2: the relay may remove people or reduce what they
+/// hold, and never add a client, add a person or raise a level. Every client
+/// is enrolled on this runner itself, so a relay that is compromised, or a
+/// frame forged on its socket, must have nothing to grant with.
+///
+/// There is no variant for granting, so a frame that would grant has nowhere
+/// to go: a new [`Inbound`] kind has to be sorted into one of these in
+/// [`Inbound::word`] before it compiles, and
+/// `no_frame_from_the_relay_grants` names what each one may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelayWord {
+    /// Carries a session along and changes nobody's access: ICE servers, a
+    /// candidate, or an offer, which only asks. The runner answers an offer
+    /// from its own `authorized_keys` alone ([`crate::Enrollment`]), and reads
+    /// nothing from it but the key fingerprints to look up.
+    Neutral,
+    /// Takes something away at once: `end` closes a session the moment it
+    /// arrives, whoever it names.
+    Removes,
+}
+
 /// Who the relay says sent an offer. The relay has checked that the device is
 /// the caller's and in this runner's team; the runner checks `fingerprints`
 /// against its own `authorized_keys` before it answers.
@@ -83,6 +106,14 @@ impl Inbound {
             | Inbound::Offer { session, .. }
             | Inbound::Candidate { session, .. }
             | Inbound::End { session, .. } => session,
+        }
+    }
+
+    /// What this frame may do here: never more than [`RelayWord::Removes`].
+    pub fn word(&self) -> RelayWord {
+        match self {
+            Inbound::IceServers { .. } | Inbound::Candidate { .. } | Inbound::Offer { .. } => RelayWord::Neutral,
+            Inbound::End { .. } => RelayWord::Removes,
         }
     }
 
@@ -234,6 +265,53 @@ mod tests {
         assert_eq!(Inbound::parse(&format!(r#"{{"session":"s","type":"candidate","candidate":"{big}"}}"#)), None);
         // An offer that names no device is not an offer this side answers.
         assert_eq!(Inbound::parse(r#"{"session":"s","type":"offer","sdp":"v=0"}"#), None);
+    }
+
+    /// A forged frame on the relay's socket that would add a client, add a
+    /// person or raise a level (ov-1588). None of them is a kind this side
+    /// knows, so each is dropped whole; and the extras a forger might hang on
+    /// a real kind are never read, so an `end` still only ends and an offer
+    /// still only asks.
+    #[test]
+    fn a_forged_frame_that_would_grant_is_dropped() {
+        const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR forged";
+        let forged = [
+            format!(r#"{{"session":"s1","type":"enroll","public_key":"{KEY}","client_id":"dev-x","scope":"control"}}"#),
+            format!(r#"{{"session":"s1","type":"client_enroll","public_key":"{KEY}","scope":"host_admin","shell_access":true}}"#),
+            r#"{"session":"s1","type":"member_set","handle":"mallory","client_ids":["dev-x"],"account":"user_m"}"#.to_string(),
+            r#"{"session":"s1","type":"set_access","handle":"bob","access":"admin"}"#.to_string(),
+            r#"{"session":"s1","type":"set_cap","device":"dev-1","cap":null}"#.to_string(),
+            r#"{"session":"s1","type":"grant","account":"user_m","role":"admin","devices":["SHA256:forged"]}"#.to_string(),
+            r#"{"session":"s1","type":"invite","account":"user_m","runner":"r1"}"#.to_string(),
+            r#"{"session":"s1","type":"allow","node_key":"nodekey:forged"}"#.to_string(),
+        ];
+        for frame in &forged {
+            assert_eq!(Inbound::parse(frame), None, "a forged granting frame was taken: {frame}");
+        }
+
+        let end = r#"{"session":"s1","type":"end","reason":"closed","scope":"host_admin","grant":{"account":"user_m"}}"#;
+        let end = Inbound::parse(end).expect("an end with extras is still an end");
+        assert_eq!(end, Inbound::End { session: "s1".into(), reason: "closed".into() });
+        assert_eq!(end.word(), RelayWord::Removes);
+
+        let offer = r#"{"session":"s1","type":"offer","sdp":"v=0","scope":"host_admin","shell_access":true,
+            "device":{"id":"dev-1","account":"owner","fingerprints":["SHA256:forged"],"enroll":true,"access":"admin"}}"#;
+        let offer = Inbound::parse(offer).expect("an offer with extras is still an offer");
+        assert_eq!(offer.word(), RelayWord::Neutral);
+    }
+
+    /// Every kind the relay can send, and what it may do. A kind that would
+    /// grant has no word to be given (ov-1588).
+    #[test]
+    fn no_frame_from_the_relay_grants() {
+        let frames = [
+            r#"{"session":"s","type":"ice_servers","urls":[]}"#,
+            r#"{"session":"s","type":"offer","sdp":"v=0","device":{"id":"d","fingerprints":[]}}"#,
+            r#"{"session":"s","type":"candidate","candidate":""}"#,
+            r#"{"session":"s","type":"end"}"#,
+        ];
+        let words: Vec<RelayWord> = frames.iter().map(|f| Inbound::parse(f).expect(f).word()).collect();
+        assert_eq!(words, [RelayWord::Neutral, RelayWord::Neutral, RelayWord::Neutral, RelayWord::Removes]);
     }
 
     #[test]

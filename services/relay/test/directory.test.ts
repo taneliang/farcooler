@@ -680,6 +680,62 @@ describe('taking a runner role away', () => {
   })
 })
 
+describe('inviting someone to a runner (ov-1588)', () => {
+  it('shows the person an invitation, and grants nothing', async () => {
+    await signIn('bob')
+    const team = await teamWith('alice', ['bob', 'carol'])
+    const runner = (await register('bob', { team, install: 'box', name: 'Studio' })).body.runner
+    const before = (await as('alice', 'teams/runners', { team })).body.runners[0].access
+
+    expect((await as('bob', 'runners/invitations/create', { runner, user: 'carol', level: 'viewer' })).body).toEqual({ ok: true })
+    const mine = (await as('carol', 'runners/invitations/mine')).body
+    expect(mine).toEqual({
+      invitations: [{ runner, name: 'Studio', level: 'viewer', invitedAt: expect.any(Number), invitedBy: 'bob@example.test' }],
+    })
+
+    // No role, no key: the runner's access as the directory lists it is unchanged.
+    expect((await as('alice', 'teams/runners', { team })).body.runners[0].access).toEqual(before)
+    const roles = await env.DB.prepare(`SELECT account_id FROM runner_roles WHERE runner_id = ?`).bind(runner).all()
+    expect(roles.results).toEqual([{ account_id: 'bob' }])
+    expect(await auditActions(team)).toContain('runner.invited')
+  })
+
+  it("is for a team admin, or the runner's owner or admin, and only for someone in the team", async () => {
+    const team = await teamWith('alice', ['bob', 'carol', 'dave'])
+    const runner = (await register('bob', { team, install: 'box' })).body.runner
+    await grant(runner, 'dave', 'control')
+
+    expect((await as('carol', 'runners/invitations/create', { runner, user: 'dave' })).status).toBe(403)
+    expect((await as('dave', 'runners/invitations/create', { runner, user: 'carol' })).status).toBe(403)
+    expect((await as('alice', 'runners/invitations/create', { runner, user: 'carol' })).body).toEqual({ ok: true })
+    expect((await as('alice', 'runners/invitations/create', { runner, user: 'mallory' })).status).toBe(404)
+    expect((await as('alice', 'runners/invitations/create', { runner, user: 'bob' })).body).toEqual({ error: 'owner' })
+    expect((await as('alice', 'runners/invitations/create', { runner, user: 'carol', level: 'admin' })).body).toEqual({ error: 'level' })
+    expect((await as('mallory', 'runners/invitations/create', { runner, user: 'carol' })).status).toBe(404)
+  })
+
+  it('is taken back by whoever may give it, or declined by the person, at once', async () => {
+    const team = await teamWith('alice', ['bob', 'carol'])
+    const runner = (await register('bob', { team, install: 'box' })).body.runner
+    await as('bob', 'runners/invitations/create', { runner, user: 'carol' })
+    expect((await as('carol', 'runners/invitations/remove', { runner, user: 'carol' })).body).toEqual({ ok: true })
+    expect((await as('carol', 'runners/invitations/mine')).body.invitations).toEqual([])
+
+    await as('bob', 'runners/invitations/create', { runner, user: 'carol' })
+    expect((await as('alice', 'runners/invitations/remove', { runner, user: 'carol' })).body).toEqual({ ok: true })
+    expect((await as('carol', 'runners/invitations/mine')).body.invitations).toEqual([])
+    expect(await auditActions(team)).toEqual(expect.arrayContaining(['runner.invitation_declined', 'runner.invitation_removed']))
+  })
+
+  it('stops showing once the person leaves the team', async () => {
+    const team = await teamWith('alice', ['bob', 'carol'])
+    const runner = (await register('bob', { team, install: 'box' })).body.runner
+    await as('bob', 'runners/invitations/create', { runner, user: 'carol' })
+    await as('alice', 'teams/members/remove', { team, user: 'carol' })
+    expect((await as('carol', 'runners/invitations/mine')).body.invitations).toEqual([])
+  })
+})
+
 describe('when a runner owner leaves (R-51)', () => {
   it('the earliest-added runner admin becomes owner, and the pushes follow', async () => {
     const team = await teamWith('alice', ['bob', 'carol', 'dave'])

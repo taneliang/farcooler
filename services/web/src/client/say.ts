@@ -6,14 +6,15 @@ import { enrollWords } from 'fc-web'
 type Plain =
   | 'add_runner' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
   | 'code_expired' | 'not_in_account' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
-  | 'connect_first' | 'choose_runner' | 'reply_not_sent'
+  | 'connect_first' | 'choose_runner' | 'reply_not_sent' | 'invitations' | 'decline'
 
 export type Say =
   | { say: Plain }
   | { say: 'own_passkey'; fingerprint: string }
   | { say: 'added_title' | 'adding'; runner: string }
   | { say: 'last_heard'; at: number | null; now: number }
-  | { say: 'set_up_runner' | 'asking'; name: string }
+  | { say: 'set_up_runner' | 'asking' | 'decline_runner'; name: string }
+  | { say: 'invitation'; by: string | null; name: string; level: 'viewer' | 'member' }
   | { say: 'devices_title' | 'devices_detail'; runner: string | null }
   | { say: 'this_browser_row'; label: string }
   | { say: 'remove_button'; confirming: boolean }

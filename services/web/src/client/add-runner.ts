@@ -6,6 +6,7 @@
 /// relay gives only a ticket. The runner's sealed answer is opened like any
 /// other reply, and nothing is kept before the person matches its code.
 
+import type { Invitation } from './invitations'
 import { say } from './say'
 
 export interface Unenrolled {
@@ -71,6 +72,26 @@ export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], setUp: 
         button.onclick = () => setUp(runner.name)
         item.append(button)
       }
+      return item
+    }),
+  )
+}
+
+/// Draw the invitations (ov-1588), each with a Decline button. An invitation
+/// grants nothing, so it is never drawn as a runner this person can open.
+export function drawInvitations(list: HTMLElement, invitations: Invitation[], decline: (invitation: Invitation) => void): void {
+  list.replaceChildren(
+    ...invitations.map(invitation => {
+      const item = document.createElement('li')
+      const words = document.createElement('span')
+      words.textContent = say({ say: 'invitation', by: invitation.invitedBy, name: invitation.name, level: invitation.level })
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'quiet'
+      button.textContent = say({ say: 'decline' })
+      button.setAttribute('aria-label', say({ say: 'decline_runner', name: invitation.name }))
+      button.onclick = () => decline(invitation)
+      item.append(words, button)
       return item
     }),
   )

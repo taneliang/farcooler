@@ -456,6 +456,21 @@ describe('who may reach a runner', () => {
     expect((await browser('bob').open(runner.id, bobs)).status).toBe(200)
   })
 
+  it('opens nothing for an invitation until the runner itself has the key (ov-1588)', async () => {
+    const { runner, key: alicesKey, line } = await scene('alice')
+    await joinTeam(runner.team, 'bob')
+    const bobsKey = await fp('bob-invited')
+    const bobs = await device('bob', bobsKey)
+
+    // Alice owns the runner and invites Bob: the directory now says Bob may use it.
+    expect((await as('alice', 'runners/invitations/create', { runner: runner.id, user: 'bob' })).body).toEqual({ ok: true })
+    await refusedBeforeRunner(line, () => browser('bob').open(runner.id, bobs))
+
+    // Once his key is on the runner (enrolled there, not here), he gets in.
+    await onRunner(runner.token, [alicesKey, bobsKey])
+    expect((await browser('bob').open(runner.id, bobs)).status).toBe(200)
+  })
+
   it('refuses every later send from someone who is not enrolled, even naming a live session', async () => {
     const { runner, device: dev, line, browser: alice } = await scene('alice')
     const { session } = (await alice.open(runner.id, dev)).body
