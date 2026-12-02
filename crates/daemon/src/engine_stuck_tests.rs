@@ -184,3 +184,28 @@ async fn a_build_asking_in_its_terminal_carries_the_question_to_its_run() {
         let _ = &pane.dir;
     }
 }
+
+fn listed(item: &str) -> Vec<Stuck> { list().into_iter().filter(|s| s.item == item).collect() }
+
+/// ov-1503: the 60-second start check runs on a paused clock, so it takes no real time and cannot flake.
+#[tokio::test(start_paused = true)]
+async fn a_builder_silent_for_sixty_seconds_after_start_is_stalled_and_one_that_spoke_is_not() {
+    let (silent, spoke) = (Startup::new("ws-clock", "silent", "claude"), Startup::new("ws-clock", "spoke", "claude"));
+    silent.observe(false, false, None, false, None);
+    spoke.observe(true, false, None, false, None);
+    tokio::time::advance(secs(59)).await;
+    silent.observe(false, false, None, false, None);
+    spoke.observe(true, false, None, false, None);
+    assert!(listed("silent").is_empty() && listed("spoke").is_empty(), "nothing is stalled before 60 seconds");
+
+    tokio::time::advance(secs(1)).await;
+    silent.observe(false, false, None, false, None);
+    spoke.observe(true, false, None, false, None);
+    let stalled = listed("silent");
+    assert_eq!(stalled.len(), 1, "the silent builder is stalled at 60 seconds");
+    assert!(stalled[0].question.contains("has not reported its start within 60 seconds"), "{}", stalled[0].question);
+    assert!(listed("spoke").is_empty(), "a builder that produced output is not stalled");
+
+    silent.observe(true, false, None, false, None);
+    assert!(listed("silent").is_empty(), "the alert clears once it speaks");
+}
