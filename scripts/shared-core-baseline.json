@@ -381,7 +381,7 @@
   "apps/shared/AgentKit/Sources/AgentKit/WorkflowRuns.swift": 4,
   "apps/shared/AgentKit/Sources/AgentKit/WorkflowRunsView.swift": 14,
   "apps/shared/AgentKit/Sources/AgentKit/WorkflowSession.swift": 1,
-  "services/web/src/client/app.ts": 46,
+  "services/web/src/client/app.ts": 43,
   "services/web/src/client/attachments.ts": 1,
   "services/web/src/client/chat-copy.ts": 10,
   "services/web/src/client/chat-draw.ts": 18,
@@ -406,7 +406,7 @@
  },
  "exempt": {
   "apps/shared/AgentKit/Sources/AgentKit/NeedsYouAggregate.swift": 1,
-  "services/web/src/client/app.ts": 4,
+  "services/web/src/client/app.ts": 9,
   "services/web/src/client/copy.ts": 11,
   "services/web/src/client/needs-present.ts": 1,
   "services/web/src/client/reconnect.ts": 1,

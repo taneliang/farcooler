@@ -307,11 +307,11 @@ function passkeyScreen(session: Session, migrated: boolean, notice = ''): void {
     'Make a passkey for this browser',
     notice ||
       (held
-        ? `${why}Your account already has a Far Cooler passkey. If this browser’s password manager holds it, a new passkey replaces it there, and your other browsers that use it stop connecting to your runners until you add them again.`
+        ? `${why}Your account already has a Far Cooler passkey. If this browser’s password manager holds it, a new passkey replaces it there, and your other browsers that use it stop connecting to your runners until you add them again.`  // platform copy: this browser's own passkey in its password manager (ov-1596)
         : `${why}Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner.`),
-    { label: held ? 'Make New Passkey' : 'Make Passkey', run: () => void makeAndKeep(session, migrated, knownPasskeys(session)) },
+    { label: held ? 'Make New Passkey' : 'Make Passkey', run: () => void makeAndKeep(session, migrated, knownPasskeys(session)) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
     session.vaults.length ? () => restoreScreen(session, session.vaults, migrated) : undefined,
-    'Use Existing Passkey',
+    'Use Existing Passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
   )
 }
 
@@ -355,11 +355,11 @@ async function makeAndKeep(session: Session, migrated: boolean, exclude: Uint8Ar
 /// breaks, for a passkey that no longer works.
 function existsScreen(session: Session, migrated: boolean): void {
   status(
-    'This browser already has your passkey',
-    'Your password manager already holds your Far Cooler passkey. Use it here, and your other browsers keep working. A new passkey would replace it, and every browser that uses it would stop connecting to your runners.',
-    { label: 'Use Passkey', run: () => void restoreWith(session, session.vaults, migrated) },
+    'This browser already has your passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    'Your password manager already holds your Far Cooler passkey. Use it here, and your other browsers keep working. A new passkey would replace it, and every browser that uses it would stop connecting to your runners.',  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    { label: 'Use Passkey', run: () => void restoreWith(session, session.vaults, migrated) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
     () => replaceScreen(session, migrated),
-    'Replace Passkey',
+    'Replace Passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
   )
 }
 
@@ -367,9 +367,9 @@ function existsScreen(session: Session, migrated: boolean): void {
 /// it costs.
 function replaceScreen(session: Session, migrated: boolean): void {
   status(
-    'Replace your passkey?',
-    'Your password manager keeps one Far Cooler passkey for this account, and a new one takes its place. Your other browsers that use it stop connecting to your runners, and you’ll need to add each browser to your runners again.',
-    { label: 'Replace Passkey', run: () => void makeAndKeep(session, migrated, []) },
+    'Replace your passkey?',  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    'Your password manager keeps one Far Cooler passkey for this account, and a new one takes its place. Your other browsers that use it stop connecting to your runners, and you’ll need to add each browser to your runners again.',  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    { label: 'Replace Passkey', run: () => void makeAndKeep(session, migrated, []) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
     () => existsScreen(session, migrated),
   )
 }
