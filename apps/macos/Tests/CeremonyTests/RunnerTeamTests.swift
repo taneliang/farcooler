@@ -57,7 +57,7 @@ struct RunnerTeamTests {
                 case "$*" in
                 *sign-registration*|*"runner claim"*) cat '\(dir.path)/proof.json' ;;
                 *"push pair"*) cat > '\(dir.path)/stdin' ;;
-                *"--json status"*) echo '{"webLinkRefused":\(webLinkRefused)}' ;;
+                *"--json status"*) echo '{"webLinkNote":\(webLinkRefused == 0 ? "null" : "\"It was paired an older way. Choose Add to Team…\"")}' ;;
                 *"push status"*) echo '\(status)' ;;
                 *"push forget"*) echo forgotten ;;
                 esac
@@ -143,17 +143,14 @@ struct RunnerTeamTests {
         let refused = try Scratch(webLinkRefused: 403)
         defer { refused.clean() }
         await refused.runners.refreshLocalPairing()
-        #expect(refused.runners.localWebRefusal == 403)
-        let note = try #require(Runners.webRefusalNote(refused.runners.localWebRefusal))
+        let note = try #require(refused.runners.localWebRefusalNote)
         #expect(note.contains("Add to Team…"))
-        #expect(note.contains("older way"))
         let fine = try Scratch()
         defer { fine.clean() }
         await fine.runners.refreshLocalPairing()
-        #expect(fine.runners.localWebRefusal == 0)
-        #expect(Runners.webRefusalNote(0) == nil)
-        #expect(Runners.webRefusal(inStatusJSON: "Welcome\n{\"webLinkRefused\":403}") == 403)
-        #expect(Runners.webRefusal(inStatusJSON: "{}") == 0)
+        #expect(fine.runners.localWebRefusalNote == nil)
+        #expect(Runners.webRefusalNote(inStatusJSON: "Welcome\n{\"webLinkNote\":\"x\"}") == "x")
+        #expect(Runners.webRefusalNote(inStatusJSON: "{}") == nil)
     }
 
     @Test func aBannerBeforeStatusDoesNotPassForPairedAndNeitherLineIsUnknown() {

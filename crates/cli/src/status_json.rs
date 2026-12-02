@@ -50,6 +50,8 @@ pub(crate) fn status_json(
         // The status the relay refused this runner's web-session token with
         // (ov-1582): 403 is a runner paired the old way. 0 when it has not.
         "webLinkRefused": host.web_link_refused,
+        // What to tell a person about that refusal, in words, or null.
+        "webLinkNote": web_link_note(host.web_link_refused),
         // Which agents the runner can start, by program name (ov-205). Null
         // from a runner too old to say, whose empty list means nothing.
         "agentsFound": capabilities
@@ -85,4 +87,33 @@ pub(crate) fn status_json(
         "worktrees": counts.worktrees,
         "terminals": counts.terminals,
     })
+}
+
+/// What to tell a person whose runner the relay refused for web sessions:
+/// what is wrong, and the menu item that fixes it. None when nothing was
+/// refused (ov-1582).
+pub(crate) fn web_link_note(status: u32) -> Option<String> {
+    match status {
+        0 => None,
+        403 => Some(
+            "The web can\u{2019}t reach this runner yet. It was paired an older way, so the relay doesn\u{2019}t list it. Choose Add to Team\u{2026} from its bell menu to register it."
+                .into(),
+        ),
+        other => Some(format!(
+            "The relay refused this runner\u{2019}s sign-in with {other}, so the web can\u{2019}t reach it. Choose Add to Team\u{2026} from its bell menu to sign it in again."
+        )),
+    }
+}
+
+#[cfg(test)]
+mod web_link_note_tests {
+    use super::web_link_note;
+
+    #[test]
+    fn a_403_names_the_older_pairing_and_the_fix_and_zero_says_nothing() {
+        let note = web_link_note(403).unwrap();
+        assert!(note.contains("older way") && note.contains("Add to Team"));
+        assert!(web_link_note(500).unwrap().contains("500"));
+        assert_eq!(web_link_note(0), None);
+    }
 }

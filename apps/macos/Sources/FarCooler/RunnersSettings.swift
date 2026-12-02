@@ -186,7 +186,7 @@ struct RunnersSettings: View {
         // `runnerRow` had it right; this did not match it.
         VStack(alignment: .leading, spacing: 6) {
             localHeader
-            if let refusal = Runners.webRefusalNote(runners.localWebRefusal) {
+            if let refusal = runners.localWebRefusalNote {
                 Label(refusal, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
