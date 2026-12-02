@@ -56,7 +56,7 @@ const read = path => {
 /// The stub relay's state for the scenario running.
 let devices = []
 const reports = { csp: [], vaults: new Map() }
-const handle = shellHandler(read, { TURN_HOSTS: '' }, reports, { devices: () => devices })
+const handle = shellHandler(read, reports, { devices: () => devices })
 
 async function serve(route) {
   const request = route.request()
