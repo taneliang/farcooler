@@ -76,5 +76,5 @@ Deleting them is native work, which the web-first pivot paused. A follow-up tick
 - `services/web`: `tsc` for both configs; `vitest run` gives 373 passed.
 - `services/site`: `tsc`; `vitest run` gives 339 passed.
 - `cargo test -p farcooler-client --lib account_view` passed, with the fixture regenerated.
-- `cargo test -p farcooler-rtc --test a_forged_relay_message`: see the commit.
+- `cargo test -p farcooler-rtc --test a_forged_relay_message`: 3 passed, the new runner test included.
 - `scripts/copy-lint.py`, `scripts/file-size-budget.py`, `scripts/device-keys-readiness.py --self-test` all pass.
