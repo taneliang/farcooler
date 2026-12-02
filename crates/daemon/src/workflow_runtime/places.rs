@@ -150,8 +150,8 @@ impl Places {
             let used = self.holding.iter().filter(|h| h.pool == p.pool).count();
             value["pool"] = serde_json::json!(p.pool);
             value["position"] = serde_json::json!(position);
-            value["free_place"] = serde_json::json!(used < self.cap(p.pool));
             let free = used < self.cap(p.pool);
+            value["free_place"] = serde_json::json!(free);
             value["hold"] = serde_json::json!(p.hold.clone().unwrap_or_else(|| if free {
                 "A place is free, so this step starts on the runner's next scan.".to_string()
             } else {
@@ -175,5 +175,22 @@ mod config_tests {
         std::fs::write(dir.path().join("workflow-places.json"), r#"{"agent":2}"#).unwrap();
         let places = Places::load(dir.path()).unwrap();
         assert_eq!(places.view("w")["agent"]["cap"], 2);
+    }
+}
+
+impl Runtime {
+    /// Recover or start every effect that is ready and not already running, within its pool's places. What finds
+    /// its pool full is noted as waiting, in the order it would start (ov-1198).
+    pub(super) async fn launch_ready(&mut self, workspaces: &[String], now_ms: i64, running: &mut Vec<Running>,
+        futures: &mut Vec<Slot>,
+        count: &mut usize) -> Result<()>
+    {
+        let mut waiting = Vec::new();
+        let mut held = BTreeMap::new();
+        let result = self.launch_ready_noting(workspaces, now_ms, running, futures, count, &mut waiting, &mut held).await;
+        self.note_holding(running);
+        self.places().waiting = waiting;
+        self.places().held = held;
+        result
     }
 }

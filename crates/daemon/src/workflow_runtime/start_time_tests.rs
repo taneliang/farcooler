@@ -1,7 +1,8 @@
 //! A waiting step starts within a minute, and anything holding it is named (ov-1592).
 //!
 //! The runner owns this: no Mac app is connected to these runtimes, and the clock is the one each sweep is handed.
-use super::*;
+use super::{Effect, Runtime, Running, places};
+use std::time::Duration;
 use super::coding_tests::configured;
 use super::concurrency_tests::{enqueue_item, hold_builds, watch};
 

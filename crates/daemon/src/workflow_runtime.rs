@@ -886,20 +886,6 @@ impl Runtime {
         Ok(if self.service_mode { self.store.workflow_admit_published_effect(claim, now_ms)? }
             else { self.store.workflow_admit_effect(claim, now_ms)? })
     }
-    /// Recover or start every effect that is ready and not already running, within its pool's places. What finds
-    /// its pool full is noted as waiting, in the order it would start (ov-1198).
-    async fn launch_ready(&mut self, workspaces: &[String], now_ms: i64, running: &mut Vec<Running>,
-        futures: &mut Vec<Slot>,
-        count: &mut usize) -> Result<()>
-    {
-        let mut waiting = Vec::new();
-        let mut held = BTreeMap::new();
-        let result = self.launch_ready_noting(workspaces, now_ms, running, futures, count, &mut waiting, &mut held).await;
-        self.note_holding(running);
-        self.places().waiting = waiting;
-        self.places().held = held;
-        result
-    }
     fn advance_blocked(&mut self, workspaces: &[String], now_ms: i64) -> Result<()> {
         let mut occupancy = Vec::new();
         let mut priority_landing = None;
