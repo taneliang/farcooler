@@ -375,6 +375,8 @@ impl TmuxServer {
             return Err(DomainError::Conflict { what: "scheduled_helper_unreaped" });
         }
         let child = cmd.spawn().map_err(|e| {
+            // EAGAIN is the user's process limit, which health and Needs You name (ov-1501).
+            farcooler_core::process_limit::note_spawn_failure("tmux", &e);
             tracing::warn!(error = %e, "failed to spawn tmux");
             DomainError::TmuxUnavailable
         })?;
@@ -467,7 +469,10 @@ impl TmuxServer {
         cmd.arg("-L").arg(&self.socket).arg("-f").arg(&self.config_path)
             .args(["send-keys", "-t", pane, "-H", "0d"])
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
-        let child = cmd.spawn().map_err(|_| DomainError::TmuxUnavailable)?;
+        let child = cmd.spawn().map_err(|e| {
+            farcooler_core::process_limit::note_spawn_failure("tmux", &e);
+            DomainError::TmuxUnavailable
+        })?;
         let deadline = deadline_for(&["send-keys"]);
         #[cfg(test)]
         let deadline = self.deadline.unwrap_or(deadline);

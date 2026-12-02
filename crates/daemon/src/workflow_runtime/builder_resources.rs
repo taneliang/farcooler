@@ -1,6 +1,8 @@
 //! Builders yield to landing (ov-1214), and a new build waits while starting it could leave a
-//! landing check without the disk it needs (ov-1516).
+//! landing check without the disk it needs (ov-1516). A build, test or landing check also waits while this
+//! user's processes are too near the per-user limit to start one without starving tmux and git (ov-1501).
 use super::*;
+use farcooler_core::process_limit::Headroom;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 /// What `scripts/gate_disk.py` admits a Rust landing check with: its 36 GB budget and the
@@ -21,6 +23,23 @@ const RESOURCE_HOLD_PREFIX: &str = "resource hold: ";
 /// builds don't wait on how full this machine is. A release build never reads it.
 #[cfg(debug_assertions)]
 pub(super) const TEST_FREE_BYTES: &str = "FARCOOLER_TEST_BUILD_FREE_BYTES";
+
+/// Processes left under the per-user limit that a build, test or landing check needs before it starts: room
+/// for one more step at its peak, with the runner's own tmux and git still able to start. On Nov 26 four
+/// builds and a landing check reached the 4000 limit, about 800 each (ov-1494).
+pub(super) const PROCESS_MARGIN: usize = 1000;
+
+/// The variable a debug `farcoolerd` reads as this user's process count, so an integration test's steps
+/// don't wait on how busy this machine is. A release build never reads it.
+#[cfg(debug_assertions)]
+pub(super) const TEST_PROCESS_COUNT: &str = "FARCOOLER_TEST_PROCESS_COUNT";
+
+/// What the ticket says while its step waits for processes to end. The runner checks again about once a minute.
+pub(super) fn few_processes(headroom: Headroom) -> String {
+    format!("{RESOURCE_HOLD_PREFIX}{PROCESS_LIMIT_WAIT} This user runs {} of the {} processes macOS allows it, and steps \
+        start with {PROCESS_MARGIN} to spare so tmux and git can still start. It starts by itself once processes end.",
+        headroom.used, headroom.limit)
+}
 
 fn free_bytes(path: &Path) -> std::io::Result<u64> {
     let stat = rustix::fs::statvfs(path)?;
@@ -53,6 +72,23 @@ impl Exec {
         }
         let free = free_bytes(&self.root)?;
         if tree == self.root { Ok(free) } else { Ok(free.min(free_bytes(tree)?)) }
+    }
+
+    /// This user's processes and limit when fewer than `PROCESS_MARGIN` are left; `None` when there's room,
+    /// or when the count can't be read (a step is never held on a guess).
+    pub(super) fn short_of_processes(&self) -> Option<Headroom> {
+        let headroom = self.process_headroom()?;
+        (headroom.left() < PROCESS_MARGIN).then_some(headroom)
+    }
+
+    fn process_headroom(&self) -> Option<Headroom> {
+        #[cfg(test)]
+        if let Some(headroom) = self.process_headroom { return Some(headroom); }
+        #[cfg(debug_assertions)]
+        if let Some(used) = std::env::var(TEST_PROCESS_COUNT).ok().and_then(|v| v.parse::<usize>().ok()) {
+            return Some(Headroom { used, limit: farcooler_core::process_limit::user_limit().unwrap_or(usize::MAX) });
+        }
+        farcooler_core::process_limit::headroom()
     }
 
     pub(super) fn build_disk_status(&self) -> serde_json::Value {

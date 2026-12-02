@@ -21,6 +21,25 @@ fn a_stuck_build_is_a_block_naming_its_question_in_its_workspace() {
     assert_eq!(items[0].workspace_name, "Overnight");
 }
 
+/// A spawn refused with EAGAIN is one runner-wide Block named "process limit reached", not a generic
+/// failure (ov-1501); a spawn that failed any other way lists nothing.
+#[test]
+fn a_spawn_refused_by_the_process_limit_is_a_block_that_says_so() {
+    use farcooler_core::process_limit::{Recorder, PROCESS_LIMIT_REACHED};
+    let recorder = Recorder::new();
+    recorder.note("git", &std::io::Error::from_raw_os_error(libc::ENOENT), 1_000);
+    assert_eq!(crate::engine_stuck::process_limit(recorder.recent(1_000).as_ref(), Some(4000)), None);
+    recorder.note("git", &std::io::Error::from_raw_os_error(libc::EAGAIN), 1_000);
+    let mut inputs = Inputs::default();
+    inputs.engine_stuck.extend(crate::engine_stuck::process_limit(recorder.recent(2_000).as_ref(), Some(4000)));
+    let items = assemble(&inputs, UNIX_EPOCH + std::time::Duration::from_secs(10));
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].kind(), NeedsYouKind::Blocked);
+    assert!(items[0].question.starts_with(PROCESS_LIMIT_REACHED) && items[0].question.contains("could not start git"),
+        "{}", items[0].question);
+    assert_eq!(items[0].detail.as_deref(), Some("Process limit"));
+}
+
 #[test]
 fn tickets_stopped_at_one_providers_limit_are_one_item() {
     use farcooler_workflow::*;

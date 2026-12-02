@@ -647,10 +647,11 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         Outcome::UsageLimit { harness, reason } =>
                             model_reducer::usage_limit(&mut item, id, input, harness, reason, &mut effects)?,
                         Outcome::ResourceHold(reason) => {
-                            // A group's gate waits for its resources; a build waits for disk space (ov-1516).
+                            // A group's gate waits for its resources; a build waits for disk space (ov-1516);
+                            // a test waits for room under the process limit (ov-1501).
                             let holds = match item.definition.stages[item.stage].kind {
                                 StageKind::Run => item.group_of.is_some(),
-                                StageKind::Build => true,
+                                StageKind::Build | StageKind::Check => true,
                                 _ => false,
                             };
                             if item.run.starts_with("cancel:") || !holds || !valid_rework_reason(reason) { return Err(Refusal::Invalid); }

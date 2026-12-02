@@ -336,7 +336,7 @@ impl Store {
     /// Plan and Needs You read committed items without the runtime's process observations.
     /// Once a held build is admitted for its retry, the previous hold is only history.
     pub fn workflow_project_disk_waits(&self, state: &mut State) -> Result<()> {
-        let mut waiting = state.items.values_mut().filter(|item| item.build_disk_wait().is_some()).peekable();
+        let mut waiting = state.items.values_mut().filter(|item| item.start_wait().is_some()).peekable();
         if waiting.peek().is_none() { return Ok(()); }
         let conn = self.conn();
         let mut pending = conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM workflow_outbox

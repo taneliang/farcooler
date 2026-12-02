@@ -295,7 +295,10 @@ async fn supervise(mut command: Command, tree: &Path, log: &Path, limit: Duratio
         .stdin(Stdio::null()).stdout(Stdio::from(OwnedFd::from(writer)))
         .stderr(Stdio::from(OwnedFd::from(stderr))).kill_on_drop(true);
     command.process_group(0);
-    let mut child = command.spawn().map_err(ProcessFailure::retry_safe)?;
+    let mut child = command.spawn().map_err(|error| {
+        farcooler_core::process_limit::note_spawn_failure("a build or check command", &error);
+        ProcessFailure::retry_safe(error)
+    })?;
     // Command retains its configured stdio handles; release them so EOF follows the child.
     drop(command);
     let mut output = tokio::spawn(capture(reader, log.to_path_buf()));

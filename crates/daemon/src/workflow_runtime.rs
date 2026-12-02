@@ -284,6 +284,9 @@ pub struct Exec {
     pub(super) user_home: Option<PathBuf>,
     #[cfg(test)]
     pub(super) build_free_bytes: Option<u64>,
+    /// This user's processes and limit as a test sets them; `None` reads the machine's (ov-1501).
+    #[cfg(test)]
+    pub(super) process_headroom: Option<farcooler_core::process_limit::Headroom>,
     /// A test's stand-in for the platform's file clone under the dependency seed (ov-1524).
     #[cfg(test)]
     pub(super) seed_clone: Option<fn(&Path, &Path) -> std::io::Result<()>>,
@@ -477,7 +480,7 @@ impl Runtime {
         let runtime = Self { inbox, send, next_lease: None, next_cleanup: None, orphan_cleanup_retries: BTreeMap::new(), next_process_log_prune: None, continuous: false,
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
             exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root)?)), root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
-                seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, open_file_checks: None },
+                seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, open_file_checks: None },
             notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
             _writer: writer, _repository_writer: repository_writer, _landing_writer: landing_writer };
         runtime.validate_native_host()?;
@@ -972,7 +975,7 @@ impl Runtime {
                 if item.pending.as_ref() != Some(&effect.id) { continue; }
                 // Resource holds retry at most once a minute, including after a restart.
                 if item.phase == Phase::Running && item.failure.as_deref().is_some_and(|reason| reason.starts_with("resource hold:"))
-                    && matches!(effect.kind, EffectKind::Execute(StageKind::Run | StageKind::Build))
+                    && matches!(effect.kind, EffectKind::Execute(StageKind::Run | StageKind::Build | StageKind::Check))
                     && now_ms < effect.created_ms.saturating_add(60_000) { continue; }
                 let selected = self.select_item_configuration(workspace, &effect.item, item);
                 if matches!(stored.dispatch_state.as_str(), "admitted" | "uncertain") {
@@ -1143,7 +1146,7 @@ impl Runtime {
                 self.restart_pacing.started(workspace, &effect, per_minute);
                 let activity = std::sync::Arc::new(execution::Activity::default());
                 self.activities.lock().unwrap().insert((workspace.clone(), effect.id.clone()), activity.clone());
-                if item.build_disk_wait().is_some() {
+                if item.start_wait().is_some() {
                     crate::engine_stuck::announce_change(Uuid::parse_str(workspace).ok());
                 }
                 let binding = Binding::new(workspace, &effect, claim.resource_generation, item.iteration, &base);
@@ -1191,7 +1194,7 @@ impl Runtime {
         #[cfg(test)]
         if !resolving && self.fail_observe.swap(false, std::sync::atomic::Ordering::SeqCst) { return Err(Error::Refused("injected write failure")); }
         let uncertain = outcome == Outcome::Uncertain;
-        let disk_wait = matches!(effect.kind, EffectKind::Execute(StageKind::Build)) && matches!(&outcome, Outcome::ResourceHold(_));
+        let disk_wait = matches!(effect.kind, EffectKind::Execute(StageKind::Build | StageKind::Check)) && matches!(&outcome, Outcome::ResourceHold(_));
         let quarantine = matches!(&outcome, Outcome::SafeFailureBecause(reason)
             if reason.starts_with(crate::engine_stuck::QUARANTINE_PREFIX));
         let limit = matches!(&outcome, Outcome::SafeFailureBecause(reason)

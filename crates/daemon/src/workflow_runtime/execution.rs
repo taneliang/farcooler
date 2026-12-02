@@ -170,7 +170,7 @@ impl Exec {
                     holders.push((pool, format!("{}/{}", board, stored.effect.item)));
                 } else if let Some(pool) = pool && stored.can_wait_for_slot()
                     && board_state.and_then(|s| s.items.get(&stored.effect.item)).is_none_or(|item|
-                        item.build_disk_wait().is_none() && !waits_to_move(&stored.effect, item, board_pin.as_deref())) {
+                        item.start_wait().is_none() && !waits_to_move(&stored.effect, item, board_pin.as_deref())) {
                     queued.push(Placed::new(&board, &stored.effect, pool));
                 }
                 if stored.active && board == workspace { effects.insert(stored.effect.id.clone(), stored); }
@@ -219,7 +219,7 @@ impl Exec {
                 .position(|p| p.workspace == workspace && p.effect == key.1).map(|i| i + 1);
             let holding = holders.iter().filter(|(p, _)| *p == pool).map(|(_, h)| h.clone()).collect();
             let mut view = execution_view(dispatch, position, holding);
-            if view.phase == Phase::WaitingSlot && let Some(reason) = item.build_disk_wait() {
+            if view.phase == Phase::WaitingSlot && let Some(reason) = item.start_wait() {
                 view.text = reason.into();
                 view.position = None;
                 view.holders.clear();

@@ -175,7 +175,7 @@ pub(crate) fn persisted_blocks(store: &farcooler_store::Store) -> Vec<Stuck> {
             let question = if run.phase == Phase::Uncertain && leftover_wait(&workspace, &run).is_none() {
                 run.failure
             } else {
-                run.build_disk_wait().map(str::to_owned)
+                run.start_wait().map(str::to_owned)
             };
             let Some(question) = question else { continue };
             items.push(Stuck { workspace: workspace.clone(), item, since_ms: run.since_ms, question });
@@ -272,6 +272,16 @@ pub(crate) fn include_process_cleanups(store: &farcooler_store::Store, stuck: &m
         },
         Err(error) => tracing::warn!(%error, "could not read builder cleanup reports"),
     }
+}
+
+/// What the runner-wide process-limit item has in place of a ticket's key (ov-1501).
+pub(crate) const PROCESS_LIMIT_ITEM: &str = "Process limit";
+
+/// One runner-wide item while the process limit has refused a spawn lately: tmux, git or a build could not
+/// start, and terminals and landings fail with it (ov-1501).
+pub(crate) fn process_limit(refused: Option<&farcooler_core::process_limit::Refused>, limit: Option<usize>) -> Option<Stuck> {
+    let refused = refused?;
+    Some(Stuck { workspace: String::new(), item: PROCESS_LIMIT_ITEM.into(), since_ms: refused.first_ms, question: refused.sentence(limit) })
 }
 
 /// What an item that speaks for a provider has in place of a ticket's key.

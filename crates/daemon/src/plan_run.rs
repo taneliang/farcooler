@@ -28,7 +28,7 @@ pub fn run_of(state: &State, key: &str) -> Option<pb::TicketRun> {
         },
         _ => ("", String::new()),
     };
-    let disk_wait = item.build_disk_wait();
+    let disk_wait = item.start_wait();
     let phase = if disk_wait.is_some() { &Phase::WaitingSlot } else { &item.phase };
     Some(pb::TicketRun {
         run: item.run.clone(),

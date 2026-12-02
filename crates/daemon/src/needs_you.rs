@@ -244,6 +244,8 @@ pub async fn gather(
     crate::engine_stuck::include_refusals(&svc.store, &mut inputs.engine_stuck);
     crate::engine_stuck::include_process_cleanups(&svc.store, &mut inputs.engine_stuck);
     inputs.at_limit = crate::engine_stuck::include_limits(&svc.store, &mut inputs.engine_stuck);
+    inputs.engine_stuck.extend(crate::engine_stuck::process_limit(farcooler_core::process_limit::recent().as_ref(),
+        farcooler_core::process_limit::user_limit()));
     inputs.logins = svc.login_needs();
     inputs.runner = crate::push::runner_name().to_string();
     let since = millis(SystemTime::now()) - kept::WINDOW_MS;

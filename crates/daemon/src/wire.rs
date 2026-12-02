@@ -45,6 +45,19 @@ fn path_token(id: Uuid) -> String {
     format!("p-{}", &hex[hex.len() - 12..])
 }
 
+/// The runner's own health and, when degraded, why: each reason named, because "degraded" alone tells a
+/// user nothing about what to do.
+fn self_health(inventory_healthy: bool, refused: Option<&farcooler_core::process_limit::Refused>, limit: Option<usize>)
+    -> (i32, Vec<String>) {
+    let mut reasons = Vec::new();
+    // This degradation makes every terminal derive as lost.
+    if !inventory_healthy { reasons.push("tmux inventory unavailable; every terminal derives lost".into()); }
+    // The process limit refused a spawn lately: terminals and landings fail with it (ov-1501).
+    if let Some(refused) = refused { reasons.push(refused.sentence(limit)); }
+    let health = if reasons.is_empty() { wire::SelfHealth::Healthy } else { wire::SelfHealth::Degraded };
+    (health as i32, reasons)
+}
+
 /// Runner facts, including whether the runtime is answering.
 ///
 /// Health is reported by the daemon rather than sampled by the client. A remote
@@ -76,26 +89,16 @@ pub fn host(
     scope: Scope,
     rc_claude_keys: Vec<String>,
 ) -> wire::Host {
-    let healthy = runtime.inventory_healthy;
+    let (self_health, self_health_reasons) = self_health(runtime.inventory_healthy,
+        farcooler_core::process_limit::recent().as_ref(), farcooler_core::process_limit::user_limit());
     wire::Host {
         id: id_bytes(host_id),
         resource_version: 1,
         platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
         daemon_version: daemon_version.to_string(),
         protocol_version: farcooler_protocol::PROTOCOL_VERSION,
-        self_health: if healthy {
-            wire::SelfHealth::Healthy as i32
-        } else {
-            wire::SelfHealth::Degraded as i32
-        },
-        self_health_reasons: if healthy {
-            Vec::new()
-        } else {
-            // Named, because "degraded" alone tells a user nothing about what
-            // to do, and this particular degradation makes every terminal
-            // derive as lost.
-            vec!["tmux inventory unavailable; every terminal derives lost".into()]
-        },
+        self_health,
+        self_health_reasons,
         replay_bytes_retained: replay_bytes,
         live_terminal_count: runtime.panes.len() as u32,
         // Read on every call rather than cached on the service, so editing
@@ -755,6 +758,23 @@ pub fn pane_group(view: &crate::layout::LayoutView) -> farcooler_protocol::v1::P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A spawn the process limit refused (EAGAIN) degrades the runner's health by name; any other spawn
+    /// failure doesn't (ov-1501).
+    #[test]
+    fn a_spawn_refused_with_eagain_reads_as_the_process_limit_in_health() {
+        use farcooler_core::process_limit::{Recorder, PROCESS_LIMIT_REACHED};
+        let recorder = Recorder::new();
+        recorder.note("tmux", &std::io::Error::from_raw_os_error(libc::ENOENT), 0);
+        assert_eq!(self_health(true, recorder.recent(0).as_ref(), Some(4000)), (wire::SelfHealth::Healthy as i32, vec![]));
+        recorder.note("tmux", &std::io::Error::from_raw_os_error(libc::EAGAIN), 1_000);
+        let (health, reasons) = self_health(true, recorder.recent(2_000).as_ref(), Some(4000));
+        assert_eq!(health, wire::SelfHealth::Degraded as i32);
+        assert!(matches!(reasons.as_slice(), [only] if only.starts_with(PROCESS_LIMIT_REACHED)
+            && only.contains("could not start tmux") && only.contains("4000")), "{reasons:?}");
+        let (_, both) = self_health(false, recorder.recent(2_000).as_ref(), None);
+        assert_eq!(both.len(), 2, "{both:?}");
+    }
 
     /// A pane still in chat mode reads as a terminal (ov-377): no client
     /// draws a chat any more, and it is about to be its TUI again.

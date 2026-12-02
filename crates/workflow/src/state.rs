@@ -5,6 +5,9 @@ use crate::{Definition, StageKind, OperationSpec, CiRetry, CiRun};
 
 /// The stable start of a build's recorded disk hold, after the resource-hold marker.
 pub const BUILD_DISK_WAIT: &str = "Waiting for disk space to start this build.";
+/// The stable start of a step's recorded process-limit hold (ov-1501): the runner's user was too near
+/// the per-user process limit to start a build, test or landing check without starving tmux and git.
+pub const PROCESS_LIMIT_WAIT: &str = "Waiting for room under the process limit to start this step.";
 pub const LANDING_CHECK_TIMEOUT: &str = "Landing check timed out.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,14 +323,19 @@ impl Item {
             .or_else(|| builds.next()).map(|(index, _)| index)
     }
 
-    /// The recorded resource hold belongs to the pending build even after a runner restart.
-    pub fn build_disk_wait(&self) -> Option<&str> {
-        if !matches!(self.phase, Phase::Running | Phase::WaitingSlot) || self.pending.is_none()
-            || !self.definition.stages.get(self.stage).is_some_and(|stage| stage.kind == StageKind::Build) {
-            return None;
+    /// Why the pending step waits to start: too little disk for a build (ov-1516), or too many of the
+    /// user's processes for a build, test or landing check (ov-1501). The recorded hold belongs to the
+    /// pending step even after a runner restart.
+    pub fn start_wait(&self) -> Option<&str> {
+        if !matches!(self.phase, Phase::Running | Phase::WaitingSlot) || self.pending.is_none() { return None; }
+        let kind = &self.definition.stages.get(self.stage)?.kind;
+        let reason = self.failure.as_deref()?.strip_prefix("resource hold: ")?;
+        match kind {
+            StageKind::Build if reason.starts_with(BUILD_DISK_WAIT) => Some(reason),
+            StageKind::Build | StageKind::Check if reason.starts_with(PROCESS_LIMIT_WAIT) => Some(reason),
+            StageKind::Run if self.group_of.is_some() && reason.starts_with(PROCESS_LIMIT_WAIT) => Some(reason),
+            _ => None,
         }
-        self.failure.as_deref()?.strip_prefix("resource hold: ")
-            .filter(|reason| reason.starts_with(BUILD_DISK_WAIT))
     }
 
     pub fn landing_timeout(&self) -> Option<&str> {

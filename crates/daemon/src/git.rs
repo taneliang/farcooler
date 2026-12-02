@@ -285,6 +285,7 @@ async fn spawn_bounded(
     let out = match tokio::time::timeout_at(deadline, child).await {
         Ok(Ok(out)) => out,
         Ok(Err(e)) => {
+            farcooler_core::process_limit::note_spawn_failure("git", &e);
             tracing::warn!(error = %e, "failed to spawn git");
             return Err(DomainError::OperationFailed);
         }

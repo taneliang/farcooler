@@ -734,6 +734,13 @@ impl Exec {
                 if matches!(kind, StageKind::Build) && let Some(free) = self.build_short_of_space(&tree)? {
                     return Ok(Outcome::ResourceHold(builder_resources::low_disk(free)));
                 }
+                // Nor while this user is near its process limit, where tmux and git would fail to start (ov-1501). A
+                // landing check is its group's gate; other steps can't be held, so they start as before.
+                let holdable = matches!(kind, StageKind::Build | StageKind::Check)
+                    || (matches!(kind, StageKind::Run) && !binding.effect.members.is_empty());
+                if holdable && let Some(headroom) = self.short_of_processes() {
+                    return Ok(Outcome::ResourceHold(builder_resources::few_processes(headroom)));
+                }
                 if let Some(check) = self.review_check(binding) {
                     self.pin_review_check_base(binding, &check)?;
                     let check_command = self.coding_command(&check)?;

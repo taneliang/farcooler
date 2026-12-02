@@ -65,7 +65,7 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     let item = &state.items["one"];
     assert_eq!((&item.phase, item.attempt), (&Phase::Running, 1));
     let reason = item.failure.as_deref().unwrap();
-    assert!(item.build_disk_wait().is_some() && reason.contains("70 GB is free") && reason.contains("71 GB")
+    assert!(item.start_wait().is_some() && reason.contains("70 GB is free") && reason.contains("71 GB")
         && reason.contains("61 GB"), "{reason}");
     assert!(!dir.path().join("started").exists(), "a held build never launches");
     let view = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap().to_string();
@@ -121,6 +121,35 @@ async fn disk_warning_uses_the_build_admission_threshold() {
 fn a_build_needs_the_landing_checks_space_and_a_margin() {
     assert_eq!((LANDING_NEED, MIN_FREE), (61 << 30, 71 << 30));
     assert!(low_disk(MIN_FREE - 1).len() < 300);
+}
+
+/// A build waits, saying so on its ticket, while this user's processes leave less than the margin under the
+/// limit; it spends no attempt, and starts on the next look once processes end (ov-1501).
+#[tokio::test]
+async fn a_build_waits_on_its_ticket_while_the_user_is_near_its_process_limit() {
+    use farcooler_core::process_limit::Headroom;
+    let (dir, mut runtime) = configured(false, "pass").await;
+    let crowded = Headroom { used: 4000 - PROCESS_MARGIN + 1, limit: 4000 };
+    runtime.process_headroom = Some(crowded);
+    adapter(dir.path(), |s| s.replace("if stage == 'build':\n", "if stage == 'build':\n    pathlib.Path(os.environ['STARTED']).write_text('launched')\n"));
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    for time in 2..10 { runtime.pump(time).await.unwrap(); }
+    let state = runtime.state("w").unwrap().unwrap();
+    let item = &state.items["one"];
+    assert_eq!((&item.phase, item.attempt), (&Phase::Running, 1));
+    assert_eq!(item.failure.as_deref(), Some(few_processes(crowded).as_str()));
+    let reason = item.start_wait().unwrap();
+    assert!(reason.starts_with(PROCESS_LIMIT_WAIT) && reason.contains("3001 of the 4000"), "{reason}");
+    assert!(!dir.path().join("started").exists(), "a held build never launches");
+    let view = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap().to_string();
+    assert!(view.contains("Waiting for room under the process limit") && view.contains("WaitingSlot"), "{view}");
+    // Exactly the margin left is room: the next look, a minute on, starts it and the hold's words leave the ticket.
+    runtime.process_headroom = Some(Headroom { used: 4000 - PROCESS_MARGIN, limit: 4000 });
+    let state = finish_after(&mut runtime, 70_000).await;
+    assert!(dir.path().join("started").exists());
+    assert_eq!(state.items["one"].phase, Phase::Done);
+    assert!(state.items["one"].failure.is_none());
 }
 
 async fn finish_after(runtime: &mut Runtime, from: i64) -> farcooler_workflow::State {
@@ -294,7 +323,7 @@ async fn a_low_disk_hold_never_touches_adopted_output() {
     runtime.build_free_bytes = Some(MIN_FREE - 1);
     for time in 2..20 { runtime.pump(time).await.unwrap(); }
     let state = runtime.state(&workspace).unwrap().unwrap();
-    assert!(state.items["one"].build_disk_wait().is_some(), "{:?}", state.items["one"]);
+    assert!(state.items["one"].start_wait().is_some(), "{:?}", state.items["one"]);
     assert_eq!(std::fs::read_to_string(tree.join("target/keep")).unwrap(), "personal output");
 }
 

@@ -23,6 +23,9 @@ pub mod preconditions;
 /// browser's (ov-768), which has no processes to start.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod programs;
+/// The per-user process limit: headroom before a build, and spawns it refused (ov-1501).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod process_limit;
 pub mod redact;
 pub mod replay;
 #[doc(hidden)]
