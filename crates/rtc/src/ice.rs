@@ -32,10 +32,11 @@ pub const CLOUDFLARE: &[&str] = &["stun.cloudflare.com", "turn.cloudflare.com"];
 pub enum Hosts {
     /// These names, compared without case. An IP address is used only when
     /// it is listed as written.
+    ///
+    /// There is no "any host": a relay that hands out its own servers names
+    /// them here, one by one (ov-1558). A `*` once meant any, which turned
+    /// the allowlist off for every build.
     Only(Vec<String>),
-    /// Whatever the relay names. Only for a relay that hands out its own
-    /// servers, configured as `*`.
-    Any,
 }
 
 impl Default for Hosts {
@@ -45,12 +46,10 @@ impl Default for Hosts {
 }
 
 impl Hosts {
-    /// A comma-separated list, or `*` for any host. Empty means the default.
+    /// A comma-separated list of hosts. Empty means the default. A `*` is not
+    /// a host and is dropped, so it never widens the list (ov-1558).
     pub fn parse(text: &str) -> Hosts {
-        let names: Vec<String> = text.split(',').map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|h| !h.is_empty()).collect();
-        if names.iter().any(|h| h == "*") {
-            return Hosts::Any;
-        }
+        let names: Vec<String> = text.split(',').map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|h| !h.is_empty() && !h.contains('*')).collect();
         if names.is_empty() {
             return Hosts::default();
         }
@@ -59,7 +58,6 @@ impl Hosts {
 
     pub fn allows(&self, host: &str) -> bool {
         match self {
-            Hosts::Any => true,
             Hosts::Only(names) => {
                 let host = host.trim_end_matches('.');
                 names.iter().any(|n| n.eq_ignore_ascii_case(host))
@@ -326,8 +324,13 @@ mod tests {
         let p = plan(&urls, Some("u"), Some("c"), &tls, &mine).await;
         assert_eq!(p.via.values().map(|u| u.host.as_str()).collect::<Vec<_>>(), vec!["10.0.0.1"]);
         assert_eq!(Hosts::parse(""), Hosts::default());
-        assert_eq!(Hosts::parse("*"), Hosts::Any);
-        let p = plan(&urls, Some("u"), Some("c"), &tls, &Hosts::Any).await;
-        assert_eq!(p.shims.len(), 6, "with `*` every usable TURN URL is used, up to MAX_SHIMS");
+
+        // `*` is not "any host" (ov-1558): alone it is the default, and beside
+        // a name it is dropped. A wildcard inside a name is dropped too.
+        assert_eq!(Hosts::parse("*"), Hosts::default());
+        assert_eq!(Hosts::parse("*, 10.0.0.1"), Hosts::Only(vec!["10.0.0.1".into()]));
+        assert_eq!(Hosts::parse("*.example.com"), Hosts::default());
+        let p = plan(&urls, Some("u"), Some("c"), &tls, &Hosts::parse("*")).await;
+        assert_eq!(p.shims.len(), 2, "`*` let a relay name any host: {:?}", p.via.values().map(|u| u.host.clone()).collect::<Vec<_>>());
     }
 }
