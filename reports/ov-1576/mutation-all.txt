@@ -1,0 +1,8 @@
+Each wake removed once, the five tests run (first build, four mutations at once):
+  cursor.rs    cursor_took returns true at once            -> an_earlier_or_another_prompt_is_not_it FAIL (0.6 s, "from before the paste")
+  queued.rs    queue_prompt returns None at once           -> a_persons_message_to_a_busy_codex_goes_by_the_queue FAIL (16 s)
+  held.rs      tell_held_once returns false at once        -> a_command_is_held_through_a_registry_being_written FAIL (20 s)
+  answer_wake.rs pump_wakes returns at once                -> an_answer_is_told_exactly_once_across_a_restart FAIL (33 s)
+Second build, one mutation:
+  compose/pending.rs agent_gone returns false              -> a_shell_in_the_pane_is_claude_gone FAIL (6.0 s, notice is the box one, not NOT_RUNNING)
+All sources restored afterwards (git status shows only the five test files).

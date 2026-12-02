@@ -455,6 +455,7 @@ async fn a_torn_registry_that_heals_is_typed_and_a_missing_one_is_refused() {
 
 async fn a_command_is_held_until_the_turn_ends(b: &Board, agent: &Terminal, si: &StandIn) {
     quick(b);
+    rows_open(b, agent.id);
     si.show("working").await;
     b.screen_with(agent.id, "esc to interrupt").await;
     b.doing(agent.id, AgentActivity::Working).await;
@@ -464,7 +465,21 @@ async fn a_command_is_held_until_the_turn_ends(b: &Board, agent: &Terminal, si: 
     nothing_typed(si);
     si.show("idle").await;
     b.doing(agent.id, AgentActivity::Idle).await;
-    logs(si, "COMMAND /init").await;
+    // Until it's typed, bounded; a hold the gate gave up leaves the wait at
+    // once, and the panic says so, with its words (ov-1576, run 46180652734).
+    for _ in 0..750 {
+        if si.log().contains("COMMAND /init") || !b.svc.store.holds_compose(agent.id).unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        si.log().contains("COMMAND /init"),
+        "never typed; still held: {}; not sent: {:?}\n{}",
+        b.svc.store.holds_compose(agent.id).unwrap(),
+        not_sent(agent.id),
+        si.log()
+    );
 }
 
 /// A draft left in the box, or someone typing, keeps a held message held:

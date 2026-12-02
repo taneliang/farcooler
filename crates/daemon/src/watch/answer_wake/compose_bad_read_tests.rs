@@ -90,11 +90,13 @@ async fn a_registry_that_stays_torn_ends_the_wait_after_the_cap() {
 #[tokio::test]
 async fn a_shell_in_the_pane_is_claude_gone() {
     let b = board().await;
-    let (agent, si) = waiting_with_cap(&b, Duration::from_secs(8)).await;
-    let began = std::time::Instant::now();
+    // A cap `waits_over` (15 s) can't outlast: a wait that ended is the shell
+    // read as claude gone, not the cap, whatever the runner's speed. A wall
+    // clock asserted under the cap measured 6.4 s on a loaded runner
+    // (ov-1576, run 46047949168).
+    let (agent, si) = waiting_with_cap(&b, Duration::from_secs(60)).await;
     std::fs::write(&si.control, "quit").unwrap();
     waits_over(&b).await;
-    assert!(began.elapsed() < Duration::from_secs(6), "waited out the cap: {:?}", began.elapsed());
     assert!(enters(&si).is_empty(), "{}", si.log());
     assert_eq!(not_sent(agent.id), [NOT_RUNNING]);
 }

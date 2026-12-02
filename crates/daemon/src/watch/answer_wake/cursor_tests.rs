@@ -48,6 +48,10 @@ async fn paste(b: &Board, agent: &Terminal, si: &StandIn, text: &str) -> Option<
     let runtime = crate::runtime::Runtime { marks: None, ..b.svc.runtime() };
     runtime.paste_text(agent.id, "cursor", text).await.unwrap();
     si.pasted().await;
+    // The stand-in logs the paste as it draws it, but tmux has the screen a
+    // moment later; read before then, the box looks empty, which `cursor_took`
+    // takes for the Enter having sent it (ov-1576, run 45745920454).
+    b.screen_with(agent.id, text).await;
     ring
 }
 

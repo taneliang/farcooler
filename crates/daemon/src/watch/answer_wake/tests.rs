@@ -649,8 +649,15 @@ async fn an_answer_is_told_exactly_once_across_a_restart() {
             }
         }
         observe(&watcher, agent.id, AgentActivity::Idle).await;
-        watcher.pump_wakes().await;
-        watcher.pump_wakes().await;
+        // Pumped until told, as the daemon pumps: a pass on a loaded runner
+        // can end held with its reads late (ov-1576, run 45917409495).
+        for _ in 0..150 {
+            watcher.pump_wakes().await;
+            if !si.submitted().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         si.submits(1).await;
         assert_eq!(si.submitted().len(), 1, "{}", si.log());
         // Said to be waiting once, before the restart; told once after.

@@ -28,9 +28,19 @@ async fn a_persons_message_to_a_busy_codex_goes_by_the_queue() {
     let b = board().await;
     let (_agent, si, log) = working_codex(&b).await;
     b.send("user", &b.task.key, "Rename foo to bar").await.unwrap();
-    b.pump().await;
-    let ran = std::fs::read_to_string(&log).unwrap_or_default();
-    assert!(ran.contains(&format!("queue --thread {THREAD} --message=[from the terminal] Rename foo to bar")), "{ran}");
+    // Pumped again until the queue has run, as the daemon pumps: one pass on
+    // a loaded runner can end held, its reads late (ov-1576, run 45568814028).
+    let queued = format!("queue --thread {THREAD} --message=[from the terminal] Rename foo to bar");
+    let mut ran = String::new();
+    for _ in 0..150 {
+        b.pump().await;
+        ran = std::fs::read_to_string(&log).unwrap_or_default();
+        if ran.contains(&queued) || si.log().contains("PASTE") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(ran.contains(&queued), "{ran}\n{}", si.log());
     assert!(b.messages().is_empty(), "settled: {:?}", b.messages());
     assert!(!si.log().contains("PASTE"), "{}", si.log());
 }
