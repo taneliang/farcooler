@@ -39,7 +39,8 @@
       "shell": "Darwin directory-service-backed passwd lookup used for the login shell.",
       "programs": "Login shell discovery and process-group termination under launchd PATH.",
       "local_time": "Darwin libc time_t/tm and localtime_r ABI.",
-      "scratch": "Native temporary-directory creation, permissions and cleanup."
+      "scratch": "Native temporary-directory creation, permissions and cleanup.",
+      "process_limit": "Darwin kern.maxprocperuid and per-user process count via sysctl."
     }
   },
   "binaries": {
