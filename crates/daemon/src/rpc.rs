@@ -842,9 +842,7 @@ impl Rpc {
                 let Some(request::Payload::WorkflowCommand(p)) = req.payload else { return Err(DomainError::NotFound) };
                 let (item, answer) = crate::engine_question::ask_of(&p).ok_or(DomainError::InvalidArgument { what: "answer" })?;
                 let (runtime, pane) = crate::watch_view::lookup(&workspace.to_string(), &item).ok_or(DomainError::NotFound)?;
-                let chose = crate::engine_question::answer(&runtime.tmux, &pane.pane_id, &answer).await?;
-                Ok(result::Value::WorkflowReply(farcooler_protocol::v1::WorkflowReply { schema:1,
-                    json:serde_json::json!({"item":item,"answered":chose}).to_string() }))
+                crate::engine_question::reply(&runtime.tmux, &pane.pane_id, &item, &answer).await.map(result::Value::WorkflowReply)
             }
             // ---- reads ----
             "host.get" | "host.health" => {
@@ -1462,17 +1460,8 @@ impl Rpc {
             // terminals and act on them but never show one.
             "terminal.screen" => {
                 let id = Self::target(&req)?;
-                // An engine agent's pane, by the terminal id `agent list` prints (ov-1580). The daemon lists no
-                // such terminal; it is read as `workflow.watch` shows it, by the owner or a member.
-                let runtime = match crate::watch_view::by_terminal(id).await {
-                    Some(engine) => {
-                        if !matches!(self.caller()?, crate::people::Person::Owner | crate::people::Person::Member(_)) {
-                            return Err(DomainError::ScopeDenied { needed: "owner" });
-                        }
-                        engine
-                    }
-                    None => svc.runtime(),
-                };
+                // An engine agent's pane, by the terminal id `agent list` prints (ov-1580), else one of the daemon's.
+                let runtime = crate::watch_view::readable(id, || self.caller()).await?.unwrap_or_else(|| svc.runtime());
                 let (known, history_lines) = match req.payload {
                     Some(request::Payload::TerminalScreenRequest(p)) => {
                         (p.known_revision, p.history_lines)

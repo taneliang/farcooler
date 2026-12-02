@@ -189,6 +189,13 @@ pub(crate) fn ask_of(payload: &farcooler_protocol::v1::WorkflowCommand) -> Optio
     serde_json::from_str::<Ask>(&payload.json).ok().map(|a| (a.item, a.answer))
 }
 
+/// The `workflow.answer` reply: answer the question on `item`'s live `pane` and name the option chosen.
+pub(crate) async fn reply(tmux: &farcooler_tmux::TmuxServer, pane: &str, item: &str, said: &str)
+    -> farcooler_core::Result<farcooler_protocol::v1::WorkflowReply> {
+    let chose = answer(tmux, pane, said).await?;
+    Ok(farcooler_protocol::v1::WorkflowReply { schema: 1, json: serde_json::json!({ "item": item, "answered": chose }).to_string() })
+}
+
 /// Answer the question the agent in `pane` waits on. Refuses a screen with no question box, which is every trust
 /// and permission prompt. Returns the option chosen.
 pub(crate) async fn answer(tmux: &farcooler_tmux::TmuxServer, pane: &str, answer: &str) -> farcooler_core::Result<String> {

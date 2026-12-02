@@ -221,6 +221,13 @@ async fn an_engine_agents_terminal_id_reads_its_screen() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(screen.contains("engine-pane-says-hello"), "{screen:?}");
+    // Read as `workflow.watch` shows it: the owner or a member, never a released device.
+    use crate::people::Person;
+    for person in [Person::Owner, Person::Member("alice".into())] {
+        assert!(readable(terminal, || Ok(person)).await.unwrap().is_some());
+    }
+    assert!(matches!(readable(terminal, || Ok(Person::Released)).await, Err(farcooler_core::DomainError::ScopeDenied { .. })));
+    assert!(readable(Uuid::now_v7(), || panic!("a daemon terminal asks no one here")).await.unwrap().is_none());
     assert!(by_terminal(Uuid::now_v7()).await.is_none(), "another id is no engine pane");
     drop(listed);
     assert!(by_terminal(terminal).await.is_none(), "unlisted with its run");

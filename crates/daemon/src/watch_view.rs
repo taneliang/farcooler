@@ -59,6 +59,18 @@ pub async fn by_terminal(id: uuid::Uuid) -> Option<Runtime> {
     Some(runtime)
 }
 
+/// `by_terminal` for `terminal.screen`: an engine agent's pane is read as `workflow.watch` shows it, by the owner or a
+/// member only. `None` is no engine pane, for the daemon's own terminals to answer.
+pub(crate) async fn readable(
+    id: uuid::Uuid, caller: impl FnOnce() -> farcooler_core::Result<crate::people::Person>,
+) -> farcooler_core::Result<Option<Runtime>> {
+    let Some(runtime) = by_terminal(id).await else { return Ok(None) };
+    if !matches!(caller()?, crate::people::Person::Owner | crate::people::Person::Member(_)) {
+        return Err(farcooler_core::DomainError::ScopeDenied { needed: "owner" });
+    }
+    Ok(Some(runtime))
+}
+
 /// The item a `workflow.watch` names: `{"item": "<key>"}` in the command payload, nothing else.
 pub fn item_of(payload: &farcooler_protocol::v1::WorkflowCommand) -> Option<String> {
     #[derive(serde::Deserialize)]
