@@ -192,6 +192,7 @@ pub fn enrolled_client(entry: &farcooler_fence::Entry, enrolled_at: i64) -> wire
         // says Far Cooler wrote a plain one on purpose and manages it.
         shell_access: entry.shell_access,
         added_by: String::new(),
+        passkey: farcooler_fence::passkey_point(entry).is_some(),
     }
 }
 

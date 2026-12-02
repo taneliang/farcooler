@@ -97,6 +97,23 @@ pub enum ClientCmd {
         #[arg(long)]
         with_added: bool,
     },
+    /// The devices an app installed, told apart from web devices (ov-1573).
+    ///
+    /// A runner's `authorized_keys` records no device kind. What it does record
+    /// is the key: a browser holds a passkey (an `sk-ecdsa` key), and every
+    /// other line Far Cooler wrote is an ed25519 key a phone or Mac app made.
+    /// So "app device" here means a line of Far Cooler's that holds no
+    /// passkey; a foreign line is never one. Without `--revoke` this only
+    /// lists them. With it, it names each device, asks, and removes them with
+    /// `client revoke`, refusing when no web device would be left.
+    Apps {
+        /// Remove the listed devices, after naming each and asking.
+        #[arg(long)]
+        revoke: bool,
+        /// With `--revoke`: don't ask. Each device is still named.
+        #[arg(long, requires = "revoke")]
+        yes: bool,
+    },
     /// Add this device's own tunnel key to its own line on the runner, so a
     /// runner it was paired with before the tunnel existed admits it (ov-485).
     ///
@@ -119,7 +136,7 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
     // ssh round trip, and the answer to a typo is these three words rather than
     // whatever the far end says about an enum it was handed.
     let outbound = match &cmd {
-        ClientCmd::List => req("client.list"),
+        ClientCmd::List | ClientCmd::Apps { .. } => req("client.list"),
         ClientCmd::Enroll { key, label, client_id, scope, shell_access, node_key, for_teammate, model } => with(
             req("client.enroll"),
             request::Payload::ClientEnroll(pb::ClientEnroll {
@@ -239,6 +256,51 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
             }
         }
 
+        ClientCmd::Apps { revoke, yes } => {
+            let result::Value::ClientList(list) = expect_value(r.value)? else {
+                return Err(crate::daemon_link::UNREADABLE.into());
+            };
+            let apps = app_devices(&list.items);
+            if !revoke {
+                if json {
+                    let named: Vec<_> = apps.iter().map(|d| serde_json::json!({ "clientId": d.client_id, "label": d.label, "lines": d.lines })).collect();
+                    println!("{}", serde_json::json!({ "apps": named, "webDevices": web_device_count(&list.items) }));
+                } else if apps.is_empty() {
+                    println!("no app devices on this runner");
+                } else {
+                    for d in &apps {
+                        println!("{}", describe_app(d));
+                    }
+                }
+                return Ok(());
+            }
+            let apps = plan_app_revoke(&list.items)?;
+            if apps.is_empty() {
+                println!("no app devices on this runner; nothing to revoke");
+                return Ok(());
+            }
+            println!("This removes {} app device{} from this runner:", apps.len(), if apps.len() == 1 { "" } else { "s" });
+            for d in &apps {
+                println!("  {}", describe_app(d));
+            }
+            println!("{} web device{} stay.", web_device_count(&list.items), if web_device_count(&list.items) == 1 { "" } else { "s" });
+            if !yes && !confirmed()? {
+                println!("nothing was changed");
+                return Ok(());
+            }
+            for d in &apps {
+                let reply = link
+                    .call(with(
+                        req("client.revoke"),
+                        request::Payload::ClientRevoke(pb::ClientRevoke { client_id: d.client_id.clone(), with_added: false }),
+                    ))
+                    .await?;
+                expect_value(reply.value)?;
+                println!("revoked {} ({})", d.label, d.client_id);
+            }
+            println!("Any shell those devices already had open stays open. Audit the runner.");
+        }
+
         ClientCmd::Revoke { client_id, .. } => {
             // What is LEFT, read back out of the file by the daemon after writing
             // it: what `authorized_keys` now says is the only claim worth making
@@ -274,6 +336,69 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
         }
     }
     Ok(())
+}
+
+/// One device an app installed: every line of Far Cooler's under one client id
+/// that holds no passkey.
+#[derive(Debug, PartialEq)]
+struct AppDevice {
+    client_id: String,
+    label: String,
+    /// One for a phone, two for a Mac (its Far Cooler key and its shell key).
+    lines: usize,
+}
+
+/// Far Cooler's lines that are not a browser's passkey, grouped by device.
+/// Foreign lines name no device and are never listed.
+fn app_devices(items: &[pb::EnrolledClient]) -> Vec<AppDevice> {
+    let mut out: Vec<AppDevice> = Vec::new();
+    for c in items.iter().filter(|c| !c.foreign && !c.passkey && !c.client_id.is_empty()) {
+        match out.iter_mut().find(|d| d.client_id == c.client_id) {
+            Some(d) => {
+                d.lines += 1;
+                if d.label.is_empty() {
+                    d.label = c.label.clone();
+                }
+            }
+            None => out.push(AppDevice { client_id: c.client_id.clone(), label: c.label.clone(), lines: 1 }),
+        }
+    }
+    // A device with a passkey line is a web device, whatever else it holds.
+    out.retain(|d| !items.iter().any(|c| c.passkey && c.client_id == d.client_id));
+    out
+}
+
+fn web_device_count(items: &[pb::EnrolledClient]) -> usize {
+    let mut ids: Vec<&str> = items.iter().filter(|c| c.passkey && !c.foreign).map(|c| c.client_id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.len()
+}
+
+/// The app devices to revoke, or why not. Refuses when no web device is
+/// enrolled: removing the apps would leave this runner with no way in but a
+/// shell on the runner itself.
+fn plan_app_revoke(items: &[pb::EnrolledClient]) -> Result<Vec<AppDevice>, Box<dyn std::error::Error>> {
+    let apps = app_devices(items);
+    if !apps.is_empty() && web_device_count(items) == 0 {
+        return Err("no web device is enrolled on this runner, so revoking its app devices would leave nothing to sign in with. Add a browser first.".into());
+    }
+    Ok(apps)
+}
+
+fn describe_app(d: &AppDevice) -> String {
+    let label = if d.label.is_empty() { "(no name)" } else { &d.label };
+    let keys = if d.lines == 1 { "1 key".to_string() } else { format!("{} keys, shell access included", d.lines) };
+    format!("{label} · {} · {keys}", d.client_id)
+}
+
+fn confirmed() -> Result<bool, Box<dyn std::error::Error>> {
+    use std::io::{BufRead, Write};
+    print!("Remove them? [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
 }
 
 /// The devices in `items` that `root` added, and those they added, by
@@ -336,6 +461,8 @@ fn client_json(c: &pb::EnrolledClient) -> serde_json::Value {
         // The device that added this one, empty for the runner's own socket
         // and for a line from before runners kept it (ov-838).
         "addedBy": c.added_by,
+        // A browser's passkey line, so a web device (ov-1573).
+        "passkey": c.passkey,
     })
 }
 
@@ -418,6 +545,7 @@ mod tests {
             foreign,
             shell_access,
             added_by: String::new(),
+            passkey: false,
         }
     }
 
@@ -473,6 +601,39 @@ mod tests {
         assert_eq!(a["shellAccess"], true);
         assert_eq!(b["shellAccess"], false);
         assert_eq!(a["scope"], "unspecified", "a plain line grants no Far Cooler scope");
+    }
+
+    fn pk(client_id: &str, passkey: bool, shell: bool) -> pb::EnrolledClient {
+        let mut c = line(client_id, shell, false, pb::Scope::Control);
+        c.passkey = passkey;
+        c.label = client_id.to_string();
+        c
+    }
+
+    /// Lists a phone and a Mac (two lines) as app devices, a browser as not,
+    /// and a foreign line as neither.
+    #[test]
+    fn app_devices_are_told_apart_from_web_devices() {
+        let mut foreign = line("", false, true, pb::Scope::Unspecified);
+        foreign.label = "ada@laptop".into();
+        let items = vec![pk("phone", false, false), pk("mac", false, false), pk("mac", false, true), pk("browser", true, false), foreign];
+        let apps = app_devices(&items);
+        assert_eq!(apps.iter().map(|d| (d.client_id.as_str(), d.lines)).collect::<Vec<_>>(), vec![("phone", 1), ("mac", 2)]);
+        assert_eq!(web_device_count(&items), 1);
+        assert!(describe_app(&apps[1]).contains("2 keys, shell access included"));
+    }
+
+    /// Revoke plans every app device, and refuses when no web device would
+    /// be left to sign in with.
+    #[test]
+    fn revoking_apps_refuses_when_no_web_device_remains() {
+        let with_web = vec![pk("phone", false, false), pk("browser", true, false)];
+        assert_eq!(plan_app_revoke(&with_web).unwrap().len(), 1);
+        let without = vec![pk("phone", false, false), pk("mac", false, false)];
+        let refused = plan_app_revoke(&without).unwrap_err().to_string();
+        assert!(refused.contains("no web device"), "{refused}");
+        // Nothing to revoke is not a refusal.
+        assert!(plan_app_revoke(&[pk("browser", true, false)]).unwrap().is_empty());
     }
 
     /// A foreign line reports what it is, and is never something to revoke.

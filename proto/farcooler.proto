@@ -3234,6 +3234,12 @@ message EnrolledClient {
   // whose `added_by` chain reaches it. `ClientRevoke.with_added` takes them
   // all in one step.
   string added_by = 9;
+  // This line holds a browser's passkey (an `sk-ecdsa` key for this channel's
+  // app host): a web device. False for a phone's or a Mac's ed25519 key, and
+  // for a foreign line. What `client apps` uses to tell a web device from one
+  // an app installed (ov-1573); a runner records nothing else about which
+  // kind of device holds a key.
+  bool passkey = 10;
 }
 
 message ClientList { repeated EnrolledClient items = 1; }

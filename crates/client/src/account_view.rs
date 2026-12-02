@@ -16,7 +16,12 @@ const MINUTE: i64 = 60_000;
 /// row says so), and the time now in milliseconds.
 pub fn view(overview: &Value, here: Option<&str>, now: i64) -> Value {
     let list = |key: &str| overview.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
-    let devices: Vec<Value> = list("devices").iter().map(|d| device(d, here, now)).collect();
+    // The relay lists a browser as `kind: "browser"`, a Mac app by its second
+    // key and a phone app otherwise (account-web.ts). Removing an app device
+    // while no confirmed browser is left would leave nothing to sign in with.
+    let raw = list("devices");
+    let web_left = raw.iter().any(|d| d.get("kind").and_then(Value::as_str) == Some("browser") && d.get("confirmed").and_then(Value::as_bool) != Some(false));
+    let devices: Vec<Value> = raw.iter().map(|d| device(d, here, now, web_left)).collect();
     let installs: Vec<Value> = list("installs").iter().map(|i| install(i, now)).collect();
     let runners: Vec<Value> = list("runners").iter().map(|r| runner(r, now)).collect();
     let email = overview.get("email").and_then(Value::as_str).filter(|e| !e.is_empty());
@@ -120,7 +125,7 @@ fn row(action: &str, id: String, route: &str, field: &str, name: &str, detail: S
     })
 }
 
-fn device(d: &Value, here: Option<&str>, now: i64) -> Value {
+fn device(d: &Value, here: Option<&str>, now: i64, web_left: bool) -> Value {
     let mine = here.is_some_and(|h| d.get("fingerprint").and_then(Value::as_str) == Some(h));
     let kind = match d.get("kind").and_then(Value::as_str) {
         Some("browser") => "Browser",
@@ -141,7 +146,10 @@ fn device(d: &Value, here: Option<&str>, now: i64) -> Value {
         "It won’t open your runners any more, and any connection it has open now ends."
     };
     let detail = format!("{kind} · {}", seen(at(d), now, "Not seen yet"));
-    row("remove-device", id(d), "devices/remove", "device", text(d, "label", "A device"), detail, badge, None, effect)
+    let is_app = matches!(d.get("kind").and_then(Value::as_str), Some("mac" | "phone"));
+    let why = (is_app && !web_left)
+        .then(|| "No browser is confirmed on this account, so removing an app would leave nothing to sign in with. Add a browser first.".to_string());
+    row("remove-device", id(d), "devices/remove", "device", text(d, "label", "A device"), detail, badge, why, effect)
 }
 
 fn install(i: &Value, now: i64) -> Value {
@@ -219,6 +227,21 @@ mod tests {
         assert_eq!(runners[2]["action"], "remove-pairing");
         assert_eq!(runners[2]["field"], "pairing");
         assert_eq!(v["signedInAs"], "Signed in as kim@example.com");
+    }
+
+    #[test]
+    fn an_app_device_stays_while_no_confirmed_browser_is_left() {
+        let mut overview = sample();
+        let with_browser = rows(&view(&overview, None, NOW), 0);
+        assert_eq!(with_browser[1]["why"], Value::Null);
+        overview["devices"] = json!([
+            { "id": "d-app", "label": "Kim’s iPhone", "kind": "phone", "fingerprint": "SHA256:a", "confirmed": true, "addedAt": 0, "lastSeenAt": null },
+            { "id": "d-web", "label": "Pending browser", "kind": "browser", "fingerprint": "SHA256:b", "confirmed": false, "addedAt": 0, "lastSeenAt": null },
+        ]);
+        let rows = rows(&view(&overview, None, NOW), 0);
+        assert!(rows[0]["why"].as_str().unwrap().starts_with("No browser is confirmed"));
+        // The browser itself is never refused by this rule.
+        assert_eq!(rows[1]["why"], Value::Null);
     }
 
     #[test]
