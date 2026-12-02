@@ -55,6 +55,15 @@ impl Exec {
         if let Some(base) = &self.scratch_base { return Ok(base.clone()); }
         #[cfg(test)]
         if let Some(parent) = self.root.parent() { return Ok(parent.to_path_buf()); }
+        // An integration test links this crate without `cfg(test)`, so its engine would fill the real
+        // /tmp with empty folders (about 25 a run, ov-1562). Its harness keeps them in a process-wide
+        // scratch directory that is removed when the test process ends. An installed or built daemon
+        // is not a Cargo harness and keeps /tmp.
+        #[cfg(debug_assertions)]
+        if std::env::current_exe().is_ok_and(|exe| farcooler_core::scratch::cargo_profile(&exe).is_some()) {
+            static HARNESS_BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+            return Ok(HARNESS_BASE.get_or_init(|| { let dir = farcooler_core::scratch::dir("engine"); dir.canonicalize().unwrap_or(dir) }).clone());
+        }
         Ok(Path::new("/tmp").canonicalize()?)
     }
 

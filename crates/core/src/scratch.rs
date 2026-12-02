@@ -71,9 +71,55 @@ pub fn dir(tag: &str) -> PathBuf {
     dir
 }
 
+/// A scratch directory that goes as soon as its owner does, and at process exit
+/// if its owner never drops it. It stands in for `tempfile::TempDir` where a test
+/// used to name a fixed folder such as `/tmp/fc-t` for a short socket path: those
+/// folders piled up without bound when a run was cut short (ov-1562). `$TMPDIR` is
+/// `/tmp` here, so the path is as short as the fixed folder's was.
+pub struct Scratch(PathBuf);
+
+impl Scratch {
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// As [`dir`], removed when the value is dropped.
+pub fn temp(tag: &str) -> Scratch {
+    Scratch(dir(tag))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_temp_directory_goes_when_dropped() {
+        let made = temp("dropped");
+        let path = made.path().to_path_buf();
+        assert!(path.is_dir() && path.starts_with(root()));
+        drop(made);
+        assert!(!path.exists());
+    }
 
     #[test]
     fn cargo_harnesses_in_both_layouts_name_their_profile() {

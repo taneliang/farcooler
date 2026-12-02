@@ -62,9 +62,8 @@ pub async fn call(client: &mut SocketClient, mut r: pb::Request, capability: &st
 
 /// A runner holding one registered repository, the client on its socket, and
 /// its Main workspace's id. Hold the first two for the test's length.
-pub async fn a_runner() -> (tempfile::TempDir, crate::common::DaemonChild, SocketClient, bytes::Bytes) {
-    std::fs::create_dir_all("/tmp/fc-t").unwrap();
-    let dir = tempfile::Builder::new().prefix("ci").tempdir_in("/tmp/fc-t").unwrap();
+pub async fn a_runner() -> (farcooler_core::scratch::Scratch, crate::common::DaemonChild, SocketClient, bytes::Bytes) {
+    let dir = farcooler_core::scratch::temp("ci");
     let bin = gh_shim(dir.path());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();

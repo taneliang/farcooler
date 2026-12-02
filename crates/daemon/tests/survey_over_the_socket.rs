@@ -42,7 +42,7 @@ esac
 }
 
 struct Runner {
-    dir: tempfile::TempDir,
+    dir: farcooler_core::scratch::Scratch,
     _daemon: common::DaemonChild,
     client: SocketClient,
     repository: bytes::Bytes,
@@ -56,8 +56,7 @@ async fn call(client: &mut SocketClient, mut r: pb::Request, capability: &str) -
 
 /// A runner holding one Rust repository with CI and CODEOWNERS, behind the shim.
 async fn a_runner() -> Runner {
-    std::fs::create_dir_all("/tmp/fc-t").unwrap();
-    let dir = tempfile::Builder::new().prefix("survey").tempdir_in("/tmp/fc-t").unwrap();
+    let dir = farcooler_core::scratch::temp("survey");
     let bin = gh_shim(dir.path());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();

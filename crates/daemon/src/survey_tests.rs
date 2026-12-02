@@ -271,9 +271,8 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-fn scratch(prefix: &str) -> tempfile::TempDir {
-    std::fs::create_dir_all("/tmp/fc-t").unwrap();
-    tempfile::Builder::new().prefix(prefix).tempdir_in("/tmp/fc-t").unwrap()
+fn scratch(prefix: &str) -> farcooler_core::scratch::Scratch {
+    farcooler_core::scratch::temp(prefix)
 }
 
 fn write(dir: &Path, path: &str, text: &str) {
@@ -284,7 +283,7 @@ fn write(dir: &Path, path: &str, text: &str) {
 
 /// A Rust repository with CI, CLAUDE.md and CODEOWNERS, and fifteen
 /// commits in a straight line, `<area>: <change>` each.
-fn typical() -> tempfile::TempDir {
+fn typical() -> farcooler_core::scratch::Scratch {
     let dir = scratch("survey");
     let d = dir.path();
     git(d, &["init", "-q"]);

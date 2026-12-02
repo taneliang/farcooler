@@ -23,7 +23,7 @@ use crate::session::{Session, SessionError};
 
 /// A runner whose every connection is at one scope, with one agent pane.
 pub(crate) struct Runner {
-    _dir: tempfile::TempDir,
+    _dir: farcooler_core::scratch::Scratch,
     pub(crate) socket: std::path::PathBuf,
     pub(crate) service: Arc<Service>,
     /// The runner's own `authorized_keys`, in its scratch home.
@@ -54,8 +54,7 @@ pub(crate) async fn a_runner_with(scope: Scope, client_id: Option<&str>, shape: 
     let client_id = client_id.map(str::to_string);
     // Short, because the agent socket lives in it and macOS caps a socket path
     // at 104 bytes. The system temporary directory alone is most of that.
-    std::fs::create_dir_all("/tmp/fc-phone").unwrap();
-    let dir = tempfile::Builder::new().prefix("p").tempdir_in("/tmp/fc-phone").unwrap();
+    let dir = farcooler_core::scratch::temp("p");
     let socket = dir.path().join("d.sock");
     let home = dir.path().join("home");
     std::fs::create_dir(&home).unwrap();

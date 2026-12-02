@@ -65,6 +65,7 @@ struct TunnelJoinTests {
     /// S6. The block names a link the app owns, and the link follows the app.
     @Test func theLinkFollowsTheAppWhereverItIsAndRefusesAPathThatWillVanish() throws {
         let home = try scratchHome()
+        defer { try? FileManager.default.removeItem(at: home) }
         let link = StableCLI.url(home: home)
 
         #expect(!StableCLI.refresh(bundled: nil, at: link))

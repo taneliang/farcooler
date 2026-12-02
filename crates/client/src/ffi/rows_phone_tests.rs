@@ -129,8 +129,7 @@ fn ids(page: &Value) -> Vec<String> {
 
 #[tokio::test]
 async fn an_app_pages_follows_and_pages_again_after_a_restart() {
-    std::fs::create_dir_all("/tmp/fc-phone").unwrap();
-    let dir = tempfile::Builder::new().prefix("r").tempdir_in("/tmp/fc-phone").unwrap();
+    let dir = farcooler_core::scratch::temp("r");
     let _reaper = Reaper(dir.path().to_path_buf());
     let first = daemon(dir.path()).await;
     let (terminal, path) = a_claude_pane(dir.path()).await;
@@ -180,8 +179,7 @@ async fn an_app_pages_follows_and_pages_again_after_a_restart() {
 /// from before reads as its switch. Goes red with the setting's gate back.
 #[tokio::test]
 async fn a_runner_offers_rows_with_no_setting() {
-    std::fs::create_dir_all("/tmp/fc-phone").unwrap();
-    let dir = tempfile::Builder::new().prefix("p").tempdir_in("/tmp/fc-phone").unwrap();
+    let dir = farcooler_core::scratch::temp("p");
     let _reaper = Reaper(dir.path().to_path_buf());
     let _daemon = daemon(dir.path()).await;
     let socket = dir.path().join("farcoolerd.sock");

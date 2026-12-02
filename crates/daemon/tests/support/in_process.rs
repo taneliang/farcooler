@@ -17,7 +17,7 @@ use uuid::Uuid;
 pub type Link = Client<tokio::net::unix::OwnedReadHalf, tokio::net::unix::OwnedWriteHalf>;
 
 pub struct Harness {
-    _dir: tempfile::TempDir,
+    _dir: farcooler_core::scratch::Scratch,
     pub socket: std::path::PathBuf,
     pub service: Arc<Service>,
     pub watcher: Arc<Watcher>,
@@ -51,7 +51,7 @@ pub async fn start_legacy(scope: Scope) -> Harness {
 }
 
 async fn start_with(peer: Peer, legacy: bool) -> Harness {
-    let dir = tempfile::Builder::new().prefix("ny").tempdir_in(short_tmp()).unwrap();
+    let dir = farcooler_core::scratch::temp("ny");
     let socket = dir.path().join("farcoolerd.sock");
     let home = dir.path().join("home");
     std::fs::create_dir(&home).unwrap();
@@ -84,14 +84,6 @@ async fn start_with(peer: Peer, legacy: bool) -> Harness {
     });
     tokio::task::yield_now().await;
     Harness { _dir: dir, socket, service, watcher, tmux_socket }
-}
-
-/// A short temporary directory: macOS's own is long enough that a socket in
-/// it passes `SUN_LEN`.
-fn short_tmp() -> std::path::PathBuf {
-    let dir = std::path::PathBuf::from("/tmp/fc-ny");
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 pub async fn connect(h: &Harness) -> Link {

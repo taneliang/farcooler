@@ -154,14 +154,13 @@ pub async fn call(client: &mut SocketClient, mut r: pb::Request, capability: &st
 
 /// A runner holding one registered repository, with the shim ahead on `PATH`:
 /// its scratch directory, the daemon, its client, and its Main workspace.
-pub async fn a_runner() -> (tempfile::TempDir, crate::common::DaemonChild, SocketClient, pb::Workspace) {
+pub async fn a_runner() -> (farcooler_core::scratch::Scratch, crate::common::DaemonChild, SocketClient, pb::Workspace) {
     a_runner_with(&[]).await
 }
 
 /// `a_runner`, its daemon started with `env` as well.
-pub async fn a_runner_with(env: &[(&str, &str)]) -> (tempfile::TempDir, crate::common::DaemonChild, SocketClient, pb::Workspace) {
-    std::fs::create_dir_all("/tmp/fc-t").unwrap();
-    let dir = tempfile::Builder::new().prefix("prs").tempdir_in("/tmp/fc-t").unwrap();
+pub async fn a_runner_with(env: &[(&str, &str)]) -> (farcooler_core::scratch::Scratch, crate::common::DaemonChild, SocketClient, pb::Workspace) {
+    let dir = farcooler_core::scratch::temp("prs");
     let bin = gh_shim(dir.path());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();

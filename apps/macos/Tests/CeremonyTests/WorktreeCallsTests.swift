@@ -535,6 +535,7 @@ struct WorktreeCallsTests {
         process.arguments = line
         var environment = ProcessInfo.processInfo.environment
         let home = "/tmp/fc-t/ui-2/h-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: home) }
         ScratchDaemon.isolate(&environment, home: home)
         process.environment = environment
         let err = Pipe()
@@ -584,6 +585,7 @@ struct WorktreeCallsTests {
         var environment = ProcessInfo.processInfo.environment
         // Short: a runtime root over 103 characters with its socket is refused (ov-937), and `--help` makes nothing.
         let home = "/tmp/fc-t/ui-2/p-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: home) }
         ScratchDaemon.isolate(&environment, home: home)
         process.environment = environment
         let err = Pipe()

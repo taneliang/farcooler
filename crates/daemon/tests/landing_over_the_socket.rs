@@ -41,7 +41,7 @@ esac
 }
 
 struct Runner {
-    _dir: tempfile::TempDir,
+    _dir: farcooler_core::scratch::Scratch,
     _daemon: common::DaemonChild,
     client: SocketClient,
     repository: bytes::Bytes,
@@ -50,8 +50,7 @@ struct Runner {
 /// A runner holding one repository whose `main` carries `workflow`, behind a `gh`
 /// printing the named recorded answers.
 async fn a_runner(rules: &str, branch: &str, repo: &str, workflow: &str) -> Runner {
-    std::fs::create_dir_all("/tmp/fc-t").unwrap();
-    let dir = tempfile::Builder::new().prefix("landing").tempdir_in("/tmp/fc-t").unwrap();
+    let dir = farcooler_core::scratch::temp("landing");
     let bin = gh_shim(dir.path(), rules, branch, repo);
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
