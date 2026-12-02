@@ -7,6 +7,8 @@ pub enum Dispatch<'a> {
     Pending,
     Claimed { alive: bool, lost: Option<&'a str> },
     Stalled(&'a str),
+    /// The live agent waits on a question on its screen (ov-1580): its words, options and how to answer.
+    Question(&'a str),
     Uncertain,
     UncertainBecause(&'a str),
 }
@@ -83,6 +85,7 @@ pub fn execution_view(dispatch: Dispatch<'_>, position: Option<usize>, holders: 
         (Dispatch::Claimed { alive: true, lost: None }, _) => (Phase::Running, None, "The runner is executing this step or verifying its result.".into()),
         (Dispatch::Claimed { alive: false, lost: None }, _) => (Phase::Starting, None, "The effect is claimed and its session is starting.".into()),
         (Dispatch::Stalled(reason), _) => (Phase::Stalled, None, reason.into()),
+        (Dispatch::Question(text), _) => (Phase::WaitingQuestion, None, text.into()),
         (Dispatch::UncertainBecause(reason), _) => (Phase::Uncertain, None, reason.into()),
         (Dispatch::Uncertain, _) => (Phase::Uncertain, None, "The effect lost its runtime session without a receipt. Check it before it continues.".into()),
     };
@@ -104,6 +107,7 @@ mod tests {
         assert_ne!(passive.phase, Phase::Running);
         assert_eq!(execution_view(Dispatch::Claimed { alive: false, lost: None }, None, vec![]).phase, Phase::Starting);
         assert_eq!(execution_view(Dispatch::Claimed { alive: true, lost: None }, None, vec![]).phase, Phase::Running);
+        assert_eq!(execution_view(Dispatch::Question("Tabs or spaces?"), None, vec![]).phase, Phase::WaitingQuestion);
         assert_eq!(execution_view(Dispatch::Claimed { alive: true, lost: Some("The session was lost without a receipt.") }, None, vec![]).phase, Phase::Uncertain);
     }
 }

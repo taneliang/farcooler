@@ -51,6 +51,14 @@ pub fn lookup(workspace: &str, item: &str) -> Option<(Runtime, TaggedPane)> {
     LIVE.lock().ok()?.get(&(workspace.to_string(), item.to_string())).cloned()
 }
 
+/// The running engine agent whose terminal id is `id`, as `agent list` prints it (ov-1580). Its own server's
+/// inventory is read afresh, so `terminal.screen` reads its pane like any other.
+pub async fn by_terminal(id: uuid::Uuid) -> Option<Runtime> {
+    let runtime = LIVE.lock().ok()?.values().find(|(_, p)| p.terminal_id == id).map(|(r, _)| r.clone())?;
+    runtime.inventory.refresh().await;
+    Some(runtime)
+}
+
 /// The item a `workflow.watch` names: `{"item": "<key>"}` in the command payload, nothing else.
 pub fn item_of(payload: &farcooler_protocol::v1::WorkflowCommand) -> Option<String> {
     #[derive(serde::Deserialize)]

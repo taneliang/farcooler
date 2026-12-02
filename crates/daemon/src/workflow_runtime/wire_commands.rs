@@ -486,7 +486,7 @@ impl Runtime {
                     } else {
                         // Stalled is a read-time phase. The execution still owns the step.
                         if state.items[item].phase == Phase::Running
-                            && self.execution_state(workspace)?.is_some_and(|view| view.items[item].phase == Phase::Stalled)
+                            && self.execution_state(workspace)?.is_some_and(|view| matches!(view.items[item].phase, Phase::Stalled | Phase::WaitingQuestion))
                         {
                             let reason = format!("The stalled step still owns its execution. Run `farcooler workflow hold {workspace} {item}`, then once it reads Held run `farcooler workflow resume-ticket {workspace} {item}`.");
                             let receipt = self.store.workflow_wire_write_by(workspace, &id, &payload, actor,

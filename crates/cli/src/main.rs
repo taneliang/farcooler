@@ -2728,8 +2728,13 @@ async fn terminal(runner: Option<&str>, cmd: TerminalCmd, json: bool) -> Fallibl
 
         TerminalCmd::Screen { terminal } => {
             let runtime = Runtime::open().await?;
-            let id = runtime.resolve_terminal(&terminal)?;
-            let (text, cols, rows) = runtime.screen(id).await?;
+            let (text, cols, rows) = match runtime.resolve_terminal(&terminal) {
+                Ok(id) => runtime.screen(id).await?,
+                Err(error) => {
+                    let screen = engine_screen(&terminal, 0, error).await?;
+                    (String::from_utf8_lossy(&screen.contents).into_owned(), screen.columns, screen.rows)
+                }
+            };
             if json {
                 println!(
                     "{}",
@@ -2750,11 +2755,34 @@ async fn terminal(runner: Option<&str>, cmd: TerminalCmd, json: bool) -> Fallibl
 
         TerminalCmd::Read { terminal, lines } => {
             let runtime = Runtime::open().await?;
-            let id = runtime.resolve_terminal(&terminal)?;
-            print!("{}", runtime.capture(id, lines).await?);
+            match runtime.resolve_terminal(&terminal) {
+                Ok(id) => print!("{}", runtime.capture(id, lines).await?),
+                Err(error) => {
+                    let screen = engine_screen(&terminal, lines, error).await?;
+                    print!("{}{}", String::from_utf8_lossy(&screen.history), String::from_utf8_lossy(&screen.contents));
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// An engine agent's pane, which this runner's own tmux never lists (ov-1580): read through the daemon, by the
+/// whole terminal id `agent list` prints, with `lines` of scrollback above the screen. Anything else that isn't
+/// a live pane here keeps the local lookup's `missing` error.
+async fn engine_screen(
+    terminal: &str,
+    lines: u32,
+    missing: farcooler_core::DomainError,
+) -> Result<farcooler_protocol::v1::TerminalScreen, Box<dyn std::error::Error>> {
+    let Ok(id) = Uuid::parse_str(terminal.trim()) else { return Err(missing.into()) };
+    let mut link = connect_to(None).await?;
+    let payload = farcooler_protocol::v1::TerminalScreenRequest { known_revision: 0, history_lines: lines };
+    let reply = link.call(with(req_for("terminal.screen", id), request::Payload::TerminalScreenRequest(payload))).await?;
+    match expect_value(reply.value)? {
+        result::Value::TerminalScreen(screen) => Ok(screen),
+        _ => Err("unexpected terminal.screen reply".into()),
+    }
 }
 
 /// Run a command on the runner's own CLI and adopt its exit status.

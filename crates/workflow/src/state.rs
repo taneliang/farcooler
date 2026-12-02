@@ -39,6 +39,8 @@ pub enum Phase { Blocked, WaitingApproval, WaitingReview, Running, WaitingSlot, 
     Joined,
     /// The live runner has yet to hear from the agent. This phase is only projected on reads.
     Stalled,
+    /// The live agent waits on a question in its terminal (ov-1580). Only projected on reads.
+    WaitingQuestion,
     /// A controller has suspended this run. Its prior phase is kept in `held_from`.
     Held,
 }

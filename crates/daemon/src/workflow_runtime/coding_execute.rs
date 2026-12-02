@@ -337,7 +337,7 @@ impl Exec {
         let scratch = super::owned_directories::SCRATCH_PROMPT;
         format!("You are reviewing ticket {item}. The ticket is included below. The work under review is \
             the commits from $FARCOOLER_BASE to $FARCOOLER_CANDIDATE in this worktree. Review it against the ticket. Don't \
-            change, commit or stage anything here.\n\n{scratch}\n\nRun builds and tests in the foreground, or keep your turn open until they finish.\n\n\
+            change, commit or stage anything here.\n\n{scratch}\n\n{NO_QUESTIONS}\n\nRun builds and tests in the foreground, or keep your turn open until they finish.\n\n\
             When you've decided, record your verdict with \
             `farcooler workflow verdict --passed true` or `farcooler workflow verdict --passed false --summary \"What needs to change\"`, then end your turn. \
             The rejection summary becomes a finding on the ticket so the next agent knows what to fix. \
@@ -373,7 +373,7 @@ impl Exec {
                 If a review turned it back, the reviewer wrote what must change on the ticket: read its newest notes with \
                 `farcooler task show {item}`. Fix that, keep what was right, and commit."));
         }
-        format!("{brief}\n\n{}\n\n{prompt}", super::owned_directories::SCRATCH_PROMPT)
+        format!("{brief}\n\n{}\n\n{NO_QUESTIONS}\n\n{prompt}", super::owned_directories::SCRATCH_PROMPT)
     }
     /// Context wins over command environment and is pinned in the process fact.
     pub(super) fn pin_context(&self, command: &mut CodingCommand, binding: &Binding, candidate: &str, receipt: &Path) -> Result<()> {
@@ -1130,6 +1130,11 @@ impl Exec {
 
 /// The most of a send-back reason the launch command carries, so it stays inside what tmux takes in one command.
 pub(super) const MAX_BRIEF_REASON_BYTES: usize = 1500;
+/// Every engine agent is told not to ask in its terminal (ov-1580): no one is watching it, and a question there
+/// holds the run until the orchestrator finds it. The engine still shows one that is asked (`engine_question`).
+pub(super) const NO_QUESTIONS: &str = "No one watches your terminal, so don't ask questions in it, and don't use a tool \
+    that asks the user something: the run stops there until someone notices. Where the ticket leaves a choice open, take \
+    the option you'd recommend, say which and why in your commit message, and carry on.";
 /// `text` cut to at most `max` bytes on a character boundary, and whether it was cut.
 fn cut_at(text: &str, max: usize) -> (&str, bool) {
     if text.len() <= max { return (text, false); }

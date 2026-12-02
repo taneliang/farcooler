@@ -197,3 +197,32 @@ async fn a_watch_ends_when_its_watcher_is_turned_away() {
     assert!(told, "the watcher is told the watch ended");
     farcooler_tmux::reap_server(server.socket());
 }
+
+/// `terminal read` and `terminal screen` on the id `agent list` prints (ov-1580): the daemon's own tmux never lists an
+/// engine pane, so `terminal.screen` finds it here.
+#[tokio::test]
+async fn an_engine_agents_terminal_id_reads_its_screen() {
+    let dir = farcooler_core::scratch::dir("watch-view-screen");
+    let server = farcooler_tmux::TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+    struct Reap(String);
+    impl Drop for Reap { fn drop(&mut self) { farcooler_tmux::reap_server(&self.0); } }
+    let _reap = Reap(server.socket().to_owned());
+    let terminal = Uuid::now_v7();
+    let window = server.create_terminal_window(Uuid::now_v7(), terminal, "t", dir.to_str().unwrap(),
+        "sh -c 'echo engine-pane-says-hello; sleep 600'").await.unwrap();
+    let pane = server.list_tagged_panes().await.unwrap().into_iter().find(|p| p.pane_id == window.pane_id).unwrap();
+    assert!(by_terminal(terminal).await.is_none(), "unlisted until it runs");
+    let listed = publish("ws", "ov-2", server.clone(), pane);
+    let runtime = by_terminal(terminal).await.expect("found by its terminal id");
+    let mut screen = String::new();
+    for _ in 0..100 {
+        screen = runtime.screen(terminal).await.unwrap().0;
+        if screen.contains("engine-pane-says-hello") { break; }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(screen.contains("engine-pane-says-hello"), "{screen:?}");
+    assert!(by_terminal(Uuid::now_v7()).await.is_none(), "another id is no engine pane");
+    drop(listed);
+    assert!(by_terminal(terminal).await.is_none(), "unlisted with its run");
+    let _ = std::fs::remove_dir_all(dir);
+}

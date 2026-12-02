@@ -1091,6 +1091,7 @@ pub mod method {
         WorkflowWatch = "workflow.watch" => WORKFLOW_COMMANDS,
         WorkflowPause = "workflow.pause" => WORKFLOW_COMMANDS,
         WorkflowResume = "workflow.resume" => WORKFLOW_COMMANDS,
+        WorkflowAnswer = "workflow.answer" => WORKFLOW_COMMANDS,
         LayoutViewport = "layout.viewport" => LAYOUT,
         LayoutPreset = "layout.preset" => LAYOUT,
         LayoutCycle = "layout.cycle" => LAYOUT,

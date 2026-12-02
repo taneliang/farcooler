@@ -88,6 +88,7 @@ mod tests {
             }
             assert!(brief.contains("Companion ticket"));
             assert!(brief.contains(super::super::owned_directories::SCRATCH_PROMPT));
+            assert!(brief.contains(super::super::coding_execute::NO_QUESTIONS), "told not to ask in the terminal (ov-1580)");
             assert!(!brief.contains("`farcooler "), "all CLI commands have an installed path: {brief}");
             if review {
                 assert!(brief.contains("Don't change, commit or stage anything here."));

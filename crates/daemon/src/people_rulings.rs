@@ -101,7 +101,7 @@ pub fn member_ruling(method: M) -> Ruling {
         M::WorkflowApprove | M::WorkflowReview => Decision,
         M::WorkflowEnqueue | M::WorkflowCancel | M::WorkflowResolve | M::WorkflowRetry | M::WorkflowHold | M::WorkflowResumeTicket | M::WorkflowSetRedMainFix | M::WorkflowQueue
         | M::WorkflowLeave | M::WorkflowTrack | M::WorkflowMove | M::WorkflowStart | M::WorkflowSendBack | M::WorkflowSetModel | M::WorkflowClose | M::WorkflowLanded | M::WorkflowReopen
-        | M::WorkflowPropose | M::WorkflowDrafts | M::WorkflowPause | M::WorkflowResume => Engine,
+        | M::WorkflowPropose | M::WorkflowDrafts | M::WorkflowPause | M::WorkflowResume | M::WorkflowAnswer => Engine,
         M::HostGet
         | M::HostHealth
         | M::DaemonVersion

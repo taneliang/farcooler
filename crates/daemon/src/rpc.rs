@@ -401,7 +401,7 @@ pub(crate) fn required_scope(method: &str) -> Option<Scope> {
 fn scope_of(method: Method) -> Scope {
     match method {
         Method::WorkflowCutover => Scope::HostAdmin,
-        Method::WorkspaceSetWorkflow | Method::WorkflowEnqueue | Method::WorkflowGet | Method::WorkflowApprove | Method::WorkflowResolveCancellation | Method::WorkflowCancel | Method::WorkflowResolve | Method::WorkflowRetry | Method::WorkflowHold | Method::WorkflowResumeTicket | Method::WorkflowSetRedMainFix | Method::WorkflowQueue | Method::WorkflowLeave | Method::WorkflowSettle | Method::WorkflowTrack | Method::WorkflowMove | Method::WorkflowStart | Method::WorkflowSendBack | Method::WorkflowSetModel | Method::WorkflowClose | Method::WorkflowLanded | Method::WorkflowReopen | Method::WorkflowPropose | Method::WorkflowDrafts | Method::WorkflowReview | Method::WorkflowWatch | Method::WorkflowPause | Method::WorkflowResume => Scope::Control,
+        Method::WorkspaceSetWorkflow | Method::WorkflowEnqueue | Method::WorkflowGet | Method::WorkflowApprove | Method::WorkflowResolveCancellation | Method::WorkflowCancel | Method::WorkflowResolve | Method::WorkflowRetry | Method::WorkflowHold | Method::WorkflowResumeTicket | Method::WorkflowSetRedMainFix | Method::WorkflowQueue | Method::WorkflowLeave | Method::WorkflowSettle | Method::WorkflowTrack | Method::WorkflowMove | Method::WorkflowStart | Method::WorkflowSendBack | Method::WorkflowSetModel | Method::WorkflowClose | Method::WorkflowLanded | Method::WorkflowReopen | Method::WorkflowPropose | Method::WorkflowDrafts | Method::WorkflowReview | Method::WorkflowWatch | Method::WorkflowPause | Method::WorkflowResume | Method::WorkflowAnswer => Scope::Control,
         // Themes are what a client paints with. Read, not Control: naming a
         // color changes nothing on the runner, and a phone connected in a
         // read-only capacity should still be able to render itself properly.
@@ -832,6 +832,19 @@ impl Rpc {
                     _ => Err(crate::cutover_admin::Refused("run this op in the recovery daemon after restart".into())),
                 }.map_err(|error| { tracing::warn!(%error, "workflow.cutover refused"); DomainError::OperationFailed })?;
                 Ok(result::Value::WorkflowReply(farcooler_protocol::v1::WorkflowReply { schema: 1, json: value.to_string() }))
+            }
+            // Answer the question a running engine agent waits on in its terminal (ov-1580): the same people
+            // who may pause it, and only claude's question box, never a trust or permission prompt.
+            "workflow.answer" => {
+                let workspace = Self::target(&req)?;
+                self.engine_caller(workspace, &req.method)?;
+                crate::engine_steering::authorize(svc, &self.peer, self.caller_pid, workspace).await?;
+                let Some(request::Payload::WorkflowCommand(p)) = req.payload else { return Err(DomainError::NotFound) };
+                let (item, answer) = crate::engine_question::ask_of(&p).ok_or(DomainError::InvalidArgument { what: "answer" })?;
+                let (runtime, pane) = crate::watch_view::lookup(&workspace.to_string(), &item).ok_or(DomainError::NotFound)?;
+                let chose = crate::engine_question::answer(&runtime.tmux, &pane.pane_id, &answer).await?;
+                Ok(result::Value::WorkflowReply(farcooler_protocol::v1::WorkflowReply { schema:1,
+                    json:serde_json::json!({"item":item,"answered":chose}).to_string() }))
             }
             // ---- reads ----
             "host.get" | "host.health" => {
@@ -1449,6 +1462,17 @@ impl Rpc {
             // terminals and act on them but never show one.
             "terminal.screen" => {
                 let id = Self::target(&req)?;
+                // An engine agent's pane, by the terminal id `agent list` prints (ov-1580). The daemon lists no
+                // such terminal; it is read as `workflow.watch` shows it, by the owner or a member.
+                let runtime = match crate::watch_view::by_terminal(id).await {
+                    Some(engine) => {
+                        if !matches!(self.caller()?, crate::people::Person::Owner | crate::people::Person::Member(_)) {
+                            return Err(DomainError::ScopeDenied { needed: "owner" });
+                        }
+                        engine
+                    }
+                    None => svc.runtime(),
+                };
                 let (known, history_lines) = match req.payload {
                     Some(request::Payload::TerminalScreenRequest(p)) => {
                         (p.known_revision, p.history_lines)
@@ -1462,14 +1486,14 @@ impl Rpc {
                 // — so a poll that wants only the screen has to cost exactly
                 // what it cost before scrollback existed. `Runtime::history`
                 // spawns nothing at zero.
-                let history = bytes::Bytes::from(svc.history(id, history_lines).await?);
+                let history = bytes::Bytes::from(runtime.history(id, history_lines).await?);
 
-                let (contents, columns, rows) = svc.screen(id).await?;
-                let (cursor_column, cursor_row) = svc.cursor(id).await.unwrap_or((0, 0));
+                let (contents, columns, rows) = runtime.screen(id).await?;
+                let (cursor_column, cursor_row) = runtime.cursor(id).await.unwrap_or((0, 0));
                 // Sent with every screen, including an unchanged one: a client
                 // that rebuilt its emulator needs these even when the contents
                 // it already holds are still current.
-                let modes = svc.pane_modes(id).await.unwrap_or_default();
+                let modes = runtime.pane_modes(id).await.unwrap_or_default();
 
                 // The cursor is part of the identity, not just the contents: a
                 // caret moving along a line changes nothing else on screen, and a

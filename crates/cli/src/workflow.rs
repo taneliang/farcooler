@@ -174,6 +174,12 @@ pub enum WorkflowCmd {
     Pause { workspace:Uuid,item:String },
     /// Continue a paused native agent step in the same session.
     Resume { workspace:Uuid,item:String },
+    /// Answer the question a running engine agent waits on in its terminal; the item reads Waiting on a question,
+    /// with the question and its options. Give an option's number, or your own words in quotes. The agent carries on
+    /// in the same session. A trust or permission prompt is never answered here.
+    Answer { workspace:Uuid,item:String,
+        /// An option's number, or words of your own for the question's "Type something" option.
+        answer:String },
     /// For an agent the engine started to review a ticket: record your verdict. Only this counts; what you
     /// say in your turn doesn't. Run it before you end your turn, or the review runs again. Writes the step's
     /// receipt locally and talks to no runner.
@@ -246,7 +252,7 @@ impl WorkflowCmd {
             Self::Hold { workspace,item,run,pin,identity } => (workspace,Action::Hold { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::ResumeTicket { workspace,item,run,pin,identity } => (workspace,Action::ResumeTicket { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::Retry { workspace,item,run,pin,identity } => (workspace,Action::Retry { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
-            Self::Pause { .. } | Self::Resume { .. } => return Err("steering is a live step command".into()),
+            Self::Pause { .. } | Self::Resume { .. } | Self::Answer { .. } => return Err("steering is a live step command".into()),
             Self::Resolve { workspace,item,run,pin,identity } => (workspace,Action::Resolve { mutation:identity.mutation(),item,run,pin }),
             Self::Watch { .. } => return Err("watch is a stream, not a command".into()),
             Self::Verdict { .. } => return Err("a verdict is written where the review step reads it, not sent".into()),
@@ -508,6 +514,32 @@ pub fn watch_request(workspace:Uuid, item:&str) -> pb::Request {
     r.required_capabilities.push(capability::WORKFLOW_COMMANDS.into());
     r
 }
+/// The `workflow.answer` request: the item and the answer, nothing else.
+pub fn answer_request(workspace:Uuid, item:&str, answer:&str) -> pb::Request {
+    let mut r = watch_request(workspace, item);
+    r.method = "workflow.answer".into();
+    if let Some(request::Payload::WorkflowCommand(p)) = &mut r.payload {
+        p.json = serde_json::json!({ "item": item, "answer": answer }).to_string();
+    }
+    r
+}
+/// The runner's refusal of an answer, in words.
+fn answer_refused(error:&str) -> Box<dyn std::error::Error> {
+    let said = if error.contains("no_question") {
+        "That agent isn't showing a question it can be answered on. A trust or permission prompt is the owner's to answer, in the agent's terminal."
+    } else if error.contains("words_wanted") {
+        "That option is for your own words. Give the words in quotes instead of its number."
+    } else if error.contains("options_only") {
+        "This question takes only an option's number."
+    } else if error.contains("option") {
+        "There's no option with that number. Run `workflow get` to read the options again."
+    } else if error.contains("answer") {
+        "Give an option's number, or your own words on one line of at most 2,000 characters."
+    } else {
+        return error.into();
+    };
+    said.into()
+}
 pub(crate) fn size_marker(columns:u32, rows:u32) -> Vec<u8> { format!("\x1bP>farcooler-size;{columns};{rows}\x1b\\").into_bytes() }
 /// The runner's word that the watched pane was reaped (`GAP_REASON_RUNTIME_LOST`).
 fn watch_ended(frame:&pb::TerminalFrame) -> bool {
@@ -542,6 +574,16 @@ pub async fn workflow(runner:Option<&str>,cmd:WorkflowCmd,json:bool) -> Fallible
         let reply = expect_value(link.call(request).await?.value)?;
         let result::Value::WorkflowReply(reply) = reply else { return Err("unexpected steering reply".into()) };
         println!("{}", reply.json);
+        return Ok(());
+    }
+    if let WorkflowCmd::Answer { workspace,item,answer } = &cmd {
+        let mut link = crate::connect_to(runner).await?;
+        let reply = link.call(answer_request(*workspace, item, answer)).await
+            .map_err(|error| answer_refused(&error.to_string()))?;
+        let result::Value::WorkflowReply(reply) = expect_value(reply.value)? else { return Err("unexpected answer reply".into()) };
+        let value: serde_json::Value = serde_json::from_str(&reply.json)?;
+        if json { println!("{value}"); }
+        else { println!("Answered {item}: {}. The agent carries on.", value["answered"].as_str().unwrap_or_default()); }
         return Ok(());
     }
     if let WorkflowCmd::Watch { workspace,item } = cmd { return watch(runner,workspace,item).await; }

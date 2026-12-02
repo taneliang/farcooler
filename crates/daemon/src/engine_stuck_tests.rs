@@ -147,3 +147,40 @@ async fn a_silent_idle_pane_is_listed_as_stalled_with_its_last_lines() {
     assert!(stuck.question.starts_with("codex has printed nothing and used no CPU for "), "{}", stuck.question);
     assert!(stuck.question.contains("compiling things\nwaiting on nothing at all"), "{}", stuck.question);
 }
+
+/// A builder that asks anyway, brief or no brief (ov-1580): the watch reads claude's question box off its real pane and
+/// the run carries it, with how to answer; a trust prompt on the same pane never does.
+#[tokio::test]
+async fn a_build_asking_in_its_terminal_carries_the_question_to_its_run() {
+    use crate::workflow_runtime::execution::{ACTIVITY, Activity};
+    const ASKING: &str = include_str!("../../core/captures/claude-asking.txt");
+    for (screen, answerable) in [(ASKING, true), (crate::engine_question::tests::TALL, true), (TRUST, false)] {
+        let pane = Pane::showing(screen).await;
+        let heard = AtomicBool::new(true);
+        let activity = std::sync::Arc::new(Activity::default());
+        let seen = ACTIVITY.scope(activity.clone(), async {
+            let mut watching = std::pin::pin!(watch(Startup::new("ws-test", "ov-q", "claude"), &pane.tmux, &pane.id, &heard, None, None));
+            let end = tokio::time::sleep(Duration::from_secs(5));
+            tokio::pin!(end);
+            loop {
+                tokio::select! {
+                    never = &mut watching => match never {},
+                    _ = &mut end => break None,
+                    _ = tokio::time::sleep(Duration::from_millis(40)) => {
+                        let asked = activity.question.lock().unwrap().clone();
+                        if asked.is_some() || (!answerable && list().iter().any(|s| s.item == "ov-q")) { break asked; }
+                    }
+                }
+            }
+        }).await;
+        if answerable {
+            let asked = seen.expect("the question reaches the run");
+            assert!(asked.contains("farcooler workflow answer ws-test ov-q <number>"), "{asked}");
+            assert!(asked.contains("Should x.txt use tabs or spaces") || asked.contains("store migration"), "{asked}");
+        } else {
+            assert_eq!(seen, None, "a trust prompt is the owner's, never a question the orchestrator answers");
+        }
+        assert!(activity.question.lock().unwrap().is_none(), "the run ending clears it");
+        let _ = &pane.dir;
+    }
+}

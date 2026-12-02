@@ -213,7 +213,7 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
     for (id, original) in &state.items {
         // Old runners send scheduling intent as Running. Without execution facts, fail closed.
         let mut observed = original.clone();
-        if matches!(original.phase, Phase::Running | Phase::WaitingSlot | Phase::Starting | Phase::Stalled) {
+        if matches!(original.phase, Phase::Running | Phase::WaitingSlot | Phase::Starting | Phase::Stalled | Phase::WaitingQuestion) {
             observed.phase = original.execution.as_ref().map_or(Phase::WaitingSlot, |e| e.phase.clone());
         }
         let item = &observed;
@@ -242,7 +242,7 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
         };
         let mut kinds_of_reason = vec![match item.phase {
             Phase::Blocked | Phase::WaitingJoin | Phase::Joined => Reason::DependenciesOrResource,
-            Phase::WaitingApproval => Reason::ApprovalRequired,
+            Phase::WaitingApproval | Phase::WaitingQuestion => Reason::ApprovalRequired,
             Phase::WaitingReview => Reason::ReviewRequired,
             Phase::Running => Reason::Automatic,
             Phase::WaitingSlot | Phase::Starting | Phase::Stalled => Reason::DependenciesOrResource,

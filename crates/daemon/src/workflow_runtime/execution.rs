@@ -12,6 +12,8 @@ pub(crate) struct Activity {
     started: AtomicBool,
     settling: AtomicBool,
     pub(crate) startup_stall: Mutex<Option<String>>,
+    /// What the live agent's screen asks, while it asks (ov-1580). Outranks a stall: it says why it is quiet.
+    pub(crate) question: Mutex<Option<String>>,
     landing_logs: OnceLock<PathBuf>,
     pub(super) session: AtomicBool,
     pub(super) lost: AtomicBool,
@@ -183,6 +185,7 @@ impl Exec {
                 continue;
             }
             let startup_stall = activity.and_then(|a| a.startup_stall.lock().ok()?.clone());
+            let question = activity.and_then(|a| a.question.lock().ok()?.clone());
             let dispatch = match stored.map(|s| s.dispatch_state.as_str()) {
                 Some("pending") => Dispatch::Pending,
                 Some("claimed") if stored.and_then(|s| s.lease_until).is_some_and(|t| t > now_ms) =>
@@ -194,8 +197,9 @@ impl Exec {
                     let lost = (activity.lost.load(Ordering::SeqCst)
                         || (!alive && activity.started.load(Ordering::SeqCst)))
                         .then_some("The claimed process or session was lost without a receipt.");
-                    match startup_stall.as_deref() {
-                        Some(reason) if lost.is_none() && alive => Dispatch::Stalled(reason),
+                    match (question.as_deref(), startup_stall.as_deref()) {
+                        (Some(asked), _) if lost.is_none() && alive => Dispatch::Question(asked),
+                        (None, Some(reason)) if lost.is_none() && alive => Dispatch::Stalled(reason),
                         _ => Dispatch::Claimed { alive, lost },
                     }
                 }
@@ -279,12 +283,12 @@ mod tests {
         ACTIVITY.scope(activity, async {
             let startup = crate::engine_stuck::Startup::new("w", ticket, "codex");
             tokio::time::advance(Duration::from_secs(59)).await;
-            startup.observe(false, false, None, None);
+            startup.observe(false, false, None, false, None);
             assert!(crate::engine_stuck::list().is_empty());
             assert_ne!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Stalled);
 
             tokio::time::advance(Duration::from_secs(1)).await;
-            startup.observe(false, false, None, None);
+            startup.observe(false, false, None, false, None);
             let items = crate::engine_stuck::list();
             assert_eq!(items.len(), 1);
             assert_eq!(items[0].item, ticket);
@@ -303,9 +307,45 @@ mod tests {
             assert!(guidance.contains("farcooler workflow hold w ov-1469"), "{guidance}");
             assert!(guidance.contains("farcooler workflow resume-ticket w ov-1469"), "{guidance}");
 
-            startup.observe(true, false, None, None);
+            startup.observe(true, false, None, false, None);
             assert_eq!(runtime.wire_command("w", "orchestrator", retry).unwrap(), answer, "a retried request keeps its receipt");
             assert!(crate::engine_stuck::list().is_empty());
+            assert_eq!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Running);
+        }).await;
+    }
+
+    /// ov-1558 sat on a question box and read only "Stalled". A question outranks the stall; a trust or permission
+    /// prompt, which only the owner answers, is never read as one.
+    #[tokio::test]
+    async fn a_builder_on_a_question_reads_waiting_question_with_it_not_stalled() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        let ticket = "ov-1558";
+        enqueue_item(&mut runtime, "w", ticket, coding_definition(false));
+        let effect = admit(&runtime);
+        let activity = Arc::new(Activity::default());
+        activity.session.store(true, Ordering::SeqCst);
+        runtime.activities.lock().unwrap().insert(("w".into(), effect.id), activity.clone());
+        let asked = crate::engine_question::read(crate::engine_question::tests::TALL).unwrap().describe("w", ticket);
+        let quiet = "claude printed nothing and used no CPU for 10 minutes.";
+
+        tokio::time::pause();
+        ACTIVITY.scope(activity, async {
+            let startup = crate::engine_stuck::Startup::new("w", ticket, "claude");
+            tokio::time::advance(Duration::from_secs(600)).await;
+            startup.observe(true, false, Some(&asked), true, Some(quiet));
+            let item = &runtime.execution_state("w").unwrap().unwrap().items[ticket];
+            assert_eq!(item.phase, Phase::WaitingQuestion);
+            let text = &item.execution.as_ref().unwrap().text;
+            assert!(text.contains("Which way should the store migration go?") && text.contains("2. Rename in place"), "{text}");
+            assert!(text.contains("farcooler workflow answer w ov-1558 <number>"), "{text}");
+
+            // The same quiet with a permission prompt on the screen: the owner's, so a stall, never a question.
+            startup.observe(true, false, Some("Do you want to allow this?"), false, Some(quiet));
+            assert_eq!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Stalled);
+
+            // Answered, it runs again.
+            startup.observe(true, false, None, false, None);
             assert_eq!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Running);
         }).await;
     }

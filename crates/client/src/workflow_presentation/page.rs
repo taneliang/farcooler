@@ -52,6 +52,7 @@ fn step_state(index: usize, current: usize, phase: &Phase) -> &'static str {
     if index > current { return "Not started"; }
     match phase {
         Phase::WaitingSlot => "Waiting for a slot", Phase::Starting => "Starting", Phase::Stalled => "Stalled", Phase::Held => "Held",
+        Phase::WaitingQuestion => "Waiting on a question",
         Phase::Running => "Running", Phase::Cancelling => "Stopping",
         Phase::WaitingApproval => "Awaiting approval", Phase::WaitingReview => "Awaiting review",
         Phase::Blocked | Phase::WaitingJoin | Phase::Joined => "Waiting",
@@ -67,6 +68,7 @@ pub(super) fn run_page(id: &str, item: &farcooler_workflow::Item, reasons: &[Rea
     let reason = item.execution.as_ref().map(|e| e.text.clone()).or(kept.clone()).or_else(|| match item.phase {
         Phase::WaitingSlot => Some("Waiting for a slot. The runner has not reported a live claim.".into()),
         Phase::Stalled => Some(format!("{stage} stalled during startup.")),
+        Phase::WaitingQuestion => Some(format!("{stage} is waiting on a question in its terminal.")),
         Phase::Starting => Some(format!("Starting: {stage}.")),
         Phase::Running => Some(format!("Running: {stage}.")),
         Phase::Uncertain => Some(format!("{stage} may or may not have finished. Check it before it continues.")),

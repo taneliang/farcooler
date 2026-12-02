@@ -340,8 +340,9 @@ impl Startup {
     }
 
     /// `quiet` is the report of a build that has gone quiet (`Quiet`), which counts as stalled whether or not it
-    /// was ever heard from.
-    pub(crate) fn observe(&self, heard: bool, held: bool, question: Option<&str>, quiet: Option<&str>) {
+    /// was ever heard from. `answerable` says the question is claude's question box, which `workflow answer`
+    /// answers (ov-1580); a trust or permission prompt is a question too, but only the owner's to answer.
+    pub(crate) fn observe(&self, heard: bool, held: bool, question: Option<&str>, answerable: bool, quiet: Option<&str>) {
         let stalled = !heard && self.opened.elapsed() >= START_WITHIN;
         let fallback = stalled.then(|| format!(
             "{} has not reported its start within {} seconds. {}",
@@ -350,9 +351,12 @@ impl Startup {
             else { "The agent may be blocked during launch or waiting for input." },
         ));
         let reason = question.or(quiet).or(fallback.as_deref());
-        if let Some(activity) = &self.activity
-            && let Ok(mut state) = activity.startup_stall.lock() {
-            *state = reason.filter(|_| stalled || quiet.is_some()).map(str::to_owned);
+        if let Some(activity) = &self.activity {
+            if let Ok(mut state) = activity.startup_stall.lock() {
+                *state = reason.filter(|_| stalled || quiet.is_some()).map(str::to_owned);
+            }
+            // A question on the screen is why it is quiet: the run reads it, not a stall (ov-1580).
+            if let Ok(mut state) = activity.question.lock() { *state = question.filter(|_| answerable).map(str::to_owned); }
         }
         if let Some(reason) = reason {
             let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -365,9 +369,9 @@ impl Startup {
 }
 impl Drop for Startup {
     fn drop(&mut self) {
-        if let Some(activity) = &self.activity
-            && let Ok(mut state) = activity.startup_stall.lock() {
-            *state = None;
+        if let Some(activity) = &self.activity {
+            if let Ok(mut state) = activity.startup_stall.lock() { *state = None; }
+            if let Ok(mut state) = activity.question.lock() { *state = None; }
         }
         clear(&self.key);
     }
@@ -451,6 +455,7 @@ pub(crate) async fn watch(
     tokio::pin!(deadline);
     let mut deadline_passed = false;
     let mut question = None;
+    let mut answerable = false;
     loop {
         tokio::select! {
             biased;
@@ -460,7 +465,10 @@ pub(crate) async fn watch(
                 tmux.capture_screen(pane).await
             } => {
                 if let Ok(screen) = screen {
-                    question = asking(&startup.command, &screen);
+                    // Claude's question box, read whole and with how to answer it (ov-1580); else any other prompt.
+                    let boxed = crate::engine_question::read(&screen).map(|q| q.describe(&startup.key.0, &startup.key.1));
+                    answerable = boxed.is_some();
+                    question = boxed.or_else(|| asking(&startup.command, &screen));
                     last_screen = screen;
                 }
             }
@@ -475,7 +483,7 @@ pub(crate) async fn watch(
             stalled = quiet.look(startup.opened.elapsed(), output, cpu, pulse.after)
                 .then(|| stalled_report(&startup.command, pulse.after, &last_screen));
         }
-        startup.observe(heard.load(Ordering::Relaxed), held, question.as_deref(), stalled.as_deref());
+        startup.observe(heard.load(Ordering::Relaxed), held, question.as_deref(), answerable, stalled.as_deref());
     }
 }
 
