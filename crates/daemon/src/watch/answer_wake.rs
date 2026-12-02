@@ -1177,12 +1177,12 @@ async fn pane_ps(args: &[&str]) -> std::result::Result<std::process::Output, Hel
     let stalled = STALLED_PS.try_with(|(field, pid_file)| {
         args.contains(field).then(|| pid_file.clone())
     }).ok().flatten();
-    // A test that stalls `ps` times the real deadline; any other gets the
-    // test budget, so a slow `ps` on a loaded runner can't refuse its send.
+    // Stretched by the host's load, so a `ps` that is only slow on a busy Mac
+    // still answers (ov-1575). A test that stalls `ps` times the real
+    // deadline; any other gets the test budget.
+    let deadline = crate::process_reads::deadline(PROCESS_READ_DEADLINE);
     #[cfg(test)]
-    let deadline = if stalled.is_some() { PROCESS_READ_DEADLINE } else { crate::process_reads::deadline(PROCESS_READ_DEADLINE) };
-    #[cfg(not(test))]
-    let deadline = PROCESS_READ_DEADLINE;
+    let deadline = if stalled.is_some() { PROCESS_READ_DEADLINE } else { deadline };
     let mut command = tokio::process::Command::new("ps");
     command.args(args);
     #[cfg(test)]

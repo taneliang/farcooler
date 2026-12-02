@@ -17,6 +17,44 @@ pub(crate) struct Lane {
     deadline: Duration,
     /// A lane a test made to time its own deadline, which `budget` leaves as it is.
     exact: bool,
+    /// The host's load, which stretches the deadline (`stretch`).
+    load: fn() -> Option<Load>,
+}
+
+/// The host's 1-minute load average and its CPU count.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Load {
+    pub(crate) average: f64,
+    pub(crate) cpus: usize,
+}
+
+/// The most a deadline stretches on a busy host: 200 ms becomes at most
+/// 1.6 s. A read the kernel holds still ends there, unread (ov-1575).
+pub(crate) const MAX_STRETCH: f64 = 8.0;
+
+/// `base` stretched by the host's runnable threads per CPU, from 1× (idle,
+/// or the load unread) to `MAX_STRETCH`. With more runnable threads than
+/// cores, a read gets about `cpus / load` of a core, so its wall time grows
+/// by `load / cpus` (ov-1575): a fixed deadline turned a read that was only
+/// slow into `Unreadable` on a busy Mac.
+pub(crate) fn stretch(base: Duration, load: Option<Load>) -> Duration {
+    let Some(Load { average, cpus }) = load else { return base };
+    if !average.is_finite() || cpus == 0 {
+        return base;
+    }
+    base.mul_f64((average / cpus as f64).clamp(1.0, MAX_STRETCH))
+}
+
+/// This host's load now: one `getloadavg`, a cheap sysctl that no exec holds.
+pub(crate) fn host_load() -> Option<Load> {
+    static CPUS: OnceLock<Option<usize>> = OnceLock::new();
+    let cpus = (*CPUS.get_or_init(|| std::thread::available_parallelism().ok().map(|n| n.get())))?;
+    let mut average = [0f64; 1];
+    // SAFETY: `average` holds the one sample asked for.
+    if unsafe { libc::getloadavg(average.as_mut_ptr(), 1) } < 1 {
+        return None;
+    }
+    Some(Load { average: average[0], cpus })
 }
 
 /// How long a unit test's process read may take, in place of the production
@@ -29,11 +67,16 @@ pub(crate) struct Lane {
 #[cfg(test)]
 pub(crate) const TEST_DEADLINE: Duration = Duration::from_secs(20);
 
-/// `production`, or `TEST_DEADLINE` in a unit test build.
+/// `production` stretched by this host's load (`stretch`), and at least
+/// `TEST_DEADLINE` in a unit test build.
 pub(crate) fn deadline(production: Duration) -> Duration {
+    test_floor(stretch(production, host_load()))
+}
+
+fn test_floor(budget: Duration) -> Duration {
     #[cfg(test)]
-    let production = production.max(TEST_DEADLINE);
-    production
+    let budget = budget.max(TEST_DEADLINE);
+    budget
 }
 
 pub(crate) static TOPOLOGY: Lane = Lane::new("process-topology", 4, Duration::from_millis(200));
@@ -150,19 +193,30 @@ impl Lane {
             available: Mutex::new(0),
             free_sync: Condvar::new(),
             free_async: Notify::const_new(),
-            width, name, deadline, exact: false,
+            width, name, deadline, exact: false, load: host_load,
         }
     }
 
-    /// This lane with its deadline kept in tests too, for a test that times it.
+    /// This lane with its deadline kept in tests too, for a test that times
+    /// it: no test floor, and an idle host unless `under` says otherwise.
     #[cfg(test)]
     const fn exact(mut self) -> Self {
         self.exact = true;
+        self.load = || None;
         self
     }
 
+    /// This lane on a host whose load `load` reports.
+    #[cfg(test)]
+    const fn under(mut self, load: fn() -> Option<Load>) -> Self {
+        self.load = load;
+        self
+    }
+
+    /// The deadline one read gets, counted from when it is asked.
     fn budget(&self) -> Duration {
-        if self.exact { self.deadline } else { deadline(self.deadline) }
+        let stretched = stretch(self.deadline, (self.load)());
+        if self.exact { stretched } else { test_floor(stretched) }
     }
 
     fn workers(&self) -> Option<&mpsc::SyncSender<Job>> {
@@ -307,8 +361,9 @@ fn read_linux_stat(pid: i32) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::Lane;
+    use super::{Lane, Load, MAX_STRETCH};
     use std::sync::mpsc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
     use std::future::{Future, poll_fn};
     use std::task::Poll;
@@ -368,5 +423,78 @@ mod tests {
         assert_eq!(stuck.await.unwrap(), None);
         release.send(()).unwrap();
         assert_eq!(LANE.read_async(|| 1).await, Some(1));
+    }
+
+    /// A fake clock on a host running `threads` runnable threads on `cpus`
+    /// cores, round robin in 10 ms quanta. A read that needs `work` of one
+    /// core starts at turn `phase` and gets a quantum only when its turn
+    /// comes. Returns how long after it was asked it ends.
+    fn ends_after(work: Duration, threads: usize, cpus: usize, phase: usize) -> Duration {
+        const QUANTUM: Duration = Duration::from_millis(10);
+        let (mut now, mut done, mut turn) = (Duration::ZERO, Duration::ZERO, phase % threads);
+        while done < work {
+            if (0..cpus.min(threads)).any(|core| (turn + core) % threads == 0) {
+                done += QUANTUM;
+            }
+            now += QUANTUM;
+            turn = (turn + cpus) % threads;
+        }
+        now
+    }
+
+    /// ov-1575: a topology read that is slow but succeeding answers on a Mac
+    /// at load 40. The read needs 150 ms of a core, three quarters of the
+    /// lane's 200 ms (a real one needs about 2 ms: reports/ov-1575.md). On a
+    /// 10-core Mac running 40 threads it gets a quarter of one and ends about
+    /// 600 ms after it was asked. The old fixed 200 ms refused it; the
+    /// stretched deadline lets it answer.
+    #[test]
+    fn a_slow_read_answers_at_load_40() {
+        static IDLE: Lane = Lane::new("test-idle", 4, Duration::from_millis(200)).exact();
+        let work = Duration::from_millis(150);
+        static CPUS: AtomicUsize = AtomicUsize::new(0);
+        static LOADED: Lane = Lane::new("test-loaded", 4, Duration::from_millis(200)).exact()
+            .under(|| Some(Load { average: 40.0, cpus: CPUS.load(Ordering::Relaxed) }));
+        for cpus in [5, 8, 10, 16] {
+            CPUS.store(cpus, Ordering::Relaxed);
+            for phase in 0..40 {
+                let took = ends_after(work, 40, cpus, phase);
+                assert!(took > IDLE.budget(), "{cpus} cores, phase {phase}: {took:?} would have answered before too");
+                assert!(took < LOADED.budget(), "{cpus} cores, phase {phase}: {took:?} missed {:?}", LOADED.budget());
+            }
+        }
+        // On an idle host the read ends well inside the unstretched deadline.
+        assert!(ends_after(work, 4, 10, 0) < IDLE.budget());
+    }
+
+    /// The stretch is load per CPU, never below the production deadline and
+    /// never past `MAX_STRETCH` of it, so a stuck read still ends unread.
+    #[test]
+    fn the_deadline_stretches_with_load_per_cpu_and_no_further() {
+        let base = Duration::from_millis(200);
+        let at = |average: f64, cpus: usize| super::stretch(base, Some(Load { average, cpus }));
+        assert_eq!(super::stretch(base, None), base);
+        assert_eq!(at(2.0, 10), base);
+        assert_eq!(at(40.0, 10), base * 4);
+        assert_eq!(at(1000.0, 3), base.mul_f64(MAX_STRETCH));
+        assert_eq!(at(f64::NAN, 10), base);
+        assert_eq!(at(40.0, 0), base);
+    }
+
+    /// A genuinely unreadable process still fails closed on a busy host: a
+    /// read the kernel holds ends unread at the stretched deadline.
+    #[tokio::test]
+    async fn a_stuck_read_on_a_busy_host_still_fails_closed() {
+        static LANE: Lane = Lane::new("test-stuck-loaded", 1, Duration::from_millis(50)).exact()
+            .under(|| Some(Load { average: 40.0, cpus: 10 }));
+        assert_eq!(LANE.budget(), Duration::from_millis(200));
+        let (release, hold) = mpsc::channel::<()>();
+        let started = Instant::now();
+        assert_eq!(LANE.read_async(move || { let _ = hold.recv(); }).await, None);
+        assert!(started.elapsed() >= LANE.budget());
+        let started = Instant::now();
+        assert_eq!(LANE.read(|| panic!("a read behind a stuck one ran")), None::<()>);
+        assert!(started.elapsed() >= LANE.budget());
+        release.send(()).unwrap();
     }
 }
