@@ -584,7 +584,7 @@ fn process_list(processes: &[Leftover]) -> String {
 
 pub(crate) fn leftover_reason(leftovers: &[Leftover]) -> Option<String> {
     (!leftovers.is_empty()).then(|| format!("Waiting for processes left by the agent to exit: {}.{}",
-        process_list(leftovers), vm_stops(leftovers)))
+        process_list(leftovers), stops(leftovers)))
 }
 
 /// The command that stops the Lima instance `name` kept in `home`.
@@ -592,17 +592,33 @@ pub(crate) fn lima_stop(home: &str, name: &str) -> String {
     format!("LIMA_HOME='{}' limactl stop --force {name}", home.replace('\'', "'\\''"))
 }
 
-/// For each VM among `leftovers`, how to stop it (ov-1604). Lima's host agent, Colima's too, names its instance
+/// How to stop `leftovers` (ov-1608): each VM by its own command (ov-1604), the rest by `kill`. The engine never
+/// signals what left the builder's group, so the step names what a person can run.
+fn stops(leftovers: &[Leftover]) -> String {
+    let (mut vms, mut pids) = (Vec::new(), Vec::new());
+    for left in leftovers {
+        match vm_stop(left.pid) {
+            Some(vm) => vms.push(vm),
+            None => pids.push(left.pid.to_string()),
+        }
+    }
+    let mut said = String::new();
+    if !vms.is_empty() { said.push_str(&format!(" To stop the VM, run: {}", vms.join(" ; "))); }
+    if !pids.is_empty() {
+        let whom = if !vms.is_empty() { "the rest" } else if pids.len() == 1 { "it" } else { "them" };
+        said.push_str(&format!(" To stop {whom}, run: kill {}", pids.join(" ")));
+    }
+    said
+}
+
+/// How to stop the VM whose host agent is `pid`, if it is one. Lima's host agent, Colima's too, names its instance
 /// by its pid file: `<home>/<name>/ha.pid`.
-fn vm_stops(leftovers: &[Leftover]) -> String {
-    let stops: Vec<String> = leftovers.iter().filter_map(|left| {
-        let (_, args) = crate::process_reads::command_of(left.pid)?;
-        let (_, flags) = args.split_once(" hostagent ")?;
-        let (_, rest) = flags.split_once("--pidfile ")?;
-        let (home, name) = rest.split_once("/ha.pid")?.0.rsplit_once('/')?;
-        (home.starts_with('/') && !name.is_empty() && !name.contains(char::is_whitespace)).then(|| lima_stop(home, name))
-    }).collect();
-    if stops.is_empty() { String::new() } else { format!(" To stop the VM, run: {}", stops.join(" ; ")) }
+fn vm_stop(pid: i32) -> Option<String> {
+    let (_, args) = crate::process_reads::command_of(pid)?;
+    let (_, flags) = args.split_once(" hostagent ")?;
+    let (_, rest) = flags.split_once("--pidfile ")?;
+    let (home, name) = rest.split_once("/ha.pid")?.0.rsplit_once('/')?;
+    (home.starts_with('/') && !name.is_empty() && !name.contains(char::is_whitespace)).then(|| lima_stop(home, name))
 }
 
 pub(crate) fn cleanup_reason(socket: &Path) -> Option<String> {
@@ -616,7 +632,7 @@ pub(crate) fn detached_reason(leftovers: &[Leftover]) -> String {
         pid: p.pid, command: command_line(p),
     }).collect();
     format!("These processes were still running outside the builder's group when the engine released the build: {}.{}",
-        process_list(&commands), vm_stops(leftovers))
+        process_list(&commands), stops(leftovers))
 }
 
 /// End the strays in `look` that are test fixtures the agent's tests leaked (ov-1583): a tmux server or scratch daemon

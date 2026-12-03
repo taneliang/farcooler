@@ -12,8 +12,16 @@
 //! **It ends with its session.** A waiter outlives a claude that was killed,
 //! and would then hold the mailbox against the next session. So it records its
 //! ancestors (the shell claude ran it through, claude, and above) and leaves
-//! when any of them is gone. `claim_waiter` also clears a pid file left by a
-//! process that no longer exists.
+//! when any link of that chain breaks: a process in it exited, even if no one
+//! has reaped it yet, or was given a new parent. `claim_waiter` also clears a
+//! pid file left by a process that no longer exists.
+//!
+//! An unreaped claude still has a pid, so "is it alive" asked of the pid alone
+//! said yes (ov-1608). Claude runs this hook outside its process group, so the
+//! engine's hold can't signal it, and waits for it before it reaps claude: each
+//! waited for the other, and a finished builder's step sat "Waiting for
+//! processes left by the agent to exit" for over an hour. A zombie's children
+//! are reparented at once, so the broken link is seen within a poll.
 //!
 //! **An agent's message to its orchestrator goes to claude's inbox socket
 //! first** (ov-575, R-78; `hook_inbox`), which shows it as "Message from
@@ -36,7 +44,6 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use farcooler_agent_hooks::mailbox::{Mailbox, Waited, pid_alive};
@@ -74,11 +81,11 @@ pub fn run(root: &Path) -> ! {
     let payload = read_payload();
     let Some(session) = session_of(&payload) else { std::process::exit(0) };
     let Some(mailbox) = Mailbox::of_session(root, &session) else { std::process::exit(0) };
-    let ancestors = ancestors_of(std::process::id());
-    if ancestors.is_empty() {
+    let chain = chain_of(std::process::id());
+    if chain.len() < 2 {
         std::process::exit(0);
     }
-    match mailbox.wait(std::process::id(), &pid_alive, || mailbox.dir().is_dir() && ancestors.iter().all(|&pid| pid_alive(pid)), POLL) {
+    match mailbox.wait(std::process::id(), &pid_alive, || mailbox.dir().is_dir() && stands(&chain), POLL) {
         Waited::Message(text) => match hand_over(&text, &Inbox::from_env(&payload)) {
             Handover::Posted => std::process::exit(0),
             Handover::Wake(body) => {
@@ -155,17 +162,41 @@ fn session_of(payload: &[u8]) -> Option<String> {
     serde_json::from_slice::<serde_json::Value>(payload).ok()?.get("session_id")?.as_str().map(str::to_string)
 }
 
-/// `pid`'s ancestors below init, nearest first, from `ps`.
-fn ancestors_of(pid: u32) -> Vec<u32> {
-    let mut chain = Vec::new();
-    let mut at = pid;
-    while chain.len() < MOST_ANCESTORS {
-        let Ok(out) = Command::new("ps").args(["-o", "ppid=", "-p", &at.to_string()]).output() else { break };
-        let Some(parent) = String::from_utf8_lossy(&out.stdout).trim().parse::<u32>().ok().filter(|p| *p > 1) else { break };
+/// `pid` and its ancestors below init, nearest first.
+fn chain_of(pid: u32) -> Vec<u32> {
+    let mut chain = vec![pid];
+    while chain.len() <= MOST_ANCESTORS {
+        let Some(parent) = chain.last().and_then(|&at| parent_of(at)).filter(|&p| p > 1) else { break };
         chain.push(parent);
-        at = parent;
     }
     chain
+}
+
+/// Whether every process in `chain` still runs and still has the parent it
+/// had when the chain was recorded.
+fn stands(chain: &[u32]) -> bool {
+    chain.windows(2).all(|link| parent_of(link[0]) == Some(link[1])) && chain.last().is_some_and(|&top| parent_of(top).is_some())
+}
+
+/// `pid`'s parent, while `pid` runs: `None` once it has exited, reaped or not.
+#[cfg(target_os = "macos")]
+fn parent_of(pid: u32) -> Option<u32> {
+    let pid = i32::try_from(pid).ok().filter(|&pid| pid > 0)?;
+    // SAFETY: plain data, for which all zeroes is a valid value.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of_val(&info) as i32;
+    // SAFETY: `info` is `size` bytes, and the kernel writes at most that.
+    let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    (got == size && info.pbi_status != libc::SZOMB).then_some(info.pbi_ppid)
+}
+#[cfg(not(target_os = "macos"))]
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    if matches!(fields.next()?, "Z" | "X" | "x") {
+        return None;
+    }
+    fields.next()?.parse().ok()
 }
 
 #[cfg(test)]
@@ -284,9 +315,41 @@ mod tests {
 
     #[test]
     fn a_process_knows_its_ancestors() {
-        let chain = ancestors_of(std::process::id());
-        assert!(!chain.is_empty(), "a test runs under cargo");
-        assert!(chain.iter().all(|&pid| pid_alive(pid)));
-        assert_eq!(ancestors_of(u32::MAX), Vec::<u32>::new());
+        let chain = chain_of(std::process::id());
+        assert!(chain.len() > 1, "a test runs under cargo");
+        assert!(stands(&chain));
+        assert_eq!(chain_of(u32::MAX), vec![u32::MAX]);
+        assert!(!stands(&chain_of(u32::MAX)));
+    }
+
+    /// A parent that exited but that nobody has reaped still has its pid, but
+    /// the chain through it is broken (ov-1608).
+    #[test]
+    fn an_unreaped_parent_breaks_the_chain() {
+        use std::io::BufRead;
+        // `sh` starts a child that outlives it, says its pid, and exits; this
+        // test doesn't reap it.
+        let mut sh = std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 30 & echo $!; read go"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(sh.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let child: u32 = line.trim().parse().unwrap();
+        let chain = vec![child, sh.id(), std::process::id()];
+        assert!(stands(&chain));
+        drop(sh.stdin.take());
+        let started = std::time::Instant::now();
+        while stands(&chain) && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let broke = !stands(&chain);
+        assert!(pid_alive(sh.id()), "the shell is a zombie, its pid still there");
+        // SAFETY: integer arguments only; `child` is this test's sleep.
+        unsafe { libc::kill(child as i32, libc::SIGKILL); }
+        let _ = sh.wait();
+        assert!(broke, "the chain still stood through an exited shell");
     }
 }

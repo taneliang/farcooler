@@ -651,3 +651,24 @@ fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
     assert!(waiting.ends_with(&format!(" To stop the VM, run: {stop}")), "{waiting}");
     assert!(released.ends_with(&format!(" To stop the VM, run: {stop}")), "{released}");
 }
+
+/// ov-1608: whatever is truly left over, the step names the command that stops it: `kill` for a process, Lima's own
+/// stop for a VM.
+#[test]
+fn ov_1608_a_leftover_process_is_named_with_the_command_that_stops_it() {
+    let spawn = |args: &[&str]| std::process::Command::new("/bin/sh").args(args).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let mut one = spawn(&["-c", "read line; :"]);
+    let mut two = spawn(&["-c", "read line; :"]);
+    let mut vm = spawn(&["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent", "--pidfile", "/Users/me/.lima/fcdiag/ha.pid", "fcdiag"]);
+    let (a, b, v) = (one.id() as i32, two.id() as i32, vm.id() as i32);
+    let left = |pids: &[i32]| pids.iter().map(|&pid| Leftover { pid, command: "sh".into() }).collect::<Vec<_>>();
+    let alone = leftover_reason(&left(&[a])).unwrap();
+    let both = leftover_reason(&left(&[a, b])).unwrap();
+    let mixed = leftover_reason(&left(&[v, a])).unwrap();
+    let released = detached_reason(&left(&[a, b]));
+    for child in [&mut one, &mut two, &mut vm] { let _ = child.kill(); let _ = child.wait(); }
+    assert!(alone.ends_with(&format!("sh (PID {a}). To stop it, run: kill {a}")), "{alone}");
+    assert!(both.ends_with(&format!(". To stop them, run: kill {a} {b}")), "{both}");
+    assert!(released.ends_with(&format!(". To stop them, run: kill {a} {b}")), "{released}");
+    assert!(mixed.ends_with(&format!(". To stop the VM, run: LIMA_HOME='/Users/me/.lima' limactl stop --force fcdiag To stop the rest, run: kill {a}")), "{mixed}");
+}
