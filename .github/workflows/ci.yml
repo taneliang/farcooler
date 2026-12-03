@@ -979,7 +979,11 @@ jobs:
     needs: [changes, rust-macos-build, swift, swift-tests]
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result == 'success' }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    # 35, not 20 (ov-1617): green shards took 16-18 min and the artifact download alone 0.5-4 min, so run 47149828884
+    # hit 20:00 twice just as nextest finished. A job cut off by its limit ends "cancelled" with steps, which neither
+    # retry in ci-runner-retry.py takes (a test failure, or no runner at all), so main stayed red. The test step has
+    # its own limit below: a hang there fails as a step the retry sees, not as a cancelled job.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -1073,6 +1077,7 @@ jobs:
           done
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: macOS native Rust tests
+        timeout-minutes: 25
         run: |
           selection="$(python3 scripts/macos-rust-tests.py)"
           ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file target/rust-macos-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" --partition hash:${{ matrix.shard }}/2 -E "$selection"

@@ -635,6 +635,17 @@ fn a_hold_socket_accepts_from_the_moment_it_appears() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Wait until the kernel gives back `pid`'s arguments (ov-1617). macOS's `/bin/sh` is a trampoline that execs
+/// `/bin/bash`, and `KERN_PROCARGS2` fails with EIO while that exec runs: here about 1 ms after the spawn, on a CI
+/// runner later. A read in that window found no VM, and the macOS shard failed on it twice in a row.
+fn settled(pid: i32) {
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while crate::process_reads::command_of(pid).is_none_or(|(_, args)| !args.contains(" hostagent ")) {
+        assert!(std::time::Instant::now() < until, "PID {pid}'s arguments never read back: {:?}", crate::process_reads::command_of(pid));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// ov-1604: a VM a builder left under the owner's own Lima home is the owner's to stop, so the step names how.
 #[test]
 fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
@@ -642,6 +653,7 @@ fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
     let mut child = std::process::Command::new("/bin/sh").args(["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent",
         "--pidfile", "/Users/o'neil/My Files/.lima/fcdiag/ha.pid", "--socket", "/x/ha.sock", "fcdiag"])
         .stdin(std::process::Stdio::piped()).spawn().unwrap();
+    settled(child.id() as i32);
     let left = [Leftover { pid: child.id() as i32, command: "limactl".into() }];
     let (waiting, released) = (leftover_reason(&left).unwrap(), detached_reason(&left));
     let _ = child.kill();
@@ -661,6 +673,7 @@ fn ov_1608_a_leftover_process_is_named_with_the_command_that_stops_it() {
     let mut two = spawn(&["-c", "read line; :"]);
     let mut vm = spawn(&["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent", "--pidfile", "/Users/me/.lima/fcdiag/ha.pid", "fcdiag"]);
     let (a, b, v) = (one.id() as i32, two.id() as i32, vm.id() as i32);
+    settled(v);
     let left = |pids: &[i32]| pids.iter().map(|&pid| Leftover { pid, command: "sh".into() }).collect::<Vec<_>>();
     let alone = leftover_reason(&left(&[a])).unwrap();
     let both = leftover_reason(&left(&[a, b])).unwrap();
