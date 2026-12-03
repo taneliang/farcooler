@@ -123,6 +123,17 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   const keys = join(runner.dir, '.ssh', 'authorized_keys')
   const lines = () => (existsSync(keys) ? readFileSync(keys, 'utf8').split('\n').filter(l => l.includes('--client ')) : [])
   const shot = (page, name, focus) => shoot(page, `join-${name}`, focus)
+  /// A new browser on an account whose passkey signed its runners' pins
+  /// (ov-1597): it opens on Reconnect, which proves the statement reached the
+  /// relay. This browser's authenticator doesn't hold that passkey, so it
+  /// takes Make a New Passkey instead.
+  const newPasskey = async (page, toDevice) => {
+    await statusSays(page, 'Reconnect with your passkey', 30_000).catch(() => {
+      throw new Error('a new browser didn’t offer Reconnect, so the first browser’s pin statement never reached the relay')
+    })
+    await page.click('#status-cancel')
+    await makePasskey(page, toDevice)
+  }
   /// On the screen without scrolling to it by hand.
   const onScreen = async (page, selector) => {
     await page.waitForFunction(selector => {
@@ -238,7 +249,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   const second = await fresh()
   const b = second.page
   await b.goto(origin)
-  await makePasskey(b)
+  await newPasskey(b, true)
   const offer = await b.locator('#cli-offer').inputValue()
   await fits(b, 'Approve From Another Device')
   await shot(b, 'approve-new-device')
@@ -316,7 +327,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   const third = await fresh()
   const c = third.page
   await c.goto(origin)
-  await makePasskey(c, false)
+  await newPasskey(c, false)
   await addByCommand(c, 'studio', 'recovery')
   await open(c, 'studio', 'recovered')
   assert(lines().length === 1, 'the recovering browser has the only line')
