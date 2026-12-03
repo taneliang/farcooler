@@ -13,7 +13,9 @@ silence), or when the far end went away (socket-close) and the same client
 came straight back, within --reconnect seconds. A socket-close with no return
 is a page that was closed; sign-out and revoked were asked for. A runner
 restart ends every link without an end line; restarts are counted on their
-own, never as drops.
+own, never as drops. The runner's own socket to the relay is counted apart too:
+a listen that no restart explains is a reconnect, and its time is printed so a
+page's drop can be laid beside it.
 """
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -78,12 +80,20 @@ def report(evts, since, until, reconnect):
     evts = sorted((e for e in evts if since <= e[0] < until), key=lambda e: e[0])
     clients = {}
     counts = {"restarts": 0, "web_connected": 0, "web_refused": 0, "relay_refused": 0,
-              "relay_listening": 0}
+              "relay_listening": 0, "relay_reconnects": 0}
+    reconnect_at = []
+    listening = True  # a window that opens on a running runner opens on a listening one
     drops = []
     for i, (when, kind, fields) in enumerate(evts):
         if kind == "restart":
             counts["restarts"] += 1
+            listening = False
             continue
+        if kind == "relay-listening":
+            if listening:
+                counts["relay_reconnects"] += 1
+                reconnect_at.append(when.isoformat().replace("+00:00", "Z"))
+            listening = True
         if kind in ("web-connected", "web-refused", "relay-refused", "relay-listening"):
             counts[kind.replace("-", "_")] += 1
             continue
@@ -111,14 +121,17 @@ def report(evts, since, until, reconnect):
                           "came_back": came_back})
     return {"since": since.isoformat().replace("+00:00", "Z"),
             "until": until.isoformat().replace("+00:00", "Z"),
-            "clients": clients, "drops": drops, **counts}
+            "clients": clients, "drops": drops, "relay_reconnect_at": reconnect_at, **counts}
 
 
 def render(r):
     out = [f"Window {r['since']} to {r['until']}",
            f"runner restarts {r['restarts']}; web sessions connected {r['web_connected']}, "
            f"refused {r['web_refused']}; relay refused the runner {r['relay_refused']} times, "
-           f"listening began {r['relay_listening']} times"]
+           f"listening began {r['relay_listening']} times, "
+           f"{r['relay_reconnects']} without a restart"]
+    if r["relay_reconnect_at"]:
+        out.append("relay reconnects at " + ", ".join(r["relay_reconnect_at"]))
     if not r["clients"]:
         out.append("no device session began or ended in this window")
     for name, c in sorted(r["clients"].items()):

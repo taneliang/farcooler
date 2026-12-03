@@ -12,10 +12,12 @@ spec.loader.exec_module(soak)
 C = "farcooler-web-0123456789abcdef"
 LOG = f"""\
 \x1b[2m2026-12-03T14:00:00.1Z\x1b[0m  INFO farcoolerd: farcoolerd listening socket=/x.sock
+2026-12-03T14:00:00.3Z  INFO farcooler_rtc::link: listening for web sessions through the relay
 2026-12-03T14:00:01.0Z  INFO farcooler_rtc::door: web session connected session=s1
 2026-12-03T14:00:02.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
 2026-12-03T14:30:00.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=socket-close idle_ms=812
 2026-12-03T14:30:05.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T14:45:00.0Z  INFO farcooler_rtc::link: listening for web sessions through the relay
 2026-12-03T15:00:00.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=probe-timeout idle_ms=7100 client_idle_ms=7003
 2026-12-03T15:10:00.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
 2026-12-03T15:20:00.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=sign-out idle_ms=10
@@ -42,6 +44,13 @@ class Soak(unittest.TestCase):
         self.assertEqual(c["causes"], {"socket-close": 2, "probe-timeout": 1, "sign-out": 1})
         self.assertEqual(c["idle_ms"], [812, 7100, 10, 40])
         self.assertEqual((r["restarts"], r["web_connected"]), (1, 1))
+
+    def test_a_relay_reconnect_is_told_apart_from_a_restart(self):
+        r = run()
+        self.assertEqual((r["relay_listening"], r["relay_reconnects"]), (2, 1))
+        self.assertEqual(r["relay_reconnect_at"], ["2026-12-03T14:45:00Z"])
+        self.assertIn("1 without a restart", soak.render(r))
+        self.assertEqual(run(since="2026-12-03T14:40Z", hours=1)["relay_reconnects"], 1)
 
     def test_a_drop_is_giving_up_or_coming_straight_back(self):
         drops = run()["drops"]
