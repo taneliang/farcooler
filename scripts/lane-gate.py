@@ -118,10 +118,10 @@ RUST_INSTALL = "rustup toolchain install"
 RUST_TARGET_ADD = "rustup target add "
 SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-tmux\.sh|Install git-lfs|Install fish|sshd -V")
 # What the web job downloads for Linux x86 (wasm-bindgen, binaryen, Chromium),
-# through scripts/gh-download.sh since ov-1030 (curl before it), and the check
-# that reads the dist those builds write (passkey-keep-check, dist/version.json).
+# through scripts/gh-download.sh since ov-1030 (curl before it), and the checks
+# that read the dist those builds write (passkey-keep-check and pins-check, dist/version.json).
 WEB_LINUX_ONLY = re.compile(
-    r"gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs"
+    r"gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
 )
 # The web job's csp-check walks, its sleep-check (ov-1530) and what only they need (ov-1508). They match
 # WEB_LINUX_ONLY by name and run here anyway; landing_policy.web_walks leaves
@@ -1636,6 +1636,14 @@ def _self_test():
     # Every csp-check and sleep-check CI runs is one this gate runs: a walk added to ci.yml must not be skipped in silence.
     expect("no csp-check or sleep-check in CI is left to CI",
            [s.label() for s in walked if s.skip and re.search(r"(csp|sleep)-check\.mjs", s.run)], [])
+    # A check that serves a built dist/ can't run where nothing has built one: without a walk
+    # there is no producer, and the next such check CI gains must be skipped by name (ov-1600).
+    def reads_dist(step):
+        return [name for name in re.findall(r"test/browser/[\w-]+\.mjs", step.run)
+                if "join(dist, 'version.json')" in (ROOT / "services/web" / name).read_text()]
+
+    expect("no check that reads a built dist/ runs without the walks that build it",
+           [name for s in web_plan("services/relay/src/a.ts") if not s.skip for name in reads_dist(s)], [])
     # The Engine view's check runs for every web change (ov-1532): its page first, then the browser, both CI's.
     for path in ("services/web/src/client/engine-view.ts", "services/relay/src/a.ts"):
         engine = running(web_plan(path), "test/browser/engine-check.mjs")
