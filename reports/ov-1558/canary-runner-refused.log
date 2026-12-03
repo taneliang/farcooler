@@ -8,3 +8,8 @@ Lines naming farcooler_rtc that are not this refusal: 0
 2026-12-02T07:41:51.623823Z  WARN farcooler_rtc::link: the relay refused this runner's token for web sessions status=403
 # Fourth pass, 2026-12-02: the newest dial, still refused (the owner hasn't run the join).
 2026-12-02T09:21:53.245670Z  WARN farcooler_rtc::link: the relay refused this runner's token for web sessions status=403
+# Fifth pass, 2026-12-03 01:41 UTC: the owner ran the join. The last refusal, then the link coming up (it re-logs this after each daemon restart).
+2026-12-02T17:21:14.145670Z  WARN farcooler_rtc::link: the relay refused this runner's token for web sessions status=403
+2026-12-02T17:31:14.608083Z  INFO farcooler_rtc::link: listening for web sessions through the relay
+# From 17:31:14 UTC Dec 2 to 01:41 UTC Dec 3: 5 "listening" lines, 0 refusals, and 0 lines from the door
+# (no "web session connected", "refused a web session offer from a device not enrolled here" or "refused an offer"): no browser has dialed it yet.
