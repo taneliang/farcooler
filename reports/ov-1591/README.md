@@ -52,8 +52,11 @@ values are left out on purpose.
    (90 days).
 
 The fix is mostly settings you own (environments, rulesets, new tokens, the
-runner's credentials), then one code change to the four deploy workflows.
-Checklist below.
+runner's credentials), then one code change to the deploy workflows.
+Checklist below. One gap stays after all of it unless you choose to close
+it. Agents still push `main`, and `main` deploys canary with no click, so
+GitHub doesn't enforce that a deployed commit was reviewed. Step 8 sets out
+why, and gives you three options with the commands for each.
 
 ## How each one deploys today
 
@@ -150,10 +153,13 @@ short:
 
 1. Deploys run only in CI, only from `main` (or a tag `promote.yml` cut from
    it), canary included. Each deploy job declares an environment whose branch
-   policy admits only `main`.
-2. Main is protected (no force-push, no deletion), and no credential an
-   agent can reach (SSH key, git credential helper or `gh` login) can change
-   workflow files.
+   policy admits only `main` (and `v*` tags for the appcasts). A job waiting
+   for your approval holds only its own environment's queue.
+2. "Reviewed" means the engine's pipeline passed it. Main is protected (no
+   force-push, no deletion), and no credential an agent can reach (SSH key,
+   git credential helper or `gh` login) can change workflow files. The
+   standard says plainly that GitHub doesn't enforce the review itself until
+   the approving identity lives off the runner (step 8).
 3. Stable and preview wait for the owner's approval, which agents' credential
    cannot give. Canary and local deploy on landing.
 4. One Cloudflare token per service and channel, in that environment, with
@@ -210,28 +216,42 @@ R=taneliang/farcooler
 
 ### 2. Owner: create the environments
 
-Stable and preview get you as a required reviewer; every environment admits
-only `main`. (`prevent_self_review` stays off: you are the only reviewer and
-runs you start must still be approvable.)
+Stable and preview get you as a required reviewer. Every environment admits
+`main`. The two appcast environments also admit `v*` tags, because
+`release.yml` runs on a tag push, and that run's ref is the tag, not `main`.
+Step 6 makes `v*` tags something only `promote.yml` can create.
+(`prevent_self_review` stays off: you are the only reviewer, and runs you
+start must still be approvable.)
 
 - [ ] Create them:
 
   ```sh
   OWNER_ID=$(gh api users/taneliang -q .id)
-  make_env() {  # name, reviewers JSON
+  make_env() {  # name, reviewers JSON, optional tag pattern
     gh api -X PUT "repos/$R/environments/$1" --input - <<EOF
   {"wait_timer":0,"prevent_self_review":false,"reviewers":$2,
    "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
   EOF
     gh api -X POST "repos/$R/environments/$1/deployment-branch-policies" -f name=main -f type=branch
+    if [ -n "${3:-}" ]; then
+      gh api -X POST "repos/$R/environments/$1/deployment-branch-policies" -f name="$3" -f type=tag
+    fi
   }
   ME="[{\"type\":\"User\",\"id\":$OWNER_ID}]"
-  for e in promote relay-stable relay-preview site-production site-preview appcast-stable appcast-preview; do make_env "$e" "$ME"; done
+  for e in promote relay-stable relay-preview site-production site-preview; do make_env "$e" "$ME"; done
+  for e in appcast-stable appcast-preview; do make_env "$e" "$ME" 'v*'; done
   for e in relay-canary relay-local web-canary site-canary appcast-canary site-analytics; do make_env "$e" "[]"; done
   ```
 
   This also brings back the `promote` gate that `promote.yml` assumes.
   `web-stable` joins when slice 17 gives the stable web app a deploy.
+
+- [ ] Land step 4 before any of the seven reviewer environments is used. Until
+  then, a run waiting for your approval holds the shared `background-macos`
+  concurrency group (see step 4) and stalls canary, nightly and releases
+  behind it. Creating the environments early is safe. What stalls things is
+  a workflow that names a reviewer environment, which today is only
+  `promote.yml`'s `promote`.
 
 - [ ] Check: `gh api repos/$R/environments -q '.environments[] | [.name, ([.protection_rules[].type] | join(","))] | @tsv'`
       lists 13 environments, with `required_reviewers` on the seven above.
@@ -278,9 +298,65 @@ of the same name, so landing it earlier also works, on the old token):
       `softprops/action-gh-release` and `Swatinem/rust-cache` by SHA in any
       job that holds a token.
 - [ ] `site-analytics.yml`: `environment: site-analytics`.
+- [ ] `promote.yml`: before the `promote` approval, write into the run
+      summary the compare link from the channel's previous tag to the commit
+      being promoted, the commits between them, and any changed file under
+      `.github/workflows/`. The approval is only as good as what you read
+      before clicking (step 8).
+- [ ] **Take the approval waits out of the shared queue.** `relay.yml`,
+      `site.yml`, `web.yml` and `release.yml` set `concurrency: group:
+      background-macos` (with `queue: max`) at the workflow level. So do
+      `canary.yml`, `doc-comments.yml`, `claude-prices.yml` and others, and
+      `nightly.yml` and `promote.yml` set it on jobs. That makes it one queue
+      for nearly all of CI's background work. A job waiting for a required
+      reviewer counts as in progress, so a run that waits on you holds
+      `background-macos` until you click, and every canary relay or web
+      deploy, Canary build, nightly and release queues behind it. The rule
+      for this lane: **no job that names a reviewer environment runs in
+      `background-macos`, at workflow or job level.**
+  - `relay.yml`, `web.yml`, `site.yml`: drop the workflow-level
+    `background-macos`. Their jobs run on `ubuntu-latest`, not a Mac. Each
+    deploy job gets job-level concurrency named for its environment
+    (`relay-<channel>`, `web-<channel>`, `site-<channel>`), with
+    `cancel-in-progress: false` and `queue: max`, so deploys to one channel
+    still run one at a time, never cancelled. This keeps what the relay's
+    comment asks for: the migration and the deploy of one run don't
+    interleave with another's. If ov-1190's shared budget should still count
+    the relay's tests, split them into a job before the deploy that keeps
+    `background-macos` and names no environment.
+  - `promote.yml`: the `tag` job both names `promote` and holds
+    `background-macos`. Split it: an `approve` job that names `promote` and
+    has no concurrency group, then `tag` (`needs: approve`) keeps the group.
+  - `release.yml`: move `background-macos` from the workflow to the `macos`
+    job, which is the Mac it rations. The `publish` job, which names
+    `appcast-<channel>`, gets the group `appcast-<channel>`.
+  - `site.yml`: on a push, deploy `production` only when the push changed
+    `services/site/public/**` (for example `git diff --name-only
+    "${{ github.event.before }}" "$GITHUB_SHA" -- services/site/public`,
+    in the plan job). Today every push that touches `services/site/**` or
+    `services/common/**` deploys www. With the reviewer, each one would ask
+    you to approve a deploy that changes only the page, never the code (the
+    code comes from the stable tag). After this change you're asked only
+    when the marketing page changed, and that approval is the say-so the
+    page already waits for.
 - [ ] A test in `scripts/` that fails if any job using
-      `CLOUDFLARE_API_TOKEN` lacks an `environment:`, and watch it go red on
-      a copy of today's `relay.yml` first.
+      `CLOUDFLARE_API_TOKEN` lacks an `environment:`, and if any job naming
+      one of the seven reviewer environments runs in `background-macos`
+      (its own `concurrency` or its workflow's). Watch it go red on today's
+      `relay.yml` and `promote.yml` first.
+
+**What you'll wait on after this step.** Each click comes when a job
+reaches its environment, not all at once:
+
+- A promotion asks up to four times: `promote` at the start, then
+  `relay-<channel>`, `site-<channel>` and, after the Mac build,
+  `appcast-<channel>`.
+- A stable or preview relay dispatch asks once.
+- A landing that changes the marketing page asks once, for `site-production`.
+
+Canary and local never ask. While a run waits for you, only that
+environment's queue waits. Canary deploys, Canary builds, nightly and other
+releases carry on.
 
 ### 5. Owner: remove the shared token
 
@@ -306,28 +382,39 @@ After step 4 has deployed every channel once on the new tokens:
   ```
 
 - [ ] Release tags: only `promote.yml` (GitHub Actions, app id 15368, read
-      from `gh api apps/github-actions -q .id`) or you can create, move or
-      delete a `v*` tag.
+      from `gh api apps/github-actions -q .id`) can create, move or delete a
+      `v*` tag.
 
   ```sh
   gh api -X POST "repos/$R/rulesets" --input - <<'EOF'
   {"name":"release tags","target":"tag","enforcement":"active",
    "conditions":{"ref_name":{"include":["refs/tags/v*"],"exclude":[]}},
    "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}],
-   "bypass_actors":[{"actor_type":"Integration","actor_id":15368,"bypass_mode":"always"},
-                    {"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}]}
+   "bypass_actors":[{"actor_type":"Integration","actor_id":15368,"bypass_mode":"always"}]}
   EOF
   ```
+
+  There is deliberately no bypass for the admin role. A ruleset bypass goes
+  to a user, and the runner's token acts as your account, which is the
+  admin. A bypass for you would be a bypass for every agent (I haven't
+  tested whether GitHub also applies it to a fine-grained token without the
+  Administration permission, so assume it does). A personal repository
+  can't list a single user as a bypass actor. So you tag by dispatching
+  `promote.yml`, which already waits for your approval. For a one-off, turn
+  the ruleset off at **Settings → Rules → Rulesets** and back on afterwards.
 
 - [ ] Check: `gh api repos/$R/rulesets -q '.[].name'` lists both.
 
 ### 7. Owner: take deploy power off the runner
 
-This is the step that stops an agent from deploying. It changes how agents
-land work: they can still push main, open pull requests, rerun CI and start
-a deploy, but a change to `.github/workflows/**` has to be pushed by you, and
-stable and preview deploys wait for your approval on GitHub. That replaces
-"deploy the relay anytime" (Oct 15) with "start it anytime; it goes when you
+This step stops an agent from deploying any way other than through `main`:
+no deploy from the runner, no edited deploy workflow, no branch run with a
+deploy token. It does not stop an agent from pushing `main`, and a push to
+`main` deploys canary. Step 8 covers that. It changes how agents land work:
+they can still push main, open pull requests, rerun CI and start a deploy,
+but a change to `.github/workflows/**` has to be pushed by you, and stable
+and preview deploys wait for your approval on GitHub. That replaces "deploy
+the relay anytime" (Oct 15) with "start it anytime; it goes when you
 approve".
 
 It also changes how git reaches GitHub. Today every `git push` goes over SSH
@@ -417,17 +504,136 @@ options, and which one holds:
   shouldn't: delete the probe branch (`git push origin --delete
   ov-1591-probe`) and find which one.
 
-### 8. Owner, once a year: rotate
+### 8. Owner decides: what makes a commit "reviewed" to GitHub
+
+**The gap that steps 1 to 7 leave open.** After step 7, every agent still
+pushes `main` with the runner's token, which needs Contents write to land
+work. Canary relay and canary web deploy on every push to `main` with no
+click. So an agent that skips the engine's pipeline can put unreviewed code
+on the canary web app, where people hold real passkey sessions. A
+promotion then tags whatever `main` holds. Your approval of a stable or
+preview run is an approval of its inputs (a channel and a tag), not of the
+code those inputs carry. If you click without reading the diff, that
+unreviewed code reaches stable.
+
+GitHub can't close this by itself, because it sees one identity push
+`main`: the runner's token. The review station is an agent on the same Unix
+user as the builders. Any credential it would use to mark a commit
+"reviewed" is one every agent can read. So a GitHub check posted from the
+runner is no evidence that the review ran. Review becomes enforceable only
+when the approving identity lives off the runner. Three choices:
+
+| | What enforces review | Cost |
+| --- | --- | --- |
+| **A. Keep the engine as the gate** (today) | Nothing on GitHub. The engine's pipeline and the agents' instructions | The gap above stays. Canary's safety rests on no agent going around the pipeline |
+| **B. Your approval on every landing** | A `main` ruleset: a pull request with one approval from someone other than the last pusher | One click per landing. From Nov 26 to Dec 2, 49 to 96 commits a day reached `main`. The engine must land through pull requests (engine work) |
+| **C. A review that runs off the runner** | A `main` ruleset requiring a `Review` check posted by GitHub Actions, from a review workflow that runs in CI with its own model key | A new CI workflow that repeats the review station's job in Actions, a model key as an environment secret, and the engine waiting for that check (engine work) |
+
+**My recommendation: A now, with the first step of B and C below, and C as a
+follow-up ticket.** B's click per landing would be clicked without reading,
+for the reason canary has no click today. C puts the review where agents
+can't forge it, but it means building a review in CI, which is a project of
+its own, not a setting.
+
+- [ ] **Both B and C first need the runner on its own GitHub account.** While
+  the runner's token acts as your account, any rule you can bypass, an agent
+  can bypass too. On its own, this step also makes the audit trail tell your
+  pushes from agents' pushes, and makes an admin bypass mean you. (A
+  `farcooler-runner` machine account is an example name.)
+  1. Create the account in a private browser window, with two-factor
+     authentication on.
+  2. Invite it with write, not admin, then accept the invitation signed in
+     as it:
+
+     ```sh
+     gh api -X PUT "repos/$R/collaborators/farcooler-runner" -f permission=push
+     ```
+
+  3. Give it a token. A fine-grained token reaches only repositories owned
+     by the token's user or an organization, so for this repository (yours,
+     personal) the machine account needs a **classic** token with only the
+     `repo` scope and no `workflow` scope. GitHub refuses a workflow-file
+     push from that token the same way. Then redo step 7's `gh auth login`
+     with it, and rerun step 7's probe. I haven't tried this token shape
+     against this repository. The probe is how you know it holds.
+  4. Once that probe is clean, you may give the release-tags ruleset back a
+     bypass for yourself, because the admin role is now only you:
+
+     ```sh
+     ID=$(gh api "repos/$R/rulesets" -q '.[] | select(.name=="release tags") | .id')
+     gh api -X PUT "repos/$R/rulesets/$ID" --input - <<'EOF'
+     {"bypass_actors":[{"actor_type":"Integration","actor_id":15368,"bypass_mode":"always"},
+                       {"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}]}
+     EOF
+     ```
+
+- [ ] **For A,** the lane in step 4 also makes `promote.yml` write the compare
+  link from the last tag on that channel to the new one, and the list of
+  commits, into the run summary. Read it before you approve. That click is
+  the only review GitHub enforces before stable.
+
+- [ ] **For B** (after the runner has its own account):
+
+  ```sh
+  gh api -X POST "repos/$R/rulesets" --input - <<'EOF'
+  {"name":"main needs your review","target":"branch","enforcement":"active",
+   "conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},
+   "rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1,
+     "dismiss_stale_reviews_on_push":true,"require_code_owner_review":false,
+     "require_last_push_approval":true,"required_review_thread_resolution":false}}],
+   "bypass_actors":[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}]}
+  EOF
+  ```
+
+  The bypass lets you push workflow changes straight to `main`, and it
+  reaches no agent once the runner has its own account. The engine lands by
+  `gh pr create` then `gh pr merge --auto --rebase` (a rebase keeps `main`
+  linear), and that change to the engine needs its own ticket first.
+
+- [ ] **For C** (after the runner has its own account, and once a
+  `review.yml` that posts a `Review` check exists on `main`, pushed by you):
+
+  ```sh
+  gh api -X POST "repos/$R/rulesets" --input - <<'EOF'
+  {"name":"main needs the CI review","target":"branch","enforcement":"active",
+   "conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},
+   "rules":[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,
+     "required_status_checks":[{"context":"Review","integration_id":15368}]}}],
+   "bypass_actors":[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}]}
+  EOF
+  ```
+
+  `integration_id` 15368 is GitHub Actions. A status the runner posts
+  through its own token doesn't satisfy the check, because the check must
+  come from that app. GitHub then refuses a direct push of a commit to
+  `main` without a passing `Review`. So the engine pushes the branch first,
+  waits for the check, then fast-forwards `main`. The review has to *run* in
+  CI. A `review.yml` that only reads a verdict the runner pushed adds
+  nothing. It also must not take an input naming the commit to mark: the
+  runner's token can dispatch workflows. It reviews, and marks, the commit
+  it ran on.
+
+- [ ] Check, for B or C: as the runner, `git push origin HEAD:main` of a
+  commit that skipped the gate is refused with "Repository rule
+  violations".
+
+### 9. Owner, once a year: rotate
 
 - [ ] Before each token's expiry, repeat step 3 for it and revoke the old
-      one; renew the fine-grained token from step 7.
+      one; renew the runner's GitHub token from step 7 (or step 8).
 
 ## What this doesn't cover
 
+- **Review on `main`, unless you choose B or C in step 8.** With A, the
+  checklist's end state enforces this much. Every deploy runs in CI, from
+  `main` or a tag only `promote.yml` cuts. Deploy workflows change only by
+  your push. No credential on the runner can deploy, approve a deploy or
+  read a token. Stable and preview wait for your click. What GitHub does
+  not enforce is that a commit on `main` passed the engine's review: an
+  agent that pushes `main` around the pipeline reaches canary with no
+  click, and reaches stable if you approve that promotion without reading
+  its diff.
 - A second Cloudflare account for stable (the standard's "Stronger, later").
 - The app signing and store credentials. They follow the same pattern
   (environment secrets behind your approval) and are worth a follow-up
   ticket, but nothing here depends on them.
-- Requiring a pull request with an approving review on `main`. With one
-  person and agent-driven landings, the review lives in the engine's
-  pipeline; GitHub can't see it, so the ruleset doesn't require it.
