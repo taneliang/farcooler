@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 
-use crate::runner_proof;
+use crate::{runner_connect, runner_proof};
 
 #[derive(Subcommand)]
 pub(crate) enum RunnerCmd {
@@ -58,6 +58,14 @@ pub(crate) enum RunnerCmd {
     /// key is never printed.
     #[command(hide = true)]
     SignRegistration(runner_proof::ProofArgs),
+    /// Connect this runner to your Far Cooler account with a code you type in
+    /// a signed-in browser.
+    ///
+    /// Prints a code to type at the web app's /connect page, waits for it to be
+    /// confirmed there, names the account that confirmed it and asks before
+    /// finishing. It lets no browser in: add one afterwards with the command
+    /// Add Runner shows (docs/runners.md).
+    Connect(runner_connect::Args),
     /// Take this runner over: sign a claim to move it to another account's team.
     ///
     /// Anyone who can run as this runner's Unix user can do this, and that is

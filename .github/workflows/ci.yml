@@ -1690,6 +1690,14 @@ jobs:
           TMPDIR="$RUNNER_TEMP" node test/browser/csp-check.mjs \
             --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
             --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+      # `farcooler runner connect` (ov-1612): the CLI built above, against the
+      # real relay under `wrangler dev` over a fresh local D1, with a code typed
+      # and confirmed, the y at the runner, --yes and --claim.
+      - name: Walk runner connect against a local relay
+        working-directory: services/relay
+        run: |
+          npm ci
+          node test/e2e/connect-walk.mjs --cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
       # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
       # Its presses answer from a stand-in session, not a runner. The old page
       # is removed first, so a renamed test that writes none turns this red.

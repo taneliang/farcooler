@@ -148,7 +148,7 @@ fn elsewhere_words(word: &str, label: &str) -> Result<String, String> {
 }
 
 /// This computer's name as its owner would say it.
-fn computer_name() -> String {
+pub(crate) fn computer_name() -> String {
     std::process::Command::new("hostname")
         .output()
         .ok()

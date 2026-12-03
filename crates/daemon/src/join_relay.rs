@@ -23,9 +23,15 @@ pub fn relay_origin(relay: &str) -> Result<String, String> {
 /// `POST <relay>/v1/join/<route>`, answered with the status and its JSON, or
 /// `Null` for a body that isn't JSON.
 pub async fn post(relay: &str, route: &str, body: &Value) -> Result<(u16, Value), String> {
+    post_to(relay, &format!("/v1/join/{route}"), body).await
+}
+
+/// `POST <relay><path>`, as `post`: also `farcooler runner connect`'s calls
+/// under `/v1/connect/` (ov-1612).
+pub async fn post_to(relay: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
     let response = client
-        .post(format!("{relay}/v1/join/{route}"))
+        .post(format!("{relay}{path}"))
         .json(body)
         .send()
         .await

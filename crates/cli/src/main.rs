@@ -34,6 +34,7 @@ mod notice_task;
 mod program_field_tests;
 mod remote;
 mod runner_cmd;
+mod runner_connect;
 mod runner_install;
 #[cfg(target_os = "macos")]
 mod standalone_runner;
@@ -1213,6 +1214,7 @@ async fn run() -> Fallible {
             Some(target) => runner_proof::forward(target, false, &a).await,
             None => runner_proof::print(false, false, a),
         },
+        Command::RunnerCmd(RunnerCmd::Connect(a)) => runner_connect::connect(runner, a).await,
         Command::RunnerCmd(RunnerCmd::Claim(a)) => match runner {
             Some(target) => runner_proof::forward(target, true, &a).await,
             None => runner_proof::print(false, true, a),
