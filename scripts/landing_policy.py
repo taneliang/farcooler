@@ -159,6 +159,7 @@ SCRIPT_USERS = {
     'scripts/mac-capture.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/mac-runner-first-move-rehearsal.py': None,  # Full: manual real-launchd rehearsal of the installer; no gate job executes it, so retain conservative fallback.
     'scripts/mac-runner-handoff-test.py': None,  # Full: manual real-launchd fixture; no gate job executes it, so retain conservative fallback.
+    'scripts/mac-runner-panes.sh': {'wire'},  # Manual only, no CI caller; read-only tmux pane listing for the ov-1606 move record. Wire lints scripts.
     'scripts/mac-runner-package-test.py': None,  # Full: signed-package verifier run by ci.yml and canary.yml; retain conservative fallback.
     'scripts/mac-runner-public-keys.txt': None,  # Full: runner manifest trust anchor; retain conservative fallback.
     'scripts/macos-bundle-native-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
