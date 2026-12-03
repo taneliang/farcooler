@@ -31,6 +31,9 @@ pub(crate) enum RunnerCmd {
         migrate_app: Option<PathBuf>,
         #[arg(long)]
         wait: bool,
+        /// Run the move's checks and print what it would change, changing nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Report what is installed and running on a runner.
     Status { target: String },

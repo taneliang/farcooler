@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Rehearse a Mac's first move off the app, including one that fails (ov-1572).
+"""Rehearse a Mac's first move off the app, including one that fails (ov-1572),
+its dry run, and the first `runner update` after it (ov-1606).
 
 Everything lives in a scratch HOME under scratch launchd labels, so it can run
 on a Mac whose real runner is working. Build the new runner with those labels
@@ -20,6 +21,7 @@ like the one in the bundle, so SMAppService itself is not exercised here.
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -201,16 +203,16 @@ def rehearse(source, profile, temp, home, feed):
     plists = [home / f"Library/LaunchAgents/{label}.plist" for label in (STANDALONE, BOOTSTRAP)]
     server = None
 
-    def start_installer():
-        return subprocess.Popen(["/bin/bash", str(feed.installer), "--migrate-app", str(app)], env=env,
+    def start_installer(*extra):
+        return subprocess.Popen(["/bin/bash", str(feed.installer), "--migrate-app", str(app), *extra], env=env,
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 start_new_session=True)
 
     def printed_command(output):
         return next(line.strip() for line in output.splitlines() if line.startswith("  launchctl bootout "))
 
-    def installer(label):
-        process = start_installer()
+    def installer(label, *extra):
+        process = start_installer(*extra)
         lines = []
         for line in process.stdout:
             lines.append(line)
@@ -366,12 +368,39 @@ def rehearse(source, profile, temp, home, feed):
         log(f"OLD RUNNER ANSWERING AGAIN after the one command: pid {restored}")
         survived("After the manual command")
 
-        log("PHASE 4: the same Mac then moves with a good build")
+        log("PHASE 4: a dry run with the app open changes nothing and says to quit it")
         before = restored
         served = data_folder(runtime)
         describe("while the old runner serves, before the good move", served)
         (home / "snapshot-unregister.json").unlink()
         HANDOFF["publish"](feed, 900002, profile)
+        releases = sorted(p.name for p in (release_root / "releases").glob("*"))
+        probes = (home / "probe.log").read_text()
+        # The app holds this lock while it's open (AppControl.swift).
+        with open(runtime / "app.sock.lock", "a") as app_open:
+            fcntl.flock(app_open, fcntl.LOCK_EX)
+            code, output = installer("dry run", "--dry-run")
+        assert code == 0, output
+        for line in ("Dry run: the move's checks passed and nothing was changed.",
+                     "It would install standalone canary runner build 900002.",
+                     f"It would stop the app's runner, unregister the app's LaunchAgent, and start {job}.",
+                     "Quit Far Cooler Canary before the move.",
+                     "If the new runner fails, the installer turns the app's runner back on by itself."):
+            assert line in output, (line, output)
+        assert f"{new_cli} -> {release_root}/current/farcooler-canary (now {old_cli})" in output, output
+        # Phases 2 and 3 left releases and app probes behind; the dry run adds none.
+        assert old_answers() == before, "the old runner was disturbed"
+        assert not (release_root / "current").is_symlink()
+        assert not any(path.exists() for path in plists)
+        assert new_cli.readlink() == old_cli
+        assert (home / "probe.log").read_text() == probes, "the dry run asked the app to act"
+        assert sorted(p.name for p in (release_root / "releases").glob("*")) == releases
+        assert not (home / "snapshot-unregister.json").exists()
+        compare(served, data_folder(runtime), "before the dry run -> after it")
+        survived("After the dry run")
+        log("Dry run printed the plan; old runner, links, plists, releases and data folder untouched")
+
+        log("PHASE 5: the same Mac then moves with a good build")
         with Watch(endpoint) as watch:
             code, output = installer("good")
             assert code == 0 and "build 900002 is running" in output, output
@@ -391,6 +420,24 @@ def rehearse(source, profile, temp, home, feed):
         # opened the app build's database and ran no migration.
         assert int(after["schema"]) == schema
         log(f"SCHEMA: the app's runner and the new build both use schema {schema}; no migration ran")
+
+        log("PHASE 6: `runner update` once, from the standalone CLI the move linked")
+        assert new_cli.readlink() == release_root / "current/farcooler-canary"
+        HANDOFF["publish"](feed, 900003, profile)
+        with Watch(endpoint) as watch:
+            update = run(new_cli, "runner", "update", env=env)
+            time.sleep(0.2)
+        log("  runner update: " + (update.stdout + update.stderr).strip().replace("\n", "\n  runner update: "))
+        assert "build 900003 is running" in update.stdout, update.stdout + update.stderr
+        updated = job_pid(job)
+        assert updated and updated != new and peer_pid(endpoint) == updated
+        assert release_build(release_root / "current") == 900003
+        log(f"DOWNTIME, runner update: {watch.outage(new):.1f}s; {job} pid {updated} (was {new}) answers")
+        survived("After runner update")
+        again = run(new_cli, "runner", "update", env=env)
+        assert "build 900003 is up to date" in again.stdout, again.stdout + again.stderr
+        assert job_pid(job) == updated
+        log("A second `runner update` found build 900003 current and left the runner alone")
         log("PASS")
     except BaseException:
         runner_log = home / "app-runner.log"
@@ -404,6 +451,10 @@ def rehearse(source, profile, temp, home, feed):
             wait(f"{target} to unload", lambda target=target: not loaded(target))
         if server:
             run("tmux", "-L", server, "kill-server", env=env, check=False)
+
+
+def release_build(current):
+    return int(os.readlink(current).split("/")[-1].split("-")[0])
 
 
 def main():

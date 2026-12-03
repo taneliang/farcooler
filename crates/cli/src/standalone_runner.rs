@@ -156,15 +156,19 @@ pub(crate) fn update(runner: Option<&str>, wait: bool, json: bool) -> Fallible {
 }
 
 pub(crate) async fn activate(
-    runner: Option<&str>, build: u64, payload: &Path, app: Option<&Path>, wait: bool,
+    runner: Option<&str>, build: u64, payload: &Path, app: Option<&Path>, wait: bool, dry_run: bool,
 ) -> Fallible {
     let install = Install::local(runner)?;
     let current = install.root.join("current");
-    let mutex = OpenOptions::new().read(true).write(true).create(true).truncate(false)
-        .open(install.root.join(INSTALL_LOCK))?;
-    if let Err(err) = flock(&mutex, FlockOperation::NonBlockingLockExclusive) {
-        return Err(format!("Cannot lock the standalone runner installation: {err}").into());
-    }
+    // A dry run writes nothing, so it neither takes nor waits for the lock.
+    let _mutex = if dry_run { None } else {
+        let mutex = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .open(install.root.join(INSTALL_LOCK))?;
+        if let Err(err) = flock(&mutex, FlockOperation::NonBlockingLockExclusive) {
+            return Err(format!("Cannot lock the standalone runner installation: {err}").into());
+        }
+        Some(mutex)
+    };
     let previous = match fs::read_link(&current) {
         Ok(path) => Some(path),
         Err(err) if err.kind() == ErrorKind::NotFound => None,
@@ -186,8 +190,16 @@ pub(crate) async fn activate(
     for (link, binary) in &links {
         check_link(link, &current.join(binary), app.as_deref())?;
     }
-    let runtime = farcooler_daemon_contracts::paths::ensure_runtime_dir()?;
-    check_app_stopped(&install, &runtime, app.is_some())?;
+    let runtime = if dry_run {
+        farcooler_daemon_contracts::paths::runtime_dir()?
+    } else {
+        farcooler_daemon_contracts::paths::ensure_runtime_dir()?
+    };
+    // A dry run says to quit an open app rather than stopping there.
+    let quit_first = dry_run && app_owns_runtime(&runtime)?;
+    if !quit_first {
+        check_app_stopped(&install, &runtime, app.is_some())?;
+    }
     let socket = runtime.join("farcoolerd.sock");
     let database = runtime.join("farcooler.db");
     let standalone_serving = background.is_loaded()?;
@@ -202,6 +214,14 @@ pub(crate) async fn activate(
     }
     let before = snapshot_links(&current, &links);
     let recovery = first_move.as_deref().map(|app| recovery_command(&install, app, &before));
+    if dry_run {
+        println!("{}", dry_run_report(&DryRun {
+            build, installed, current: &current, links: &links, before: &before,
+            agents: [&background, &login], first_move: first_move.is_some(), quit_first,
+            job: &install.job(), recovery: recovery.as_deref(),
+        }));
+        return Ok(());
+    }
     if let Some(command) = &recovery {
         println!("{}", first_move_notice(command));
     }
@@ -246,6 +266,7 @@ pub(crate) async fn activate(
 
         if let Some(app) = app {
             probe_app(&app, "unregister", "state:  notRegistered").await?;
+            wait_for_app_agent_gone(&install).await?;
         }
         check_app_stopped(&install, &runtime, false)?;
         // Unload before replacing the plist so a retry can bootstrap the
@@ -295,6 +316,66 @@ pub(crate) async fn activate(
     }
     println!("Standalone canary runner build {build} is running.");
     Ok(())
+}
+
+/// What a dry run found: everything `dry_run_report` describes.
+struct DryRun<'a> {
+    build: u64,
+    installed: Option<u64>,
+    current: &'a Path,
+    links: &'a [(PathBuf, &'static str)],
+    before: &'a Snapshot,
+    agents: [&'a LaunchAgent; 2],
+    first_move: bool,
+    quit_first: bool,
+    job: &'a str,
+    recovery: Option<&'a str>,
+}
+
+/// What the move would do, after its checks passed. Every check the move makes
+/// before it stages a release has run; nothing was written or stopped.
+fn dry_run_report(run: &DryRun) -> String {
+    let mut lines = vec!["Dry run: the move's checks passed and nothing was changed.".to_owned()];
+    lines.push(match run.installed {
+        None => format!("It would install standalone canary runner build {}.", run.build),
+        Some(old) if old == run.build => format!("Build {old} is already installed. It would start it again."),
+        Some(old) => format!("It would update standalone canary runner build {old} to {}.", run.build),
+    });
+    lines.push("Links:".to_owned());
+    let was = |link: &Path| run.before.iter().find(|(path, _)| path == link).and_then(|(_, target)| target.clone());
+    for (link, binary) in run.links {
+        let target = run.current.join(binary);
+        lines.push(match was(link) {
+            Some(old) if old == target => format!("  {} stays at {}", link.display(), target.display()),
+            Some(old) => format!("  {} -> {} (now {})", link.display(), target.display(), old.display()),
+            None => format!("  {} -> {} (new)", link.display(), target.display()),
+        });
+    }
+    lines.push("LaunchAgents:".to_owned());
+    for agent in run.agents {
+        let action = match (&agent.previous, agent.changed()) {
+            (_, false) => "unchanged",
+            (None, true) => "written",
+            (Some(_), true) => "replaced",
+        };
+        lines.push(format!("  {} {action}", agent.path.display()));
+    }
+    if run.first_move {
+        lines.push(format!(
+            "It would stop the app's runner, unregister the app's LaunchAgent, and start {}. Terminals \
+             stay in tmux with the same pane IDs.", run.job
+        ));
+    }
+    if run.quit_first {
+        lines.push("Quit Far Cooler Canary before the move. The move won't start while it's open.".to_owned());
+    }
+    if let Some(command) = run.recovery {
+        lines.push(format!(
+            "If the new runner fails, the installer turns the app's runner back on by itself. If the runner \
+             still doesn't answer, run this on this Mac:\n  {command}"
+        ));
+    }
+    lines.join("\n")
 }
 
 /// Why a failed first move couldn't be undone, if it couldn't. The database
@@ -480,6 +561,28 @@ fn check_app_stopped(install: &Install, runtime: &Path, migrating: bool) -> Fall
         }
     }
     Ok(())
+}
+
+/// An unregistered agent can stay listed in launchd for a moment after the
+/// app says so: `launchctl bootout` and SMAppService both return before the
+/// job is gone. Under load the move saw it listed and rolled itself back.
+async fn wait_for_app_agent_gone(install: &Install) -> Fallible {
+    let uid = install.domain.trim_start_matches("user/");
+    let jobs = [format!("{}/{APP_LABEL}", install.domain), format!("gui/{uid}/{APP_LABEL}")];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let mut listed = false;
+        for job in &jobs {
+            listed |= launch_info(job)?.is_some();
+        }
+        if !listed {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("The app's LaunchAgent was still loaded 10 seconds after the app unregistered it.".into());
+        }
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 /// Ask the app to register or unregister its LaunchAgent, and require the

@@ -256,3 +256,49 @@ fn standalone_first_move_recovery_removes_the_half_made_install() {
     }
     assert!(fs::symlink_metadata(&links[2].0).is_err());
 }
+
+#[test]
+fn standalone_dry_run_reports_the_first_move_and_says_to_quit_an_open_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().to_owned();
+    let install = Install { root: install_root(&home), home: home.clone(), domain: "user/999".into() };
+    let background = LaunchAgent::inspect(&install, LABEL, install.domain.clone(),
+        install.plist_path(), install.plist()).unwrap();
+    // The login agent is already as wanted, so it's left alone.
+    write_plist(&install.login_plist_path(), install.login_plist().as_bytes(), false).unwrap();
+    let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.gui_domain(),
+        install.login_plist_path(), install.login_plist()).unwrap();
+    let current = install.root.join("current");
+    let links = install.links();
+    let bundled = PathBuf::from("/Applications/Far Cooler Canary.app/Contents/Resources/farcooler");
+    let before = vec![(current.clone(), None), (links[0].0.clone(), Some(bundled.clone())),
+        (links[1].0.clone(), Some(current.join(DAEMON))), (links[2].0.clone(), None)];
+    let report = dry_run_report(&DryRun {
+        build: 42, installed: None, current: &current, links: &links, before: &before,
+        agents: [&background, &login], first_move: true, quit_first: true, job: &install.job(),
+        recovery: Some("the command"),
+    });
+    let (cli, daemon, config) = (&links[0].0, &links[1].0, &links[2].0);
+    assert_eq!(report, format!("\
+Dry run: the move's checks passed and nothing was changed.
+It would install standalone canary runner build 42.
+Links:
+  {} -> {} (now {})
+  {} stays at {}
+  {} -> {} (new)
+LaunchAgents:
+  {} written
+  {} unchanged
+It would stop the app's runner, unregister the app's LaunchAgent, and start user/999/{LABEL}. Terminals \
+stay in tmux with the same pane IDs.
+Quit Far Cooler Canary before the move. The move won't start while it's open.
+If the new runner fails, the installer turns the app's runner back on by itself. If the runner still \
+doesn't answer, run this on this Mac:
+  the command",
+        cli.display(), current.join(CLI).display(), bundled.display(),
+        daemon.display(), current.join(DAEMON).display(),
+        config.display(), current.join(CLI).display(),
+        install.plist_path().display(), install.login_plist_path().display()));
+    // Nothing was written by the report: the background plist is still absent.
+    assert!(!install.plist_path().exists());
+}

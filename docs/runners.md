@@ -125,6 +125,16 @@ and other channels are outside this rollout. The same feed carries the
 
 ### Move the Mac app's canary runner to standalone
 
+To see what the move would do first, add `--dry-run`. It downloads and
+verifies the build and runs every check the move runs. Then it prints the
+links and LaunchAgents it would change and the recovery command, and stops.
+It changes nothing, and it works with the app still open: it says to quit the
+app instead of refusing.
+
+```sh
+./scripts/install-mac-runner.sh --dry-run --migrate-app "/Applications/Far Cooler Canary.app"
+```
+
 Quit Far Cooler Canary first, then give the installer the app bundle's path.
 The installer waits for the old daemon to shut down and unregisters the app's
 agent before handing its runtime to launchd. Use `--wait` to let a landing
