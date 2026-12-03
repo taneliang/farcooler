@@ -187,6 +187,62 @@ fn a_hangup_ends_the_agent_and_exits_the_hold() {
     panic!("the hold did not exit on SIGHUP");
 }
 
+/// Set in the held copy of this test binary that makes itself into a wedge.
+#[cfg(target_os = "linux")]
+const WEDGE: &str = "FARCOOLER_TEST_VFORK_WEDGE";
+
+/// Runs only as a hold's program. Forks a single-threaded child that `vfork`s a grandchild which stops itself before
+/// it could exec: the state a SIGSTOP leaves a shell in when it lands while the shell is starting a command.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_vfork_wedge_for_a_hold_to_stop() {
+    if std::env::var_os(WEDGE).is_none() { return; }
+    // SAFETY: after `fork`, only raw system calls, on a path made before it.
+    unsafe {
+        if libc::fork() == 0 {
+            // `CLONE_VFORK` without `CLONE_VM`: the parent waits as `vfork`'s does, on a private copy of memory.
+            let flags = libc::c_long::from(libc::CLONE_VFORK | libc::SIGCHLD);
+            if libc::syscall(libc::SYS_clone, flags, 0, 0, 0, 0) == 0 {
+                libc::kill(libc::syscall(libc::SYS_getpid) as i32, libc::SIGSTOP);
+                libc::_exit(0);
+            }
+            libc::close(libc::open(c"released".as_ptr(), libc::O_CREAT | libc::O_WRONLY, 0o600));
+            loop { libc::pause(); }
+        }
+    }
+    loop { std::thread::sleep(Duration::from_secs(60)); }
+}
+
+/// ov-1504: the group could never settle, so the hold refused the pause. Deterministic here; on CI the shell of the
+/// native pause test was caught this way by chance.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stop_settles_a_group_caught_between_vfork_and_exec() {
+    let exe = std::env::current_exe().unwrap();
+    let script = format!("exec {} --exact native_hold::tests::a_vfork_wedge_for_a_hold_to_stop",
+        farcooler_core::shell::shell_quote(&exe.to_string_lossy()));
+    let h = hold_with(&script, &[(WEDGE, "1")]);
+    let group: i32 = match ask_blocking(&h.socket, "group", Duration::from_secs(5)) {
+        Answer::Said(word) => word.parse().unwrap(),
+        other => panic!("no group: {other:?}"),
+    };
+    let wedged = || std::fs::read_dir("/proc").unwrap().flatten().any(|entry| {
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else { return false };
+        let Some((_, rest)) = stat.rsplit_once(')') else { return false };
+        let fields: Vec<_> = rest.split_whitespace().collect();
+        fields[0] == "D" && fields[2].parse() == Ok(group)
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !wedged() {
+        assert!(std::time::Instant::now() < deadline, "the parent never waited on its stopped vfork child");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!h.dir.path().join("released").exists());
+    assert_eq!(ask_blocking(&h.socket, "stop", Duration::from_secs(10)), Answer::Said("stopped".into()));
+    assert!(!wedged(), "stopped means every member is stopped");
+    assert_eq!(ask_blocking(&h.socket, "cont", Duration::from_secs(5)), Answer::Said("continued".into()));
+}
+
 /// One reply line from a raw client.
 fn reply(stream: &UnixStream) -> String {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));

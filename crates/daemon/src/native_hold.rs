@@ -455,12 +455,25 @@ fn group_stopped(held: &Held) -> bool {
     rows().is_some_and(|rows| rows.iter().filter(|row| row.pgid == leader).all(|row| row.stopped))
 }
 
+/// How many looks `stop` gives one SIGSTOP to take hold before it lets the group go and stops it again.
+const LOOKS_PER_STOP: u32 = 5;
+
 /// Stop the group and wait until the kernel has stopped every member: a stop only requests it.
+///
+/// Waiting alone is not enough. A shell starting a command may `vfork`, and a stop can land on the child before it
+/// execs. The parent then waits in the kernel (Linux state `D`) for a child that is stopped, so it never stops
+/// itself and the group never settles (ov-1504). Only continuing the group lets the child exec, so continue it and
+/// stop it again, at another instant.
 fn stop(held: &Held) -> bool {
-    for _ in 0..100 {
+    for look in 1..=100 {
         signal_group(held, libc::SIGSTOP);
         if group_stopped(held) { return true; }
         std::thread::sleep(Duration::from_millis(10));
+        // Never after the last look: an `unsettled` answer leaves the group as stopped as it got.
+        if look % LOOKS_PER_STOP == 0 && look < 100 {
+            signal_group(held, libc::SIGCONT);
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
     false
 }
