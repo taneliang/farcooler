@@ -59,7 +59,13 @@ use tokio::net::UnixStream;
 /// prints a forged marker on SIGUSR1. Says `ready` when it starts, or, given
 /// `quiet`, not until SIGUSR2. Given `stubborn`, ignores SIGHUP, as does each
 /// `sleep` it starts.
-const PROGRAM: &str = r#"paint() {
+///
+/// Once its traps are set it makes the file `armed` waits for, and no signal
+/// may be sent to it before that: SIGUSR1 or SIGUSR2 would kill it, and from
+/// tmux 3.8 the pipe ends with it (ov-1598). It sleeps first so that a test
+/// which doesn't wait fails every time, not only on a loaded machine.
+const PROGRAM: &str = r#"sleep 0.2
+paint() {
   set -- $(stty size)
   printf '\033[H\033[2J'
   printf "%${2}s" '' | tr ' ' W
@@ -76,6 +82,7 @@ trap forge USR1
 trap greet USR2
 [ "$1" = stubborn ] && trap '' HUP
 [ "$1" = quiet ] || greet
+: > "$0.armed.$$"
 while :; do sleep 0.05; done
 "#;
 
@@ -102,6 +109,19 @@ impl Drop for Server {
     fn drop(&mut self) {
         farcooler_tmux::reap_server(&self.socket);
     }
+}
+
+/// The pid of `pane`'s program, once it has set its traps and can be signaled.
+async fn armed(server: &Server, pane: &str, script: &str) -> String {
+    let pid = server.run(&["display-message", "-p", "-t", pane, "#{pane_pid}"]);
+    let file = PathBuf::from(format!("{script}.armed.{pid}"));
+    for _ in 0..6000 {
+        if file.exists() {
+            return pid;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the pane's program {pid} never set its traps");
 }
 
 /// Read until `done` says the bytes so far are enough, or fail after a while.
@@ -256,7 +276,7 @@ async fn grown_after_a_respawn(how: Respawn) {
     read_until(&mut watcher, &mut seen, |s| s.contains(&marker(80, 24))).await;
 
     // A program cannot speak for the runner.
-    let pid = server.run(&["display-message", "-p", "-t", &pane, "#{pane_pid}"]);
+    let pid = armed(&server, &pane, script).await;
     let killed = std::process::Command::new("kill").args(["-USR1", &pid]).status().expect("kill");
     assert!(killed.success());
     read_until(&mut watcher, &mut seen, |s| s.contains("forged-done")).await;
@@ -279,7 +299,7 @@ async fn grown_after_a_respawn(how: Respawn) {
             assert_ne!(first_tty, second_tty, "a tty still held was handed out again");
             end(old).await;
             let stranger = take(&first_tty, 80, 24);
-            let pid = server.run(&["display-message", "-p", "-t", &pane, "#{pane_pid}"]);
+            let pid = armed(&server, &pane, script).await;
             let told = std::process::Command::new("kill").args(["-USR2", &pid]).status().expect("kill");
             assert!(told.success());
             Some(stranger)
@@ -295,7 +315,7 @@ async fn grown_after_a_respawn(how: Respawn) {
                 server.run(&["pipe-pane", "-O", "-t", &pane, &command]);
                 watcher = subscribe(&server.socket, &pane).await;
             }
-            let pid = server.run(&["display-message", "-p", "-t", &pane, "#{pane_pid}"]);
+            let pid = armed(&server, &pane, script).await;
             let told = std::process::Command::new("kill").args(["-USR2", &pid]).status().expect("kill");
             assert!(told.success());
             None
