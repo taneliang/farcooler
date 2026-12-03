@@ -635,6 +635,8 @@ pub enum Command {
     Hold { item: String },
     ResumeTicket { item: String },
     SetRedMainFix { item: String, enabled: bool },
+    /// A later look found CI green on the commit a landing group pushed and was judged red for (ov-1618).
+    MainGreen { item: String, sha: String },
     /// Rebuild after an exhausted review, on the same checkout with fresh gate and step retry allowances.
     RestartReview { item: String },
     /// The orchestrator queues a ticket waiting at its `Join` step into the open group.

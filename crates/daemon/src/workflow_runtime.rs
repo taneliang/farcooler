@@ -351,6 +351,8 @@ pub struct Runtime {
     /// Whether a sweep has cleared the trees an earlier daemon left half deleted (ov-1084).
     trees_recovered: bool,
     next_join_refresh: Option<tokio::time::Instant>,
+    /// When a red main's CI was last read again (ov-1618).
+    last_main_look: Option<tokio::time::Instant>,
     cleanup_started: Option<tokio::time::Instant>,
     /// Runs on a deleted board whose cancel the engine refused, so the sweep asks once and not on every pass: each
     /// refusal is a permanent receipt (ov-1047 review).
@@ -483,7 +485,7 @@ impl Runtime {
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
             exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root)?)), root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
                 seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, open_file_checks: None },
-            notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
+            notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, last_main_look: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
             _writer: writer, _repository_writer: repository_writer, _landing_writer: landing_writer };
         runtime.validate_native_host()?;
         Ok(runtime)
@@ -681,6 +683,8 @@ impl Runtime {
         let mut cleanup_requested = !continuous || recover_trees
             || self.next_cleanup.is_some_and(|due| tokio::time::Instant::now() >= due);
         let mut cleanup = None;
+        // Another read of a red main's CI, off the dispatch path (ov-1618).
+        let mut main_look = None;
         let cleanup_interval = if continuous && self.service_mode { build_cleanup::CLEANUP_RETRY_INTERVAL } else { Duration::ZERO };
         loop {
             // Ended groups' candidate branches leave the landing remote (ov-1269), off this loop.
@@ -695,6 +699,10 @@ impl Runtime {
                 self.next_lease = self.service_mode.then_some(scan_at.saturating_add(1_000));
                 self.launch_ready(&current, scan_at, running, futures, &mut count).await?;
                 cleanup_requested |= count != before;
+                if main_look.is_none() && !stopping {
+                    main_look = self.main_look(&current, scan_at)?;
+                    if let Some(task) = &mut main_look { task.start(); }
+                }
             }
             // A round may walk many trees (ov-1376). Coalesce requests while it is running
             // and keep dispatching commands and effects, even if cleanup is the only work left.
@@ -763,7 +771,7 @@ impl Runtime {
                     self.next_cleanup = Some(eligible);
                 }
             }
-            if running.is_empty() && cleanup.is_none() { break; }
+            if running.is_empty() && cleanup.is_none() && main_look.is_none() { break; }
             let mut shutdown = self.shutdown.clone();
             let event = tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(1)), if self.continuous && !stopping => Event::Tick,
@@ -777,6 +785,7 @@ impl Runtime {
                 message = inbox.recv() => Event::Message(message),
                 result = async { cleanup.as_mut().expect("cleanup in progress").await }, if cleanup.is_some() => Event::CleanupFinished(result),
                 _ = build_cleanup::wait_for_retry(self.next_cleanup), if !stopping => Event::CleanupRetry,
+                result = async { main_look.as_mut().expect("look in progress").await }, if main_look.is_some() => Event::MainLooked(result),
             };
             match event {
                 Event::Tick => { scan = true; }
@@ -793,8 +802,23 @@ impl Runtime {
                     // A pending effect may have been waiting for cleanup to release its tree.
                     scan = self.continuous && !stopping;
                 }
+                Event::MainLooked(result) => {
+                    main_look = None;
+                    for red in result? {
+                        let command = Command::MainGreen { item: red.group.clone(), sha: red.sha.clone() };
+                        match self.internal(&red.workspace, command, Grant::Controller, clock())?.result {
+                            Ok(_) => {
+                                count += 1;
+                                // The groups waiting for it can go now.
+                                scan = !stopping;
+                            }
+                            Err(refusal) => tracing::warn!(workspace = %red.workspace, group = %red.group, ?refusal, "a green main was not recorded"),
+                        }
+                    }
+                }
                 Event::Shutdown => {
                     stopping = true;
+                    main_look = None;
                     scan = false;
                     self.runner_interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
                     for job in running.iter() { job.cancel.send_replace(true); }
@@ -1421,6 +1445,7 @@ enum Event {
     Finished(usize, Result<Outcome>),
     Shutdown,
     Message(Option<Inbox>),
+    MainLooked(Result<Vec<farcooler_store::workflow::RedMain>>),
 }
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)

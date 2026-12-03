@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 #[path = "workflow_landing_ci.rs"]
 pub(crate) mod landing_ci;
+pub use landing_ci::RedMain;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkflowError {
@@ -191,6 +192,11 @@ impl Store {
     /// Confirmed red CI holds for the runner's shared landing targets.
     pub fn workflow_landing_holds(&self) -> Result<BTreeMap<String, String>> {
         landing_ci::holds(&self.conn(), None)
+    }
+
+    /// The landing targets whose latest verdict is red, for the runner to read their CI again (ov-1618).
+    pub fn workflow_red_mains(&self) -> Result<Vec<RedMain>> {
+        landing_ci::red_mains(&self.conn())
     }
 
     /// Check the hold and the fix mark against the same snapshot before a push.
@@ -536,7 +542,7 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
             .query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let target=match &input.command {
             Command::Enqueue {resource,..} | Command::Start {resource,..} | Command::Reopen {resource,..} => Some(resource.as_str()),
-            Command::Approve {item,..}|Command::Review {item,..}|Command::Observe {item,..}|Command::Cancel {item,..}|Command::Hold {item}|Command::ResumeTicket {item}|Command::SetRedMainFix {item,..}|Command::Retry {item}|Command::RestartReview {item}|Command::Queue {item}|Command::Leave {item}|Command::Move {item,..}|Command::Resolve {item,..}
+            Command::Approve {item,..}|Command::Review {item,..}|Command::Observe {item,..}|Command::Cancel {item,..}|Command::Hold {item}|Command::ResumeTicket {item}|Command::SetRedMainFix {item,..}|Command::MainGreen {item,..}|Command::Retry {item}|Command::RestartReview {item}|Command::Queue {item}|Command::Leave {item}|Command::Move {item,..}|Command::Resolve {item,..}
                 |Command::Decide {item,..}|Command::SendBack {item,..}|Command::SetModel {item,..}|Command::Close {item,..}|Command::Land {item,..}
                 |Command::RefreshJoin {item,..}|Command::RepinPending {item,..} => state.items.get(item).map(|i|i.resource.as_str()),
             Command::HoldQueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } => None,

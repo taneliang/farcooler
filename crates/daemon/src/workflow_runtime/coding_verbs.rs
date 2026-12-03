@@ -10,6 +10,8 @@ use super::*;
 use super::coding::{sha, wait_times};
 use farcooler_workflow::{FailedStep, LandingCi};
 
+#[path = "coding_main_recheck.rs"]
+mod main_recheck;
 #[path = "coding_inherited_ci.rs"]
 mod inherited_ci;
 use farcooler_store::board_ci::CiStatus;

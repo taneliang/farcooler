@@ -58,6 +58,17 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             controller(input)?;
             next.set_red_main_fix(item, *enabled)?;
         }
+        Command::MainGreen { item, sha } => {
+            controller(input)?;
+            // The group may be live, or already gone to the archive.
+            let verdict = match next.items.get_mut(item) {
+                Some(group) => (group.group_of.is_some() && group.pushed.as_ref() == Some(sha)).then_some(&mut group.landing_ci),
+                None => next.archive.get_mut(item).and_then(|a| a.group.as_mut())
+                    .filter(|group| group.pushed.as_ref() == Some(sha)).map(|group| &mut group.landing_ci),
+            };
+            let verdict = verdict.filter(|ci| matches!(ci, Some(LandingCi::Red { .. }))).ok_or(Refusal::Stale)?;
+            *verdict = Some(LandingCi::Green { observed_ms: input.now_ms });
+        }
         Command::RefreshGroups { definition, policy_pin } => {
             controller(input)?;
             definition.validate()?;
@@ -268,7 +279,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 | Command::Resolve { item, .. } | Command::SendBack { item, .. } | Command::Close { item, .. }
                 | Command::SetModel { item, .. }
                 | Command::Land { item, .. } | Command::RepinPending { item, .. } => item,
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             };
             let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
             if matches!(command, Command::Hold { .. }) && item.deciding.is_some() {
@@ -948,7 +959,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     item.phase = Phase::Done;
                     item.failure = None; item.reason = None; item.brief = None; item.stopping = None;
                 }
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
             if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
                 item.stage != old.stage || item.iteration != old.iteration) {

@@ -7,6 +7,7 @@ use rusqlite::{Connection, params};
 use super::Result;
 
 pub(crate) struct Verdict {
+    pub workspace: String,
     pub resource: String,
     pub group: String,
     pub sha: String,
@@ -29,7 +30,7 @@ pub(crate) fn verdicts(
             FROM workflow_states, json_each(state, '$.archive') a
             WHERE (?1 IS NULL OR workspace = ?1) AND json_type(a.value, '$.group.landing_ci') = 'object'
          )
-         SELECT o.payload ->> '$.resource', v.item, v.sha, v.ci
+         SELECT o.payload ->> '$.resource', v.item, v.sha, v.ci, v.workspace
          FROM verdicts v JOIN workflow_outbox o ON o.workspace = v.workspace
              AND o.payload ->> '$.kind.Execute' = 'Push'
              AND CASE WHEN json_valid(o.payload) THEN json_extract(o.payload, '$.item') END = v.item
@@ -41,6 +42,7 @@ pub(crate) fn verdicts(
     let mut verdicts = Vec::new();
     while let Some(row) = rows.next()? {
         verdicts.push(Verdict {
+            workspace: row.get(4)?,
             resource: row.get(0)?, group: row.get(1)?, sha: row.get(2)?,
             ci: serde_json::from_str(&row.get::<_, String>(3)?)?,
         });
@@ -48,12 +50,31 @@ pub(crate) fn verdicts(
     Ok(verdicts)
 }
 
-pub(super) fn holds(conn: &Connection, resource: Option<&str>) -> Result<BTreeMap<String, String>> {
+/// A target whose latest verdict is red: the group that was judged, and the commit it pushed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RedMain {
+    pub workspace: String,
+    pub resource: String,
+    pub group: String,
+    pub sha: String,
+}
+
+/// Each target's newest verdict, by push order.
+fn latest(conn: &Connection, resource: Option<&str>) -> Result<BTreeMap<String, Verdict>> {
     let mut latest = BTreeMap::new();
     for verdict in verdicts(conn, None, resource)? {
         latest.entry(verdict.resource.clone()).or_insert(verdict);
     }
-    Ok(latest.into_iter().filter_map(|(resource, verdict)| {
+    Ok(latest)
+}
+
+pub(super) fn red_mains(conn: &Connection) -> Result<Vec<RedMain>> {
+    Ok(latest(conn, None)?.into_values().filter(|v| matches!(v.ci, LandingCi::Red { .. }))
+        .map(|v| RedMain { workspace: v.workspace, resource: v.resource, group: v.group, sha: v.sha }).collect())
+}
+
+pub(super) fn holds(conn: &Connection, resource: Option<&str>) -> Result<BTreeMap<String, String>> {
+    Ok(latest(conn, resource)?.into_iter().filter_map(|(resource, verdict)| {
         let LandingCi::Red { origin, .. } = verdict.ci else { return None };
         let commit = origin.as_deref().unwrap_or(&verdict.sha);
         let short = commit.get(..12).unwrap_or(commit);

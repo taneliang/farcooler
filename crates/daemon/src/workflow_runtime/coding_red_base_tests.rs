@@ -118,3 +118,51 @@ async fn a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it() {
     assert_eq!(gates, 2, "the fix moved main, so the held group rechecked on the new base");
     assert_eq!(outbox(&runtime, StageKind::Build), 2 + PREVIOUS.len() + GATED.len());
 }
+
+/// Dec 3, group 10294: its CI run failed on attempts 1 to 4 (a job that never got a runner) and passed on
+/// attempt 5, and the next group still waited for a green run (ov-1618).
+#[tokio::test]
+async fn a_later_attempt_of_the_red_run_turning_green_releases_the_held_group() {
+    let (dir, mut runtime) = lander("pass").await;
+    let script = dir.path().join("adapter.py");
+    let text = std::fs::read_to_string(&script).unwrap();
+    let attempts = r#"elif stage == 'ci':
+    control = pathlib.Path(__file__).parent
+    first = control / 'first-pushed'
+    if candidate != os.environ['RED'] and not first.exists(): first.write_text(candidate)
+    if first.exists() and first.read_text() == candidate:
+        attempt, conclusion = (control / 'attempt').read_text().split()
+        with open(control / 'looks', 'a') as looks: looks.write(attempt + '\n')
+        receipt.write_text(json.dumps(dict(binding=binding, repository='offline/repository', run=dict(
+            id=73, run_attempt=int(attempt), name='configured-check', head_sha=candidate, status='completed',
+            conclusion=conclusion, html_url='fixture://ci/73', created_at='2026-01-01T00:00:00Z', event='push'))))
+        sys.exit(0)
+"#;
+    assert!(text.contains("elif stage == 'ci':\n"));
+    std::fs::write(&script, text.replace("elif stage == 'ci':\n", attempts)).unwrap();
+    std::fs::write(dir.path().join("attempt"), "1 failure").unwrap();
+    let definition = batched_push(&runtime, "any", 30_000);
+    for item in ["broke", "waiting"] { at_join(&mut runtime, item, &definition).await; }
+    assert!(command(&runtime, Command::Queue { item: "broke".into() }).result.is_ok());
+    let state = until(&mut runtime, |s| phase_of(s, "broke") == Some(Phase::Failed)).await;
+    let broken = remote_head(&runtime).await;
+    let red = state.items.iter().find(|(_, i)| i.pushed.as_deref() == Some(broken.as_str()) && i.group_of.is_some())
+        .map(|(id, _)| id.clone()).unwrap();
+    assert!(command(&runtime, Command::Queue { item: "waiting".into() }).result.is_ok());
+    until(&mut runtime, |s| s.items.values().any(|g| g.landing_hold().is_some())).await;
+
+    // Another failed attempt changes nothing.
+    std::fs::write(dir.path().join("attempt"), "3 failure").unwrap();
+    for time in 200..205 { runtime.pump(time).await.unwrap(); }
+    let state = runtime.state("w").unwrap().unwrap();
+    assert!(state.items.values().any(|g| g.landing_hold().is_some()), "still red on attempt 3");
+    assert!(std::fs::read_to_string(dir.path().join("looks")).unwrap().lines().any(|a| a == "3"), "the engine looked again");
+    assert_eq!(remote_head(&runtime).await, broken);
+
+    std::fs::write(dir.path().join("attempt"), "5 success").unwrap();
+    let state = until(&mut runtime, |s| phase_of(s, "waiting") == Some(Phase::Done)).await;
+    assert!(state.red_main_fix.is_none(), "nobody marked a fix");
+    assert_ne!(remote_head(&runtime).await, broken);
+    assert!(matches!(state.items[&red].landing_ci, Some(farcooler_workflow::LandingCi::Green { .. })));
+    assert!(runtime.store.workflow_landing_holds().unwrap().is_empty());
+}

@@ -125,7 +125,7 @@ impl Runtime {
             disk_usage:Default::default(), seeds:Default::default(), #[cfg(test)] user_home:None, #[cfg(test)] build_free_bytes:Some(u64::MAX), #[cfg(test)] process_headroom:Some(farcooler_core::process_limit::Headroom { used:0, limit:usize::MAX }), #[cfg(test)] seed_clone:None, #[cfg(test)] scratch_base:None, #[cfg(test)] cleanup_check:None, #[cfg(test)] cleanup_test_probe:None, #[cfg(test)] native_unfinished_waiting: None, open_file_checks:None },
             notice_wake:None,configuration_locks:Default::default(),shutdown:None,
             instance:Uuid::now_v7(),
-            last_occupancy:None,trees_recovered:false,next_join_refresh:None,cleanup_started:None,cancel_refused:Default::default(),recovery:Default::default(),restart_pacing:Default::default(),scheduling:Default::default(),inbox,send,next_lease:None,next_cleanup:None,orphan_cleanup_retries:Default::default(),next_process_log_prune:None,continuous:false,
+            last_occupancy:None,trees_recovered:false,next_join_refresh:None,last_main_look:None,cleanup_started:None,cancel_refused:Default::default(),recovery:Default::default(),restart_pacing:Default::default(),scheduling:Default::default(),inbox,send,next_lease:None,next_cleanup:None,orphan_cleanup_retries:Default::default(),next_process_log_prune:None,continuous:false,
             #[cfg(test)] sweeps:0, #[cfg(test)] fail_observe:Default::default(), #[cfg(test)] drained:0,
             _writer:writer,_repository_writer:None,_landing_writer:None })
     }
