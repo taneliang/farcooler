@@ -1,4 +1,4 @@
-use super::{Answer, BLIND, FLAG, Held, Leader, Lineage, ask_blocking, signal_group};
+use super::{Answer, BLIND, FLAG, Held, Leader, Leftover, Lineage, ask_blocking, detached_reason, leftover_reason, signal_group};
 #[cfg(target_os = "macos")]
 use super::responsibility;
 use std::io::{BufRead, BufReader, Write};
@@ -633,4 +633,21 @@ fn a_hold_socket_accepts_from_the_moment_it_appears() {
     assert!(super::listen(&dir.join("taken")).is_ok());
     assert!(super::listen(&dir.join("taken")).is_err(), "a socket already there is not replaced");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// ov-1604: a VM a builder left under the owner's own Lima home is the owner's to stop, so the step names how.
+#[test]
+fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
+    // A long-lived child whose command line reads as Lima's hostagent does.
+    let mut child = std::process::Command::new("/bin/sh").args(["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent",
+        "--pidfile", "/Users/o'neil/My Files/.lima/fcdiag/ha.pid", "--socket", "/x/ha.sock", "fcdiag"])
+        .stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let left = [Leftover { pid: child.id() as i32, command: "limactl".into() }];
+    let (waiting, released) = (leftover_reason(&left).unwrap(), detached_reason(&left));
+    let _ = child.kill();
+    let _ = child.wait();
+    let stop = r#"LIMA_HOME='/Users/o'\''neil/My Files/.lima' limactl stop --force fcdiag"#;
+    assert!(waiting.starts_with("Waiting for processes left by the agent to exit: limactl (PID "), "{waiting}");
+    assert!(waiting.ends_with(&format!(" To stop the VM, run: {stop}")), "{waiting}");
+    assert!(released.ends_with(&format!(" To stop the VM, run: {stop}")), "{released}");
 }

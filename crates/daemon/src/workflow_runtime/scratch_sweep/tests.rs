@@ -15,7 +15,7 @@ async fn sweeper() -> (tempfile::TempDir, Runtime, PathBuf) {
     (dir, runtime, base)
 }
 
-fn scratch_name(fill: char) -> String { format!("farcooler-scratch-wf1-{}", String::from(fill).repeat(64)) }
+fn scratch_name(fill: char) -> String { format!("farcooler-scratch-{}", String::from(fill).repeat(16)) }
 
 fn folder(base: &Path, name: &str) -> PathBuf {
     let path = base.join(name);
@@ -51,6 +51,8 @@ async fn only_empty_folders_with_the_engines_own_scratch_name_are_swept() {
         format!("farcooler-scratch-wf1-{}", &hex[1..]), format!("farcooler-scratch-wf1-{hex}a"),
         format!("farcooler-scratch-wf1-{}", "A".repeat(64)), format!("farcooler-scratch-wf1-{}", "g".repeat(64)),
         format!("farcooler-scratch-wf1-{hex}-copy"), format!("old-farcooler-scratch-wf1-{hex}"),
+        format!("farcooler-scratch-{}", &hex[..15]), format!("farcooler-scratch-{}", &hex[..17]),
+        format!("farcooler-scratch-{}", "A".repeat(16)),
         format!("output-wf1-{hex}"),
     ].iter().map(|name| folder(&base, name)).collect();
     let full = folder(&base, &scratch_name('b'));
@@ -176,4 +178,13 @@ async fn one_sweep_of_a_named_scratch_base() {
     let removed = runtime.sweep_empty_scratch(&keep, SystemTime::now()).await.unwrap();
     eprintln!("scratch folders before={before} removed={removed} after={} kept-by-record={} took={:?}",
         count(), keep.len(), started.elapsed());
+}
+
+/// Folders made before ov-1604 shortened the name still go.
+#[tokio::test]
+async fn an_empty_folder_with_the_older_long_scratch_name_is_still_swept() {
+    let (_dir, runtime, base) = sweeper().await;
+    let old = folder(&base, &format!("farcooler-scratch-wf1-{}", "a".repeat(64)));
+    assert_eq!(runtime.sweep_empty_scratch(&BTreeSet::new(), tomorrow()).await.unwrap(), 1);
+    assert!(!old.exists());
 }

@@ -314,3 +314,31 @@ async fn an_open_file_keeps_an_ended_runs_scratch_until_it_closes() {
     runtime.release_builds_at(&["w".into()], recorded + ORPHAN_AGE_MS, || Ok(())).await.unwrap();
     assert!(!scratch.exists());
 }
+
+/// ov-1604 shortened scratch names. A record made before keeps its long one, and is still released.
+#[tokio::test]
+async fn scratch_recorded_under_the_older_long_name_is_still_released() {
+    use crate::workflow_runtime::{coding_tests::{admitted, configured}, digest, tests::enqueue};
+    use farcooler_workflow::cleanup::{CleanupEffect, OwnedDirectory};
+    use std::os::unix::fs::MetadataExt;
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let id = "long-named".to_string();
+    let name = digest(&(&runtime.root, &id)).replace(':', "-");
+    let path = runtime.scratch_base().unwrap().join(format!("farcooler-scratch-{name}"));
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("lib.rlib"), "r").unwrap();
+    let metadata = path.symlink_metadata().unwrap();
+    runtime.store.workflow_cleanup_enqueue(&CleanupEffect { id, workspace: "w".into(), revision: 0,
+        item: binding.effect.item.clone(), run: binding.effect.run.clone(), restart: None, tree: None,
+        folders: Vec::new(), uncertain: false, directory: Some(OwnedDirectory {
+            path: path.to_string_lossy().into_owned(), device: metadata.dev(), inode: metadata.ino(),
+            owner_effect: binding.effect.id.clone(), retain_until_ms: 0 }) }).unwrap();
+    runtime.internal("w", crate::workflow_runtime::Command::Cancel { item: "one".into(), reason: None },
+        crate::workflow_runtime::Grant::Controller, 1_100).unwrap();
+    runtime.release_builds_at(&["w".into()], crate::workflow_runtime::owned_directories::ORPHAN_AGE_MS * 2, || Ok(())).await.unwrap();
+    assert!(!path.exists());
+}

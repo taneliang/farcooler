@@ -3,7 +3,7 @@
 //! A recorded folder is released by its cleanup record (`owned_directories`), which also covers an
 //! orphan with output in it. This sweep is the other rule: the engine's own scratch name, empty, and
 //! untouched for a day. It never deletes anything with something in it.
-use super::owned_directories::{ORPHAN_AGE_MS, SCRATCH_PREFIX};
+use super::owned_directories::{ORPHAN_AGE_MS, SCRATCH_HEX, SCRATCH_PREFIX};
 use super::{Exec, Result};
 use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
@@ -47,10 +47,12 @@ impl Exec {
     }
 }
 
-/// The engine's scratch name for any engine root: the prefix and one whole digest.
+/// The engine's scratch name for any engine root: the prefix and the start of a digest, or, before ov-1604,
+/// a whole one.
 fn engine_scratch_name(name: &str) -> bool {
-    name.strip_prefix(SCRATCH_PREFIX).and_then(|rest| rest.strip_prefix("wf1-"))
-        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    let hex = |text: &str, length: usize| text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    name.strip_prefix(SCRATCH_PREFIX).is_some_and(|rest|
+        hex(rest, SCRATCH_HEX) || rest.strip_prefix("wf1-").is_some_and(|whole| hex(whole, 64)))
 }
 
 /// Real folders of this user's, with a scratch name, empty and unchanged for a day. No links.

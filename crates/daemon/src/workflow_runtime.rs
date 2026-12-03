@@ -55,6 +55,7 @@ mod review_agent;
 mod fold_trees;
 mod spotlight;
 mod builder_resources;
+mod builder_vms;
 #[cfg(test)]
 pub(crate) use builder_resources::tests::disk_held_build;
 mod places;

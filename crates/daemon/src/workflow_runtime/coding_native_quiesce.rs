@@ -112,6 +112,8 @@ impl Exec {
             // The hold can close while it answers.
             if socket.try_exists()? {
                 if let Some(native_hold::HoldStatus::Exited { group_empty, leftovers, .. }) = status {
+                    // What the hold listed may be what was just stopped; look again at the next round.
+                    if group_empty && self.stop_step_machines(binding).await > 0 { return Ok(false); }
                     if group_empty && self.saved_turn_age(binding) >= DETACHED_GRACE
                         && self.release_completed_build(binding, &leftovers)? {
                         let turn = turn.ok_or(Error::Refused("missing completed builder turn"))?;
@@ -136,6 +138,7 @@ impl Exec {
             }
             None => return Ok(false),
         };
+        self.stop_step_machines(binding).await;
         self.publish_recovered_native_turn(binding, turn)?;
         Ok(true)
     }
@@ -193,6 +196,14 @@ impl Exec {
             let mut answer = native_hold::ask(&socket, if cancelled.is_some() { "end-now" } else { "end" }, END_WAIT).await;
             if answer == Answer::Said("unknown".into()) && cancelled.is_some() {
                 answer = native_hold::ask(&socket, "end", END_WAIT).await;
+            }
+            // The agent has ended once its hold says so, so what it left in its VM homes can be stopped. A VM that
+            // kept the hold unsettled is gone then, so the hold is asked again.
+            if matches!(&answer, Answer::Gone) || matches!(&answer, Answer::Said(word) if word == "ended" || word == "unsettled") {
+                let stopped = self.stop_step_machines(&owner.binding).await;
+                if stopped > 0 && matches!(&answer, Answer::Said(word) if word == "unsettled") {
+                    answer = native_hold::ask(&socket, "end", END_WAIT).await;
+                }
             }
             match answer {
                 Answer::Gone => {}
@@ -285,9 +296,10 @@ impl Exec {
     }
 
     fn record_native_cleanup(&self, binding: &Binding, detached: Option<String>) {
-        if binding.effect.kind != EffectKind::Execute(StageKind::Build) { return; }
+        if binding.effect.kind != EffectKind::Execute(StageKind::Build) { return self.record_unstopped_machines(binding); }
         let socket = self.native_hold_socket(binding);
-        let reason = native_hold::cleanup_reason(&socket).into_iter().chain(detached).collect::<Vec<_>>().join(" ");
+        let reason = native_hold::cleanup_reason(&socket).into_iter().chain(detached)
+            .chain(self.unstopped_machines(binding)).collect::<Vec<_>>().join(" ");
         if reason.is_empty() { return; }
         match self.store.workflow_record_process_cleanup(&binding.workspace, &binding.effect, &reason) {
             Ok(true) => crate::engine_stuck::announce_change(Uuid::parse_str(&binding.workspace).ok()),

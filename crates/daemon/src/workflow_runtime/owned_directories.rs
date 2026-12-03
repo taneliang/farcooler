@@ -9,8 +9,10 @@ const LOG_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 pub(super) const ORPHAN_AGE_MS: i64 = 24 * 60 * 60 * 1_000;
 pub(super) const DIRECTORY_INTERRUPTED: &str = "directory cleanup interrupted; bytes freed unknown";
 pub(super) const SCRATCH_PREFIX: &str = "farcooler-scratch-";
+/// Hex digits in a scratch folder's name.
+pub(super) const SCRATCH_HEX: usize = 16;
 pub(super) const SCRATCH_ENV: &str = "FARCOOLER_SCRATCH";
-pub(super) const SCRATCH_PROMPT: &str = "Put temporary build output in `$FARCOOLER_SCRATCH`, for example by setting `CARGO_TARGET_DIR=\"$FARCOOLER_SCRATCH/target\"`. Never create build folders elsewhere under `/tmp` or `/private/tmp`. The engine clears this scratch directory when the step ends.";
+pub(super) const SCRATCH_PROMPT: &str = "Put temporary build output in `$FARCOOLER_SCRATCH`, for example by setting `CARGO_TARGET_DIR=\"$FARCOOLER_SCRATCH/target\"`. Never create build folders elsewhere under `/tmp` or `/private/tmp`. `LIMA_HOME` and `COLIMA_HOME` point into it, so leave them set. The engine stops VMs kept there and clears this scratch directory when the step ends.";
 
 impl Exec {
     pub(super) fn attach_owned_directory(&self, binding: &Binding, owner: &str, command: &mut CodingCommand) -> Result<()> {
@@ -19,7 +21,7 @@ impl Exec {
             EffectKind::Execute(StageKind::Run) => ("FARCOOLER_LANE_GATE_LOG_DIR", LOG_RETENTION_MS),
             _ => return Ok(()),
         };
-        let id = digest(&("owned-directory/v1", binding, key));
+        let id = owned_id(binding, key);
         let path = if key == SCRATCH_ENV { self.scratch_path(&id)? } else { self.owned_directory_path(&id) };
         if self.root.canonicalize()? != self.root { return Err(Error::Refused("aliased engine root")); }
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
@@ -33,6 +35,7 @@ impl Exec {
             let _ = std::fs::remove_dir(&path);
             return Err(error.into());
         }
+        if key == SCRATCH_ENV { super::builder_vms::homes(&path, &mut command.environment); }
         command.environment.insert(key.into(), path_text);
         Ok(())
     }
@@ -41,12 +44,26 @@ impl Exec {
         self.root.join(format!("output-{}", adapters::folder_name(id)))
     }
 
+    /// The scratch a Build or Review of `binding` was given.
+    pub(super) fn step_scratch(&self, binding: &Binding) -> Result<PathBuf> {
+        self.scratch_path(&owned_id(binding, SCRATCH_ENV))
+    }
+
+    /// The name is short because a VM's sockets live under it (ov-1604): macOS caps a socket path at 104 bytes.
     fn scratch_path(&self, id: &str) -> Result<PathBuf> {
         // Codex workspace-write includes /tmp. Use its canonical spelling on macOS,
         // and namespace each directory by the engine root as well as the effect.
-        let name = adapters::folder_name(&digest(&(&self.root, id)));
-        Ok(self.scratch_base()?.join(format!("{SCRATCH_PREFIX}{name}")))
+        let name = self.scratch_name(id);
+        let hex = name.rsplit('-').next().unwrap_or(&name);
+        Ok(self.scratch_base()?.join(format!("{SCRATCH_PREFIX}{}", &hex[..hex.len().min(SCRATCH_HEX)])))
     }
+
+    /// The whole digest, which named scratch before ov-1604. Records made then are still released.
+    fn long_scratch_path(&self, id: &str) -> Result<PathBuf> {
+        Ok(self.scratch_base()?.join(format!("{SCRATCH_PREFIX}{}", self.scratch_name(id))))
+    }
+
+    fn scratch_name(&self, id: &str) -> String { adapters::folder_name(&digest(&(&self.root, id))) }
 
     /// Tests keep scratch beside their engine root, which their temporary directory removes. In
     /// /tmp no recorded path would ever name them: 6,568 empty folders built up in three days (ov-1516).
@@ -107,7 +124,8 @@ impl Exec {
             // created before agent scratch moved to the sandbox's writable area.
             let engine_output = path.parent() == Some(self.root.as_path()) && path == self.owned_directory_path(&effect.id);
             if self.root.canonicalize()? != self.root
-                || (!engine_output && !self.scratch_path(&effect.id).is_ok_and(|expected| path == expected)) {
+                || (!engine_output && ![self.scratch_path(&effect.id), self.long_scratch_path(&effect.id)].into_iter()
+                    .any(|expected| expected.is_ok_and(|expected| path == expected))) {
                 return Err(std::io::Error::other("foreign engine output directory"));
             }
             if !owned_identity(&path, directory)? { return Ok(0); }
@@ -150,6 +168,8 @@ impl Exec {
         Ok(result.retry)
     }
 }
+
+fn owned_id(binding: &Binding, key: &str) -> String { digest(&("owned-directory/v1", binding, key)) }
 
 fn owned_identity(path: &Path, directory: &OwnedDirectory) -> std::io::Result<bool> {
     match path.symlink_metadata() {

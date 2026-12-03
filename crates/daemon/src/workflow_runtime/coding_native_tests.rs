@@ -183,6 +183,20 @@ else:
         if mode == 'leftover-resolve':
             hook('Stop', last_assistant_message='Saved before quiescence.')
         sys.exit(0)
+    if mode == 'vm':
+        # As ov-1504's builder did (ov-1604): start a VM that outlives the turn, outside the agent's session.
+        root = pathlib.Path(os.environ['STARTED']).parent
+        (root / 'vm-env').write_text(json.dumps({k: os.environ.get(k) for k in ('FARCOOLER_SCRATCH', 'LIMA_HOME', 'COLIMA_HOME')}))
+        instance = pathlib.Path(os.environ.get('LIMA_HOME') or str(root / 'dot-lima')) / 'fcdiag'
+        instance.mkdir(parents=True)
+        agent_vm = subprocess.Popen(['/bin/sh', '-c', 'i=0; while [ "$i" -lt 600 ]; do sleep .1; i=$((i+1)); done',
+            'limactl', 'hostagent', '--pidfile', str(instance / 'ha.pid'), 'fcdiag'],
+            start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        (instance / 'ha.pid').write_text(str(agent_vm.pid))
+        (root / 'vm-pid').write_text(str(agent_vm.pid))
+        time.sleep(0.35)
+        hook('Stop', last_assistant_message='Reproduced it in a VM.')
+        sys.exit(0)
     stop = 'stop' if agent == 'cursor' else 'Stop'
     hook(stop, sid='foreign')
     hook(stop, cwd='/foreign')

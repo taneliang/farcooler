@@ -519,6 +519,11 @@ impl Exec {
                 }
             }
         }.await;
+        // A native agent's VMs are stopped as its hold ends it; a command's, once it has returned.
+        if !self.is_native_agent(binding) && exit.is_ok() {
+            self.stop_step_machines(binding).await;
+            self.record_unstopped_machines(binding);
+        }
         // However the gate ended, its ledger goes with it; only a crash leaves one behind.
         if let Some(looking) = looking { looking.abort(); let _ = looking.await; }
         if self.unstarted_path(binding).try_exists()? { return Ok(()); }
