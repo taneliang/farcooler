@@ -55,6 +55,22 @@ pub enum Say {
     Adding { runner: String },
     ReplyNotSent,
     CheckCode { failed: Vec<String> },
+
+    // Connect a Runner (ov-1612): a runner `farcooler runner connect` named,
+    // asking to join this account. Connecting lets no browser in.
+    ConnectTitle { name: String },
+    /// When and where the runner asked; `warn` when it asked from another
+    /// country than this browser is in (the page decides, and marks the line).
+    ConnectOrigin { created_at: i64, now: i64, place: Option<String>, here: Option<String>, country: Option<String>, warn: bool },
+    ConnectDoes { name: String },
+    /// `wrong`, `limited` or anything else for an unreachable relay, with the
+    /// command that makes a new code.
+    ConnectRefused { word: String, command: String },
+    ConnectAnswerTitle { name: String },
+    ConnectAnswerDetail { name: String },
+    ConnectAddBrowser { name: String },
+    ConnectMalformed,
+    ConnectedFrom { place: String },
 }
 
 fn named(runner: Option<String>) -> String {
@@ -99,10 +115,46 @@ pub fn words(say: Say) -> String {
         Say::ChooseRunner => "Choose at least one runner.".into(),
         Say::Adding { runner } => format!("Adding it to {runner}. Verify with your passkey."),
         Say::ReplyNotSent => "The runners added it, but Far Cooler couldn’t send it the answer. Make a new code on the new device and approve it again.".into(),
+        Say::ConnectTitle { name } => format!("Connect {name}?"),
+        Say::ConnectOrigin { created_at, now, place, here, country, warn } => connect_origin(created_at, now, place, here, country, warn),
+        Say::ConnectDoes { name } => format!(
+            "{name} will be able to send notifications to your phone and this browser, and will show in your runners. \
+             Only connect a runner you started connecting yourself, in the last few minutes."
+        ),
+        Say::ConnectRefused { word, command } => match word.as_str() {
+            "wrong" => format!("That code didn’t work. It may have expired or been used. Run `{command}` again for a new one."),
+            "limited" => "That’s too many tries for now. Check the code on the runner, then try again later.".into(),
+            _ => "Far Cooler couldn’t reach the relay. Check your connection, then try again.".into(),
+        },
+        Say::ConnectAnswerTitle { name } => format!("Now answer y on {name}"),
+        Say::ConnectAnswerDetail { name } => format!("{name}’s terminal asks whether to connect to your account. Type y there to finish."),
+        Say::ConnectAddBrowser { name } => format!(
+            "Connecting puts {name} in your account, but it doesn’t let any browser in. Only a command run on the runner itself can, \
+             so someone who gets into your account still can’t reach it. To open it here, select Add This Browser and run the command it shows on the runner."
+        ),
+        Say::ConnectMalformed => "Type the 8 letters the runner shows, like WDJB-MJHT.".into(),
+        Say::ConnectedFrom { place } => format!("Connected from {place}"),
         Say::CheckCode { failed } => {
             let check = "Check that the new device shows this code, then select They Match there. If it shows another, remove it above.";
             std::iter::once(check.to_string()).chain(failed).collect::<Vec<_>>().join(" ")
         }
+    }
+}
+
+fn connect_origin(created_at: i64, now: i64, place: Option<String>, here: Option<String>, country: Option<String>, warn: bool) -> String {
+    let minutes = (now - created_at).max(0) / 60_000;
+    let when = match minutes {
+        0 => "just now".to_string(),
+        1 => "1 minute ago".to_string(),
+        n => format!("{n} minutes ago"),
+    };
+    let from = place.filter(|p| !p.is_empty()).map(|p| format!(" from {p}")).unwrap_or_default();
+    let said = format!("Requested {when}{from}.");
+    match (warn, here, country) {
+        (true, Some(here), Some(country)) => format!(
+            "{said} You’re in {here}, not {country}. If you didn’t run the command on a computer there yourself, don’t connect it."
+        ),
+        _ => said,
     }
 }
 
@@ -216,5 +268,47 @@ mod tests {
         assert!(said(r#"{"say":"code_refused","word":"wrong_account"}"#).starts_with("That code is for another account."));
         assert!(said(r#"{"say":"code_refused","word":"anything else"}"#).starts_with("That code couldn’t be read."));
         assert_eq!(said(r#"{"say":"devices_title","runner":null}"#), "Devices on this runner");
+    }
+
+    #[test]
+    fn connect_says_when_and_where_the_runner_asked_and_warns_from_abroad() {
+        let origin = |ms: i64, warn: bool| {
+            words(Say::ConnectOrigin {
+                created_at: 0, now: ms, place: Some("Berlin, DE".into()), here: Some("SG".into()), country: Some("DE".into()), warn,
+            })
+        };
+        assert_eq!(origin(10_000, false), "Requested just now from Berlin, DE.");
+        assert_eq!(origin(60_000, false), "Requested 1 minute ago from Berlin, DE.");
+        assert_eq!(
+            origin(120_000, true),
+            "Requested 2 minutes ago from Berlin, DE. You’re in SG, not DE. If you didn’t run the command on a computer there yourself, don’t connect it."
+        );
+        assert_eq!(
+            said(r#"{"say":"connect_origin","created_at":0,"now":0,"place":null,"here":null,"country":null,"warn":false}"#),
+            "Requested just now."
+        );
+    }
+
+    #[test]
+    fn connect_says_what_it_lets_in_and_how_to_add_this_browser() {
+        assert_eq!(
+            said(r#"{"say":"connect_does","name":"studio"}"#),
+            "studio will be able to send notifications to your phone and this browser, and will show in your runners. \
+             Only connect a runner you started connecting yourself, in the last few minutes."
+        );
+        assert_eq!(
+            said(r#"{"say":"connect_refused","word":"wrong","command":"farcooler-canary runner connect"}"#),
+            "That code didn’t work. It may have expired or been used. Run `farcooler-canary runner connect` again for a new one."
+        );
+        assert!(said(r#"{"say":"connect_refused","word":"limited","command":"x"}"#).starts_with("That’s too many tries"));
+        assert!(said(r#"{"say":"connect_refused","word":"offline","command":"x"}"#).starts_with("Far Cooler couldn’t reach the relay."));
+        let add = said(r#"{"say":"connect_add_browser","name":"studio"}"#);
+        assert!(add.contains("doesn’t let any browser in"));
+        assert!(add.contains("Only a command run on the runner itself can"));
+        assert!(add.contains("select Add This Browser and run the command it shows on the runner"));
+        // A long name is said once.
+        assert_eq!(add.split("studio").count(), 2);
+        assert_eq!(said(r#"{"say":"connect_answer_title","name":"studio"}"#), "Now answer y on studio");
+        assert_eq!(said(r#"{"say":"connected_from","place":"Berlin, DE"}"#), "Connected from Berlin, DE");
     }
 }

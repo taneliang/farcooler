@@ -10,7 +10,11 @@
 /// Connecting lets no browser in. Adding this browser stays a command run on
 /// the runner (Add Runner's), and the page says so, and why, once it's done.
 ///
-/// Plain words, so this module needs no wasm and a test loads it bare.
+/// The words are Rust's (crates/client `enroll_view`, R-112): this module asks
+/// for them through the page's `say`, so it needs no wasm and a test loads it
+/// bare.
+
+import type { Say } from './say'
 
 export type Call = (route: string, body: unknown) => Promise<{ status: number; body: any }>
 
@@ -66,48 +70,11 @@ export const connectCommand = (cli: string) => `${cli} runner connect`
 
 /// When and where the runner asked. A warning when it asked from another
 /// country than this browser is in: that is what a phished code looks like.
-export function originWords(looked: Looked, now: number): { text: string; warn: boolean } {
-  const minutes = Math.max(0, Math.floor((now - looked.createdAt) / 60_000))
-  const when = minutes < 1 ? 'just now' : `${minutes} minute${minutes === 1 ? '' : 's'} ago`
-  const where = looked.place ? ` from ${looked.place}` : ''
+export function origin(looked: Looked, now: number): { say: Say; warn: boolean } {
   const warn = !!(looked.here && looked.country && looked.here !== looked.country)
-  const text = `Requested ${when}${where}.`
-  return warn
-    ? { text: `${text} You’re in ${looked.here}, not ${looked.country}. If you didn’t run the command on a computer there yourself, don’t connect it.`, warn }
-    : { text, warn }
+  const { createdAt, place, here, country } = looked
+  return { say: { say: 'connect_origin', created_at: createdAt, now, place, here, country, warn }, warn }
 }
-
-/// What connecting lets the runner do, said before the button.
-export function doesWords(name: string): string {
-  return `${name} will be able to send notifications to your phone and this browser, and will show in your runners. Only connect a runner you started connecting yourself, in the last few minutes.`
-}
-
-export function refusedWords(why: Refused, cli: string): string {
-  switch (why) {
-    case 'wrong':
-      return `That code didn’t work. It may have expired or been used. Run \`${connectCommand(cli)}\` again for a new one.`
-    case 'limited':
-      return 'That’s too many tries for now. Check the code on the runner, then try again later.'
-    case 'offline':
-      return 'Far Cooler couldn’t reach the relay. Check your connection, then try again.'
-  }
-}
-
-/// Once confirmed: the y the runner is waiting for.
-export function answerWords(name: string): { title: string; detail: string } {
-  return {
-    title: `Now answer y on ${name}`,
-    detail: `${name}’s terminal asks whether to connect to your account. Type y there to finish.`,
-  }
-}
-
-/// How to add this browser, and why it's a step of its own.
-export function addBrowserWords(name: string): string {
-  return `Connecting puts ${name} in your account, but it doesn’t let any browser in. Only a command run on the runner itself can, so someone who gets into your account still can’t reach it. To open it here, select Add This Browser and run the command it shows on the runner.`
-}
-
-/// A typed code that can't be one.
-export const MALFORMED = 'Type the 8 letters the runner shows, like WDJB-MJHT.'
 
 export interface ConnectPage {
   $: <T extends HTMLElement = HTMLElement>(id: string) => T
@@ -119,11 +86,14 @@ export interface ConnectPage {
   addBrowser: () => void
   /// Back to where the person came from; null on a page opened at /connect.
   back: (() => void) | null
+  /// crates/client `enroll_view`'s words (./say).
+  say: (what: Say) => string
 }
 
 /// Show Connect a Runner, empty: the code field is never filled from anywhere.
 export function connectScreen(page: ConnectPage): void {
-  const { $, call, cli } = page
+  const { $, call, cli, say } = page
+  const refused = (word: Refused) => say({ say: 'connect_refused', word, command: connectCommand(cli) })
   const form = $<HTMLFormElement>('connect-form')
   const input = $<HTMLInputElement>('connect-code')
   const asking = $('connect-asking')
@@ -149,24 +119,24 @@ export function connectScreen(page: ConnectPage): void {
   form.onsubmit = async event => {
     event.preventDefault()
     const typed = typedCode(input.value)
-    if (!typed) return tell(MALFORMED)
+    if (!typed) return tell(say({ say: 'connect_malformed' }))
     tell('')
     const submit = $<HTMLButtonElement>('connect-look')
     submit.disabled = true
     const answer = await lookCode(call, typed)
     submit.disabled = false
-    if (!answer.ok) return tell(refusedWords(answer.why, cli))
+    if (!answer.ok) return tell(refused(answer.why))
     code = typed
     const { looked } = answer
     input.value = typed
     input.disabled = true
     submit.hidden = true
-    $('connect-name').textContent = `Connect ${looked.name}?`
-    const origin = originWords(looked, page.now())
+    $('connect-name').textContent = say({ say: 'connect_title', name: looked.name })
+    const asked = origin(looked, page.now())
     const line = $('connect-origin')
-    line.textContent = origin.text
-    line.classList.toggle('warn', origin.warn)
-    $('connect-does').textContent = doesWords(looked.name)
+    line.textContent = say(asked.say)
+    line.classList.toggle('warn', asked.warn)
+    $('connect-does').textContent = say({ say: 'connect_does', name: looked.name })
     asking.hidden = false
     const confirm = $<HTMLButtonElement>('connect-confirm')
     confirm.disabled = false
@@ -175,15 +145,15 @@ export function connectScreen(page: ConnectPage): void {
       const confirmed = await confirmCode(call, code)
       if (!confirmed.ok) {
         confirm.disabled = false
-        return tell(refusedWords(confirmed.why, cli))
+        return tell(refused(confirmed.why))
       }
       tell('')
       form.hidden = true
       asking.hidden = true
-      const words = answerWords(looked.name)
-      $('connect-done-title').textContent = words.title
-      $('connect-done-detail').textContent = words.detail
-      $('connect-add-browser').textContent = addBrowserWords(looked.name)
+      const { name } = looked
+      $('connect-done-title').textContent = say({ say: 'connect_answer_title', name })
+      $('connect-done-detail').textContent = say({ say: 'connect_answer_detail', name })
+      $('connect-add-browser').textContent = say({ say: 'connect_add_browser', name })
       $<HTMLButtonElement>('connect-add').onclick = () => page.addBrowser()
       done.hidden = false
     }

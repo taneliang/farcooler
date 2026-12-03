@@ -5,9 +5,14 @@
 // country), `done` (Connect Runner pressed), `refused` (a wrong code), or
 // `add-runner` (the two steps, with long-named runners not set up here).
 
+import init from 'fc-web'
+
 import { drawUnenrolled } from '../../src/client/add-runner'
 import { connectCommand, connectScreen } from '../../src/client/connect'
+import { say } from '../../src/client/say'
 import { harnessShell } from './harness-shell'
+
+await init({ module_or_path: '/farcooler_web.wasm' })
 
 const w = window as any
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -32,6 +37,7 @@ if (stage === 'add-runner') {
     now: () => w.now,
     addBrowser: () => {},
     back: () => {},
+    say,
   })
   if (stage !== 'empty') {
     $<HTMLInputElement>('connect-code').value = 'wdjb mjht'

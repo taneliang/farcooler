@@ -172,7 +172,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     $<HTMLButtonElement>('add-connect').onclick = () => {
       stopPolling()
       clearTimeout(retiring)
-      connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => void addRunner(session), back: () => void addRunner(session) })
+      connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => void addRunner(session), back: () => void addRunner(session), say })
     }
     show('runner-add')
     retireWith(session, 'runner-add', () => void addRunner(session, say({ say: 'command_expired' })))

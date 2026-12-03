@@ -69,7 +69,7 @@ export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], setUp: 
         // A connect the person doesn't recognize is theirs to remove, from
         // Account; this says where it came from so they can tell.
         const from = document.createElement('span')
-        from.textContent = `Connected from ${runner.connectedFrom}`
+        from.textContent = say({ say: 'connected_from', place: runner.connectedFrom })
         item.append(from)
       }
       if (setUp) {

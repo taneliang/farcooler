@@ -1445,7 +1445,7 @@ async function start(watch: StartWatch): Promise<void> {
   // link can't fill in a code.
   if (location.pathname === '/connect') {
     watch.done()
-    connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => location.assign('/'), back: null })
+    connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => location.assign('/'), back: null, say })
     return
   }
 

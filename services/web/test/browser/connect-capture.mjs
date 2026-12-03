@@ -6,11 +6,14 @@
 // with long-named runners not set up here. The run fails if anything is wider
 // than the page, or the page scrolls sideways.
 //
-//   node test/browser/connect-capture.mjs OUT_DIR
+//   WEB_WASM_DIR=<built crates/web wasm directory> node test/browser/connect-capture.mjs OUT_DIR
+//
+// The words are Rust's (crates/client `enroll_view`), drawn by the real wasm
+// module, so a long name is measured in the sentences the page will show.
 //
 // Chromium comes from playwright-core (PLAYWRIGHT_BROWSERS_PATH, or CHROME_PATH).
 
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { build } from 'esbuild'
@@ -32,8 +35,11 @@ const unenrolled = [
 ]
 const joinCommand = `farcooler-canary join ${'fcj1'.padEnd(420, 'Ab3x')}`
 
-const stub = { name: 'fc-web-stub', setup: b => b.onResolve({ filter: /^fc-web$/ }, () => ({ path: resolve('test/browser/fc-web-stub.ts') })) }
-const bundle = await build({ entryPoints: ['test/browser/connect-harness.ts'], bundle: true, write: false, format: 'esm', target: 'es2022', logLevel: 'error', plugins: [stub] })
+const wasmDir = process.env.WEB_WASM_DIR
+if (!wasmDir) throw new Error('Set WEB_WASM_DIR to the built crates/web wasm directory')
+const wasm = readFileSync(join(wasmDir, 'farcooler_web.wasm'))
+const bundle = await build({ alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') }, entryPoints: ['test/browser/connect-harness.ts'], bundle: true, write: false, format: 'esm', target: 'es2022', logLevel: 'error' })
+const origin = 'https://connect.test'
 const html = harnessHtml()
   .replace(/<link rel="stylesheet" href="\{\{app\.css\}\}"[^>]*>/, () => `<style>${styles().toString()}</style>`)
   .replace(/<script type="module" src="\{\{app\.js\}\}"[^>]*><\/script>/, '')
@@ -58,7 +64,11 @@ async function shoot(stage, colorScheme, width) {
   page.on('pageerror', error => errors.push(error.message))
   const answers = stage === 'refused' ? { look: wrong, confirm } : { look, confirm }
   const head = `window.stage = ${JSON.stringify(stage)}; window.look = ${JSON.stringify(answers.look)}; window.confirm = ${JSON.stringify(answers.confirm)}; window.now = ${NOW}; window.unenrolled = ${JSON.stringify(unenrolled)}; window.joinCommand = ${JSON.stringify(joinCommand)};`
-  await page.setContent(html.replace('<head>', () => `<head><script>${head}</script>`))
+  await context.route(origin + '/**', route => {
+    if (new URL(route.request().url()).pathname === '/farcooler_web.wasm') return route.fulfill({ contentType: 'application/wasm', body: wasm })
+    return route.fulfill({ contentType: 'text/html', body: html.replace('<head>', () => `<head><script>${head}</script>`) })
+  })
+  await page.goto(origin + '/')
   await page.waitForFunction(() => window.done === true)
   if (errors.length) throw new Error(`${name}: ${errors.join('\n')}`)
   const section = stage === 'add-runner' ? '#runner-add' : '#connect'

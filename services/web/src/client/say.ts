@@ -6,7 +6,7 @@ import { enrollWords } from 'fc-web'
 type Plain =
   | 'add_runner' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
   | 'code_expired' | 'not_in_account' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
-  | 'connect_first' | 'choose_runner' | 'reply_not_sent' | 'invitations' | 'decline'
+  | 'connect_first' | 'choose_runner' | 'reply_not_sent' | 'invitations' | 'decline' | 'connect_malformed'
 
 export type Say =
   | { say: Plain }
@@ -24,5 +24,9 @@ export type Say =
   | { say: 'code_refused'; word: string }
   | { say: 'not_connected'; runners: string[] }
   | { say: 'check_code'; failed: string[] }
+  | { say: 'connect_title' | 'connect_does' | 'connect_answer_title' | 'connect_answer_detail' | 'connect_add_browser'; name: string }
+  | { say: 'connect_origin'; created_at: number; now: number; place: string | null; here: string | null; country: string | null; warn: boolean }
+  | { say: 'connect_refused'; word: 'wrong' | 'limited' | 'offline'; command: string }
+  | { say: 'connected_from'; place: string }
 
 export const say = (what: Say): string => enrollWords(JSON.stringify(what))
