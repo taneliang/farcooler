@@ -13,6 +13,10 @@
 //!   runner's own CLI;
 //! - plain `ssh` and `git`, which is also how an editor reaches a runner.
 //!
+//! And `runner install` onto a runner with nothing on it (ov-1557), with what
+//! reaches that runner the way the installer does: `runner status`, `runner
+//! probe`, `push --runner`, `runner claim` and `sign-registration`.
+//!
 //! This CLI is built with no tunnel in it at all, and `ssh` is the system's.
 //! The one thing added is a stand-in `ssh` on `PATH` that logs its arguments
 //! and passes `-F`, so the test's config is read in place of the developer's
@@ -48,13 +52,16 @@ fn daemon_binary() -> PathBuf {
 /// dies without running a destructor. Both are ended by their own pids, never
 /// by a pattern: this machine runs the developer's sshd and daemon too.
 const OWNER: &str = r#"
-"$1" </dev/null >/dev/null 2>&1 &
-daemon=$!
+daemon=
+if [ -n "$1" ]; then
+  "$1" </dev/null >/dev/null 2>&1 &
+  daemon=$!
+fi
 "$2" -D -f "$3" -E "$4" </dev/null >/dev/null 2>&1 &
 sshd=$!
 read -r _
-kill -TERM "$daemon" "$sshd" 2>/dev/null
-wait "$daemon" "$sshd" 2>/dev/null
+kill -TERM $daemon "$sshd" 2>/dev/null
+wait $daemon "$sshd" 2>/dev/null
 "#;
 
 /// One runner, and what this computer needs to reach it.
@@ -77,6 +84,12 @@ impl Drop for Runner {
         if let Some(mut owner) = self.owner.take() {
             drop(owner.stdin.take());
             let _ = owner.wait();
+        }
+        // A bare runner's daemon was started over ssh, not by the owner. Ask
+        // it to stop; one nobody asks leaves 5 s after its last connection.
+        let socket = self.runtime.join("farcoolerd.sock");
+        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+            let _ = self.on_the_runner(&["daemon", "stop"]);
         }
         // The daemon's private tmux server outlives it, and only the install
         // id in this directory names its socket.
@@ -102,7 +115,58 @@ fn keygen(path: &Path) -> String {
     std::fs::read_to_string(path.with_extension("pub")).expect("the public key").trim().to_string()
 }
 
-fn start() -> Runner {
+/// What is on the runner before a test touches it.
+#[derive(Clone, Copy, PartialEq)]
+enum Starts {
+    /// What `runner install` leaves, with its daemon running.
+    Installed,
+    /// Nothing of Far Cooler. It answers as a Linux host with systemd.
+    Bare,
+}
+
+/// The programs a bare runner finds ahead of this computer's own. They make it
+/// a Linux host wherever the test runs, and keep `runner install` away from
+/// this computer's service manager: on a Mac it would load a real launch agent
+/// into the developer's session. Each service call is logged.
+fn linux_stand_ins(root: &Path) {
+    let bin = root.join("remote-bin");
+    std::fs::create_dir_all(&bin).expect("a scratch directory");
+    let log = root.join("services.log");
+    let stand_in = |name: &str, body: String| write(&bin.join(name), &format!("#!/bin/sh\n{body}\n"), 0o755);
+    stand_in("uname", "case \"$1\" in -s) echo Linux ;; -m) echo x86_64 ;; -r) echo 6.8.0-test ;; esac".into());
+    stand_in(
+        "systemctl",
+        format!("echo \"systemctl $*\" >> '{}'\n[ \"$2\" != is-active ] || echo active", log.display()),
+    );
+    stand_in(
+        "loginctl",
+        format!("echo \"loginctl $*\" >> '{}'\n[ \"$1\" != show-user ] || echo yes", log.display()),
+    );
+    stand_in("launchctl", format!("echo \"launchctl $*\" >> '{}'\nexit 1", log.display()));
+    // The runner's sshd host key is the test sshd's, not this computer's, so
+    // the installer sees two machines.
+    stand_in(
+        "cat",
+        format!(
+            "[ \"$1\" != /etc/ssh/ssh_host_ed25519_key.pub ] || exec /bin/cat '{}'\nexec /bin/cat \"$@\"",
+            root.join("host.pub").display()
+        ),
+    );
+    let tmux = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .find(|dir| dir.join("tmux").is_file())
+        .expect("no tmux on PATH, so nothing was tested");
+    write(
+        &root.join("remote-shell"),
+        &format!(
+            "#!/bin/sh\nPATH='{}':/usr/bin:/bin:/usr/sbin:/sbin:'{}'\nexport PATH\nexec /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"\n",
+            bin.display(),
+            tmux.display()
+        ),
+        0o755,
+    );
+}
+
+fn start(starts: Starts) -> Runner {
     let sshd = Path::new("/usr/sbin/sshd");
     assert!(sshd.exists(), "no {} here, so nothing was tested", sshd.display());
 
@@ -118,14 +182,16 @@ fn start() -> Runner {
     // What `runner install` leaves on a runner: both binaries in
     // `~/.local/bin`, under this channel's names. The CLI's stand-in says what
     // it was run with.
-    let bin = at("home/.local/bin");
-    let channel = farcooler_protocol::CHANNEL;
-    std::os::unix::fs::symlink(daemon_binary(), bin.join(channel.daemon_binary_name())).expect("link the daemon");
-    write(
-        &bin.join(channel.cli_binary_name()),
-        &format!("#!/bin/sh\necho \"$*\" >> '{}'\nexec '{CLI}' \"$@\"\n", remote_cli_log.display()),
-        0o755,
-    );
+    if starts == Starts::Installed {
+        let bin = at("home/.local/bin");
+        let channel = farcooler_protocol::CHANNEL;
+        std::os::unix::fs::symlink(daemon_binary(), bin.join(channel.daemon_binary_name())).expect("link the daemon");
+        write(
+            &bin.join(channel.cli_binary_name()),
+            &format!("#!/bin/sh\necho \"$*\" >> '{}'\nexec '{CLI}' \"$@\"\n", remote_cli_log.display()),
+            0o755,
+        );
+    }
 
     // A plain key: the line an owner's computer holds. `environment=` is how
     // the session gets a scratch home, so `~` on the runner is never this
@@ -144,12 +210,19 @@ fn start() -> Runner {
         let free = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
         free.local_addr().expect("its address").port()
     };
+    let forced = match starts {
+        Starts::Installed => String::new(),
+        Starts::Bare => {
+            linux_stand_ins(root.path());
+            format!("ForceCommand {}\n", at("remote-shell").display())
+        }
+    };
     write(
         &at("sshd_config"),
         &format!(
             "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\nPidFile {}\n\
              StrictModes no\nUsePAM no\nPermitUserEnvironment yes\nPasswordAuthentication no\n\
-             KbdInteractiveAuthentication no\nLogLevel DEBUG1\n",
+             KbdInteractiveAuthentication no\nLogLevel DEBUG1\n{forced}",
             at("host").display(),
             at("authorized_keys").display(),
             at("sshd.pid").display(),
@@ -188,7 +261,7 @@ fn start() -> Runner {
 
     let owner = Command::new("/bin/sh")
         .args(["-c", OWNER, "runner-owner"])
-        .arg(daemon_binary())
+        .arg(if starts == Starts::Installed { daemon_binary() } else { PathBuf::new() })
         .arg(sshd)
         .arg(at("sshd_config"))
         .arg(at("sshd.log"))
@@ -215,7 +288,7 @@ fn start() -> Runner {
     };
     let socket = runner.runtime.join("farcoolerd.sock");
     let deadline = Instant::now() + Duration::from_secs(60);
-    while std::os::unix::net::UnixStream::connect(&socket).is_err()
+    while (starts == Starts::Installed && std::os::unix::net::UnixStream::connect(&socket).is_err())
         || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
     {
         assert!(Instant::now() < deadline, "the runner never came up: {}", runner.sshd_said());
@@ -283,7 +356,7 @@ fn said(out: &Output) -> String {
 
 #[test]
 fn every_caller_reaches_a_real_runner_over_plain_ssh() {
-    let runner = start();
+    let runner = start(Starts::Installed);
 
     // The request and response path. A root added from here is in the runner's
     // own daemon, so it was that daemon that answered.
@@ -309,23 +382,29 @@ fn every_caller_reaches_a_real_runner_over_plain_ssh() {
     }
 
     // The streaming path runs the runner's own CLI, which asks the runner's
-    // daemon and answers here with its words and its exit status.
-    let args = ["terminal", "read", "ffffffff", "--lines", "5"];
-    let read = runner.farcooler(&args);
-    let ran_there = std::fs::read_to_string(&runner.remote_cli_log).unwrap_or_default();
-    assert!(
-        ran_there.lines().any(|l| l == "terminal read ffffffff --lines 5"),
-        "the runner's CLI never ran: {ran_there:?}\n{}",
-        said(&read)
-    );
-    assert!(!read.status.success(), "a terminal that does not exist was read: {}", said(&read));
-    let asked_there = runner.on_the_runner(&args);
-    assert_eq!(read.status.code(), asked_there.status.code(), "{}", said(&read));
-    assert_eq!(read.stdout, asked_there.stdout, "{}", said(&read));
-    // The last line is the refusal itself. Either side may log above it.
-    let last = |out: &Output| String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or_default().to_string();
-    assert!(last(&asked_there).starts_with("error: "), "{}", said(&asked_there));
-    assert_eq!(last(&read), last(&asked_there), "over ssh: {}\non the runner: {}", said(&read), said(&asked_there));
+    // daemon and answers here with its words and its exit status. All three
+    // commands that take it.
+    for args in [
+        &["terminal", "read", "ffffffff", "--lines", "5"][..],
+        &["terminal", "screen", "ffffffff"],
+        &["terminal", "stream", "ffffffff"],
+    ] {
+        let read = runner.farcooler(args);
+        let ran_there = std::fs::read_to_string(&runner.remote_cli_log).unwrap_or_default();
+        assert!(
+            ran_there.lines().any(|l| l == args.join(" ")),
+            "the runner's CLI never ran {args:?}: {ran_there:?}\n{}",
+            said(&read)
+        );
+        assert!(!read.status.success(), "a terminal that does not exist was read: {}", said(&read));
+        let asked_there = runner.on_the_runner(args);
+        assert_eq!(read.status.code(), asked_there.status.code(), "{}", said(&read));
+        assert_eq!(read.stdout, asked_there.stdout, "{}", said(&read));
+        // The last line is the refusal itself. Either side may log above it.
+        let last = |out: &Output| String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or_default().to_string();
+        assert!(last(&asked_there).starts_with("error: "), "{}", said(&asked_there));
+        assert_eq!(last(&read), last(&asked_there), "over ssh: {}\non the runner: {}", said(&read), said(&asked_there));
+    }
 
     // Plain ssh, and git over it: what an editor or a person's own tools do.
     let there = runner.here("ssh").args(["fc-box", "echo reached"]).output().expect("run ssh");
@@ -353,6 +432,155 @@ fn every_caller_reaches_a_real_runner_over_plain_ssh() {
         "{} has a ProxyCommand: {resolved}",
         runner.config.display()
     );
+}
+
+/// `runner install` puts a working runner on a host that has none, over plain
+/// ssh, and what talks to that runner the installer's way then does.
+#[test]
+fn runner_install_puts_a_working_runner_on_a_bare_host_over_plain_ssh() {
+    let runner = start(Starts::Bare);
+    let root = runner.root.path();
+    let channel = farcooler_protocol::CHANNEL;
+    let bin = root.join("home/.local/bin");
+
+    // What a build leaves for `--from`, under cargo's names. The two stand-ins
+    // hold every byte value, so an upload that isn't binary safe shows.
+    let dist = root.join("dist");
+    std::fs::create_dir(&dist).expect("a dist directory");
+    std::os::unix::fs::symlink(daemon_binary(), dist.join("farcoolerd")).expect("link the daemon");
+    std::os::unix::fs::symlink(CLI, dist.join("farcooler")).expect("link the CLI");
+    let every_byte: Vec<u8> = (0..=u8::MAX).cycle().take(70_000).collect();
+    for name in ["farcooler-tunnel", "farcooler-lfs-filter"] {
+        std::fs::write(dist.join(name), &every_byte).expect("a stand-in binary");
+    }
+
+    let install = || {
+        let from = dist.to_str().expect("a utf-8 path");
+        runner.here(CLI).args(["runner", "install", "fc-box", "--from", from]).output().expect("run farcooler")
+    };
+    let installed = install();
+    assert!(installed.status.success(), "{}\nsshd: {}", said(&installed), runner.sshd_said());
+    let told = String::from_utf8_lossy(&installed.stdout).into_owned();
+    assert!(told.contains("Installed on fc-box."), "{told}");
+    assert!(told.contains("A systemd user service keeps it running."), "{told}");
+
+    // Each file arrived whole, under this channel's name, and can be run.
+    for (sent, name) in [
+        ("farcoolerd", channel.daemon_binary_name()),
+        ("farcooler", channel.cli_binary_name()),
+        ("farcooler-tunnel", channel.tunnel_binary_name()),
+        ("farcooler-lfs-filter", "farcooler-lfs-filter"),
+    ] {
+        let there = bin.join(name);
+        let bytes = std::fs::read(&there).unwrap_or_else(|e| panic!("{name} is not on the runner: {e}\n{told}"));
+        assert!(bytes == std::fs::read(dist.join(sent)).expect("what was sent"), "{name} differs from {sent}");
+        let mode = std::fs::metadata(&there).expect("its metadata").permissions().mode();
+        assert_eq!(mode & 0o111, 0o111, "{name} cannot be run: {mode:o}");
+        assert!(!bin.join(format!("{name}.new")).exists(), "{name}.new was left behind");
+    }
+
+    // The service was written and started.
+    let unit = format!("{}.service", channel.cli_binary_name());
+    let written = std::fs::read_to_string(root.join("home/.config/systemd/user").join(&unit)).expect("the unit");
+    assert!(written.contains(&format!("ExecStart=%h/.local/bin/{}", channel.daemon_binary_name())), "{written}");
+    let services = std::fs::read_to_string(root.join("services.log")).unwrap_or_default();
+    for call in [
+        "loginctl enable-linger".to_string(),
+        "systemctl --user daemon-reload".to_string(),
+        format!("systemctl --user enable {unit}"),
+        format!("systemctl --user restart {unit}"),
+    ] {
+        assert!(services.lines().any(|l| l.starts_with(&call)), "no `{call}`: {services}");
+    }
+
+    // The first-key code is shown here, and the CLI just installed kept its
+    // hash there. A computer with no sshd host keys can't tell itself from the
+    // runner, so it makes none.
+    let kept = runner.runtime.join(farcooler_daemon::first_key::FILE);
+    if farcooler_daemon::step_up::host_pins(Path::new("/etc/ssh")).is_empty() {
+        assert!(told.contains("No first-key code was made: couldn't read the host keys"), "{told}");
+    } else {
+        let code = told
+            .lines()
+            .map(str::trim)
+            .find(|l| farcooler_daemon::first_key::normalized(l).is_some())
+            .unwrap_or_else(|| panic!("no first-key code was shown: {told}"));
+        let hash = std::fs::read_to_string(&kept).unwrap_or_else(|e| panic!("no hash was kept: {e}\n{told}"));
+        assert_eq!(hash.trim(), farcooler_daemon::first_key::hash_of(code));
+    }
+
+    // The installed daemon answers over ssh.
+    let status = runner.farcooler(&["--json", "status"]);
+    assert!(status.status.success(), "{}\nsshd: {}", said(&status), runner.sshd_said());
+    serde_json::from_slice::<serde_json::Value>(&status.stdout).expect("status as JSON");
+
+    // `runner status` and `runner probe` read it back.
+    let status = runner.here(CLI).args(["runner", "status", "fc-box"]).output().expect("run farcooler");
+    assert!(status.status.success(), "{}", said(&status));
+    let report = String::from_utf8_lossy(&status.stdout).into_owned();
+    let field = |key: &str| {
+        let line = report.lines().find_map(|l| l.trim().strip_prefix(key));
+        line.unwrap_or_else(|| panic!("no {key}: {report}")).trim().to_string()
+    };
+    assert_ne!(field("daemon "), "none", "{report}");
+    assert_ne!(field("cli "), "none", "{report}");
+    assert_eq!(field("service "), "active", "{report}");
+
+    let probe = || {
+        let out = runner.here(CLI).args(["--json", "runner", "probe", "fc-box"]).output().expect("run farcooler");
+        assert!(out.status.success(), "{}", said(&out));
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).expect("the probe as JSON")
+    };
+    let found = probe();
+    assert_eq!(found["platform"], "linux", "{found}");
+    assert_eq!(found["persistence"], "systemd", "{found}");
+    assert!(found["installedDaemon"].is_string() && found["installedCli"].is_string(), "{found}");
+    assert_eq!(found["paired"], false, "{found}");
+
+    // `push --runner`: the token goes down ssh's stdin, never in its arguments.
+    // The relay is a port nothing listens on.
+    let mut pair = runner
+        .here(CLI)
+        .args(["--runner", "fc-box", "push", "pair", "--relay", "http://127.0.0.1:9"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run farcooler");
+    std::io::Write::write_all(&mut pair.stdin.take().expect("its stdin"), b"a-secret-token\n").expect("the token");
+    let pair = pair.wait_with_output().expect("push pair");
+    assert!(pair.status.success(), "{}", said(&pair));
+    assert!(!runner.ssh_ran().iter().any(|l| l.contains("a-secret-token")), "the token was an argument");
+    assert_eq!(probe()["paired"], true);
+    let push = |what: &str| {
+        let out = runner.farcooler(&["push", what]);
+        assert!(out.status.success(), "push {what}: {}", said(&out));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(push("status").contains("paired · relay http://127.0.0.1:9"));
+    assert!(push("forget").contains("forgotten"));
+    assert!(push("status").contains("not paired"));
+
+    // `runner claim` and `sign-registration` sign on the runner.
+    for verb in ["sign-registration", "claim"] {
+        let args = ["runner", verb, "--account", "user_01", "--team", "7f3e", "--relay", "http://127.0.0.1:9"];
+        let proof = runner.farcooler(&args);
+        assert!(proof.status.success(), "{verb}: {}", said(&proof));
+        let json: serde_json::Value = serde_json::from_slice(&proof.stdout).expect("a proof as JSON");
+        assert!(json.is_object(), "{json}");
+    }
+
+    // Installing again, now over a daemon that answers, keeps the one code.
+    let again = install();
+    assert!(again.status.success(), "{}\nsshd: {}", said(&again), runner.sshd_said());
+    let told = String::from_utf8_lossy(&again.stdout);
+    assert!(told.contains("Installed on fc-box."), "{told}");
+    if kept.exists() {
+        assert!(told.contains("A first-key code was already made"), "{told}");
+    }
+
+    let services = std::fs::read_to_string(root.join("services.log")).unwrap_or_default();
+    assert!(!services.contains("launchctl"), "a Linux runner was given launchd: {services}");
 }
 
 /// The pipe and the six commands that only kept its files are gone, rather

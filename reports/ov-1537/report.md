@@ -85,7 +85,7 @@ This follows "clean cutover, no side-by-side". If the Mac app has to keep tunnel
 - `ssh -G` shows no `proxycommand` line.
 - `runner --help` lists none of the seven commands, and each is an unrecognized subcommand.
 
-**Not exercised:** `runner install` against the test runner. It never ran the pipe, and it runs the same system `ssh` with the same config as the plain `ssh` step.
+**Not exercised:** `runner install` against the test runner. It never ran the pipe, and it runs the same system `ssh` with the same config as the plain `ssh` step. Exercised since: see `reports/ov-1557/report.md`.
 
 **Seen failing.** Before the change, `runner pipe` was still a command, and two commands ran `ssh` four times. With `remote::exec` broken on purpose, it failed with `the runner's CLI never ran`.
 
