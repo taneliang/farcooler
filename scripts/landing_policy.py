@@ -241,6 +241,8 @@ SCRIPT_USERS = {
     'scripts/wait-for-unlock': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/wait-for-unlock-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
     'scripts/web-client-tree-check.py': {'web'},  # ci.yml web runs self-test and dependency check; no other gate caller.
+    'scripts/web-link-soak-test.py': {'wire'},  # ci.yml wire invokes the soak report regression tests.
+    'scripts/web-link-soak.py': {'wire'},  # The wire regression tests import the report; live reading runs only by hand on the owner's Mac.
     'scripts/workflow-review-timing-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/workflow-review-timing.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/workos-client-id.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
