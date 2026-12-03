@@ -282,7 +282,7 @@ impl Held {
             Held::Draft => "there's a draft in its box",
             Held::Typing => "someone is typing there",
             Held::NotAnAgent => "no agent is running in its pane",
-            Held::ProcessUnreadable => "the runner can’t read the agent pane’s processes",
+            Held::ProcessUnreadable => "the runner is busy and hasn’t read the agent pane’s processes yet, and keeps trying",
             Held::Unfamiliar => "its screen isn't one Far Cooler recognizes",
             // Only a tmux older than 3.7 leaves it unproven: say so now,
             // not first at the deadline.
@@ -541,9 +541,12 @@ impl Watcher {
         {
             return queued;
         }
-        if pass == Pass::Waiting(Held::ProcessUnreadable) {
-            return self.refuse_unreadable(wake, &task, wake.pasted_at.is_some());
-        }
+        // A process read that missed its deadline (a busy runner's slow
+        // `ps`) settles nothing: every pass that returns it typed nothing
+        // since its last proof, so the answer, or a notice whose text waits
+        // in the box for its Enter, is tried again on the next pass and goes
+        // once a read answers (ov-1540). Only a read that misses after this
+        // pass typed settles (`refuse_unreadable`).
         if let Pass::Waiting(held) = pass {
             self.say_waiting(wake, &task, &to, held);
         }
@@ -702,7 +705,7 @@ impl Watcher {
             match foreground_agent(tty).await {
                 Ok(Some(agent)) if agent == preset => {}
                 Ok(_) => return self.settle(wake, Some(task), Some(LEFT_AT_A_SHELL.into())),
-                Err(_) => return self.refuse_unreadable(wake, task, true),
+                Err(_) => return self.refuse_unreadable(wake, task),
             }
             if dialog && !typed {
                 return self.paste_waits(wake, task, started);
@@ -725,7 +728,7 @@ impl Watcher {
             && let Err(e) = self.still_between(to, &proven, started, &composer::drawn::Expected::plain(text), true).await
         {
             if matches!(e, DomainError::Conflict { what: PROCESS_UNREADABLE }) {
-                return self.refuse_unreadable(wake, task, true);
+                return self.refuse_unreadable(wake, task);
             }
             return self.paste_waits(wake, task, started);
         }
@@ -958,13 +961,12 @@ impl Watcher {
         self.told.lock().unwrap_or_else(|e| e.into_inner()).insert(terminal, now_millis());
     }
 
-    fn refuse_unreadable(&self, wake: &PendingWake, task: &Task, pasted: bool) -> Pass {
+    /// A process read that missed its deadline after this pass typed: the
+    /// text may be in the pane, so it's settled, never typed again. Before
+    /// anything is typed a missed read only waits (`wake`, ov-1540).
+    fn refuse_unreadable(&self, wake: &PendingWake, task: &Task) -> Pass {
         let why = Held::ProcessUnreadable.why();
-        let mut note = format!("Not delivered: {why}.");
-        if pasted {
-            note.push_str(" Check the terminal for text left in the pane.");
-        }
-        self.settle(wake, Some(task), Some(note))
+        self.settle(wake, Some(task), Some(format!("Not delivered: {why}. Check the terminal for text left in the pane.")))
     }
 
     /// Mark `wake` done, with the note that says how, and announce the task
@@ -1158,7 +1160,17 @@ async fn foreground_agent(tty: &str) -> std::result::Result<Option<&'static str>
 }
 
 const PROCESS_UNREADABLE: &str = "process_unreadable";
-const PROCESS_READ_DEADLINE: Duration = Duration::from_millis(500);
+/// How long one `ps` of an agent's pane may take before the pass that
+/// asked waits and tries again. From reports/ov-1531/ps-timing.txt: at load
+/// 71 to 102 on 10 cores, the pane's listing took p99 1,013 ms and at most
+/// 1,180 ms, and 41 of 300 missed the old 500 ms. 2 s clears that worst read
+/// by 70%; a read past it is still only a wait, never a lost message
+/// (ov-1540). It stretches with the host's load (`READ_STRETCH_BASE`).
+const PROCESS_READ_DEADLINE: Duration = Duration::from_secs(2);
+/// What `process_reads::stretch` scales by the host's load: past load 40 on
+/// 10 cores the deadline is more than 2 s, at most 4 s (`MAX_STRETCH`), so a
+/// read the kernel holds in exec still lets go of the wake pump soon.
+const READ_STRETCH_BASE: Duration = Duration::from_millis(500);
 
 #[cfg(test)]
 tokio::task_local! {
@@ -1180,7 +1192,7 @@ async fn pane_ps(args: &[&str]) -> std::result::Result<std::process::Output, Hel
     // Stretched by the host's load, so a `ps` that is only slow on a busy Mac
     // still answers (ov-1575). A test that stalls `ps` times the real
     // deadline; any other gets the test budget.
-    let deadline = crate::process_reads::deadline(PROCESS_READ_DEADLINE);
+    let deadline = crate::process_reads::deadline(READ_STRETCH_BASE).max(PROCESS_READ_DEADLINE);
     #[cfg(test)]
     let deadline = if stalled.is_some() { PROCESS_READ_DEADLINE } else { deadline };
     let mut command = tokio::process::Command::new("ps");

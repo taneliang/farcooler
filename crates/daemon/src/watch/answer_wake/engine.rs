@@ -96,10 +96,12 @@ impl Watcher {
         let (runtime, pane) = crate::watch_view::lookup(&task.workspace_id.to_string(), &task.key)?;
         if wake.to != Some(pane.terminal_id) { return None; }
         let waiting = || Some(Pass::Waiting(Held::Busy));
+        // Nothing typed yet: a slow process read waits for the next pass (ov-1540).
+        let unread = || Some(Pass::Waiting(Held::ProcessUnreadable));
         let (preset, pid) = match foreground(&pane.tty).await {
             Ok(Some(agent)) => agent,
             Ok(None) => return waiting(),
-            Err(_) => return Some(self.refuse_unreadable(wake, task, false)),
+            Err(_) => return unread(),
         };
         if runtime.tmux.pane_life(&pane.pane_id, pane.terminal_id).await.ok()
             != Some(farcooler_tmux::PaneLife::Live) { return waiting(); }
@@ -108,7 +110,7 @@ impl Watcher {
         // permission decision: the native host owns and authenticates this run's hook connection.
         let idle = match between(preset, pid, Background::None).await {
             Ok(idle) => idle,
-            Err(_) => return Some(self.refuse_unreadable(wake, task, false)),
+            Err(_) => return unread(),
         };
         if !idle {
             let mut queue = CONTEXT.lock().unwrap();
@@ -147,7 +149,7 @@ impl Watcher {
         let prompt = match IdlePrompt::read(&runtime.tmux, &pane.pane_id, pane.terminal_id, &pane.tty, (preset, pid)).await {
             Ok(Some(prompt)) => prompt,
             Ok(None) => return waiting(),
-            Err(_) => return Some(self.refuse_unreadable(wake, task, false)),
+            Err(_) => return unread(),
         };
         match self.service.store.claim_wake(wake) {
             Ok(true) => {},
@@ -157,7 +159,7 @@ impl Watcher {
         match prompt.submit(&text).await {
             Ok(true) => Some(self.settle(wake, Some(task), None)),
             Ok(false) => Some(self.settle(wake, Some(task), Some("Paste left in the engine agent's composer; not sent".into()))),
-            Err(_) => Some(self.refuse_unreadable(wake, task, true)),
+            Err(_) => Some(self.refuse_unreadable(wake, task)),
         }
     }
 }

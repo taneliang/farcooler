@@ -361,7 +361,7 @@ async fn a_command_is_held_through_a_process_read_that_misses_its_deadline() {
     b.doing(agent.id, AgentActivity::Idle).await;
     let pid_file = si.control.with_extension("ps-pid");
     let told = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(10),
         super::STALLED_PS.scope(("args=", pid_file), b.watcher.tell_held_once_for_test(agent.id)),
     )
     .await
@@ -373,11 +373,12 @@ async fn a_command_is_held_through_a_process_read_that_misses_its_deadline() {
     assert!(si.log().contains("COMMAND /init"), "{}", si.log());
 }
 
-/// A process read that keeps missing its deadline is given up at `torn_cap`
-/// as itself, not as `unconfirmable`: the person is told the runner couldn't
-/// read the pane's processes (ov-1576).
+/// A process read that keeps missing its deadline is never given up: past
+/// `torn_cap`, which gives a torn registry up, the message stays held,
+/// nothing typed, and the pane says nothing was lost; the first try that
+/// reads types it (ov-1540).
 #[tokio::test]
-async fn a_process_read_that_keeps_missing_is_given_up_as_unreadable() {
+async fn a_process_read_that_keeps_missing_keeps_the_message_held() {
     let b = board().await;
     b.watcher.with_timing(|t| (t.held_retry, t.torn_cap) = (Duration::from_secs(3600), Duration::from_millis(900)));
     let (agent, si) = idle_claude(&b).await;
@@ -385,27 +386,25 @@ async fn a_process_read_that_keeps_missing_is_given_up_as_unreadable() {
     si.show("working").await;
     b.screen_with(agent.id, "esc to interrupt").await;
     b.doing(agent.id, AgentActivity::Working).await;
+    let _hook = hook_on_submit(&b, &si);
     assert_eq!(b.watcher.compose_into(agent.id, "/init", &[]).await.expect("held"), Turn::During);
     si.show("idle").await;
     b.doing(agent.id, AgentActivity::Idle).await;
     let pid_file = si.control.with_extension("ps-pid");
+    // Each miss is the 2 s deadline: two of them run past `torn_cap`.
     let stalled = async {
-        for _ in 0..20 {
-            if !b.watcher.tell_held_once_for_test(agent.id).await {
-                return;
-            }
+        for _ in 0..2 {
+            assert!(b.watcher.tell_held_once_for_test(agent.id).await, "given up: {:?}", not_sent(agent.id));
         }
     };
     tokio::time::timeout(Duration::from_secs(30), super::STALLED_PS.scope(("args=", pid_file), stalled))
         .await
-        .expect("the hold is given up at the cap");
-    assert!(!b.svc.store.holds_compose(agent.id).unwrap());
+        .expect("each try returns while ps is stalled");
+    assert!(b.svc.store.holds_compose(agent.id).unwrap());
+    assert!(not_sent(agent.id).is_empty(), "{:?}", not_sent(agent.id));
     nothing_typed(&si);
-    let said = not_sent(agent.id);
-    assert!(
-        said.iter().any(|t| t.contains("couldn’t read the agent pane’s processes")),
-        "given up with the wrong reason: {said:?}"
-    );
+    assert!(!b.watcher.tell_held_once_for_test(agent.id).await);
+    assert!(si.log().contains("COMMAND /init"), "{}", si.log());
 }
 
 /// The registry file of the one claude stand-in `si` is.

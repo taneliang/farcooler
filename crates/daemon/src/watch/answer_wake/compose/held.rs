@@ -47,6 +47,14 @@ use crate::watch::{Watcher, now_millis};
 /// than be refused. Never sent to a client: `compose_or_hold` holds it.
 pub(super) const HOLD: &str = "hold";
 
+/// What `compose_locked` refuses with when a read of the pane's processes
+/// missed its deadline before anything was typed: a busy runner's `ps`,
+/// slow, not the agent gone (ov-1540). Held like `HOLD`, and kept held try
+/// after try until a read answers or the person takes it back; never sent
+/// to a client. A miss once something is typed is `process_unreadable`,
+/// which is given up, so nothing is typed twice.
+pub(super) const SLOW_READ: &str = "slow_read";
+
 /// How often a pane's oldest held message tries the gate again.
 pub(crate) const RETRY: Duration = Duration::from_millis(500);
 
@@ -58,24 +66,23 @@ pub(crate) const GIVE_UP_MS: i64 = 4 * 60 * 60 * 1_000;
 /// but doesn't parse: claude's own write caught half-way, most likely. Held
 /// like `HOLD` and tried again, but only for `TORN_FOR` (ov-645), then given
 /// up as `unconfirmable`; a file that is missing or stale is `unconfirmable`
-/// at once. A process read that misses its deadline is tried again for the
-/// same time, then given up as itself (ov-1576).
+/// at once.
 pub(super) const TORN: &str = "torn";
 
-/// How long the registry may read torn, or the pane's processes may read
-/// as unreadable, try after try, before the held message is given up (a torn
-/// registry as `unconfirmable`, a process read as `process_unreadable`): a
-/// write is over in milliseconds, so a file still torn after this is a format
-/// the runner doesn't know, and would otherwise hold a message for
-/// `GIVE_UP_MS`.
+/// How long the registry may read torn, try after try, before the held
+/// message is given up as `unconfirmable`: a write is over in milliseconds,
+/// so a file still torn after this is a format the runner doesn't know, and
+/// would otherwise hold a message for `GIVE_UP_MS`. A slow process read
+/// (`SLOW_READ`) has no such cap: a busy runner stays busy for minutes.
 pub(crate) const TORN_FOR: Duration = Duration::from_secs(10);
 
 /// The gate's refusals that keep a held message held: nothing was typed,
 /// and each passes on its own. Not `unconfirmable`: `session_of` returns it
 /// on a registry read that finds no live claude, and the held message is
-/// then given up. `TORN` and `PROCESS_UNREADABLE` are here for `TORN_FOR`,
-/// which `tell_held_once` counts; at that cap each is given up.
-const STILL_HELD: &[&str] = &[HOLD, TORN, super::super::PROCESS_UNREADABLE, "draft", "typing", "prompt"];
+/// then given up. `TORN` is here for `TORN_FOR`, which `tell_held_once`
+/// counts; at that cap it's given up. Not `process_unreadable`: that is a
+/// read missed after something was typed (`SLOW_READ`).
+const STILL_HELD: &[&str] = &[HOLD, TORN, SLOW_READ, "draft", "typing", "prompt"];
 
 /// The panes with a teller running, each pane's slot, and whether the line
 /// kept across a restart has been picked up.
@@ -87,8 +94,8 @@ pub(crate) struct Tellers {
     /// Panes whose composed message waits in the box for its Enter
     /// (`pending`): a send meanwhile is held behind it.
     pub(super) pending: HashMap<Uuid, super::pending::Waiting>,
-    /// When each pane's registry first read torn, or its processes
-    /// unreadable, in a run of tries that all did (`torn_for`).
+    /// When each pane's registry first read torn, in a run of tries that
+    /// all did (`torn_for`).
     torn_since: HashMap<Uuid, Instant>,
     /// Each pane's parked messages wait on this, which the watcher wakes
     /// when that pane's activity moves (`pending`, "Parked", ov-827).
@@ -123,7 +130,7 @@ impl Watcher {
             return Ok(Turn::During);
         }
         match self.compose_checked(id, raw, images, files).await {
-            Err(DomainError::Conflict { what: HOLD | TORN }) => {
+            Err(DomainError::Conflict { what: HOLD | TORN | SLOW_READ }) => {
                 #[cfg(test)]
                 self.pause_before_hold_for_tests().await;
                 self.hold_composed(id, raw, images, files)?;
@@ -225,22 +232,17 @@ impl Watcher {
             }
             let files: Vec<PathBuf> = hold.files.iter().map(PathBuf::from).collect();
             let mut tried = self.compose_checked(id, &hold.text, &hold.images, &files).await;
-            // A registry caught mid-write, or a process read that missed its
-            // deadline, passes on its own: tried again for `torn_cap`, then
-            // given up (ov-1576: a loaded runner's slow `ps` gave a held
-            // command up as `process_unreadable` at its first miss).
+            // A registry caught mid-write passes on its own: tried again for
+            // `torn_cap`, then given up as `unconfirmable`. A slow process
+            // read (`SLOW_READ`) is only held: a busy runner's `ps` answers
+            // once the load drops (ov-1576, ov-1540).
             let mut capped = false;
-            if matches!(tried, Err(DomainError::Conflict { what: TORN | super::super::PROCESS_UNREADABLE })) {
+            if matches!(tried, Err(DomainError::Conflict { what: TORN })) {
                 if self.torn_for(id, true) >= self.timing().torn_cap {
                     capped = true;
-                    // Only a torn registry becomes `unconfirmable`; a process
-                    // read that kept missing is given up as itself, so the
-                    // pane says the processes couldn't be read.
-                    if matches!(tried, Err(DomainError::Conflict { what: TORN })) {
-                        tried = Err(DomainError::Conflict { what: "unconfirmable" });
-                    }
+                    tried = Err(DomainError::Conflict { what: "unconfirmable" });
                 }
-            } else {
+            } else if !matches!(tried, Err(DomainError::Conflict { what: SLOW_READ })) {
                 self.torn_for(id, false);
             }
             // A given-up run is over: the next message's torn reads count
@@ -357,7 +359,7 @@ pub(crate) fn why_not_sent(agent: &str, text: &str, what: &str) -> String {
         "expired" => format!("Not sent: “{quoted}”. {agent} didn’t take it within 4 hours."),
         "not_running" | "not_an_agent" => format!("Not sent: “{quoted}”. {agent} isn’t running in this pane anymore."),
         "paste_left" | "dialog" => format!("Not sent: “{quoted}”. It didn’t land as typed, so it was left in {agent}’s box."),
-        super::super::PROCESS_UNREADABLE => format!("Not sent: “{quoted}”. The runner couldn’t read the agent pane’s processes. Check the terminal."),
+        super::super::PROCESS_UNREADABLE => format!("Not sent: “{quoted}”. The runner couldn’t read the agent pane’s processes as it typed, so part of it may be in {agent}’s box. Check the terminal."),
         "left_at_shell" => format!("Not sent: “{quoted}”. {agent} quit as it was typed."),
         "stopped" => format!("Not sent: “{quoted}”. You stopped {agent}, so it’s still in {agent}’s box."),
         "stayed_busy" => format!("Not sent: “{quoted}”. {agent} stayed busy, so it’s still in {agent}’s box."),

@@ -77,12 +77,14 @@ async fn multi_line_text_is_sent_once_the_hook_names_it() {
     assert_eq!(si.submitted(), ["fix the flaky test\\nin tests.rs\\n\\nthen land it"], "{}", si.log());
 }
 
-/// A stuck process query must refuse a send before it reaches the pane.
+/// A process read that misses its deadline before anything is typed (a busy
+/// runner's slow `ps`, ov-1540) holds the send rather than refuse it: the
+/// send returns while the read is stalled, nothing is typed, the stuck `ps`
+/// is killed, and the next try, whose read answers, types it once. Each of
+/// the gate's reads in turn: the pane's listing, the agent's arguments, and
+/// on macOS its environment.
 #[tokio::test]
-async fn a_send_to_a_pane_with_an_unreadable_process_is_refused_promptly() {
-    let b = board().await;
-    let (agent, si) = idle_claude(&b).await;
-    let pid_file = si.control.with_extension("ps-pid");
+async fn a_send_through_a_slow_process_read_is_held_then_sent_once_it_reads() {
     let fields = [
         "pid=,ppid=,stat=,comm=",
         "args=",
@@ -90,12 +92,17 @@ async fn a_send_to_a_pane_with_an_unreadable_process_is_refused_promptly() {
         "command=",
     ];
     for field in fields {
+        let b = board().await;
+        b.watcher.with_timing(|t| t.held_retry = Duration::from_secs(3600));
+        let (agent, si) = idle_claude(&b).await;
+        let pid_file = si.control.with_extension("ps-pid");
         let send = b.watcher.compose_into(agent.id, "check the build", &[]);
         let result = tokio::time::timeout(
-            Duration::from_secs(2),
+            Duration::from_secs(10),
             super::STALLED_PS.scope((field, pid_file.clone()), send),
         ).await.expect("send must return while the process query is stalled");
-        assert_eq!(refused(result), "process_unreadable", "{field}");
+        assert_eq!(result.expect("held, not refused"), Turn::During, "{field}");
+        assert!(b.svc.store.holds_compose(agent.id).unwrap(), "{field}: held");
         let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         std::fs::remove_file(&pid_file).unwrap();
         // kill_on_drop requests termination without waiting for a stuck kernel call.
@@ -105,12 +112,19 @@ async fn a_send_to_a_pane_with_an_unreadable_process_is_refused_promptly() {
             }
         }).await.expect("timed-out ps was killed and reaped");
         nothing_typed(&si);
+        // The read answers now: typed once, and nothing is left held.
+        let _hook = hook_on_submit(&b, &si);
+        assert!(!b.watcher.tell_held_once_for_test(agent.id).await, "{field}: {}", si.log());
+        assert_eq!(si.submitted(), ["check the build"], "{field}: {}", si.log());
+        assert!(!b.svc.store.holds_compose(agent.id).unwrap());
     }
 }
 
-/// A task answer has already been recorded when the wake tries to deliver it.
+/// A task answer whose process read misses its deadline is not settled: it
+/// waits, nothing typed, says why it waits, and is typed on the next pass
+/// whose read answers (ov-1540). It was settled "Not delivered" for good.
 #[tokio::test]
-async fn a_task_answer_records_refusal_when_the_agent_process_cannot_be_read() {
+async fn a_task_answer_waits_through_a_slow_process_read_then_is_delivered() {
     let b = board().await;
     let (_, si) = idle_claude(&b).await;
     // Queue it through the current store transaction, and pump under the
@@ -121,12 +135,22 @@ async fn a_task_answer_records_refusal_when_the_agent_process_cannot_be_read() {
     assert!(queued);
     let pid_file = si.control.with_extension("ps-pid");
     tokio::time::timeout(
-        Duration::from_secs(2),
+        Duration::from_secs(10),
         super::STALLED_PS.scope(("args=", pid_file), b.pump()),
     ).await.expect("delivery pass must finish while ps is stalled");
-    assert!(b.pending().is_empty());
-    assert_eq!(b.settled(), ["Not delivered: the runner couldn’t read the agent pane’s processes."]);
+    assert_eq!(b.pending().len(), 1, "still waiting");
+    assert!(b.settled().is_empty(), "{:?}", b.settled());
     nothing_typed(&si);
+    let notes = b.svc.store.notes_for(b.task.id, Some(NoteKind::Progress)).unwrap();
+    assert!(
+        notes.iter().any(|n| n.body.contains("hasn’t read the agent pane’s processes yet, and keeps trying")),
+        "says it's still waiting: {:?}",
+        notes.iter().map(|n| &n.body).collect::<Vec<_>>()
+    );
+    // The read answers now: delivered.
+    b.pump().await;
+    assert!(b.pending().is_empty(), "{}", si.log());
+    assert_eq!(si.submitted().len(), 1, "{}", si.log());
 }
 
 /// The same, with no hook ever saying claude took it: no Sent.

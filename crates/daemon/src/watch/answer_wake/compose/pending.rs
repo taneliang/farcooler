@@ -322,22 +322,33 @@ impl Watcher {
         }
         let agent = held::agent_name(&to.command_preset);
         let gone = |what| Some(held::why_not_sent(agent, &kept.echo, what));
-        let (preset, tty, pid) = match self.proven_agent(&to).await {
-            Ok(proven) => proven,
-            Err(super::super::Held::ProcessUnreadable) => return Err(gone(super::super::PROCESS_UNREADABLE)),
-            Err(_) => return Err(gone("not_running")),
+        // The message is in the box: a busy runner's slow `ps` is tried
+        // again, every `held::RETRY`, for the wait's own time (ov-1540).
+        let left_kept = i64::try_from(self.timing().left_kept.as_millis()).unwrap_or(i64::MAX);
+        let more_time = || now_millis() - kept.queued_at < left_kept;
+        let (preset, tty, pid) = loop {
+            match self.proven_agent(&to).await {
+                Ok(proven) => break proven,
+                Err(super::super::Held::ProcessUnreadable) if more_time() => tokio::time::sleep(held::RETRY).await,
+                Err(super::super::Held::ProcessUnreadable) => return Err(gone(super::super::PROCESS_UNREADABLE)),
+                Err(_) => return Err(gone("not_running")),
+            }
         };
         if pid != kept.pid {
             return Err(gone("agent_restarted"));
         }
         // Its whole wait ran out while the runner was down: nothing was
         // tried, and claude was never read.
-        if now_millis() - kept.queued_at >= i64::try_from(self.timing().left_kept.as_millis()).unwrap_or(i64::MAX) {
+        if !more_time() {
             return Err(gone("runner_down"));
         }
-        let config = registry_turn::config_of(pid).await
-            .map_err(|_| gone(super::super::PROCESS_UNREADABLE))?
-            .ok_or_else(|| gone("not_running"))?;
+        let config = loop {
+            match registry_turn::config_of(pid).await {
+                Ok(config) => break config.ok_or_else(|| gone("not_running"))?,
+                Err(_) if more_time() => tokio::time::sleep(held::RETRY).await,
+                Err(_) => return Err(gone(super::super::PROCESS_UNREADABLE)),
+            }
+        };
         // The pid can come round again; the session it's running can too
         // change (a /clear, a resume). Either way the transcript kept is
         // another conversation's (ov-823, N4).

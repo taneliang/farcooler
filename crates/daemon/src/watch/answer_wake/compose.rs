@@ -326,9 +326,9 @@ impl Watcher {
         if let Err(held) = ready
             && held != super::Held::Busy
         {
-            return Err(DomainError::Conflict { what: held_word(held) });
+            return Err(before_typing(held));
         }
-        let proven = self.proven_tui(to).await.map_err(|held| DomainError::Conflict { what: held_word(held) })?;
+        let proven = self.proven_tui(to).await.map_err(before_typing)?;
         // codex: between turns only, and its own drawn forms (`codex`).
         if proven.preset == "codex" {
             // The watcher can lose codex: under fish, which runs `-c` without
@@ -361,7 +361,7 @@ impl Watcher {
             // Nothing is typed yet: a held message tries again (`held::TORN`).
             Err(Gone::Torn) => return Err(DomainError::Conflict { what: held::TORN }),
             Err(Gone::Nothing) => return Err(DomainError::Conflict { what: "unconfirmable" }),
-            Err(Gone::Unreadable) => return Err(DomainError::Conflict { what: super::PROCESS_UNREADABLE }),
+            Err(Gone::Unreadable) => return Err(DomainError::Conflict { what: held::SLOW_READ }),
         };
         // From here, what can't be typed now is held, not refused (`held`).
         if ready.is_err() && (!busy || self.typed_by_hand_lately(to.id, now_millis())) {
@@ -375,7 +375,7 @@ impl Watcher {
         let witness = match proven.turn {
             Turn::Between => None,
             Turn::During => Some(
-                self.witness(&proven, to, &composed.submitted(&[])).await.map_err(refusal)?.ok_or(DomainError::Conflict { what: held::HOLD })?,
+                self.witness(&proven, to, &composed.submitted(&[])).await.map_err(before_typing)?.ok_or(DomainError::Conflict { what: held::HOLD })?,
             ),
         };
         let from = std::fs::metadata(&transcript).map(|m| m.len()).unwrap_or(0);
@@ -466,7 +466,11 @@ impl Watcher {
             run();
         }
         if first {
-            self.proven_again(to, tty, preset).await?;
+            // Nothing typed yet: a slow read holds the send (`held::SLOW_READ`).
+            self.proven_again(to, tty, preset).await.map_err(|e| match e {
+                DomainError::Conflict { what: super::PROCESS_UNREADABLE } => DomainError::Conflict { what: held::SLOW_READ },
+                e => e,
+            })?;
         } else {
             let agent = foreground_agent(tty).await.map_err(refusal)? == Some(preset);
             if !agent || self.bracketed(to.id).await.is_err() {
@@ -861,6 +865,17 @@ enum Gone {
 
 fn refusal(held: super::Held) -> DomainError {
     DomainError::Conflict { what: held_word(held) }
+}
+
+/// `refusal`, for the gate's reads before anything is typed: a process read
+/// that missed its deadline is `held::SLOW_READ`, which holds the send until
+/// a read answers (ov-1540), rather than `process_unreadable`, which a read
+/// missed once something is typed is.
+fn before_typing(held: super::Held) -> DomainError {
+    match held {
+        super::Held::ProcessUnreadable => DomainError::Conflict { what: held::SLOW_READ },
+        held => refusal(held),
+    }
 }
 
 /// An image's path as pasted: as is, or in single quotes when it has a
