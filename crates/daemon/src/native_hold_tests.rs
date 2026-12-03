@@ -67,23 +67,47 @@ fn pid_in(dir: &Path, name: &str) -> i32 {
     }
     panic!("no {name}");
 }
+/// Ask the hold to stop its group, retrying while it answers `unsettled`: its own wait for the kernel to stop every
+/// member is bounded, and a loaded runner can exceed it. A hold that never stops the group still fails, at the deadline.
+fn stop_settled(socket: &Path) -> Answer {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let answer = ask_blocking(socket, "stop", Duration::from_secs(5));
+        if answer != Answer::Said("unsettled".into()) || std::time::Instant::now() >= deadline { return answer; }
+    }
+}
+fn wait_for_ticks(dir: &Path, count: usize) {
+    for _ in 0..1500 {
+        if ticks(dir) >= count { return; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the job never reached {count} ticks");
+}
+/// The job is signalled by the hold but reaped by init or the runner's reaper, which a loaded host runs late.
+fn wait_for_exit(pid: i32) {
+    for _ in 0..1500 {
+        if job_exited(pid) { return; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the job {pid} did not end with the group");
+}
 fn ticks(dir: &Path) -> usize { std::fs::read(dir.join("ticks")).map_or(0, |t| t.len()) }
 
 #[test]
 fn a_hold_stops_continues_and_ends_its_agents_group() {
     let mut h = hold("/bin/sh -c 'while :; do echo t >> ticks; sleep 0.02; done' & echo $! > job; wait");
     let job = pid_in(h.dir.path(), "job");
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(ask_blocking(&h.socket, "stop", Duration::from_secs(5)), Answer::Said("stopped".into()));
+    // Stop only a job that is demonstrably running; a fixed sleep can end before a loaded runner has run it at all.
+    wait_for_ticks(h.dir.path(), 1);
+    assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
     let at = ticks(h.dir.path());
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(ticks(h.dir.path()), at, "the whole group stopped");
     assert_eq!(ask_blocking(&h.socket, "cont", Duration::from_secs(5)), Answer::Said("continued".into()));
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(ticks(h.dir.path()) > at, "and continued");
+    wait_for_ticks(h.dir.path(), at + 1);
     assert_eq!(ask_blocking(&h.socket, "end", Duration::from_secs(30)), Answer::Said("ended".into()));
     assert!(!h.socket.exists(), "the socket goes once the group is empty");
-    assert!(job_exited(job), "the job ended with the group");
+    wait_for_exit(job);
     assert_eq!(h.child.wait().unwrap().code(), Some(128 + libc::SIGTERM), "the agent's status, as a shell reports it");
     assert_eq!(ask_blocking(&h.socket, "stop", Duration::from_secs(1)), Answer::Gone, "an ended hold stops nothing");
 }
