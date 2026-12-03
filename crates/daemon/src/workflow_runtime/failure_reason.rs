@@ -19,7 +19,7 @@ fn clean(text: &str, max: usize) -> String {
 fn last_lines(text: &str) -> String {
     let text = farcooler_core::activity::strip_ansi(text);
     let lines: Vec<String> = text.lines()
-        .filter_map(|line| line.split('\r').map(|part| clean(part, LINE_CHARS)).filter(|part| !part.is_empty()).last())
+        .filter_map(|line| line.split('\r').map(|part| clean(part, LINE_CHARS)).rfind(|part| !part.is_empty()))
         .collect();
     lines[lines.len().saturating_sub(LAST_LINES)..].iter().map(|line| format!("| {line}")).collect::<Vec<_>>().join("\n")
 }
