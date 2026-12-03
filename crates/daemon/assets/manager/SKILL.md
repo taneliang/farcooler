@@ -152,6 +152,7 @@ subagent end; for codex, or one you stop using, run `agent end <agent>
 --verdict …`. Order Backlog, To Do and slot contenders with `task reorder KEY --before KEY` (or `--after`).
 `task line KEY…` and `task line --build KEY…` move cards to the front. Read slot positions in `workflow get`.
 In a heartbeat, report the engine's `build_disk.warning` from `plan --json` when it is present.
+In a repository with `.config/quarantine.txt`, also run `python3 scripts/quarantine.py --warn` and report each warning.
 For a held build, use the wait reason in its execution text.
 For work that must wait, use `task block` for another task, `task wait --until "2026-10-05 09:00"` or `--after
 release|recurrence|clear-board` for a time or an event, `task wait --park` for

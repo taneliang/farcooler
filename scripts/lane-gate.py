@@ -12,6 +12,10 @@ Provision it with `python3 scripts/gate_sccache.py --install` from the trusted
 gate context. The cache is capped at 20 GiB, disables incremental compilation,
 and leaves target/ per landing. Unset (the default) preserves the old environment.
 
+A quarantine entry within 5 days of its expiry, or past it, is warned about up front and in the summary. Past
+it, the lint fails only a change that touches the quarantined test's crate or .config/quarantine.txt (ov-1546,
+docs/ci/quarantine.md); CI sets no such scope and fails on every expired entry.
+
 A lane that says "gated alone" has to have run every full suite CI will run for
 the paths it touched, under the same wrappers (test-leak-check, tmux-leak-check,
 swift-test-guard, nextest --profile ci). That used to be recalled by hand from
@@ -509,6 +513,23 @@ def rust_impact(repo, inputs):
 # ---------------------------------------------------------------- running
 
 
+def quarantine_scope(repo, files, tmp, ctx, today=None):
+    """Name the changed paths to scripts/quarantine.py, so an expired entry fails only a landing that
+    touches its crate or the list; return the expiry warnings to print (ov-1546). CI never sets this."""
+    script, listing = repo / "scripts/quarantine.py", repo / ".config/quarantine.txt"
+    if not (script.is_file() and listing.is_file()):
+        return []
+    quarantine = load_module("gate_quarantine", script)
+    if not hasattr(quarantine, "notices"):  # --worktree may gate a tree from before ov-1546
+        return []
+    scope = tmp / "quarantine-changed-files.txt"
+    scope.write_text("".join(f"{path}\n" for path in files))
+    ctx["quarantine.changed"] = str(scope)
+    today = today or quarantine.utc_today()
+    entries, _problems = quarantine.parse(listing.read_text(), today, files, repo)  # the lint reports problems
+    return quarantine.notices(entries, today)
+
+
 def wait_for_load(limit=20.0, poll=30):
     hl.wait_for_load(limit, poll)
 
@@ -856,6 +877,10 @@ def base_env(repo, tmp, ctx, strict_leaks=False):
     # lane's. test-leak-check makes those a note, shown in the Result column,
     # unless the lane asks for strict (ov-802).
     env.pop("FC_LEAK_STRICT", None)
+    # Only this gate's own diff scopes the quarantine expiry, never an outer gate's (ov-1546).
+    env.pop("QUARANTINE_CHANGED_FILES", None)
+    if ctx.get("quarantine.changed"):
+        env["QUARANTINE_CHANGED_FILES"] = ctx["quarantine.changed"]
     env["FC_LEAK_SHARED"] = "1"
     if strict_leaks:
         env["FC_LEAK_STRICT"] = "1"
@@ -1048,6 +1073,7 @@ def gate(args):
         return 0
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="lane-gate-", dir=os.environ.get("FARCOOLER_SCRATCH") or None))
     ctx = make_ctx(repo, tmp, args.base)
+    expiring = quarantine_scope(repo, files, tmp, ctx)
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
     landing_policy.workflow_checks(plans, files, Step)
 
@@ -1089,6 +1115,8 @@ def gate(args):
             print(f"  {j}: {', '.join(why) if why else 'always'}{more}")
         if not any(j in HEAVY for j in chosen):
             print("lane-gate: no builds selected")
+    for line in expiring:
+        print(f"lane-gate: {line}", flush=True)
     if args.dry_run:
         if not args.quick_only:
             prepare_build_plan(repo, args, chosen, plans, inputs)
@@ -1155,7 +1183,8 @@ def gate(args):
     finally:
         try:
             if not args.quick_only:
-                print_summary(rows, repo, args.base, logdir, failed, left_out if partial else [], summary_path(repo))
+                print_summary(rows, repo, args.base, logdir, failed, left_out if partial else [], summary_path(repo),
+                              expiring)
             elif not failed:
                 print("lane-gate: quick checks passed", flush=True)
         except OSError as e:  # the table is on screen; only the saved copy needs room
@@ -1398,7 +1427,7 @@ def summary_path(repo):
     return pathlib.Path(out) / SUMMARY_NAME if out else None
 
 
-def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None):
+def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None, expiring=()):
     """Print the summary table and, given `write_to`, save it there with the full HEAD sha it gated.
 
     The file opens with `key: value` lines scripts/gate-summary-check.py reads: head, verdict (ok, partial or
@@ -1412,6 +1441,8 @@ def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None):
     if FLAKY_LINES:
         lines += ["", "### FLAKY tests (each failed in the main run and passed alone on one rerun; the orchestrator files a ticket per line; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
         lines += [f"- {line}" for line in FLAKY_LINES]
+    if expiring:
+        lines += ["", "### Quarantine expiry", ""] + [f"- {line}" for line in expiring]
     note = f" (PARTIAL, NOT A FULL GATE: {', '.join(left_out)} not run by --only/--skip)" if left_out else ""
     if failed:
         last = "lane-gate: FAILED" + note
@@ -1449,9 +1480,11 @@ def self_test():
 
 
 def _self_test():
-    global run_jobs, clean_target_after_pass
+    global run_jobs, clean_target_after_pass, quarantine_scope
     import contextlib
     import io
+    from unittest.mock import patch
+    patch_env = lambda values: patch.dict(os.environ, values)
     failures = []
 
     def expect(what, got, want):
@@ -2233,6 +2266,57 @@ def _self_test():
     expect("the same words from another command", env_gap(Step("wire", "n", "./scripts/x.sh\n"), "git-lfs isn't on PATH"), "")
     expect("a plain test failure", env_gap(gap_step, "assertion failed: left == right"), "")
     expect("a wrangler gap", env_gap(Step("web", "n", "npx wrangler deploy --dry-run --outdir /tmp/w\n"), "The directory specified by assets.directory does not exist: dist"), "wrangler-dry-run-without-dist")
+
+    # A quarantine expiry warns, then fails only a landing that touches its crate or the list (ov-1546). The
+    # gate names the changed paths to the lint; the real script and the real step runner, over a scratch tree.
+    with tempfile.TemporaryDirectory() as t:
+        t = pathlib.Path(t)
+        fx, logs = t / "fx", t / "logs"
+        for directory in (fx / "scripts", fx / ".config", fx / "crates/a", fx / "crates/b", logs):
+            directory.mkdir(parents=True)
+        shutil.copy(ROOT / "scripts/quarantine.py", fx / "scripts/quarantine.py")
+        for name in ("a", "b"):
+            (fx / "crates" / name / "Cargo.toml").write_text(f'[package]\nname = "farcooler-{name}"\n')
+        (fx / ".config/quarantine.txt").write_text("farcooler-a tests::t ov-7 2026-12-06\n")
+        lint = Step("wire", "lint", "python3 scripts/quarantine.py --lint\n")
+        import datetime
+        soon, due = datetime.date(2026, 12, 1), datetime.date(2026, 12, 6)
+        lines = quarantine_scope(fx, ["docs/a.md"], t, {}, today=soon)
+        expect("the landing check warns five days out, naming test, ticket and date",
+               [all(w in line for w in ("warning", "farcooler-a tests::t", "ov-7", "2026-12-06")) for line in lines], [True])
+        expect("... and not six days out", quarantine_scope(fx, [], t, {}, today=datetime.date(2026, 11, 30)), [])
+        expect("a tree with no list has nothing to say", quarantine_scope(t, [], t, {}), [])
+        # The step itself reads the real clock, so its fixture is long expired.
+        (fx / ".config/quarantine.txt").write_text("farcooler-a tests::t ov-7 2000-01-01\n")
+        for changed, passes in ((["crates/b/src/lib.rs"], True), (["crates/a/src/lib.rs"], False),
+                                ([".config/quarantine.txt"], False), (None, False)):
+            scoped = dict(ctx)
+            scoped.pop("quarantine.changed", None)
+            if changed is not None:
+                quarantine_scope(fx, changed, t, scoped, today=due)
+            with patch_env({"QUARANTINE_CHANGED_FILES": str(t / "inherited-from-an-outer-gate")}):
+                env = base_env(fx, t, scoped)
+            result = run_step_safely(lint, fx, env, logs, t)
+            expect(f"an expired entry, change {changed}: the lint step passes", result[3], passes)
+    # The gate itself hands its jobs the scope, prints the warning and keeps it in the summary.
+    seen, real_scope, real_run_jobs3 = {}, quarantine_scope, run_jobs
+    def fake_scope(repo, files, tmp, ctx, today=None):
+        ctx["quarantine.changed"] = "scope"
+        return ["warning: planted quarantine notice"]
+    def see(chosen, plans, rows, repo, tmp, ctx, logdir, args):
+        seen.update(ctx)
+        return False
+    quarantine_scope, run_jobs = fake_scope, see
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            main(["--worktree", str(ROOT), "--base", "HEAD", "--only", "wire", "--no-load-wait", "--keep-target"])
+    finally:
+        quarantine_scope, run_jobs = real_scope, real_run_jobs3
+    said = out.getvalue()
+    expect("the gate's jobs get the changed paths", seen.get("quarantine.changed"), "scope")
+    expect("the gate prints the warning up front and in its summary",
+           (said.count("planted quarantine notice"), "### Quarantine expiry" in said.split("## lane-gate summary")[-1]), (2, True))
 
     for failure in failures:
         print(f"lane-gate self-test: {failure}", file=sys.stderr)

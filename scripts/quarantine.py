@@ -2,6 +2,7 @@
 """A checked-in quarantine list for flaky Rust tests (ov-1229).
 
     scripts/quarantine.py --lint                       # the list is well formed and unexpired (names: see below)
+    scripts/quarantine.py --warn                       # what expires within 5 days or already has (the heartbeat)
     scripts/quarantine.py --lint --source              # ...and every name found by the source scan
     scripts/quarantine.py --lint --inventory FILE      # ...matched against `cargo nextest list --message-format json`
     scripts/quarantine.py --lint --nextest             # ...matched against a live `cargo nextest list`
@@ -27,6 +28,11 @@ reported as "flaky (quarantined)" and the run stays green. A listed test that
 fails every rerun still fails the run, and so does any test that is not listed:
 only the listed ones get a rerun. With an empty list the command runs unchanged.
 
+Expiry (ov-1546). From 5 days before an entry's date, --lint and --warn print a warning naming the test, its
+ticket and the date. On the date it becomes a failure. A landing check names the paths its change touches in the
+file $QUARANTINE_CHANGED_FILES, and then an expired entry fails only a change that touches the test's crate or
+the list itself. With the variable unset, as in CI, every expired entry fails.
+
 Nothing here opens a PR, a branch or a ticket. Adding a line is an ordinary edit.
 """
 import datetime as dt
@@ -42,11 +48,60 @@ import xml.etree.ElementTree as ET
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIST = ROOT / ".config/quarantine.txt"
 RERUNS = 2
+WARN_DAYS = 5
+LIST_PATH = ".config/quarantine.txt"
+# Set by scripts/lane-gate.py to a file of the changed paths, one per line. CI never sets it.
+SCOPE_ENV = "QUARANTINE_CHANGED_FILES"
 TICKET = re.compile(r"^ov-\d+$")
 
 
-def parse(text, today):
-    """(entries, problems) for the file's text. An entry is (binary, test, ticket, expiry, line number)."""
+def crate_dirs(root):
+    """{package name: "crates/<dir>/"} for the repo's crates."""
+    found = {}
+    for manifest in root.glob("crates/*/Cargo.toml"):
+        package = re.search(r'^\[package\][^\[]*?^name\s*=\s*"([^"]+)"', manifest.read_text(), re.S | re.M)
+        if package:
+            found[package.group(1)] = f"crates/{manifest.parent.name}/"
+    return found
+
+
+def blocks(binary, changed, root):
+    """Whether an expired entry for `binary` fails a change of the paths in `changed`; None is strict.
+
+    A crate that can't be found blocks, so a renamed or removed one is never silently excused."""
+    if changed is None or LIST_PATH in changed:
+        return True
+    crate = crate_dirs(root).get(binary.split("::")[0])
+    return crate is None or any(path.startswith(crate) for path in changed)
+
+
+def changed_from_env():
+    """The changed paths of the landing being checked, or None (strict) when nothing names them."""
+    scope = os.environ.get(SCOPE_ENV)
+    return None if not scope else pathlib.Path(scope).read_text().splitlines()
+
+
+def notices(entries, today):
+    """A warning for each entry within WARN_DAYS of its expiry, or past it."""
+    found = []
+    for binary, test, ticket, expiry, _number in entries:
+        left = (dt.date.fromisoformat(expiry) - today).days
+        if left > WARN_DAYS:
+            continue
+        crate = binary.split("::")[0]
+        if left > 0:
+            when = f"expires on {expiry}, in {left} day{'' if left == 1 else 's'}"
+        else:
+            when = f"expired on {expiry}; it fails CI on main and any landing that changes {crate} or {LIST_PATH}"
+        found.append(f"warning: quarantine of {binary} {test} ({ticket}) {when}. "
+                     "Fix the test or renew the entry (docs/ci/quarantine.md).")
+    return found
+
+
+def parse(text, today, changed=None, root=ROOT):
+    """(entries, problems) for the file's text. An entry is (binary, test, ticket, expiry, line number).
+
+    An expired entry is a problem when it blocks `changed` (see blocks)."""
     entries, problems, seen = [], [], set()
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
@@ -69,7 +124,7 @@ def parse(text, today):
             problems.append(f"line {number}: {binary} {test} is listed twice")
             continue
         seen.add((binary, test))
-        if day <= today:
+        if day <= today and blocks(binary, changed, root):
             problems.append(f"line {number}: {binary} {test} expired on {expiry} ({ticket}): fix it and remove the line")
         entries.append((binary, test, ticket, expiry, number))
     return entries, problems
@@ -229,14 +284,18 @@ def unknown(entries, root, inventory=None):
             for binary, test, _ticket, _expiry, number in entries if (binary, test) not in real]
 
 
-def lint(path=LIST, root=ROOT, today=None, inventory=None, source=False):
+def utc_today():
+    return dt.datetime.now(dt.timezone.utc).date()
+
+
+def lint(path=None, root=None, today=None, inventory=None, source=False, changed=None):
     """Problems with the list. Names are matched against `inventory` when there is one.
 
     With no inventory the source scan is only advisory (it cannot see macro-generated tests, `[[test]]`
     paths or `#[path]` in an inline module), so it rejects nothing unless `source=True`: the authoritative
     name check is `run`, which resolves entries against the real inventory before any test runs."""
-    today = today or dt.datetime.now(dt.timezone.utc).date()
-    entries, problems = parse(path.read_text(), today)
+    path, root = path or LIST, root or ROOT
+    entries, problems = parse(path.read_text(), today or utc_today(), changed, root)
     if inventory is None and not source:
         return problems
     return problems + unknown(entries, root, inventory)
@@ -280,14 +339,14 @@ def live_inventory():
     return load_inventory(live=True)
 
 
-def run(command, base=None, entries=None, say=print, inventory=None):
+def run(command, base=None, entries=None, say=print, inventory=None, path=None, root=None, today=None, changed=None):
     """Run a nextest command with the listed tests rerun; return its exit code.
 
     Listed names are first resolved against the real nextest inventory (`inventory`, else a live
     `cargo nextest list`), so a typo or a stale name fails here, where the build exists."""
     base = base if base is not None else (ROOT / ".config/nextest.toml").read_text()
     if entries is None:
-        entries, problems = parse(LIST.read_text(), dt.datetime.now(dt.timezone.utc).date())
+        entries, problems = parse((path or LIST).read_text(), today or utc_today(), changed, root or ROOT)
         if problems:
             raise ValueError("; ".join(problems))
     junit = os.environ.get("GATE_JUNIT")  # scripts/gate-flaky.py wants the JUnit report even with nothing listed
@@ -312,26 +371,44 @@ def run(command, base=None, entries=None, say=print, inventory=None):
         return rc
 
 
-def main(argv):
+def warn(today):
+    """The heartbeat's check: print what is due or past due. It fails only on a list it cannot read."""
+    # changed=[] leaves expiry to the notices and keeps the form problems.
+    entries, problems = parse(LIST.read_text(), today, [], ROOT)
+    for line in notices(entries, today):
+        print(f"quarantine: {line}")
+    broken = [p for p in problems if " expired on " not in p]
+    for problem in broken:
+        print(f"quarantine: {problem}", file=sys.stderr)
+    return 1 if broken else 0
+
+
+def main(argv, today=None):
+    today = today or utc_today()
+    if argv[:1] == ["--warn"]:
+        return warn(today)
     if argv[:1] == ["--lint"]:
         rest = argv[1:]
         file = rest[rest.index("--inventory") + 1] if "--inventory" in rest and rest.index("--inventory") + 1 < len(rest) else None
         try:
-            problems = lint(inventory=load_inventory(file, "--nextest" in rest), source="--source" in rest)
+            changed = changed_from_env()
+            problems = lint(today=today, inventory=load_inventory(file, "--nextest" in rest), source="--source" in rest,
+                            changed=changed)
+            due = notices(parse(LIST.read_text(), today, changed, ROOT)[0], today)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            print(f"quarantine: cannot read the test inventory: {error}", file=sys.stderr)
+            print(f"quarantine: cannot read the list, the change or the test inventory: {error}", file=sys.stderr)
             return 1
         if "--source" not in rest and not (file or "--nextest" in rest or os.environ.get("QUARANTINE_INVENTORY")):
             print("quarantine: no inventory, so names are checked when the tests run (`run`), not here; --source scans source", file=sys.stderr)
-        for problem in problems:
-            print(f"quarantine: {problem}", file=sys.stderr)
+        for line in due + problems:
+            print(f"quarantine: {line}", file=sys.stderr)
         return 1 if problems else 0
     if argv[:1] == ["run"]:
         command = argv[1:]
         command = command[1:] if command[:1] == ["--"] else command
         try:
-            return run(command)
-        except ValueError as error:
+            return run(command, today=today, changed=changed_from_env())
+        except (OSError, ValueError) as error:
             print(f"quarantine: {error}", file=sys.stderr)
             return 1
     print(__doc__, file=sys.stderr)

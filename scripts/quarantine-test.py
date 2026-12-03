@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test for scripts/quarantine.py (ov-1229): the lint, and real nextest runs of a scratch crate."""
+"""Self-test for scripts/quarantine.py (ov-1229): the lint, expiry (ov-1546), and real nextest runs of a scratch crate."""
 import contextlib
 import datetime as dt
 import importlib.util
@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("quarantine", HERE / "quarantine.py")
@@ -40,6 +41,107 @@ mod tests {
     fn fails_unlisted() { panic!("unlisted"); }
 }
 """
+
+
+class Expiry(unittest.TestCase):
+    """The deadline, with the clock passed in (ov-1546): a warning from 5 days out, then a block scoped to the change."""
+    DAY = dt.date(2026, 12, 6)
+    LINE = "farcooler-x tests::real ov-7 2026-12-06\n"
+
+    def setUp(self):
+        self.root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        for name in ("x", "y"):
+            (self.root / "crates" / name).mkdir(parents=True)
+            (self.root / "crates" / name / "Cargo.toml").write_text(f'[package]\nname = "farcooler-{name}"\n')
+        self.listing = self.root / "quarantine.txt"
+        self.listing.write_text(self.LINE)
+
+    def lint(self, today, changed=None):
+        return q.lint(self.listing, self.root, today, changed=changed)
+
+    def main(self, argv, today, changed=None):
+        env = {k: v for k, v in os.environ.items() if k not in (q.SCOPE_ENV, "QUARANTINE_INVENTORY")}
+        if changed is not None:
+            scope = self.root / "changed.txt"
+            scope.write_text("".join(f"{path}\n" for path in changed))
+            env[q.SCOPE_ENV] = str(scope)
+        out = io.StringIO()
+        with patch.dict(os.environ, env, clear=True), patch.object(q, "LIST", self.listing), \
+                patch.object(q, "ROOT", self.root), contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+            rc = q.main(argv, today=today)
+        return rc, out.getvalue()
+
+    def test_a_warning_starts_five_days_before_and_names_test_ticket_and_date(self):
+        for argv in (["--warn"], ["--lint"]):
+            with self.subTest(argv=argv):
+                self.assertNotIn("warning", self.main(argv, self.DAY - dt.timedelta(days=6))[1])
+                for days in (5, 1):
+                    rc, out = self.main(argv, self.DAY - dt.timedelta(days=days))
+                    self.assertEqual(rc, 0, out)
+                    for word in ("warning", "farcooler-x tests::real", "ov-7", "2026-12-06", f"in {days} day"):
+                        self.assertIn(word, out)
+
+    def test_the_heartbeat_keeps_warning_after_expiry_and_exits_clean(self):
+        rc, out = self.main(["--warn"], self.DAY + dt.timedelta(days=2))
+        self.assertEqual(rc, 0, out)
+        for word in ("warning", "farcooler-x tests::real", "ov-7", "expired on 2026-12-06"):
+            self.assertIn(word, out)
+
+    def test_the_heartbeat_still_reports_a_malformed_list(self):
+        self.listing.write_text("nonsense\n")
+        rc, out = self.main(["--warn"], self.DAY)
+        self.assertEqual(rc, 1)
+        self.assertIn("field", out)
+
+    def test_an_expired_entry_passes_a_change_that_leaves_its_crate_and_the_list_alone(self):
+        for changed in ([], ["crates/y/src/lib.rs", "docs/a.md"], ["crates/xy/src/lib.rs"]):
+            with self.subTest(changed=changed):
+                self.assertEqual(self.lint(self.DAY, changed), [])
+                rc, out = self.main(["--lint"], self.DAY, changed)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("warning", out)
+                self.assertIn("expired on 2026-12-06", out)
+
+    def test_an_expired_entry_fails_a_change_to_its_crate_or_to_the_list(self):
+        for changed in (["crates/x/src/lib.rs"], ["crates/x/tests/gone.rs", "docs/a.md"], [".config/quarantine.txt"]):
+            with self.subTest(changed=changed):
+                self.assertTrue(any("expired" in p for p in self.lint(self.DAY, changed)))
+                self.assertEqual(self.main(["--lint"], self.DAY, changed)[0], 1)
+
+    def test_a_crate_that_cannot_be_found_blocks(self):
+        self.listing.write_text("farcooler-gone::bin/g tests::real ov-7 2026-12-06\n")
+        self.assertTrue(any("expired" in p for p in self.lint(self.DAY, ["docs/a.md"])))
+
+    def test_scoping_never_excuses_a_malformed_line(self):
+        self.listing.write_text(self.LINE + "nonsense\n")
+        self.assertTrue(any("field" in p for p in self.lint(self.DAY, [])))
+
+    def test_ci_on_main_is_strict(self):
+        # No scope, which is how CI runs it: expired is a failure whatever changed.
+        self.assertTrue(any("expired" in p for p in self.lint(self.DAY)))
+        self.assertEqual(self.main(["--lint"], self.DAY)[0], 1)
+        for workflow in (q.ROOT / ".github/workflows").glob("*.yml"):
+            self.assertNotIn(q.SCOPE_ENV, workflow.read_text(), workflow.name)
+
+    def test_a_scope_file_that_cannot_be_read_fails(self):
+        with patch.dict(os.environ, {q.SCOPE_ENV: str(self.root / "absent")}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(q.main(["--lint"], today=self.DAY - dt.timedelta(days=30)), 1)
+
+    def test_run_follows_the_same_scope(self):
+        # `run` is the other place an expired entry stops a landing. A list it refuses never reaches the command.
+        for changed, refused in ((None, True), (["crates/x/src/lib.rs"], True), (["crates/y/src/lib.rs"], False)):
+            with self.subTest(changed=changed):
+                try:
+                    q.run(["true"], base="", path=self.listing, root=self.root, today=self.DAY, changed=changed)
+                    error = ""
+                except ValueError as caught:
+                    error = str(caught)
+                # Past the expiry check, "true" is refused only for not being a nextest command.
+                self.assertEqual("expired" in error, refused, error)
+                if not refused:
+                    self.assertIn("expected cargo nextest run", error)
 
 
 class Lint(unittest.TestCase):
@@ -146,7 +248,7 @@ class Lint(unittest.TestCase):
 
     def test_the_checked_in_list_is_clean(self):
         # Whatever the list holds, it must be valid today. It may be empty or hold entries.
-        self.assertEqual(q.lint(), [])
+        self.assertEqual(q.lint(changed=q.changed_from_env()), [])
 
     def test_the_real_tree_is_read_like_nextest(self):
         real = q.real_tests(q.ROOT)
@@ -209,6 +311,26 @@ class Nextest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(len(out), 1)
         self.assertIn("flaky (quarantined): scratch tests::fails_once", out[0])
+
+    def test_an_expired_entry_that_does_not_block_still_gets_its_reruns(self):
+        # ov-1546: a landing that passes with the warning must not then fail on the flake itself.
+        root = pathlib.Path(tempfile.mkdtemp(dir=self.dir))
+        (root / "crates/s").mkdir(parents=True)
+        (root / "crates/s/Cargo.toml").write_text('[package]\nname = "scratch"\n')
+        (root / "list").write_text("scratch tests::fails_once ov-1 2026-11-01\n")
+        os.environ["QUARANTINE_STATE"] = str(root)
+        listed = subprocess.run(["cargo", "nextest", "list", "--message-format", "json"], cwd=self.dir,
+                                capture_output=True, text=True, check=True).stdout
+        cwd, out = os.getcwd(), []
+        os.chdir(self.dir)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = q.run(["cargo", "nextest", "run", "--profile", "ci", "-E", "test(fails_once)"],
+                           base="[profile.ci]\nfail-fast = false\n", say=out.append, path=root / "list", root=root,
+                           today=TODAY, changed=["docs/a.md"], inventory=q.inventory_tests(listed))
+        finally:
+            os.chdir(cwd)
+        self.assertEqual((rc, len(out)), (0, 1))
 
     def test_listed_test_failing_every_rerun_still_fails(self):
         rc, out = self.go(["tests::fails_always"], "test(fails_always)")
