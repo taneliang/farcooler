@@ -511,6 +511,8 @@ describe('registering a runner', () => {
         id: made.body.runner,
         name: 'Laptop',
         createdAt: expect.any(Number),
+        // Registered by the app, not by `farcooler runner connect`.
+        connectedFrom: null,
         lastSeenAt: null,
         version: null,
         owner: 'alice',

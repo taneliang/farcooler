@@ -51,7 +51,7 @@ export async function runnerKey(install: string): Promise<string> {
 
 const INSTALL = /^[A-Za-z0-9-]{1,64}$/
 
-interface Proven {
+export interface Proven {
   account: string
   team: string
   install: string
@@ -340,6 +340,12 @@ export async function register(env: Env, p: Proven): Promise<Response> {
 export async function claimRunner(request: Request, env: Env): Promise<Response> {
   const p = await proven(request, env, 'claim')
   if (p instanceof Response) return p
+  return await claim(env, p)
+}
+
+/// [`claimRunner`] once the proof is checked: also `farcooler runner connect
+/// --claim` (`connect.ts`), whose proof is a claim signed by the same key.
+export async function claim(env: Env, p: Proven): Promise<Response> {
   const existing = await env.DB.prepare(`SELECT id, team_id, install_key FROM runners WHERE runner_key_fingerprint = ?`)
     .bind(p.key.fingerprint)
     .first<{ id: string; team_id: string; install_key: string }>()
@@ -460,7 +466,7 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
 
   const [runners, roles, invited] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT n.id, n.name, n.created_at, d.last_seen_at, d.version FROM runners n
+      `SELECT n.id, n.name, n.created_at, n.connected_from, d.last_seen_at, d.version FROM runners n
        LEFT JOIN daemons d ON d.id = n.daemon_id
        WHERE n.team_id = ? ORDER BY n.name, n.created_at`,
     ).bind(found.team.id),
@@ -488,7 +494,7 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
   for (const row of invited.results as Invited[]) {
     invitations.set(row.runner_id, [...(invitations.get(row.runner_id) ?? []), row])
   }
-  type Runner = { id: string; name: string; created_at: number; last_seen_at: number | null; version: string | null }
+  type Runner = { id: string; name: string; created_at: number; connected_from: string | null; last_seen_at: number | null; version: string | null }
   return json({
     runners: (runners.results as Runner[]).map(n => {
       const people = byRunner.get(n.id) ?? []
@@ -497,6 +503,10 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
         id: n.id,
         name: n.name,
         createdAt: n.created_at,
+        // Where `farcooler runner connect` was run from, as Cloudflare
+        // reported it (ov-1612), so the page can say so beside Remove. Null
+        // for a runner added any other way.
+        connectedFrom: n.connected_from,
         lastSeenAt: n.last_seen_at,
         version: n.version,
         owner: owner ? owner.account_id : null,
