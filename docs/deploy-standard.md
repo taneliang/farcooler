@@ -23,7 +23,8 @@ Three ways in are in scope:
    every repository secret, because a branch can edit the workflow file it
    runs. `workflow_dispatch` runs the workflow file from the ref it is given.
 2. **An agent on the runner.** Agents run as the runner's Unix user. Whatever
-   that user's keychain and dotfiles hold, every agent holds: today that is a
+   that user's keychain and dotfiles hold, every agent holds: today that is
+   the owner's GitHub SSH key (which pushes workflow files and `main`), a
    full-scope `gh` login and a `wrangler login` with Workers write.
 3. **A leaked token.** It should do one job, be named so the audit log says
    which one, and be revocable without breaking the others.
@@ -50,10 +51,14 @@ Three ways in are in scope:
   review station, and CI's gates run on it.
 - A ruleset on `main` refuses deletion and force-pushes and requires linear
   history.
-- The credential agents use to push cannot change `.github/workflows/**`.
-  GitHub enforces this: a token without the Workflows permission cannot push
-  a commit that touches a workflow file. A deploy workflow changes only when
-  the owner pushes it.
+- No credential an agent can reach can change `.github/workflows/**`: not
+  the one `git push` uses, and not any other on the runner's Unix user. That
+  covers SSH keys and git credential helpers, not only `gh`. GitHub enforces
+  it for one kind of credential only: a token without the Workflows
+  permission cannot push a commit that touches a workflow file. An SSH key on
+  the owner's account, and a deploy key with write access, push workflow
+  files freely, so neither may be on the runner. A deploy workflow changes
+  only when the owner pushes it, from somewhere agents don't run.
 
 ### 3. Stable and preview wait for the owner
 
@@ -103,10 +108,15 @@ Tokens are created with an expiry of one year at most and replaced before it.
 
 - The runner's Unix user holds no Cloudflare credential: no `wrangler login`,
   no `CLOUDFLARE_API_TOKEN` in a dotfile or keychain item.
-- Its GitHub credential is a fine-grained token for this repository only:
-  Contents, Pull requests, Issues and Actions read and write; Metadata read.
-  It has no Workflows, Administration, Environments, Secrets, Variables or
-  Deployments permission.
+- Its only GitHub credential is a fine-grained token for the repositories
+  the runner works in: Contents, Pull requests, Issues and Actions read and
+  write; Metadata read. It has no Workflows, Administration, Environments,
+  Secrets, Variables or Deployments permission.
+- Git reaches GitHub over HTTPS with that token, through `gh` as the only
+  credential helper for `github.com` (`gh auth setup-git`). No SSH key on
+  the runner is registered on the owner's GitHub account, no repository has
+  a deploy key, and the system `osxkeychain` helper holds no `github.com`
+  entry.
 - The owner's full GitHub session lives in the browser, not in the runner's
   `gh`.
 - Worker secrets (`wrangler secret put`) are set by the owner in the

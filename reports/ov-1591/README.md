@@ -32,13 +32,20 @@ values are left out on purpose.
 4. **Main isn't protected.** No branch protection and no rulesets: force-push
    and deletion of `main` are allowed.
 5. **Every agent holds the owner's deploy power.** Agents run as the runner's
-   Unix user, which has a `gh` login with the `repo` and `workflow` scopes and
-   a `wrangler login` (OAuth with a refresh token) whose scopes include
-   `workers_scripts:write`, `d1:write`, `workers_routes:write` and
-   `ssl_certs:write`. The engine refuses `wrangler deploy` inside a published
+   Unix user, which holds three credentials:
+   - an SSH key (`~/.ssh/github_ed25519`) registered on the owner's GitHub
+     account, which is how `git push` reaches GitHub (`origin` is
+     `git@github.com:taneliang/farcooler.git`);
+   - a `gh` login with the `repo` and `workflow` scopes;
+   - a `wrangler login` (OAuth with a refresh token) whose scopes include
+     `workers_scripts:write`, `d1:write`, `workers_routes:write` and
+     `ssl_certs:write`.
+
+   The SSH key can push anything the owner can, workflow files and `main`
+   included. The engine refuses `wrangler deploy` inside a published
    workflow's gate commands (ov-1201), but an agent's own shell can run
    `npx wrangler deploy` or `gh workflow run relay.yml -f environment=stable`
-   directly.
+   directly, or push an edited deploy workflow to `main` over SSH.
 6. **No rollback step, and the audit trail is thin.** No workflow can roll a
    Worker back. Deploys don't tag the Worker version with the commit, and
    with no environments GitHub keeps no deployment records, only run logs
@@ -91,6 +98,8 @@ Notes:
 | Credential | Where it lives | What it can deploy | Who can use it |
 | --- | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` (one token) | GitHub repository secret, set Aug 15 | Whatever its permission groups allow, which GitHub can't show. At least: every Worker, every channel, D1 migrations, R2 writes, analytics reads | Any workflow run on any ref of this repository: anyone who can push a branch or dispatch a workflow |
+| The owner's SSH key `~/.ssh/github_ed25519` (`ssh -T git@github.com` answers "Hi taneliang") | Runner's Unix user; `~/.ssh/config` maps `github.com` to it. Without `IdentitiesOnly`, ssh also offers the default keys (`~/.ssh/id_rsa` exists), so any of those registered on the account counts too | Everything the owner's account can push: `main` directly, tags, and `.github/workflows/**` (GitHub's workflow-file check applies to tokens, not to SSH keys). So: edit a deploy workflow on `main`, which then runs with that channel's token | The owner, **and every agent the runner starts**. This is how every agent's `git push` reaches GitHub today |
+| git's `osxkeychain` credential helper | Xcode's system git config (`credential.helper osxkeychain`); any `github.com` entry it holds is in the runner user's login keychain | Whatever credential it holds for `https://github.com`. Not read (reading it would print it). `origin` is SSH today, so it is used only by an HTTPS remote | The owner, and every agent the runner starts |
 | The owner's `gh` login (`repo`, `workflow`, `gist`, `read:org`) | macOS keychain of the runner's Unix user | Push to main, push branches with changed workflows, dispatch any workflow on any ref, change settings and secrets (admin) | The owner, **and every agent the runner starts** |
 | A `wrangler login` (OAuth, with refresh token) | `~/.wrangler/config/default.toml` of the runner's Unix user | Scopes include `workers_scripts:write`, `workers_routes:write`, `d1:write`, `ssl_certs:write`, `pages:write`, `workers_kv:write`, `queues:write`, `ai:write`: deploy or delete any Worker and migrate any D1 database in the account, from the laptop | The owner, **and every agent the runner starts** |
 | Cloudflare dashboard members | Cloudflare | Everything their role allows | Not checked: reading Cloudflare's member list needs a credential this lane shouldn't use. See checklist item 1 |
@@ -128,8 +137,11 @@ is for `wrangler secret list` to say (checklist item 1):
 - The site's `ANALYTICS_TOKEN` is a plain variable in `wrangler.toml`: it is
   the public Web Analytics beacon token, published in every page by design.
 
-**On the runner's Unix user:** the `gh` keychain login and
-`~/.wrangler/config/default.toml`, as above.
+**On the runner's Unix user:** the SSH key `~/.ssh/github_ed25519` (and any
+default key ssh also offers), whatever `github.com` entry the `osxkeychain`
+git helper holds, the `gh` keychain login and
+`~/.wrangler/config/default.toml`, as above. The repository has no deploy
+keys.
 
 ## The standard
 
@@ -139,8 +151,9 @@ short:
 1. Deploys run only in CI, only from `main` (or a tag `promote.yml` cut from
    it), canary included. Each deploy job declares an environment whose branch
    policy admits only `main`.
-2. Main is protected (no force-push, no deletion), and the credential agents
-   push with cannot change workflow files.
+2. Main is protected (no force-push, no deletion), and no credential an
+   agent can reach (SSH key, git credential helper or `gh` login) can change
+   workflow files.
 3. Stable and preview wait for the owner's approval, which agents' credential
    cannot give. Canary and local deploy on landing.
 4. One Cloudflare token per service and channel, in that environment, with
@@ -150,7 +163,9 @@ short:
    from uploading the stable relay. What bounds it is rule 2. A second
    Cloudflare account for stable would, at the cost of canary and preview
    hostnames (and their passkeys); the standard explains why that waits.
-5. No standing deploy credential on the runner.
+5. No standing deploy credential on the runner, and no GitHub credential on
+   it beyond one fine-grained token without the Workflows permission: no SSH
+   key on the owner's account, no deploy key.
 6. An audit trail: GitHub deployment records, Worker versions tagged with the
    commit and the run, Cloudflare's audit log naming the token.
 7. A rollback step in CI, behind the same approval.
@@ -161,8 +176,8 @@ short:
 
 In order: each step leaves deploys working. Items marked **owner** change a
 token, secret or setting and stay yours. Items marked **lane** are code
-changes a lane can make; because they edit workflow files, after step 6 you
-push them (or approve them before then).
+changes a lane can make. They edit workflow files, which after step 7 only
+you can push; step 4 comes before it, so it lands the usual way.
 
 All commands assume:
 
@@ -315,35 +330,92 @@ stable and preview deploys wait for your approval on GitHub. That replaces
 "deploy the relay anytime" (Oct 15) with "start it anytime; it goes when you
 approve".
 
+It also changes how git reaches GitHub. Today every `git push` goes over SSH
+with your account's key, and that key can push workflow files: GitHub only
+checks the Workflows permission on tokens. So the runner moves to HTTPS with
+a fine-grained token, and your SSH key comes off your GitHub account. The
+options, and which one holds:
+
+| Push credential on the runner | Can it change `.github/workflows/**`? | Holds? |
+| --- | --- | --- |
+| Your SSH key (today) | Yes: it is your account | No |
+| A repository deploy key with write access | Yes: deploy keys aren't checked for the Workflows permission, and can push `main` | No |
+| HTTPS with a fine-grained token, no Workflows permission, as git's only `github.com` helper | No: GitHub refuses the push | **Yes, use this** |
+
 - [ ] Drop the Cloudflare login: `npx wrangler logout`. From now on, set a
       Worker secret in the dashboard (**Workers & Pages → the Worker →
       Settings → Variables and Secrets**).
 - [ ] Create a fine-grained token at
-      <https://github.com/settings/personal-access-tokens/new>: this
-      repository only; Contents, Pull requests, Issues, Actions: read and
-      write; Metadata: read; nothing else (no Workflows, Administration,
-      Environments, Secrets, Variables, Deployments). Expiry within a year.
+      <https://github.com/settings/personal-access-tokens/new>. Repository
+      access: this repository, plus any other repository the runner pushes
+      to (its other workspaces lose SSH push too, below). Permissions:
+      Contents, Pull requests, Issues, Actions: read and write; Metadata:
+      read; nothing else (no Workflows, Administration, Environments,
+      Secrets, Variables, Deployments). Expiry within a year.
 - [ ] Switch the runner's `gh` to it, so the keychain no longer holds your
-      full login:
+      full login, and make `gh` git's credential helper for `github.com`:
 
   ```sh
   gh auth logout -h github.com -u taneliang
-  gh auth login -h github.com   # choose "Paste an authentication token"
+  gh auth login -h github.com   # choose HTTPS, then "Paste an authentication token"
+  gh auth setup-git -h github.com
   ```
 
-  Keep your full GitHub session in the browser, where you approve deploys.
-- [ ] Check each refusal (these should fail):
+  `setup-git` writes an empty `credential.https://github.com.helper` first,
+  which turns off the system `osxkeychain` helper for `github.com`, then adds
+  `gh`. Keep your full GitHub session in the browser, where you approve
+  deploys.
+- [ ] Remove any `github.com` password or token the keychain helper still
+      holds (prints nothing):
+
+  ```sh
+  printf 'protocol=https\nhost=github.com\n\n' | git credential-osxkeychain erase
+  ```
+
+- [ ] Move every repository the runner works in from SSH to HTTPS. Worktrees
+      share their main checkout's config, so once per repository:
+
+  ```sh
+  git -C <main checkout> remote set-url origin https://github.com/taneliang/farcooler.git
+  git -C <main checkout> remote -v      # repeat for each repository still showing git@github.com:
+  ```
+
+- [ ] Take your SSH keys off your GitHub account. List this Mac's public key
+      fingerprints (public halves only):
+
+  ```sh
+  for f in ~/.ssh/*.pub; do ssh-keygen -lf "$f"; done
+  ```
+
+  Then at <https://github.com/settings/keys> delete every **authentication**
+  key whose fingerprint is in that list: `github_ed25519` for certain, and
+  `id_rsa` if it is there, because ssh offers default keys too. Use the
+  browser: `gh ssh-key delete` needs the `admin:public_key` scope, which the
+  runner's login shouldn't get. Then delete the `Host github.com` block from
+  `~/.ssh/config`.
+- [ ] From now on, push a workflow change from the GitHub web editor, or
+      from a machine or macOS user that agents don't run as. Not from a
+      second key on this user: a key that needs a touch (`ed25519-sk`) still
+      lets an agent ask for a touch that looks like yours.
+- [ ] Check each refusal, from the main checkout with a clean tree:
 
   ```sh
   test -e ~/.wrangler/config/default.toml && echo "STILL LOGGED IN" || echo "no wrangler login"
-  gh api -X PUT "repos/$R/environments/probe"          # expect 403
-  gh secret list -R "$R"                               # expect 403
-  git switch -c ov-1591-probe && date > .github/workflows/.probe && git add .github/workflows/.probe \
-    && git commit -m probe && git push origin ov-1591-probe   # expect "refusing to allow ... workflow"
+  ssh -T git@github.com                     # expect "Permission denied (publickey)"
+  git remote get-url --push origin          # expect https://github.com/taneliang/farcooler.git
+  gh api -X PUT "repos/$R/environments/probe"   # expect 403
+  gh secret list -R "$R"                        # expect 403
+  git switch -c ov-1591-probe
+  echo '# probe' > .github/workflows/probe.yml && git add .github/workflows/probe.yml && git commit -m probe
+  git push origin ov-1591-probe                 # what agents run: expect "refusing to allow ... workflow"
+  git push "https://github.com/$R.git" ov-1591-probe   # over the token, named explicitly: the same refusal
+  git push "git@github.com:$R.git" ov-1591-probe       # over SSH: expect "Permission denied (publickey)"
   git switch - && git branch -D ov-1591-probe
   ```
 
-  If any of these succeeds, the token has a permission it shouldn't.
+  If any of these succeeds, a credential on the runner can still do what it
+  shouldn't: delete the probe branch (`git push origin --delete
+  ov-1591-probe`) and find which one.
 
 ### 8. Owner, once a year: rotate
 
