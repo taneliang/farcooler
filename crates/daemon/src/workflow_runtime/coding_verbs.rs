@@ -608,6 +608,12 @@ impl Exec {
     /// The run facts are the configured workflow's: that is the run a CI policy reruns. A retry in any
     /// required workflow can defer settlement. `None` means the provider answered and found no configured run.
     async fn ci_poll(&self, binding: &Binding, sha: &str, poll: u32, cancel: &tokio::sync::watch::Receiver<bool>) -> Result<Option<CiObservation>> {
+        self.ci_poll_following(binding, sha, poll, true, cancel).await
+    }
+    /// `ci_poll`, optionally without asking whether our retry workflow is about to rerun a failure: each time
+    /// that asks, it keeps a receipt.
+    async fn ci_poll_following(&self, binding: &Binding, sha: &str, poll: u32, follow_retry: bool,
+        cancel: &tokio::sync::watch::Receiver<bool>) -> Result<Option<CiObservation>> {
         let config = self.coding.as_ref().ok_or(Error::Refused("missing coding config"))?;
         let also = match &binding.effect.kind {
             EffectKind::Execute(StageKind::AwaitCi) => match binding.effect.operation.arguments.get(4) {
@@ -616,10 +622,10 @@ impl Exec {
             },
             _ => Vec::new(),
         };
-        let Some(mut observed) = self.ci_look(binding, sha, poll, &config.ci.workflow, 0, cancel).await? else { return Ok(None) };
+        let Some(mut observed) = self.ci_look(binding, sha, poll, &config.ci.workflow, 0, follow_retry, cancel).await? else { return Ok(None) };
         observed.required.push(CiCheck { workflow: config.ci.workflow.clone(), status: observed.status, run: observed.run.clone(), failure_conclusion: observed.failure_conclusion });
         for (index, name) in also.iter().enumerate() {
-            if let Some(other) = self.ci_look(binding, sha, poll, name, index + 1, cancel).await? {
+            if let Some(other) = self.ci_look(binding, sha, poll, name, index + 1, follow_retry, cancel).await? {
                 observed.required.push(CiCheck { workflow: name.clone(), status: other.status, run: other.run, failure_conclusion: other.failure_conclusion });
                 observed.retry_pending |= other.retry_pending;
             }
@@ -631,7 +637,8 @@ impl Exec {
     /// `FARCOOLER_CI_WORKFLOW`, and writes a receipt. A hook that fails couldn't say (`Unknown`); one that succeeds and
     /// writes nothing found no run (`None`). A receipt about something else is an error. Only the configured workflow
     /// (`index` 0) follows a CI retry's exact run; the others look for their newest run on `sha`.
-    async fn ci_look(&self, binding: &Binding, sha: &str, poll: u32, workflow: &str, index: usize,
+    #[allow(clippy::too_many_arguments)] // One look's identity, and how far to follow it.
+    async fn ci_look(&self, binding: &Binding, sha: &str, poll: u32, workflow: &str, index: usize, follow_retry: bool,
         cancel: &tokio::sync::watch::Receiver<bool>) -> Result<Option<CiObservation>> {
         let config = self.coding.as_ref().ok_or(Error::Refused("missing coding config"))?;
         // The configured workflow keeps the names it always had.
@@ -668,7 +675,7 @@ impl Exec {
                     .filter(FailedStep::valid).collect() });
         if facts.as_ref().is_some_and(|r| !r.valid()) { return Err(Error::Refused("invalid CI run facts")); }
         let attempt = facts.as_ref().map(|r| u64::from(r.attempt));
-        let pending = config.ci.command.environment.get("CI_GH").is_some_and(|p| Path::new(p).is_absolute())
+        let pending = follow_retry && config.ci.command.environment.get("CI_GH").is_some_and(|p| Path::new(p).is_absolute())
             && crate::ci_watch::retry_pending(&run, attempt, self.clock_ms().div_euclid(1000), |path| async move {
                 use crate::ci_watch::RetryRead;
                 let endpoint = format!("repos/{}/{path}", config.ci.repository);

@@ -351,7 +351,8 @@ pub struct Runtime {
     /// Whether a sweep has cleared the trees an earlier daemon left half deleted (ov-1084).
     trees_recovered: bool,
     next_join_refresh: Option<tokio::time::Instant>,
-    /// When a red main's CI was last read again (ov-1618).
+    /// When red mains are next checked for, and when their CI was last read again (ov-1618).
+    next_main_check: Option<tokio::time::Instant>,
     last_main_look: Option<tokio::time::Instant>,
     cleanup_started: Option<tokio::time::Instant>,
     /// Runs on a deleted board whose cancel the engine refused, so the sweep asks once and not on every pass: each
@@ -485,7 +486,7 @@ impl Runtime {
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
             exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root)?)), root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
                 seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, open_file_checks: None },
-            notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, last_main_look: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
+            notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, next_main_check: None, last_main_look: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
             _writer: writer, _repository_writer: repository_writer, _landing_writer: landing_writer };
         runtime.validate_native_host()?;
         Ok(runtime)

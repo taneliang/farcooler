@@ -151,9 +151,14 @@ async fn a_later_attempt_of_the_red_run_turning_green_releases_the_held_group() 
     assert!(command(&runtime, Command::Queue { item: "waiting".into() }).result.is_ok());
     until(&mut runtime, |s| s.items.values().any(|g| g.landing_hold().is_some())).await;
 
-    // Another failed attempt changes nothing.
+    // Another failed attempt changes nothing, and looking again and again keeps no receipts.
     std::fs::write(dir.path().join("attempt"), "3 failure").unwrap();
+    let receipts = runtime.root.join("receipts");
+    let kept = || std::fs::read_dir(&receipts).unwrap().count();
     for time in 200..205 { runtime.pump(time).await.unwrap(); }
+    let before = kept();
+    for time in 205..210 { runtime.pump(time).await.unwrap(); }
+    assert_eq!(kept(), before);
     let state = runtime.state("w").unwrap().unwrap();
     assert!(state.items.values().any(|g| g.landing_hold().is_some()), "still red on attempt 3");
     assert!(std::fs::read_to_string(dir.path().join("looks")).unwrap().lines().any(|a| a == "3"), "the engine looked again");

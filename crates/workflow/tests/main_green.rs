@@ -3,7 +3,7 @@ use farcooler_workflow::*;
 use std::collections::BTreeSet;
 
 fn input(state: &State, sha: &str, grant: Grant) -> Input {
-    Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: "green".into(), workspace: state.workspace.clone(),
+    Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: format!("green-{}", state.revision), workspace: state.workspace.clone(),
         expected_revision: state.revision, epoch: state.epoch, source: "fixture".into(),
         source_sequence: state.revision + 1, now_ms: 9000, grant, command: Command::MainGreen { item: "group".into(), sha: sha.into() } }
 }

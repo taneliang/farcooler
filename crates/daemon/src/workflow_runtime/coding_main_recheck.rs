@@ -15,16 +15,17 @@ impl Runtime {
     pub(in crate::workflow_runtime) fn main_look(&mut self, workspaces: &[String], now_ms: i64)
         -> Result<Option<BackgroundTask<Vec<RedMain>>>>
     {
+        let at = tokio::time::Instant::now();
+        // This runs on every scan, so reading the verdicts is itself paced.
+        if self.continuous && self.next_main_check.is_some_and(|due| at < due) { return Ok(None); }
+        self.next_main_check = Some(at + HELD);
         let reds = self.store.workflow_red_mains()?;
         if reds.is_empty() { return Ok(None); }
         let mut held = false;
         for workspace in workspaces {
             held |= self.state(workspace)?.is_some_and(|s| s.items.values().any(|i| i.landing_hold().is_some()));
         }
-        let at = tokio::time::Instant::now();
-        if self.continuous && self.last_main_look.is_some_and(|last| at < last + if held { HELD } else { IDLE }) {
-            return Ok(None);
-        }
+        if self.continuous && !held && self.last_main_look.is_some_and(|last| at < last + IDLE) { return Ok(None); }
         self.last_main_look = Some(at);
         let mut looks = Vec::new();
         for red in reds {
@@ -79,8 +80,9 @@ impl Exec {
         // follow the wall clock so a restarted runner doesn't reuse one.
         let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         let poll = 0x2000_0000 + (wall % 0x2000_0000) as u32;
-        let observed = self.ci_poll(binding, sha, poll, &cancel).await;
-        let green = matches!(&observed, Ok(Some(o)) if o.status == CiStatus::Passed && !o.retry_pending);
+        // A retry still being scheduled isn't green either way, so there's nothing to follow.
+        let observed = self.ci_poll_following(binding, sha, poll, false, &cancel).await;
+        let green = matches!(&observed, Ok(Some(o)) if o.status == CiStatus::Passed);
         if !green {
             let stem = format!("{}.poll-{poll}", digest(&binding.effect));
             let also = binding.effect.operation.arguments.get(4).and_then(|text| super::super::coding::also_workflows(text));
