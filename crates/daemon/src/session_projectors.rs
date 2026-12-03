@@ -5,7 +5,9 @@
 //!
 //! A projector is opened for a terminal and rebuilt from the transcript on
 //! disk (design decision D8: rebuild, no checkpoint), so after a daemon
-//! restart the rows come back from the files and nothing else. From then on
+//! restart the rows come back from the files and nothing else. D8 as revised
+//! by ov-1500: a projector folded from `KEEP_FROM_BYTES` or more is kept
+//! past `LINGER` rather than rebuilt on the next view (`wanted`). From then on
 //! it is fed from four places:
 //!
 //! - a filesystem watch on its files (FSEvents on macOS, inotify on Linux),
@@ -102,11 +104,15 @@ pub struct Open {
     /// How many of the pane's last ticks in a row found no agent in its
     /// foreground processes (`note_foreground`).
     bare_ticks: AtomicU32,
+    /// The bytes its projection was folded from, as of the last publish:
+    /// what a rebuild would read again (`wanted`).
+    folded: AtomicU64,
 }
 
 impl Open {
     fn new(session: SessionProjector) -> Open {
         let (revision, _) = tokio::sync::watch::channel(session.projection().revision());
+        let folded = AtomicU64::new(session.projection().stats().bytes);
         Open {
             session: Mutex::new(session),
             epoch: next_epoch(),
@@ -116,6 +122,7 @@ impl Open {
             agent: Mutex::new(None),
             judged: AtomicBool::new(false),
             bare_ticks: AtomicU32::new(0),
+            folded,
         }
     }
 
@@ -124,6 +131,7 @@ impl Open {
     }
 
     fn publish(&self, session: &SessionProjector) {
+        self.folded.store(session.projection().stats().bytes, Ordering::Relaxed);
         self.revision.send_if_modified(|rev| {
             let now = session.projection().revision();
             let moved = *rev != now;
@@ -294,8 +302,22 @@ pub fn set_eager(on: bool) {
 /// measured in release at 7 ms for a 5 MB transcript and 66 ms for 25 MB of
 /// dense rows (55,000 lines, 6,800 rows; core's `rebuilding_a_long_transcript`),
 /// so keeping a watch and a read per tick for minutes would buy almost
-/// nothing.
+/// nothing. Except for a transcript far longer than that: see
+/// `KEEP_FROM_BYTES`.
 pub const LINGER: Duration = Duration::from_secs(90);
+
+/// A projector folded from at least this much is kept past `LINGER`
+/// (ov-1500, revising D8). The orchestrator's transcript reached 193 MB, and
+/// rebuilding it on every view after a break was a CPU burst of its own.
+/// Below this, a rebuild costs less than the watch and reads it saves.
+pub const KEEP_FROM_BYTES: u64 = 32 * 1024 * 1024;
+
+/// How long a large projector is kept after its last view.
+pub const KEPT_FOR: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// The most large projectors kept past `LINGER` at once, the most recently
+/// viewed first, so the memory they hold has a bound.
+pub const KEPT_MOST: usize = 2;
 
 /// When each terminal's rows were last asked for.
 static VIEWED: std::sync::LazyLock<Mutex<HashMap<Uuid, Instant>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -308,21 +330,42 @@ pub fn viewed(terminal: Uuid) {
 }
 
 /// Whether `terminal` should have a projector: every pane while `eager`,
-/// else one a device asked for within `LINGER`. A pane past it is
-/// forgotten here, so the map holds only the panes being viewed.
+/// else one a device asked for within `LINGER`, or within `KEPT_FOR` when
+/// its projector is large and among the `KEPT_MOST` most recently viewed
+/// (`kept`). A pane past both is forgotten here, so the map holds only the
+/// panes being viewed and the few kept.
 pub fn wanted(terminal: Uuid) -> bool {
     if eager() {
         return true;
     }
-    let mut viewed = VIEWED.lock().unwrap_or_else(|e| e.into_inner());
-    match viewed.get(&terminal) {
-        Some(at) if at.elapsed() < LINGER => true,
-        Some(_) => {
-            viewed.remove(&terminal);
-            false
+    let idle: Vec<(Uuid, Duration)> = {
+        let viewed = VIEWED.lock().unwrap_or_else(|e| e.into_inner());
+        match viewed.get(&terminal) {
+            None => return false,
+            Some(at) if at.elapsed() < LINGER => return true,
+            Some(_) => viewed.iter().map(|(t, at)| (*t, at.elapsed())).collect(),
         }
-        None => false,
+    };
+    // Read without `VIEWED` held: each takes the open map's lock.
+    if kept(terminal, &idle, |t| global().folded(t)) {
+        return true;
     }
+    VIEWED.lock().unwrap_or_else(|e| e.into_inner()).remove(&terminal);
+    false
+}
+
+/// Whether `terminal`, idle past `LINGER`, keeps its projector: folded from
+/// `KEEP_FROM_BYTES` or more, viewed within `KEPT_FOR`, and fewer than
+/// `KEPT_MOST` other such panes viewed since. `idle` is how long ago every
+/// viewed pane was last asked for, and `folded` what a pane's projector was
+/// folded from, `None` when none is open.
+fn kept(terminal: Uuid, idle: &[(Uuid, Duration)], folded: impl Fn(Uuid) -> Option<u64>) -> bool {
+    let keepable = |t: Uuid, for_: Duration| for_ >= LINGER && for_ < KEPT_FOR && folded(t).is_some_and(|b| b >= KEEP_FROM_BYTES);
+    let Some(&(_, mine)) = idle.iter().find(|(t, _)| *t == terminal) else { return false };
+    if !keepable(terminal, mine) {
+        return false;
+    }
+    idle.iter().filter(|(t, for_)| *t != terminal && *for_ < mine && keepable(*t, *for_)).count() < KEPT_MOST
 }
 
 /// Move `terminal`'s last ask back by `by`, as if that long had passed.
@@ -548,6 +591,11 @@ impl SessionProjectors {
 
     pub fn is_open(&self, terminal: Uuid) -> bool {
         self.get(terminal).is_some()
+    }
+
+    /// The bytes `terminal`'s projection was folded from, if one is open.
+    pub fn folded(&self, terminal: Uuid) -> Option<u64> {
+        self.get(terminal).map(|open| open.folded.load(Ordering::Relaxed))
     }
 
     /// The transcript `terminal`'s projector reads, if one is open.
@@ -986,3 +1034,6 @@ mod tests;
 #[cfg(test)]
 #[path = "session_projectors_follow_tests.rs"]
 mod follow_tests;
+#[cfg(test)]
+#[path = "session_projectors_keep_tests.rs"]
+mod keep_tests;

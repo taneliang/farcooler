@@ -58,6 +58,17 @@ fn self_health(inventory_healthy: bool, refused: Option<&farcooler_core::process
     (health as i32, reasons)
 }
 
+/// The runner's freezes in the last hour, as one more reason (ov-1500). Not
+/// a degradation: a freeze that has ended leaves the runner answering, and
+/// clients read degraded as tmux being unreachable.
+fn froze(reasons: &mut Vec<String>, recent: Option<&crate::request_watchdog::Recent>, now_ms: i64) {
+    if let Some(recent) = recent { reasons.push(recent.sentence(now_ms)); }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
 /// Runner facts, including whether the runtime is answering.
 ///
 /// Health is reported by the daemon rather than sampled by the client. A remote
@@ -89,8 +100,9 @@ pub fn host(
     scope: Scope,
     rc_claude_keys: Vec<String>,
 ) -> wire::Host {
-    let (self_health, self_health_reasons) = self_health(runtime.inventory_healthy,
+    let (self_health, mut self_health_reasons) = self_health(runtime.inventory_healthy,
         farcooler_core::process_limit::recent().as_ref(), farcooler_core::process_limit::user_limit());
+    froze(&mut self_health_reasons, crate::request_watchdog::recent().as_ref(), now_ms());
     wire::Host {
         id: id_bytes(host_id),
         resource_version: 1,
@@ -774,6 +786,21 @@ mod tests {
             && only.contains("could not start tmux") && only.contains("4000")), "{reasons:?}");
         let (_, both) = self_health(false, recorder.recent(2_000).as_ref(), None);
         assert_eq!(both.len(), 2, "{both:?}");
+    }
+
+    /// Freezes of the last hour are a reason the health check gives, and
+    /// leave health as it was (ov-1500).
+    #[test]
+    fn the_health_check_names_freezes_in_the_last_hour() {
+        use crate::request_watchdog::{Freeze, Freezes};
+        let mut freezes = Freezes::default();
+        let (health, mut reasons) = self_health(true, None, None);
+        froze(&mut reasons, freezes.recent(1_000).as_ref(), 1_000);
+        assert_eq!((health, reasons.as_slice()), (wire::SelfHealth::Healthy as i32, &[][..]));
+        freezes.note(Freeze { ended_ms: 1_000, length: std::time::Duration::from_secs(14), worst: Some(("plan.get", std::time::Duration::from_secs(20))) });
+        froze(&mut reasons, freezes.recent(61_000).as_ref(), 61_000);
+        assert!(matches!(reasons.as_slice(), [only] if only.starts_with("The runner froze once in the last hour, the longest for 14 s")
+            && only.contains("plan.get, at 20 s")), "{reasons:?}");
     }
 
     /// A pane still in chat mode reads as a terminal (ov-377): no client

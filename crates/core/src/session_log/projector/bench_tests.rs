@@ -96,13 +96,17 @@ fn a_replay_written_in_halves_folds_every_line_once_inside_the_budget() {
 #[ignore]
 fn folding_a_recorded_session() {
     let Some(path) = std::env::var_os("FARCOOLER_PROJECTOR_SESSION") else { return };
+    let resident_before = resident_mb();
     let start = Instant::now();
     let mut session = SessionProjector::open(path.into());
     session.poll();
     let elapsed = start.elapsed();
     let stats = session.projection().stats();
+    // What keeping it costs (ov-1500): the process's resident memory with the
+    // projection held, less before it was read.
+    let kept = resident_mb().zip(resident_before).map(|(after, before)| after - before);
     eprintln!(
-        "recorded: {} lines, {:.1} MB, {:.1} ms, {:.1} µs/line, {} gaps, {} rows",
+        "recorded: {} lines, {:.1} MB, {:.1} ms, {:.1} µs/line, {} gaps, {} rows, {kept:?} MB resident",
         stats.lines,
         stats.bytes as f64 / 1e6,
         elapsed.as_secs_f64() * 1e3,
@@ -152,4 +156,10 @@ fn rebuilding_a_long_transcript() {
         eprintln!("rebuild: {:.1} MB, {} lines, {rows} rows, best of 3 {best:.0} ms", text.len() as f64 / 1e6, text.lines().count());
         let _ = std::fs::remove_file(&path);
     }
+}
+
+/// This process's resident memory in MB, as `ps` reads it.
+fn resident_mb() -> Option<f64> {
+    let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().ok()?;
+    String::from_utf8(out.stdout).ok()?.trim().parse::<f64>().ok().map(|kb| kb / 1024.0)
 }
