@@ -919,6 +919,7 @@ impl Runtime {
         }
         Ok(())
     }
+    #[allow(clippy::too_many_arguments)] // The waiting and held notes are outputs of the same sweep.
     async fn launch_ready_noting(&mut self, workspaces: &[String], now_ms: i64, running: &mut Vec<Running>,
         futures: &mut Vec<Slot>, count: &mut usize, waiting: &mut Vec<Placed>,
         held: &mut BTreeMap<(String, String), (i64, String)>) -> Result<()>
