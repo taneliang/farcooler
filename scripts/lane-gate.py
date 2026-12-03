@@ -118,9 +118,10 @@ RUST_INSTALL = "rustup toolchain install"
 RUST_TARGET_ADD = "rustup target add "
 SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-tmux\.sh|Install git-lfs|Install fish|sshd -V")
 # What the web job downloads for Linux x86 (wasm-bindgen, binaryen, Chromium),
-# through scripts/gh-download.sh since ov-1030 (curl before it).
+# through scripts/gh-download.sh since ov-1030 (curl before it), and the check
+# that reads the dist those builds write (passkey-keep-check, dist/version.json).
 WEB_LINUX_ONLY = re.compile(
-    r"gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh"
+    r"gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs"
 )
 # The web job's csp-check walks, its sleep-check (ov-1530) and what only they need (ov-1508). They match
 # WEB_LINUX_ONLY by name and run here anyway; landing_policy.web_walks leaves
