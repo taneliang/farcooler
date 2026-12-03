@@ -121,21 +121,21 @@ impl Places {
     /// waiting effect's place in its pool's line. Another board's effects are counted, never named.
     #[cfg(test)]
     pub(crate) fn view(&self, workspace: &str) -> serde_json::Value {
-        self.view_with_waiting(workspace, &self.waiting, super::now())
+        self.view_with_waiting(workspace, &self.waiting)
     }
 
-    /// Each waiting row says how long it has waited, whether its pool has a free place, and what holds it when it is
-    /// not only the full pool; `held` lists the steps the runner holds for another reason (ov-1592).
-    pub(super) fn view_with_waiting(&self, workspace: &str, queue: &[Placed], now_ms: i64) -> serde_json::Value {
-        let waited = |since_ms: i64| now_ms.saturating_sub(since_ms).max(0);
-        let entry = |p: &Placed| serde_json::json!({"item": p.item, "effect": p.effect, "kind": p.kind, "since_ms": p.since_ms,
-            "waited_ms": waited(p.since_ms)});
+    /// Each waiting row says since when it has waited, whether its pool has a free place, and what holds it when it is
+    /// not only the full pool; `held` lists the steps the runner holds for another reason (ov-1592). The view carries
+    /// no read-time clock: a paged `workflow get` compares every page's digest, so a reader works out how long a step
+    /// has waited as its own now minus `since_ms`.
+    pub(super) fn view_with_waiting(&self, workspace: &str, queue: &[Placed]) -> serde_json::Value {
+        let entry = |p: &Placed| serde_json::json!({"item": p.item, "effect": p.effect, "kind": p.kind, "since_ms": p.since_ms});
         let mut view = serde_json::Map::new();
         let moving: serde_json::Map<_, _> = self.moving.iter().filter(|((board, _), _)| board == workspace)
             .map(|((_, item), why)| (item.clone(), why.clone().into())).collect();
         if !moving.is_empty() { view.insert("moving".into(), moving.into()); }
         let held: serde_json::Map<_, _> = self.held.iter().filter(|((board, _), _)| board == workspace)
-            .map(|((_, item), (since_ms, why))| (item.clone(), serde_json::json!({"why": why, "waited_ms": waited(*since_ms)}))).collect();
+            .map(|((_, item), (since_ms, why))| (item.clone(), serde_json::json!({"why": why, "since_ms": since_ms}))).collect();
         if !held.is_empty() { view.insert("held".into(), held.into()); }
         for pool in Pool::ALL {
             let held: Vec<_> = self.holding.iter().filter(|p| p.pool == pool).collect();

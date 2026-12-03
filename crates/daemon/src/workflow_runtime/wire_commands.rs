@@ -216,7 +216,7 @@ impl Exec {
         }
         let mut reply = serde_json::json!({"schema":1,"configuration": self.store.workflow_configuration(workspace)?,
             "orchestrator_publishes_workflow":self.store.orchestrator_publishes_workflow(workspace)?,
-            "back_edge_budgets":budgets, "places":self.places().view_with_waiting(workspace, &waiting, self.clock_ms()), "state":view, "stops":stops,
+            "back_edge_budgets":budgets, "places":self.places().view_with_waiting(workspace, &waiting), "state":view, "stops":stops,
             "landing_groups_omitted":preview.groups_omitted, "archive_omitted":preview.archive_omitted, "runs_omitted":preview.runs_omitted,
             "source_sequences_omitted":0});
         let fields = reply.as_object_mut().expect("a JSON object");

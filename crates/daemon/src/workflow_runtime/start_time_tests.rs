@@ -44,7 +44,7 @@ async fn a_full_pool_is_named_with_how_long_the_step_has_waited() {
     let watcher = watch(&runtime, go, move |_| {
         let view = places.lock().unwrap().view("w");
         let rows = view["waiting"].as_array().unwrap();
-        rows.len() == 1 && rows[0]["free_place"] == false && rows[0]["waited_ms"].as_i64().is_some_and(|ms| ms >= 0)
+        rows.len() == 1 && rows[0]["free_place"] == false && rows[0]["since_ms"].as_i64().is_some()
             && rows[0]["hold"] == "Every agent place is in use (1 of 1)."
     });
     runtime.pump(3).await.unwrap();
@@ -64,7 +64,7 @@ async fn a_paced_restart_is_named_and_the_plan_says_the_same() {
     assert!(running.iter().all(|job| job.effect.item != "two"), "the paced run did not start");
     let read = runtime.read_get("w").unwrap();
     assert_eq!(read["places"]["held"]["two"]["why"], places::PACED_RESTART, "{read}");
-    assert!(read["places"]["held"]["two"]["waited_ms"].as_i64().is_some());
+    assert!(read["places"]["held"]["two"]["since_ms"].as_i64().is_some());
     let row = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == "two").unwrap().clone();
     assert_eq!((row["free_place"].clone(), row["hold"].clone()), (true.into(), places::PACED_RESTART.into()), "{read}");
     assert_eq!(read["state"]["items"]["two"]["execution"]["text"], places::PACED_RESTART);
@@ -169,4 +169,22 @@ async fn an_idle_runner_starts_a_step_whose_hold_lifted_within_five_seconds() {
     let (_runtime, result) = runner.await.unwrap();
     result.unwrap();
     assert!(started, "the idle runner started the step within five seconds of the hold lifting (the idle scan is one second; the other wakes are over ten)");
+}
+
+#[tokio::test]
+async fn a_held_step_reads_the_same_on_every_page_while_time_moves() {
+    // A paged `workflow get` re-reads the whole reply per page and compares digests, so the places view
+    // must not carry a read-time clock.
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    for item in ["one", "two"] { enqueue_item(&mut runtime, "w", item, definition.clone()); }
+    runtime.retain_interrupted_runs().unwrap();
+    let first = effect_of(&runtime, "one");
+    runtime.restart_pacing.started("w", &first, 1);
+    launch(&mut runtime, 10_000).await;
+    let before = runtime.read_get("w").unwrap();
+    assert!(before["places"]["held"]["two"]["since_ms"].as_i64().is_some(), "{before}");
+    std::thread::sleep(Duration::from_millis(30));
+    let after = runtime.read_get("w").unwrap();
+    assert_eq!(before["places"], after["places"], "the places view is the same on every page");
 }
