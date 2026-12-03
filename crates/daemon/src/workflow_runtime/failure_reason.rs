@@ -14,14 +14,35 @@ fn clean(text: &str, max: usize) -> String {
     farcooler_core::activity::strip_ansi(text).chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_owned()
 }
 
-/// The last few non-blank lines of `text`, each as a quoted line. A line a progress bar redrew with carriage
-/// returns keeps only what it showed last.
-fn last_lines(text: &str) -> String {
+/// The last few non-blank lines of `text`, each as a quoted line, in at most `budget` bytes. A line a progress bar
+/// redrew with carriage returns keeps only what it showed last. The budget is in bytes because a reason's cap is
+/// (`MAX_REWORK_REASON_BYTES`), and a line of a terminal's box-drawing rules is three bytes a character: a reason
+/// over the cap is dropped for the bare "failed before completing" (ov-1593). The newest lines are kept; one that
+/// alone would not fit is cut on a character boundary.
+fn last_lines(text: &str, budget: usize) -> String {
     let text = farcooler_core::activity::strip_ansi(text);
     let lines: Vec<String> = text.lines()
         .filter_map(|line| line.split('\r').map(|part| clean(part, LINE_CHARS)).rfind(|part| !part.is_empty()))
         .collect();
-    lines[lines.len().saturating_sub(LAST_LINES)..].iter().map(|line| format!("| {line}")).collect::<Vec<_>>().join("\n")
+    let mut kept: Vec<String> = Vec::new();
+    let mut used = 0;
+    for line in lines.iter().rev().take(LAST_LINES) {
+        let quoted = format!("| {line}");
+        let cost = quoted.len() + usize::from(!kept.is_empty());
+        if used + cost <= budget {
+            used += cost;
+            kept.push(quoted);
+            continue;
+        }
+        if kept.is_empty() {
+            let mut end = budget;
+            while !quoted.is_char_boundary(end) { end -= 1; }
+            kept.push(quoted[..end].to_owned());
+        }
+        break;
+    }
+    kept.reverse();
+    kept.join("\n")
 }
 
 /// A time limit as words: "90-second", "30-minute".
@@ -72,10 +93,12 @@ impl Exec {
             },
             None => return None,
         };
+        // What the quote may take: the whole reason must fit the cap, or the reducer drops it.
+        let budget = |heading: &str| farcooler_workflow::MAX_REWORK_REASON_BYTES.saturating_sub(said.len() + heading.len() + 3);
         let message = native.then(|| self.native_last_message(binding).ok().flatten()).flatten()
-            .map(|message| ("Its last message", last_lines(&message)));
+            .map(|message| ("Its last message", last_lines(&message, budget("Its last message"))));
         let printed = || self.bytes(&self.process_log(binding)).ok()
-            .map(|log| ("Its last lines", last_lines(&String::from_utf8_lossy(&log))));
+            .map(|log| ("Its last lines", last_lines(&String::from_utf8_lossy(&log), budget("Its last lines"))));
         Some(match message.filter(|(_, lines)| !lines.is_empty()).or_else(printed) {
             Some((heading, lines)) if !lines.is_empty() => format!("{said} {heading}:\n{lines}"),
             _ => said,

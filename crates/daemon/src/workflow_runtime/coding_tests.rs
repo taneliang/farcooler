@@ -77,6 +77,10 @@ if stage == 'build':
         for line in range(20): print('build line ' + str(line), flush=True)
         print('\x1b[31mpanicked: the last words\x1b[0m', file=sys.stderr, flush=True)
         sys.exit(3)
+    if mode == 'build-wide':
+        # A terminal's full-width rules, three bytes a character, then accented output at two (ov-1593).
+        for line in range(20): print(('\u00e9' if line == 19 else '\u2500') * 300, flush=True)
+        sys.exit(4)
     pathlib.Path('result.txt').write_text('candidate iteration ' + iteration + ' run ' + os.environ['FARCOOLER_WORKFLOW_RUN'])
     if mode == 'cancel':
         started = pathlib.Path(os.environ['STARTED'])
