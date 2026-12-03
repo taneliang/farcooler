@@ -1,0 +1,159 @@
+# The deploy standard: relay, web app and site
+
+One standard for every Worker that serves Far Cooler: the relay
+(`services/relay`), the web client (`services/web`) and the site
+(`services/site`, which also serves the web app at `/app`). There is no
+second, looser policy for the web app. Its code runs on an origin where people
+hold enrolled passkey sessions, so whoever can deploy it can act as those
+people, the same as whoever can deploy the relay.
+
+Today's state, and the steps from it to this standard, are in
+`reports/ov-1591/README.md` (ov-1591).
+
+## What this protects against
+
+A Cloudflare deploy credential, or the ability to make CI use one, lets its
+holder replace the code that every signed-in browser and every runner talks
+to. So the question for each credential is: which code, written by whom, can
+reach it?
+
+Three ways in are in scope:
+
+1. **A branch nobody reviewed.** Any workflow that runs on a branch can read
+   every repository secret, because a branch can edit the workflow file it
+   runs. `workflow_dispatch` runs the workflow file from the ref it is given.
+2. **An agent on the runner.** Agents run as the runner's Unix user. Whatever
+   that user's keychain and dotfiles hold, every agent holds: today that is a
+   full-scope `gh` login and a `wrangler login` with Workers write.
+3. **A leaked token.** It should do one job, be named so the audit log says
+   which one, and be revocable without breaking the others.
+
+## The rules
+
+### 1. Deploys run only in CI, only from main
+
+- Every deploy of the relay, web app or site, on every channel, is a GitHub
+  Actions job. Nobody runs `wrangler deploy`, `wrangler versions deploy`,
+  `wrangler rollback` or `wrangler d1 migrations apply --remote` from a laptop
+  or a runner for any channel.
+- The job's ref is `main`, or a `v*` tag that `promote.yml` cut from `main`.
+  This holds for canary too: canary's web app serves everyone, with real
+  passkey sessions, so it is production for the people on it. A branch is
+  tried with `wrangler dev` and the tests, never on a deployed channel.
+- Every deploy job declares a GitHub **environment**. That environment's
+  deployment-branch policy admits only `main`. A job on any other ref is
+  refused before it starts and never sees the environment's secrets.
+
+### 2. Reviewed means landed through the pipeline, and main is protected
+
+- Code reaches `main` only through the engine's pipeline, which includes the
+  review station, and CI's gates run on it.
+- A ruleset on `main` refuses deletion and force-pushes and requires linear
+  history.
+- The credential agents use to push cannot change `.github/workflows/**`.
+  GitHub enforces this: a token without the Workflows permission cannot push
+  a commit that touches a workflow file. A deploy workflow changes only when
+  the owner pushes it.
+
+### 3. Stable and preview wait for the owner
+
+- The environments for stable and preview (relay, web app, site) list the
+  owner as a required reviewer. The run stops at the job with its inputs
+  visible, and deploys only after the owner approves on GitHub.
+- The credential agents hold cannot approve: it has no Deployments
+  permission. An agent can still start a stable deploy (so the relay stays
+  current, as before); the owner's click is what lets it through.
+- Canary and local deploy without a click, on every landing, because a click
+  per landing would be clicked without reading.
+
+### 4. One token per service and channel, holding only what that job uses
+
+Each deploy job reads `CLOUDFLARE_API_TOKEN` from its own environment's
+secrets, never from a repository secret. Each token is created in the
+Cloudflare dashboard with only these permission groups:
+
+| Token (environment) | Account permissions | Zone permissions (farcooler.com) |
+| --- | --- | --- |
+| relay, one per channel | Workers Scripts: Edit; D1: Edit; Account Settings: Read | Workers Routes: Edit |
+| web app, one per channel | Workers Scripts: Edit; Account Settings: Read | Workers Routes: Edit |
+| site, one per channel | Workers Scripts: Edit; Account Settings: Read | Workers Routes: Edit |
+| appcast, one per channel (Sparkle feed in R2) | Workers R2 Storage: Edit | none |
+| site analytics (read only) | Account Analytics: Read | none |
+
+What these tokens cannot do, precisely: **Cloudflare scopes Workers Scripts
+and D1 permissions to a whole account, not to one Worker or one database.**
+So the canary relay token can upload the stable relay's code if someone runs
+`wrangler deploy` with it. Splitting tokens does not change that blast
+radius. It buys three other things:
+
+- the audit log names which token made a change, so a stable change made with
+  a canary token stands out;
+- revoking one token stops one job;
+- the stable and preview tokens live behind the owner's approval, so a
+  workflow on `main` that tried to read them still waits for the owner.
+
+The control that actually bounds the canary token is rule 2: only reviewed
+code on `main`, in workflow files only the owner can change, ever runs with
+it. The only way to make a canary token unable to touch stable is a second
+Cloudflare account for stable; see "Stronger, later" below.
+
+Tokens are created with an expiry of one year at most and replaced before it.
+
+### 5. No standing deploy credential on the runner
+
+- The runner's Unix user holds no Cloudflare credential: no `wrangler login`,
+  no `CLOUDFLARE_API_TOKEN` in a dotfile or keychain item.
+- Its GitHub credential is a fine-grained token for this repository only:
+  Contents, Pull requests, Issues and Actions read and write; Metadata read.
+  It has no Workflows, Administration, Environments, Secrets, Variables or
+  Deployments permission.
+- The owner's full GitHub session lives in the browser, not in the runner's
+  `gh`.
+- Worker secrets (`wrangler secret put`) are set by the owner in the
+  Cloudflare dashboard, or with a token made for that one change and revoked
+  after it. They never pass through a workflow.
+
+### 6. Every deploy leaves a trail
+
+- **GitHub:** a job with an `environment:` creates a deployment record (who,
+  which commit, which environment, approved by whom). Run logs are kept the
+  90 days GitHub allows for this repository; the deployment records are kept
+  beyond that.
+- **Cloudflare:** each deploy is a Worker version tagged with the commit and
+  annotated with the run, so `wrangler deployments list` reads back to a run:
+  `wrangler deploy --tag "$GITHUB_SHA" --message "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"`.
+  The account audit log names the token that made each change, which is why
+  each token is named for its service and channel.
+- Logs never contain a secret. Secrets reach only the step that deploys, as
+  environment variables, and nothing echoes them. This repository is public,
+  so its run logs are too.
+
+### 7. Rollback is a CI step
+
+- Each deploy workflow takes a `rollback` input with a version id. The job
+  runs in the same environment (so stable needs the same approval) and runs
+  `wrangler rollback <version-id> --message <run url>`.
+- A rollback restores the Worker's code and configuration, not D1's schema or
+  data and not Worker secrets. The relay is safe to roll back because its
+  migrations are additive only: an older relay ignores a column it does not
+  know.
+- Until that input exists, a rollback is a dispatch of the previous good tag
+  (stable, preview) or a revert commit on `main` (canary).
+
+### 8. Deploy jobs run little and pinned
+
+- Each deploy job sets `permissions: contents: read` (`promote.yml`'s
+  `contents: write` otherwise reaches the relay and site jobs it calls).
+- An action in a job that holds a deploy token is GitHub's own
+  (`actions/*`), or a third-party action pinned to a full commit SHA.
+
+## Stronger, later
+
+A second Cloudflare account holding only stable's Workers, D1 database and
+the `farcooler.com` zone would make the non-stable tokens unable to touch
+stable at all. It is not part of this standard because a Worker's custom
+domain must be in the same account as its zone, so canary's and preview's
+hostnames (including `app.canary.farcooler.com`, the canary passkey relying
+party) would move to another domain. That breaks enrolled passkeys and the
+relay URLs built into installed apps. Worth doing only alongside a planned
+hostname change.
