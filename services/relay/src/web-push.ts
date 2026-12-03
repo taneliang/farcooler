@@ -1,5 +1,8 @@
-/// Web Push sends an empty wake-up message. The service worker shows generic
-/// copy, so no runner identity or question leaves for the push provider.
+/// Web Push sends an empty wake-up message, so no runner identity or question
+/// leaves for the push provider. On a wake the service worker asks
+/// `/v1/account/notices` for the relay's own notices to the account (a runner
+/// connected, ov-1612) and shows each it hasn't shown, in the relay's words;
+/// with none, it shows the generic Needs You line.
 import { requireAccount } from './session'
 import { json, type Env } from './index'
 import { readLimited } from './heartbeat-body'
@@ -95,7 +98,12 @@ function kind(error: unknown): string {
   return error instanceof Error ? error.name : 'Error'
 }
 
-export async function deliverWebPush(env: Env, account: string, send = fetch): Promise<void> {
+/// What a wake is for, as the push service's `topic`: a pending wake replaces
+/// one of its own topic, so an account notice never stands in for a Needs You
+/// wake or the other way round. The worker reads notices on every wake.
+export type WakeTopic = 'needs-you' | 'account-notice'
+
+export async function deliverWebPush(env: Env, account: string, send = fetch, topic: WakeTopic = 'needs-you'): Promise<void> {
   if (!env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_JWK) return
   const { results } = await env.DB.prepare('SELECT endpoint FROM web_push WHERE account_id = ?').bind(account).all<{ endpoint: string }>()
   if (!results.length) return
@@ -121,7 +129,7 @@ export async function deliverWebPush(env: Env, account: string, send = fetch): P
         // nothing was ever delivered (ov-1545). 'manual' follows nothing either.
         redirect: 'manual',
         signal: AbortSignal.timeout(3000),
-        headers: { ttl: String(holdSeconds), topic: 'needs-you', authorization: `vapid t=${token}, k=${env.WEB_PUSH_PUBLIC_KEY}` },
+        headers: { ttl: String(holdSeconds), topic, authorization: `vapid t=${token}, k=${env.WEB_PUSH_PUBLIC_KEY}` },
       })
     } catch (error) {
       await refused(env, account, url.hostname, 0, scrub(`${kind(error)}: ${error instanceof Error ? error.message : ''}`, sent))
@@ -134,4 +142,39 @@ export async function deliverWebPush(env: Env, account: string, send = fetch): P
     const body = await response.text().catch(() => '')
     await refused(env, account, url.hostname, response.status, scrub(body || response.statusText, sent))
   }))
+}
+
+/// How long the relay keeps an account notice for a browser to read: as long
+/// as a push service holds its wake-up.
+export const NOTICE_HOLD_MS = holdSeconds * 1000
+
+/// Keep `notice` for the account's browsers and wake each of them. The text
+/// is the relay's, chosen by the caller from its own records; a browser
+/// reads it back with `listNotices` and shows it as it is.
+export async function tellBrowsers(
+  env: Env,
+  account: string,
+  kind: string,
+  notice: { title: string; subtitle: string },
+  send = fetch,
+): Promise<void> {
+  const now = Date.now()
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM account_notices WHERE created_at <= ?').bind(now - NOTICE_HOLD_MS),
+    env.DB.prepare('INSERT INTO account_notices (id, account_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), account, kind, notice.title, notice.subtitle, now),
+  ])
+  await deliverWebPush(env, account, send, 'account-notice')
+}
+
+/// `/v1/account/notices`: the session's account's notices from the last day,
+/// newest first, for the service worker to show on a wake. Its own account's
+/// only, and nothing a runner or a page wrote.
+export async function listNotices(request: Request, env: Env): Promise<Response> {
+  const account = await requireAccount(request, env)
+  if (account instanceof Response) return account
+  const { results } = await env.DB.prepare(
+    'SELECT id, kind, title, body, created_at AS createdAt FROM account_notices WHERE account_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 5',
+  ).bind(account, Date.now() - NOTICE_HOLD_MS).all()
+  return json({ notices: results })
 }

@@ -41,6 +41,7 @@ import { tellAccount } from './directory/notices'
 import { claim, proveRunner, register, runnerKey, type Proven } from './directory/runners'
 import { readLimited } from './heartbeat-body'
 import { parsePublicKey } from './sshsig'
+import { tellBrowsers } from './web-push'
 
 export const CONNECT_PREFIX = '/v1/connect/'
 
@@ -232,27 +233,38 @@ async function typed(
     [`account-day:${account}`, day, MISSES_PER_ACCOUNT_DAY],
     [`address-day:${address}`, day, MISSES_PER_ADDRESS_DAY],
   ]
-  const counted = await env.DB.prepare(
-    `SELECT key, misses FROM connect_misses WHERE (key = ?1 AND window_start = ?2) OR (key = ?3 AND window_start = ?4) OR (key = ?5 AND window_start = ?4)`,
+  // Counted before the code is looked at, one statement per window in one
+  // transaction, so each guess sees its own place in the count: fifty at once
+  // can't all read the count before any of them adds to it. A guess past a
+  // cap, and a code that works, take their count back off.
+  const counted = await env.DB.batch(
+    windows.map(([key, start]) =>
+      env.DB.prepare(
+        `INSERT INTO connect_misses (key, window_start, misses) VALUES (?, ?, 1)
+         ON CONFLICT (key, window_start) DO UPDATE SET misses = misses + 1
+         RETURNING misses`,
+      ).bind(key, start),
+    ),
   )
-    .bind(windows[0][0], burst, windows[1][0], day, windows[2][0])
-    .all<{ key: string; misses: number }>()
-  for (const row of counted.results ?? []) {
-    const limit = windows.find(([key]) => key === row.key)?.[2] ?? 0
-    if (row.misses >= limit) return json({ error: 'too_many' }, 429)
+  const takeBack = async () => {
+    await env.DB.batch(
+      windows.map(([key, start]) =>
+        env.DB.prepare(`UPDATE connect_misses SET misses = misses - 1 WHERE key = ? AND window_start = ? AND misses > 0`).bind(key, start),
+      ),
+    )
+  }
+  const over = counted.some((result, i) => ((result.results?.[0] as { misses: number } | undefined)?.misses ?? Infinity) > windows[i][2])
+  if (over) {
+    await takeBack()
+    return json({ error: 'too_many' }, 429)
   }
 
   const code = typedCode(body?.code)
   const answer = code ? await route(account, code, env, now) : null
-  if (answer) return answer
-  await env.DB.batch(
-    windows.map(([key, start]) =>
-      env.DB.prepare(
-        `INSERT INTO connect_misses (key, window_start, misses) VALUES (?, ?, 1)
-         ON CONFLICT (key, window_start) DO UPDATE SET misses = misses + 1`,
-      ).bind(key, start),
-    ),
-  )
+  if (answer) {
+    await takeBack()
+    return answer
+  }
   return gone()
 }
 
@@ -347,7 +359,14 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env,
   if (answer.status !== 200) return answer
   const added = (await answer.clone().json()) as { runner: string }
   await env.DB.prepare(`UPDATE runners SET connected_from = ? WHERE id = ?`).bind(row.place, added.runner).run()
-  const telling = tellAccount(env, row.account_id, connectNotice(row.name, row.place), { kind: 'runner_connected' })
+  // Every device on the account hears it: each app install by APNs or FCM,
+  // and each browser by a Web Push wake whose worker reads this notice back
+  // from the relay (`tellBrowsers`), in the same words.
+  const notice = connectNotice(row.name, row.place)
+  const telling = Promise.allSettled([
+    tellAccount(env, row.account_id, notice, { kind: 'runner_connected' }),
+    tellBrowsers(env, row.account_id, 'runner_connected', notice),
+  ])
   if (ctx) ctx.waitUntil(telling)
   else await telling
   return answer

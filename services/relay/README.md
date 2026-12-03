@@ -340,6 +340,17 @@ sent, so addresses, long unbroken runs and pieces of what the relay sent are
 replaced with `[redacted]`. An accepted push records nothing, so compare `last`
 with when you expected a notice.
 
+## Account notices in browsers
+
+A Web Push carries nothing (`src/web-push.ts`), so a notice a browser must show
+in the relay's own words is kept in `account_notices` (migration 0040, ov-1612)
+for a day, the time a push service holds a wake-up. The relay wakes the
+account's browsers under the topic `account-notice`, and the service worker
+(`services/web/src/web-push-worker.ts`) asks `/v1/account/notices` for the
+session's account's notices, shows each it hasn't shown before, and shows the
+generic Needs You line only when there is none. The first is a runner connected
+by `farcooler runner connect`, which also goes to every phone as a push.
+
 ## Live Activities
 
 A `/v1/notify` that carries a `status` also drives the lock-screen card, on top

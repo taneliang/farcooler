@@ -58,7 +58,9 @@ async function route(request: Request, url: URL, env: WebEnv): Promise<Response>
   if (path === '/web-push-worker.js' && method === 'GET') return withHeaders(pushWorker, 200, {
     'cache-control': 'no-cache',
     'content-type': 'text/javascript; charset=utf-8',
-    'content-security-policy': "default-src 'none'",
+    // The worker asks this origin's /api/relay for the account's notices on
+    // each wake (web-push-worker.ts); nothing else.
+    'content-security-policy': "default-src 'none'; connect-src 'self'",
   })
   if (path.startsWith('/api/relay/')) return await api(request, url, env)
   if (method !== 'GET' && method !== 'HEAD') return withHeaders(null, 405, { allow: 'GET, HEAD' })

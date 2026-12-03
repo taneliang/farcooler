@@ -36,7 +36,7 @@ import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
 import { totalOf, type Machine } from './needs-total'
 import { requireAccount } from './session'
-import { configureWebPush, deliverWebPush } from './web-push'
+import { configureWebPush, deliverWebPush, listNotices } from './web-push'
 import { type PasskeyConfig } from './sshsig'
 import { endSessionOf, signOutEverywhere } from './signout'
 import {
@@ -173,6 +173,8 @@ export default {
         case '/v1/account/web-push/add':
         case '/v1/account/web-push/remove':
           return await configureWebPush(request, env, url.pathname.split('/').at(-1)!)
+        case '/v1/account/notices':
+          return await listNotices(request, env)
         case '/v1/account/signout-all':
           return await signOutEverywhere(request, env)
         case '/v1/devices/revoke':

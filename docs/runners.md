@@ -343,11 +343,14 @@ you can't connect their runner to your account in one click.
   `farcooler runner claim` does. Its old token stops working, and every role
   on it is dropped.
 
-Each connect makes the relay send its own notice to every phone on the account:
+Each connect makes the relay send its own notice to every device on the
+account, phones and every browser that turned on Web Push:
 *A runner was connected to your account: studio connected from Berlin, DE. If
 that wasn't you, open Far Cooler and remove it.* The words are the relay's,
 with the name the runner gave when it asked, never anything else the runner
-sends. Remove it from Account in the web app. Add Runner also shows where each
+sends. A browser's push carries nothing; it wakes the browser, which reads the
+notice from the relay and shows it as it is. Remove it from Account in the web
+app. Add Runner also shows where each
 connected runner asked from.
 
 Wrong codes are limited to 10 per account in 10 minutes, and 30 per account

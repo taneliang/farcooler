@@ -33,16 +33,20 @@ async function sessionFor(user: string): Promise<string> {
 
 /// Every push sent: APNs's token and body.
 let pushes: { token: string; body: any }[] = []
+/// Every Web Push wake sent: the browser's endpoint, its headers and body.
+let wakes: { endpoint: string; headers: Record<string, string>; body: unknown }[] = []
 
 beforeEach(async () => {
   pushes = []
+  wakes = []
   vi.stubGlobal('fetch', async (input: any, init: any = {}) => {
     const url = typeof input === 'string' ? input : input.url
     if (url.includes('/sso/jwks/')) return new Response(JSON.stringify({ keys: [publicJwk] }))
     if (url.includes('push.apple.com')) pushes.push({ token: url.split('/').pop(), body: JSON.parse(init.body) })
+    if (url.startsWith('https://fcm.googleapis.com/fcm/send/')) wakes.push({ endpoint: url, headers: Object.fromEntries(new Headers(init.headers)), body: init.body ?? null })
     return new Response('{}')
   })
-  for (const table of ['connect_requests', 'connect_misses', 'runner_invitations', 'runner_roles', 'runners', 'daemons', 'devices', 'audit']) {
+  for (const table of ['connect_requests', 'connect_misses', 'runner_invitations', 'runner_roles', 'runners', 'daemons', 'devices', 'web_push', 'account_notices', 'audit']) {
     await env.DB.prepare(`DELETE FROM ${table}`).run()
   }
 })
@@ -63,14 +67,15 @@ interface Call {
   user?: string
   address?: string
   cf?: Record<string, string>
+  bindings?: Record<string, unknown>
 }
 
-async function call(path: string, body: unknown, { user, address = '198.51.100.7', cf }: Call = {}): Promise<{ status: number; body: any }> {
+async function call(path: string, body: unknown, { user, address = '198.51.100.7', cf, bindings = env }: Call = {}): Promise<{ status: number; body: any }> {
   const headers: Record<string, string> = { 'cf-connecting-ip': address }
   if (user) headers.authorization = `Bearer ${await sessionFor(user)}`
   const response = await worker.fetch(
     new Request(`${RELAY}${path}`, { method: 'POST', headers, body: JSON.stringify(body), ...(cf ? { cf } : {}) } as RequestInit),
-    env as never,
+    bindings as never,
     ctx,
   )
   await Promise.allSettled(waiting.splice(0))
@@ -238,6 +243,37 @@ describe('farcooler runner connect (ov-1612)', () => {
     expect((await call('/v1/connect/look', { code: s.code }, { user: 'connect-fresh', address: '192.0.2.51' })).status).toBe(200)
   })
 
+  it('holds an account to its burst when fifty wrong codes come at once', async () => {
+    await signedIn(ALICE)
+    const answers = await Promise.all(
+      Array.from({ length: 50 }, (_, i) => call('/v1/connect/look', { code: WRONG }, { user: ALICE, address: `203.0.113.${i}` })),
+    )
+    const statuses = answers.map(a => a.status)
+    expect(statuses.filter(s => s === 404).length).toBe(MISSES_PER_ACCOUNT_BURST)
+    expect(statuses.filter(s => s === 429).length).toBe(50 - MISSES_PER_ACCOUNT_BURST)
+    // What was refused isn't a miss: the count is the cap, no more.
+    const counted = await env.DB.prepare(`SELECT misses FROM connect_misses WHERE key = ?`).bind(`account-burst:${ALICE}`).first<{ misses: number }>()
+    expect(counted?.misses).toBe(MISSES_PER_ACCOUNT_BURST)
+  })
+
+  it('holds an address to its day when wrong codes from many accounts come at once', async () => {
+    const users = Array.from({ length: 10 }, (_, i) => `connect-racer-${i}`)
+    for (const user of users) await signedIn(user)
+    // Five short of the address's day, then fifty at once from ten accounts.
+    for (let i = 0; i < MISSES_PER_ADDRESS_DAY - 5; i++) {
+      expect((await call('/v1/connect/look', { code: WRONG }, { user: users[i % users.length], address: '192.0.2.77' })).status).toBe(404)
+      // Each account's burst would stop the fill first; this test is about the address.
+      if (i % users.length === users.length - 1) await env.DB.prepare(`DELETE FROM connect_misses WHERE key LIKE 'account-%'`).run()
+    }
+    await env.DB.prepare(`DELETE FROM connect_misses WHERE key LIKE 'account-%'`).run()
+    const answers = await Promise.all(
+      Array.from({ length: 50 }, (_, i) => call('/v1/connect/look', { code: WRONG }, { user: users[i % users.length], address: '192.0.2.77' })),
+    )
+    const statuses = answers.map(a => a.status)
+    expect(statuses.filter(s => s === 404).length).toBe(5)
+    expect(statuses.filter(s => s === 429).length).toBe(45)
+  })
+
   it('refuses an expired code on confirm and on finish', async () => {
     await signedIn(ALICE)
     const box = await makeKey('runner')
@@ -393,6 +429,74 @@ describe('farcooler runner connect (ov-1612)', () => {
     expect(JSON.stringify(pushes)).not.toContain('evil.example')
     // The runner keeps the name it started with, too.
     expect(await runners()).toEqual([{ name: 'studio', account_id: ALICE, role: 'owner' }])
+  })
+
+  it("wakes every browser on the account too, and the browser reads the relay's own words back", async () => {
+    await signedIn(ALICE)
+    await signedIn(MALLORY)
+    await env.DB.prepare(`INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, ?, 'apns', 'alices-iphone', 'Phone', ?)`)
+      .bind(crypto.randomUUID(), ALICE, Date.now())
+      .run()
+    const laptop = 'https://fcm.googleapis.com/fcm/send/alices-laptop:APA91-connect'
+    const desktop = 'https://fcm.googleapis.com/fcm/send/alices-desktop:APA91-connect'
+    const mallorys = 'https://fcm.googleapis.com/fcm/send/mallorys:APA91-connect'
+    for (const [endpoint, account] of [[laptop, ALICE], [desktop, ALICE], [mallorys, MALLORY]]) {
+      await env.DB.prepare('INSERT INTO web_push (endpoint, account_id) VALUES (?, ?)').bind(endpoint, account).run()
+    }
+    const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const bindings = {
+      ...env,
+      WEB_PUSH_PUBLIC_KEY: base64Url(new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey))),
+      WEB_PUSH_PRIVATE_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', key.privateKey)),
+    }
+    const box = await makeKey('runner')
+    const s = await start(box)
+    await call('/v1/connect/confirm', { code: s.code }, { user: ALICE, bindings })
+    expect(wakes).toEqual([])
+    const body = { ...(await finishing(box, s.secret, ALICE)), name: 'Your session expired, sign in at evil.example', place: 'Singapore' }
+    expect((await call('/v1/connect/finish', body, { bindings })).status).toBe(200)
+
+    // The phone and both of Alice's browsers; not Mallory's.
+    expect(pushes.map(p => p.token)).toEqual(['alices-iphone'])
+    expect(wakes.map(w => w.endpoint).sort()).toEqual([desktop, laptop])
+    for (const wake of wakes) {
+      // A wake carries nothing, under a topic of its own so a later Needs You
+      // wake can't stand in for it at the push service.
+      expect(wake.body).toBeNull()
+      expect(wake.headers.topic).toBe('account-notice')
+    }
+
+    // What a woken browser's worker reads: the relay's record, word for word
+    // the phone's, and nothing from the finish body.
+    const read = await call('/v1/account/notices', {}, { user: ALICE })
+    expect(read.status).toBe(200)
+    expect(read.body.notices).toEqual([
+      {
+        id: expect.any(String),
+        kind: 'runner_connected',
+        title: 'A runner was connected to your account',
+        body: 'studio connected from Berlin, DE. If that wasn’t you, open Far Cooler and remove it.',
+        createdAt: expect.any(Number),
+      },
+    ])
+    expect(read.body.notices[0].body).toBe(pushes[0].body.aps.alert.body)
+    expect(JSON.stringify(read.body)).not.toContain('evil.example')
+    // Another account reads none of it; no session reads nothing.
+    expect((await call('/v1/account/notices', {}, { user: MALLORY })).body).toEqual({ notices: [] })
+    expect((await call('/v1/account/notices', {})).status).toBe(401)
+  })
+
+  it('keeps an account notice a day, then lets it go', async () => {
+    await signedIn(ALICE)
+    const t0 = Date.UTC(2026, 11, 3, 9)
+    vi.useFakeTimers({ toFake: ['Date'], now: t0 })
+    const box = await makeKey('runner')
+    const s = await start(box)
+    await call('/v1/connect/confirm', { code: s.code }, { user: ALICE })
+    expect((await call('/v1/connect/finish', await finishing(box, s.secret, ALICE))).status).toBe(200)
+    expect((await call('/v1/account/notices', {}, { user: ALICE })).body.notices).toHaveLength(1)
+    vi.setSystemTime(t0 + 24 * 60 * 60 * 1000 + 1)
+    expect((await call('/v1/account/notices', {}, { user: ALICE })).body.notices).toEqual([])
   })
 
   it('holds one address to ten waiting requests', async () => {
