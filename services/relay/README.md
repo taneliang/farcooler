@@ -251,6 +251,35 @@ and repairs it only if it is missing or unreadable. The relay could also withhol
 person a new enrollment, or hand back an older one, which lists the runners as
 they were then.
 
+## Passkeys' pin statements
+
+A synced passkey signs in to its runners from any browser that holds it, but a
+browser whose passkey provider doesn't sync PRF can't open the sealed copy, so
+it lacks the runner list and each runner's host-key pin. So when a browser
+keeps runners from an enrollment whose codes the person compared, its passkey
+signs a statement of them: `farcooler-pin-v1`, the RP ID, the account, the
+passkey's credential id and public key, and each runner's id, label, login
+user and host key (`src/web-pins.ts`, migration 0037, ov-1597). The page
+checks each statement against the passkey's own key, proved by a fresh
+signature over a challenge of its own, so the relay can't forge or swap a pin.
+
+- `POST /v1/web/pins/save` takes `{credential, statement, authenticatorData,
+  clientDataJSON, signature, replaces}`, deletes the account's statements
+  named in `replaces` under that credential, and keeps this one under the
+  base64url SHA-256 of `statement`. A statement is at most 16 KB, and one that
+  isn't a `farcooler-pin-v1` statement for that credential gets 400. An account
+  keeps at most 16; a seventeenth gets 409 `full`, and none is dropped to make
+  room.
+- `GET /v1/web/pins` answers `{pins}`, every statement the signed-in account
+  keeps, newest first, and nobody else's.
+- Both spend `CEREMONY_REPLY_LIMIT`.
+
+The statements are in the clear: runner labels and host-key fingerprints need
+integrity, not secrecy. The relay can withhold a statement, which costs an
+enrollment, or hand back an older one, whose pin admits only whoever holds
+that older host key. Saving one grants nothing: a runner admits only the lines
+its own CLI or a phone wrote.
+
 ## WebRTC signaling
 
 A browser reaches a runner over a WebRTC data channel, and the relay is where

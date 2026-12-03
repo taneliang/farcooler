@@ -1,0 +1,288 @@
+#!/usr/bin/env node
+// A synced passkey vouches for runner pins (ov-1597), in two browser profiles
+// sharing one credential.
+//
+//   node test/browser/pins-check.mjs [--dist dist]
+//
+// Profile A makes the passkey on an authenticator with PRF and enrolls a
+// runner from a sealed reply (crates/web examples/ceremony_reply.rs, `own`:
+// the person's own phone). At They Match the passkey signs a statement of the
+// runner's host key, which the stub relay keeps. Profile B then holds the same
+// credential with the backup flags a synced passkey carries, but no PRF, as a
+// provider that syncs the key and not its PRF secret (Chromium's credential
+// export leaves the PRF secret out, reports/ov-1589.md §1). Checked:
+//
+// - B, with A's sealed copy at the relay that it can't open, gets the runner
+//   and A's pin from the statement with one touch, and makes no passkey;
+// - A, with PRF, its site storage cleared and no sealed copy at the relay,
+//   gets them back from the statement too, and the copy is made again;
+// - a statement whose host key the relay swapped is refused, and so is one
+//   the relay signed with a key of its own under A's credential id: nothing
+//   is kept, and the screen says so.
+//
+// That two browsers' PRF outputs agree when a provider syncs it can't be
+// played in Chromium (its export drops the secret); test/pins.test.ts checks
+// that path with a software passkey.
+//
+// Serves dist/ (build.sh's output) through shell-server.ts at the build's app
+// host, routed inside the browser, as passkey-keep-check.mjs does. Needs cargo
+// for the sealed reply, as csp-check.mjs does.
+
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { brotliDecompressSync } from 'node:zlib'
+
+import { build } from 'esbuild'
+import { chromium } from 'playwright-core'
+
+const args = process.argv.slice(2)
+const at = args.indexOf('--dist')
+const dist = resolve(at >= 0 ? args[at + 1] : 'dist')
+
+const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
+const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
+const origin = `https://${HOST}`
+
+const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-pins-'))
+const bundled = join(scratch, 'shell-server.mjs')
+await build({ entryPoints: ['test/browser/shell-server.ts'], bundle: true, platform: 'node', format: 'esm', outfile: bundled, logLevel: 'error' })
+const { shellHandler } = await import(pathToFileURL(bundled).href)
+
+const read = path => {
+  try {
+    return readFileSync(join(dist, path))
+  } catch {
+    return null
+  }
+}
+
+const reports = { csp: [], vaults: new Map(), pins: [] }
+const handle = shellHandler(read, reports, { devices: () => [] })
+
+async function serve(route) {
+  const request = route.request()
+  const method = request.method()
+  const body = method === 'GET' || method === 'HEAD' ? undefined : (request.postDataBuffer() ?? undefined)
+  const response = await handle(new Request(request.url(), { method, headers: request.headers(), body }))
+  const headers = {}
+  response.headers.forEach((value, key) => (headers[key] = value))
+  let bytes = Buffer.from(await response.arrayBuffer())
+  if (headers['content-encoding'] === 'br') {
+    bytes = brotliDecompressSync(bytes)
+    delete headers['content-encoding']
+    delete headers['content-length']
+  }
+  await route.fulfill({ status: response.status, headers, body: bytes })
+}
+
+const b64url = bytes => Buffer.from(bytes).toString('base64url')
+const sha256 = bytes => createHash('sha256').update(bytes).digest()
+
+/// The runner the reply grants: its host key, as an enrollment pins it.
+const HOST_KEY = `SHA256:${randomBytes(32).toString('base64').replace(/=+$/, '')}`
+const ATTACKER_KEY = `SHA256:${randomBytes(32).toString('base64').replace(/=+$/, '')}`
+
+/// The person's own phone's sealed reply to `offer`, made by the Rust core.
+function ownReply(offer) {
+  return JSON.parse(
+    execFileSync('cargo', ['run', '--quiet', '--manifest-path', '../../crates/web/Cargo.toml', '--example', 'ceremony_reply', '--', JSON.stringify(offer), HOST_KEY, 'owner', 'own'], {
+      encoding: 'utf8',
+    }),
+  )
+}
+
+const failures = []
+const errors = []
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+
+/// A fresh browser profile whose authenticator holds `held` (A's credential,
+/// as a provider synced it), with PRF or without.
+async function profile({ held = null, prf }) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await context.route(`${origin}/**`, serve)
+  const page = await context.newPage()
+  page.on('pageerror', e => errors.push(`page error: ${e.message}`))
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('WebAuthn.enable', { enableUI: false })
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: prf },
+  })
+  if (held) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential: { ...held, backupEligibility: true, backupState: true } })
+  // Never detached: that takes the virtual authenticator with it.
+  const credentials = async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials
+  return { context, page, cdp, credentials }
+}
+
+const statusSays = (page, text, timeout = 60_000) =>
+  page.waitForFunction(text => !document.getElementById('status')?.hidden && document.getElementById('status')?.textContent?.includes(text), text, { timeout })
+
+const device = page =>
+  page.evaluate(async () => {
+    const db = await new Promise(r => {
+      const open = indexedDB.open('farcooler')
+      open.onupgradeneeded = e => e.target.transaction.abort()
+      open.onsuccess = e => r(e.target.result)
+      open.onerror = () => r(null)
+    })
+    if (!db) return null
+    const d = await new Promise(r => (db.transaction('device').objectStore('device').get('this').onsuccess = e => r(e.target.result)))
+    db.close()
+    if (!d) return null
+    const b = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+    return { ...d, passkey: d.passkey ? { id: b(d.passkey.id), spki: b(d.passkey.spki) } : undefined }
+  })
+
+async function until(what, check, timeout = 30_000) {
+  const end = Date.now() + timeout
+  while (Date.now() < end) {
+    if (await check()) return
+    await new Promise(r => setTimeout(r, 100))
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+async function step(name, run) {
+  try {
+    await run()
+    console.log(`ok   ${name}`)
+  } catch (e) {
+    failures.push(`${name}: ${e.message.split('\n')[0]}`)
+    console.log(`FAIL ${name}`)
+  }
+}
+
+/// A statement under A's credential id that the relay signed with its own
+/// key, naming that key and the attacker's host key: shaped exactly as the
+/// page makes one, assertion and all.
+function relaySigned(credential) {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const statement = JSON.stringify({
+    v: 'farcooler-pin-v1',
+    rp: HOST,
+    account: 'acct-test',
+    credential,
+    spki: b64url(publicKey.export({ format: 'der', type: 'spki' })),
+    issued: Date.now(),
+    runners: [{ id: 'studio-id', label: 'studio', user: 'owner', host_key: ATTACKER_KEY, at: Date.now() }],
+  })
+  const auth = Buffer.concat([sha256(HOST), Buffer.from([0x01 | 0x08 | 0x10, 0, 0, 0, 9])])
+  const client = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: b64url(sha256(statement)), origin, crossOrigin: false }))
+  const signature = sign('sha256', Buffer.concat([auth, sha256(client)]), privateKey)
+  return { id: b64url(sha256(statement)), credential, statement, authenticatorData: b64url(auth), clientDataJSON: b64url(client), signature: b64url(signature) }
+}
+
+try {
+  let held = null
+  let credential = null
+  let enrolled = null
+
+  // 1. Profile A: a passkey with PRF, and an enrollment whose codes match.
+  const A = await profile({ prf: true })
+  await step('A makes its passkey and enrolls a runner, and the passkey vouches for its host key', async () => {
+    await A.page.goto(origin)
+    await statusSays(A.page, 'Make a passkey')
+    await A.page.click('#status-action')
+    await A.page.waitForSelector('#enroll:not([hidden]), #runner-add:not([hidden])', { timeout: 60_000 })
+    if (await A.page.locator('#runner-add:not([hidden])').count()) await A.page.click('#join-from-device')
+    await A.page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 60_000 })
+    const offer = JSON.parse((await device(A.page)).offer)
+    const reply = ownReply(offer)
+    reports.ceremonyReply = reply
+    await A.page.waitForSelector('#compare:not([hidden])', { timeout: 60_000 })
+    const code = (await A.page.textContent('#compare-code')).replace(/\s/g, '')
+    if (code !== reply.code) throw new Error(`the codes differ: ${code}, ${reply.code}`)
+    if (reports.pins.length) throw new Error('a statement reached the relay before the codes were compared')
+    await A.page.click('#compare-yes')
+    await statusSays(A.page, 'Connect to studio')
+    await until('the statement to reach the relay', () => reports.pins.length === 1)
+    enrolled = await device(A.page)
+    credential = enrolled.passkey.id
+    const [record] = reports.pins
+    const statement = JSON.parse(record.statement)
+    if (record.credential !== credential || statement.credential !== credential) throw new Error('the statement names another passkey')
+    if (statement.account !== 'acct-test' || statement.rp !== HOST) throw new Error(`the statement is for ${statement.account} at ${statement.rp}`)
+    if (statement.runners.length !== 1 || statement.runners[0].host_key !== HOST_KEY) throw new Error(`the statement vouches for ${JSON.stringify(statement.runners)}`)
+    if (statement.runners[0].at !== enrolled.pinnedAt?.[`${statement.runners[0].id} ${HOST_KEY}`]) throw new Error('the statement’s pin time isn’t the one the browser kept')
+    // A's PRF gave its sealed copy too, which B won't be able to open.
+    await until('A’s sealed copy', () => reports.vaults.has(credential))
+    ;[held] = await A.credentials()
+  })
+
+  // 2. Profile B: the same credential, synced, without PRF.
+  await step('B, with the synced passkey and no PRF, takes the runner and A’s pin from the statement', async () => {
+    if (!held) throw new Error('no passkey from A')
+    const B = await profile({ held, prf: false })
+    await B.page.goto(origin)
+    await statusSays(B.page, 'Reconnect with your passkey')
+    await B.page.click('#status-action')
+    await statusSays(B.page, 'Connect to studio')
+    const kept = await device(B.page)
+    if (kept.passkey?.id !== credential || kept.passkey?.spki !== enrolled.passkey.spki) throw new Error('B kept another passkey')
+    if (kept.runners?.length !== 1 || kept.runners[0].host_key !== HOST_KEY) throw new Error(`B kept ${JSON.stringify(kept.runners)}`)
+    if (kept.prfUv !== undefined) throw new Error('B used a PRF output it doesn’t have')
+    if ((await B.credentials()).length !== 1) throw new Error('B made a passkey of its own')
+    await B.context.close()
+  })
+
+  // 3. Profile A again, with PRF, after its storage was cleared and with no
+  // sealed copy at the relay.
+  await step('A, with PRF and no sealed copy, takes them from the statement and makes the copy again', async () => {
+    reports.vaults.clear()
+    const cdp = await A.context.newCDPSession(A.page)
+    await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' })
+    await A.page.reload()
+    await statusSays(A.page, 'Reconnect with your passkey')
+    await A.page.click('#status-action')
+    await statusSays(A.page, 'Connect to studio')
+    const kept = await device(A.page)
+    if (kept.runners?.[0]?.host_key !== HOST_KEY) throw new Error(`A kept ${JSON.stringify(kept.runners)}`)
+    if (!kept.nodeDerived || kept.nodePub !== enrolled.nodePub) throw new Error('A’s node key wasn’t derived from its PRF output again')
+    await until('a sealed copy made again', () => reports.vaults.has(credential))
+  })
+  await A.context.close()
+
+  // 4. The relay forges a pin: the host key swapped inside A's statement.
+  await step('a statement whose host key the relay swapped is refused, and nothing is kept', async () => {
+    if (!held) throw new Error('no passkey from A')
+    reports.vaults.clear()
+    reports.pins = reports.pins.map(p => ({ ...p, statement: p.statement.replaceAll(HOST_KEY, ATTACKER_KEY) }))
+    if (!reports.pins.some(p => p.statement.includes(ATTACKER_KEY))) throw new Error('nothing was swapped, so this proves nothing')
+    const C = await profile({ held, prf: false })
+    await C.page.goto(origin)
+    await statusSays(C.page, 'Reconnect with your passkey')
+    await C.page.click('#status-action')
+    await statusSays(C.page, 'couldn’t confirm that your passkey saved those runners')
+    const kept = await device(C.page)
+    if (kept?.runners?.length || kept?.passkey) throw new Error(`a forged pin was kept: ${JSON.stringify(kept.runners)}`)
+    await C.context.close()
+  })
+
+  // 5. The relay signs a statement of its own under A's credential id.
+  await step('a statement the relay signed with its own key is refused, and nothing is kept', async () => {
+    if (!held) throw new Error('no passkey from A')
+    reports.pins = [relaySigned(credential)]
+    const D = await profile({ held, prf: false })
+    await D.page.goto(origin)
+    await statusSays(D.page, 'Reconnect with your passkey')
+    await D.page.click('#status-action')
+    await statusSays(D.page, 'couldn’t confirm that your passkey saved those runners')
+    const kept = await device(D.page)
+    if (kept?.runners?.length || kept?.passkey) throw new Error(`a swapped pin was kept: ${JSON.stringify(kept.runners)}`)
+    await D.context.close()
+  })
+} finally {
+  await browser.close()
+  rmSync(scratch, { recursive: true, force: true })
+}
+
+for (const e of errors) failures.push(e)
+if (reports.csp.length) failures.push(`CSP reports: ${reports.csp.join(' ')}`)
+if (failures.length) {
+  console.error(`\n${failures.length} failure(s):\n${failures.map(f => `- ${f}`).join('\n')}`)
+  process.exit(1)
+}
+console.log('\npins-check: every step passed')

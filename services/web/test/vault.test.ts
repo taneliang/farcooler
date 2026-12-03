@@ -175,9 +175,19 @@ describe('restoring after the site’s storage was cleared', () => {
       ask: async (ids, uv) => {
         asked.push({ ids: ids.map(b64url), uv })
         if (answer instanceof Error) throw answer
-        return { id: answer.id ?? CRED, userHandle: answer.userHandle === undefined ? HANDLE : answer.userHandle, prf: answer.prf === undefined ? { output: prfBytes(7), uv: false } : answer.prf }
+        // No pin statements here (test/pins.test.ts has them), so the
+        // assertion is never checked.
+        const none = new Uint8Array(0)
+        return {
+          id: answer.id ?? CRED,
+          userHandle: answer.userHandle === undefined ? HANDLE : answer.userHandle,
+          prf: answer.prf === undefined ? { output: prfBytes(7), uv: false } : answer.prf,
+          challenge: none,
+          assertion: { authenticatorData: none, clientDataJSON: none, signature: none },
+        }
       },
       nodeKey,
+      mint: () => ({ priv: 'minted', pub: 'minted' }),
     }
     return { deps, asked }
   }
@@ -187,7 +197,7 @@ describe('restoring after the site’s storage was cleared', () => {
     const before = enrolled({ nodePriv: nodeKey(nodeSeed).priv, nodePub: nodeKey(nodeSeed).pub })
     const vaults = [await stored(before)]
     const { deps, asked } = passkey({})
-    const done = await restore(deps, ACCOUNT, HANDLE, vaults)
+    const done = await restore(deps, ACCOUNT, HANDLE, vaults, [], 'app.canary.farcooler.com')
     expect(asked).toEqual([{ ids: [b64url(CRED)], uv: false }])
     if (!done.ok) throw new Error(done.word)
     expect(done.device.runners).toEqual(RUNNERS)
@@ -204,7 +214,7 @@ describe('restoring after the site’s storage was cleared', () => {
 
   it('gets back a node key enrolled before ov-779 from the copy, since the passkey can’t derive it', async () => {
     const vaults = [await stored(enrolled({ nodeDerived: false, nodePriv: 'random-priv', nodePub: 'random-pub' }))]
-    const done = await restore(passkey({}).deps, ACCOUNT, HANDLE, vaults)
+    const done = await restore(passkey({}).deps, ACCOUNT, HANDLE, vaults, [], 'app.canary.farcooler.com')
     if (!done.ok) throw new Error(done.word)
     expect([done.device.nodePriv, done.device.nodePub, done.device.nodeDerived]).toEqual(['random-priv', 'random-pub', false])
   })
@@ -212,7 +222,7 @@ describe('restoring after the site’s storage was cleared', () => {
   it('asks for verification when the copy was sealed with it', async () => {
     const vaults = [await stored(enrolled(), prfBytes(7), true)]
     const { deps, asked } = passkey({ prf: { output: prfBytes(7), uv: true } })
-    expect((await restore(deps, ACCOUNT, HANDLE, vaults)).ok).toBe(true)
+    expect((await restore(deps, ACCOUNT, HANDLE, vaults, [], 'app.canary.farcooler.com')).ok).toBe(true)
     expect(asked[0].uv).toBe(true)
   })
 
@@ -227,13 +237,13 @@ describe('restoring after the site’s storage was cleared', () => {
       [{ prf: { output: prfBytes(8), uv: false } }, 'unopened'],
     ]
     for (const [answer, word] of cases) {
-      const done = await restore(passkey(answer).deps, ACCOUNT, HANDLE, vaults)
+      const done = await restore(passkey(answer).deps, ACCOUNT, HANDLE, vaults, [], 'app.canary.farcooler.com')
       expect(done, word).toEqual({ ok: false, word })
     }
   })
 
   it('takes a passkey that gives no user handle, if its copy opens', async () => {
-    const done = await restore(passkey({ userHandle: null }).deps, ACCOUNT, HANDLE, [await stored(enrolled())])
+    const done = await restore(passkey({ userHandle: null }).deps, ACCOUNT, HANDLE, [await stored(enrolled())], [], 'app.canary.farcooler.com')
     expect(done.ok).toBe(true)
   })
 
@@ -241,7 +251,7 @@ describe('restoring after the site’s storage was cleared', () => {
     const { vaultKey } = await deriveKeys(prfBytes(7))
     const bad = { ...copyOf(enrolled()), runners: 'nope' } as unknown as Copy
     const vaults = [{ credential: b64url(CRED), uv: false, sealed: await sealCopy(vaultKey, ACCOUNT, CRED, bad) }]
-    expect(await restore(passkey({}).deps, ACCOUNT, HANDLE, vaults)).toEqual({ ok: false, word: 'unopened' })
+    expect(await restore(passkey({}).deps, ACCOUNT, HANDLE, vaults, [], 'app.canary.farcooler.com')).toEqual({ ok: false, word: 'unopened' })
   })
 })
 

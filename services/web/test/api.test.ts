@@ -42,7 +42,7 @@ describe('/api/relay', () => {
   })
 
   it('forwards nothing off the allowlist, however the path is spelled', async () => {
-    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove'])
+    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove'])
     // The phone apps' session-only routes for the account page's changes
     // (ov-1549) are never forwarded, so a session cookie alone removes nothing.
     for (const path of ['account', 'daemons/revoke', 'devices/revoke', 'account/web', 'account/web/', 'account/web/signout', 'web/vault/', 'web/vault/../me', 'web', 'web/vault/remove', 'directory/teams/members', 'join', 'join/register', 'join/reply', 'directory/teams/audit', 'ceremony/reply/0123456789abcdef0123456789abcdef', 'ceremony', 'directory/devices/revoke', 'directory/devices/certify', 'account/signout-all', 'auth/token', 'rtc/runner', 'rtc/open/', 'rtc', 'directory/me/', 'directory/me/../teams', 'directory//me', '../v1/directory/me']) {
@@ -187,6 +187,17 @@ describe('/api/relay', () => {
       const calls = relay(OWNER, { '/v1/web/vault/delete': () => Response.json({ ok: true }) })
       expect((await send('web/vault/delete', { credential: 'Y3JlZA' })).status).toBe(200)
       expect(calls.filter(c => c.path.startsWith('/v1/web/vault'))).toEqual([{ path: '/v1/web/vault/delete', method: 'POST', authorization: `Bearer ${ACCESS}`, body: { credential: 'Y3JlZA' } }])
+    })
+
+    it('reads pin statements as a GET and saves one as a POST, body and all (ov-1597)', async () => {
+      const calls = relay(OWNER, { '/v1/web/pins': () => Response.json({ pins: [] }), '/v1/web/pins/save': () => Response.json({ ok: true }) })
+      expect((await send('web/pins', {})).status).toBe(200)
+      const pin = { credential: 'Y3JlZA', statement: '{"v":"farcooler-pin-v1"}', authenticatorData: 'AA', clientDataJSON: 'AA', signature: 'AA', replaces: [] }
+      expect((await send('web/pins/save', pin)).status).toBe(200)
+      expect(calls.filter(c => c.path.startsWith('/v1/web/pins'))).toEqual([
+        { path: '/v1/web/pins', method: 'GET', authorization: `Bearer ${ACCESS}`, body: null },
+        { path: '/v1/web/pins/save', method: 'POST', authorization: `Bearer ${ACCESS}`, body: pin },
+      ])
     })
 
     it("passes the relay's refusal through", async () => {

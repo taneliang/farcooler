@@ -1,0 +1,353 @@
+// A synced passkey vouches for runner pins (src/client/pins.ts, ov-1597): a
+// browser with the same passkey takes a pin from the relay only with a valid
+// signature from its own credential, and a forged or swapped one is refused.
+// The passkey is a P-256 key in software, signing exactly what an
+// authenticator signs (authenticator data ‖ SHA-256(clientDataJSON), DER).
+// The relay is played by the test, and is the adversary in half of them.
+
+import { describe, expect, it } from 'vitest'
+
+import type { Asked, Device, Granted, Signed } from '../src/client/device'
+import { checkRecord, type Expect, PIN_VERSION, type PinRecord, pinKey, preparePins, provenKey, rawSignature, savePins, verifyAssertion, vouchedRunners } from '../src/client/pins'
+import { b64url, deriveKeys, restore, type RestoreDeps, sealCopy, type Vault } from '../src/client/vault'
+
+const RP = 'app.canary.farcooler.com'
+const ACCOUNT = 'user_OWNER'
+const HANDLE = new Uint8Array(32).fill(9)
+const STUDIO: Granted = { id: 'r1', label: 'studio', user: 'owner', host_key: 'SHA256:studiohostkey', token: 'tok', why: '' }
+const BUILD: Granted = { id: 'r2', label: 'build-box', user: 'owner', host_key: 'SHA256:buildhostkey', token: 'tok', why: '' }
+
+const sha = async (bytes: Uint8Array) => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
+const utf8 = (text: string) => new TextEncoder().encode(text)
+
+/// IEEE P1363 r ‖ s as DER, as an authenticator gives it.
+function der(raw: Uint8Array): Uint8Array {
+  const int = (v: Uint8Array) => {
+    let i = 0
+    while (i < v.length - 1 && v[i] === 0 && !(v[i + 1] & 0x80)) i++
+    const trimmed = v.subarray(i)
+    const body = trimmed[0] & 0x80 ? Uint8Array.of(0, ...trimmed) : trimmed
+    return Uint8Array.of(0x02, body.length, ...body)
+  }
+  const r = int(raw.subarray(0, 32))
+  const s = int(raw.subarray(32))
+  return Uint8Array.of(0x30, r.length + s.length, ...r, ...s)
+}
+
+interface SoftPasskey {
+  id: Uint8Array
+  spki: Uint8Array
+  /// An assertion over `challenge`, as `navigator.credentials.get` answers.
+  sign: (challenge: Uint8Array, over?: { rp?: string; origin?: string; flags?: number; type?: string; crossOrigin?: boolean }) => Promise<Signed>
+}
+
+async function softPasskey(fill = 7): Promise<SoftPasskey> {
+  const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
+  const spki = new Uint8Array((await crypto.subtle.exportKey('spki', pair.publicKey)) as ArrayBuffer)
+  return {
+    id: new Uint8Array(16).fill(fill),
+    spki,
+    async sign(challenge, over = {}) {
+      const rp = over.rp ?? RP
+      const auth = new Uint8Array(37)
+      auth.set(await sha(utf8(rp)))
+      // User present (and, as a synced passkey shows, backup eligible and backed up).
+      auth[32] = over.flags ?? 0x01 | 0x08 | 0x10
+      auth[36] = 2
+      const client = utf8(JSON.stringify({ type: over.type ?? 'webauthn.get', challenge: b64url(challenge), origin: over.origin ?? `https://${rp}`, crossOrigin: over.crossOrigin ?? false }))
+      const message = new Uint8Array(37 + 32)
+      message.set(auth)
+      message.set(await sha(client), 37)
+      const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, message))
+      return { authenticatorData: auth.buffer, clientDataJSON: client.buffer, signature: der(raw).buffer as ArrayBuffer }
+    },
+  }
+}
+
+const bytesOf = (signed: Signed) => ({
+  authenticatorData: new Uint8Array(signed.authenticatorData),
+  clientDataJSON: new Uint8Array(signed.clientDataJSON),
+  signature: new Uint8Array(signed.signature),
+})
+
+function deviceWith(passkey: SoftPasskey, runners: Granted[], pinnedAt: Record<string, number> = {}): Device {
+  return { account: ACCOUNT, passkey: { id: passkey.id, spki: passkey.spki }, nodePriv: 'np', nodePub: 'nP', runners, pinnedAt }
+}
+
+/// The relay's record of a statement the passkey signed at enrollment.
+async function vouched(passkey: SoftPasskey, runners: Granted[], pinnedAt: Record<string, number> = {}, now = 1000): Promise<PinRecord> {
+  const prepared = (await preparePins(deviceWith(passkey, runners, pinnedAt), RP, now))!
+  const signed = await passkey.sign(prepared.challenge)
+  return recordOf(prepared.text, signed, b64url(passkey.id))
+}
+
+async function recordOf(statement: string, signed: Signed, credential: string): Promise<PinRecord> {
+  return {
+    id: b64url(await sha(utf8(statement))),
+    credential,
+    statement,
+    authenticatorData: b64url(new Uint8Array(signed.authenticatorData)),
+    clientDataJSON: b64url(new Uint8Array(signed.clientDataJSON)),
+    signature: b64url(new Uint8Array(signed.signature)),
+  }
+}
+
+const expectFor = (passkey: SoftPasskey): Expect => ({ account: ACCOUNT, credential: b64url(passkey.id), spki: passkey.spki, rpId: RP })
+
+describe('a statement the passkey signed', () => {
+  it('names this build, the account, the passkey and each runner it can dial with its host key', async () => {
+    const passkey = await softPasskey()
+    const prepared = (await preparePins(deviceWith(passkey, [STUDIO, { ...BUILD, why: 'pending' }], { [pinKey('r1', STUDIO.host_key)]: 500 }), RP, 1000))!
+    expect(prepared.statement).toEqual({
+      v: PIN_VERSION,
+      rp: RP,
+      account: ACCOUNT,
+      credential: b64url(passkey.id),
+      spki: b64url(passkey.spki),
+      issued: 1000,
+      runners: [{ id: 'r1', label: 'studio', user: 'owner', host_key: STUDIO.host_key, at: 500 }],
+    })
+    expect(b64url(prepared.challenge)).toBe(b64url(await sha(utf8(prepared.text))))
+    // Nothing to vouch for: no statement, and no touch.
+    expect(await preparePins(deviceWith(passkey, [{ ...STUDIO, why: 'pending' }]), RP, 1)).toBeNull()
+  })
+
+  it('is accepted under its own passkey, and gives back the runner and its pin', async () => {
+    const passkey = await softPasskey()
+    const record = await vouched(passkey, [STUDIO])
+    expect((await checkRecord(record, expectFor(passkey)))?.runners).toEqual([{ id: 'r1', label: 'studio', user: 'owner', host_key: STUDIO.host_key, at: 0 }])
+    const got = await vouchedRunners([record], expectFor(passkey))
+    expect(got?.runners).toEqual([{ id: 'r1', label: 'studio', user: 'owner', host_key: STUDIO.host_key, token: '', why: '' }])
+  })
+})
+
+describe('a pin from the relay that the passkey did not sign', () => {
+  it('is refused when the relay swaps the host key in a signed statement', async () => {
+    const passkey = await softPasskey()
+    const record = await vouched(passkey, [STUDIO])
+    const forged = { ...record, statement: record.statement.replace(STUDIO.host_key, 'SHA256:attackerhostkey') }
+    expect(forged.statement).toContain('attackerhostkey')
+    expect(await checkRecord(forged, expectFor(passkey))).toBeNull()
+    expect(await vouchedRunners([forged], expectFor(passkey))).toBeNull()
+  })
+
+  it('is refused when the relay re-signs a statement with a key of its own', async () => {
+    const passkey = await softPasskey()
+    const relay = await softPasskey()
+    // The relay's statement names the real credential but its own public key.
+    const prepared = (await preparePins({ ...deviceWith(passkey, [{ ...STUDIO, host_key: 'SHA256:attackerhostkey' }]), passkey: { id: passkey.id, spki: relay.spki } }, RP, 2000))!
+    const swapped = await recordOf(prepared.text, await relay.sign(prepared.challenge), b64url(passkey.id))
+    // Checked under the passkey's own key: refused.
+    expect(await checkRecord(swapped, expectFor(passkey))).toBeNull()
+    // And a fresh touch of the passkey never proves the relay's key to be it.
+    const challenge = crypto.getRandomValues(new Uint8Array(32))
+    const fresh = bytesOf(await passkey.sign(challenge))
+    expect(await provenKey([swapped], b64url(passkey.id), RP, challenge, fresh)).toBeNull()
+    const honest = await vouched(passkey, [STUDIO])
+    expect(b64url((await provenKey([swapped, honest], b64url(passkey.id), RP, challenge, fresh))!)).toBe(b64url(passkey.spki))
+  })
+
+  it('is refused when it is another passkey’s, account’s or build’s', async () => {
+    const passkey = await softPasskey()
+    const other = await softPasskey(8)
+    const record = await vouched(passkey, [STUDIO])
+    expect(await checkRecord(record, expectFor(other))).toBeNull()
+    expect(await checkRecord(record, { ...expectFor(passkey), account: 'user_SOMEONE' })).toBeNull()
+    expect(await checkRecord(record, { ...expectFor(passkey), rpId: 'app.farcooler.com' })).toBeNull()
+    // A record relabeled as another credential's.
+    expect(await checkRecord({ ...record, credential: b64url(other.id) }, expectFor(passkey))).toBeNull()
+  })
+
+  it('is refused when the signature is over something else, without a touch, or from another origin', async () => {
+    const passkey = await softPasskey()
+    const prepared = (await preparePins(deviceWith(passkey, [STUDIO]), RP, 1))!
+    const id = b64url(passkey.id)
+    const cases: Signed[] = [
+      await passkey.sign(crypto.getRandomValues(new Uint8Array(32))),
+      await passkey.sign(prepared.challenge, { flags: 0x04 }),
+      await passkey.sign(prepared.challenge, { origin: 'https://evil.example' }),
+      await passkey.sign(prepared.challenge, { type: 'webauthn.create' }),
+      await passkey.sign(prepared.challenge, { crossOrigin: true }),
+      await passkey.sign(prepared.challenge, { rp: 'evil.example', origin: `https://${RP}` }),
+    ]
+    for (const signed of cases) expect(await checkRecord(await recordOf(prepared.text, signed, id), expectFor(passkey))).toBeNull()
+    expect(await checkRecord(await recordOf(prepared.text, await passkey.sign(prepared.challenge), id), expectFor(passkey))).not.toBeNull()
+  })
+
+  it('is refused when it isn’t a statement at all', async () => {
+    const passkey = await softPasskey()
+    const record = await vouched(passkey, [STUDIO])
+    for (const statement of ['not json', '{}', JSON.stringify({ ...JSON.parse(record.statement), v: 'farcooler-pin-v2' })]) {
+      const signed = await passkey.sign(await sha(utf8(statement)))
+      expect(await checkRecord(await recordOf(statement, signed, b64url(passkey.id)), expectFor(passkey))).toBeNull()
+    }
+    expect(await checkRecord({ ...record, signature: '!!' }, expectFor(passkey))).toBeNull()
+  })
+})
+
+describe('several statements', () => {
+  it('give the newest pin per runner, whichever order the relay lists them in', async () => {
+    const passkey = await softPasskey()
+    const old = await vouched(passkey, [STUDIO, BUILD], { [pinKey('r1', STUDIO.host_key)]: 100, [pinKey('r2', BUILD.host_key)]: 100 }, 100)
+    const rekeyed = { ...STUDIO, host_key: 'SHA256:studionewkey' }
+    const fresh = await vouched(passkey, [rekeyed], { [pinKey('r1', rekeyed.host_key)]: 300 }, 300)
+    for (const order of [[old, fresh], [fresh, old]]) {
+      const got = await vouchedRunners(order, expectFor(passkey))
+      expect(Object.fromEntries(got!.runners.map(r => [r.id, r.host_key]))).toEqual({ r1: 'SHA256:studionewkey', r2: BUILD.host_key })
+      expect(got!.pinnedAt[pinKey('r1', 'SHA256:studionewkey')]).toBe(300)
+    }
+  })
+
+  it('a forged one among them is dropped and the signed ones still count', async () => {
+    const passkey = await softPasskey()
+    const good = await vouched(passkey, [STUDIO])
+    const forgedSource = await vouched(passkey, [BUILD], { [pinKey('r2', BUILD.host_key)]: 900 }, 900)
+    const forged = { ...forgedSource, statement: forgedSource.statement.replace(BUILD.host_key, 'SHA256:attackerhostkey') }
+    const got = await vouchedRunners([forged, good], expectFor(passkey))
+    expect(got!.runners.map(r => r.host_key)).toEqual([STUDIO.host_key])
+  })
+})
+
+describe('keeping a statement at the relay', () => {
+  it('replaces the passkey’s statements it covers and any that don’t verify, and keeps the rest', async () => {
+    const passkey = await softPasskey()
+    const other = await softPasskey(8)
+    const covered = await vouched(passkey, [STUDIO], { [pinKey('r1', STUDIO.host_key)]: 100 }, 100)
+    // Another browser re-enrolled build-box since: newer than this one's.
+    const newer = await vouched(passkey, [BUILD], { [pinKey('r2', BUILD.host_key)]: 900 }, 900)
+    const junk = { ...covered, id: 'junk', statement: covered.statement.replace('studio', 'stud1o') }
+    const othersOwn = await vouched(other, [STUDIO])
+    const sent: any[] = []
+    const call = async (route: string, body?: unknown) => {
+      if (route === 'web/pins') return { status: 200, body: { pins: [covered, newer, junk, othersOwn] } }
+      sent.push(body)
+      return { status: 200, body: { ok: true } }
+    }
+    const device = deviceWith(passkey, [STUDIO, BUILD], { [pinKey('r1', STUDIO.host_key)]: 100, [pinKey('r2', BUILD.host_key)]: 500 })
+    const prepared = (await preparePins(device, RP, 1000))!
+    const signed = await passkey.sign(prepared.challenge)
+    expect(await savePins(call, device, RP, prepared, signed)).toBe('saved')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].statement).toBe(prepared.text)
+    expect(sent[0].credential).toBe(b64url(passkey.id))
+    expect(sent[0].replaces.sort()).toEqual([covered.id, 'junk'].sort())
+    // What was sent verifies on another browser.
+    expect(await checkRecord(await recordOf(sent[0].statement, signed, sent[0].credential), expectFor(passkey))).not.toBeNull()
+  })
+
+  it('says why the relay didn’t keep it', async () => {
+    const passkey = await softPasskey()
+    const device = deviceWith(passkey, [STUDIO])
+    const prepared = (await preparePins(device, RP, 1))!
+    const signed = await passkey.sign(prepared.challenge)
+    const answering = (status: number, body: unknown = {}) => async (route: string) => (route === 'web/pins' ? { status: 200, body: { pins: [] } } : { status, body })
+    expect(await savePins(answering(409, { error: 'full' }), device, RP, prepared, signed)).toBe('full')
+    expect(await savePins(answering(503), device, RP, prepared, signed)).toBe('unreachable')
+    expect(await savePins(answering(400), device, RP, prepared, signed)).toBe('refused')
+  })
+})
+
+describe('the assertion check', () => {
+  it('turns DER into r ‖ s and refuses anything else', async () => {
+    const passkey = await softPasskey()
+    const challenge = new Uint8Array(32).fill(3)
+    const signed = bytesOf(await passkey.sign(challenge))
+    expect(await verifyAssertion(passkey.spki, RP, challenge, signed)).toBe(true)
+    expect(rawSignature(signed.signature)).toHaveLength(64)
+    expect(rawSignature(Uint8Array.of(...signed.signature, 0))).toBeNull()
+    expect(rawSignature(new Uint8Array(70))).toBeNull()
+    // A negative integer (top bit set without the zero in front).
+    expect(rawSignature(Uint8Array.of(0x30, 6, 0x02, 1, 0x80, 0x02, 1, 1))).toBeNull()
+    // A needless leading zero.
+    expect(rawSignature(Uint8Array.of(0x30, 7, 0x02, 2, 0, 1, 0x02, 1, 1))).toBeNull()
+    expect(rawSignature(Uint8Array.of(0x30, 6, 0x02, 1, 1, 0x02, 1, 1))).not.toBeNull()
+  })
+})
+
+// MARK: Two browsers, one synced passkey
+
+/// Browser B's one touch, as `askForCopy` answers for the synced passkey, with
+/// or without the provider having synced its PRF secret.
+function askedOf(passkey: SoftPasskey, prf: Uint8Array | null): RestoreDeps['ask'] {
+  return async () => {
+    const challenge = crypto.getRandomValues(new Uint8Array(32))
+    return { id: passkey.id, userHandle: HANDLE, prf: prf ? { output: prf, uv: false } : null, challenge, assertion: bytesOf(await passkey.sign(challenge)) } satisfies Asked
+  }
+}
+
+const nodeKey = (seed: Uint8Array) => ({ priv: `priv-${b64url(seed)}`, pub: `pub-${b64url(seed)}` })
+const mint = () => ({ priv: 'minted', pub: 'mintedPub' })
+
+describe('a second browser with the same passkey', () => {
+  it('without PRF sync, gets its runners and pins from the statements alone', async () => {
+    const passkey = await softPasskey()
+    const pins = [await vouched(passkey, [STUDIO], { [pinKey('r1', STUDIO.host_key)]: 400 })]
+    const done = await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, [], pins, RP)
+    expect(done.ok).toBe(true)
+    if (!done.ok) return
+    expect(b64url(done.device.passkey!.spki)).toBe(b64url(passkey.spki))
+    expect(done.device.runners).toEqual([{ ...STUDIO, token: '' }])
+    expect(done.device.pinnedAt).toEqual({ [pinKey('r1', STUDIO.host_key)]: 400 })
+    expect(done.device.nodePub).toBe('mintedPub')
+    expect(done.vaultKey).toBeNull()
+  })
+
+  it('without PRF sync, and a sealed copy it can’t open, still gets them from the statements', async () => {
+    const passkey = await softPasskey()
+    const pins = [await vouched(passkey, [STUDIO])]
+    const vaults: Vault[] = [{ credential: b64url(passkey.id), uv: false, sealed: 'AAAA' }]
+    const done = await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, vaults, pins, RP)
+    expect(done.ok && done.device.runners?.map(r => r.host_key)).toEqual([STUDIO.host_key])
+    // With no statements it is the old answer.
+    expect(await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, vaults, [], RP)).toEqual({ ok: false, word: 'no_prf' })
+  })
+
+  it('with PRF sync, opens the sealed copy and adds a runner only a statement holds', async () => {
+    const passkey = await softPasskey()
+    const prf = new Uint8Array(32).fill(5)
+    const keys = await deriveKeys(prf)
+    const sealed = await sealCopy(keys.vaultKey, ACCOUNT, passkey.id, { v: 1, spki: b64url(passkey.spki), registered: true, runners: [STUDIO] })
+    // The copy is older for studio; a statement holds build-box, which a
+    // browser without PRF enrolled, and a stale studio pin that must not win.
+    const pins = [await vouched(passkey, [{ ...STUDIO, host_key: 'SHA256:stale' }, BUILD], { [pinKey('r1', 'SHA256:stale')]: 50, [pinKey('r2', BUILD.host_key)]: 60 })]
+    const done = await restore({ ask: askedOf(passkey, prf), nodeKey, mint }, ACCOUNT, HANDLE, [{ credential: b64url(passkey.id), uv: false, sealed }], pins, RP)
+    expect(done.ok).toBe(true)
+    if (!done.ok) return
+    expect(done.device.runners).toEqual([STUDIO, { ...BUILD, token: '' }])
+    expect(done.device.registered).toBe(true)
+    expect(done.device.nodeDerived).toBe(true)
+    expect(done.vaultKey).not.toBeNull()
+  })
+
+  it('with PRF sync and no copy yet, gets the statements and the key to make one', async () => {
+    const passkey = await softPasskey()
+    const prf = new Uint8Array(32).fill(5)
+    const done = await restore({ ask: askedOf(passkey, prf), nodeKey, mint }, ACCOUNT, HANDLE, [], [await vouched(passkey, [STUDIO])], RP)
+    expect(done.ok).toBe(true)
+    if (!done.ok) return
+    expect(done.device.runners?.map(r => r.id)).toEqual(['r1'])
+    expect(done.device.nodePub).toBe(nodeKey((await deriveKeys(prf)).nodeSeed).pub)
+    expect(done.vaultKey).not.toBeNull()
+  })
+
+  it('refuses statements the relay forged or swapped, and keeps nothing', async () => {
+    const passkey = await softPasskey()
+    const relay = await softPasskey()
+    const record = await vouched(passkey, [STUDIO])
+    const forged = { ...record, statement: record.statement.replace(STUDIO.host_key, 'SHA256:attackerhostkey') }
+    expect(await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, [], [forged], RP)).toEqual({ ok: false, word: 'unverified' })
+    // A whole statement under the relay's own key, naming the real credential.
+    const prepared = (await preparePins({ ...deviceWith(passkey, [STUDIO]), passkey: { id: passkey.id, spki: relay.spki } }, RP, 1))!
+    const swapped = await recordOf(prepared.text, await relay.sign(prepared.challenge), b64url(passkey.id))
+    expect(await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, [], [swapped], RP)).toEqual({ ok: false, word: 'unverified' })
+  })
+
+  it('refuses another account’s passkey, and says when it has nothing for the one touched', async () => {
+    const passkey = await softPasskey()
+    const pins = [await vouched(passkey, [STUDIO])]
+    const otherHandle: RestoreDeps['ask'] = async (ids, uv) => ({ ...(await askedOf(passkey, null)(ids, uv)), userHandle: new Uint8Array(32).fill(1) })
+    expect(await restore({ ask: otherHandle, nodeKey, mint }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'other_account' })
+    const stranger = await softPasskey(8)
+    expect(await restore({ ask: askedOf(stranger, null), nodeKey, mint }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'not_found' })
+  })
+})

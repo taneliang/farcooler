@@ -10,6 +10,7 @@ import { declineInvitation, myInvitations } from './invitations'
 import { drawOldPaired, oldPairedRunners } from './old-paired'
 import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, sealedRefusal } from './copy'
 import { type Device, type Granted, saveDevice } from './device'
+import { pinKey } from './pins'
 import { drawCode } from './qr'
 import { say } from './say'
 import { comparisonButtons, type Opened, waitForReply } from './sealed'
@@ -29,10 +30,24 @@ export interface EnrollingPage<S extends EnrollingSession> {
   register: (session: S) => Promise<void>
   work: (session: S) => Promise<void>
   keepCopy: (session: S) => Promise<void>
+  /// Prepare the passkey's pin statement for `draft`, the device as it will be
+  /// once a reply is kept (pins.ts, ov-1597). The function it answers asks for
+  /// the touch at once, so it must be the first thing a click does, and
+  /// resolves once the touch is over; keeping the statement at the relay goes
+  /// on behind it. A refused touch keeps nothing, and the next enrollment's
+  /// statement covers these runners too.
+  vouch: (session: S, draft: Device) => () => Promise<void>
+}
+
+/// The passkey's pin statement for a reply about to be kept (`vouch`), and the
+/// pin times keeping it sets, the same the statement carries.
+interface Vouched {
+  pinnedAt: Record<string, number>
+  sign: () => Promise<void>
 }
 
 export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage<S>) {
-  const { $, show, relayRaw, deviceName, register, work, keepCopy } = page
+  const { $, show, relayRaw, deviceName, register, work, keepCopy, vouch } = page
 
   /// The timer that retires the code on screen when it expires.
   let retiring = 0
@@ -312,7 +327,10 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     // it before starting over.
     const next = () =>
       others.length ? compare(session, others[0], others.slice(1), from) : void (from === 'runner' ? addRunner(session, JOIN_MISMATCH) : enroll(session, MISMATCH))
-    const buttons = comparisonButtons(opened, taken => keep(session, taken, from), next)
+    // Made while the code is on screen, so They Match can ask for the touch
+    // with nothing awaited first (Safari).
+    const vouched = vouchFor(session, opened.runners)
+    const buttons = comparisonButtons(opened, taken => keep(session, taken, from, vouched), next)
     const yes = $<HTMLButtonElement>('compare-yes')
     const no = $<HTMLButtonElement>('compare-no')
     yes.disabled = false
@@ -337,7 +355,11 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   /// the match is also the person's approval of it: the relay adds it to the
   /// account only now. A reply that didn't come through a ticket has none to
   /// approve, which the relay says with a 404.
-  async function keep(session: S, opened: Opened, from: ReplyFrom = 'device'): Promise<void> {
+  ///
+  /// The passkey vouches for the runners kept, at the click's own touch: for a
+  /// teammate's, at Join instead, since the person may still say no.
+  async function keep(session: S, opened: Opened, from: ReplyFrom = 'device', vouched: Vouched = vouchFor(session, opened.runners)): Promise<void> {
+    const signing = opened.granted_by ? null : vouched.sign()
     if (from === 'runner' && !opened.granted_by && session.device.offer) {
       const ceremony = (JSON.parse(session.device.offer) as { ceremony: string }).ceremony
       const answer = await relayRaw('join/approve', { ceremony }).catch(() => null)
@@ -347,11 +369,11 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       }
     }
     justAdded = opened.runners.find(r => r.why === '')?.id ?? null
-    await finishTaken(session, { granted_by: opened.granted_by, runners: opened.runners })
+    await finishTaken(session, { granted_by: opened.granted_by, runners: opened.runners }, signing, vouched)
   }
 
   /// A sealed reply whose code the person matched spends the offer.
-  async function finishTaken(session: S, taken: { granted_by: string | null; runners: Granted[] }): Promise<void> {
+  async function finishTaken(session: S, taken: { granted_by: string | null; runners: Granted[] }, signing: Promise<void> | null, vouched: Vouched): Promise<void> {
     const { device } = session
     stopPolling()
     clearTimeout(retiring)
@@ -360,13 +382,32 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     delete device.offerShownAt
     await saveDevice(device)
     if (taken.granted_by) {
-      confirmJoin(session, taken.granted_by, taken.runners)
+      confirmJoin(session, taken.granted_by, taken.runners, vouched)
       return
     }
+    device.pinnedAt = { ...device.pinnedAt, ...vouched.pinnedAt }
     device.runners = mergeRunners(device.runners ?? [], taken.runners)
     await saveDevice(device)
     await keepCopy(session)
+    // One passkey prompt at a time: Connect asks for the next.
+    await signing
     void work(session)
+  }
+
+  /// The pin times `device` keeps once `runners` are kept: a host key it
+  /// didn't hold for a runner is pinned `now`, one it did keeps its time.
+  function pinTimes(device: Device, runners: Granted[], now: number): Record<string, number> {
+    const times = { ...device.pinnedAt }
+    for (const r of runners) times[pinKey(r.id, r.host_key)] ??= now
+    return times
+  }
+
+  /// What the passkey will be asked to vouch for once `runners` are kept, and
+  /// the pin times keeping them sets.
+  function vouchFor(session: S, runners: Granted[]): Vouched {
+    const { device } = session
+    const pinnedAt = pinTimes(device, runners, Date.now())
+    return { pinnedAt, sign: vouch(session, { ...device, pinnedAt, runners: mergeRunners(device.runners ?? [], runners) }) }
   }
 
   function mergeRunners(known: Granted[], added: Granted[]): Granted[] {
@@ -374,7 +415,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   }
 
   /// Ask before joining another account’s runners.
-  function confirmJoin(session: S, from: string, runners: Granted[]): void {
+  function confirmJoin(session: S, from: string, runners: Granted[], vouched: Vouched): void {
     $('join-title').textContent = joinTitle(runners.map(r => r.label))
     $('join-detail').textContent = joinDetail(from)
     const list = $('join-runners')
@@ -389,9 +430,12 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     )
     show('join')
     $<HTMLButtonElement>('join-yes').onclick = async () => {
+      const signing = vouched.sign()
+      session.device.pinnedAt = { ...session.device.pinnedAt, ...vouched.pinnedAt }
       session.device.runners = mergeRunners(session.device.runners ?? [], runners)
       await saveDevice(session.device)
       await keepCopy(session)
+      await signing
       void work(session)
     }
     $<HTMLButtonElement>('join-no').onclick = () => void firstScreen(session)

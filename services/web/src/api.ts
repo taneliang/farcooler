@@ -43,6 +43,12 @@ import { withHeaders } from './headers'
 ///   account's own copy. The relay keeps it per account; it is sealed under a key
 ///   only the passkey can give back, so neither the relay nor this Worker can
 ///   read it.
+/// - `web/pins` and `web/pins/save` (ov-1597): the statements a passkey
+///   signed of each runner's host key, read as a GET and saved as a POST at
+///   the relay's `/v1/web/pins`. The relay keeps them per account, and the
+///   page checks each against the passkey's own key, so neither the relay nor
+///   this Worker can forge a pin. Saving one grants nothing: a runner admits
+///   only lines its CLI or a phone wrote.
 /// - `rtc/open`, `rtc/send` and `rtc/poll` (ov-1536): signaling for the WebRTC
 ///   connection to a runner. The relay takes them only from a session, `open`
 ///   and `send` only for the caller's own trusted device on a runner that
@@ -71,7 +77,7 @@ import { withHeaders } from './headers'
 ///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/
@@ -79,7 +85,7 @@ const CEREMONY = /^[0-9a-f]{32}$/
 const MAX_BODY = 16 * 1024
 /// The routes that take more: a sealed copy, and an offer with its SDP (the
 /// relay's own most is 32 KiB of SDP).
-const LARGE: Record<string, number> = { 'web/vault/save': 32 * 1024, 'rtc/send': 34 * 1024 }
+const LARGE: Record<string, number> = { 'web/vault/save': 32 * 1024, 'web/pins/save': 40 * 1024, 'rtc/send': 34 * 1024 }
 
 function json(body: unknown, status: number, cookies: string[] = []): Response {
   return withHeaders(JSON.stringify(body), status, { 'cache-control': 'no-store', 'content-type': 'application/json' }, cookies)
@@ -135,6 +141,8 @@ export async function api(request: Request, url: URL, env: Configured & WebEnv):
       answer =
         sub === 'vault/save' ? await caller.saveVault(body as Record<string, unknown>)
         : sub === 'vault/delete' ? await caller.deleteVault(body as Record<string, unknown>)
+        : sub === 'pins' ? await caller.pins()
+        : sub === 'pins/save' ? await caller.savePins(body as Record<string, unknown>)
         : await caller.vaults()
     } else {
       answer = kind === 'account' ? await caller.account(sub, body as Record<string, unknown>) : await caller.directory(sub, body as Record<string, unknown>)

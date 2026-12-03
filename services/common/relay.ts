@@ -194,6 +194,16 @@ export class Caller {
     return await this.call('/v1/web/vault/delete', body)
   }
 
+  /// The passkeys' pin statements (ov-1597): every one the account keeps.
+  async pins(): Promise<Answer> {
+    return await this.call('/v1/web/pins', {}, 'GET')
+  }
+
+  /// Keep one passkey-signed pin statement, replacing those it names (ov-1597).
+  async savePins(body: Record<string, unknown>): Promise<Answer> {
+    return await this.call('/v1/web/pins/save', body)
+  }
+
   private async call(path: string, body: Record<string, unknown>, method: 'POST' | 'GET' = 'POST'): Promise<Answer> {
     if (this.signedOut) return { kind: 'signed-out' }
     try {

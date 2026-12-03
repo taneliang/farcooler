@@ -320,6 +320,8 @@ export function restoreFailure(word: string): string {
       return 'Far Cooler has no runners saved for that passkey. Choose another passkey, or select Make a New Passkey.'
     case 'unopened':
       return 'Far Cooler couldn’t unlock the runners saved for that passkey. Select Make a New Passkey, then add this browser again.'
+    case 'unverified':
+      return 'Far Cooler couldn’t confirm that your passkey saved those runners, so it didn’t use them. Try again, or add this browser to your runners again.'
     case 'unreachable':
       return 'Far Cooler couldn’t reach its service. Check your connection, then try again.'
     default:

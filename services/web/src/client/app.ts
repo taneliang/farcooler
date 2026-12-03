@@ -56,6 +56,7 @@ import { type Budget, MAX_LIVE_PANES } from './panes'
 import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
 import { WorkspacePanes } from './workspace-panes'
 import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
+import { listPins, type PinRecord, preparePins, type Prepared, savePins } from './pins'
 import { registerDevice } from './sealed'
 import { type LinkView, Reconnector, recheckOnReturn } from './reconnect'
 import { installSignOut } from './sign-out'
@@ -166,6 +167,9 @@ interface Session {
   /// The account's sealed copies, when this browser has no passkey of its own
   /// yet: their credential ids are the passkeys Make Passkey mustn't replace.
   vaults: Vault[]
+  /// The account's pin statements (pins.ts, ov-1597), likewise: another way
+  /// back for a passkey this browser holds, and more ids not to replace.
+  pins: PinRecord[]
   /// How many web passkeys the account has registered as devices, revoked
   /// ones aside. A new passkey may replace one of these without this page
   /// knowing its id, so the screen says so first (ov-1596).
@@ -249,29 +253,35 @@ function copyNote(saved: Saved): void {
 /// A browser with nothing kept, on an account with sealed copies: one touch
 /// of the passkey brings the runners back, with no enrollment. Make a New
 /// Passkey is the way to add the browser afresh instead.
-function restoreScreen(session: Session, vaults: Vault[], migrated: boolean, notice = ''): void {
+function restoreScreen(session: Session, migrated: boolean, notice = ''): void {
   status(
     'Reconnect with your passkey',
-    notice || 'Far Cooler keeps your runners sealed with your passkey. Touch your passkey once to use them here, with no need to add this browser again.',
-    { label: 'Use Passkey', run: () => void restoreWith(session, vaults, migrated) },
+    notice || 'Far Cooler keeps your runners for your passkey. Touch your passkey once to use them here, with no need to add this browser again.',
+    { label: 'Use Passkey', run: () => void restoreWith(session, migrated) },
     () => passkeyScreen(session, migrated),
     'Make a New Passkey',
   )
 }
 
-async function restoreWith(session: Session, vaults: Vault[], migrated: boolean): Promise<void> {
+/// One touch of the passkey brings the device back: from its sealed copy with
+/// PRF, or from the pins it signed without (vault.ts `restore`).
+async function restoreWith(session: Session, migrated: boolean): Promise<void> {
   const done = await restore(
-    { ask: (ids, uv) => askForCopy(rpId(), ids, uv), nodeKey },
+    { ask: (ids, uv) => askForCopy(rpId(), ids, uv), nodeKey, mint: mintNodeKey },
     session.device.account,
     session.user,
-    vaults,
+    session.vaults,
+    session.pins,
+    rpId(),
   )
-  if (!done.ok) return restoreScreen(session, vaults, migrated, restoreFailure(done.word))
+  if (!done.ok) return restoreScreen(session, migrated, restoreFailure(done.word))
   const { device } = done
   session.device = device
   session.keyLine = keyLineOf(device.passkey as Passkey)
-  session.vault = { key: done.vaultKey, uv: !!device.prfUv }
+  if (done.vaultKey) session.vault = { key: done.vaultKey, uv: !!device.prfUv }
   await saveDevice(device)
+  // A copy is made or brought up to date with what the pins gave.
+  if (session.vault) void keepCopy(session, true).catch(e => console.error('sealed-copy', e))
   if (device.runners?.length) void work(session)
   else void firstScreen(session)
 }
@@ -310,17 +320,18 @@ function passkeyScreen(session: Session, migrated: boolean, notice = ''): void {
         ? `${why}Your account already has a Far Cooler passkey. If this browser’s password manager holds it, a new passkey replaces it there, and your other browsers that use it stop connecting to your runners until you add them again.`  // platform copy: this browser's own passkey in its password manager (ov-1596)
         : `${why}Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner.`),
     { label: held ? 'Make New Passkey' : 'Make Passkey', run: () => void makeAndKeep(session, migrated, knownPasskeys(session)) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
-    session.vaults.length ? () => restoreScreen(session, session.vaults, migrated) : undefined,
+    session.vaults.length || session.pins.length ? () => restoreScreen(session, migrated) : undefined,
     'Use Existing Passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
   )
 }
 
-/// The account's passkeys this page can name: those with a sealed copy.
+/// The account's passkeys this page can name: those with a sealed copy or a
+/// pin statement.
 function knownPasskeys(session: Session): Uint8Array[] {
   const ids: Uint8Array[] = []
-  for (const vault of session.vaults) {
+  for (const credential of new Set([...session.vaults.map(v => v.credential), ...session.pins.map(p => p.credential)])) {
     try {
-      ids.push(fromB64url(vault.credential))
+      ids.push(fromB64url(credential))
     } catch {
       // Not an id this page can name; the relay checks its shape on save.
     }
@@ -357,7 +368,7 @@ function existsScreen(session: Session, migrated: boolean): void {
   status(
     'This browser already has your passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
     'Your password manager already holds your Far Cooler passkey. Use it here, and your other browsers keep working. A new passkey would replace it, and every browser that uses it would stop connecting to your runners.',  // platform copy: this browser's own passkey in its password manager (ov-1596)
-    { label: 'Use Passkey', run: () => void restoreWith(session, session.vaults, migrated) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    { label: 'Use Passkey', run: () => void restoreWith(session, migrated) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
     () => replaceScreen(session, migrated),
     'Replace Passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
   )
@@ -413,7 +424,46 @@ async function register(session: Session): Promise<void> {
 
 // MARK: Enrolling
 
-const { firstScreen, addRunner, enroll, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, relayRaw, deviceName, register, work, keepCopy })
+const { firstScreen, addRunner, enroll, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, relayRaw, deviceName, register, work, keepCopy, vouch })
+
+// MARK: Vouching for pins
+
+/// The passkey signs a statement of the runners `draft` can dial with their
+/// host keys, so a browser with the same passkey and no PRF can take those
+/// pins from the relay without trusting it for them (pins.ts, ov-1597).
+///
+/// The statement is made now, while the code is on screen. The function this
+/// answers asks for the touch before it awaits anything, as Safari wants it
+/// from a click, and resolves once the touch is over. The relay keeps the
+/// statement behind it. Nothing here stops the runners being kept: a touch
+/// refused, or a statement the relay didn't keep, leaves the next
+/// enrollment's statement to cover them.
+function vouch(session: Session, draft: Device): () => Promise<void> {
+  const rp = rpId()
+  let ready: Prepared | null | undefined
+  const preparing = preparePins(draft, rp, Date.now()).then(
+    prepared => (ready = prepared),
+    () => (ready = null),
+  )
+  return async () => {
+    if (ready === undefined) await preparing
+    const prepared = ready
+    const passkey = session.device.passkey
+    if (!prepared || !passkey) return
+    let answer: Signed
+    try {
+      answer = await signed(session, assertWith(passkey, rp, prepared.challenge))
+    } catch (e) {
+      // The next enrollment's statement covers these runners too.
+      console.info('pin-statement', (e as Error).message)
+      return
+    }
+    void savePins(relayRaw, session.device, rp, prepared, answer).then(
+      saved => saved !== 'saved' && console.error('pin-statement', saved),
+      e => console.error('pin-statement', e),
+    )
+  }
+}
 
 // MARK: Working
 
@@ -1421,16 +1471,19 @@ async function start(watch: StartWatch): Promise<void> {
     user: await userHandle(account),
     dialer: runnerDialer(account, () => session.keyLine),
     vaults: [],
+    pins: [],
     passkeyDevices: passkeyDevices(me?.devices),
   }
   signedIn = session
   mountWebPush($<HTMLButtonElement>('web-push'), $('web-push-note'))
   // Nothing kept here, as after the browser cleared this site's storage: the
   // account's sealed copies, if it has any, bring it back with one touch.
-  const vaults = device.passkey ? [] : await listCopies()
+  // And its pin statements: the way back for a passkey without PRF (ov-1597).
+  const [vaults, pins] = device.passkey ? [[], []] : await Promise.all([listCopies(), listPins(relayRaw).then(p => p ?? [])])
   session.vaults = vaults
+  session.pins = pins
   watch.done()
-  if (!device.passkey && vaults.length) restoreScreen(session, vaults, migrated)
+  if (!device.passkey && (vaults.length || pins.length)) restoreScreen(session, migrated)
   else if (!device.passkey) passkeyScreen(session, migrated)
   else if (device.runners?.length) void work(session)
   else void firstScreen(session)

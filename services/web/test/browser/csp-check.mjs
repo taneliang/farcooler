@@ -529,6 +529,9 @@ async function evictionWalk() {
   await page.goto(`${origin}/version.json`)
   await clearSite(session.context, page)
   reports.vaults?.clear()
+  // And the earlier walks' pin statements (ov-1597), whose passkey this
+  // browser doesn't hold: either would offer Reconnect rather than Make Passkey.
+  reports.pins = []
   await page.goto(origin)
   await makePasskey(page)
   const fresh = await device(page)

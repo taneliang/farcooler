@@ -19,6 +19,7 @@ import { listAccount, revokeOwned } from './account'
 import { accountWeb, ACCOUNT_WEB_PREFIX } from './account-web'
 import { ceremonyReply, sweepCeremonyReplies } from './ceremony-reply'
 import { join, JOIN_PREFIX } from './join'
+import { webPins } from './web-pins'
 import { webVault } from './web-vault'
 import { rtc, RTC_PREFIX } from './signal'
 import { directory, DIRECTORY_PREFIX } from './directory'
@@ -126,6 +127,9 @@ export default {
       // So does a browser's sealed copy (ov-779).
       const vault = await webVault(request, env, url.pathname)
       if (vault) return vault
+      // And the passkey's pin statements (ov-1597).
+      const pins = await webPins(request, env, url.pathname)
+      if (pins) return pins
       // WebRTC signaling (ov-1534): the runner's WebSocket is a GET, so it too
       // goes before the POST check. `signal.ts` says who may call what.
       if (url.pathname.startsWith(RTC_PREFIX)) return await rtc(request, env, url.pathname)

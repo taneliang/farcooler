@@ -20,6 +20,7 @@
 ///   code can still be answered.
 /// - **The granted runners**, each with the host key every connection pins.
 
+import type { Assertion } from './pins'
 import { type Prf, prfExtension, prfOf } from './vault'
 
 export interface Granted {
@@ -71,6 +72,11 @@ export interface Device {
   /// When that offer went up, on this browser's clock (`Date.now()`).
   offerShownAt?: number
   runners?: Granted[]
+  /// When this browser first kept each runner's host key (ms), by pins.ts
+  /// `pinKey(id, host_key)`: what the passkey's pin statements carry, so the
+  /// newest pin for a runner wins on another browser (ov-1597). Absent for
+  /// pins kept before then.
+  pinnedAt?: Record<string, number>
 }
 
 const DB = 'farcooler'
@@ -232,17 +238,18 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
   }
 }
 
-/// Ask for the passkey behind one of the relay's sealed copies (vault.ts
-/// `restore`), with its PRF output: one touch. `ids` are the passkeys the
-/// account has copies for, so the browser offers only those; `uv` asks for
+/// Ask for the passkey behind one of the relay's sealed copies or pin
+/// statements (vault.ts `restore`), with its PRF output: one touch. `ids` are
+/// the passkeys the account has those for, so the browser offers only those; `uv` asks for
 /// verification, for a copy sealed with it. Call it from a click (Safari).
 /// Throws `declined` or `failed`.
-export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean): Promise<{ id: Uint8Array; userHandle: Uint8Array | null; prf: Prf | null }> {
+export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean): Promise<Asked> {
+  const challenge = bytes(32)
   let credential: PublicKeyCredential
   try {
     credential = (await navigator.credentials.get({
       publicKey: {
-        challenge: bytes(32),
+        challenge,
         rpId,
         allowCredentials: ids.map(id => ({ type: 'public-key' as const, id: id as Uint8Array<ArrayBuffer> })),
         userVerification: uv ? 'required' : 'discouraged',
@@ -254,8 +261,26 @@ export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean): 
     throw new Error(declined(e) ? 'declined' : 'failed')
   }
   if (!credential) throw new Error('failed')
-  const handle = (credential.response as AuthenticatorAssertionResponse).userHandle
-  return { id: new Uint8Array(credential.rawId), userHandle: handle ? new Uint8Array(handle) : null, prf: prfOf(credential) }
+  const response = credential.response as AuthenticatorAssertionResponse
+  const handle = response.userHandle
+  return {
+    id: new Uint8Array(credential.rawId),
+    userHandle: handle ? new Uint8Array(handle) : null,
+    prf: prfOf(credential),
+    challenge,
+    assertion: { authenticatorData: new Uint8Array(response.authenticatorData), clientDataJSON: new Uint8Array(response.clientDataJSON), signature: new Uint8Array(response.signature) },
+  }
+}
+
+/// What `askForCopy` answers: which passkey, and its signature over this
+/// page's random `challenge`, which proves its public key among those the
+/// relay names (pins.ts `provenKey`).
+export interface Asked {
+  id: Uint8Array
+  userHandle: Uint8Array | null
+  prf: Prf | null
+  challenge: Uint8Array
+  assertion: Assertion
 }
 
 /// The passkey's signature over `challenge` with the person verified (a

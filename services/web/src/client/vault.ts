@@ -27,10 +27,14 @@
 /// read a runner or forge a host key; it could withhold a copy, which costs an
 /// enrollment, or hand back an older one.
 ///
-/// A browser or authenticator without PRF gets none of this and keeps working
-/// as before, with its storage marked persistent (app.ts).
+/// A browser or authenticator without PRF gets no copy, and its storage is
+/// marked persistent instead (app.ts). It still gets its runners and pins
+/// back after a wipe, or on another browser with the same synced passkey,
+/// from the statements its passkey signed (pins.ts, ov-1597): `restore`
+/// takes either.
 
-import type { Device, Granted } from './device'
+import type { Asked, Device, Granted } from './device'
+import { type PinRecord, pinKey, provenKey, vouchedRunners } from './pins'
 
 /// What the passkey's PRF is asked to evaluate. The browser hashes it with its
 /// own WebAuthn prefix before the authenticator sees it.
@@ -295,56 +299,109 @@ export interface Vault {
 
 export interface RestoreDeps {
   /// One passkey touch: `navigator.credentials.get` naming `ids`, asking for
-  /// PRF, with verification required when `uv`. Throws `declined` or
-  /// `failed`.
-  ask: (ids: Uint8Array[], uv: boolean) => Promise<{ id: Uint8Array; userHandle: Uint8Array | null; prf: Prf | null }>
+  /// PRF, with verification required when `uv`, over a random challenge of
+  /// this page's. Throws `declined` or `failed`.
+  ask: (ids: Uint8Array[], uv: boolean) => Promise<Asked>
   /// crates/web `nodeKeyFromSeed`.
   nodeKey: (seed: Uint8Array) => { priv: string; pub: string } | null
+  /// A random node key, for a passkey that gave no PRF output. The page no
+  /// longer dials with it (ov-1536), so a new one costs nothing.
+  mint: () => { priv: string; pub: string }
 }
 
-export type Restored = { ok: true; device: Device; vaultKey: CryptoKey } | { ok: false; word: 'declined' | 'failed' | 'no_prf' | 'other_account' | 'not_found' | 'unopened' }
+export type Restored =
+  | { ok: true; device: Device; vaultKey: CryptoKey | null }
+  | { ok: false; word: 'declined' | 'failed' | 'no_prf' | 'other_account' | 'not_found' | 'unopened' | 'unverified' }
 
-/// Make this browser's device for `account` again from one of `vaults`, with
-/// one touch of the passkey that sealed it. `handle` is the account's passkey
-/// user handle (device.ts `userHandle`).
-export async function restore(deps: RestoreDeps, account: string, handle: Uint8Array, vaults: Vault[]): Promise<Restored> {
+/// Make this browser's device for `account` again, with one touch of the
+/// passkey, from what the relay keeps for it: one of `vaults` (the sealed
+/// copy, which needs the passkey's PRF output), or else its pin statements in
+/// `pins` (pins.ts, ov-1597), which need only its signature. `handle` is the
+/// account's passkey user handle (device.ts `userHandle`), and `rpId` this
+/// build's.
+///
+/// A copy that opens is the device, with any runner the statements vouch for
+/// that it lacks. Without one, the statements are the runners, each pin
+/// checked against the passkey's own key.
+export async function restore(deps: RestoreDeps, account: string, handle: Uint8Array, vaults: Vault[], pins: PinRecord[], rpId: string): Promise<Restored> {
   // Verification is asked for only when every copy was sealed with it: a copy
   // sealed without it needs the output the authenticator gives without it.
   const uv = vaults.length > 0 && vaults.every(v => v.uv)
-  let answer: Awaited<ReturnType<RestoreDeps['ask']>>
+  const ids = new Map<string, Uint8Array>()
+  for (const credential of [...vaults.map(v => v.credential), ...pins.map(p => p.credential)]) {
+    try {
+      ids.set(credential, fromB64url(credential))
+    } catch {
+      // Not an id the page can name.
+    }
+  }
+  let answer: Asked
   try {
-    answer = await deps.ask(
-      vaults.map(v => fromB64url(v.credential)),
-      uv,
-    )
+    answer = await deps.ask([...ids.values()], uv)
   } catch (e) {
     return { ok: false, word: (e as Error).message === 'declined' ? 'declined' : 'failed' }
   }
   if (answer.userHandle && b64url(answer.userHandle) !== b64url(handle)) return { ok: false, word: 'other_account' }
-  if (!answer.prf) return { ok: false, word: 'no_prf' }
-  const vault = vaults.find(v => v.credential === b64url(answer.id))
-  if (!vault) return { ok: false, word: 'not_found' }
+  const credential = b64url(answer.id)
+  const vault = vaults.find(v => v.credential === credential)
+  const statements = pins.filter(p => p.credential === credential)
+  const keys = answer.prf ? await deriveKeys(answer.prf.output) : null
 
-  const { nodeSeed, vaultKey } = await deriveKeys(answer.prf.output)
-  const copy = await openCopy(vaultKey, account, answer.id, vault.sealed)
-  if (!copy) return { ok: false, word: 'unopened' }
-  const node = copy.node ?? deps.nodeKey(nodeSeed)
-  if (!node) return { ok: false, word: 'failed' }
+  let failure: 'no_prf' | 'unopened' | null = null
+  if (vault) {
+    const copy = keys && (await openCopy(keys.vaultKey, account, answer.id, vault.sealed))
+    if (copy) {
+      const node = copy.node ?? deps.nodeKey(keys.nodeSeed)
+      if (!node) return { ok: false, word: 'failed' }
+      const device: Device = {
+        account,
+        passkey: { id: answer.id, spki: fromB64url(copy.spki) },
+        nodePriv: node.priv,
+        nodePub: node.pub,
+        nodeDerived: !copy.node,
+        prfUv: answer.prf!.uv,
+        registered: copy.registered,
+        runners: copy.runners,
+      }
+      device.vaulted = await digest(device)
+      device.vaultRunnerHashes = await runnerHashes(device.runners ?? [])
+      device.vaultSealed = await sealedHash(vault.sealed)
+      // The copy is authenticated by its key, so its public key is the
+      // passkey's. A runner the copy lacks, vouched for since (a browser
+      // without PRF enrolled it), is added; a pin the copy holds is kept.
+      const vouched = await vouchedRunners(statements, { account, credential, spki: device.passkey!.spki, rpId })
+      for (const runner of vouched?.runners ?? []) {
+        if (device.runners!.some(r => r.id === runner.id)) continue
+        device.runners!.push(runner)
+        const key = pinKey(runner.id, runner.host_key)
+        device.pinnedAt = { ...device.pinnedAt, [key]: vouched!.pinnedAt[key] }
+      }
+      return { ok: true, device, vaultKey: keys.vaultKey }
+    }
+    failure = keys ? 'unopened' : 'no_prf'
+  }
 
+  if (!statements.length) return { ok: false, word: failure ?? 'not_found' }
+  // The relay names the public key; the touch just made proves which is the
+  // passkey's.
+  const spki = await provenKey(statements, credential, rpId, answer.challenge, answer.assertion)
+  const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId }))
+  if (!spki || !vouched) return { ok: false, word: failure ?? 'unverified' }
+  const derived = keys ? deps.nodeKey(keys.nodeSeed) : null
+  const node = derived ?? deps.mint()
   const device: Device = {
     account,
-    passkey: { id: answer.id, spki: fromB64url(copy.spki) },
+    passkey: { id: answer.id, spki },
     nodePriv: node.priv,
     nodePub: node.pub,
-    nodeDerived: !copy.node,
-    prfUv: answer.prf.uv,
-    registered: copy.registered,
-    runners: copy.runners,
+    nodeDerived: !!derived,
+    runners: vouched.runners,
+    pinnedAt: vouched.pinnedAt,
   }
-  device.vaulted = await digest(device)
-  device.vaultRunnerHashes = await runnerHashes(device.runners ?? [])
-  device.vaultSealed = await sealedHash(vault.sealed)
-  return { ok: true, device, vaultKey }
+  if (derived) device.prfUv = answer.prf!.uv
+  // A copy this passkey couldn't open may be another browser's, sealed under
+  // another PRF output: this browser leaves it be rather than overwrite it.
+  return { ok: true, device, vaultKey: keys && !vault ? keys.vaultKey : null }
 }
 
 // MARK: Bytes

@@ -23,6 +23,10 @@ export interface Reports {
   /// When true, a save for a credential the stub doesn't hold yet is refused
   /// as the relay refuses one for a full account: 409 `full`.
   vaultFull?: boolean
+  /// The passkeys' pin statements the stub relay keeps (ov-1597), as the relay
+  /// lists them, newest first. A check may rewrite them to play a relay that
+  /// forges or swaps a pin.
+  pins?: { id: string; credential: string; statement: string; authenticatorData: string; clientDataJSON: string; signature: string }[]
 }
 
 export interface ShellOptions {
@@ -111,6 +115,26 @@ export function shellHandler(dist: (path: string) => Uint8Array | null, reports:
       if (typeof sent?.credential !== 'string') return withHeaders('{"error":"body"}', 400, { 'content-type': 'application/json' })
       reports.vaults?.delete(sent.credential)
       return withHeaders('{"ok":true}', 200, { 'content-type': 'application/json' })
+    }
+    // A passkey's pin statements (ov-1597), kept as the relay keeps them: by
+    // the statement's SHA-256, a save deleting those it names under the same
+    // passkey. The signature is the page's to check, as at the relay.
+    if (path === '/api/relay/web/pins') {
+      return withHeaders(JSON.stringify({ pins: reports.pins ?? [] }), 200, { 'content-type': 'application/json' })
+    }
+    if (path === '/api/relay/web/pins/save') {
+      const sent = (await request.json().catch(() => null)) as Record<string, unknown> | null
+      const text = (v: unknown): v is string => typeof v === 'string'
+      if (!sent || !text(sent.credential) || !text(sent.statement) || !text(sent.authenticatorData) || !text(sent.clientDataJSON) || !text(sent.signature)) {
+        return withHeaders('{"error":"body"}', 400, { 'content-type': 'application/json' })
+      }
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sent.statement)))
+      const id = btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+      const replaces = Array.isArray(sent.replaces) ? sent.replaces : []
+      const kept = (reports.pins ?? []).filter(p => p.id !== id && !(p.credential === sent.credential && replaces.includes(p.id)))
+      const { credential, statement, authenticatorData, clientDataJSON, signature } = sent
+      reports.pins = [{ id, credential, statement, authenticatorData, clientDataJSON, signature }, ...kept]
+      return withHeaders(JSON.stringify({ ok: true, id }), 200, { 'content-type': 'application/json' })
     }
     if (path === '/') {
       const shell = dist('/index.html')
