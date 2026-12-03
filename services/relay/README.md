@@ -314,6 +314,32 @@ The suite for this runs on its own (`vitest.signal.config.ts`), because the
 test pool can't isolate storage under a SQLite Durable Object holding a
 WebSocket. `npm test` runs both.
 
+## Refused Web Pushes
+
+A push service that doesn't take a Web Push says why, and the relay keeps it
+(`src/web-push.ts`, migration 0038, ov-1556): a `web push refused` line in
+Workers Logs, and a row in `web_push_refusals`, one per account, service and
+status, with the latest reason, a count and the time.
+
+```sh
+npx wrangler d1 execute DB --env canary --remote --command \
+  "SELECT account_id, host, status, reason, count, datetime(last_at / 1000, 'unixepoch') AS last FROM web_push_refusals ORDER BY last_at DESC"
+```
+
+(Leave out `--env` for stable.)
+
+| `status` | Meaning |
+| --- | --- |
+| 404, 410 | The subscription is gone. The relay removed it, and the browser has to turn Web Push on again. |
+| Another number | The service refused the push. The subscription stays. 400, 401 or 403 usually points at the key pair. |
+| 0, with a `host` | No answer: the send threw or timed out. |
+| 0, empty `host` | The relay couldn't read `WEB_PUSH_PRIVATE_JWK`, so it sent nothing. |
+
+No row holds a subscription's address or a key. A service may quote what it was
+sent, so addresses, long unbroken runs and pieces of what the relay sent are
+replaced with `[redacted]`. An accepted push records nothing, so compare `last`
+with when you expected a notice.
+
 ## Live Activities
 
 A `/v1/notify` that carries a `status` also drives the lock-screen card, on top

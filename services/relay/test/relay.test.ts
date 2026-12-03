@@ -7635,3 +7635,91 @@ describe('Web Push for Needs You', () => {
     expect(destinations()).toHaveLength(1)
   })
 })
+
+describe('a refused Web Push (ov-1556)', () => {
+  const token = 'cJ7xQ2wLm9:APA91-bHq9ZkT3vW8nR5yLd0mP4sXe6uGfA1oBhC'
+  const endpoint = `https://fcm.googleapis.com/fcm/send/${token}`
+  const blocked = { title: 'private task title', subtitle: 'private question', status: 'blocked' }
+
+  async function subscribed(over: Record<string, string> = {}) {
+    await pair('user_1', 'mine')
+    const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const jwk = await crypto.subtle.exportKey('jwk', key.privateKey) as JsonWebKey
+    const bindings = {
+      ...env,
+      WEB_PUSH_PUBLIC_KEY: base64Url(new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey))),
+      WEB_PUSH_PRIVATE_JWK: JSON.stringify(jwk),
+      ...over,
+    }
+    await env.DB.prepare('INSERT INTO web_push (endpoint, account_id) VALUES (?, ?)').bind(endpoint, 'user_1').run()
+    const notify = () => worker.fetch(new Request('https://relay.test/v1/notify', {
+      method: 'POST', headers: { authorization: 'Bearer mine' }, body: JSON.stringify(blocked),
+    }), bindings as never)
+    return { notify, secrets: [token, token.slice(0, 20), jwk.d!, bindings.WEB_PUSH_PUBLIC_KEY] }
+  }
+
+  const refusals = async () => (await env.DB.prepare(
+    'SELECT account_id, host, status, reason, count, last_at FROM web_push_refusals ORDER BY status',
+  ).all<Record<string, unknown>>()).results
+  const subscriptions = () => env.DB.prepare('SELECT COUNT(*) AS n FROM web_push').first<number>('n')
+  const pushService = (reply: () => Response) => watchFetch(call => call.url === endpoint ? reply() : ok())
+
+  it('records the status and reason, in the table and the log, without the endpoint or keys', async () => {
+    const { notify, secrets } = await subscribed()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // A push service that quotes back everything it was sent.
+    pushService(() => new Response(
+      `{"reason":"BadJwtToken"}\n${endpoint} ${secrets.join(' ')} vapid t=${'a'.repeat(40)}.${'b'.repeat(40)}`,
+      { status: 403 },
+    ))
+    try {
+      expect((await notify()).status).toBe(200)
+      await notify()
+      const rows = await refusals()
+      expect(rows).toEqual([{
+        account_id: 'user_1', host: 'fcm.googleapis.com', status: 403,
+        reason: expect.stringContaining('{"reason":"BadJwtToken"}'), count: 2, last_at: expect.any(Number),
+      }])
+      const lines = logged.mock.calls.filter(line => line[0] === 'web push refused')
+      expect(lines[0]).toEqual(['web push refused', 'fcm.googleapis.com', 403, rows[0].reason])
+      const written = JSON.stringify([rows, lines])
+      for (const secret of [...secrets, 'APA91', '/fcm/send', 'aaaaaaaa', 'bbbbbbbb']) expect(written).not.toContain(secret)
+      // A refusal that isn't "gone" keeps the subscription.
+      expect(await subscriptions()).toBe(1)
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
+  it.each([404, 410])('removes a subscription the push service reports gone (%i), and records why', async status => {
+    const { notify } = await subscribed()
+    const calls = pushService(() => new Response('push subscription has unsubscribed or expired.', { status }))
+    await notify()
+    expect(await subscriptions()).toBe(0)
+    expect(await refusals()).toMatchObject([{ status, reason: 'push subscription has unsubscribed or expired.', count: 1 }])
+    await notify()
+    expect(calls.filter(call => call.url === endpoint)).toHaveLength(1)
+  })
+
+  it('records a send that got no answer as status 0', async () => {
+    const { notify } = await subscribed()
+    pushService(() => { throw new TypeError(`fetch failed for ${endpoint}`) })
+    await notify()
+    expect(await refusals()).toMatchObject([{ host: 'fcm.googleapis.com', status: 0, reason: 'TypeError: fetch failed for [redacted]' }])
+    expect(await subscriptions()).toBe(1)
+  })
+
+  it('records a key it cannot use, without quoting it', async () => {
+    const { notify } = await subscribed({ WEB_PUSH_PRIVATE_JWK: '{"d":"half-a-private-key' })
+    watchFetch()
+    await notify()
+    expect(await refusals()).toMatchObject([{ host: '', status: 0, reason: 'The relay couldn’t read its Web Push key (SyntaxError)' }])
+  })
+
+  it('records nothing for an accepted push', async () => {
+    const { notify } = await subscribed()
+    pushService(() => new Response(null, { status: 201 }))
+    await notify()
+    expect(await refusals()).toEqual([])
+  })
+})
