@@ -18,7 +18,7 @@ use farcooler_protocol::v1::{
     ClientHello, Error as WireErrorMsg, ErrorCode, Event, Request, Response, Scope, ServerHello, WireEnvelope,
     request, response, wire_envelope,
 };
-use farcooler_protocol::{MAX_QUEUED_CONTROL_BYTES, PROTOCOL_VERSION, ids, link_ending};
+use farcooler_protocol::{MAX_QUEUED_CONTROL_BYTES, PROTOCOL_VERSION, ids, link_ending, link_opening};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::Instant as TokioInstant;
@@ -111,6 +111,9 @@ pub struct Connection<R> {
     last_received: TokioInstant,
     /// What the client said before ending the link, if it said anything.
     client_ending: Option<ClientEnding>,
+    /// The device's client id, when this is a device's link: the name its
+    /// `link.opening` line is logged under (ov-1623).
+    log_as: Option<String>,
 }
 
 /// Why a client said it was about to end the link (`link.ending`, ov-1513).
@@ -137,6 +140,24 @@ impl<R> Connection<R> {
 
     pub fn client_ending(&self) -> Option<ClientEnding> {
         self.client_ending
+    }
+
+    /// Log this link's `link.opening` notice under `client`, a device's client
+    /// id. A link with no name logs none.
+    pub fn log_as(&mut self, client: String) {
+        self.log_as = Some(client);
+    }
+
+    /// Log a `link.opening` notice (ov-1623): why the client opened this link
+    /// and how its last one ended, so the runner's log lines a new link up
+    /// with the one it replaced. Only this build's own words are logged; any
+    /// other text is "-".
+    fn note_opening(&self, request: &Request) {
+        let Some(request::Payload::LinkOpening(opening)) = &request.payload else { return };
+        let Some(client) = &self.log_as else { return };
+        let why = link_opening::known(&opening.why).unwrap_or("-");
+        let after = link_ending::known(&opening.after).unwrap_or("-");
+        tracing::info!(%client, %why, %after, "a device link opened");
     }
 
     /// File a `link.ending` notice. One with no payload, or a word this build
@@ -256,6 +277,7 @@ impl<R: AsyncRead + Unpin> Connection<R> {
             too_slow_after,
             last_received: TokioInstant::now(),
             client_ending: None,
+            log_as: None,
         }
     }
 
@@ -702,6 +724,14 @@ where
                 // idle time is the quiet before it left.
                 if request.method == link_ending::METHOD {
                     conn.note_ending(&request);
+                    continue;
+                }
+                // Why the client opened the link (ov-1623): logged, answered
+                // by nothing, never dispatched. It is the client being heard
+                // from, like any request.
+                if request.method == link_opening::METHOD {
+                    conn.note_opening(&request);
+                    conn.last_received = TokioInstant::now();
                     continue;
                 }
                 conn.last_received = TokioInstant::now();

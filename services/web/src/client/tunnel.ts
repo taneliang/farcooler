@@ -31,12 +31,20 @@ export interface RunnerConn extends TunnelConn {
   /// Asked of the connection each time, since ICE may move to a better path.
   /// Null while it can't say.
   path(): Promise<Path | null>
+  /// Close, telling the runner why (`closed` when not said): one of
+  /// `farcooler_protocol::link_ending`'s words, `page-leave` or `replaced`
+  /// (ov-1623). The runner logs any other word as `other`.
+  close(why?: string): void
 }
 
 export interface DialDeps {
-  /// `POST /api/relay/<route>`.
-  call(route: 'rtc/open' | 'rtc/send' | 'rtc/poll', body: Record<string, unknown>): Promise<{ status: number; body: any }>
+  /// `POST /api/relay/<route>`. `keepalive` asks the browser to send it even
+  /// as the page goes away (fetch's `keepalive`).
+  call(route: 'rtc/open' | 'rtc/send' | 'rtc/poll', body: Record<string, unknown>, keepalive?: boolean): Promise<{ status: number; body: any }>
   peer(config: RTCConfiguration): RTCPeerConnection
+  /// Call `listener` when the page goes away (`pagehide`), with whether it is
+  /// kept in the back-forward cache. Answers a function that stops listening.
+  leaving?(listener: (persisted: boolean) => void): () => void
 }
 
 /// The runner by its directory id, and this browser's own directory device.
@@ -137,13 +145,18 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
   if (opened.status !== 200) throw new Error(refused(opened.status))
   if (typeof session !== 'string' || !Array.isArray(ice?.urls)) throw new Error('signaling')
 
-  const send = (message: Record<string, unknown>) => call('rtc/send', { ...target, message: { session, ...message } })
+  const send = (message: Record<string, unknown>, keepalive = false) =>
+    deps.call('rtc/send', { ...target, message: { session, ...message } }, keepalive).catch(() => ({ status: 0, body: null }))
   let told = false
-  /// Free the session at the relay and the runner, once.
-  const end = () => {
+  /// Free the session at the relay and the runner, once, saying why. Sent
+  /// with keepalive: a page that is going away still gets it out, and the
+  /// runner ends the session then instead of 30 s later, when ICE's consent
+  /// check gives up on a page that stopped answering (ov-1623).
+  const end = (why = 'closed') => {
     if (told) return
     told = true
-    void send({ type: 'end', reason: 'closed' })
+    unlisten()
+    void send({ type: 'end', reason: why }, true)
   }
 
   const server: RTCIceServer = { urls: ice.urls }
@@ -151,6 +164,11 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
     server.username = ice.username
     server.credential = ice.credential
   }
+  /// Leaving the page ends the session at the runner. Kept in the
+  /// back-forward cache, the page is alive but frozen, so its connection is
+  /// closed too; going for good, the browser tears it down, after the wasm
+  /// client's last word to the runner (reconnect.ts's `leave`) has gone out.
+  let unlisten = () => {}
   const pc = deps.peer({ iceServers: [server] })
   const channel = pc.createDataChannel(LABEL)
   channel.binaryType = 'arraybuffer'
@@ -189,12 +207,13 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
         conn.close()
       }
     },
-    close() {
+    close(why?: string) {
+      // The runner hears first, so a DTLS goodbye never beats the word.
+      end(why)
       finish()
       queue.length = 0
       channel.close()
       pc.close()
-      end()
     },
     async path() {
       if (over) return null
@@ -204,6 +223,8 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
       )
     },
   }
+
+  unlisten = deps.leaving?.(persisted => (persisted ? conn.close('page-leave') : end('page-leave'))) ?? unlisten
 
   return await new Promise<RunnerConn>((resolve, reject) => {
     /// Null while dialing, then when the channel opened.

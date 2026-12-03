@@ -259,10 +259,42 @@ pub mod link_ending {
     pub const SOCKET_CLOSE: &str = "socket-close";
     /// The person signed out.
     pub const SIGN_OUT: &str = "sign-out";
+    /// The page is going away: its tab was closed, reloaded or navigated
+    /// (ov-1623). Without it the runner sees nothing until WebRTC's 30 s
+    /// consent check fails, and logs a silent socket-close.
+    pub const PAGE_LEAVE: &str = "page-leave";
+    /// The page opened another link to this runner in this one's place.
+    pub const REPLACED: &str = "replaced";
 
     /// This build's own spelling of `cause`, or `None` for any other text.
     pub fn known(cause: &str) -> Option<&'static str> {
-        [PROBE_TIMEOUT, SILENCE, SOCKET_CLOSE, SIGN_OUT].into_iter().find(|w| *w == cause)
+        [PROBE_TIMEOUT, SILENCE, SOCKET_CLOSE, SIGN_OUT, PAGE_LEAVE, REPLACED].into_iter().find(|w| *w == cause)
+    }
+}
+
+/// `link.opening` (ov-1623): why a client opened this link, said once it is
+/// up, so a runner's log can line a new link up with the one it replaced. As
+/// `link.ending`: filed by the transport, answered by nothing, never
+/// dispatched, and only this build's own words reach the log.
+pub mod link_opening {
+    pub const METHOD: &str = "link.opening";
+    /// The page's first link after it was opened.
+    pub const PAGE_OPEN: &str = "page-open";
+    /// The page's first link after it was reloaded.
+    pub const PAGE_RELOAD: &str = "page-reload";
+    /// The page's first link after back or forward brought it in again.
+    pub const PAGE_BACK: &str = "page-back";
+    /// The person pressed Connect again on the same page.
+    pub const CONNECT: &str = "connect";
+    /// The page's previous link ended (`after` says how) and the person
+    /// reconnected.
+    pub const RECONNECT: &str = "reconnect";
+    /// A link to a runner behind the one in front, for its Needs You.
+    pub const BESIDE: &str = "beside";
+
+    /// This build's own spelling of `why`, or `None` for any other text.
+    pub fn known(why: &str) -> Option<&'static str> {
+        [PAGE_OPEN, PAGE_RELOAD, PAGE_BACK, CONNECT, RECONNECT, BESIDE].into_iter().find(|w| *w == why)
     }
 }
 

@@ -58,7 +58,7 @@ import { WorkspacePanes } from './workspace-panes'
 import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins, type PinRecord, preparePins, type Prepared, savePins } from './pins'
 import { registerDevice } from './sealed'
-import { type LinkView, Reconnector, recheckOnReturn } from './reconnect'
+import { firstOpening, type LinkView, type Opening, Reconnector, recheckOnReturn } from './reconnect'
 import { installSignOut } from './sign-out'
 import { mountWebPush, stopWebPush } from './web-push'
 import { relayCopy, relayRaw as requestRelay } from './relay-client'
@@ -72,8 +72,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 let isSigningOut = () => false
 
-function relayRaw(route: string, body: unknown = {}) {
-  return requestRelay(route, body, () => !isSigningOut())
+function relayRaw(route: string, body: unknown = {}, keepalive = false) {
+  return requestRelay(route, body, () => !isSigningOut(), keepalive)
 }
 
 async function relay(route: string, body: unknown = {}): Promise<any> {
@@ -124,11 +124,17 @@ const mintNodeKey = () => nodeKey(crypto.getRandomValues(new Uint8Array(32)))!
 
 /// How this browser finds and dials its runners, for `account`.
 function runnerDialer(account: string, keyLine: () => string): RunnerDialer {
-  const call = (route: string, body: unknown) => relayRaw(route, body)
+  const call = (route: string, body: unknown, keepalive?: boolean) => relayRaw(route, body, keepalive)
+  /// The page going away, for each dialed connection (ov-1623).
+  const leaving = (listener: (persisted: boolean) => void) => {
+    const hide = (e: PageTransitionEvent) => listener(e.persisted)
+    window.addEventListener('pagehide', hide)
+    return () => window.removeEventListener('pagehide', hide)
+  }
   return new RunnerDialer(
     {
       call,
-      dial: target => dial({ call, peer: config => new RTCPeerConnection(config) }, target),
+      dial: target => dial({ call, peer: config => new RTCPeerConnection(config), leaving }, target),
       fingerprint: line => fingerprint(line) ?? '',
       memory: {
         get: key => localStorage.getItem(key),
@@ -714,6 +720,18 @@ let link: Reconnector<WebRunner, RunnerConn> | null = null
 /// Which way the front runner's connection goes, once it has said.
 let frontPath: Path | null = null
 
+/// Whether this page has opened its first link to the runner in front.
+let openedOne = false
+
+/// Why the page is opening a link to the runner in front (ov-1623): the first
+/// says how the page was loaded, any later one is a Connect.
+function frontOpening(): Opening {
+  if (openedOne) return 'connect'
+  openedOne = true
+  const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
+  return firstOpening(entry?.type)
+}
+
 /// The shared core's words for the connection (`workday::health`).
 function healthOf(view: LinkView, label: string): { state: string; title: string | null; detail: string | null; action: string | null } {
   return JSON.parse(runnerHealth(label, JSON.stringify(view.kind === 'up' ? { ...view, path: frontPath } : view)))
@@ -750,13 +768,17 @@ function showLink(view: LinkView, label: string): void {
 }
 
 async function connectTo(session: Session, target: Granted): Promise<void> {
+  // The page has one link to the runner in front: one still open is let go,
+  // and the runner is told it was replaced, not left to find it silent.
+  link?.stop('replaced')
+  link = null
   status(`Connecting to ${target.label}…`)
   let screen: ReturnType<typeof mountWork> | undefined
   let mineFleet: Fleet | null = null
   const writerKey = newWriterKey()
   const reconnector = new Reconnector<WebRunner, RunnerConn>({
     dial: () => session.dialer.dial(target),
-    discard: conn => conn.close(),
+    discard: (conn, why) => conn.close(why),
     connect: (conn, onLost) => connect(conn, target.host_key, target.user, session.keyLine, signIn(session, target.label), onLost, writerKey),
     resume: async next => {
       await panes?.resume(next)
@@ -814,7 +836,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const linkedTerminal = params.get('terminal') ?? undefined
   const linkedWorktree = params.get('worktree') ?? undefined
   try {
-    const runner = (await session.dialer.open(target, conn => reconnector.open(conn))).value
+    const why = frontOpening()
+    const runner = (await session.dialer.open(target, conn => reconnector.open(conn, why))).value
     inventory = await runner.work_inventory()
     initial = JSON.parse(workView(inventory, JSON.stringify({
       workspace: linkedSpace, terminal: linkedTerminal, worktree: linkedWorktree, preferredWorkspace: savedSpace(target.id),
@@ -1235,7 +1258,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   const rp = rpId()
   const rec = new Reconnector<WebRunner, RunnerConn>({
     dial: () => session.dialer.dial(target),
-    discard: conn => conn.close(),
+    discard: (conn, why) => conn.close(why),
     connect: (conn, onLost) =>
       connect(
         conn,
@@ -1269,7 +1292,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   const attempt = async () => {
     into.connecting(target.id)
     try {
-      await session.dialer.open(target, conn => rec.open(conn))
+      await session.dialer.open(target, conn => rec.open(conn, 'beside'))
     } catch (e) {
       into.unreachable(target.id, connectFailure((e as Error).message, target.label), 'Connect')
     }
@@ -1383,6 +1406,12 @@ async function boot(): Promise<void> {
     layout?.run('close_page')
   })
   recheckOnReturn(window, document, recheckLink)
+  // Leaving the page tells each runner, so its link ends now in the page's
+  // word, not 30 s on as a silent socket-close (ov-1623).
+  window.addEventListener('pagehide', e => {
+    link?.leave(e.persisted)
+    for (const rec of others) rec.leave(e.persisted)
+  })
   const presentRecovery: RecoveryPresenter = async (count, current) => {
     await loadWeb()
     return JSON.parse(recoveryView(count, current)) as RecoveryView

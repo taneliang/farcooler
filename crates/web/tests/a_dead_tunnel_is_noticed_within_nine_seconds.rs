@@ -367,6 +367,35 @@ async fn signing_out_tells_the_runner_with_the_idle_time() {
     .await;
 }
 
+/// ov-1623: a page that lets a link go says why (it is leaving, or it opened
+/// another in its place), and a link it opens says why it was opened and how
+/// the last one ended. Words the runner wouldn't know are never sent.
+#[tokio::test(start_paused = true)]
+async fn a_page_says_why_it_opened_and_let_go_of_a_link() {
+    local(async {
+        let rig = Rig::up().await;
+        rig.runner.opening("reconnect", "probe-timeout");
+        rig.runner.opening("page-reload", "");
+        rig.runner.opening("not-a-word", "");
+        rig.runner.opening("connect", "not-a-word");
+        rig.clock.advance(250);
+        assert_eq!(rig.runner.ending("page-leave"), 250);
+        assert_eq!(rig.runner.ending("replaced"), 250);
+        assert_eq!(rig.runner.ending("anything else"), 250);
+        rig.settle().await;
+        let words = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        assert_eq!(
+            *rig.seen.openings.lock().await,
+            words(&[("reconnect", "probe-timeout"), ("page-reload", ""), ("connect", "")])
+        );
+        assert_eq!(
+            *rig.seen.endings.lock().await,
+            vec![("page-leave".to_string(), 250), ("replaced".to_string(), 250)]
+        );
+    })
+    .await;
+}
+
 /// ov-1513: and a connection that closes is a closed socket, not silence or a
 /// probe's fault.
 #[tokio::test(start_paused = true)]

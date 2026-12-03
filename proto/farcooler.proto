@@ -350,6 +350,10 @@ message Request {
     // runner's log. The transport files it and answers nothing. 671-679 are
     // its block.
     LinkEnding link_ending = 670;
+    // `link.opening` (ov-1623): why a client opened the link, for the same
+    // log. Filed by the transport too, and answered by nothing. 681-689 are
+    // its block.
+    LinkOpening link_opening = 680;
   }
   reserved 170 to 179;
   reserved "page_list", "page_get", "page_set", "page_remove", "page_stats";
@@ -411,6 +415,8 @@ message Request {
   reserved 611 to 619;
   // The rest of `link.ending`'s block (ov-1513).
   reserved 671 to 679;
+  // The rest of `link.opening`'s block (ov-1623).
+  reserved 681 to 689;
 }
 
 // Closed JSON v1 contract: crates/protocol/src/workflow_commands.rs.
@@ -2177,12 +2183,21 @@ message Empty {}
 
 message TypedConfirmation { string typed_confirmation = 1; }
 
-// `cause` is one of "probe-timeout", "silence", "socket-close", "sign-out"
-// (`farcooler_protocol::link_ending`); a runner drops any other word.
-// `idle_ms` is how long the client had heard nothing when it decided.
+// `cause` is one of "probe-timeout", "silence", "socket-close", "sign-out",
+// "page-leave", "replaced" (`farcooler_protocol::link_ending`); a runner drops
+// any other word. `idle_ms` is how long the client had heard nothing when it
+// decided.
 message LinkEnding {
   string cause = 1;
   uint64 idle_ms = 2;
+}
+
+// `why` is one of `farcooler_protocol::link_opening`'s words; `after` is the
+// `link_ending` word the client's previous link ended with, or empty. A runner
+// drops any other word.
+message LinkOpening {
+  string why = 1;
+  string after = 2;
 }
 
 message RepositoryRootAdd {

@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use farcooler_client::session::{Session, SessionError};
 use farcooler_client::ssh::SshError;
-use farcooler_protocol::{capability, link_ending};
+use farcooler_protocol::{capability, link_ending, link_opening};
 use farcooler_protocol::v1::{ErrorCode, TerminalResize, TerminalWrite, event::Payload, request, terminal_writer_request::Action};
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
@@ -307,9 +307,27 @@ impl Runner {
     /// Tell the runner the person is signing out, so its log says so, and
     /// answer with how long this link had been quiet (ov-1513).
     pub fn signing_out(&self) -> u64 {
+        self.ending(link_ending::SIGN_OUT)
+    }
+
+    /// Tell the runner why the page is letting this link go (a
+    /// `link_ending` word: `page-leave`, `replaced`, `sign-out`), and answer
+    /// with how long the link had been quiet (ov-1623). A word this build
+    /// doesn't know tells the runner nothing.
+    pub fn ending(&self, cause: &str) -> u64 {
         let idle_ms = self.link.as_ref().map_or(0, |l| l.idle_ms());
-        self.session.say_ending(link_ending::SIGN_OUT, idle_ms);
+        if let Some(cause) = link_ending::known(cause) {
+            self.session.say_ending(cause, idle_ms);
+        }
         idle_ms
+    }
+
+    /// Tell the runner why the page opened this link and how the page's last
+    /// one ended (ov-1623): `why` a `link_opening` word, `after` a
+    /// `link_ending` word or empty. Words this build doesn't know are not sent.
+    pub fn opening(&self, why: &str, after: &str) {
+        let Some(why) = link_opening::known(why) else { return };
+        self.session.say_opening(why, link_ending::known(after).unwrap_or(""));
     }
 
     /// Whether the watch has given up on this connection.

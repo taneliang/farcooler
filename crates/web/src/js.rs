@@ -483,6 +483,19 @@ impl WebRunner {
         self.0.signing_out() as f64
     }
 
+    /// Say why the page is letting this link go (`page-leave`, `replaced`):
+    /// the runner is told, and the answer is how many milliseconds the link
+    /// had been quiet, for the page's log (ov-1623).
+    pub fn ending(&self, cause: String) -> f64 {
+        self.0.ending(&cause) as f64
+    }
+
+    /// Say why the page opened this link, and how its last one ended (empty
+    /// for none), for the runner's log (ov-1623).
+    pub fn opening(&self, why: String, after: String) {
+        self.0.opening(&why, &after)
+    }
+
     /// Whether the connection has been given up on.
     #[wasm_bindgen(getter)]
     pub fn lost(&self) -> bool {

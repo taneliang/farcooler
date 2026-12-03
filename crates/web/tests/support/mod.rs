@@ -117,6 +117,8 @@ pub struct Seen {
     pub swallow_probes: AtomicUsize,
     /// Every `link.ending` notice as `(cause, idle_ms)` (ov-1513).
     pub endings: Mutex<Vec<(String, u64)>>,
+    /// Every `link.opening` notice as `(why, after)` (ov-1623).
+    pub openings: Mutex<Vec<(String, String)>>,
     /// The `client_name` of every hello, one per channel.
     pub hellos: Mutex<Vec<String>>,
     /// Set, the runner takes each hello and never answers it: a daemon that
@@ -427,6 +429,10 @@ async fn fake_daemon(channel: Channel<Msg>, seen: Arc<Seen>) {
                     // Filed and answered by nothing, as the transport does.
                     ("link.ending", Some(request::Payload::LinkEnding(e))) => {
                         seen.endings.lock().await.push((e.cause, e.idle_ms));
+                        continue;
+                    }
+                    ("link.opening", Some(request::Payload::LinkOpening(o))) => {
+                        seen.openings.lock().await.push((o.why, o.after));
                         continue;
                     }
                     ("daemon.version", _) => {

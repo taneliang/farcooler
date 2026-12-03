@@ -211,6 +211,7 @@ impl UnixListenerServer {
                 let mut conn = Connection::new(reader, write_half);
                 if let Some((client, scope)) = &device {
                     tracing::info!(%client, %scope, "a device session began");
+                    conn.log_as(client.clone());
                 }
                 let served = serve_connection(&mut conn, &cfg, &handler).await;
                 if let Err(err) = &served {
@@ -260,9 +261,10 @@ impl UnixListenerServer {
 ///
 /// `idle_ms` is how long since the client last sent a request. `cause` is what
 /// ended the link (ov-1513): the client's own word if it said one on its way
-/// out (`link.ending`: "probe-timeout", "silence", "sign-out"), with how long
-/// it had heard nothing as `client_idle_ms`; else what this end saw, which for
-/// a far end that just went away is "socket-close".
+/// out (`link.ending`: "probe-timeout", "silence", "sign-out", "page-leave",
+/// "replaced"), with how long it had heard nothing as `client_idle_ms`; else
+/// what this end saw, which for a far end that just went away is
+/// "socket-close".
 fn log_session_end(
     client: &str,
     served: &Result<(), crate::ConnectionError>,
@@ -448,9 +450,37 @@ mod tests {
         assert!(log.contains("a device session began"), "{log:?}");
     }
 
-    /// The log of one device session: handshake, then what `after` sends, then
-    /// the client goes away.
+    /// The end line of one device session: handshake, then a `link.ending`
+    /// notice for each of `notices`, then the client goes away.
     async fn a_device_session_that_ends(notices: &[(&str, u64)]) -> String {
+        use farcooler_protocol::v1;
+        let notices = notices
+            .iter()
+            .map(|(cause, idle_ms)| v1::Request {
+                request_id: farcooler_protocol::ids::new_id(),
+                method: farcooler_protocol::link_ending::METHOD.into(),
+                payload: Some(v1::request::Payload::LinkEnding(v1::LinkEnding { cause: cause.to_string(), idle_ms: *idle_ms })),
+                ..Default::default()
+            })
+            .collect();
+        let log = a_device_session_log(notices).await;
+        log.lines().find(|l| l.contains("a device session ended")).unwrap_or_else(|| panic!("no end line in {log:?}")).to_string()
+    }
+
+    /// A `link.opening` notice (ov-1623).
+    fn opening(why: &str, after: &str) -> farcooler_protocol::v1::Request {
+        use farcooler_protocol::v1;
+        v1::Request {
+            request_id: farcooler_protocol::ids::new_id(),
+            method: farcooler_protocol::link_opening::METHOD.into(),
+            payload: Some(v1::request::Payload::LinkOpening(v1::LinkOpening { why: why.into(), after: after.into() })),
+            ..Default::default()
+        }
+    }
+
+    /// The whole log of one device session: handshake, then `notices`, then
+    /// the client goes away.
+    async fn a_device_session_log(notices: Vec<farcooler_protocol::v1::Request>) -> String {
         use tokio::io::AsyncWriteExt;
         let capture = Capture::default();
         let _log = tracing::subscriber::set_default(
@@ -468,14 +498,8 @@ mod tests {
         let mut client = Connection::new(r, w);
         client.client_handshake("itest", "0").await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-        for (cause, idle_ms) in notices {
+        for notice in notices {
             use farcooler_protocol::v1;
-            let notice = v1::Request {
-                request_id: farcooler_protocol::ids::new_id(),
-                method: farcooler_protocol::link_ending::METHOD.into(),
-                payload: Some(v1::request::Payload::LinkEnding(v1::LinkEnding { cause: cause.to_string(), idle_ms: *idle_ms })),
-                ..Default::default()
-            };
             client
                 .send(&v1::WireEnvelope {
                     protocol_version: farcooler_protocol::PROTOCOL_VERSION,
@@ -498,8 +522,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         serving.abort();
-        let log = read();
-        log.lines().find(|l| l.contains("a device session ended")).unwrap_or_else(|| panic!("no end line in {log:?}")).to_string()
+        read()
     }
 
     fn field(line: &str, name: &str) -> u64 {
@@ -523,7 +546,7 @@ mod tests {
     /// dispatched.
     #[tokio::test]
     async fn a_client_that_says_why_it_is_leaving_is_logged_in_its_word() {
-        for cause in ["probe-timeout", "silence", "socket-close", "sign-out"] {
+        for cause in ["probe-timeout", "silence", "socket-close", "sign-out", "page-leave", "replaced"] {
             let ended = a_device_session_that_ends(&[(cause, 9_001)]).await;
             assert!(ended.contains(&format!("cause={cause} ")), "{ended}");
             assert_eq!(field(&ended, "client_idle_ms"), 9_001, "{ended}");
@@ -538,6 +561,29 @@ mod tests {
         let ended = a_device_session_that_ends(&[("sk-secret\nforged line", 4)]).await;
         assert!(ended.contains("cause=socket-close"), "{ended}");
         assert!(!ended.contains("sk-secret") && !ended.contains("forged"), "{ended}");
+    }
+
+    /// ov-1623: why the page opened a link is logged under its client id when
+    /// it says, with how its last link ended, so a new link lines up with the
+    /// one it replaced. `NoHandler` panics if the notice is ever dispatched.
+    #[tokio::test]
+    async fn a_client_that_says_why_it_opened_the_link_is_logged_in_its_words() {
+        let log = a_device_session_log(vec![opening("reconnect", "probe-timeout"), opening("page-reload", "")]).await;
+        let opened: Vec<&str> = log.lines().filter(|l| l.contains("a device link opened")).collect();
+        assert_eq!(opened.len(), 2, "{log}");
+        assert!(opened[0].contains("INFO") && opened[0].contains("client=browser-7"), "{}", opened[0]);
+        assert!(opened[0].contains("why=reconnect ") && opened[0].contains("after=probe-timeout"), "{}", opened[0]);
+        assert!(opened[1].contains("why=page-reload ") && opened[1].contains("after=-"), "{}", opened[1]);
+        assert!(log.contains("a device session ended"), "{log}");
+    }
+
+    /// And only its words.
+    #[tokio::test]
+    async fn an_opening_the_runner_does_not_know_is_not_logged_in_the_clients_text() {
+        let log = a_device_session_log(vec![opening("sk-secret\nforged line", "token=abc")]).await;
+        let opened = log.lines().find(|l| l.contains("a device link opened")).unwrap_or_else(|| panic!("{log}"));
+        assert!(opened.contains("why=- ") && opened.contains("after=-"), "{opened}");
+        assert!(!log.contains("sk-secret") && !log.contains("forged") && !log.contains("abc"), "{log}");
     }
 
     /// A daemon that cannot serve says why to whoever connects, with a

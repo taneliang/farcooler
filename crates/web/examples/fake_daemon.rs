@@ -286,7 +286,7 @@ fn main() {
             }
             Some(wire_envelope::Body::Request(req)) => match (req.method.as_str(), req.payload.clone()) {
                 // Filed by the real transport and answered by nothing.
-                ("link.ending", _) => vec![],
+                ("link.ending", _) | ("link.opening", _) => vec![],
                 ("terminal.list", _) => vec![support::answer(
                     &req,
                     result::Value::TerminalList(TerminalList {

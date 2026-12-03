@@ -23,7 +23,15 @@
 ///   focus asks nothing (ov-1513): it fires on every switch back from another
 ///   app, with the tab never gone, and the watch already has the link.
 /// - **It says why.** Each link that ends logs one line, with the cause and
-///   how long nothing had arrived (`link.ending`'s words, ov-1513).
+///   how long nothing had arrived (`link.ending`'s words, ov-1513), and each
+///   link that opens says why to the runner and logs it (`link.opening`,
+///   ov-1623): the runner's log then lines a new link up with the one it
+///   replaced.
+/// - **It lets go out loud.** A page that goes away (`leave`) or opens a link
+///   in another's place (`stop('replaced')`) tells the runner, so the old link
+///   ends then, in the page's word, and not 30 s later as a silent
+///   socket-close when ICE gives up on a page that stopped answering
+///   (ov-1623).
 
 /// How long a tunnel dialed ahead of the click is kept.
 export const PREDIAL_MAX_AGE_MS = 30_000
@@ -34,9 +42,27 @@ export const PREDIAL_MAX_AGE_MS = 30_000
 export const GOODBYE_MS = 250
 
 /// The one line a link's end is logged as. `cause` is the wasm client's word:
-/// `probe-timeout`, `silence`, `socket-close` or `sign-out`.
+/// `probe-timeout`, `silence`, `socket-close` or `sign-out`; or the page's
+/// own: `page-leave`, `replaced`.
 export function endedLine(cause: string, idleMs: number): string {
   return `far cooler: link ended cause=${cause} idle_ms=${Math.round(idleMs)}` // platform copy: a browser console line, never on the page
+}
+
+/// Why a page opens a link: `farcooler_protocol::link_opening`'s words.
+export type Opening = 'page-open' | 'page-reload' | 'page-back' | 'connect' | 'reconnect' | 'beside'
+
+/// The one line a link's opening is logged as: why, and how the page's last
+/// link on this reconnector ended (`-` for none).
+export function openedLine(why: Opening, after: string): string {
+  return `far cooler: link opened why=${why} after=${after || '-'}` // platform copy: a browser console line, never on the page
+}
+
+/// Why the page's first link opened, from how the page itself was loaded
+/// (the Navigation Timing entry's `type`).
+export function firstOpening(navigation: string | undefined): Opening {
+  if (navigation === 'reload') return 'page-reload'
+  if (navigation === 'back_forward') return 'page-back'
+  return 'page-open'
 }
 
 /// Ask whether the link still answers when the page comes back: it is visible
@@ -71,13 +97,18 @@ export interface Linked {
   /// Tell the runner this is a sign-out, and answer how many milliseconds
   /// nothing had arrived.
   signing_out(): number
+  /// Tell the runner why the page lets this link go (`page-leave`,
+  /// `replaced`), and answer how many milliseconds nothing had arrived.
+  ending(cause: string): number
+  /// Tell the runner why the page opened this link, and how its last ended.
+  opening(why: string, after: string): void
 }
 
 export interface Deps<R extends Linked, C> {
   /// Dial the tunnel. Rejects with an Error whose message is the dial word.
   dial(): Promise<C>
-  /// Close a dialed tunnel.
-  discard(conn: C): void
+  /// Close a dialed tunnel, telling the runner `why` (`closed` when not said).
+  discard(conn: C, why?: string): void
   /// SSH in over `conn`, signing with the passkey (a touch). `onLost` is
   /// passed to the wasm client, which calls it once if this connection dies,
   /// with why and how long nothing had arrived.
@@ -101,11 +132,16 @@ export class Reconnector<R extends Linked, C> {
   private view: LinkView = { kind: 'up' }
   private signedOut = false
   private ahead: { at: number; conn: Promise<C | null> } | null = null
+  /// How the last link here ended, for the next one's `opening`.
+  private lastEnded = ''
+  /// The page went away (`leave`); coming back dials ahead again.
+  private left = false
 
   constructor(private readonly deps: Deps<R, C>) {}
 
-  /// Make the first connection (or a later one) and adopt it.
-  async open(conn: C): Promise<R> {
+  /// Make the first connection (or a later one) and adopt it, telling the
+  /// runner `why` it was opened.
+  async open(conn: C, why: Opening = 'connect'): Promise<R> {
     if (this.stopped) throw new Error('closed')
     const generation = ++this.generation
     const runner = await this.deps.connect(conn, (cause, idleMs) => this.lost(generation, cause, idleMs))
@@ -115,15 +151,52 @@ export class Reconnector<R extends Linked, C> {
     }
     this.runner = runner
     this.activeTunnel = conn
+    this.left = false
+    runner.opening(why, this.lastEnded)
+    this.deps.log(openedLine(why, this.lastEnded))
     this.set({ kind: 'up' })
     return runner
   }
 
-  stop(): void {
+  /// Let the connection go for good. `cause`, when given, is the page's word
+  /// to the runner for why (`replaced`: the page opened another in its
+  /// place); it is said over the link, which is then given a moment to carry
+  /// it before it closes.
+  stop(cause?: 'replaced'): void {
+    const runner = this.runner
+    const saying = cause !== undefined && runner !== null && !this.gone.has(runner) && !this.signedOut
+    if (saying) this.deps.log(endedLine(cause, runner.ending(cause)))
     this.stopped = true
     this.generation++
     this.dropAhead()
-    this.release()
+    this.release(saying ? GOODBYE_MS : 0, cause)
+  }
+
+  /// The page is going away (`pagehide`; `persisted` when the browser keeps
+  /// it in the back-forward cache). The runner is told, over the link, and
+  /// the link is let go: a page going for good leaves the closing to the
+  /// browser, after this word has had the microtasks it needs to go out (the
+  /// tunnel has told the relay already); a cached page closes it now, since
+  /// it would hang frozen. A cached page that comes back dials ahead and
+  /// shows Reconnect.
+  leave(persisted: boolean): void {
+    if (this.stopped) return
+    const ahead = this.ahead
+    this.ahead = null
+    if (persisted) void ahead?.conn.then(conn => conn && this.deps.discard(conn, 'page-leave'))
+    const runner = this.runner
+    if (!runner || this.gone.has(runner)) return
+    this.generation++
+    this.gone.add(runner)
+    if (!this.signedOut) this.deps.log(endedLine('page-leave', runner.ending('page-leave')))
+    this.lastEnded = 'page-leave'
+    this.left = true
+    if (persisted) this.release(0, 'page-leave')
+    else {
+      this.runner = null
+      this.activeTunnel = null
+    }
+    this.set({ kind: 'reconnecting', tunnel: 'dialing' })
   }
 
   /// The person is signing out: say so in the page's log and the runner's.
@@ -135,13 +208,13 @@ export class Reconnector<R extends Linked, C> {
     this.deps.log(endedLine('sign-out', this.runner.signing_out()))
   }
 
-  private release(goodbyeMs = 0): void {
+  private release(goodbyeMs = 0, why?: string): void {
     const tunnel = this.activeTunnel
     this.runner = null
     this.activeTunnel = null
     if (tunnel !== null) {
-      if (goodbyeMs > 0) setTimeout(() => this.deps.discard(tunnel), goodbyeMs)
-      else this.deps.discard(tunnel)
+      if (goodbyeMs > 0) setTimeout(() => this.deps.discard(tunnel, why), goodbyeMs)
+      else this.deps.discard(tunnel, why)
     }
     // Views and pending calls may still hold the WASM wrapper. Its finalizer
     // frees it when those references go away.
@@ -169,6 +242,7 @@ export class Reconnector<R extends Linked, C> {
   private lost(generation: number, cause: string, idleMs: number): void {
     if (generation !== this.generation || this.signedOut) return
     this.generation++
+    this.lastEnded = cause
     this.deps.log(endedLine(cause, idleMs))
     if (this.runner) this.gone.add(this.runner)
     this.release(cause === 'socket-close' ? 0 : GOODBYE_MS)
@@ -200,6 +274,11 @@ export class Reconnector<R extends Linked, C> {
 
   /// The tab is visible again, restored, or the browser says it is online.
   async recheck(): Promise<void> {
+    if (this.left && !this.stopped && this.view.kind === 'reconnecting' && !this.ahead) {
+      this.left = false
+      this.dialAhead()
+      return
+    }
     const runner = this.runner
     if (!runner || !this.up) return
     // A false answer has already told the wasm client, which calls `lost`.
@@ -215,7 +294,7 @@ export class Reconnector<R extends Linked, C> {
       const conn = await this.tunnel()
       let runner: R
       try {
-        runner = await this.open(conn)
+        runner = await this.open(conn, 'reconnect')
       } catch (e) {
         // A tunnel the login never used must not be left dialed.
         this.deps.discard(conn)

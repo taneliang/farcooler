@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  type Deps, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, Reconnector, Replacement, paneOutput, recheckOnReturn,
+  type Deps, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, Reconnector, Replacement, firstOpening, paneOutput, recheckOnReturn,
 } from '../src/client/reconnect'
 
 class Runner implements Linked {
@@ -16,9 +16,20 @@ class Runner implements Linked {
   constructor(lost: (cause: string, idleMs: number) => void, readonly conn: string) {
     this.onLost = (cause = 'socket-close', idleMs = 0) => lost(cause, idleMs)
   }
+  /// What the page told the runner over this link, in order.
+  said: string[] = []
   signing_out() {
     this.use()
     return 4200
+  }
+  ending(cause: string) {
+    this.use()
+    this.said.push(`ending ${cause}`)
+    return 3100
+  }
+  opening(why: string, after: string) {
+    this.use()
+    this.said.push(`opening ${why} after=${after}`)
   }
   async check() {
     this.use()
@@ -48,7 +59,7 @@ function rig(options: { dialFails?: () => boolean; connectFails?: () => string |
       if (options.dialFails?.()) throw new Error('no_answer')
       return `tunnel ${n}`
     },
-    discard: conn => void log.push(`discard ${conn}`),
+    discard: (conn, why) => void log.push(why ? `discard ${conn} ${why}` : `discard ${conn}`),
     connect: async (conn, onLost) => {
       log.push(`touch over ${conn}`)
       const why = options.connectFails?.()
@@ -71,6 +82,7 @@ function rig(options: { dialFails?: () => boolean; connectFails?: () => string |
     runners,
     at: (ms: number) => void (clock = ms),
     last: () => views[views.length - 1],
+    ended: () => lines.filter(l => l.includes('link ended')),
     settle: () => new Promise<void>(r => setTimeout(r, 0)),
   }
 }
@@ -276,7 +288,7 @@ describe('why a link ended (ov-1513)', () => {
     const first = await t.link.open('tunnel 0')
     first.onLost(cause, idle)
     first.onLost(cause, idle)
-    expect(t.lines).toEqual([line])
+    expect(t.ended()).toEqual([line])
   })
 
   it('holds a link it gave up on open long enough to tell the runner, and no longer', async () => {
@@ -300,9 +312,107 @@ describe('why a link ended (ov-1513)', () => {
     t.link.signingOut()
     t.link.signingOut()
     first.onLost('socket-close', 5)
-    expect(t.lines).toEqual(['far cooler: link ended cause=sign-out idle_ms=4200'])
+    expect(t.ended()).toEqual(['far cooler: link ended cause=sign-out idle_ms=4200'])
     expect(t.log).not.toContain('dial 1')
     expect(t.log).not.toContain('discard tunnel 0')
+  })
+})
+
+describe('why a link opened, and a link the page lets go (ov-1623)', () => {
+  it('tells the runner why each link opened and how the last one ended, and logs it', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0', 'page-reload')
+    expect(first.said).toEqual(['opening page-reload after='])
+    first.onLost('probe-timeout', 9_000)
+    await t.settle()
+    await t.link.reconnect()
+    expect(t.runners[1]!.said).toEqual(['opening reconnect after=probe-timeout'])
+    expect(t.lines).toEqual([
+      'far cooler: link opened why=page-reload after=-',
+      'far cooler: link ended cause=probe-timeout idle_ms=9000',
+      'far cooler: link opened why=reconnect after=probe-timeout',
+    ])
+  })
+
+  it.each([
+    ['navigate', 'page-open'],
+    ['reload', 'page-reload'],
+    ['back_forward', 'page-back'],
+    [undefined, 'page-open'],
+  ])('names the first link of a page loaded by %s %s', (type, why) => {
+    expect(firstOpening(type)).toBe(why)
+  })
+
+  it('tells the runner a link was replaced, and gives the word a moment before it closes', async () => {
+    vi.useFakeTimers()
+    try {
+      const t = rig()
+      const first = await t.link.open('tunnel 0')
+      t.link.stop('replaced')
+      expect(first.said.at(-1)).toBe('ending replaced')
+      expect(t.ended()).toEqual(['far cooler: link ended cause=replaced idle_ms=3100'])
+      expect(t.log).not.toContain('discard tunnel 0 replaced')
+      await vi.advanceTimersByTimeAsync(GOODBYE_MS)
+      expect(t.log).toContain('discard tunnel 0 replaced')
+      first.onLost('socket-close', 0)
+      expect(t.ended()).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says nothing when it stops for no reason it names, or over a link already lost', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0')
+    first.onLost('silence', 9_000)
+    t.link.stop('replaced')
+    expect(first.said).not.toContain('ending replaced')
+    const u = rig()
+    const other = await u.link.open('tunnel 0')
+    u.link.stop()
+    expect(other.said).not.toContain('ending replaced')
+    expect(u.log).toContain('discard tunnel 0')
+  })
+
+  it('tells the runner the page is leaving, and leaves a page that goes for good to the browser', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0')
+    t.link.leave(false)
+    expect(first.said.at(-1)).toBe('ending page-leave')
+    expect(t.ended()).toEqual(['far cooler: link ended cause=page-leave idle_ms=3100'])
+    // The word needs the link a moment longer than this call; unloading the
+    // page ends it, and the tunnel has told the relay already.
+    expect(t.log.filter(l => l.startsWith('discard'))).toEqual([])
+    expect(t.link.current).toBeNull()
+    expect(t.link.hasLost(first)).toBe(true)
+    first.onLost('socket-close', 0)
+    expect(t.ended()).toHaveLength(1)
+    expect(t.log).not.toContain('dial 1')
+  })
+
+  it('closes the link of a page kept in the back-forward cache, and dials ahead when it comes back', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0')
+    t.link.leave(true)
+    expect(first.said.at(-1)).toBe('ending page-leave')
+    expect(t.log).toContain('discard tunnel 0 page-leave')
+    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'dialing' })
+    expect(t.log).not.toContain('dial 1')
+    await t.link.recheck()
+    expect(t.log).toContain('dial 1')
+    await t.settle()
+    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'ready' })
+    await t.link.reconnect()
+    expect(t.runners[1]!.said).toEqual(['opening reconnect after=page-leave'])
+  })
+
+  it('tells the runner nothing more after a sign-out, but still lets go', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0')
+    t.link.signingOut()
+    t.link.leave(true)
+    expect(first.said).not.toContain('ending page-leave')
+    expect(t.log).toContain('discard tunnel 0 page-leave')
   })
 })
 

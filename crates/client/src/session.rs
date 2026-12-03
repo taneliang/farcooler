@@ -1286,6 +1286,18 @@ impl Session {
         let _ = self.client.send(request, farcooler_transport::CallOptions { deadline: None, urgent: true });
     }
 
+    /// Tell the runner why this client opened the link (`link.opening`,
+    /// ov-1623) and how its last one ended (`after`, a `link.ending` word or
+    /// empty), for its log. Queued and not waited on, as `say_ending`.
+    pub fn say_opening(&self, why: &str, after: &str) {
+        let mut request = farcooler_transport::request(farcooler_protocol::link_opening::METHOD);
+        request.payload = Some(request::Payload::LinkOpening(farcooler_protocol::v1::LinkOpening {
+            why: why.to_string(),
+            after: after.to_string(),
+        }));
+        let _ = self.client.send(request, farcooler_transport::CallOptions { deadline: None, urgent: true });
+    }
+
     // ---- device enrollment ----
     //
     // Which devices may log in to this runner. The daemon owns every rule about

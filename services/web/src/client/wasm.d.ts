@@ -109,6 +109,12 @@ declare module 'fc-web' {
     removeDevice(device: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<void>
     /// Tell the runner this is a sign-out; how long nothing had arrived, ms.
     signing_out(): number
+    /// Tell the runner why the page lets this link go (`page-leave`,
+    /// `replaced`); how long nothing had arrived, ms (ov-1623).
+    ending(cause: string): number
+    /// Tell the runner why the page opened this link, and how its last one
+    /// ended (empty for none) (ov-1623).
+    opening(why: string, after: string): void
     terminal_writer_supported(): boolean
     on_terminal_writer_change(listener: ((terminal: string | null) => void) | undefined): void
     terminal_writer(terminal: string, action: string): Promise<string>

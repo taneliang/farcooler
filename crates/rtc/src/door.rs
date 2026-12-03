@@ -396,7 +396,10 @@ impl Session {
                             tracing::debug!(%error, session = %self.id, "skipped a remote candidate");
                         }
                     }
-                    Some(Cmd::PeerEnded(r)) => return Ending { reason: format!("peer: {r}"), tell_peer: false },
+                    // The page's own word, if the runner knows it (ov-1623).
+                    Some(Cmd::PeerEnded(r)) => {
+                        return Ending { reason: format!("peer: {}", reason::from_peer(&r)), tell_peer: false };
+                    }
                     None => return Ending { reason: "runner stopping".into(), tell_peer: false },
                 },
                 event = events.recv() => match event {
@@ -411,9 +414,12 @@ impl Session {
                     Some(Event::State(RTCPeerConnectionState::Connected)) => {
                         log_path_at = Some(tokio::time::Instant::now() + Duration::from_millis(500));
                     }
-                    Some(Event::State(RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed)) => {
-                        return end(reason::FAILED);
-                    }
+                    // Failed is ICE's consent check giving up on a far end
+                    // that went quiet, 30 s on; Closed is a far end that said
+                    // goodbye. Kept apart so the log tells a page that left
+                    // from one that vanished (ov-1623).
+                    Some(Event::State(RTCPeerConnectionState::Failed)) => return end(reason::FAILED),
+                    Some(Event::State(RTCPeerConnectionState::Closed)) => return end(reason::PEER_CLOSED),
                     Some(Event::State(_)) => {}
                     Some(Event::Channel(dc)) => {
                         let label = dc.label().await.unwrap_or_default();

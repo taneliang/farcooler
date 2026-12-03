@@ -212,11 +212,43 @@ pub mod reason {
     pub const NO_SSHD: &str = "no_sshd";
     /// The SSH stream ended.
     pub const CLOSED: &str = "closed";
+    /// The peer connection was closed: the far end said goodbye (DTLS
+    /// close_notify), where `FAILED` is ICE giving up on a far end that just
+    /// stopped answering (ov-1623).
+    pub const PEER_CLOSED: &str = "peer_closed";
+
+    /// The page went away: `farcooler_protocol::link_ending::PAGE_LEAVE`.
+    pub const PAGE_LEAVE: &str = "page-leave";
+    /// The page opened another link in this one's place:
+    /// `farcooler_protocol::link_ending::REPLACED`.
+    pub const REPLACED: &str = "replaced";
+
+    /// The words a page's `end` may carry that the runner logs as they are
+    /// (ov-1623): `closed` from any dial's close, and the page's own words
+    /// for why it let the link go. Any other text is logged as `other`: the
+    /// log takes none of a page's own text.
+    pub fn from_peer(reason: &str) -> &'static str {
+        [CLOSED, PAGE_LEAVE, REPLACED].into_iter().find(|w| *w == reason).unwrap_or("other")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ov-1623: a page's `end` is logged in the page's word when it is one the
+    /// runner knows, and as `other` when it is anything else.
+    #[test]
+    fn a_peers_end_reason_is_logged_only_in_known_words() {
+        assert_eq!(reason::from_peer("closed"), "closed");
+        assert_eq!(reason::from_peer("page-leave"), "page-leave");
+        assert_eq!(reason::from_peer("replaced"), "replaced");
+        assert_eq!(reason::from_peer("token=sk-secret\nforged"), "other");
+        assert_eq!(reason::from_peer(""), "other");
+        // The page's words are the protocol's, spelled once there.
+        assert_eq!(reason::PAGE_LEAVE, farcooler_protocol::link_ending::PAGE_LEAVE);
+        assert_eq!(reason::REPLACED, farcooler_protocol::link_ending::REPLACED);
+    }
 
     /// The relay's frames, byte for byte as ov-1534 described them.
     #[test]

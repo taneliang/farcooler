@@ -89,12 +89,12 @@ type Answer = { status: number; body: any }
 /// The relay, as services/relay/src/signal.ts answers: `say` queues what the
 /// runner sent, and a waiting poll gets it.
 function fakeRelay(options: { open?: Answer; send?: (message: any) => Answer; ice?: object } = {}) {
-  const calls: { route: string; body: any }[] = []
+  const calls: { route: string; body: any; keepalive?: boolean }[] = []
   const queue: { seq: number; message: any }[] = []
   let waiting: (() => void) | null = null
   let seq = 0
-  const call = async (route: string, body: any): Promise<Answer> => {
-    calls.push({ route, body })
+  const call = async (route: string, body: any, keepalive?: boolean): Promise<Answer> => {
+    calls.push(keepalive ? { route, body, keepalive } : { route, body })
     if (route === 'rtc/open') return options.open ?? { status: 200, body: { session: SESSION, ice_servers: options.ice ?? ICE } }
     if (route === 'rtc/send') return options.send?.(body.message) ?? { status: 200, body: { ok: true } }
     if (!queue.some(q => q.seq > body.after)) {
@@ -120,6 +120,8 @@ function fakeRelay(options: { open?: Answer; send?: (message: any) => Answer; ic
 
 function start(relay = fakeRelay()) {
   const peers: FakePeer[] = []
+  /// The page's `pagehide` listeners, as the dial registers them.
+  const hides = new Set<(persisted: boolean) => void>()
   const dialing = dial(
     {
       call: relay.call,
@@ -128,12 +130,17 @@ function start(relay = fakeRelay()) {
         peers.push(peer)
         return peer as unknown as RTCPeerConnection
       },
+      leaving: listener => {
+        hides.add(listener)
+        return () => void hides.delete(listener)
+      },
     },
     TARGET,
   )
   // A rejection nobody has awaited yet isn't unhandled.
   dialing.catch(() => {})
-  return { relay, dialing, peers, peer: () => peers[0]! }
+  const hide = (persisted: boolean) => [...hides].forEach(l => l(persisted))
+  return { relay, dialing, peers, peer: () => peers[0]!, hides, hide }
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
@@ -361,6 +368,56 @@ describe('the stream', () => {
     expect(relay.sent().filter(m => m.type === 'end')).toEqual([{ session: SESSION, type: 'end', reason: 'closed' }])
     conn.write(new Uint8Array([1]))
     expect(channel.sent).toEqual([])
+  })
+
+  // ov-1623: a page that went away without a word left the runner waiting out
+  // ICE's 30 s consent check, and logging a silent socket-close.
+  it('tells the runner why it closed, with a request that outlives the page', async () => {
+    const { conn, relay, hides } = await connected()
+    conn.close('replaced')
+    await settle()
+    const ends = relay.calls.filter(c => c.route === 'rtc/send' && c.body.message.type === 'end')
+    expect(ends).toEqual([{ route: 'rtc/send', body: { ...TARGET, message: { session: SESSION, type: 'end', reason: 'replaced' } }, keepalive: true }])
+    expect(hides.size).toBe(0)
+  })
+
+  it('tells the runner when the page goes away, and leaves the connection to the browser', async () => {
+    const { conn, channel, peer, relay, hide, hides } = await connected()
+    hide(false)
+    await settle()
+    expect(relay.sent().filter(m => m.type === 'end')).toEqual([{ session: SESSION, type: 'end', reason: 'page-leave' }])
+    // The wasm client's own last word still has the channel to go out on.
+    expect(channel.closed).toBe(false)
+    expect(peer().closed).toBe(false)
+    expect(hides.size).toBe(0)
+    conn.close()
+    await settle()
+    expect(relay.sent().filter(m => m.type === 'end')).toHaveLength(1)
+  })
+
+  it('closes the connection of a page kept in the back-forward cache', async () => {
+    const { channel, peer, relay, hide } = await connected()
+    hide(true)
+    await settle()
+    expect(relay.sent().filter(m => m.type === 'end')).toEqual([{ session: SESSION, type: 'end', reason: 'page-leave' }])
+    expect(channel.closed).toBe(true)
+    expect(peer().closed).toBe(true)
+  })
+
+  it('tells the runner when the page goes away while it is still dialing', async () => {
+    const t = start()
+    await settle()
+    t.hide(false)
+    await settle()
+    expect(t.relay.sent().filter(m => m.type === 'end')).toEqual([{ session: SESSION, type: 'end', reason: 'page-leave' }])
+  })
+
+  it('stops listening for the page going away once a dial fails', async () => {
+    const t = start()
+    await settle()
+    t.relay.say({ type: 'end', reason: 'busy' })
+    await expect(t.dialing).rejects.toThrow('busy')
+    expect(t.hides.size).toBe(0)
   })
 })
 
