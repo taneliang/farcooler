@@ -308,6 +308,92 @@ describe('removing a device', () => {
   })
 })
 
+// ov-1561: every removal is scoped to the signed-in account. Account B,
+// with a verified passkey of its own, gets the same 404 as for nothing at
+// all, and A's device, install and runner stay. Each was seen failing first
+// with its account scope taken out of the query (the commit names which).
+describe('another account removing yours', () => {
+  async function alicesThings() {
+    const own = await browser('alice')
+    const laptop = await browser('alice', 'Alice’s laptop')
+    const phone = await install('alice')
+    const runner = await runnerIn('alice', await teamOf('alice'))
+    expect((await post('/v1/daemons', 'alice', { label: 'Old Mac mini' })).status).toBe(200)
+    const pairing = (await web('alice', 'overview')).body.runners.find((r: any) => r.pairing).id
+    return { own, laptop, phone, runner, pairing }
+  }
+  const asBob = async (route: string, field: string, id: string, action: ChangeAction) => {
+    const bob = await browser('bob', 'Bob’s browser')
+    return await web('bob', route, { [field]: id, ...(await signed('bob', bob.key, action, id)) })
+  }
+  /// Whether bob's passkey was asked for anything: a stranger to a runner is
+  /// told nothing before a touch, as a Member is (`removeRunnerRoute`).
+  const bobSigned = async () =>
+    (await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit WHERE action = 'account.change' AND actor = 'bob'`).first<{ n: number }>())!.n
+
+  it('gets 404 for a device, and it stays on the account', async () => {
+    const { laptop } = await alicesThings()
+    expect(await asBob('devices/remove', 'device', laptop.id, 'remove-device')).toEqual({ status: 404, body: { error: 'not found' } })
+    const row = await env.DB.prepare(`SELECT state FROM device_keys WHERE id = ?`).bind(laptop.id).first<{ state: string }>()
+    expect(row?.state).toBe('trusted')
+    expect((await web('alice', 'overview')).body.devices.map((d: any) => d.id)).toContain(laptop.id)
+  })
+
+  it('gets 404 for an app install, and it still gets pushes', async () => {
+    const { phone } = await alicesThings()
+    expect(await asBob('installs/remove', 'install', phone, 'remove-install')).toEqual({ status: 404, body: { error: 'not found' } })
+    expect(await installCount(phone)).toBe(1)
+  })
+
+  it('gets 404 for a runner before any passkey is asked, and it keeps its token', async () => {
+    const { runner } = await alicesThings()
+    expect(await asBob('runners/remove', 'runner', runner.id, 'remove-runner')).toEqual({ status: 404, body: { error: 'not found' } })
+    expect(await bobSigned()).toBe(0)
+    const left = await env.DB.prepare(`SELECT COUNT(*) AS n FROM runners n JOIN daemons d ON d.id = n.daemon_id WHERE n.id = ?`).bind(runner.id).first<{ n: number }>()
+    expect(left?.n).toBe(1)
+  })
+
+  it('gets 404 for an older pairing before any passkey is asked, and its token stays', async () => {
+    const { pairing } = await alicesThings()
+    expect(await asBob('runners/remove', 'pairing', pairing, 'remove-pairing')).toEqual({ status: 404, body: { error: 'not found' } })
+    expect(await bobSigned()).toBe(0)
+    const left = await env.DB.prepare(`SELECT COUNT(*) AS n FROM daemons WHERE id = ?`).bind(pairing).first<{ n: number }>()
+    expect(left?.n).toBe(1)
+  })
+})
+
+// ov-1561: removing the browser you are using, when it is the account's only
+// device, is allowed, and leaves a way back in: the session still stands,
+// the removed passkey can't come back, and a new passkey made under the same
+// sign-in is on the account at once (ov-1601) and makes changes. The sheet
+// says so before the touch (crates/client `account_view`).
+describe('removing this browser, the account’s last device', () => {
+  it('leaves a way back in: sign in again and a new passkey is on the account', async () => {
+    const here = await browser('alice')
+    const phone = await install('alice')
+    expect((await web('alice', 'devices/remove', { device: here.id, ...(await signed('alice', here.key, 'remove-device', here.id)) })).body).toEqual({ ok: true })
+    const after = await web('alice', 'overview')
+    expect(after.status).toBe(200)
+    expect(after.body.devices).toEqual([])
+
+    // The removed passkey makes no change, and can't be registered again.
+    expect((await web('alice', 'installs/remove', { install: phone, ...(await signed('alice', here.key, 'remove-install', phone)) })).body).toEqual({
+      error: 'unconfirmed',
+    })
+    const challenge = (await directory('alice', 'devices/challenge')).body.challenge
+    const again = registerStatement('alice', challenge, await fingerprint(here.key), null, null)
+    expect(
+      (await directory('alice', 'devices/register', { label: 'Again', challenge, keyA: here.key.line, proofA: await here.key.sign(REGISTER_NAMESPACE, again) })).body,
+    ).toEqual({ error: 'revoked' })
+
+    // The way back: a new passkey, as the page makes one after signing in.
+    const fresh = await browser('alice', 'Chrome on the studio Mac')
+    expect(fresh.state).toBe('trusted')
+    expect((await web('alice', 'installs/remove', { install: phone, ...(await signed('alice', fresh.key, 'remove-install', phone)) })).body).toEqual({ ok: true })
+    expect((await web('alice', 'overview')).body.devices.map((d: any) => d.id)).toEqual([fresh.id])
+  })
+})
+
 describe('removing a runner', () => {
   it('takes a team admin’s runner and its token, after the passkey check', async () => {
     const { key } = await browser('alice')

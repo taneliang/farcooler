@@ -21,7 +21,8 @@ pub fn view(overview: &Value, here: Option<&str>, now: i64) -> Value {
     // while no browser is left would leave nothing to sign in with.
     let raw = list("devices");
     let web_left = raw.iter().any(|d| d.get("kind").and_then(Value::as_str) == Some("browser"));
-    let devices: Vec<Value> = raw.iter().map(|d| device(d, here, now, web_left)).collect();
+    let last = raw.len() == 1;
+    let devices: Vec<Value> = raw.iter().map(|d| device(d, here, now, web_left, last)).collect();
     let installs: Vec<Value> = list("installs").iter().map(|i| install(i, now)).collect();
     let runners: Vec<Value> = list("runners").iter().map(|r| runner(r, now)).collect();
     let email = overview.get("email").and_then(Value::as_str).filter(|e| !e.is_empty());
@@ -91,7 +92,7 @@ pub fn refusal(word: &str) -> &'static str {
             "Far Cooler couldn’t verify it was you, so nothing changed. Try again, and unlock your passkey with your fingerprint, face or PIN when your browser asks."
         }
         "unconfirmed" => {
-            "This browser’s passkey isn’t one of your account’s devices any more, so it can’t make changes here. Use a browser or device that already opens your runners."
+            "This browser’s passkey isn’t one of your account’s devices any more, so it can’t make changes here. Sign out and back in to make a new one."
         }
         "challenge" => "That took too long, so nothing changed. Try again.",
         "gone" => "It was already gone.",
@@ -151,7 +152,12 @@ fn row(action: &str, id: String, route: &str, field: &str, name: &str, detail: S
     })
 }
 
-fn device(d: &Value, here: Option<&str>, now: i64, web_left: bool) -> Value {
+/// Removing this browser, or the account's only device, is allowed (ov-1561):
+/// signing in is the whole of a device's standing (ov-1601), so the session
+/// stays and a new passkey made under it is on the account at once. The
+/// relay's test shows that way back in (account-web.test.ts, "the account's
+/// last device"); the row says it before the touch.
+fn device(d: &Value, here: Option<&str>, now: i64, web_left: bool, last: bool) -> Value {
     let mine = here.is_some_and(|h| d.get("fingerprint").and_then(Value::as_str) == Some(h));
     let kind = match d.get("kind").and_then(Value::as_str) {
         Some("browser") => "Browser",
@@ -160,10 +166,17 @@ fn device(d: &Value, here: Option<&str>, now: i64, web_left: bool) -> Value {
         _ => "Device",
     };
     let badge = mine.then_some("This browser");
-    let effect = if mine {
-        "This browser won’t open your runners any more. To use it again, you’ll add it from another device."
-    } else {
-        "It won’t open your runners any more, and any connection it has open now ends."
+    let effect = match (mine, last) {
+        (true, true) => {
+            "It’s your account’s only device. This browser won’t open your runners any more. To use it again, sign out and back in here to make a new passkey, then add it to your runners as you would a new browser."
+        }
+        (true, false) => {
+            "This browser won’t open your runners any more. To use it again, sign out and back in here to make a new passkey, then add it to your runners as you would a new browser."
+        }
+        (false, true) => {
+            "It’s your account’s only device. It won’t open your runners any more, and any connection it has open now ends. To get back in, sign in on any browser to make a new passkey."
+        }
+        (false, false) => "It won’t open your runners any more, and any connection it has open now ends.",
     };
     let detail = format!("{kind} · {}", seen(at(d), now, "Not seen yet"));
     let is_app = matches!(d.get("kind").and_then(Value::as_str), Some("mac" | "phone"));
@@ -299,6 +312,25 @@ mod tests {
         let devices = rows(&view(&sample(), Some("SHA256:here"), NOW), 0);
         assert!(devices[0]["confirm"].as_str().unwrap().starts_with("Remove “This Mac’s Safari”? This browser won’t open"));
         assert!(devices[1]["confirm"].as_str().unwrap().contains("any connection it has open now ends"));
+    }
+
+    #[test]
+    fn removing_this_browser_or_the_last_device_says_the_way_back_in() {
+        let mut overview = sample();
+        overview["devices"] = json!([overview["devices"][0].clone()]);
+        let only = &rows(&view(&overview, Some("SHA256:here"), NOW), 0)[0];
+        let said = only["confirm"].as_str().unwrap();
+        assert!(said.contains("only device"), "{said}");
+        assert!(said.contains("sign out and back in here to make a new passkey"), "{said}");
+        assert_eq!(only["why"], Value::Null, "it can be removed");
+        let other = &rows(&view(&overview, Some("SHA256:elsewhere"), NOW), 0)[0];
+        assert!(other["confirm"].as_str().unwrap().contains("To get back in, sign in on any browser"));
+        // With another device left, this browser's row still says how back.
+        let two = rows(&view(&sample(), Some("SHA256:here"), NOW), 0);
+        assert!(!two[0]["confirm"].as_str().unwrap().contains("only device"));
+        assert!(two[0]["confirm"].as_str().unwrap().contains("sign out and back in here"));
+        // And a change tried with the removed passkey says the same.
+        assert!(refusal("unconfirmed").ends_with("Sign out and back in to make a new one."));
     }
 
     #[test]

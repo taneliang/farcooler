@@ -44,7 +44,7 @@
     "no_passkey": "This browser has no passkey for Far Cooler, so it can’t make changes here. Use a browser or device that already opens your runners.",
     "proof": "Far Cooler couldn’t verify it was you, so nothing changed. Try again, and unlock your passkey with your fingerprint, face or PIN when your browser asks.",
     "signed_out": "You’re signed out. Sign in again to manage your account.",
-    "unconfirmed": "This browser’s passkey isn’t one of your account’s devices any more, so it can’t make changes here. Use a browser or device that already opens your runners.",
+    "unconfirmed": "This browser’s passkey isn’t one of your account’s devices any more, so it can’t make changes here. Sign out and back in to make a new one.",
     "unreachable": "Far Cooler couldn’t reach your account, so nothing changed. Check your connection and try again."
   },
   "remove": "Remove",
@@ -55,7 +55,7 @@
         {
           "action": "remove-device",
           "badge": "This browser",
-          "confirm": "Remove “This Mac’s Safari”? This browser won’t open your runners any more. To use it again, you’ll add it from another device.",
+          "confirm": "Remove “This Mac’s Safari”? This browser won’t open your runners any more. To use it again, sign out and back in here to make a new passkey, then add it to your runners as you would a new browser.",
           "detail": "Browser · Seen just now",
           "field": "device",
           "id": "d-here",
