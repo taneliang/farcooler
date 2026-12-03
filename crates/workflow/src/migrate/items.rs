@@ -27,7 +27,7 @@ impl Migration<'_> {
             ci_retry: _, deciding, hook_calls: _, hook_refused, queue_hold: _, group_failure: _, landed: _, restart: _, reuse_checkout, carried_progress: _, history: _, reason: _, landing_ci: _, stopped_from: _ } = item;
         let before = self.refused.len();
         if *reuse_checkout { self.refuse(id, "it still needs to reuse its checkout after a workflow publication"); }
-        if *resume_after_stop { self.refuse(id, "a move to another model is still stopping its agent"); }
+        if *resume_after_stop { self.refuse(id, "a step it is starting over is still stopping"); }
         if held_from.is_some() { self.refuse(id, "resume the held ticket before migrating it"); }
         if *startup_relaunched { self.refuse(id, "its startup relaunch is still outstanding"); }
         if execution.is_some() { self.refuse(id, "it carries a read-time execution view, which is never stored"); }

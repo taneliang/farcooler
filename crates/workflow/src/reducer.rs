@@ -30,7 +30,7 @@ mod state_validity;
 mod resource_reducer;
 #[path = "group_fold.rs"]
 mod group_fold;
-use group_fold::{conflict_brief, consolidate_groups, has_room};
+use group_fold::{conflict_brief, consolidate_groups, has_room, restart_group};
 use resource_reducer::ready;
 use state_validity::valid_state;
 fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Transition, Refusal> {
@@ -447,6 +447,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             if item.held_from.is_some() {
                                 item.phase = Phase::Held;
                                 item.run = item.stopped_from.take().ok_or(Refusal::Invalid)?;
+                            } else if item.group_of.is_some() && std::mem::take(&mut item.resume_after_stop) {
+                                // The old check is gone: the group starts over without the ticket pulled from it.
+                                restart_group(&mut item)?;
                             } else if std::mem::take(&mut item.resume_after_stop) && item.closed.is_none() {
                                 // The old agent is gone: the step queues again, in the same tree, on its new model.
                                 model_reducer::requeue(&mut item)?;
@@ -856,7 +859,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 }
                 Command::Leave { .. } => {
                     controller(input)?;
-                    detach(&mut next, id, &mut item)?;
+                    group_fold::pull(&mut next, id, &mut item, input, &mut effects)?;
                 }
                 Command::Retry { .. } | Command::RestartReview { .. } => {
                     controller(input)?;
@@ -1144,7 +1147,8 @@ fn group_id(state: &State, name: &str) -> String { format!("group-{:020}-{name}"
 fn reserved_id(id: &str) -> bool {
     id.strip_prefix("group-").is_some_and(|r| r.len() > 20 && r.as_bytes()[..20].iter().all(u8::is_ascii_digit) && r.as_bytes()[20] == b'-')
 }
-/// Take a queued ticket out of a group that has not left yet; an empty group is cancelled.
+/// Cancel and Close take a queued ticket out of a group that has not left yet; an empty group is cancelled.
+/// Hold and Leave reach further: `group_fold::pull`.
 fn detach(next: &mut State, id: &str, item: &mut Item) -> Result<(), Refusal> {
     if item.phase != Phase::Joined { return Err(Refusal::Phase); }
     let gid = item.grouped_in.clone().ok_or(Refusal::Invalid)?;

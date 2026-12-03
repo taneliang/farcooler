@@ -11,8 +11,7 @@ pub(super) fn hold(state: &mut State, item: &mut Item, id: &str, input: &Input,
         return Err(Refusal::TicketControl("Only a live ticket run can be held.".into()));
     }
     if item.phase == Phase::Joined {
-        detach(state, id, item).map_err(|_| Refusal::TicketControl(
-            "This ticket's landing group has already started.".into()))?;
+        group_fold::pull(state, id, item, input, effects)?;
     }
     if item.pending.is_some() && !matches!(item.definition.stages[item.stage].kind,
         StageKind::Build | StageKind::Check | StageKind::Run | StageKind::Review(_))

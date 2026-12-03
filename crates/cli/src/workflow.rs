@@ -115,7 +115,8 @@ pub enum WorkflowCmd {
     /// Mark or clear the ticket addressing a red landing target.
     #[command(name = "red-main-fix")]
     SetRedMainFix { workspace: Uuid, item: String, setting: crate::workspaces::OnOff, #[command(flatten)] identity: RoutineIdentity },
-    /// Hold a ticket run, ending its active agent and keeping it out of landing.
+    /// Hold a ticket run, ending its active agent and keeping it out of landing. A ticket in a landing group
+    /// leaves it, any time before the group pushes, and is not queued again until resumed.
     Hold { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Continue a ticket run held with workflow hold.
     ResumeTicket { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
@@ -125,7 +126,8 @@ pub enum WorkflowCmd {
     Resolve { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[command(flatten)] identity:Identity },
     /// Queue a ticket waiting at its join step into the open group for that step.
     Queue { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
-    /// Take a queued ticket out of a group that has not left yet.
+    /// Take a ticket out of its landing group, any time before the group pushes. A group that had started runs
+    /// again without it. A board that queues on its own may queue the ticket again; use hold to keep it out.
     Leave { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Settle a push whose outcome was lost, after looking at the target yourself. The runner reads the
     /// target first and refuses a word it contradicts. Pass `--landed true` if the commit is on the target.

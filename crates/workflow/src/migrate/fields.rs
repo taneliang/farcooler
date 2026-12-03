@@ -53,7 +53,7 @@ pub const ITEM_FIELDS: &[(&str, Decision)] = &[
     ("moved", Decision::Dropped("Token::models carries the pick, and the pipeline chooses no model over it")),
     ("held_from", Decision::Refused("a ticket is held")),
     ("startup_relaunched", Decision::Refused("its startup relaunch is still outstanding")),
-    ("resume_after_stop", Decision::Refused("a move to another model is still stopping its agent")),
+    ("resume_after_stop", Decision::Refused("a step it is starting over is still stopping")),
     ("tree", Decision::Mapped("coding data tree")),
     ("sent_back", Decision::Mapped("closed visits ending sent, with the reason")),
     ("fold_returned", Decision::Dropped("it only orders the landing queue and keeps a conflict off the send-back count; the pipeline has its own returns")),

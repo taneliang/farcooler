@@ -1,4 +1,4 @@
-//! Group helpers: the conflict brief, batch room, and folding idle groups together.
+//! Group helpers: the conflict brief, batch room, pulling a ticket out, and folding idle groups together.
 use super::*;
 
 /// Quote paths and bound the build brief independently of the full fold receipt.
@@ -12,6 +12,72 @@ pub(super) fn conflict_brief(evidence: &Evidence, files: &[String]) -> Result<St
         reason.push_str("… See the fold receipt for the full conflicting file list.");
     }
     Ok(reason)
+}
+
+/// Take a ticket out of its group on the controller's word, at any point before the group pushes (ov-1600).
+/// A group left empty is cancelled. One that already folded the ticket's commits starts over without them,
+/// once whatever it is running has stopped.
+pub(super) fn pull(next: &mut State, id: &str, item: &mut Item, input: &Input, effects: &mut Vec<Effect>)
+    -> Result<(), Refusal>
+{
+    if item.phase != Phase::Joined { return Err(Refusal::Phase); }
+    let gid = item.grouped_in.clone().ok_or(Refusal::Invalid)?;
+    let group = next.items.get_mut(&gid).ok_or(Refusal::Missing)?;
+    let refused = |why: &str| Err(Refusal::TicketControl(why.into()));
+    // A push not yet sent waits, Blocked or for a person; any other state at or after a landing may have moved the target.
+    let current = &group.definition.stages[group.stage].kind;
+    if group.pushed.is_some() || group.definition.stages[..group.stage].iter().any(|s| lands(&s.kind))
+        || lands(current) && !matches!(group.phase, Phase::Blocked | Phase::WaitingApproval)
+    {
+        return refused("This ticket's landing group may already have pushed, so the ticket can't be pulled from it.");
+    }
+    if !matches!(group.phase, Phase::Blocked | Phase::Running | Phase::WaitingApproval | Phase::WaitingReview | Phase::Cancelling) {
+        return refused("This ticket's landing group has an unsettled result. Settle the group first.");
+    }
+    let unstarted = group.phase == Phase::Blocked && group.stage == 0 && group.candidate.is_none();
+    if group.deciding.is_some() && !unstarted {
+        return refused("Wait for the landing group's current decision to settle.");
+    }
+    let remaining = group.members.iter().filter(|m| m.item != id).count();
+    if remaining == group.members.len() { return Err(Refusal::Invalid); }
+    if group.phase == Phase::Cancelling {
+        // Already stopping. An emptied group has nothing to start over with.
+        if remaining == 0 { group.resume_after_stop = false; }
+    } else if !unstarted {
+        group.fence = group.fence.checked_add(1).ok_or(Refusal::Limit)?;
+        // The stop names the members the running operation was started with, so it goes out before they change.
+        if let Some(operation) = group.pending.take() {
+            group.resume_after_stop = remaining > 0;
+            stop_execution(group, &gid, input, operation, effects);
+        } else if remaining > 0 {
+            restart_group(group)?;
+        } else {
+            group.phase = Phase::Cancelled;
+        }
+    } else if remaining == 0 {
+        group.phase = Phase::Cancelled;
+    }
+    group.members.retain(|m| m.item != id);
+    item.grouped_in = None;
+    item.phase = Phase::WaitingJoin;
+    Ok(())
+}
+
+/// A group's candidate holds every member's commits, so a change of members starts it again from its first step.
+pub(super) fn restart_group(group: &mut Item) -> Result<(), Refusal> {
+    super::model_reducer::requeue(group)?;
+    group.stage = 0;
+    group.run.clear();
+    group.pending = None;
+    group.stopped_from = None;
+    group.candidate = None;
+    group.last_evidence = None;
+    group.wait_since = None;
+    group.ci_retry = None;
+    group.landing_ci = None;
+    group.group_failure = None;
+    group.brief = None;
+    Ok(())
 }
 
 /// An absent limit leaves the landing batch uncapped. The state envelope still bounds memory.

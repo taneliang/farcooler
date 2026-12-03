@@ -644,7 +644,7 @@ pub enum Command {
     /// A conflict with the landing target returns a waiting candidate to build without spending a back edge.
     /// Older runners also recorded successful rebases here. Those events still replay.
     RefreshJoin { item: String, previous: String, base: String, result: JoinRefresh },
-    /// The orchestrator pulls a queued ticket out of a group that has not left yet.
+    /// The orchestrator pulls a ticket out of its group, any time before the group pushes (ov-1600).
     Leave { item: String },
     /// The orchestrator moves a tracker-only ticket to a column: one of its steps, or `done` or `cancelled`.
     Move { item: String, to: String },

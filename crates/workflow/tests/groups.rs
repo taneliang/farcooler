@@ -322,10 +322,9 @@ fn a_member_can_leave_a_group_that_has_not_left_and_an_empty_group_is_cancelled(
     assert_eq!(log.state.items["a"].phase, Phase::Joined);
 }
 #[test]
-fn leaving_needs_the_controller_and_a_group_still_waiting() {
+fn leaving_needs_the_controller_and_a_ticket_in_a_group() {
     let mut log = Log::new();
     log.join_group("a"); log.queue("a");
-    assert_eq!(log.try_run(Command::Leave { item: "a".into() }, Grant::Controller).unwrap_err(), Refusal::Phase);
     log.join_group("b"); log.queue("b");
     assert_eq!(log.try_run(Command::Leave { item: "b".into() },
         Grant::Decision { principal: "owner".into() }).unwrap_err(), Refusal::Unauthorized);

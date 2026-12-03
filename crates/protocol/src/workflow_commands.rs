@@ -59,7 +59,7 @@ pub enum Action {
     Resolve { mutation: Mutation, item: String, run: String, pin: String },
     /// Queue a ticket waiting at its join step into the open group. The orchestrator decides.
     Queue { mutation: Mutation, item: String, run: String, pin: String },
-    /// Pull a queued ticket out of a group that has not left yet.
+    /// Pull a ticket out of its landing group, any time before the group pushes.
     Leave { mutation: Mutation, item: String, run: String, pin: String },
     /// A person's word on a push whose outcome was lost, believed only after the remote is read:
     /// `landed` says the pushed commit is on the target. Person-only; it pushes nothing.
