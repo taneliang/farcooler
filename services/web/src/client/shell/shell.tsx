@@ -57,7 +57,7 @@ export function parked(...ids: string[]): LegacyView {
 
 const VIEWS = {
   banners: parked('update', 'copy-note'),
-  screens: parked('status', 'runner-add', 'enroll', 'compare', 'join', 'work'),
+  screens: parked('status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'),
   unenrolled: parked('side-unenrolled'),
   terminals: parked('workspace-link', 'terminal-list'),
   account: parked('bar-count', 'who', 'web-push', 'web-push-note', 'show-account', 'show-saved-copies', 'sign-out-form'),

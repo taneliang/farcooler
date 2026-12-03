@@ -65,6 +65,9 @@ struct Listed {
     name: String,
     #[serde(default)]
     last_seen_at: Option<f64>,
+    /// Where `farcooler runner connect` was run from (ov-1612), or none.
+    #[serde(default)]
+    connected_from: Option<String>,
     #[serde(default)]
     access: Vec<Access>,
 }
@@ -86,6 +89,9 @@ struct Team {
 pub struct Unenrolled {
     pub name: String,
     pub last_seen_at: Option<i64>,
+    /// Where the runner was connected from, so the page can say so: a
+    /// connect the person doesn't recognize is theirs to remove.
+    pub connected_from: Option<String>,
 }
 
 /// The runners `account` may reach, from each team's list, that this browser
@@ -108,10 +114,11 @@ pub fn unenrolled(teams: &str, account: &str, grants: &[Granted]) -> Result<Vec<
     for grant in grants {
         let found = listed.iter().position(|r| r.name.trim() == grant.label.trim()).map(|at| listed.remove(at));
         if !grant.why.is_empty() {
-            out.push(Unenrolled { name: grant.label.clone(), last_seen_at: found.and_then(|r| r.last_seen_at).map(|at| at as i64) });
+            let (last_seen_at, connected_from) = found.map_or((None, None), |r| (r.last_seen_at.map(|at| at as i64), r.connected_from));
+            out.push(Unenrolled { name: grant.label.clone(), last_seen_at, connected_from });
         }
     }
-    out.extend(listed.into_iter().map(|r| Unenrolled { name: r.name, last_seen_at: r.last_seen_at.map(|at| at as i64) }));
+    out.extend(listed.into_iter().map(|r| Unenrolled { name: r.name, last_seen_at: r.last_seen_at.map(|at| at as i64), connected_from: r.connected_from }));
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
 }
@@ -187,6 +194,18 @@ mod tests {
         assert_eq!(names(&[grant("studio", ""), grant("studio", "pending"), grant("build box", "")]), ["studio"]);
         // One the directory never heard of, from a grant alone.
         assert_eq!(unenrolled("[]", "me", &[grant("laptop", "address_only")]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_connected_runner_says_where_it_connected_from() {
+        let listed = json!([{ "runners": [
+            {"id": "1", "name": "studio", "connectedFrom": "Berlin, DE", "access": [{"user": "me"}]},
+            {"id": "2", "name": "build box", "connectedFrom": null, "access": [{"user": "me"}]},
+        ]}])
+        .to_string();
+        let rows = unenrolled(&listed, "me", &[]).unwrap();
+        assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.connected_from.as_deref())).collect::<Vec<_>>(), [("build box", None), ("studio", Some("Berlin, DE"))]);
+        assert_eq!(serde_json::to_value(&rows[1]).unwrap()["connectedFrom"], "Berlin, DE");
     }
 
     #[test]

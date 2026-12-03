@@ -367,6 +367,14 @@ pub fn node_key_from_seed(seed: &[u8]) -> String {
     )
 }
 
+/// This build's CLI, as a person types it on a runner (`farcooler`, or the
+/// channel's own, `farcooler-canary`), for the commands the page shows:
+/// `runner connect` on Add Runner and /connect (ov-1612).
+#[wasm_bindgen(js_name = cliName)]
+pub fn cli_name() -> String {
+    farcooler_protocol::CHANNEL.cli_binary_name().to_string()
+}
+
 /// The RP ID this build makes and signs with its passkey for: its channel's
 /// app host, never the page's location.
 #[wasm_bindgen(js_name = rpId)]

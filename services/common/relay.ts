@@ -173,6 +173,12 @@ export class Caller {
     return await this.call(`/v1/join/${route}`, body)
   }
 
+  /// The code a person typed at /connect, and their Connect Runner (ov-1612,
+  /// services/relay/src/connect.ts).
+  async connect(route: 'look' | 'confirm', body: { code: string }): Promise<Answer> {
+    return await this.call(`/v1/connect/${route}`, body)
+  }
+
   /// WebRTC signaling with a runner (ov-1536, services/relay/src/signal.ts).
   /// The relay decides who may signal which runner. A poll waits there.
   async rtc(route: 'open' | 'send' | 'poll', body: Record<string, unknown>): Promise<Answer> {

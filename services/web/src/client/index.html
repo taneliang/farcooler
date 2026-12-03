@@ -45,10 +45,10 @@
 
   <section class="enroll runner-add" id="runner-add" hidden>
     <h1>Add a Runner</h1>
-    <p class="lead">A runner is a computer your agents work on. Add one to open its terminals and workspaces here.</p>
+    <p class="lead">A runner is a computer your agents work on. Adding one takes two steps: connect it to your account, then let this browser open it.</p>
     <div class="unenrolled" id="unenrolled" hidden>
       <h2>Not Set Up in This Browser</h2>
-      <p>These runners are in your account. To open one here, run the command below on that computer, or approve this browser from a device that already opens it.</p>
+      <p>These runners are in your account, but this browser can’t open them yet. To open one here, run the command in step 2 on that computer, or approve this browser from a device that already opens it.</p>
       <ul id="unenrolled-list"></ul>
     </div>
     <div class="unenrolled invitations" id="invitations" hidden>
@@ -60,6 +60,11 @@
       <ul id="old-paired-list"></ul>
     </div>
     <p class="note" id="unenrolled-failed" hidden>Far Cooler couldn’t check which runners your account has. Reload to try again.</p>
+    <h2>1. Connect It to Your Account</h2>
+    <p>In a terminal on that computer, run <code class="inline" id="add-connect-command">farcooler runner connect</code>, then enter the code it shows. Connecting lists the runner in your account and lets it send you notifications. Already connected? Go on to step 2.</p>
+    <div class="actions"><button class="prominent" id="add-connect" type="button">Enter a Code</button></div>
+    <h2>2. Open It From This Browser</h2>
+    <p>Connecting doesn’t let any browser in. Only a command run on the runner can, so someone who gets into your account still can’t reach your computers.</p>
     <ol class="steps join-steps">
       <li>
         <p>In a terminal on that computer, run this one command:</p>
@@ -78,6 +83,36 @@
       <button class="quiet" id="join-back" type="button" hidden>Back to Runners</button>
       <button class="quiet" id="join-from-device" type="button">Approve From Another Device</button>
     </div>
+  </section>
+
+  <section class="enroll connect" id="connect" hidden>
+    <h1>Connect a Runner</h1>
+    <p class="lead">In a terminal on the runner, run <code class="inline" id="connect-command">farcooler runner connect</code>. Type the code it shows.</p>
+    <form class="connect-form" id="connect-form" autocomplete="off" novalidate>
+      <label for="connect-code">Code</label>
+      <div class="connect-row">
+        <input id="connect-code" name="code" type="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
+        <button class="primary" id="connect-look" type="submit">Continue</button>
+      </div>
+    </form>
+    <div class="connect-asking" id="connect-asking" hidden>
+      <h2 id="connect-name"></h2>
+      <p class="connect-origin" id="connect-origin"></p>
+      <p id="connect-does"></p>
+      <div class="actions">
+        <button class="primary" id="connect-confirm" type="button">Connect Runner</button>
+        <button class="quiet" id="connect-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+    <div class="connect-done" id="connect-done" hidden>
+      <h2 id="connect-done-title"></h2>
+      <p id="connect-done-detail"></p>
+      <h2>Then Open It From This Browser</h2>
+      <p id="connect-add-browser"></p>
+      <div class="actions"><button class="primary" id="connect-add" type="button">Add This Browser</button></div>
+    </div>
+    <p class="note" id="connect-note" role="status" hidden></p>
+    <div class="actions"><button class="quiet" id="connect-back" type="button" hidden>Back to Add a Runner</button></div>
   </section>
 
   <section class="enroll" id="enroll" hidden>

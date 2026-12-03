@@ -12,6 +12,8 @@ import { say } from './say'
 export interface Unenrolled {
   name: string
   lastSeenAt: number | null
+  /// Where `farcooler runner connect` was run from (ov-1612), when it was.
+  connectedFrom?: string | null
 }
 
 export interface JoinDeps {
@@ -63,6 +65,13 @@ export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], setUp: 
       const heard = document.createElement('span')
       heard.textContent = say({ say: 'last_heard', at: runner.lastSeenAt, now })
       item.append(name, heard)
+      if (runner.connectedFrom) {
+        // A connect the person doesn't recognize is theirs to remove, from
+        // Account; this says where it came from so they can tell.
+        const from = document.createElement('span')
+        from.textContent = `Connected from ${runner.connectedFrom}`
+        item.append(from)
+      }
       if (setUp) {
         const button = document.createElement('button')
         button.type = 'button'

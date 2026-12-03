@@ -3,11 +3,12 @@
 /// compare, and a teammate's join (ov-771, ov-1490). What they own is the
 /// offer on screen: its reply key, its expiry and the wait for its answer.
 
-import { fingerprint, freshnessMs, joinCommand, makeOffer, mergeRunnerGrants, newReplySecret, offerIsStale, openCliReply, openReply, unenrolledRunners as unenrolledIn } from 'fc-web'
+import { cliName, fingerprint, freshnessMs, joinCommand, makeOffer, mergeRunnerGrants, newReplySecret, offerIsStale, openCliReply, openReply, unenrolledRunners as unenrolledIn } from 'fc-web'
 
 import { drawInvitations, drawUnenrolled, joinCommandFor, unenrolledRunners } from './add-runner'
 import { declineInvitation, myInvitations } from './invitations'
 import { drawOldPaired, oldPairedRunners } from './old-paired'
+import { connectCommand, connectScreen } from './connect'
 import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, sealedRefusal } from './copy'
 import { type Device, type Granted, saveDevice } from './device'
 import { pinKey } from './pins'
@@ -165,6 +166,14 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       void work(session)
     }
     $<HTMLButtonElement>('join-from-device').onclick = () => void enroll(session)
+    // Step 1 (ov-1612): the runner's own code, typed here. Back, and Add This
+    // Browser once it's confirmed, both return to this page for step 2.
+    $('add-connect-command').textContent = connectCommand(cliName())
+    $<HTMLButtonElement>('add-connect').onclick = () => {
+      stopPolling()
+      clearTimeout(retiring)
+      connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => void addRunner(session), back: () => void addRunner(session) })
+    }
     show('runner-add')
     retireWith(session, 'runner-add', () => void addRunner(session, say({ say: 'command_expired' })))
     void waitForSealedReply(session, note, 'runner')

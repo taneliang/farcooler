@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, needsYouFailure, registerFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -48,6 +48,7 @@ import { useConversationWords } from './chat-copy'
 import { askToUsePasskey } from './passkey-prompt'
 import { scan } from './qr'
 import { drawUnenrolled } from './add-runner'
+import { connectScreen } from './connect'
 import { enrollingScreens } from './enrolling'
 import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
@@ -91,7 +92,7 @@ async function checkVersion(): Promise<void> {
   $('update').removeAttribute('hidden')
 }
 
-const SCREENS = ['status', 'runner-add', 'enroll', 'compare', 'join', 'work'] as const
+const SCREENS = ['status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'] as const
 
 function show(screen: typeof SCREENS[number]): void {
   for (const id of SCREENS) $(id).toggleAttribute('hidden', id !== screen)
@@ -1436,6 +1437,16 @@ async function start(watch: StartWatch): Promise<void> {
     await loading
   } catch {
     return fail('Far Cooler couldn’t start in this browser', 'Reload the page to try again.', reload)
+  }
+
+  // Opened at /connect (ov-1612): the code `farcooler runner connect` printed
+  // needs only a session. Adding this browser afterwards is Add Runner's,
+  // which starts at /. Nothing is read from the address but its path, so a
+  // link can't fill in a code.
+  if (location.pathname === '/connect') {
+    watch.done()
+    connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => location.assign('/'), back: null })
+    return
   }
 
   if (!canUsePasskeys()) return fail('This browser can’t use passkeys', 'Far Cooler signs in to your runners with a passkey. Use a current version of Chrome, Safari, Edge or Firefox.')

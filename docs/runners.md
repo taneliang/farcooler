@@ -167,10 +167,11 @@ SSH enrollment, and the same-channel CLI links. Keep the app closed after
 the handoff. Some existing panes and agent hook configurations can still
 reference tools in the old bundle. Keep the bundle on disk while those
 sessions are working and check remaining references before removing it.
-A fresh runner still needs the usual SSH and browser enrollment. To add it
-to the web app, turn on Remote Login in System Settings, choose Add Runner in
-your browser, and run the `join` command it shows in a terminal on this Mac,
-using `~/.local/bin/farcooler-canary`.
+A fresh runner still needs connecting and a browser added. Run
+`~/.local/bin/farcooler-canary runner connect` in a terminal on this Mac and
+type its code in your browser, then turn on Remote Login in System Settings,
+choose Add Runner in your browser, and run the `join` command it shows here
+(see [Connecting a runner](#connecting-a-runner)).
 
 ## What a Linux host needs
 
@@ -295,6 +296,84 @@ against it. If the installer says one was already made, or already used, and
 that wasn't you, delete the file it names on the runner and install again from
 another computer. Until a runner has a code made that way, anything running as
 its Unix user could make one of its own (ov-988 review B2).
+
+## Connecting a runner
+
+A runner joins your Far Cooler account in two steps, each run on the runner:
+`runner connect` puts it in your account, and `join` lets a browser open it.
+They are separate on purpose. Connecting lets nobody in, so someone who gets
+into your account can see your runners in its list but can't reach them.
+
+### Connect it to your account
+
+```console
+$ farcooler runner connect
+To connect this runner (studio) to your Far Cooler account, open
+
+    https://app.farcooler.com/connect
+
+in a browser where you're signed in, and type this code:
+
+    WDJB-MJHT
+
+The code works once, for the next 10 minutes. Waiting…
+
+alice@example.com confirmed it.
+Connect studio to that account? [y/N] y
+Connected. studio is in alice@example.com's account now, and can send it notifications.
+```
+
+In the browser, type the code at `/connect` (or choose Add Runner, then Enter
+a Code). The page shows which runner is asking, where it asked from and when,
+and what connecting lets it do. Press Connect Runner. Then answer `y` at the
+runner, which names the account that confirmed: if it isn't yours, answer `n`,
+because someone else typed the code first. Nothing is listed until you answer
+`y`.
+
+The code is only ever typed. It's never put in a link, so a code someone sends
+you can't connect their runner to your account in one click.
+
+- **`--name <name>`** sets how the runner appears in the account. The default
+  is the computer's name.
+- **`--yes`** connects without the question, for scripts. It still prints the
+  account that confirmed.
+- **`--claim`** takes the runner back from another account into the one that
+  confirms, for a runner someone else connected (a plain connect never moves
+  it, and says so). It signs a claim with the runner's own key, as
+  `farcooler runner claim` does. Its old token stops working, and every role
+  on it is dropped.
+
+Each connect makes the relay send its own notice to every phone on the account:
+*A runner was connected to your account: studio connected from Berlin, DE. If
+that wasn't you, open Far Cooler and remove it.* The words are the relay's,
+with the name the runner gave when it asked, never anything else the runner
+sends. Remove it from Account in the web app. Add Runner also shows where each
+connected runner asked from.
+
+Wrong codes are limited to 10 per account in 10 minutes, and 30 per account
+and 100 per address in a day. Past that, the page asks you to wait. A code is
+8 letters from 20, so guessing one is very unlikely, and a guessed code would
+still need a `y` at the runner, which names the guesser's account.
+
+A connected runner saves its token as its push pairing, so its notifications
+reach the account at once.
+
+### Add a browser
+
+Connecting lets no browser in. To open a runner from a browser, choose Add
+Runner in that browser and run the `join` command it shows in a terminal on the
+runner:
+
+```bash
+farcooler join <the code in the command>
+```
+
+The terminal shows the browser's passkey. Check it matches the browser, type
+`yes`, then check that the code the browser shows matches the one printed here.
+Only then is the browser's key added to the runner. A browser is only ever let
+in by a command run on the runner, never by the relay, so the relay can't let
+anyone into your runners, even if someone gets into your account. A command
+works for two minutes. The runner needs SSH turned on (OpenSSH 8.4 or later).
 
 ## Using a runner
 

@@ -64,7 +64,9 @@ async function route(request: Request, url: URL, env: WebEnv): Promise<Response>
   if (method !== 'GET' && method !== 'HEAD') return withHeaders(null, 405, { allow: 'GET, HEAD' })
   if (path === '/sign-in') return await startSignIn(url, env)
   if (path === '/callback') return await finishSignIn(request, url, env)
-  if (path === '/') return await home(request, url, env)
+  // `/connect` (ov-1612) is the same shell; the page shows the code field
+  // for `farcooler runner connect` when it starts there.
+  if (path === '/' || path === '/connect') return await home(request, url, env)
   return page(notFoundPage(), 404)
 }
 

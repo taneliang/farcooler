@@ -75,9 +75,19 @@ import { withHeaders } from './headers'
 ///   person declining their own. `list` shows an inviter their teammates'
 ///   emails, which a team's admins and members can already read.
 ///
+/// - `connect/look` and `connect/confirm` (ov-1612): the code a person types
+///   at /connect for `farcooler runner connect`, and their Connect Runner.
+///   Only the code goes to the relay. Confirming lists the runner in the
+///   session's account and lets it send that account notifications; it lets
+///   no browser into the runner, which still adds a key only by a command run
+///   on it. The relay holds wrong codes to its guessing limits per account and
+///   per visitor (services/relay/src/connect.ts). Look's answer gains `here`,
+///   this browser's country as Cloudflare reports it, so the page can warn
+///   when the runner asked from another.
+///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/
@@ -134,6 +144,14 @@ export async function api(request: Request, url: URL, env: Configured & WebEnv):
         if (typeof sealed !== 'string') return json({ error: 'bad request' }, 400, cookies())
         // The account is the session's, never the page's word.
         answer = await caller.postReply({ ceremony, account: me.body.user.id, sealed })
+      }
+    } else if (kind === 'connect') {
+      const code = (body as { code?: unknown }).code
+      if (typeof code !== 'string' || code.length > 64) return json({ error: 'bad request' }, 400, cookies())
+      answer = await caller.connect(sub as 'look' | 'confirm', { code })
+      if (answer.kind === 'ok' && sub === 'look') {
+        const here = (request as { cf?: { country?: unknown } }).cf?.country
+        answer = { kind: 'ok', body: { ...answer.body, here: typeof here === 'string' && /^[A-Z]{2}$/.test(here) ? here : null } }
       }
     } else if (kind === 'rtc') {
       answer = await caller.rtc(sub as 'open' | 'send' | 'poll', body as Record<string, unknown>)

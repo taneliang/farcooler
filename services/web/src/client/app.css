@@ -487,6 +487,18 @@ button.danger { color: var(--danger); }
 .unenrolled li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
 .unenrolled li strong { overflow-wrap: anywhere; }
 .unenrolled li span { color: var(--text-2); font-size: 13px; }
+/* Connect a Runner (ov-1612), and the commands named in Add Runner's steps. */
+.runner-add > p, .connect p { max-width: 68ch; overflow-wrap: anywhere; }
+code.inline { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; padding: 1px 6px; border-radius: 6px; background: var(--card); overflow-wrap: anywhere; }
+.connect h2 { font-size: 16px; font-weight: 600; margin: 24px 0 4px; overflow-wrap: anywhere; }
+.connect-form label { display: block; margin: 0 0 6px; font-size: 13px; color: var(--text-2); }
+.connect-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.connect-row input { flex: 0 1 15ch; min-width: 0; width: 15ch; padding: 8px 12px; border: 1px solid var(--control-edge); border-radius: 8px; background: var(--card); color: var(--text); font: 600 20px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.connect-row input::placeholder { color: var(--text-2); opacity: .6; }
+.connect-row input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.connect-row input:disabled { opacity: .7; }
+.connect-origin { color: var(--text-2); }
+.connect-origin.warn { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
 .invitations li span { flex: 1 1 32ch; max-width: 68ch; overflow-wrap: anywhere; }
 .invitations li button { flex: none; align-self: flex-start; }
 .runner-tools { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }

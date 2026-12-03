@@ -65,6 +65,8 @@ declare module 'fc-web' {
   export function unenrolledRunners(teams: string, account: string, grants: string): string
   /// This build's app host: the RP ID its passkey is made and used for.
   export function rpId(): string
+  /// This build's CLI name, as a person types it on a runner (ov-1612).
+  export function cliName(): string
   /// A passkey's SPKI (`getPublicKey()`) as an `sk-ecdsa` OpenSSH line.
   export function passkeyKeyLine(spki: Uint8Array, comment: string): string
   export function fingerprint(publicKey: string): string | undefined
