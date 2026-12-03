@@ -130,3 +130,19 @@ async fn ov_1604_a_scratch_home_leaves_room_for_a_vms_sockets() {
         assert!(socket.len() < 104, "{} bytes: {socket}", socket.len());
     }
 }
+
+/// Linux has no /private spelling of /tmp, so a mount has to match as Docker reports it too (ov-1605).
+#[test]
+fn ov_1605_a_mount_under_a_root_matches_as_docker_spells_it() {
+    let listed = "aaa\t/tmp/s/data\t\nbbb\t/var/tmp/s\t\nccc\t/tmp/s-not\t";
+    let roots = [Path::new("/tmp/s"), Path::new("/var/tmp/s")];
+    assert_eq!(super::containers_under(listed, &roots), ["aaa", "bbb"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ov_1605_a_mac_mount_reported_without_private_still_matches() {
+    let listed = "aaa\t/tmp/s/data\t\nbbb\t/host_mnt/var/folders/s\t";
+    let roots = [Path::new("/private/tmp/s"), Path::new("/private/var/folders/s")];
+    assert_eq!(super::containers_under(listed, &roots), ["aaa", "bbb"]);
+}

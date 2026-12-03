@@ -109,8 +109,11 @@ fn containers_under(listed: &str, roots: &[&Path]) -> Vec<String> {
     let under = |text: &str| {
         // Docker Desktop reports a bind mount's source under /host_mnt, and macOS spells /tmp two ways.
         let text = text.strip_prefix("/host_mnt").unwrap_or(text);
-        let text = if text.starts_with("/tmp/") || text.starts_with("/var/") { format!("/private{text}") } else { text.into() };
-        roots.iter().any(|root| Path::new(&text).starts_with(root))
+        // Linux has no /private spelling, so the path as reported has to match too (ov-1605).
+        let private = (cfg!(target_os = "macos") && (text.starts_with("/tmp/") || text.starts_with("/var/")))
+            .then(|| format!("/private{text}"));
+        roots.iter().any(|root| Path::new(text).starts_with(root)
+            || private.as_deref().is_some_and(|private| Path::new(private).starts_with(root)))
     };
     listed.lines().filter_map(|line| {
         let mut fields = line.split('\t');
