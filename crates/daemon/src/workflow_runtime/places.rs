@@ -165,19 +165,6 @@ impl Places {
     }
 }
 
-#[cfg(test)]
-mod config_tests {
-    use super::*;
-
-    #[test]
-    fn agent_limit_is_loaded_from_workflow_configuration() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("workflow-places.json"), r#"{"agent":2}"#).unwrap();
-        let places = Places::load(dir.path()).unwrap();
-        assert_eq!(places.view("w")["agent"]["cap"], 2);
-    }
-}
-
 impl Runtime {
     /// Recover or start every effect that is ready and not already running, within its pool's places. What finds
     /// its pool full is noted as waiting, in the order it would start (ov-1198).
@@ -192,5 +179,18 @@ impl Runtime {
         self.places().waiting = waiting;
         self.places().held = held;
         result
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+
+    #[test]
+    fn agent_limit_is_loaded_from_workflow_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("workflow-places.json"), r#"{"agent":2}"#).unwrap();
+        let places = Places::load(dir.path()).unwrap();
+        assert_eq!(places.view("w")["agent"]["cap"], 2);
     }
 }
