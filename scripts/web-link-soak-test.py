@@ -28,6 +28,14 @@ LOG = f"""\
 """
 
 
+def report_of(log, since, hours=2):
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "farcoolerd.log").write_text(log)
+        s = soak.parse_time(since)
+        return soak.report(soak.events(soak.read_logs(Path(d))), s,
+                           s + soak.timedelta(hours=hours), 60)
+
+
 def run(since="2026-12-03T14:00Z", hours=2):
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "farcoolerd.log").write_text(LOG)
@@ -61,6 +69,31 @@ class Soak(unittest.TestCase):
     def test_a_closed_page_and_a_sign_out_are_not_drops(self):
         r = run(since="2026-12-03T15:05Z", hours=1)
         self.assertEqual(r["drops"], [])
+
+    def test_a_link_the_page_replaced_is_a_drop(self):
+        # The order seen on the owner's Mac (18:22Z, Dec 3): the page began a
+        # new link, then the old one closed after ~30 s of silence.
+        log = f"""\
+2026-12-03T18:21:11.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T18:22:08.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T18:22:13.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=socket-close idle_ms=31644
+"""
+        r = report_of(log, since="2026-12-03T18:15Z")
+        (d,) = r["drops"]
+        self.assertEqual((d["came_back"], d["replaced"], d["silent"]), (False, True, True))
+        (c,) = r["clients"].values()
+        self.assertEqual((c["silent"], c["open_at_end"]), (1, 1))
+        self.assertIn("replaced=True silent=True", soak.render(r))
+
+    def test_a_links_own_begin_never_makes_it_a_drop(self):
+        log = f"""\
+2026-12-03T18:21:11.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T18:21:40.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=socket-close idle_ms=200
+"""
+        r = report_of(log, since="2026-12-03T18:15Z")
+        self.assertEqual(r["drops"], [])
+        (c,) = r["clients"].values()
+        self.assertEqual((c["silent"], c["open_at_end"]), (0, 0))
 
     def test_the_window_bounds_what_is_counted(self):
         self.assertEqual(run(since="2026-12-03T18:00Z")["clients"], {})

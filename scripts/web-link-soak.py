@@ -10,8 +10,16 @@ as a short prefix and a hash, and no other field of a line is printed.
 
 A link that ends is a drop when the page gave up on it (probe-timeout,
 silence), or when the far end went away (socket-close) and the same client
-came straight back, within --reconnect seconds. A socket-close with no return
-is a page that was closed; sign-out and revoked were asked for. A runner
+began another link within --reconnect seconds of the end, on either side:
+after it (the page came back) or before it (the page replaced a link that was
+still open, and the old one closed later). A begin before the end counts only
+if another link of that client was already open when it began, so a lone
+link's own begin never makes it a drop. The log names no link, only its
+client: while a second link of that client stays open (a second tab), a link
+that ends within --reconnect of its own begin reads as replaced. A socket-close with no begin near it is a page
+that was closed; sign-out and revoked were asked for. A socket-close whose
+idle_ms is at least --silent-ms is marked silent: the far end had stopped
+sending before the socket closed, which a page closed on purpose doesn't do. A runner
 restart ends every link without an end line; restarts are counted on their
 own, never as drops. The runner's own socket to the relay is counted apart too:
 a listen that no restart explains is a reconnect, and its time is printed so a
@@ -76,7 +84,7 @@ def read_logs(directory):
             yield from f
 
 
-def report(evts, since, until, reconnect):
+def report(evts, since, until, reconnect, silent_ms=25000):
     evts = sorted((e for e in evts if since <= e[0] < until), key=lambda e: e[0])
     clients = {}
     counts = {"restarts": 0, "web_connected": 0, "web_refused": 0, "relay_refused": 0,
@@ -84,6 +92,8 @@ def report(evts, since, until, reconnect):
     reconnect_at = []
     listening = True  # a window that opens on a running runner opens on a listening one
     drops = []
+    open_links = {}  # client -> links open now, as far as this window has seen
+    replacing = {}   # client -> times of begins made while another link was open
     for i, (when, kind, fields) in enumerate(evts):
         if kind == "restart":
             counts["restarts"] += 1
@@ -99,26 +109,36 @@ def report(evts, since, until, reconnect):
             continue
         client = short(fields.get("client", "?"))
         c = clients.setdefault(client, {"began": 0, "ended": 0, "causes": {}, "idle_ms": [],
-                                        "drops": 0})
+                                        "drops": 0, "silent": 0})
         if kind == "began":
             c["began"] += 1
+            if open_links.get(client, 0) > 0:
+                replacing.setdefault(client, []).append(when)
+            open_links[client] = open_links.get(client, 0) + 1
             continue
         c["ended"] += 1
+        open_links[client] = max(open_links.get(client, 0) - 1, 0)
         cause = fields.get("cause", "?")
         c["causes"][cause] = c["causes"].get(cause, 0) + 1
         idle = int(fields["idle_ms"]) if fields.get("idle_ms", "").isdigit() else None
         c["idle_ms"].append(idle)
+        silent = cause == "socket-close" and idle is not None and idle >= silent_ms
+        c["silent"] += silent
         came_back = any(
             k == "began" and short(f.get("client", "?")) == client
             and (w - when).total_seconds() <= reconnect
             for w, k, f in evts[i + 1:]
         )
-        if cause in GAVE_UP or (cause not in ASKED and came_back):
+        replaced = any(0 <= (when - w).total_seconds() <= reconnect
+                       for w in replacing.get(client, []))
+        if cause in GAVE_UP or (cause not in ASKED and (came_back or replaced)):
             c["drops"] += 1
             drops.append({"at": when.isoformat().replace("+00:00", "Z"), "client": client,
                           "cause": cause, "idle_ms": idle,
                           "client_idle_ms": fields.get("client_idle_ms"),
-                          "came_back": came_back})
+                          "came_back": came_back, "replaced": replaced, "silent": silent})
+    for name, c in clients.items():
+        c["open_at_end"] = open_links.get(name, 0)
     return {"since": since.isoformat().replace("+00:00", "Z"),
             "until": until.isoformat().replace("+00:00", "Z"),
             "clients": clients, "drops": drops, "relay_reconnect_at": reconnect_at, **counts}
@@ -138,11 +158,13 @@ def render(r):
         causes = ", ".join(f"{k} {v}" for k, v in sorted(c["causes"].items())) or "none"
         idle = ", ".join("?" if i is None else str(i) for i in c["idle_ms"]) or "-"
         out.append(f"{name}: began {c['began']}, ended {c['ended']} ({causes}); "
-                   f"idle_ms {idle}; drops {c['drops']}")
+                   f"idle_ms {idle}; silent closes {c['silent']}; drops {c['drops']}; "
+                   f"open at the end {c['open_at_end']}")
     out.append(f"drops {len(r['drops'])}")
     for d in r["drops"]:
         out.append(f"  {d['at']} {d['client']} cause={d['cause']} idle_ms={d['idle_ms']} "
-                   f"client_idle_ms={d['client_idle_ms']} came_back={d['came_back']}")
+                   f"client_idle_ms={d['client_idle_ms']} came_back={d['came_back']} "
+                   f"replaced={d['replaced']} silent={d['silent']}")
     return "\n".join(out)
 
 
@@ -151,14 +173,17 @@ def main(argv=None):
     p.add_argument("--since", required=True, help="UTC start, e.g. 2026-12-03T14:05Z")
     p.add_argument("--hours", type=float, default=2.0)
     p.add_argument("--until", help="UTC end; overrides --hours")
-    p.add_argument("--reconnect", type=float, default=60.0,
-                   help="seconds within which a return makes a socket-close a drop")
+    p.add_argument("--reconnect", type=float, default=120.0,
+                   help="seconds either side of a socket-close within which a begin by the "
+                        "same client makes it a drop")
+    p.add_argument("--silent-ms", type=int, default=25000,
+                   help="idle_ms at or above which a socket-close is marked silent")
     p.add_argument("--log-dir", type=Path, default=LOG_DIR)
     p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     since = parse_time(a.since)
     until = parse_time(a.until) if a.until else since + timedelta(hours=a.hours)
-    r = report(events(read_logs(a.log_dir)), since, until, a.reconnect)
+    r = report(events(read_logs(a.log_dir)), since, until, a.reconnect, a.silent_ms)
     print(json.dumps(r, indent=2) if a.json else render(r))
     return 0
 
