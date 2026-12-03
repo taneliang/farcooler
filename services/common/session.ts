@@ -44,6 +44,19 @@ export interface SignIn {
   /// The invite code the visitor opened a join link with (ov-524). It rides
   /// through sign-in here, in the HttpOnly cookie, and never in a URL or a page.
   join?: string
+  /// Where to land once signed in (ov-1612). Only the paths in RETURN_PATHS,
+  /// never a query: a runner's code is typed on /connect, never carried.
+  to?: ReturnPath
+}
+
+/// The pages a sign-in may come back to, other than '/'. A closed list, so the
+/// callback can't be made to redirect anywhere else.
+export const RETURN_PATHS = ['/connect'] as const
+export type ReturnPath = (typeof RETURN_PATHS)[number]
+
+/// The return path a value names, or null for '/' or anything not on the list.
+export function returnPath(value: unknown): ReturnPath | null {
+  return (RETURN_PATHS as readonly unknown[]).includes(value) ? (value as ReturnPath) : null
 }
 
 const INVITE_CODE = /^[0-9a-f]{64}$/
@@ -69,7 +82,8 @@ export function readSession(request: Request): Tokens | null {
 export function readSignIn(request: Request): SignIn | null {
   const value = decode(cookie(request, SIGN_IN_COOKIE))
   if (typeof value?.s !== 'string' || typeof value?.v !== 'string' || !value.s || !value.v) return null
-  return { state: value.s, verifier: value.v, ...joinOf(value) }
+  const to = returnPath(value.t)
+  return { state: value.s, verifier: value.v, ...joinOf(value), ...(to ? { to } : {}) }
 }
 
 /// The invite code waiting in the sign-in cookie, or null. A cookie that
@@ -89,7 +103,7 @@ export function sessionCookie(tokens: Tokens): string {
 
 /// Ten minutes, for the callback.
 export function signInCookie(signIn: SignIn): string {
-  return `${SIGN_IN_COOKIE}=${encode({ s: signIn.state, v: signIn.verifier, ...(signIn.join ? { j: signIn.join } : {}) })}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SIGN_IN_MAX_AGE}`
+  return `${SIGN_IN_COOKIE}=${encode({ s: signIn.state, v: signIn.verifier, ...(signIn.join ? { j: signIn.join } : {}), ...(signIn.to ? { t: signIn.to } : {}) })}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SIGN_IN_MAX_AGE}`
 }
 
 /// The cookie for a join link opened: the code, and the state and verifier of

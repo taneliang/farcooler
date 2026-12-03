@@ -2,6 +2,8 @@
 /// `PAGE_CSP` (headers.ts). None of them carries a value from a request or the
 /// relay, so none needs escaping.
 
+import { returnPath } from '../../common/session'
+
 const STYLE = `
 :root { color-scheme: dark; --bg: #000; --text: #f5f5f7; --text-2: #a1a1a6; --button-bg: #0071e3; --button-text: #fff; --rule: #2c2c2e; }
 @media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #fff; --text: #1d1d1f; --text-2: #6e6e73; --rule: #d2d2d7; } }
@@ -49,12 +51,15 @@ ${signedIn ? SIGN_OUT : ''}`,
   )
 }
 
-export function signInPage(): string {
+/// `from` is the page asked for; sign-in comes back to it when it is one of
+/// RETURN_PATHS, and to '/' otherwise.
+export function signInPage(from = '/'): string {
+  const to = returnPath(from)
   return shell(
     'Sign in',
     `<h1>Far Cooler</h1>
-<p>Sign in to reach your runners' terminals from this browser.</p>
-<a class="button" href="/sign-in">Sign In</a>`,
+<p>${to === '/connect' ? 'Sign in to connect a runner to your account.' : "Sign in to reach your runners' terminals from this browser."}</p>
+<a class="button" href="/sign-in${to ? `?to=${encodeURIComponent(to)}` : ''}">Sign In</a>`,
   )
 }
 

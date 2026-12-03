@@ -134,7 +134,7 @@ pub(crate) async fn connect_with<R: Relay>(
     w(out, format!("To connect this runner ({name}) to your Far Cooler account, open\n\n    {url}\n\nin a browser where you're signed in, and type this code:\n\n    {code}\n\nThe code works once, for the next 10 minutes. Waiting…"));
 
     let began = relay.now_ms();
-    let (account, team, who) = loop {
+    let (account, team, email) = loop {
         relay.sleep(interval).await;
         if relay.now_ms().saturating_sub(began) > GIVE_UP_MS {
             return Err(expired);
@@ -147,7 +147,7 @@ pub(crate) async fn connect_with<R: Relay>(
                 let team = answer.get("team").and_then(Value::as_str);
                 let (Some(account), Some(team)) = (account, team) else { return Err(format!("The relay's answer was incomplete. {again}")) };
                 let who = answer.get("email").and_then(Value::as_str).filter(|e| !e.trim().is_empty()).map(str::to_string);
-                break (account.to_string(), team.to_string(), who.unwrap_or_else(|| format!("the account {account}")));
+                break (account.to_string(), team.to_string(), who);
             }
             (409, Some("waiting")) => {}
             (429, Some("slow_down")) => interval += 5,
@@ -157,7 +157,12 @@ pub(crate) async fn connect_with<R: Relay>(
         }
     };
 
-    w(out, format!("\n{who} confirmed it."));
+    // An account with no email is named by id: "The account …" opening a
+    // sentence, "the account …" inside one. An email is never recased.
+    let opener = email.clone().unwrap_or_else(|| format!("The account {account}"));
+    let who = email.clone().unwrap_or_else(|| format!("the account {account}"));
+    let holder = email.map(|e| format!("{e}'s account")).unwrap_or_else(|| format!("the account {account}"));
+    w(out, format!("\n{opener} confirmed it."));
     if yes {
         w(out, "Connecting without asking, as --yes says.".to_string());
     } else {
@@ -177,7 +182,7 @@ pub(crate) async fn connect_with<R: Relay>(
     let body = json!({ "secret": secret, "claim": claim, "install": runner.install, "runnerKey": runner.key_line, "issuedAt": issued, "proof": proof });
     let (status, answer) = relay.post("finish", &body).await?;
     match (status, answer.get("error").and_then(Value::as_str), answer.get("token").and_then(Value::as_str)) {
-        (200, _, Some(token)) => Ok(Connected::Token { token: token.to_string(), account: who }),
+        (200, _, Some(token)) => Ok(Connected::Token { token: token.to_string(), account: holder }),
         (409, Some("in_team"), _) => Ok(Connected::AlreadyListed),
         (409, Some("elsewhere"), _) => Err(format!(
             "{name} is already in another of your teams, so it wasn't connected again. To move it to your own account, run `{cli} runner connect --claim`."
@@ -210,12 +215,13 @@ fn connect_page(from_relay: Option<&str>) -> String {
     from_relay.filter(plain).map(str::to_string).unwrap_or_else(|| format!("https://{}/connect", farcooler_fence::app_host()))
 }
 
-/// What the person reads once the runner is in their account: what it can do
+/// What the person reads once the runner is in their account (`account` is
+/// "alice@example.com's account" or "the account …"): what it can do
 /// now, and how to add a browser, and why that is a second step.
 pub(crate) fn connected_words(name: &str, account: &str) -> String {
     let host = farcooler_fence::app_host();
     format!(
-        "Connected. {name} is in {account}'s account now, and can send it notifications.\n\
+        "Connected. {name} is in {account} now, and can send it notifications.\n\
          \n\
          To open {name} from a browser, add that browser here:\n\
          \x20 1. In the browser, go to https://{host} and choose Add Runner. It shows a command.\n\

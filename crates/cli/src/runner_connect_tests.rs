@@ -84,7 +84,7 @@ async fn run(relay: &mut Scripted, yes: bool, claim: bool, answer: bool) -> (Res
 async fn shows_the_code_names_the_account_and_finishes_on_y() {
     let mut relay = Scripted::new(vec![started(), waiting(), confirmed(), finished()]);
     let (result, asked, signed, printed) = run(&mut relay, false, false, true).await;
-    assert_eq!(result, Ok(Connected::Token { token: "t".repeat(64), account: "alice@example.com".into() }));
+    assert_eq!(result, Ok(Connected::Token { token: "t".repeat(64), account: "alice@example.com's account".into() }));
     assert_eq!(relay.routes(), ["start", "poll", "poll", "finish"]);
     assert_eq!(relay.sent[0].1, json!({ "install": "install-1", "name": "studio", "runnerKey": "ssh-ed25519 AAAA runner" }));
     // The code is shown on its own line; the page is the bare /connect.
@@ -102,6 +102,16 @@ async fn shows_the_code_names_the_account_and_finishes_on_y() {
     assert_eq!(finish["install"], "install-1");
     // It waited the relay's interval before each ask.
     assert_eq!(relay.slept, [5, 5]);
+}
+
+#[tokio::test]
+async fn an_account_with_no_email_is_named_by_id_in_whole_sentences() {
+    let bare = ("poll", 200, json!({ "account": "acct-alice", "team": "team-alice" }));
+    let mut relay = Scripted::new(vec![started(), bare, finished()]);
+    let (result, _, _, printed) = run(&mut relay, true, false, false).await;
+    assert!(printed.contains("\nThe account acct-alice confirmed it."), "{printed}");
+    let Ok(Connected::Token { account, .. }) = result else { panic!("{result:?}") };
+    assert!(connected_words("studio", &account).starts_with("Connected. studio is in the account acct-alice now"), "{account}");
 }
 
 #[tokio::test]
@@ -216,7 +226,7 @@ fn the_relay_must_be_https() {
 
 #[test]
 fn says_how_to_add_a_browser_and_why() {
-    let words = connected_words("studio", "alice@example.com");
+    let words = connected_words("studio", "alice@example.com's account");
     assert!(words.starts_with("Connected. studio is in alice@example.com's account now"), "{words}");
     assert!(words.contains("choose Add Runner"), "{words}");
     assert!(words.contains("Run that command in a terminal on studio"), "{words}");

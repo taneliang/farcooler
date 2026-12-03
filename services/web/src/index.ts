@@ -14,7 +14,7 @@
 
 import { sameOrigin } from '../../common/origin'
 import { Caller, configured, exchange, visitorOf, withinLimit, type Configured } from '../../common/relay'
-import { clearSession, clearSignIn, cookie, newCsrf, newSignIn, readSession, readSignIn, SESSION_COOKIE, sessionCookie, sessionId, signInCookie } from '../../common/session'
+import { clearSession, clearSignIn, cookie, newCsrf, newSignIn, readSession, readSignIn, returnPath, SESSION_COOKIE, sessionCookie, sessionId, signInCookie } from '../../common/session'
 import { api } from './api'
 import { pushWorker } from './web-push-worker'
 import { asset, isAsset, version } from './assets'
@@ -76,11 +76,11 @@ async function home(request: Request, url: URL, env: Configured & WebEnv): Promi
   const tokens = readSession(request)
   if (!tokens) {
     const stale = cookie(request, SESSION_COOKIE) === null ? [] : [clearSession()]
-    return page(signInPage(), 200, {}, stale)
+    return page(signInPage(url.pathname), 200, {}, stale)
   }
   const caller = new Caller(env, tokens, visitorOf(request))
   const me = await caller.directory('me')
-  if (caller.signedOut || me.kind === 'signed-out') return page(signInPage(), 200, {}, [clearSession()])
+  if (caller.signedOut || me.kind === 'signed-out') return page(signInPage(url.pathname), 200, {}, [clearSession()])
   const cookies = caller.renewed ? [sessionCookie(caller.tokens)] : []
   if (me.kind === 'limited') return page(limitedPage(), 429, { 'retry-after': '60' }, cookies)
   if (me.kind !== 'ok') return page(unreachablePage(), 502, {}, cookies)
@@ -103,9 +103,11 @@ async function home(request: Request, url: URL, env: Configured & WebEnv): Promi
   )
 }
 
-/// Off to AuthKit, with PKCE and a state bound to this browser.
+/// Off to AuthKit, with PKCE and a state bound to this browser. `?to=/connect`
+/// comes back to that page; any other value comes back to '/'.
 async function startSignIn(url: URL, env: Configured): Promise<Response> {
-  const signIn = await newSignIn()
+  const to = returnPath(url.searchParams.get('to'))
+  const signIn = { ...(await newSignIn()), ...(to ? { to } : {}) }
   const authorize = new URL('https://api.workos.com/user_management/authorize')
   authorize.search = new URLSearchParams({
     client_id: env.APP_WORKOS_CLIENT_ID.trim(),
@@ -136,7 +138,7 @@ async function finishSignIn(request: Request, url: URL, env: Configured): Promis
   }
   if (tokens === 'limited') return page(limitedPage(), 429, { 'retry-after': '60' }, [clearSignIn()])
   if (!tokens) return failed()
-  return redirect('/', [clearSignIn(), sessionCookie({ ...tokens, csrf: newCsrf() })])
+  return redirect(pending.to ?? '/', [clearSignIn(), sessionCookie({ ...tokens, csrf: newCsrf() })])
 }
 
 /// Forget the session here, then end it at WorkOS too, so the next Sign In

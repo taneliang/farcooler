@@ -41,6 +41,43 @@ describe('sign-in', () => {
     expect(right.headers.get('location')).toBe('/')
     expect(cookieValue(right, '__Host-fc_session')).toBeTruthy()
   })
+
+  // ov-1612: the CLI sends people to /connect. A browser signed out there
+  // must come back to /connect, not the home flow. Only that literal path,
+  // never a query, so no code rides along and nothing else is a target.
+  const signInFrom = async (start: string) => {
+    const started = await get(start, envWith())
+    const state = new URL(started.headers.get('location')!).searchParams.get('state')!
+    const signin = `__Host-fc_signin=${cookieValue(started, '__Host-fc_signin')}`
+    relay(undefined, { '/v1/auth/token': () => Response.json({ accessToken: ACCESS, refreshToken: 'refresh_NEW' }) })
+    const back = await get(`/callback?code=c&state=${state}`, envWith(), { headers: { cookie: signin } })
+    expect(back.status).toBe(303)
+    return back.headers.get('location')
+  }
+
+  it('sends a signed-out /connect to a sign-in that comes back to /connect', async () => {
+    const page = await (await get('/connect', envWith())).text()
+    expect(page).toContain('href="/sign-in?to=%2Fconnect"')
+    expect(await signInFrom('/sign-in?to=%2Fconnect')).toBe('/connect')
+  })
+
+  it('comes back to / for any other return value', async () => {
+    for (const to of ['/', '/connect?code=ABCDEFGH', '/connect/', '//evil.example', 'https://evil.example/connect', '/CONNECT', '/api/relay/v1/me', ''])
+      expect(await signInFrom(`/sign-in?to=${encodeURIComponent(to)}`)).toBe('/')
+    expect(await signInFrom('/sign-in')).toBe('/')
+  })
+
+  it('ignores a return path forged into the sign-in cookie', async () => {
+    const started = await get('/sign-in', envWith())
+    const state = new URL(started.headers.get('location')!).searchParams.get('state')!
+    const value = cookieValue(started, '__Host-fc_signin')!
+    const raw = JSON.parse(atob(value.replaceAll('-', '+').replaceAll('_', '/').padEnd(Math.ceil(value.length / 4) * 4, '=')))
+    const forged = btoa(JSON.stringify({ ...raw, t: '//evil.example' })).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+    relay(undefined, { '/v1/auth/token': () => Response.json({ accessToken: ACCESS, refreshToken: 'refresh_NEW' }) })
+    const back = await get(`/callback?code=c&state=${state}`, envWith(), { headers: { cookie: `__Host-fc_signin=${forged}` } })
+    expect(back.status).toBe(303)
+    expect(back.headers.get('location')).toBe('/')
+  })
 })
 
 describe('sign-out', () => {
