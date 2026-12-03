@@ -13,3 +13,5 @@ Lines naming farcooler_rtc that are not this refusal: 0
 2026-12-02T17:31:14.608083Z  INFO farcooler_rtc::link: listening for web sessions through the relay
 # From 17:31:14 UTC Dec 2 to 01:41 UTC Dec 3: 5 "listening" lines, 0 refusals, and 0 lines from the door
 # (no "web session connected", "refused a web session offer from a device not enrolled here" or "refused an offer"): no browser has dialed it yet.
+# Sixth pass, 2026-12-03 02:32 UTC: from 17:31:14 UTC Dec 2, 7 "listening" lines, 0 refusals, and 0 lines from the door.
+# Still no browser has dialed the runner. Lines 1, 2 and 4 moved to ov-1602.

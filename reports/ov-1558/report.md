@@ -2,21 +2,29 @@
 
 ## Answer
 
-**The real runner is now reachable, but no browser has reached it yet.** The owner ran the join on Dec 2. The canary runner on this Mac was refused for the last time at 17:21:14 UTC and has been listening for web sessions through the canary relay since 17:31:14 UTC. Since then (to 01:41 UTC Dec 3), no browser offer has reached it: its log has no session, refusal or "not enrolled" line.
+**Lines 1, 2 and 4 are split to ov-1602. This branch lands lines 3, 5 and 6.** Those three lines need a browser signed in to canary, and a lane can't sign in. Six passes have shown no way around that, so this pass took the review's second route:
 
-**Lines 1, 2 and 4 still need a signed-in browser, and a lane can't sign in.** Canary sign-in is WorkOS two-step: an email address, then a code sent to that inbox. No agent here has that inbox or any canary test user. The manager's restart note (Dec 2, 17:30) asks this lane to redo the three-browser walk on `app.canary.farcooler.com`, but that needs one of these:
+- **ov-1602** (Web: real browsers echo on the real runner) now carries the three-browser echo, the three refusals in the real path and the 20 sessions. It adds a fourth line: a signed-in browser seen receiving TURN over TLS on 443 from canary.
+- **ov-1538** (delete Tailcat and Go) now waits on ov-1602 on the board, so Tailcat stays until a real browser has reached the real runner.
+- **ov-1603** checks the TURN credential that Cloudflare accepted 88 hours after it was written (below).
+- This ticket's acceptance is now lines 3, 5 and 6, plus a line for the split. The decision note on ov-1558 says how to revert it.
 
-- **(a) The owner runs steps 3 to 5 of the owner's walk below** (about 10 minutes). Steps 1 and 2 are done. ov-1601 removed the `device_pending` refusal the owner hit after the join, and that relay has been on canary since 01:07 UTC Dec 3. This covers Chromium and Firefox. Playwright's WebKit, which line 1 also names, runs only under a script, so it still needs (b).
-- **(b) Or the owner creates one canary WorkOS test user** with a verified email and a password, and puts them in a `chmod 600` file for the lane. **This is my recommendation.** A lane can then run lines 1, 2 and 4 against a scratch runner with no one watching, and rerun them after every release (fourth-pass notes below).
-- **(c) Or the coordinator splits lines 1, 2 and 4 into a follow-up ticket** and lands this branch for lines 3, 5 and 6. ov-1538 then waits on the follow-up.
+**The real runner is reachable, but no browser has reached it.** The owner ran the join on Dec 2. The canary runner on this Mac was refused for the last time at 17:21:14 UTC. It has listened for web sessions through the canary relay since 17:31:14 UTC. Up to 02:32 UTC Dec 3, no browser offer has reached it: its log has no session, refusal or "not enrolled" line.
 
-**Canary lost TURN over TLS on 443 again.** Main's relay was redeployed to canary three times after this branch's 09:15 UTC deploy: run 46888132114 at 14:23, 46962099264 at 20:42 and 47006585576 at 01:07 UTC Dec 3. Each chose `channel="canary"`. Main doesn't have the 443 change, so canary is back to minting from `/credentials/generate` (TLS on 5349 only). I didn't redeploy this branch. It would be overwritten at the next relay push to main, and landing the branch puts 443 on canary through the normal path. Landing the branch is the fix.
+**Why a lane can't finish ov-1602.** Canary sign-in is WorkOS two-step: an email address, then a code sent to that inbox. No agent here has that inbox, and no canary test user exists. ov-1602 unblocks with one of these:
 
-**This pass (fifth, Dec 3):**
+- **(b) Recommended:** the owner creates one canary WorkOS test user with a verified email and a password, and puts them in a `chmod 600` file. A lane then runs everything unattended against a scratch runner, including Playwright's WebKit, and can rerun it after every release (fourth-pass notes below).
+- **(a) Or the owner runs steps 3 to 5 of the owner's walk below** (about 10 minutes). Steps 1 and 2 are done. ov-1601 removed the `device_pending` refusal, and that relay has been on canary since 01:07 UTC Dec 3. This covers Chrome, Firefox and Safari, but not Playwright's WebKit.
 
-- Rebased onto main (`482e962cb`, which has ov-1601) with no conflicts, and reran the checks (below).
-- Recorded the end of the refusals (`canary-runner-refused.log`).
-- Rewrote the owner's walk to start at step 3, with the runner log line that proves each refusal came from the runner itself.
+The question is a note on ov-1602 for the coordinator to put to the owner. Moving ov-1602 to needs-decision from this lane was refused by the permission check.
+
+**Canary lost TURN over TLS on 443 again, and landing this branch is the fix.** Main's relay was redeployed to canary three times after this branch's 09:15 UTC deploy: run 46888132114 at 14:23, 46962099264 at 20:42 and 47006585576 at 01:07 UTC Dec 3. Each chose `channel="canary"`. Main doesn't have the 443 change, so canary is back to minting from `/credentials/generate`, which offers TLS on 5349 only. Redeploying this branch would last only until the next relay push to main.
+
+**This pass (sixth, Dec 3):**
+
+- Checked again: still no test-user file, and still no browser offer in the runner's log.
+- Made the split on the board (ov-1602, ov-1603, ov-1538 waiting on ov-1602) and amended this ticket's acceptance.
+- No code changed, and the branch is still on main at `482e962cb`.
 
 ### Earlier passes, in short
 
@@ -24,15 +32,24 @@
 - **Second (Dec 2):** showed STUN on `stun.cloudflare.com:443` answering real Chromium and Firefox, and found that Playwright's WebKit never gets a server-reflexive address (`stun-443.log`). Filed ov-1582. Deployed this branch to canary (run 46836402411, 09:15 UTC).
 - **Third:** the runner was still refused; corrected the TURN-443 row.
 - **Fourth: why a scratch account can't stand in.** On canary, Sign In goes to WorkOS AuthKit (`stalwart-arch-79-canary.authkit.app`). Its Sign Up form asks only for a first name, a last name and an email, with no passkey, social or test-user option. So a new account needs an inbox, and the app enrolls a passkey only after WorkOS has signed the browser in. I didn't submit the form, so no stray WorkOS user was left. A scratch runner's `join` would work from a lane, because only the live daemon refuses an enrollment from one of its own panes; this is untested.
+- **Fifth (Dec 3):** rebased onto main with ov-1601, recorded the end of the refusals (`canary-runner-refused.log`), and rewrote the owner's walk to start at step 3.
+
+The acceptance as amended on Dec 3:
 
 | Acceptance item | Result |
 |---|---|
-| Chromium, Firefox and WebKit each open a terminal over WebRTC on the canary relay with the real runner, type and see the echo; log committed | **Not met: blocked on sign-in.** The runner has been listening since 17:31 UTC Dec 2. Each browser still needs a signed-in canary session, and the runner must enroll it (Add Runner's command, run in Terminal.app). A lane can do neither. Options (a) to (c) are above. |
-| The authorized-keys check, the host-key pin and the passkey step-up each shown refusing a wrong value in the real path | **Not met.** Same blocker. Each check is covered only against the stand-in today. Step 4 of the owner's walk has one refusal for each, and names the runner log line that shows the runner, not the relay, refused. |
-| TURN over TLS on 443 with UDP blocked, from a real browser against real Cloudflare | **Met for the browser's half.** Real Chromium, with its own UDP blocked, reached `turns:turn.cloudflare.com:443`, and the terminal and chat worked. The runner end was the walk's stand-in, behind the stub relay. Log: `cloudflare-tls-443.log`. Canary offered 443 from 09:15 to 14:23 UTC Dec 2. It has not offered it since, and won't until this branch lands (above). |
-| Direct-path rate and time to first byte over 20 real sessions, with the network | **Not met.** No real session exists yet. Step 5 of the owner's walk counts them from the runner's log. Use Chromium, Firefox or Safari, not Playwright's WebKit, which never finds a direct path (`stun-443.log`). |
+| TURN over TLS on 443 with UDP blocked, from a real browser against real Cloudflare | **Met for the browser's half.** Real Chromium, with its own UDP blocked, reached `turns:turn.cloudflare.com:443`, and the terminal and chat worked. The runner end was the walk's stand-in, behind the stub relay. ov-1543 showed the runner's own half on 443. Log: `cloudflare-tls-443.log`. Canary offered 443 from 09:15 to 14:23 UTC Dec 2. It won't again until this branch lands (above). |
 | `FARCOOLER_RTC_ICE_HOSTS=*` removed or limited to test builds; what `TURN_HOSTS` in `connect-src` does and does not restrict | **Met on this branch.** Removed from every build once it lands. `TURN_HOSTS` restricts nothing (below). |
 | What real Safari coverage exists, and a five-minute manual Safari and iPhone check | **Met.** There is none. The check is below. |
+| The real-runner lines split to ov-1602, ov-1538 waiting on it, and the report says so and hands over the owner's walk | **Met.** See the answer above. The owner's walk is below. |
+
+The lines that moved to ov-1602, and where each stands:
+
+| Original line | Where it stands |
+|---|---|
+| 1. Chromium, Firefox and WebKit each echo on the canary relay with the real runner | Not met: blocked on sign-in. The runner has been listening since 17:31 UTC Dec 2. |
+| 2. The authorized-keys check, the host-key pin and the passkey step-up each refuse in the real path | Not met: same blocker. Each check is covered only against the stand-in. Step 4 of the owner's walk names the runner log line that shows the runner, not the relay, refused. |
+| 4. Direct-path rate and time to first byte over 20 real sessions | Not met: no real session yet. Step 5 of the owner's walk counts them from the runner's log. Use Chrome, Firefox or Safari, not Playwright's WebKit, which never finds a direct path (`stun-443.log`). |
 
 ## Why the real runner couldn't be reached until Dec 2
 
@@ -77,7 +94,7 @@ Result on this Mac, on the home network: connected through a relay over TLS to p
 
 - Either the file was not minted with a 1-hour TTL, or Cloudflare doesn't check expiry on new allocations.
 - I can't tell which without the key, which builders don't hold.
-- To settle it, whoever holds the key mints a `ttl: 60` credential, waits 5 minutes, and runs this case with it. It should fail.
+- To settle it, whoever holds the key mints a `ttl: 60` credential, waits 5 minutes, and runs this case with it. It should fail. This is **ov-1603**.
 
 **What this does not show:**
 
@@ -131,7 +148,7 @@ The relay hands every browser `stun:stun.cloudflare.com:443` as well as `:3478` 
 
 ## The owner's walk (about 10 minutes, once)
 
-This is the real walk the ticket asks for. A lane can't do it, because it needs the owner's sign-in and the runner's own terminal. Use the canary app's own runner on this Mac.
+This is the real walk ov-1602 asks for. A lane can't do it, because it needs the owner's sign-in and the runner's own terminal. Use the canary app's own runner on this Mac.
 
 1. **Register the runner.** Done on Dec 2: the refusals stopped at 17:21 UTC.
 2. **Wait for the link.** Done: `listening for web sessions through the relay` since 17:31 UTC. To watch the steps below happen, run `tail -f ~/Library/Logs/com.farcooler.FarCoolerCanary/farcoolerd.log | grep -E 'farcooler_rtc|web session'`.
@@ -145,7 +162,7 @@ This is the real walk the ticket asks for. A lane can't do it, because it needs 
    - **Passkey step-up.** Start Connect, then cancel the passkey prompt. Nothing must open, and the runner must log no `web session connected` line for it. Since ov-1601, step-up accepts a passkey from any device on the account. So the wrong value to try is a cancelled prompt, or a passkey that was removed from the account (the relay answers `unconfirmed`).
 5. **Twenty sessions.** Open and close a terminal 20 times, from a browser on a different network from the Mac (a phone hotspot will do). Then count, from the runner's log: `grep 'web session connected' ~/Library/Logs/com.farcooler.FarCoolerCanary/farcoolerd.log | tail -20`. The direct rate is the share of those lines whose `path=` is anything but `relay` (`host`, `srflx` or `prflx`; `door.rs` logs the local candidate's kind). For time to first byte, note the Connect-to-pane time each time. Write down which network each end was on.
 
-Paste the browser lines and the log lines into this ticket, with the token and addresses removed. Or tell the coordinator the walk is done: a lane can read the runner's log and write the 20-session count and the refusal lines into `reports/ov-1558/`.
+Paste the browser lines and the log lines into ov-1602, with the token and addresses removed. Or tell the coordinator the walk is done: a lane can read the runner's log and write the 20-session count and the refusal lines into `reports/ov-1558/`.
 
 ## Five-minute Safari and iPhone check
 
@@ -173,6 +190,7 @@ Hashes are after the Dec 3 rebase onto main. The deployed `164c28db7` and the ol
   - `stun-443.log`, and this report's second-pass notes.
   - Watched run 46836402411 put the branch on the canary relay. Filed ov-1582.
 - The fifth pass: rebased onto main with ov-1601, recorded the join and the end of the refusals, recorded that main's relay deploys removed 443 from canary, and rewrote the owner's walk to start at step 3.
+- The sixth pass: split lines 1, 2 and 4 to ov-1602 and changed only this report.
 
 ## Checks run
 
@@ -188,4 +206,4 @@ Hashes are after the Dec 3 rebase onto main. The deployed `164c28db7` and the ol
 | `stun-probe.mjs`, Chromium and Firefox (second pass) | 6 of 6, exit 0; the `:3477` control finds nothing in both |
 | `stun-probe.mjs --engines webkit` | fails both answering cases, exit 1: the probe can fail |
 
-No secret was printed, logged or committed. The walk reads the credential file and prints only URLs, which carry no credential. The STUN logs hash this Mac's public address. Only the canary relay was deployed, by run 46836402411; the fifth pass deployed nothing. No flag was changed. The fifth pass read only the runner's log, and touched neither the live app nor its runner.
+No secret was printed, logged or committed. The walk reads the credential file and prints only URLs, which carry no credential. The STUN logs hash this Mac's public address. Only the canary relay was deployed, by run 46836402411; the fifth and sixth passes deployed nothing. No flag was changed. The fifth pass read only the runner's log, and touched neither the live app nor its runner.
