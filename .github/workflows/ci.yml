@@ -1647,6 +1647,10 @@ jobs:
       - run: node test/browser/split-check.mjs
         env:
           WEB_WASM_DIR: ${{ runner.temp }}/wasm-canary
+      # A ticket's card over a terminal, by pointer and by keyboard (ov-1613).
+      - run: node test/browser/ticket-check.mjs
+        env:
+          WEB_WASM_DIR: ${{ runner.temp }}/wasm-canary
       - run: node test/browser/plan-render-check.mjs
       - run: node test/browser/shell-check.mjs
       # Connect a Runner and Add Runner's two steps at 320, 768 and 1280 px

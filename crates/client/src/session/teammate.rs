@@ -235,4 +235,4 @@ pub fn unique_handle<'a>(chosen: &str, taken: impl IntoIterator<Item = &'a str>)
 
 #[cfg(test)]
 #[path = "teammate_tests.rs"]
-mod tests;
+pub(super) mod tests;

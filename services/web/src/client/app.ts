@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -57,6 +57,7 @@ import { DevicesSheet, type LiveRunner } from './devices'
 import { type Budget, MAX_LIVE_PANES } from './panes'
 import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
 import { WorkspacePanes } from './workspace-panes'
+import { TicketBook, type Hit } from './ticket-book'
 import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins } from './pins'
 import { registerDevice } from './sealed'
@@ -870,9 +871,16 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   panes?.dispose()
   const budget = paneBudgets.get(target.id) ?? { max: MAX_LIVE_PANES }
   paneBudgets.set(target.id, budget)
+  const ticketsOnBoards = new TicketBook(liveRunner, (index, lines) => ticketHits(index, JSON.stringify(lines), chosenSpace))
+  const ticketRoute = (hit: Hit) => ({ space: hit.workspace, page: 'board', tab: 'board', boardTask: hit.task }) as const
   // A moment later: the pane says so while the work view may be drawing it.
   const mounted = new WorkspacePanes(scope, target.label, budget, () => reconnector.current, ended,
-    (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)))
+    (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)), {
+      words: JSON.parse(ticketWords()),
+      hits: lines => ticketsOnBoards.hits(lines),
+      href: hit => workspaceUrl(target.id, ticketRoute(hit)).href,
+      open: hit => navigation?.navigate(ticketRoute(hit)),
+    })
   panes = mounted
 
   let currentWork = initial
@@ -933,7 +941,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
           navigation.navigate({ space: chosenSpace, page: effect.page, tab: navigation.route.tab }, true)
         }
       } else showTab(effect.page)
-    } else if (effect.kind === 'close_page') navigation?.leave()
+    } else if (effect.kind === 'tickets') mounted.listTickets(effect.slot)
+    else if (effect.kind === 'close_page') navigation?.leave()
     else if (effect.kind === 'work' && effect.command === 'start_work') shell.handlers.startWork()
     else if (effect.kind === 'work') $(({
       rename_terminal: 'terminal-rename', close_terminal: 'terminal-close', recover_terminal: 'terminal-recover',

@@ -13,6 +13,7 @@ import { terminalInputChange, terminalKeyAction, type WebPane, type WebRunner } 
 import type { WriterInput } from './terminal-writer'
 
 import { Claim, SizeLease } from './lease'
+import { TicketCards, type TicketPort } from './ticket-cards'
 import type { Pane } from './panes'
 import { paneOutput, Replacement } from './reconnect'
 
@@ -46,13 +47,19 @@ export class PaneView implements Pane<WebRunner> {
   private readonly claim = new Claim()
   private readonly encoder = new TextEncoder()
   private readonly onPageHide = () => this.giveBack()
-  private readonly watching = new ResizeObserver(() => this.refit())
+  private readonly watching = new ResizeObserver(() => {
+    // A pane put out of sight takes its ticket card with it.
+    if (!this.host.getClientRects().length) this.tickets?.close()
+    this.refit()
+  })
+  private readonly tickets: TicketCards | null
 
   constructor(
     private readonly host: HTMLElement,
     private readonly onProblem: (word: string, code?: string, what?: string) => void,
     private readonly autoFocus = true,
     position?: { load(): string; save(value: string): void },
+    tickets?: TicketPort,
   ) {
     this.term = new Terminal({
       scrollback: SCROLLBACK,
@@ -64,6 +71,7 @@ export class PaneView implements Pane<WebRunner> {
     this.term.loadAddon(new CanvasAddon())
     this.term.loadAddon(this.fit)
     this.term.open(host)
+    this.tickets = tickets ? new TicketCards(host, this.term, tickets) : null
     this.term.onData(text => this.send(this.encoder.encode(text)))
     // Bytes that aren't text (some mouse reports): one byte per character.
     this.term.onBinary(text => this.send(Uint8Array.from(text, c => c.charCodeAt(0) & 0xff)))
@@ -121,9 +129,15 @@ export class PaneView implements Pane<WebRunner> {
     this.term.focus()
   }
 
+  /// List the tickets named on this terminal's screen.
+  listTickets(): void {
+    void this.tickets?.list()
+  }
+
   /// Take the terminal off the page, with whatever pane it showed.
   dispose(): void {
     this.detach()
+    this.tickets?.dispose()
     this.watching.disconnect()
     window.removeEventListener('pagehide', this.onPageHide)
     this.term.dispose()

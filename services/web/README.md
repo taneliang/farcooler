@@ -33,6 +33,11 @@ dialogs, filled buttons and contrast at 320, 768 and 1280 px in both themes.
 change width: a split closed and reopened, another terminal and back, and a
 reply that lands while its pane is away.
 
+`test/browser/ticket-check.mjs` covers a ticket's card over a terminal
+(ov-1613): the pointer resting on a key, and Tickets on Screen (Alt+Shift+J),
+typing and watching, at 320, 768 and 1280 px with long titles. Which words are
+keys is the core's (`crates/client/src/ticket_keys.rs`).
+
 ## The Engine view
 
 `engine-view.ts` draws the page the shared core makes

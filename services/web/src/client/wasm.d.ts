@@ -5,6 +5,12 @@
 declare module 'fc-web' {
   export default function init(options: { module_or_path: string }): Promise<unknown>
   export function newWriterKey(): string
+  /// The ticket keys in `lines` (a JSON array) that `index`
+  /// (`WebRunner.ticketIndex`) holds, as JSON; `workspace`'s ticket wins a
+  /// key two boards hold.
+  export function ticketHits(index: string, lines: string, workspace?: string | null): string
+  /// The words around a ticket's card, as JSON.
+  export function ticketWords(): string
   type WriterInput = 'claiming' | 'writable' | 'viewing'
   /// The composer projection, as JSON with can_send and problem fields.
   export function composerInput(input: WriterInput, sending: boolean, connected: boolean, hasDraft: boolean): string
@@ -122,6 +128,8 @@ declare module 'fc-web' {
     terminal_writer(terminal: string, action: string): Promise<string>
     web_review(workspace: string, ticket: string, request: string): Promise<string>
     board(workspace: string, repository: string): Promise<string>
+    /// Every ticket on the runner's boards, by key, as JSON for `ticketHits`.
+    ticketIndex(): Promise<string>
     board_ticket(workspace: string, task: string): Promise<string>
     board_intent(workspace: string, intent: string): Promise<void>
     runtime_health(): Promise<string>

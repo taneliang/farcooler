@@ -5,7 +5,7 @@ export type Page = 'terminals' | 'needs' | 'board' | 'plan' | 'ticket' | 'engine
 export type Tab = Exclude<Page, 'ticket' | 'engine' | 'workflow'>
 type WorkCommand = 'start_work' | 'rename_terminal' | 'close_terminal' | 'recover_terminal'
 type Command = WorkCommand | 'commands' | 'shortcuts' | 'terminals' | 'needs' | 'board' | 'plan' | 'engine' | 'workflow' |
-  'orchestrator' | 'split' | 'close_split' | 'focus_other' | 'conversation' | 'raw_terminal' | 'close_page'
+  'orchestrator' | 'split' | 'close_split' | 'focus_other' | 'conversation' | 'raw_terminal' | 'close_page' | 'tickets'
 type Action = { id: Command; label: string; key: string | null; enabled: boolean }
 export type PaneModel = {
   terminal: string | null
@@ -20,7 +20,7 @@ type Intent = { kind: 'present' } | { kind: 'focus'; slot: Slot } | { kind: 'ope
   { kind: 'key'; key: string; alt: boolean; shift: boolean; ctrl: boolean; meta: boolean; editing: boolean; terminal: boolean; modal: boolean }
 type Effect = { kind: 'none' | 'commands' | 'shortcuts' | 'close_page' | 'refresh_pane' } |
   { kind: 'focus'; slot: Slot } | { kind: 'navigate'; page: Tab | 'engine' | 'workflow' } |
-  { kind: 'work'; command: WorkCommand }
+  { kind: 'work'; command: WorkCommand } | { kind: 'tickets'; slot: Slot }
 export type LayoutView = {
   layout: unknown
   bindings: unknown
@@ -73,7 +73,9 @@ export class WorkspaceLayout {
   ) {
     this.bindings = readJson(this.bindingKey)
     const options = { signal: this.disposeListeners.signal }
-    document.addEventListener('keydown', event => this.key(event), options)
+    // Ahead of the terminal, which would send an Alt chord to the runner: the
+    // core says which one command it gives up (Tickets on Screen).
+    document.addEventListener('keydown', event => this.key(event), { ...options, capture: true })
     for (const slot of ['main', 'side'] as const) {
       const element = node(`workspace-${slot}`)
       const focused = () => {
@@ -127,6 +129,7 @@ export class WorkspaceLayout {
     const view: LayoutView = JSON.parse(this.present(JSON.stringify({ layout, bindings: this.bindings, context, intent })))
     if (event && !view.handled) return
     event?.preventDefault()
+    event?.stopPropagation()
     this.view = view
     this.bindings = view.bindings
     writeLocal(this.layoutKey, JSON.stringify(view.layout))

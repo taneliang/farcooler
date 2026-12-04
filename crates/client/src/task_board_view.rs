@@ -116,6 +116,11 @@ struct Board<T, U> {
     unreadable: Vec<U>,
 }
 
+/// The board's word for a status as the wire says it ("in_review").
+pub fn status_title(wire: &str) -> Option<&'static str> {
+    STATUSES.iter().find(|status| status.wire == wire).map(|status| status.title)
+}
+
 fn columns<T>() -> Vec<Column<T>> {
     STATUSES.iter().map(|status| Column { status: status.wire, rows: Vec::new() }).collect()
 }

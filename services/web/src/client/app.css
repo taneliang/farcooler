@@ -540,3 +540,21 @@ code.inline { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; padding:
 .account-invite label { display: grid; gap: 4px; flex: 1 1 12rem; min-width: 0; font-size: 13px; color: var(--text-2); }
 .account-invite select { min-width: 0; width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 9px; background: var(--card); color: var(--text); font: inherit; text-overflow: ellipsis; }
 .account-invite button { flex: none; }
+
+/* A ticket's card over a terminal, and Tickets on Screen (ov-1613). Placed by
+   ticket-cards.ts; on the page's surface, not the terminal's. */
+.ticket-panel { position: fixed; z-index: 40; box-sizing: border-box; overflow: auto; max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); background: var(--surface); color: var(--text); border: 1px solid var(--control-edge); border-radius: var(--radius-panel); box-shadow: var(--shadow); font: var(--type-label) var(--sans); text-align: left; }
+.ticket-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); width: min(22rem, calc(100vw - 16px)); padding: var(--s3) var(--s4); }
+.ticket-meta { font: var(--type-meta) var(--sans); color: var(--muted); overflow-wrap: anywhere; }
+.ticket-title { max-width: 100%; font-weight: var(--semibold); overflow-wrap: anywhere; }
+.ticket-open { margin-top: var(--s1); color: var(--accent); font-weight: var(--medium); }
+.ticket-list { width: min(30rem, calc(100vw - 16px)); padding: 0 var(--s2) var(--s2); scroll-padding-top: 3.25rem; }
+.ticket-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0 var(--s1) var(--s2); background: var(--surface); }
+.ticket-head h2 { margin: 0; font: var(--semibold) var(--type-label) var(--sans); }
+.ticket-head button { flex: none; padding: 4px 10px; font-size: 13px; }
+.ticket-note { margin: 0; padding: var(--s2); color: var(--muted); }
+.ticket-items { list-style: none; margin: var(--s1) 0 0; padding: 0; }
+.ticket-item { display: flex; flex-direction: column; gap: 2px; padding: var(--s2); border-radius: var(--radius-control); color: var(--text); text-decoration: none; }
+.ticket-item:hover { background: var(--selected); }
+.ticket-item:hover .ticket-meta { color: var(--selected-text); }
+.ticket-panel a:focus-visible, .ticket-panel button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

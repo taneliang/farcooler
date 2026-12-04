@@ -1634,8 +1634,8 @@ def _self_test():
             readers.append(step.label())
             expect(f"{step.label()} has its wasm module built first", step.env["WEB_WASM_DIR"] in written, True)
     expect("the browser checks that read the wasm module still run here",
-           [any(name in label for label in readers) for name in ("chat-check", "chat-files-check", "split-check", "work_view_bin")],
-           [True, True, True, True])
+           [any(name in label for label in readers) for name in ("chat-check", "chat-files-check", "split-check", "ticket-check", "work_view_bin")],
+           [True, True, True, True, True])
 
     # The browser walks run here when the change can break one, and only then (ov-1508). The plan goes through
     # workflow_checks, as the gate's and gate_evidence's do.

@@ -129,6 +129,7 @@ enum Command {
     RenameTerminal,
     CloseTerminal,
     RecoverTerminal,
+    Tickets,
 }
 
 impl Command {
@@ -153,6 +154,7 @@ impl Command {
             Self::RenameTerminal => "Rename Terminal",
             Self::CloseTerminal => "Close Terminal",
             Self::RecoverTerminal => "Recover Terminal",
+            Self::Tickets => "Tickets on Screen",
         }
     }
 
@@ -162,6 +164,7 @@ impl Command {
             Self::Orchestrator => Some("o"),
             Self::Split => Some("s"),
             Self::FocusOther => Some("f"),
+            Self::Tickets => Some("j"),
             _ => None,
         }
     }
@@ -201,6 +204,7 @@ enum Effect {
     ClosePage,
     RefreshPane,
     Work { command: Command },
+    Tickets { slot: Slot },
 }
 
 #[derive(Serialize)]
@@ -221,11 +225,11 @@ struct Action<'a> {
     enabled: bool,
 }
 
-const COMMANDS: [Command; 19] = [
+const COMMANDS: [Command; 20] = [
     Command::Commands, Command::Shortcuts, Command::Terminals, Command::Needs, Command::Board, Command::Plan,
     Command::Engine, Command::Workflow, Command::Orchestrator, Command::Split, Command::CloseSplit, Command::FocusOther,
     Command::Conversation, Command::RawTerminal, Command::ClosePage, Command::StartWork,
-    Command::RenameTerminal, Command::CloseTerminal, Command::RecoverTerminal,
+    Command::RenameTerminal, Command::CloseTerminal, Command::RecoverTerminal, Command::Tickets,
 ];
 
 impl Layout {
@@ -312,6 +316,11 @@ impl Layout {
                 let pane = self.pane(slot, context);
                 pane.agent && pane.attach
             }
+            // The keys on a terminal's screen: a pane showing one.
+            Command::Tickets => {
+                let pane = self.pane(slot, context);
+                pane.attach && pane.mode == Mode::Terminal
+            }
             Command::StartWork | Command::RenameTerminal | Command::CloseTerminal | Command::RecoverTerminal =>
                 self.work_label(command, slot, context).is_some(),
             Command::ClosePage => matches!(context.page, Page::Ticket | Page::Engine | Page::Workflow),
@@ -333,6 +342,7 @@ impl Layout {
             Command::Engine => Effect::Navigate { page: Page::Engine },
             Command::Workflow => Effect::Navigate { page: Page::Workflow },
             Command::ClosePage => Effect::ClosePage,
+            Command::Tickets => Effect::Tickets { slot },
             Command::StartWork | Command::RenameTerminal | Command::CloseTerminal | Command::RecoverTerminal =>
                 Effect::Work { command },
             Command::Orchestrator => self.split(Side::Orchestrator),
@@ -385,7 +395,9 @@ impl Layout {
 }
 
 fn binding(bindings: &BTreeMap<Command, Option<String>>, command: Command) -> Option<&str> {
-    bindings.get(&command).map_or_else(|| command.default_key(), |key| key.as_deref())
+    // A default gives way to a key somebody already gave another command.
+    let free = |key: &&str| !bindings.values().any(|taken| taken.as_deref() == Some(*key));
+    bindings.get(&command).map_or_else(|| command.default_key().filter(free), |key| key.as_deref())
 }
 
 fn valid_key(key: &str) -> bool {
@@ -412,8 +424,12 @@ pub fn json(request: &str) -> String {
         Intent::Run { command, slot } => layout.run(command, slot.unwrap_or(layout.focus), context),
         Intent::Key { key, alt, shift, ctrl, meta, editing, terminal, modal } => {
             let key = key.to_ascii_lowercase();
-            if alt && shift && !ctrl && !meta && !editing && !terminal && !modal {
+            if alt && shift && !ctrl && !meta && !modal {
+                // A terminal and a text field keep their keys, but for the one
+                // command that reads the terminal itself. Its hidden text field
+                // is why `editing` is true there too.
                 COMMANDS.into_iter().find(|c| binding(bindings, *c) == Some(&key) &&
+                    (if terminal { *c == Command::Tickets } else { !editing }) &&
                     layout.allowed(*c, layout.focus, context))
                     .map_or(Effect::None, |c| {
                         handled = true;
@@ -442,7 +458,7 @@ pub fn json(request: &str) -> String {
         "layout": layout, "bindings": bindings, "focus": layout.focus, "effect": effect, "handled": handled, "problem": problem,
         "main": layout.pane(Slot::Main, context),
         "side": layout.side.as_ref().map(|_| layout.pane(Slot::Side, context)),
-        "actions": actions, "close_label": "Close", "shortcut_prefix": "Alt+Shift+", "shortcut_help": "Shortcuts work outside terminals and text fields.",
+        "actions": actions, "close_label": "Close", "shortcut_prefix": "Alt+Shift+", "shortcut_help": "Shortcuts work outside terminals and text fields. Tickets on Screen also works inside a terminal.",
     }).to_string()
 }
 
@@ -616,6 +632,36 @@ mod tests {
         let split = step(&configured, &page, key(false, false, false));
         assert_eq!(split["effect"]["kind"], "focus");
         assert_eq!(split["focus"], "side");
+    }
+
+    #[test]
+    fn tickets_on_screen_is_the_one_shortcut_a_terminal_gives_up() {
+        let mut page = context("terminals");
+        page["terminals"] = value!([{"id": "shell", "title": "Build", "running": true, "agent": false, "attach": true, "attachNote": ""}]);
+        let key = |key: &str, terminal: bool, modal: bool| value!({
+            "kind": "key", "key": key, "alt": true, "shift": true, "ctrl": false, "meta": false,
+            "terminal": terminal, "editing": terminal, "modal": modal,
+        });
+        let start = step(&Value::Null, &page, value!({"kind": "present"}));
+        for inside in [true, false] {
+            let asked = step(&start, &page, key("J", inside, false));
+            assert_eq!(asked["handled"], true);
+            assert_eq!(asked["effect"], value!({"kind": "tickets", "slot": "main"}));
+        }
+        assert_eq!(step(&start, &page, key("K", true, false))["handled"], false);
+        assert_eq!(step(&start, &page, key("J", true, true))["handled"], false);
+        // No terminal on screen, nothing to read: another page, or a chat.
+        let plan = context("plan");
+        assert_eq!(step(&Value::Null, &plan, key("J", false, false))["handled"], false);
+        let mut chat = page.clone();
+        chat["terminals"][0]["agent"] = value!(true);
+        let conversation = step(&Value::Null, &chat, value!({"kind": "present"}));
+        assert_eq!(step(&conversation, &chat, key("J", false, false))["handled"], false);
+        // A key somebody gave another command before this one had it stays theirs.
+        let saved = value!({"layout": null, "bindings": {"terminals": "j"}});
+        let bound = step(&saved, &page, value!({"kind": "present"}));
+        assert_eq!(step(&bound, &page, key("J", true, false))["handled"], false);
+        assert_eq!(step(&bound, &page, key("J", false, false))["effect"]["kind"], "navigate");
     }
 
     #[test]

@@ -52,6 +52,21 @@ fn writer_input(input: &str) -> Result<WriterInput, JsValue> {
     }
 }
 
+/// The ticket keys in `lines` (a JSON array of strings) that `index`
+/// (`ticketIndex`) holds, as JSON (`ticket_keys::Index::find`).
+#[wasm_bindgen(js_name = ticketHits)]
+pub fn ticket_hits(index: &str, lines: &str, workspace: Option<String>) -> Result<String, JsValue> {
+    let index: farcooler_client::ticket_keys::Index =
+        serde_json::from_str(index).map_err(|e| failure("json", &e.to_string()))?;
+    let lines: Vec<String> = serde_json::from_str(lines).map_err(|e| failure("json", &e.to_string()))?;
+    Ok(index.find(&lines, workspace.as_deref()).to_string())
+}
+
+#[wasm_bindgen(js_name = ticketWords)]
+pub fn ticket_words() -> String {
+    farcooler_client::ticket_keys::words().to_string()
+}
+
 #[wasm_bindgen(js_name = composerInput)]
 pub fn composer_input(input: &str, sending: bool, connected: bool, has_draft: bool) -> Result<String, JsValue> {
     let view = terminal_input::composer(writer_input(input)?, sending, connected, has_draft);
@@ -571,6 +586,14 @@ impl WebRunner {
         let (workspace, ticket) = (board_id(workspace)?, board_id(ticket)?);
         let request = serde_json::from_str(request).map_err(|e| failure("protocol", &e.to_string()))?;
         Ok(self.0.session.web_review(workspace, ticket, request).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
+    /// Every ticket on the runner's boards, by key, as JSON for
+    /// `ticketHits` (`ticket_keys::Index`).
+    #[wasm_bindgen(js_name = ticketIndex)]
+    pub async fn ticket_index(&self) -> Result<String, JsValue> {
+        let index = self.0.session.web_ticket_index().await.map_err(|e| web_failure(e.into()))?;
+        serde_json::to_string(&index).map_err(|e| failure("protocol", &e.to_string()))
     }
 
     /// `terminal.list`, as JSON (`work_view::Terminal`).

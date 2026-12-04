@@ -26,16 +26,16 @@ fn bob() -> TeammateMember<'static> {
 }
 
 /// What a scripted runner answers one request with.
-type Script = Box<dyn Fn(&pb::Request) -> response::Outcome + Send + Sync>;
+pub(crate) type Script = Box<dyn Fn(&pb::Request) -> response::Outcome + Send + Sync>;
 
-struct Scripted {
+pub(crate) struct Scripted {
     socket: std::path::PathBuf,
     sent: Arc<Mutex<Vec<pb::Request>>>,
     _dir: tempfile::TempDir,
 }
 
 impl Scripted {
-    fn methods(&self) -> Vec<String> {
+    pub(crate) fn methods(&self) -> Vec<String> {
         self.sent.lock().unwrap().iter().map(|r| r.method.clone()).collect()
     }
 
@@ -43,16 +43,16 @@ impl Scripted {
         self.sent.lock().unwrap().iter().find(|r| r.method == method).and_then(|r| r.payload.clone())
     }
 
-    async fn session(&self) -> Session {
+    pub(crate) async fn session(&self) -> Session {
         Session::connect_local(&self.socket).await.expect("connect")
     }
 }
 
-fn ok(value: result::Value) -> response::Outcome {
+pub(crate) fn ok(value: result::Value) -> response::Outcome {
     response::Outcome::Result(pb::Result { value: Some(value) })
 }
 
-fn refused(word: pb::ErrorCode, what: &str) -> response::Outcome {
+pub(crate) fn refused(word: pb::ErrorCode, what: &str) -> response::Outcome {
     response::Outcome::Error(pb::Error { code: word as i32, what: what.into(), message: "refused".into(), ..Default::default() })
 }
 
@@ -80,7 +80,7 @@ fn member(handle: &str, account: &str, devices: &[&str]) -> pb::Member {
 
 /// A runner at `scope` that answers each request by `script`, in its own
 /// scratch directory, and keeps what it was sent.
-async fn a_scripted_runner(scope: Scope, capabilities: Vec<String>, script: Script) -> Scripted {
+pub(crate) async fn a_scripted_runner(scope: Scope, capabilities: Vec<String>, script: Script) -> Scripted {
     let dir = tempfile::Builder::new().prefix("t").tempdir_in("/tmp").unwrap();
     let socket = dir.path().join("s.sock");
     let sent = Arc::new(Mutex::new(Vec::new()));
@@ -121,7 +121,7 @@ async fn a_scripted_runner(scope: Scope, capabilities: Vec<String>, script: Scri
     Scripted { socket, sent, _dir: dir }
 }
 
-fn every_capability() -> Vec<String> {
+pub(crate) fn every_capability() -> Vec<String> {
     farcooler_protocol::capability::ALL.iter().map(|c| c.to_string()).collect()
 }
 

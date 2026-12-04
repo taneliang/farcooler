@@ -5,6 +5,7 @@ import { ChatView } from './chat'
 import { connectFailure } from './copy'
 import { PaneSet, type Budget } from './panes'
 import { PaneView } from './terminal'
+import type { TicketPort } from './ticket-cards'
 import { TerminalWriter, type WriterInput } from './terminal-writer'
 import { readLocal, type LayoutView, type PaneModel, type Slot, writeLocal } from './workspace-layout'
 
@@ -13,7 +14,7 @@ const slots = ['main', 'side'] as const
 
 export class WorkspacePanes {
   private readonly set: PaneSet<WebRunner>
-  private readonly mounts = new Map<string, { root: HTMLElement; pane: PaneView | AgentPane<WebRunner>; writer: TerminalWriter }>()
+  private readonly mounts = new Map<string, { root: HTMLElement; pane: PaneView | AgentPane<WebRunner>; writer: TerminalWriter; raw(): PaneView | undefined }>()
   private readonly models = new Map<string, PaneModel>()
   private view: LayoutView | undefined
   private content = ''
@@ -28,6 +29,7 @@ export class WorkspacePanes {
     private readonly runner: () => WebRunner | null,
     private readonly ended: (runner: WebRunner, id: string) => void,
     private readonly viewing: (id: string, reason: string | null) => void,
+    tickets?: TicketPort,
   ) {
     this.set = new PaneSet(id => {
       const model = this.models.get(id)!
@@ -50,7 +52,7 @@ export class WorkspacePanes {
         raw = new PaneView(host(), (word, code, what) => this.problem(this.failure({ message: word, code, what }), id), false, {
           load: () => readLocal(`${key}:raw-scroll`),
           save: value => writeLocal(`${key}:raw-scroll`, value),
-        })
+        }, tickets)
         raw.setInput(input)
         return raw
       }
@@ -68,7 +70,7 @@ export class WorkspacePanes {
         chat?.setInput(next)
       }, error => workFailure(error.message, (error as WorkError).code ?? '', (error as WorkError).what ?? ''),
       runner => this.runner() === runner, reason => this.viewing(id, reason))
-      this.mounts.set(id, { root, pane, writer })
+      this.mounts.set(id, { root, pane, writer, raw: () => raw })
       return pane
     }, budget)
   }
@@ -129,6 +131,12 @@ export class WorkspacePanes {
 
   private stage(id: string): HTMLElement {
     return node(this.view?.side?.terminal === id ? 'side-stage' : 'terminal')
+  }
+
+  /// Tickets on Screen, for the terminal showing in `slot`.
+  listTickets(slot: Slot): void {
+    const id = this.view?.[slot]?.terminal
+    if (id) this.mounts.get(id)?.raw()?.listTickets()
   }
 
   focus(slot: Slot, enter: boolean): void {
