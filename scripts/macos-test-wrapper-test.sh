@@ -41,6 +41,7 @@ cat >"$scratch/bin/swift" <<'STUB'
 #!/bin/bash
 [ "${SWIFT_BUILD_FAIL:-}" = 1 ] && [ "$*" = 'build --build-tests' ] && exit 1
 case "${TMPDIR:-}" in /tmp/fcl-*/) tmp="(private tmp)" ;; *) tmp="" ;; esac
+echo "$* width=${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-unset}" >>"$LOG.width"
 echo "swift $* ${TMUX_TMPDIR:+(private tmux)} $tmp" >>"$LOG"
 [ "${AGENTKIT_FAILS:-}" = 1 ] && [ "$*" = 'test --package-path apps/shared/AgentKit' ] && exit 1
 echo "Test run with 2 tests in 1 suite passed after 1 second."
@@ -63,12 +64,14 @@ STUB
 cat >"$scratch/scripts/macos-test-partitions.py" <<'STUB'
 #!/bin/bash
 echo "partitions $*" >>"$LOG"
+echo "partitions width=${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-unset}" >>"$LOG.width"
 STUB
 chmod +x "$scratch/scripts/heavy" "$scratch/scripts/macos-test-partitions.py"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 export LOG="$scratch/log"
+unset SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH
 export PATH="$scratch/bin:$PATH"
 export HOME="$scratch/home"
 
@@ -88,6 +91,7 @@ if out="$(BINS_FAIL=1 "$scratch/apps/macos/test.sh" 2>&1)"; then fail "a failed 
 grep -q "farcoolerd does not compile" <<<"$out" || fail "the binaries' own error was swallowed: $out"
 
 echo "ok: test.sh builds the Rust cores and every binary first, passes its arguments on under the tmux leak check, and stops when they fail"
+grep -q '^test --filter CeremonyTests -j 3 width=20$' "$LOG.width" || fail "a filtered Mac run was not limited to 20 tests at once"
 
 : >"$LOG"
 FARCOOLER_MAC_TEST_PROCESSES=2 "$scratch/apps/macos/test.sh" >/dev/null
@@ -98,6 +102,7 @@ grep -q '^partitions --repeat 1 --out ../../target/macos-test-partitions-' "$LOG
 if FARCOOLER_MAC_TEST_PROCESSES=2 "$scratch/apps/macos/test.sh" --filter CeremonyTests >/dev/null 2>&1; then
   fail "parallel mode silently ignored a filter"
 fi
+grep -q '^partitions width=20$' "$LOG.width" || fail "the Mac partitions were not limited to 20 tests at once"
 echo "ok: parallel mode builds once, runs the guarded complete inventory, and refuses filters"
 
 : >"$LOG"

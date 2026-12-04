@@ -177,7 +177,12 @@ def experiment(args):
     (args.out / "timing.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
     if any(not r["valid_measurement"] for r in results):
-        print("Timing is not a valid measurement: five-minute load reached 20 or more.")
+        # A measurement the runner couldn't take is a warning, never the
+        # verdict (ov-1609): only a failed shard fails the run. On Actions the
+        # warning is an annotation, so it shows without opening the log.
+        warning = "Timing is not a valid measurement: five-minute load reached 20 or more."
+        prefix = "::warning title=Mac test timing::" if os.environ.get("GITHUB_ACTIONS") else ""
+        print(prefix + warning)
     return int(any(r["rc"] for r in results))
 
 
@@ -211,6 +216,10 @@ def self_test():
             "    pattern = sys.argv[sys.argv.index(flag) + 1]\n"
             "    n = sum(bool(re.search(pattern, x + '/TranscriptScrollerTests.swift:1:1')) != skip for x in ids)\n"
             "    if os.environ.get('OMIT_TEST') and skip: n = 0\n"
+            "    if os.environ.get('SLOW_TEST') and skip:\n"
+            "        print('Time limit was exceeded: 120.000 seconds')\n"
+            "        print(f'Test run with {n} tests failed after 128.00 seconds with 1 issue.')\n"
+            "        sys.exit(1)\n"
             "    print(f'Test run with {n} tests passed after 0.01 seconds.')\n")
         swift.chmod(0o755)
         bundle = base / "CeremonyTests.xctest/Contents/MacOS/CeremonyTests"
@@ -221,28 +230,37 @@ def self_test():
         floor.write_text("3\n")
         env = {**os.environ, "PATH": str(base) + os.pathsep + os.environ["PATH"],
                "HEAVY_LOCK_HELD": "1"}
-        for name, ci, omit in (("local", False, False), ("ci", True, False), ("missing", True, True)):
+        for name, ci, omit, slow, busy in (
+                ("local", False, False, False, True), ("ci", True, False, False, True),
+                ("missing", True, True, False, True), ("quiet", True, False, False, False),
+                ("quiet-regression", True, False, True, False)):
             out = base / name
-            # Each shard sees high load on arrival and during the run.
+            # A busy runner's shards see high load on arrival and during the run.
             samples = threading.local()
-            def loaded_run():
+            def sampled_load():
                 samples.count = getattr(samples, "count", 0) + 1
-                return (0., 0., 0.) if samples.count in (2, 3) else (25., 25., 25.)
-            with mock.patch.dict(os.environ, {**env, "CI": "true" if ci else "", "OMIT_TEST": "1" if omit else ""}), \
+                return (25., 25., 25.) if busy and samples.count not in (2, 3) else (1., 1., 1.)
+            with mock.patch.dict(os.environ, {**env, "CI": "true" if ci else "", "GITHUB_ACTIONS": "true" if ci else "",
+                                              "OMIT_TEST": "1" if omit else "", "SLOW_TEST": "1" if slow else ""}), \
                     mock.patch(__name__ + ".FLOOR", floor), \
-                    mock.patch("os.getloadavg", side_effect=loaded_run), \
+                    mock.patch("os.getloadavg", side_effect=sampled_load), \
                     mock.patch("time.sleep", return_value=None), \
                     mock.patch(__name__ + ".discover_runtime", return_value=runtime), \
                     (base / "run.log").open("w") as log, contextlib.redirect_stdout(log):
                 rc = experiment(argparse.Namespace(out=out, suite=None, processes=2))
             log = (base / "run.log").read_text()
-            assert (rc != 0) == omit, log
+            # Load never decides the verdict; a failed or short shard always does.
+            assert (rc != 0) == (omit or slow), (name, rc, log)
             report = json.loads((out / "timing.json").read_text())
-            assert all(s["load_peak"][1] == 25 and not s["valid_measurement"] for s in report["shards"])
-            assert log.count("waiting for 5-minute load below 20") == (0 if ci else 2), log
-            assert log.count("Timing is not a valid measurement") == 1
+            assert all(s["load_peak"][1] == (25 if busy else 1) and s["valid_measurement"] != busy
+                       for s in report["shards"]), report
+            assert log.count("waiting for 5-minute load below 20") == (2 if busy and not ci else 0), log
+            assert log.count("Timing is not a valid measurement") == int(busy), log
+            assert log.count("::warning title=Mac test timing::Timing is not") == int(busy and ci), log
             if omit:
                 assert "below the floor" in (out / "1.log").read_text()
+            if slow:
+                assert "Time limit was exceeded" in (out / "1.log").read_text()
         floor.write_text("4\n")
         with mock.patch(__name__ + ".FLOOR", floor), \
                 mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "\n".join(real))):
@@ -252,7 +270,8 @@ def self_test():
                 assert "below the floor" in str(error)
             else:
                 raise AssertionError("a truncated discovered inventory was accepted")
-    print("ok: loaded passing shards succeed; failed shards and missing tests fail")
+    print("ok: loaded passing shards succeed with a warning; failed shards and missing tests fail, "
+          "and so does an exceeded time limit on a quiet runner")
 
 
 def self_test_xcrun_failure():

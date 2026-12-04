@@ -321,7 +321,11 @@ struct BoardReadSyncTests {
         await load(store)
         #expect(!store.runnerKeepsReads)
         await store.open(try #require(store.board.rows.first))
-        #expect(defaults.dictionary(forKey: DefaultsBoardReads.openedKey(host: "local", workspace: Self.ws))?[Self.task] != nil)
+        // Failed once on a loaded CI runner (run 47149828884) for a cause not
+        // yet found, so say what the store held.
+        #expect(
+            defaults.dictionary(forKey: DefaultsBoardReads.openedKey(host: "local", workspace: Self.ws))?[Self.task] != nil,
+            "keeps \(store.runnerKeepsReads), reads \(store.reads), owed \(store.pendingReads), trouble \(store.trouble ?? "none")")
     }
 
     /// Mark All as Read sends a floor, which clears Unread.

@@ -46,6 +46,16 @@ if [ "${FARCOOLER_MAC_TEST_AGENTKIT:-0}" = 1 ]; then
   (cd ../.. && ./scripts/swift-test-guard.sh apps/shared/AgentKit/test-floor.txt -- ./scripts/test-leak-check.py -- swift test --package-path apps/shared/AgentKit)
 fi
 
+# Run at most 20 Mac tests at once (ov-1521, ov-1609). Swift Testing otherwise
+# starts nearly all ~1,900 together, and the @MainActor ones queue on the one
+# main thread: every test's body, and so its time limit, then includes all the
+# others' work. A stalled-read test that waits 50 ms ran 7.5 s of body unlimited
+# and 1.6 s at 20, the whole run no slower (64 s and 65 s); on a loaded CI
+# runner it ran past its 2-minute limit. Waiting for one of the 20 places is
+# outside a time limit: a probe at width 1 passed 1-minute limits across a
+# 126 s run.
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-20}"
+
 # Under the tmux leak check (ov-207): the real-CLI tests start scratch
 # daemons, each with a tmux server that `daemon stop` leaves running, and a
 # test that forgets to end one fails the run here rather than leaving a
