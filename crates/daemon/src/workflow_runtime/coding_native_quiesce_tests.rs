@@ -134,10 +134,14 @@ async fn a_killed_hold_refuses_settlement_while_a_detached_command_writes() {
     struct Reap(i32);
     impl Drop for Reap { fn drop(&mut self) { unsafe { libc::kill(self.0, libc::SIGKILL); } } }
     let (_writer, _agent) = (Reap(writer), Reap(written_pid(&dir, "agent").await));
+    let size = || std::fs::metadata(dir.path().join("work")).map_or(0, |m| m.len());
+    // The writer's pid is reported at fork, while it is still in the agent's group on the pane's terminal. The pane
+    // hangs that group up once the hold dies, so kill only after a write, which follows `setsid` (ov-1624).
+    assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
+        Duration::from_millis(10), || size() > 0).await, "the detached command never wrote");
     // The test kills the hold (a pid its own agent reported); the runner never does.
     unsafe { libc::kill(held, libc::SIGKILL); }
     for _ in 0..500 { if !alive(held) { break; } tokio::time::sleep(Duration::from_millis(10)).await; }
-    let size = || std::fs::metadata(dir.path().join("work")).map_or(0, |m| m.len());
     let at = size();
     assert!(runtime.quiesce_native(&owner).await.is_err(), "a hold that cannot answer proves nothing ended");
     // Waits on the write, not 200 ms of a loaded runner's clock (ov-1539).
