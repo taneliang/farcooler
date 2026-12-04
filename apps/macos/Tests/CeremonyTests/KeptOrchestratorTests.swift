@@ -89,6 +89,16 @@ struct KeptOrchestratorTests {
             }
         }
 
+        /// Lays out until `drawn` holds: for what only the end of a motion
+        /// shows. A fixed number of passes raced the motion's frames, which
+        /// a busy main thread delivers late (ov-1609).
+        func settle(until drawn: () -> Bool) async {
+            await Settle.until(step: .milliseconds(20)) {
+                host.layoutSubtreeIfNeeded()
+                return drawn()
+            }
+        }
+
         /// What a click `x` pt in from the window's leading edge lands on:
         /// a marker's name, or "none" for SwiftUI's own content.
         func hit(_ x: CGFloat) -> String {
@@ -141,12 +151,12 @@ struct KeptOrchestratorTests {
         await harness.settle(10)
         #expect(harness.hit(600) == "opened", "before focus")
         harness.level.focused = true
-        await harness.settle(10)
+        await harness.settle { harness.hit(300) == "opened" && harness.hit(210) == "opened" }
         #expect(harness.hit(300) == "opened")
         #expect(harness.hit(210) == "opened")
         #expect(harness.hit(100) == "sidebar")
         harness.level.focused = false
-        await harness.settle(10)
+        await harness.settle { harness.hit(300) == "navigator" }
         #expect(harness.hit(300) == "navigator")
         harness.window.close()
     }
