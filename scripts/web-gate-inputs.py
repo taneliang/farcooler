@@ -30,8 +30,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 VARIANTS = (("with the browser walks", "services/web/x"), ("without the browser walks", "services/relay/x"))
 SCRIPT = re.compile(r"(?<![\w/.-])(?:test|scripts)/[\w/.-]+\.mjs")
 NEEDS = {
-    "wasm": re.compile(r"""process\.env(?:\.WEB_WASM_DIR\b|\[['"]WEB_WASM_DIR['"]\])"""),
-    "dist": re.compile(r"\bjoin\(dist,"),
+    "wasm": re.compile(r"""process\.env(?:\.WEB_WASM_DIR\b|\[['"]WEB_WASM_DIR['"]\])|\{[^{}]*\bWEB_WASM_DIR\b[^{}]*\}\s*=\s*process\.env\b"""),
+    "dist": re.compile(r"\b(?:join|resolve)\(dist,|\$\{dist\}/"),
 }
 # services/web/build.sh, which writes dist/; crates/web/build.sh builds only the module.
 DIST_BUILD = re.compile(r"(?<![\w/.])\./build\.sh --channel ")
@@ -122,6 +122,10 @@ def self_test():
     run("a directory set inside the command, which nothing builds", wasm,
         [(walks, "WEB_WASM_DIR"), (no_walks, "WEB_WASM_DIR")],
         command='WEB_WASM_DIR="$RUNNER_TEMP/elsewhere" node test/browser/self-test-fixture.mjs')
+    run("... or taking it out of process.env by name", "const { HOME, WEB_WASM_DIR: dir } = process.env\n",
+        [(walks, "WEB_WASM_DIR"), (no_walks, "WEB_WASM_DIR")])
+    run("a check resolving a file under dist/", "readFileSync(resolve(dist, 'version.json'))\n", [(no_walks, "dist/")])
+    run("... or spelling it in a template", "readFileSync(`${dist}/version.json`)\n", [(no_walks, "dist/")])
     # With the walks, their canary build has written dist/ before this step.
     run("a check reading dist/ where no walk builds it", dist, [(no_walks, "dist/")])
     run("a check that needs neither", plain, [])
