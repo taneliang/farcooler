@@ -74,7 +74,10 @@ async fn an_uncertain_build_that_never_started_fails_after_the_grace_period_and_
 #[tokio::test]
 async fn an_uncertain_provision_checks_the_checkout_and_settles_after_the_grace_period() {
     for (intact, legacy) in [(false, false), (true, false), (false, true), (true, true)] {
-        let (_dir, mut runtime) = configured(false, "pass").await;
+        let (dir, mut runtime) = configured(false, "pass").await;
+        // With no lock file the look reads the process table. The real one changes under it whenever anything
+        // else on the host starts a process, so this test says what the table holds (ov-1636).
+        let host = crate::proc_table::FakeHost::over(dir.path());
         let definition = runtime.configured_definition().unwrap();
         enqueue(&mut runtime, "w", "one", definition);
         let binding = admitted(&runtime).await;
@@ -87,16 +90,25 @@ async fn an_uncertain_provision_checks_the_checkout_and_settles_after_the_grace_
         runtime.pump(1_000).await.unwrap();
         runtime.pump(1_000 + FIRST_MS - 1_000).await.unwrap();
         assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Uncertain);
+        host.busy(true);
         runtime.pump(1_000 + FIRST_MS + 1_000).await.unwrap();
+        if legacy {
+            // A new process in every pass: the look can't say Git is gone, so the step waits for the next one.
+            let item = &runtime.state("w").unwrap().unwrap().items["one"];
+            assert_eq!(item.phase, Phase::Uncertain);
+            assert!(item.failure.as_deref().unwrap().contains("could not check for surviving Git processes"), "{:?}", item.failure);
+            host.busy(false);
+            runtime.pump(1_000 + 5 * FIRST_MS).await.unwrap();
+        }
         let state = runtime.state("w").unwrap().unwrap();
         if intact {
-            assert_eq!((state.items["one"].stage, &state.items["one"].phase), (1, &Phase::Running));
+            assert_eq!((state.items["one"].stage, &state.items["one"].phase), (1, &Phase::Running), "legacy={legacy}");
         } else {
-            assert_eq!(state.items["one"].phase, Phase::Failed);
+            assert_eq!(state.items["one"].phase, Phase::Failed, "legacy={legacy}");
             assert!(state.items["one"].failure.as_deref().unwrap().contains("nothing was made"));
-            let retry = runtime.internal("w", Command::Retry { item: "one".into() }, Grant::Controller, 10_000).unwrap();
+            let retry = runtime.internal("w", Command::Retry { item: "one".into() }, Grant::Controller, 30_000).unwrap();
             assert!(retry.result.is_ok());
-            runtime.pump(10_001).await.unwrap();
+            runtime.pump(30_001).await.unwrap();
             assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].stage, 1);
         }
     }
@@ -186,6 +198,9 @@ exec "$REAL_GIT" "$@"
 
         std::fs::write(dir.path().join("release"), "").unwrap();
         wait_for("done").await;
+        // The real table showed the surviving Git above. Showing that it's gone needs a pass in which nothing on
+        // the host starts, which other tests don't give (ov-1636), so the looks from here read a quiet one.
+        let _host = crate::proc_table::FakeHost::over(dir.path());
         for tick in 1..=5 {
             runtime.pump(1_000 + tick * 4 * FIRST_MS).await.unwrap();
             if runtime.state("w").unwrap().unwrap().items["one"].phase != Phase::Uncertain { break; }

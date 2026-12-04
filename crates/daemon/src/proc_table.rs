@@ -23,6 +23,8 @@ use crate::process_reads::kinfo;
 
 mod legacy_git_writers;
 pub(crate) use legacy_git_writers::legacy_git_writers;
+#[cfg(test)]
+pub(crate) use legacy_git_writers::fake_host::FakeHost;
 
 /// One row in `ps`'s column order. `foreground` is `ps`'s `+`: in the
 /// foreground process group of the controlling terminal.

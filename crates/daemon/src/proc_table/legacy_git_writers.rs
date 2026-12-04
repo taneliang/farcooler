@@ -10,16 +10,20 @@ pub(crate) async fn legacy_git_writers(paths: &[&Path]) -> Option<bool> {
         let canonical = path.canonicalize().ok().filter(|resolved| resolved != *path);
         std::iter::once(path.to_path_buf()).chain(canonical)
     }).collect::<Vec<_>>();
-    crate::process_reads::OPEN_FILES.read_async(move || writers(&paths)).await.flatten()
+    #[cfg(not(test))]
+    let inventory = own_pids;
+    #[cfg(test)]
+    let inventory = fake_host::inventory(&paths);
+    crate::process_reads::OPEN_FILES.read_async(move || writers(&paths, inventory)).await.flatten()
 }
 
-fn writers(paths: &[PathBuf]) -> Option<bool> {
+fn writers(paths: &[PathBuf], mut inventory: impl FnMut() -> Option<Vec<i32>>) -> Option<bool> {
     // These commands, including a local receive-pack, run as the runner user.
     let me = std::process::id() as i32;
     let mut checked = HashSet::from([me]);
     let mut unreadable = HashSet::new();
     for _ in 0..4 {
-        let pids = own_pids()?;
+        let pids = inventory()?;
         if !pids.contains(&me) { return None; }
         unreadable.retain(|pid| pids.contains(pid));
         let mut changed = false;
@@ -98,3 +102,6 @@ fn own_pids() -> Option<Vec<i32>> {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn own_pids() -> Option<Vec<i32>> { None }
+
+#[cfg(test)]
+pub(super) mod fake_host;
