@@ -129,7 +129,15 @@ export async function deliverWebPush(env: Env, account: string, send = fetch, to
         // nothing was ever delivered (ov-1545). 'manual' follows nothing either.
         redirect: 'manual',
         signal: AbortSignal.timeout(3000),
-        headers: { ttl: String(holdSeconds), topic, authorization: `vapid t=${token}, k=${env.WEB_PUSH_PUBLIC_KEY}` },
+        headers: {
+          ttl: String(holdSeconds),
+          // Apple refuses `needs-you` as BadWebPushTopic (ov-1607): it seems to
+          // decode a topic as base64url, which 9 characters can't be. It gets
+          // none, so a waiting wake isn't replaced there; the worker's tag
+          // still folds them into one notice on the phone.
+          ...url.hostname === 'web.push.apple.com' ? {} : { topic },
+          authorization: `vapid t=${token}, k=${env.WEB_PUSH_PUBLIC_KEY}`,
+        },
       })
     } catch (error) {
       await refused(env, account, url.hostname, 0, scrub(`${kind(error)}: ${error instanceof Error ? error.message : ''}`, sent))

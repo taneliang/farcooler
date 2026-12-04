@@ -7634,6 +7634,37 @@ describe('Web Push for Needs You', () => {
     await send('/v1/notify', { kind: 'task', event: 'decision', title: 'private choice' }, 'mine')
     expect(destinations()).toHaveLength(1)
   })
+
+  // Canary's one iPhone subscription was refused on 3 Dec with 400
+  // BadWebPushTopic (ov-1607): Apple rejects `topic: needs-you`, which is
+  // within RFC 8030's rules but whose 9 characters don't decode as base64url.
+  // Apple gets no topic; the phone still folds notices by their tag.
+  it('sends Apple no topic, and the other services theirs', async () => {
+    await pair('user_1', 'mine')
+    const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const bindings = {
+      ...env,
+      WEB_PUSH_PUBLIC_KEY: base64Url(new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey))),
+      WEB_PUSH_PRIVATE_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', key.privateKey)),
+    }
+    const apple = 'https://web.push.apple.com/QGx7nT2pVb_r9sKd4LmW8yZc'
+    const google = 'https://fcm.googleapis.com/fcm/send/browser_id:APA91-test_subscription'
+    for (const endpoint of [apple, google]) {
+      await env.DB.prepare('INSERT INTO web_push (endpoint, account_id) VALUES (?, ?)').bind(endpoint, 'user_1').run()
+    }
+    const calls = watchFetch()
+    await worker.fetch(new Request('https://relay.test/v1/notify', {
+      method: 'POST',
+      headers: { authorization: 'Bearer mine' },
+      body: JSON.stringify({ title: 'private task title', subtitle: 'private question', status: 'blocked' }),
+    }), bindings as never)
+
+    const to = (endpoint: string) => calls.find(call => call.url === endpoint)!
+    expect(to(apple).headers).not.toHaveProperty('topic')
+    expect(to(apple).headers.ttl).toBe(String(24 * 60 * 60))
+    expect(to(apple).body).toBeNull()
+    expect(to(google).headers.topic).toBe('needs-you')
+  })
 })
 
 describe('a refused Web Push (ov-1556)', () => {
