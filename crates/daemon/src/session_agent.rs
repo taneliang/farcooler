@@ -9,6 +9,7 @@
 //! time it is asked: the socket changes at every login, and the runner may have started
 //! before one.
 
+#[cfg(target_os = "macos")]
 use std::path::Path;
 
 /// The agent a git call over ssh signs in with: this process's own `SSH_AUTH_SOCK`, else the
