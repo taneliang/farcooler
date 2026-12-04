@@ -24,7 +24,10 @@ use crate::native_hold::{self, Answer};
 #[cfg(not(test))]
 const VERDICT_QUIET: Duration = Duration::from_secs(60);
 #[cfg(test)]
-const VERDICT_QUIET: Duration = Duration::from_secs(1);
+thread_local! {
+    /// A second, unless a test whose reviewer works on after its verdict makes it longer than that work can take.
+    pub(super) static VERDICT_QUIET_FOR: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::from_secs(1)) };
+}
 /// How long a build that ended its turn without committing is kept, quiet, for its next turn (ov-1090). An agent that
 /// backgrounds a wait (until the load is down; for a test run) ends its turn and is woken when the wait is over:
 /// ending it at its first turn's end left ov-1076's and ov-1084's edits uncommitted. Measured from the turn's end or
@@ -386,6 +389,10 @@ impl Exec {
         let hold = self.native_hold_socket(binding);
         let mut heard = clock.now();
         let mut verdict = None;
+        #[cfg(not(test))]
+        let verdict_quiet = VERDICT_QUIET;
+        #[cfg(test)]
+        let verdict_quiet = VERDICT_QUIET_FOR.get();
         let building = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build));
         let mut startup = BuildStartup::default();
         let mut token_check = tokio::time::Instant::now();
@@ -480,7 +487,7 @@ impl Exec {
                         }
                         continue;
                     }
-                    if verdict.is_some_and(|at: Duration| clock.now().saturating_sub(at.max(heard)) >= VERDICT_QUIET) {
+                    if verdict.is_some_and(|at: Duration| clock.now().saturating_sub(at.max(heard)) >= verdict_quiet) {
                         tracing::warn!(effect = %binding.effect.id, "the reviewer recorded its verdict and went quiet without its turn's end being heard; the verdict ends it");
                         return Ok((true, hooks, None));
                     }

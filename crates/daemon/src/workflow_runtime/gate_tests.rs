@@ -33,7 +33,7 @@ if prompt.startswith('You are reviewing'):
     log = pathlib.Path(os.environ['STARTED']).parent / 'reviews'
     with log.open('a') as f: f.write(os.environ.get('FARCOOLER_WORKFLOW_MODEL', '-') + '\n')
     if mode in ('background-shell', 'background-no-verdict', 'background-timeout'):
-        wait_for_shell(30 if mode == 'background-timeout' else 1.5)
+        wait_for_shell(600 if mode == 'background-timeout' else 1.5)
         log.with_name('review-shell-finished').touch()
         print('\x1b[2J\x1b[HClaude Code', flush=True)
         if mode == 'background-shell':
@@ -63,7 +63,7 @@ if prompt.startswith('You are reviewing'):
         os.makedirs('apps/android', exist_ok=True)
         os.chdir('apps/android')
     if mode == 'nostop':
-        time.sleep(30)
+        time.sleep(600)
 else:
     pathlib.Path('result.txt').write_text('candidate native PTY')
     subprocess.check_call(['/usr/bin/git','add','--','result.txt'])
@@ -82,13 +82,26 @@ time.sleep(30)
 "#;
 
 pub(super) async fn three_gates(mode: &str) -> (tempfile::TempDir, Runtime, super::coding_native::tests::Fake) {
-    let (dir, runtime, fake) = native("pass").await;
+    let (dir, mut runtime, fake) = native("pass").await;
+    // Real tmux and real agents take as long as the machine lets them, so no test here passes by being quick
+    // (ov-1637). The turn's limit only ends a test that has already gone wrong; the one that is about the limit
+    // keeps it short, and past its build. A reviewer's Stop, not the quiet after its verdict, ends its turn: one that
+    // commits after its verdict was ended before the commit when that took over a second.
+    super::coding_native::VERDICT_QUIET_FOR.set(NEVER_IN_TIME);
+    let CodingHarness::Native { process, .. } = &mut runtime.coding.as_mut().unwrap().harness else { unreachable!() };
+    process.timeout_ms = if mode == "background-timeout" { 20_000 } else { NEVER_IN_TIME.as_millis() as u64 };
+    let root = runtime.root.clone();
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
+    drop(runtime);
+    let runtime = Runtime::open(&root).unwrap();
     let script = dir.path().join("gates.py");
     std::fs::write(&script, AGENT).unwrap();
     super::coding_native::TEST_ARGV.with(|p| *p.borrow_mut() = Some(vec!["/usr/bin/python3".into(),
         script.to_string_lossy().into_owned(), mode.into()]));
     (dir, runtime, fake)
 }
+/// Longer than any turn here takes on a loaded runner, and shorter than the agent that never ends its turn sleeps.
+const NEVER_IN_TIME: Duration = Duration::from_secs(120);
 /// The configured steps, with the three gates after the checks and before landing.
 pub(super) fn definition(runtime: &Runtime) -> Definition {
     let mut definition = runtime.configured_definition().unwrap();
@@ -400,12 +413,19 @@ pub(super) async fn held_review(runtime: &mut Runtime) -> Binding {
 #[tokio::test]
 async fn a_recorded_verdict_settles_a_turn_whose_end_never_arrives() {
     let (_dir, mut runtime, _fake) = three_gates("nostop").await;
+    super::coding_native::VERDICT_QUIET_FOR.set(Duration::from_secs(1));
     let binding = held_review(&mut runtime).await;
-    let started = std::time::Instant::now();
     let (_hold, cancelled) = tokio::sync::watch::channel(false);
     assert!(matches!(runtime.execute_coding("w", &binding, cancelled).await.unwrap(), Outcome::Passed(_)));
-    // Not the fixture's five-second turn limit: the quiet after the verdict.
-    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    // The quiet after the verdict ended the turn. One that ran to its limit instead keeps none of its hooks (its
+    // verdict still passes it), and one its agent ended has a Stop. How long it took is the machine's business: CI
+    // took 4.55 s of a 4 s allowance (ov-1637).
+    let settled = std::fs::read_dir(runtime.root.join("receipts")).unwrap().map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().ends_with(".native-settled.json"))
+        .map(|p| serde_json::from_slice::<serde_json::Value>(&std::fs::read(p).unwrap()).unwrap())
+        .find(|turn| turn["owner"]["binding"] == serde_json::to_value(&binding).unwrap()).expect("the review settled");
+    let heard: Vec<&str> = settled["hooks"].as_array().unwrap().iter().map(|hook| hook["event"].as_str().unwrap()).collect();
+    assert!(heard.contains(&"UserPromptSubmit") && !heard.contains(&"Stop"), "{heard:?}: {settled}");
 }
 
 /// ov-1082: a daemon that stops (an install) while a reviewer that has given its verdict is still in its turn
@@ -501,7 +521,7 @@ async fn parallel_fixture(fail: bool, parallel: bool) -> (tempfile::TempDir, Run
     let barrier = r#"
     d = pathlib.Path(os.environ['STARTED']).parent
     (d / 'review-ready').touch()
-    deadline = time.time() + 4
+    deadline = time.time() + 60
     while not (d / 'gate-ready').exists():
         if time.time() > deadline: sys.exit(9)
         time.sleep(0.02)
@@ -511,7 +531,7 @@ async fn parallel_fixture(fail: bool, parallel: bool) -> (tempfile::TempDir, Run
     std::fs::write(&check, r#"import pathlib, sys, time
 d = pathlib.Path(sys.argv[1])
 (d / 'gate-ready').touch()
-deadline = time.time() + 4
+deadline = time.time() + 60
 while not (d / 'review-ready').exists():
     if time.time() > deadline: sys.exit(9)
     time.sleep(0.02)
@@ -520,6 +540,7 @@ sys.exit(int(sys.argv[2]))
     let config = runtime.coding.as_mut().unwrap();
     config.checks[0].argv = vec!["/usr/bin/python3".into(), check.to_string_lossy().into_owned(),
         dir.path().to_string_lossy().into_owned(), if fail { "7" } else { "0" }.into()];
+    config.checks[0].timeout_ms = NEVER_IN_TIME.as_millis() as u64;
     // Reviews resolve their base against the landing target even though these tests never run the group.
     let bare = dir.path().join("remote.git"); std::fs::create_dir(&bare).unwrap();
     adapters::git(&bare, &["init", "--bare", "--quiet"]).await.unwrap();
@@ -742,7 +763,7 @@ async fn stopping_a_parallel_review_after_restart_reaps_its_gate() {
     let check = runtime.review_check(&binding).unwrap();
     // A child left by the old daemon with an unreadable process fact. Cancellation still
     // needs to end the child before falling back to the reviewer's quiescence receipt.
-    let mut child = tokio::process::Command::new("/bin/sleep").arg("60").process_group(0).kill_on_drop(true).spawn().unwrap();
+    let mut child = tokio::process::Command::new("/bin/sleep").arg("600").process_group(0).kill_on_drop(true).spawn().unwrap();
     let pid = child.id().unwrap();
     crate::effect_runner::Owner::write(&runtime.owner_path(&check), pid).unwrap();
     std::fs::write(runtime.root.join("receipts").join(format!("{}.process.json", digest(&check.effect))), b"{").unwrap();
@@ -750,7 +771,7 @@ async fn stopping_a_parallel_review_after_restart_reaps_its_gate() {
     assert!(runtime.submit_now(&runtime.controller(), Request { id: "cancel".into(), workspace: "w".into(),
         expected_revision: state.revision, sequence: 2, command: Command::Cancel { item: "one".into(), reason: None } }, 200).unwrap().result.is_ok());
     // Reap the simulated orphan concurrently: on macOS a zombie can still hold its group.
-    let (pumped, status) = tokio::time::timeout(Duration::from_secs(5), async {
+    let (pumped, status) = tokio::time::timeout(Duration::from_secs(60), async {
         tokio::join!(runtime.pump(201), child.wait())
     }).await.expect("Stop must end the child even when its receipt is unreadable");
     pumped.unwrap(); status.unwrap();
