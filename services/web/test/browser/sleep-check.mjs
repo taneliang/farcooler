@@ -47,7 +47,7 @@ import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
 import { startRtc, startTurn } from './rtc-stub.mjs'
-import { enroll, launch, passkeyParts, removeScratch, router, SCREEN_WITHIN_MS, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
+import { enroll, launch, passkeyParts, removeScratch, router, SCREEN_WITHIN_MS, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
 const args = process.argv.slice(2)
 const flag = name => {
@@ -96,7 +96,10 @@ async function open(engine) {
   await context.route(`${origin}/**`, serve)
   const errors = []
   const page = await context.newPage()
-  page.on('pageerror', e => errors.push(`page error: ${e.message}`))
+  page.on('pageerror', e => {
+    if (!webkitDroppedSend(engine, e)) return errors.push(`page error: ${e.message}`)
+    console.log(`sleep-check: ${engine}: WebKit dropped a send on a channel whose transport had gone; its own console line, not a page error`)
+  })
   /// The page's own account of each link that ended (reconnect.ts).
   const endings = []
   page.on('console', m => m.text().includes('link ended') && endings.push(m.text()))

@@ -12,6 +12,24 @@ import { chromium, firefox, webkit } from 'playwright-core'
 
 export const ENGINES = { chromium, webkit, firefox }
 
+/// Whether a `pageerror` is WebKit's own console line for a data channel send
+/// that failed under it (ov-1630), and not anything the page threw.
+///
+/// WebKit's `send` throws only while the channel's `readyState` isn't `open`.
+/// A channel whose transport has just gone (the far end closed it, or ICE
+/// gave up) is still `open` to the page until a queued task says otherwise.
+/// A send in that gap returns normally: WebKit drops the bytes and logs
+/// "Error sending binary data through RTCDataChannel." to the console
+/// (WebCore's RTCDataChannel.cpp), and Playwright's WebKit reports that
+/// console line as a page error. Its `name` is empty. A thrown exception carries one:
+/// `InvalidStateError`, `OperationError` or `Error`. No check the page could
+/// make first would have caught it (the readyState it reads is the stale
+/// one), and the bytes were bound for a link that was ending. A walk still
+/// proves the bytes it needs arrived.
+export function webkitDroppedSend(engine, error) {
+  return engine === 'webkit' && !error.name && error.message === 'Error sending binary data through RTCDataChannel.'
+}
+
 /// Launch `engine`. On macOS, Playwright's Firefox finds its application
 /// support folder through CoreFoundation, which reads CFFIXED_USER_HOME and
 /// not HOME; without it, it exits with "Could not find profile folder". The

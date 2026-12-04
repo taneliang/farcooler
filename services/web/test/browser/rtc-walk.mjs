@@ -54,7 +54,7 @@ import { brotliDecompressSync } from 'node:zlib'
 import { build } from 'esbuild'
 
 import { startRtc, startTurn } from './rtc-stub.mjs'
-import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
+import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
 const args = process.argv.slice(2)
 const flag = name => {
@@ -152,7 +152,10 @@ async function open(engine, options) {
   await context.addInitScript(() => document.addEventListener('securitypolicyviolation', e => window.reportViolation(`${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber} on ${e.target?.tagName ?? 'the page'}`)))
   await context.addInitScript(softPasskey, { ...(await passkeyParts()), origin, rpId: HOST })
   const page = (s.page = await context.newPage())
-  page.on('pageerror', e => s.errors.push(`page error: ${e.message}`))
+  page.on('pageerror', e => {
+    if (!webkitDroppedSend(engine, e)) return s.errors.push(`page error in ${running || 'no case'}: ${e.message}`)
+    console.log(`rtc-walk: ${engine} ${running || 'no case'}: WebKit dropped a send on a channel whose transport had gone; its own console line, not a page error`)
+  })
   if (process.env.RTC_DEBUG) page.on('console', m => console.log(`  [${engine} ${m.type()}] ${m.text()}`))
   return s
 }
@@ -238,7 +241,11 @@ async function layout(s, name, text) {
 
 const results = []
 const failures = []
+/// The case running now, to say where a page error came from: they are
+/// reported once the engine's run is over.
+let running = ''
 async function step(engine, name, run) {
+  running = name
   try {
     const detail = await run()
     results.push({ engine, case: name, ok: true, detail })
