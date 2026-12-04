@@ -1,0 +1,34 @@
+/// What the page knows of the signed-in account in this tab. Kept beside
+/// app.ts so that file stays inside the line budget.
+
+import type { Device } from './device'
+import type { PinRecord } from './pins'
+import type { RunnerDialer } from './runner-dial'
+import type { Vault } from './vault'
+
+export interface Session {
+  device: Device
+  /// The passkey's OpenSSH line, once there is a passkey.
+  keyLine: string
+  email: string
+  /// The passkey's user handle for this account (`userHandle`).
+  user: Uint8Array
+  /// Opens the data channel to a granted runner (runner-dial.ts).
+  dialer: RunnerDialer
+  /// The sealed copy's key, once an assertion in this tab gave the passkey's
+  /// PRF output (vault.ts), and whether that output came verified. In memory
+  /// only: the passkey gives it again.
+  vault?: { key: CryptoKey; uv: boolean }
+  copyWork?: Promise<void>
+  signingOut?: boolean
+  /// The account's sealed copies, when this browser has no passkey of its own
+  /// yet: their credential ids are the passkeys Make Passkey mustn't replace.
+  vaults: Vault[]
+  /// The account's pin statements (pins.ts, ov-1597), likewise: another way
+  /// back for a passkey this browser holds, and more ids not to replace.
+  pins: PinRecord[]
+  /// How many web passkeys the account has registered as devices, revoked
+  /// ones aside. A new passkey may replace one of these without this page
+  /// knowing its id, so the screen says so first (ov-1596).
+  passkeyDevices: number
+}

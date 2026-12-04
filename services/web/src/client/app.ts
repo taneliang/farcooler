@@ -57,7 +57,7 @@ import { type Budget, MAX_LIVE_PANES } from './panes'
 import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
 import { WorkspacePanes } from './workspace-panes'
 import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
-import { listPins, type PinRecord, preparePins, type Prepared, savePins } from './pins'
+import { listPins } from './pins'
 import { registerDevice } from './sealed'
 import { Reconnector, recheckOnReturn } from './reconnect'
 import { pageLeave, type PageLeave } from './page-leave'
@@ -69,6 +69,8 @@ import { type RecoveryPresenter, type RecoveryView, SavedCopies } from './saved-
 import { StartWatch } from './start'
 import { dial, type RunnerConn } from './tunnel'
 import { RunnerDialer } from './runner-dial'
+import type { Session } from './session'
+import { vouch as vouchFor } from './vouch'
 import { b64url, deriveKeys, fromB64url, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -156,33 +158,6 @@ function deviceName(): string {
   const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
   const os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Computer'
   return `${browser} on ${os}`
-}
-
-interface Session {
-  device: Device
-  /// The passkey's OpenSSH line, once there is a passkey.
-  keyLine: string
-  email: string
-  /// The passkey's user handle for this account (`userHandle`).
-  user: Uint8Array
-  /// Opens the data channel to a granted runner (runner-dial.ts).
-  dialer: RunnerDialer
-  /// The sealed copy's key, once an assertion in this tab gave the passkey's
-  /// PRF output (vault.ts), and whether that output came verified. In memory
-  /// only: the passkey gives it again.
-  vault?: { key: CryptoKey; uv: boolean }
-  copyWork?: Promise<void>
-  signingOut?: boolean
-  /// The account's sealed copies, when this browser has no passkey of its own
-  /// yet: their credential ids are the passkeys Make Passkey mustn't replace.
-  vaults: Vault[]
-  /// The account's pin statements (pins.ts, ov-1597), likewise: another way
-  /// back for a passkey this browser holds, and more ids not to replace.
-  pins: PinRecord[]
-  /// How many web passkeys the account has registered as devices, revoked
-  /// ones aside. A new passkey may replace one of these without this page
-  /// knowing its id, so the screen says so first (ov-1596).
-  passkeyDevices: number
 }
 
 // MARK: The sealed copy
@@ -437,41 +412,10 @@ const { firstScreen, addRunner, enroll, listUnenrolled, dropSecret, takeAdded } 
 
 // MARK: Vouching for pins
 
-/// The passkey signs a statement of the runners `draft` can dial with their
-/// host keys, so a browser with the same passkey and no PRF can take those
-/// pins from the relay without trusting it for them (pins.ts, ov-1597).
-///
-/// The statement is made now, while the code is on screen. The function this
-/// answers asks for the touch before it awaits anything, as Safari wants it
-/// from a click, and resolves once the touch is over. The relay keeps the
-/// statement behind it. Nothing here stops the runners being kept: a touch
-/// refused, or a statement the relay didn't keep, leaves the next
-/// enrollment's statement to cover them.
+/// The passkey's pin statement for `draft` (vouch.ts), signed in this tab.
 function vouch(session: Session, draft: Device): () => Promise<void> {
   const rp = rpId()
-  let ready: Prepared | null | undefined
-  const preparing = preparePins(draft, rp, Date.now()).then(
-    prepared => (ready = prepared),
-    () => (ready = null),
-  )
-  return async () => {
-    if (ready === undefined) await preparing
-    const prepared = ready
-    const passkey = session.device.passkey
-    if (!prepared || !passkey) return
-    let answer: Signed
-    try {
-      answer = await signed(session, assertWith(passkey, rp, prepared.challenge))
-    } catch (e) {
-      // The next enrollment's statement covers these runners too.
-      console.info('pin-statement', (e as Error).message)
-      return
-    }
-    void savePins(relayRaw, session.device, rp, prepared, answer).then(
-      saved => saved !== 'saved' && console.error('pin-statement', saved),
-      e => console.error('pin-statement', e),
-    )
-  }
+  return vouchFor(session, draft, rp, (passkey, challenge) => signed(session, assertWith(passkey, rp, challenge)), relayRaw)
 }
 
 // MARK: Working
