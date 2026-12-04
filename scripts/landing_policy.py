@@ -64,6 +64,8 @@ SCRIPT_USERS = {
     'scripts/charter-intercept-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/ci-changes.py': None,  # Full: family classifier is imported by gate planning and canary-plan.
     'scripts/ci-concurrency-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
+    'scripts/ci-web-bundle-and-browsers-test.sh': {'wire'},  # ci.yml wire invokes this shell test; its downloads and builds use stand-in tools.
+    'scripts/ci-web-bundle-and-browsers.sh': {'wire', 'web'},  # ci.yml web-bundles (the gate's web job) runs it; the wire shell test drives it with stand-in tools.
     'scripts/ci-flake-tally-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/ci-flake-tally.py': {'wire'},  # wire ci-flake-tally-test.sh calls shell wrapper then Python parser on saved log fixtures.
     'scripts/ci-flake-tally.sh': {'wire'},  # wire ci-flake-tally-test.sh calls shell wrapper then Python parser on saved log fixtures.
