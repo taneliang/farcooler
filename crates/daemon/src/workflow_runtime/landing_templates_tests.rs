@@ -625,3 +625,22 @@ async fn an_ungrouped_publication_does_not_create_a_grouping_revision() {
     runtime.refresh_groups("w", 10).unwrap();
     assert_eq!(runtime.state("w").unwrap().unwrap(), before);
 }
+
+/// The standalone runner is a launchd job outside the login session, with no `SSH_AUTH_SOCK` of its own. Its git over
+/// ssh signs in with the session's agent all the same, as the app's runner did (ov-1633).
+#[tokio::test]
+async fn ov_1633_a_runner_without_an_agent_of_its_own_signs_in_with_the_sessions() {
+    let (_dir, runtime) = lander("pass").await;
+    let url = "ssh://git@example.invalid/repo.git";
+    crate::session_agent::fake_for_test(None, Some("/private/session/agent.sock"));
+    let (_, environment) = runtime.exec.landing_environment(url).await.unwrap();
+    assert_eq!(environment.get("SSH_AUTH_SOCK").map(String::as_str), Some("/private/session/agent.sock"),
+        "the push would sign in without the session's keys");
+    // A runner started with an agent keeps its own, and one with neither signs in with none.
+    crate::session_agent::fake_for_test(Some("/private/own.sock"), Some("/private/session/agent.sock"));
+    let (_, environment) = runtime.exec.landing_environment(url).await.unwrap();
+    assert_eq!(environment.get("SSH_AUTH_SOCK").map(String::as_str), Some("/private/own.sock"));
+    crate::session_agent::fake_for_test(None, None);
+    let (_, environment) = runtime.exec.landing_environment(url).await.unwrap();
+    assert_eq!(environment.get("SSH_AUTH_SOCK"), None, "no session, no agent");
+}

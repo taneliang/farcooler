@@ -186,6 +186,7 @@ pub(crate) async fn activate(
     let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.gui_domain(),
         install.login_plist_path(), install.login_plist())?;
     let app = app.map(|path| migration_app(path, build)).transpose()?;
+    check_agent_kept(&install)?;
     let links = install.links();
     for (link, binary) in &links {
         check_link(link, &current.join(binary), app.as_deref())?;
@@ -195,6 +196,7 @@ pub(crate) async fn activate(
     } else {
         farcooler_daemon_contracts::paths::ensure_runtime_dir()?
     };
+    check_hooks_kept(&runtime, &current.join(CLI))?;
     // A dry run says to quit an open app rather than stopping there.
     let quit_first = dry_run && app_owns_runtime(&runtime)?;
     if !quit_first {
@@ -546,6 +548,47 @@ fn app_owns_runtime(runtime: &Path) -> std::io::Result<bool> {
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
         Err(err) => Err(err),
     }
+}
+
+/// The app's runner signs in to git over ssh with the login session's agent, which launchd hands its job. The
+/// standalone job gets none and finds the session's itself (`session_agent`, ov-1633). Refused when it couldn't: the
+/// engine's fetches and pushes would lose the keys the app's runner used.
+fn check_agent_kept(install: &Install) -> Fallible {
+    use farcooler_daemon::session_agent;
+    let Some(app) = launch_info(&format!("{}/{APP_LABEL}", install.gui_domain()))? else { return Ok(()) };
+    match agent_refusal(session_agent::from_print(&app, "inherited environment"), session_agent::session()) {
+        Some(why) => Err(why.into()),
+        None => Ok(()),
+    }
+}
+
+/// Why a move would lose the app runner's agent `app`, when the standalone runner would sign in with `found`.
+fn agent_refusal(app: Option<String>, found: Option<String>) -> Option<String> {
+    let app = app?;
+    if found.as_deref() == Some(app.as_str()) { return None; }
+    let found = found.map(|f| format!(" It would use {f} instead.")).unwrap_or_default();
+    Some(format!("The app's runner pushes over ssh with the login session's SSH agent ({app}), and the standalone \
+        runner couldn't find it.{found} Its fetches and pushes would lose those keys, so nothing was changed."))
+}
+
+/// The engine's agents report through hooks the published workflow pins by their bytes, naming the CLI of the runner
+/// that wrote them. Refused when the standalone runner, whose CLI is `cli`, would turn down hooks that steer the
+/// engine today: every step would be refused before it ran, fetches and pushes included (ov-1633).
+fn check_hooks_kept(runtime: &Path, cli: &Path) -> Fallible {
+    match hooks_refusal(&farcooler_daemon::hook_install::moved_runner_refuses(runtime, &cli.to_string_lossy())) {
+        Some(why) => Err(why.into()),
+        None => Ok(()),
+    }
+}
+
+/// Why a move would stop the engine, when the standalone runner would refuse the pinned hooks in `files`.
+fn hooks_refusal(files: &[PathBuf]) -> Option<String> {
+    let first = files.first()?;
+    let more = match files.len() { 1 => String::new(), n => format!(" and {} more", n - 1) };
+    Some(format!("The standalone runner couldn't run the hooks the engine's agents use ({}{more}): they run a CLI that \
+        isn't an installed Far Cooler Canary CLI. Every engine step, fetches and pushes included, would be refused, so \
+        nothing was changed. Keep the app's runner until the published workflow pins hooks from Far Cooler Canary.",
+        first.display()))
 }
 
 fn check_app_stopped(install: &Install, runtime: &Path, migrating: bool) -> Fallible {

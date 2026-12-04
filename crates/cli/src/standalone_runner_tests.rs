@@ -302,3 +302,25 @@ doesn't answer, run this on this Mac:
     // Nothing was written by the report: the background plist is still absent.
     assert!(!install.plist_path().exists());
 }
+
+/// A move keeps the agent the app's runner pushes with, or is refused before anything changes (ov-1633).
+#[test]
+fn ov_1633_a_move_that_would_lose_the_apps_ssh_agent_is_refused() {
+    let agent = || Some("/var/run/com.apple.launchd.x/Listeners".to_string());
+    assert_eq!(agent_refusal(agent(), agent()), None, "the standalone runner finds the same agent");
+    assert_eq!(agent_refusal(None, None), None, "the app's runner had no agent to lose");
+    let lost = agent_refusal(agent(), None).expect("no agent found");
+    assert!(lost.contains("/var/run/com.apple.launchd.x/Listeners") && lost.contains("nothing was changed"), "{lost}");
+    assert!(agent_refusal(agent(), Some("/tmp/other".into())).unwrap().contains("/tmp/other"));
+}
+
+/// A move that would leave the engine's pinned hooks unrunnable is refused, and says which (ov-1633).
+#[test]
+fn ov_1633_a_move_that_would_refuse_the_pinned_hooks_is_refused() {
+    assert_eq!(hooks_refusal(&[]), None);
+    let one = hooks_refusal(&[PathBuf::from("/r/workflow-claude-hooks-0123.json")]).unwrap();
+    assert!(one.contains("/r/workflow-claude-hooks-0123.json") && one.contains("pushes")
+        && one.contains("nothing was changed"), "{one}");
+    let two = hooks_refusal(&[PathBuf::from("/r/a.json"), PathBuf::from("/r/b.json")]).unwrap();
+    assert!(two.contains("/r/a.json and 1 more"), "{two}");
+}

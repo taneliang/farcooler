@@ -67,6 +67,7 @@
    "git_exclude",
    "git_guard",
    "git_launch",
+   "session_agent",
    "git_lfs",
    "git_sandbox",
    "hostwalk",

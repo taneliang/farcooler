@@ -81,7 +81,8 @@ impl Exec {
         pins.push(("core.alternateRefsCommand".into(), "/usr/bin/true".into()));
         let mut extra = std::collections::BTreeMap::new();
         if let (Some(remote), Some(pr)) = (remote, self.coding.as_ref().and_then(|c| c.pull_request.as_ref())) {
-            let (more, env) = super::coding_pr::transport(remote, &pr.gh.argv[0], &pr.gh.environment, std::env::var("SSH_AUTH_SOCK").ok());
+            let agent = if remote.starts_with("ssh://") { crate::session_agent::socket().await } else { None };
+            let (more, env) = super::coding_pr::transport(remote, &pr.gh.argv[0], &pr.gh.environment, agent);
             pins.extend(more.into_iter().map(|(k, v)| (k.into(), v.into())));
             extra = env;
         }
@@ -140,7 +141,9 @@ impl Exec {
         environment.insert("GIT_DIR".into(), private.to_string_lossy().into_owned());
         environment.insert("HOME".into(), self.user_home()?.to_string_lossy().into_owned());
         environment.entry("PATH".into()).or_insert_with(|| crate::landing_templates::GATE_PATH.into());
-        if let Ok(socket) = std::env::var("SSH_AUTH_SOCK") { environment.insert("SSH_AUTH_SOCK".into(), socket); }
+        // The login session's agent when the runner has none of its own: the standalone runner is a launchd job
+        // outside the session, and the app's runner pushed with the keys that agent holds (ov-1633).
+        if let Some(socket) = crate::session_agent::socket().await { environment.insert("SSH_AUTH_SOCK".into(), socket); }
         let program = git.program.to_string_lossy().into_owned();
         let output = tokio::process::Command::new(&program).current_dir(&private).env_clear().envs(&environment)
             .args(["config", "--list", "--show-scope", "--includes"]).stdin(std::process::Stdio::null()).output().await?;
