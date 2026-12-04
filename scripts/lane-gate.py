@@ -124,8 +124,11 @@ SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-
 # What the web job downloads for Linux x86 (wasm-bindgen, binaryen, Chromium),
 # through scripts/gh-download.sh since ov-1030 (curl before it), and the checks
 # that read the dist those builds write (passkey-keep-check and pins-check, dist/version.json).
+# Since ov-1629 the stable build and the browser install run inside
+# scripts/ci-web-bundle-and-browsers.sh, so the step's text names only the script.
+WEB_STABLE_BUNDLE = r"ci-web-bundle-and-browsers\.sh"
 WEB_LINUX_ONLY = re.compile(
-    r"gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
+    rf"{WEB_STABLE_BUNDLE}|gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
 )
 # The web job's csp-check walks, its sleep-check (ov-1530), the runner connect walk that runs the
 # farcooler they build (ov-1621) and what only they need (ov-1508). They match
@@ -291,6 +294,8 @@ def web_asset_skips(steps):
         build = re.search(r'WEB_WASM_DIR=.*?\./build\.sh --channel (stable|canary)\b', step.run)
         if build:
             producers[build.group(1)] = step.skip
+        elif re.search(WEB_STABLE_BUNDLE, step.run):
+            producers["stable"] = step.skip
         if re.search(r'\bnpx wrangler deploy --dry-run\b', step.run):
             channel = "canary" if re.search(r'--env\s+canary\b', step.run) else "stable"
             if producers.get(channel) and not step.skip:
@@ -1728,7 +1733,8 @@ def _self_test():
     # producer cannot supply dist, even if a stale dist happens to exist locally.
     web = plans["web"]
     for channel, flag in (("stable", ""), ("canary", "--env canary")):
-        producers = [s for s in web if f'./build.sh --channel {channel}' in s.run and 'WEB_WASM_DIR=' in s.run]
+        producers = [s for s in web if (f'./build.sh --channel {channel}' in s.run and 'WEB_WASM_DIR=' in s.run)
+                     or (channel == "stable" and re.search(WEB_STABLE_BUNDLE, s.run))]
         consumers = [s for s in web if 'npx wrangler deploy --dry-run' in s.run and (('--env canary' in s.run) == bool(flag))]
         expect(f"{channel} has one CI asset producer and dry-run", (len(producers), len(consumers)), (1, 1))
         if producers and consumers:
