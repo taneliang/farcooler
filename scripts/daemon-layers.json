@@ -236,6 +236,7 @@
    "watch_view"
   ],
   "process": [
+   "boot_session",
    "process_reads"
   ]
  }
