@@ -59,6 +59,7 @@ import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins, type PinRecord, preparePins, type Prepared, savePins } from './pins'
 import { registerDevice } from './sealed'
 import { Reconnector, recheckOnReturn } from './reconnect'
+import { pageLeave, type PageLeave } from './page-leave'
 import { FrontLink } from './front-link'
 import { installSignOut } from './sign-out'
 import { mountWebPush, stopWebPush } from './web-push'
@@ -123,15 +124,15 @@ function nodeKey(seed: Uint8Array): { priv: string; pub: string } | null {
 /// A fresh one, for a browser whose passkey gives no seed.
 const mintNodeKey = () => nodeKey(crypto.getRandomValues(new Uint8Array(32)))!
 
+/// The page's one `pagehide` listener for its links and their connections.
+let leavingPage: PageLeave | null = null
+const pageLeaving = () => (leavingPage ??= pageLeave(window))
+
 /// How this browser finds and dials its runners, for `account`.
 function runnerDialer(account: string, keyLine: () => string): RunnerDialer {
   const call = (route: string, body: unknown, keepalive?: boolean) => relayRaw(route, body, keepalive)
-  /// The page going away, for each dialed connection (ov-1623).
-  const leaving = (listener: (persisted: boolean) => void) => {
-    const hide = (e: PageTransitionEvent) => listener(e.persisted)
-    window.addEventListener('pagehide', hide)
-    return () => window.removeEventListener('pagehide', hide)
-  }
+  /// The page going away, for each dialed connection, after its links (ov-1623).
+  const leaving = pageLeaving().tunnels
   return new RunnerDialer(
     {
       call,
@@ -1362,9 +1363,9 @@ async function boot(): Promise<void> {
   recheckOnReturn(window, document, recheckLink)
   // Leaving the page tells each runner, so its link ends now in the page's
   // word, not 30 s on as a silent socket-close (ov-1623).
-  window.addEventListener('pagehide', e => {
-    link?.leave(e.persisted)
-    for (const rec of others) rec.leave(e.persisted)
+  pageLeaving().links(() => {
+    link?.leave()
+    for (const rec of others) rec.leave()
   })
   const presentRecovery: RecoveryPresenter = async (count, current) => {
     await loadWeb()

@@ -16,6 +16,8 @@
 /// Failures reject with an Error whose message is one of the words copy.ts has
 /// a sentence for.
 
+import { afterMicrotasks } from './page-leave'
+
 /// A dialed connection, as crates/web's SSH client takes it.
 export interface TunnelConn {
   read(): Promise<Uint8Array | null>
@@ -43,7 +45,8 @@ export interface DialDeps {
   call(route: 'rtc/open' | 'rtc/send' | 'rtc/poll', body: Record<string, unknown>, keepalive?: boolean): Promise<{ status: number; body: any }>
   peer(config: RTCConfiguration): RTCPeerConnection
   /// Call `listener` when the page goes away (`pagehide`), with whether it is
-  /// kept in the back-forward cache. Answers a function that stops listening.
+  /// kept in the back-forward cache, after every link has had its say
+  /// (page-leave.ts's `tunnels`). Answers a function that stops listening.
   leaving?(listener: (persisted: boolean) => void): () => void
 }
 
@@ -164,10 +167,11 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
     server.username = ice.username
     server.credential = ice.credential
   }
-  /// Leaving the page ends the session at the runner. Kept in the
-  /// back-forward cache, the page is alive but frozen, so its connection is
-  /// closed too; going for good, the browser tears it down, after the wasm
-  /// client's last word to the runner (reconnect.ts's `leave`) has gone out.
+  /// Leaving the page ends the session at the runner: the relay is told now,
+  /// and the connection closes once the wasm client's last word over it
+  /// (reconnect.ts's `leave`) has had its microtasks (page-leave.ts). The
+  /// close is what the runner hears from a link of any age: the relay drops
+  /// an `end` for a session past its signaling lifetime.
   let unlisten = () => {}
   const pc = deps.peer({ iceServers: [server] })
   const channel = pc.createDataChannel(LABEL)
@@ -224,7 +228,11 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
     },
   }
 
-  unlisten = deps.leaving?.(persisted => (persisted ? conn.close('page-leave') : end('page-leave'))) ?? unlisten
+  unlisten =
+    deps.leaving?.(() => {
+      end('page-leave')
+      afterMicrotasks(() => conn.close('page-leave'))
+    }) ?? unlisten
 
   return await new Promise<RunnerConn>((resolve, reject) => {
     /// Null while dialing, then when the channel opened.

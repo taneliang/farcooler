@@ -33,6 +33,8 @@
 ///   socket-close when ICE gives up on a page that stopped answering
 ///   (ov-1623).
 
+import { afterMicrotasks } from './page-leave'
+
 /// How long a tunnel dialed ahead of the click is kept.
 export const PREDIAL_MAX_AGE_MS = 30_000
 
@@ -172,18 +174,17 @@ export class Reconnector<R extends Linked, C> {
     this.release(saying ? GOODBYE_MS : 0, cause)
   }
 
-  /// The page is going away (`pagehide`; `persisted` when the browser keeps
-  /// it in the back-forward cache). The runner is told, over the link, and
-  /// the link is let go: a page going for good leaves the closing to the
-  /// browser, after this word has had the microtasks it needs to go out (the
-  /// tunnel has told the relay already); a cached page closes it now, since
-  /// it would hang frozen. A cached page that comes back dials ahead and
-  /// shows Reconnect.
-  leave(persisted: boolean): void {
+  /// The page is going away (`pagehide`, kept in the back-forward cache or
+  /// not). The runner is told, over the link, and
+  /// the link is closed once that word has had the microtasks it needs to go
+  /// out (page-leave.ts): the close is what reaches the runner from a link of
+  /// any age, where the relay's `end` stops at its signaling session. A
+  /// cached page that comes back dials ahead and shows Reconnect.
+  leave(): void {
     if (this.stopped) return
     const ahead = this.ahead
     this.ahead = null
-    if (persisted) void ahead?.conn.then(conn => conn && this.deps.discard(conn, 'page-leave'))
+    void ahead?.conn.then(conn => conn && this.deps.discard(conn, 'page-leave'))
     const runner = this.runner
     if (!runner || this.gone.has(runner)) return
     this.generation++
@@ -191,11 +192,10 @@ export class Reconnector<R extends Linked, C> {
     if (!this.signedOut) this.deps.log(endedLine('page-leave', runner.ending('page-leave')))
     this.lastEnded = 'page-leave'
     this.left = true
-    if (persisted) this.release(0, 'page-leave')
-    else {
-      this.runner = null
-      this.activeTunnel = null
-    }
+    const tunnel = this.activeTunnel
+    this.runner = null
+    this.activeTunnel = null
+    if (tunnel !== null) afterMicrotasks(() => this.deps.discard(tunnel, 'page-leave'))
     this.set({ kind: 'reconnecting', tunnel: 'dialing' })
   }
 

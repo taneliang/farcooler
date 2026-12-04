@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LEAVE_HOPS } from '../src/client/page-leave'
 import { ANSWER_WAIT_MS, CHUNK, dial, OPEN_WAIT_MS, pathOf, UPGRADE_MS } from '../src/client/tunnel'
 
 const SESSION = '0123456789abcdef0123456789abcdef'
@@ -381,21 +382,44 @@ describe('the stream', () => {
     expect(hides.size).toBe(0)
   })
 
-  it('tells the runner when the page goes away, and leaves the connection to the browser', async () => {
+  it('tells the relay when the page goes away, then closes the connection once the link has had its say', async () => {
     const { conn, channel, peer, relay, hide, hides } = await connected()
     hide(false)
-    await settle()
     expect(relay.sent().filter(m => m.type === 'end')).toEqual([{ session: SESSION, type: 'end', reason: 'page-leave' }])
     // The wasm client's own last word still has the channel to go out on.
     expect(channel.closed).toBe(false)
     expect(peer().closed).toBe(false)
     expect(hides.size).toBe(0)
+    // Closed within microtasks, not a task: an unloading page runs no more.
+    for (let i = 0; i < LEAVE_HOPS + 4; i++) await Promise.resolve()
+    expect(channel.closed).toBe(true)
+    expect(peer().closed).toBe(true)
     conn.close()
-    await settle()
     expect(relay.sent().filter(m => m.type === 'end')).toHaveLength(1)
   })
 
-  it('closes the connection of a page kept in the back-forward cache', async () => {
+  // ov-1623 send-back: the relay drops an `end` for a session past its
+  // signaling lifetime (services/relay/src/signal.ts: 5 min after the last
+  // message, 10 at most), answering 404. The usual case, a tab closed after
+  // long use, then reached the runner only by ICE giving up 30 s on. The
+  // close, a DTLS close_notify, reaches it whatever the link's age; the door
+  // logs it as peer_closed (crates/rtc/tests/a_page_that_leaves.rs).
+  it('closes a link older than its relay session when the page goes away, though the relay drops the word', async () => {
+    const relay = fakeRelay({ send: m => (m.type === 'end' ? { status: 404, body: { error: 'no_session' } } : { status: 200, body: { ok: true } }) })
+    const t = start(relay)
+    await settle()
+    t.relay.say({ type: 'answer', sdp: 'v=0 answer' })
+    await settle()
+    t.peer().channels[0]!.open()
+    await t.dialing
+    await vi.advanceTimersByTimeAsync(30 * 60_000)
+    t.hide(false)
+    for (let i = 0; i < LEAVE_HOPS + 4; i++) await Promise.resolve()
+    expect(t.peer().channels[0]!.closed).toBe(true)
+    expect(t.peer().closed).toBe(true)
+  })
+
+  it('closes the connection of a page kept in the back-forward cache, the same way', async () => {
     const { channel, peer, relay, hide } = await connected()
     hide(true)
     await settle()

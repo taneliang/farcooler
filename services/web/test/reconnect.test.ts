@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   type Deps, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, Reconnector, Replacement, firstOpening, paneOutput, recheckOnReturn,
 } from '../src/client/reconnect'
+import { LEAVE_HOPS } from '../src/client/page-leave'
 
 class Runner implements Linked {
   freed = false
@@ -374,15 +375,24 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
     expect(u.log).toContain('discard tunnel 0')
   })
 
-  it('tells the runner the page is leaving, and leaves a page that goes for good to the browser', async () => {
+  // ov-1623 send-back: a page left the closing to the browser, which tears an
+  // unloading page's connection down without a goodbye, and the relay's
+  // `end` is dropped for a link past its signaling session (5-10 min). The
+  // runner then waited out ICE's 30 s consent check for any older link.
+  it('tells the runner the page is leaving, then closes the link itself once the word is out', async () => {
     const t = rig()
     const first = await t.link.open('tunnel 0')
-    t.link.leave(false)
+    t.link.leave()
     expect(first.said.at(-1)).toBe('ending page-leave')
     expect(t.ended()).toEqual(['far cooler: link ended cause=page-leave idle_ms=3100'])
-    // The word needs the link a moment longer than this call; unloading the
-    // page ends it, and the tunnel has told the relay already.
+    // Not yet: the wasm client's word needs its microtasks to reach the
+    // channel first.
     expect(t.log.filter(l => l.startsWith('discard'))).toEqual([])
+    for (let i = 0; i < LEAVE_HOPS - 1; i++) await Promise.resolve()
+    expect(t.log.filter(l => l.startsWith('discard'))).toEqual([])
+    // Then closed, without a task: an unloading page runs no more of those.
+    for (let i = 0; i < 4; i++) await Promise.resolve()
+    expect(t.log.filter(l => l.startsWith('discard'))).toEqual(['discard tunnel 0 page-leave'])
     expect(t.link.current).toBeNull()
     expect(t.link.hasLost(first)).toBe(true)
     first.onLost('socket-close', 0)
@@ -393,8 +403,9 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
   it('closes the link of a page kept in the back-forward cache, and dials ahead when it comes back', async () => {
     const t = rig()
     const first = await t.link.open('tunnel 0')
-    t.link.leave(true)
+    t.link.leave()
     expect(first.said.at(-1)).toBe('ending page-leave')
+    await t.settle()
     expect(t.log).toContain('discard tunnel 0 page-leave')
     expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'dialing' })
     expect(t.log).not.toContain('dial 1')
@@ -410,8 +421,9 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
     const t = rig()
     const first = await t.link.open('tunnel 0')
     t.link.signingOut()
-    t.link.leave(true)
+    t.link.leave()
     expect(first.said).not.toContain('ending page-leave')
+    await t.settle()
     expect(t.log).toContain('discard tunnel 0 page-leave')
   })
 })
