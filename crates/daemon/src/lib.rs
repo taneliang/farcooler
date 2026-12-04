@@ -18,6 +18,7 @@ pub mod agent_supervisor;
 pub mod chat_migration;
 pub mod allowlist;
 pub(crate) mod beneath;
+pub(crate) mod boot_session;
 mod check_in_target;
 pub mod change_set;
 pub mod claims;

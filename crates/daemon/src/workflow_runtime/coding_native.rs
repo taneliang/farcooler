@@ -645,6 +645,8 @@ impl Exec {
         let pane = panes.iter().find(|p| p.terminal_id == id && p.pane_id == window.pane_id)
             .ok_or(Error::Refused("native PTY tags missing"))?;
         let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.pane_id.clone(), tty: pane.tty.clone(), hold: true, supervisor: None };
+        // Beside the owner, not in it: an earlier engine refuses an owner with a field it doesn't know (ov-1620).
+        if let Some(boot) = self.boot() { durable(&self.native_path(binding, "boot"), &serde_json::to_vec(&boot.id)?)?; }
         durable(&self.native_path(binding, "owner"), &serde_json::to_vec(&owner)?)?;
         // Subscribe before releasing the launch barrier. Share the watcher's fanout, so watching
         // cannot replace our pipe and screen clears cannot erase the process's earlier output.
@@ -859,7 +861,47 @@ impl Exec {
         if owner.binding != *binding || owner.terminal != terminal(binding) || owner.tty.is_empty() {
             return Err(Error::Refused("foreign interrupted native owner"));
         }
+        self.forget_hold_of_earlier_boot(&owner)?;
         Ok(Some(owner))
+    }
+
+    /// The machine's running boot (ov-1620), or a test's stand-in for it.
+    pub(super) fn boot(&self) -> Option<crate::boot_session::Boot> {
+        #[cfg(test)]
+        if let Some(boot) = &self.boot { return Some(boot.clone()); }
+        crate::boot_session::current()
+    }
+    /// Whether the machine has started again since this step's agent was let out (ov-1620). Its launch kept the
+    /// boot's name beside its owner. An owner launched before that was kept is dated instead: written before this
+    /// boot started, it was written in an earlier one. Unknown is never an earlier boot.
+    fn launched_in_earlier_boot(&self, binding: &Binding) -> Result<bool> {
+        let Some(boot) = self.boot() else { return Ok(false) };
+        match self.bytes(&self.native_path(binding, "boot")) {
+            Ok(raw) => return Ok(serde_json::from_slice::<String>(&raw)? != boot.id),
+            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        match std::fs::metadata(self.native_path(binding, "owner")).and_then(|meta| meta.modified()) {
+            Ok(written) => Ok(written < boot.started),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+    /// A hold that is killed leaves its socket behind, answering nothing, and proves nothing ended: something its
+    /// agent started outside its group can still run (ov-1330). A reboot leaves the same socket, but a reboot ends
+    /// every process the last boot had, the agent's and those alike. So the socket of a hold launched in an earlier
+    /// boot is removed, as the hold removes its own once nothing of its agent is alive, and from then on the hold
+    /// reads as gone: the step settles, and can be retried or cancelled, without anyone resolving it (ov-1620).
+    fn forget_hold_of_earlier_boot(&self, owner: &NativeOwner) -> Result<()> {
+        if !owner.hold { return Ok(()); }
+        let socket = self.native_hold_socket(&owner.binding);
+        if !socket.try_exists()? || !self.launched_in_earlier_boot(&owner.binding)? { return Ok(()); }
+        tracing::info!(effect = %owner.binding.effect.id, "the machine restarted since this agent was launched, so its hold has exited");
+        match std::fs::remove_file(&socket) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// For the orchestrator's resolve (ov-1301): `None` when nothing of this native agent runs (its pane is gone or
@@ -921,6 +963,10 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "coding_native_recovery_tests.rs"]
 mod recovery_tests;
+
+#[cfg(test)]
+#[path = "coding_native_reboot_tests.rs"]
+mod reboot_tests;
 
 #[cfg(test)]
 #[path = "coding_native_quiesce_tests.rs"]

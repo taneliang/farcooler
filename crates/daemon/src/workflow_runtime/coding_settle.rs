@@ -110,12 +110,13 @@ impl Runtime {
             _ => stored,
         };
         let build = provision.effect.kind == EffectKind::Execute(StageKind::Build);
+        let review = provision.effect.kind == EffectKind::Execute(StageKind::Review(Reviewer::Agent));
         if !build && item.phase != Phase::Uncertain {
             return Err(refused(format!("{item_id} isn't uncertain, so there is nothing to resolve.")));
         }
-        if provision.effect.kind != EffectKind::Execute(StageKind::Provision) && !build {
-            return Err(refused(format!("Only a build, or a step that makes a run's worktree, can be resolved this way; \
-                {item_id}'s uncertain step is neither.")));
+        if provision.effect.kind != EffectKind::Execute(StageKind::Provision) && !build && !review {
+            return Err(refused(format!("Only a build, an agent's review, or a step that makes a run's worktree, can be \
+                resolved this way; {item_id}'s uncertain step is none of these.")));
         }
         let exec = self.settlement_exec(item)?;
         let base = exec.item_base(workspace, &provision.effect)?;
@@ -125,6 +126,9 @@ impl Runtime {
             let active = self.activities.lock().map_err(|_| Error::Refused("execution observations unavailable"))?
                 .contains_key(&(workspace.into(), binding.effect.id.clone()));
             exec.resolve_build(item_id, &binding, item.phase == Phase::Uncertain, active).await?;
+        } else if review {
+            self.refuse_active_probe(workspace, &provision.effect)?;
+            exec.resolve_review(item_id, &binding).await?;
         } else {
             self.refuse_active_probe(workspace, &provision.effect)?;
             exec.check_provision(&binding, false).await?;
@@ -288,6 +292,22 @@ impl Exec {
         }
         self.check_build(item_id, binding, "the orchestrator resolved it").await?;
         Ok(())
+    }
+
+    /// An agent's review settles as a restart settles it: from its saved result, or, once nothing of its agent is
+    /// running, as interrupted, so the step runs again. It never passes on a guess (ov-1620).
+    async fn resolve_review(&self, item_id: &str, binding: &Binding) -> Result<()> {
+        let refused = |sentence: String| Error::Domain(farcooler_core::DomainError::refused(sentence));
+        if !self.is_native_agent(binding) {
+            return Err(refused(format!("{item_id}'s review didn't run as an agent, so there is nothing to resolve.")));
+        }
+        match self.reconcile_coding(binding).await {
+            Ok(Outcome::Uncertain) => Err(refused(format!("{item_id} can't be resolved yet: its review's result could not be verified."))),
+            Ok(_) => Ok(()),
+            Err(Error::NativeLeftovers(reason)) => Err(refused(format!("{item_id} can't be resolved yet: {reason}"))),
+            Err(Error::Refused(reason)) => Err(refused(format!("{item_id} can't be resolved yet: {reason}."))),
+            Err(error) => Err(error),
+        }
     }
 
     async fn check_build(&self, item_id: &str, binding: &Binding, checked: &str) -> Result<Outcome> {

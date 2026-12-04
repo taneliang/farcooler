@@ -192,6 +192,7 @@ impl Exec {
             }
         }
         if owner.hold {
+            self.forget_hold_of_earlier_boot(owner)?;
             let socket = self.native_hold_socket(&owner.binding);
             let mut answer = native_hold::ask(&socket, if cancelled.is_some() { "end-now" } else { "end" }, END_WAIT).await;
             if answer == Answer::Said("unknown".into()) && cancelled.is_some() {
