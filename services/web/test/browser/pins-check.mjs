@@ -186,6 +186,8 @@ try {
     await A.page.goto(origin)
     await statusSays(A.page, 'Make a passkey')
     await A.page.click('#status-action')
+    await statusSays(A.page, 'Select Register This Browser')
+    await A.page.click('#status-action')
     await A.page.waitForSelector('#enroll:not([hidden]), #runner-add:not([hidden])', { timeout: 60_000 })
     if (await A.page.locator('#runner-add:not([hidden])').count()) await A.page.click('#join-from-device')
     await A.page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 60_000 })

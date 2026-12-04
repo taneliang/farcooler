@@ -12,8 +12,8 @@
 ///    key pinned, lists its terminals and attaches the one picked.
 ///
 /// The SSH key is a passkey (ov-767). Safari shows a passkey prompt only
-/// from a click, so every prompt here follows a button: Make Passkey before
-/// the code, Connect before each sign-in, and Use Passkey if the browser
+/// from a click, so every prompt here follows a button: Make Passkey, then
+/// Register This Browser before the code, Connect before each sign-in, and Use Passkey if the browser
 /// refused to prompt because that click was too long ago (the dial and the
 /// SSH handshake come between). Each connection costs one touch.
 ///
@@ -26,7 +26,7 @@ import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
 
-import { approvalFailure, connectFailure, needsYouFailure, registerFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
+import { approvalFailure, connectFailure, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
 import { type BoardView, buttonsFor, countLabel, countOf, isCounted, pageTitle } from './needs'
@@ -48,6 +48,7 @@ import { useConversationWords } from './chat-copy'
 import { askToUsePasskey } from './passkey-prompt'
 import { scan } from './qr'
 import { drawUnenrolled } from './add-runner'
+import { thisDevice } from './device-name'
 import { connectScreen } from './connect'
 import { enrollingScreens } from './enrolling'
 import { say } from './say'
@@ -59,6 +60,7 @@ import { WorkspacePanes } from './workspace-panes'
 import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins } from './pins'
 import { registerDevice } from './sealed'
+import { registerScreen } from './register-screen'
 import { Reconnector, recheckOnReturn } from './reconnect'
 import { pageLeave, type PageLeave } from './page-leave'
 import { FrontLink } from './front-link'
@@ -150,14 +152,6 @@ function runnerDialer(account: string, keyLine: () => string): RunnerDialer {
     account,
     keyLine,
   )
-}
-
-/// What this browser calls itself on the phone's confirmation screen.
-function deviceName(): string {
-  const ua = navigator.userAgent
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
-  const os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Computer'
-  return `${browser} on ${os}`
 }
 
 // MARK: The sealed copy
@@ -376,39 +370,38 @@ function keyLineOf(passkey: Passkey): string {
 // MARK: Registering
 
 /// Put this browser's passkey on the account's device list, where it is one
-/// of the account's devices at once (ov-771, ov-1601). One touch. Tried as soon
-/// as it is needed; if the browser refuses to prompt without a click (Safari),
-/// a button asks for the click.
+/// of the account's devices at once (ov-771, ov-1601). One touch, asked only
+/// from the button on the page that says so (register-screen.ts, ov-1616).
 async function register(session: Session): Promise<void> {
   const { device } = session
   const passkey = device.passkey as Passkey
   const rp = rpId()
-  status('Adding this browser to your account…', 'Touch your passkey if your browser asks.')
-  const done = await registerDevice(
-    {
-      call: relayRaw,
-      sign: data => signed(session, assertWith(passkey, rp, data)),
-      data: registrationData,
-      proof: (account, challenge, keyLine, signed) =>
-        registrationProof(account, challenge, keyLine, new Uint8Array(signed.authenticatorData), new Uint8Array(signed.clientDataJSON), new Uint8Array(signed.signature)),
+  registerScreen({
+    status,
+    attempt: () => registerDevice(
+      {
+        call: relayRaw,
+        sign: data => signed(session, assertWith(passkey, rp, data)),
+        data: registrationData,
+        proof: (account, challenge, keyLine, signed) =>
+          registrationProof(account, challenge, keyLine, new Uint8Array(signed.authenticatorData), new Uint8Array(signed.clientDataJSON), new Uint8Array(signed.signature)),
+      },
+      device.account,
+      session.keyLine,
+      thisDevice(),
+    ),
+    registered: async () => {
+      device.registered = true
+      await saveDevice(device)
+      await keepCopy(session)
+      void firstScreen(session)
     },
-    device.account,
-    session.keyLine,
-    deviceName(),
-  )
-  if (!done.ok) {
-    status('Add this browser to your account', registerFailure(done.word), { label: 'Register This Browser', run: () => void register(session) })
-    return
-  }
-  device.registered = true
-  await saveDevice(device)
-  await keepCopy(session)
-  void firstScreen(session)
+  })
 }
 
 // MARK: Enrolling
 
-const { firstScreen, addRunner, enroll, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, relayRaw, deviceName, register, work, keepCopy, vouch })
+const { firstScreen, addRunner, enroll, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, relayRaw, deviceName: thisDevice, register, work, keepCopy, vouch })
 
 // MARK: Vouching for pins
 
@@ -1414,7 +1407,12 @@ async function start(watch: StartWatch): Promise<void> {
     passkeyDevices: passkeyDevices(me?.devices),
   }
   signedIn = session
-  mountWebPush($<HTMLButtonElement>('web-push'), $('web-push-note'))
+  mountWebPush($<HTMLButtonElement>('web-push'), $('web-push-note'), {
+    box: $('notify-invite'),
+    words: $('notify-words'),
+    accept: $<HTMLButtonElement>('notify-on'),
+    dismiss: $<HTMLButtonElement>('notify-later'),
+  })
   // Nothing kept here, as after the browser cleared this site's storage: the
   // account's sealed copies, if it has any, bring it back with one touch.
   // And its pin statements: the way back for a passkey without PRF (ov-1597).

@@ -21,7 +21,33 @@ export async function stopWebPush(): Promise<void> {
   await configure('remove', { endpoint: kept.endpoint })
 }
 
-export function mountWebPush(button: HTMLButtonElement, note: HTMLElement): void {
+/// The one step a Home Screen app offers on its first open (ov-1614): iOS
+/// shows its Allow prompt only after a tap, and the Web Push button sits in
+/// the account footer, where nobody looks.
+export interface Invite {
+  box: HTMLElement
+  words: HTMLElement
+  accept: HTMLButtonElement
+  dismiss: HTMLButtonElement
+}
+
+/// Whether the step was answered, kept in this app's own storage. Unreadable
+/// storage offers it again rather than never.
+const ANSWERED = 'fc-notify-answered'
+function answered(): boolean {
+  try { return localStorage.getItem(ANSWERED) !== null } catch { return false }
+}
+function remember(): void {
+  try { localStorage.setItem(ANSWERED, '1') } catch {}
+}
+
+/// `navigator.standalone` is iOS's alone: true in a Home Screen web app.
+const onHomeScreen = () => (navigator as Navigator & { standalone?: boolean }).standalone === true
+
+const DENIED = 'Notifications are off for Far Cooler. To get them, allow notifications for Far Cooler in Settings.' // platform copy: iOS's own notification permission (ov-1614)
+const FAILED = 'Far Cooler couldn’t turn on notifications. Try again.' // platform copy: this browser's push subscription (ov-1614)
+
+export function mountWebPush(button: HTMLButtonElement, note: HTMLElement, invite?: Invite): void {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return
   void prepare().catch(() => {})
 
@@ -38,6 +64,30 @@ export function mountWebPush(button: HTMLButtonElement, note: HTMLElement): void
     const draw = () => button.setAttribute('aria-pressed', String(Boolean(kept)))
     draw()
     button.hidden = false
+    /// Ask to be allowed, then subscribe. The ask comes before anything is
+    /// awaited: iOS shows its prompt only from the tap itself.
+    async function turnOn(): Promise<NotificationPermission> {
+      if (!key || !registration) throw new Error()
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') return permission
+      // subscribe() can return the old endpoint, which may still belong
+      // to the previous account. Replace it before registering again.
+      if (stale) {
+        await stale.unsubscribe()
+        stale = null
+      }
+      const fresh = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+      try {
+        const added = await configure('add', { endpoint: fresh.endpoint })
+        if (added.status !== 200) throw new Error()
+        kept = fresh
+      } catch (error) {
+        await fresh.unsubscribe()
+        throw error
+      }
+      if (invite) invite.box.hidden = true
+      return permission
+    }
     button.onclick = async () => {
       button.disabled = true
       note.hidden = true
@@ -46,22 +96,7 @@ export function mountWebPush(button: HTMLButtonElement, note: HTMLElement): void
           await stopWebPush()
           kept = null
         } else if (key && registration) {
-          if (await Notification.requestPermission() !== 'granted') throw new Error()
-          // subscribe() can return the old endpoint, which may still belong
-          // to the previous account. Replace it before registering again.
-          if (stale) {
-            await stale.unsubscribe()
-            stale = null
-          }
-          const fresh = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
-          try {
-            const added = await configure('add', { endpoint: fresh.endpoint })
-            if (added.status !== 200) throw new Error()
-            kept = fresh
-          } catch (error) {
-            await fresh.unsubscribe()
-            throw error
-          }
+          if (await turnOn() !== 'granted') throw new Error()
         }
       } catch {
         note.hidden = false
@@ -71,5 +106,34 @@ export function mountWebPush(button: HTMLButtonElement, note: HTMLElement): void
         button.disabled = false
       }
     }
+    if (invite && key && !kept && onHomeScreen() && Notification.permission === 'default' && !answered()) offer(invite, turnOn, draw)
   }
+}
+
+function offer(invite: Invite, turnOn: () => Promise<NotificationPermission>, draw: () => void): void {
+  const { box, words, accept, dismiss } = invite
+  dismiss.onclick = () => {
+    remember()
+    box.hidden = true
+  }
+  accept.onclick = async () => {
+    accept.disabled = true
+    try {
+      const permission = await turnOn()
+      if (permission === 'granted') remember()
+      // iOS asks once: after a no, only Settings can change it.
+      if (permission === 'denied') {
+        remember()
+        words.textContent = DENIED
+        accept.hidden = true
+        dismiss.textContent = 'OK'
+      }
+    } catch {
+      words.textContent = FAILED
+    } finally {
+      draw()
+      accept.disabled = false
+    }
+  }
+  box.hidden = false
 }

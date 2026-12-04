@@ -235,7 +235,6 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     waitingOn('device')
     adding++
     if (!device.registered) {
-      // Tried without a click first; a refusal to prompt becomes a button.
       await register(session)
       return
     }
@@ -329,6 +328,9 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     $('compare-title').textContent = words.title
     $('compare-detail').textContent = words.detail
     $('compare-code').textContent = opened.code
+    // They Match asks for the touch that vouches for the runners (vouch.ts),
+    // so the page says so first (ov-1616). A teammate's is asked at Join.
+    $('compare-passkey').hidden = !!opened.granted_by || !asksPasskey(session, opened.runners)
     show('compare')
     // Nothing was kept on a mismatch and the code is still unanswered: the QR
     // reply and a later sealed one still work.
@@ -403,6 +405,12 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     void work(session)
   }
 
+  /// Whether keeping `runners` asks for a touch: the passkey vouches for the
+  /// ones this browser can dial (pins.ts `preparePins`).
+  function asksPasskey(session: S, runners: Granted[]): boolean {
+    return mergeRunners(session.device.runners ?? [], runners).some(r => r.why === '')
+  }
+
   /// The pin times `device` keeps once `runners` are kept: a host key it
   /// didn't hold for a runner is pinned `now`, one it did keeps its time.
   function pinTimes(device: Device, runners: Granted[], now: number): Record<string, number> {
@@ -437,6 +445,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
           })
         : []),
     )
+    $('join-passkey').hidden = !asksPasskey(session, runners)
     show('join')
     $<HTMLButtonElement>('join-yes').onclick = async () => {
       const signing = vouched.sign()

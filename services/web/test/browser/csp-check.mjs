@@ -699,6 +699,9 @@ const enrolling = async page => {
 async function makePasskey(page, toDevice = true) {
   await statusSays(page, 'Make a passkey')
   await page.click('#status-action')
+  // Register This Browser: the passkey is asked only from its button (ov-1616).
+  await statusSays(page, 'Select Register This Browser')
+  await page.click('#status-action')
   if (!toDevice) return void (await page.waitForSelector('#runner-add:not([hidden])', { timeout: 120_000 }))
   await enrolling(page)
 }

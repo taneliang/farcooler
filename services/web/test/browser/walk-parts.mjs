@@ -157,12 +157,20 @@ export const SCREEN_WITHIN_MS = 30_000
 export const statusSays = (page, text, timeout = SCREEN_WITHIN_MS) =>
   page.waitForFunction(t => !document.getElementById('status')?.hidden && document.getElementById('status')?.textContent?.includes(t), text, { timeout })
 
+/// Register This Browser, from the page that says what it asks for: the
+/// passkey is asked only from its button (ov-1616).
+export async function registerBrowser(page, timeout = SCREEN_WITHIN_MS) {
+  await statusSays(page, 'Select Register This Browser', timeout)
+  await page.click('#status-action')
+}
+
 /// From a browser with nothing kept to one that holds `studio`: make the
 /// passkey, take the offer its screen shows, enroll that key on the sshd and
 /// the relay, and write the runner into the device as a taken reply would.
 export async function enroll(page, { sshd, rtc, me }) {
   await statusSays(page, 'Make a passkey')
   await page.click('#status-action')
+  await registerBrowser(page)
   // A new browser opens on Add Runner (ov-1490). The offer this check enrolls
   // comes from the screen that waits for another device.
   await page.waitForSelector('#runner-add:not([hidden])', { timeout: SCREEN_WITHIN_MS })

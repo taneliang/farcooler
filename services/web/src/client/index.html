@@ -30,6 +30,11 @@
   <span>A newer version of Far Cooler is ready.</span>
   <button id="reload" type="button">Reload</button>
 </div>
+<div class="update notify" id="notify-invite" role="status" hidden>
+  <span id="notify-words">Get a notification when an agent needs you.</span>
+  <button class="prominent" id="notify-on" type="button">Turn On Notifications</button>
+  <button class="quiet" id="notify-later" type="button">Not Now</button>
+</div>
 <div class="update" id="copy-note" role="status" hidden>
   <span id="copy-note-text"></span>
   <button id="copy-note-close" type="button">OK</button>
@@ -153,6 +158,7 @@
     <h1 id="compare-title">Does your other device show this code?</h1>
     <p id="compare-detail">Your other device sent its answer. Check that the code on its screen is the one below before you continue.</p>
     <p class="compare-code" id="compare-code" aria-live="polite"></p>
+    <p id="compare-passkey" hidden>Selecting They Match also asks for your passkey.</p>
     <div class="actions centered">
       <button class="primary" id="compare-yes" type="button">They Match</button>
       <button class="quiet" id="compare-no" type="button">They Don’t Match</button>
@@ -163,6 +169,7 @@
     <h1 id="join-title"></h1>
     <p id="join-detail"></p>
     <ul class="join-runners" id="join-runners"></ul>
+    <p id="join-passkey" hidden>Selecting Join also asks for your passkey.</p>
     <div class="actions centered">
       <button class="primary" id="join-yes" type="button">Join</button>
       <button class="quiet" id="join-no" type="button">Cancel</button>
