@@ -1,16 +1,19 @@
+use std::path::PathBuf;
+
 use super::{Path, hook_command, parse_hooks_file, entry_runs};
 
 /// Read-only native-host lifecycle, active-steering and mid-turn context check.
 /// Other pinned user hooks/settings need not be ours; no merge is performed.
 pub(crate) fn native_completion_targets(text: &str, agent: &str, socket: &Path) -> bool {
-    native_completion_targets_for(text, agent, socket, &super::binary_path())
+    native_completion_targets_for(text, agent, socket, &super::binary_path(), &installed_clis_of_this_channel())
 }
 
 /// `native_completion_targets` as a runner whose own CLI is `ours` reads it: what the standalone runner a move
-/// installs will accept, asked before the move (`moved_runner_refuses`).
-fn native_completion_targets_for(text: &str, agent: &str, socket: &Path, ours: &str) -> bool {
+/// installs will accept, asked before the move (`moved_runner_refuses`). `installed` is this channel's known install
+/// locations of its CLI (`installed_clis_of_this_channel`).
+fn native_completion_targets_for(text: &str, agent: &str, socket: &Path, ours: &str, installed: &[PathBuf]) -> bool {
     let Some(mut value) = parse_hooks_file(text) else { return false };
-    through_this_cli(&mut value, socket, ours, &super::binary_path());
+    through_this_cli(&mut value, socket, ours, installed, &super::binary_path());
     if agent == "claude" && value.get("disableAllHooks").is_some_and(|v| v != false) { return false; }
     let events: &[(&str, bool)] = match agent {
         "claude" => &[("UserPromptSubmit", false), ("Stop", false), ("PreToolUse", true)],
@@ -37,9 +40,9 @@ fn native_completion_targets_for(text: &str, agent: &str, socket: &Path, ours: &
     })
 }
 
-/// `value` with every command of ours that reports to this `socket` and runs `ours` (the runner's own CLI) or another
-/// installed CLI of this channel rewritten to run `here`, the CLI `hook_command` names, so the exact comparison that
-/// follows reads them as this runner's (ov-1633).
+/// `value` with every command of ours that reports to this `socket` and runs `ours` (the runner's own CLI) or the CLI at
+/// one of this channel's known install locations (`installed`) rewritten to run `here`, the CLI `hook_command` names,
+/// so the exact comparison that follows reads them as this runner's (ov-1633).
 ///
 /// The published workflow pins its hooks by their bytes, and those name the CLI of the runner that wrote them. A move
 /// from the app's runner to the standalone one changes that path while the socket stays: the pinned hooks still run
@@ -47,7 +50,11 @@ fn native_completion_targets_for(text: &str, agent: &str, socket: &Path, ours: &
 /// on Dec 4 was refused (`native Claude hooks need prompt, stop, and synchronous gating PreToolUse`), ov-1625's push
 /// and ov-1626's base fetch included, before git ever ran. Every other part of the check (events, gating, matcher,
 /// timeout, socket) is unchanged, and once the CLI a hook names is gone it is refused again, since it would run nothing.
-fn through_this_cli(value: &mut serde_json::Value, socket: &Path, ours: &str, here: &str) {
+///
+/// Only those exact locations, never any file with the CLI's name: the gating PreToolUse hook is what makes an agent's
+/// tools wait for Far Cooler, so a CLI an agent could write (`<worktree>/tools/farcooler-canary … --gating`) would hand
+/// that agent the gate.
+fn through_this_cli(value: &mut serde_json::Value, socket: &Path, ours: &str, installed: &[PathBuf], here: &str) {
     fn strings<'a>(value: &'a mut serde_json::Value, out: &mut Vec<&'a mut String>) {
         match value {
             serde_json::Value::String(s) => out.push(s),
@@ -63,23 +70,42 @@ fn through_this_cli(value: &mut serde_json::Value, socket: &Path, ours: &str, he
     for command in commands {
         let Some(parsed) = super::parse_our_command(command) else { continue };
         if parsed.socket != socket || parsed.binary == here || !command.starts_with(&parsed.rendered) { continue; }
-        if parsed.binary != ours && !installed_cli_of_this_channel(Path::new(&parsed.binary)) { continue; }
+        let installed_here = installed.iter().any(|cli| cli.as_path() == Path::new(&parsed.binary) && cli.is_file());
+        if parsed.binary != ours && !installed_here { continue; }
         let from = format!("{} hook ", crate::service::shell_quote(&parsed.binary));
         if let Some(rest) = command.strip_prefix(&from) { *command = format!("{to}{rest}"); }
     }
 }
 
-/// An absolute path to a file named as this channel's CLI.
-fn installed_cli_of_this_channel(path: &Path) -> bool {
-    path.is_absolute() && path.is_file() && path.file_name().and_then(|n| n.to_str())
-        .is_some_and(|name| farcooler_protocol::CHANNEL.cli_binary_candidates().contains(&name))
+/// Where this channel installs its CLI on this account: the Canary app bundle's CLI in /Applications and the
+/// standalone runner's `current/` CLI. Only canary has a standalone runner, so every other channel has none and reads
+/// pinned hooks exactly, as before ov-1633. The standalone install records no app path (`--migrate-app` checks the one
+/// it is given and keeps nothing), so the app is the one in /Applications.
+fn installed_clis_of_this_channel() -> Vec<PathBuf> {
+    if farcooler_protocol::CHANNEL != farcooler_protocol::Channel::Canary { return Vec::new() }
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
+    let Some(home) = home else { return Vec::new() };
+    canary_clis(Path::new("/Applications"), &home)
+}
+
+/// The Canary CLIs under `applications` and `home`.
+fn canary_clis(applications: &Path, home: &Path) -> Vec<PathBuf> {
+    vec![
+        applications.join("Far Cooler Canary.app/Contents/Resources/farcooler"),
+        farcooler_daemon_contracts::standalone_macos::install_root(home).join("current/farcooler-canary"),
+    ]
 }
 
 /// The engine's own hook files under the runtime root `root` (`workflow-claude-hooks*.json`,
 /// `workflow-codex-hooks*.json`) that steer the engine's agents today and that a runner whose own CLI is `cli` would
 /// refuse: after a move to it, every step of a workflow that pins one, pushes included, would be refused before it
 /// ran (ov-1633). A file that steers nothing today is not the move's to lose.
-pub fn moved_runner_refuses(root: &Path, cli: &str) -> Vec<std::path::PathBuf> {
+pub fn moved_runner_refuses(root: &Path, cli: &str) -> Vec<PathBuf> {
+    moved_runner_refuses_with(root, cli, &installed_clis_of_this_channel())
+}
+
+/// `moved_runner_refuses` with `installed` as this channel's known CLI locations, before and after the move alike.
+fn moved_runner_refuses_with(root: &Path, cli: &str, installed: &[PathBuf]) -> Vec<PathBuf> {
     let Ok(engine) = root.join("workflow").canonicalize() else { return Vec::new() };
     let socket = engine.join("h.sock");
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
@@ -89,8 +115,9 @@ pub fn moved_runner_refuses(root: &Path, cli: &str) -> Vec<std::path::PathBuf> {
             else if name.starts_with("workflow-codex-hooks") { "codex" } else { return false };
         let Some(text) = name.ends_with(".json").then(|| std::fs::read_to_string(path).ok()).flatten() else { return false };
         let named = runs(&text, &socket);
-        named.is_some_and(|named| Path::new(&named).is_file() && native_completion_targets_for(&text, agent, &socket, &named))
-            && !native_completion_targets_for(&text, agent, &socket, cli)
+        named.is_some_and(|named| Path::new(&named).is_file()
+            && native_completion_targets_for(&text, agent, &socket, &named, installed))
+            && !native_completion_targets_for(&text, agent, &socket, cli, installed)
     }).collect();
     refused.sort();
     refused
@@ -200,27 +227,65 @@ mod moved_runner_tests {
         value.to_string()
     }
 
+    /// This channel's install locations under `dir`, laid out as on a Mac: the app in `dir/Applications`, the
+    /// standalone runner under `dir/home`. Returned with the app's CLI and the standalone runner's.
+    fn installs(dir: &Path) -> (Vec<PathBuf>, PathBuf, PathBuf) {
+        let installed = canary_clis(&dir.join("Applications"), &dir.join("home"));
+        for cli in &installed { std::fs::create_dir_all(cli.parent().unwrap()).unwrap(); }
+        (installed.clone(), installed[0].clone(), installed[1].clone())
+    }
+
+    fn accepts(text: &str, agent: &str, socket: &Path, installed: &[PathBuf]) -> bool {
+        native_completion_targets_for(text, agent, socket, &super::super::binary_path(), installed)
+    }
+
     /// The hooks a workflow pinned while the app's runner served still steer the standalone runner it moved to,
     /// while the app's CLI is there to run them (ov-1633).
     #[test]
     fn ov_1633_hooks_pinned_through_the_apps_cli_still_steer_after_a_move() {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("workflow/h.sock");
-        let name = farcooler_protocol::CHANNEL.cli_binary_candidates()[0];
-        let app = dir.path().join("Far Cooler.app/Contents/Resources").join(name);
-        std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+        let (installed, app, standalone) = installs(dir.path());
         let (claude, codex) = (super::super::claude_settings(&socket), native_codex_hooks(&socket));
         let (claude, codex) = (through(&claude, &app), through(&codex, &app));
-        assert!(!native_completion_targets(&claude, "claude", &socket), "no CLI is installed there yet");
+        assert!(!accepts(&claude, "claude", &socket, &installed), "no CLI is installed there yet");
         std::fs::write(&app, "").unwrap();
-        assert!(native_completion_targets(&claude, "claude", &socket), "the moved runner refuses the app's pinned hooks");
-        assert!(native_completion_targets(&codex, "codex", &socket));
-        // Anything but this channel's CLI, or hooks reporting elsewhere, is still refused.
-        let other = dir.path().join("not-far-cooler");
-        std::fs::write(&other, "").unwrap();
-        assert!(!native_completion_targets(&through(&super::super::claude_settings(&socket), &other), "claude", &socket));
+        assert!(accepts(&claude, "claude", &socket, &installed), "the moved runner refuses the app's pinned hooks");
+        assert!(accepts(&codex, "codex", &socket, &installed));
+        std::fs::write(&standalone, "").unwrap();
+        assert!(accepts(&through(&super::super::claude_settings(&socket), &standalone), "claude", &socket, &installed));
+        // Hooks reporting elsewhere are still refused.
         let elsewhere = dir.path().join("elsewhere/h.sock");
-        assert!(!native_completion_targets(&through(&super::super::claude_settings(&elsewhere), &app), "claude", &socket));
+        assert!(!accepts(&through(&super::super::claude_settings(&elsewhere), &app), "claude", &socket, &installed));
+    }
+
+    /// A file with the CLI's name anywhere but this channel's install locations doesn't pass for the runner's CLI:
+    /// the gating PreToolUse hook is what makes an agent's tools wait for Far Cooler, and an agent that can write
+    /// `<worktree>/tools/farcooler-canary` would own it (ov-1633 review).
+    #[test]
+    fn ov_1633_a_cli_named_file_outside_the_install_locations_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("workflow/h.sock");
+        let (installed, app, standalone) = installs(dir.path());
+        std::fs::write(&app, "").unwrap();
+        std::fs::write(&standalone, "").unwrap();
+        let tools = dir.path().join("worktree/tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        let names = farcooler_protocol::Channel::Canary.cli_binary_candidates().iter()
+            .chain(farcooler_protocol::Channel::Stable.cli_binary_candidates())
+            .chain(farcooler_protocol::CHANNEL.cli_binary_candidates());
+        for name in names {
+            let planted = tools.join(name);
+            std::fs::write(&planted, "").unwrap();
+            for (agent, settings) in [("claude", super::super::claude_settings(&socket)), ("codex", native_codex_hooks(&socket))] {
+                assert!(!accepts(&through(&settings, &planted), agent, &socket, &installed), "{agent} through {planted:?}");
+            }
+            // Nor a copy of the app's bundle somewhere else.
+            let copy = dir.path().join("worktree/Far Cooler Canary.app/Contents/Resources/farcooler");
+            std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+            std::fs::write(&copy, "").unwrap();
+            assert!(!accepts(&through(&super::super::claude_settings(&socket), &copy), "claude", &socket, &installed));
+        }
     }
 
     /// A move asks, before anything changes, whether the standalone runner would accept the hooks that steer the
@@ -231,22 +296,22 @@ mod moved_runner_tests {
         let root = dir.path().canonicalize().unwrap();
         std::fs::create_dir_all(root.join("workflow")).unwrap();
         let socket = root.join("workflow/h.sock");
-        let name = farcooler_protocol::CHANNEL.cli_binary_candidates()[0];
-        let app = root.join("Far Cooler.app/Contents/Resources").join(name);
-        std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+        let (installed, app, standalone) = installs(&root);
         std::fs::write(&app, "").unwrap();
-        let standalone = root.join("standalone/current").join(name).display().to_string();
+        let standalone = standalone.display().to_string();
         let write = |file: &str, settings: &serde_json::Value, cli: &Path| std::fs::write(root.join(file), through(settings, cli)).unwrap();
         write("workflow-claude-hooks-0123456789abcdef.json", &super::super::claude_settings(&socket), &app);
         write("workflow-codex-hooks-0123456789abcdef.json", &native_codex_hooks(&socket), &app);
-        assert_eq!(moved_runner_refuses(&root, &standalone), Vec::<std::path::PathBuf>::new(), "the app's CLI still runs them");
-        // A CLI not named as this channel's steers today only as itself.
-        let other = root.join("not-far-cooler");
-        std::fs::write(&other, "").unwrap();
-        write("workflow-claude-hooks-fedcba9876543210.json", &super::super::claude_settings(&socket), &other);
+        let refused = |installed: &[PathBuf]| moved_runner_refuses_with(&root, &standalone, installed);
+        assert_eq!(refused(&installed), Vec::<PathBuf>::new(), "the app's CLI still runs them");
+        // A CLI outside the install locations steers today only as itself, even named as every channel's CLI is.
+        let planted = root.join("worktree/tools/farcooler");
+        std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+        std::fs::write(&planted, "").unwrap();
+        write("workflow-claude-hooks-fedcba9876543210.json", &super::super::claude_settings(&socket), &planted);
         // A file whose CLI is gone steers nothing now: not the move's to lose.
-        write("workflow-claude-hooks.json", &super::super::claude_settings(&socket), &root.join("gone").join(name));
-        assert_eq!(moved_runner_refuses(&root, &standalone), vec![root.join("workflow-claude-hooks-fedcba9876543210.json")]);
+        write("workflow-claude-hooks.json", &super::super::claude_settings(&socket), &root.join("gone/farcooler-canary"));
+        assert_eq!(refused(&installed), vec![root.join("workflow-claude-hooks-fedcba9876543210.json")]);
     }
 }
 

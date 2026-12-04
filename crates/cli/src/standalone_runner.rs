@@ -586,8 +586,8 @@ fn hooks_refusal(files: &[PathBuf]) -> Option<String> {
     let first = files.first()?;
     let more = match files.len() { 1 => String::new(), n => format!(" and {} more", n - 1) };
     Some(format!("The standalone runner couldn't run the hooks the engine's agents use ({}{more}): they run a CLI that \
-        isn't an installed Far Cooler Canary CLI. Every engine step, fetches and pushes included, would be refused, so \
-        nothing was changed. Keep the app's runner until the published workflow pins hooks from Far Cooler Canary.",
+        isn't the Far Cooler Canary app's in /Applications or the standalone runner's. Every engine step, fetches and \
+        pushes included, would be refused, so nothing was changed. Keep the app's runner until the published workflow pins hooks from Far Cooler Canary.",
         first.display()))
 }
 
