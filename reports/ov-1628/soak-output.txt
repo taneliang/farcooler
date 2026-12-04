@@ -1,0 +1,5 @@
+$ python3 scripts/web-link-soak.py --since 2026-12-04T04:00:58Z --hours 1.35   # script from d99bf91bd
+Window 2026-12-04T04:00:58Z to 2026-12-04T05:21:58Z
+runner restarts 1; web sessions connected 0, refused 0; relay refused the runner 0 times, listening began 1 times, 0 without a restart
+no device session began or ended in this window
+drops 0
