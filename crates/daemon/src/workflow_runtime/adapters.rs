@@ -312,8 +312,11 @@ impl Exec {
     /// The paths `git status` finds changed in a run's tree, past Far Cooler's own untracked hooks files. The app
     /// writes those into every worktree it opens a pane in, and a commit never holds them, so they say nothing
     /// about the candidate (ov-1074). Anything else is somebody's change.
+    ///
+    /// Read without `git status`'s optional index refresh: the runner reads a tree while its agent works in it, and
+    /// the refresh's `index.lock` refused the agent's own commit, which then stayed uncommitted (ov-1635).
     pub(super) async fn tree_changes(&self, binding: &Binding, tree: &Path) -> Result<Vec<String>> {
-        let status = self.git_recorded(binding, tree, &["status", "--porcelain", "--untracked-files=all"]).await?;
+        let status = self.git_recorded(binding, tree, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]).await?;
         // `git_recorded` trims the answer, so the first record may have lost the space its status starts with.
         Ok(status.lines()
             .filter(|line| !line.strip_prefix("?? ").is_some_and(|path| crate::hook_install::PROJECT_HOOK_FILES.contains(&path)

@@ -7,8 +7,14 @@ use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::{PendingWake, models::Actor};
 use tokio::io::AsyncWriteExt;
 
+/// What the reads since the last one that showed Claude working have seen.
 #[derive(Default)]
-pub(super) struct ClaudeStop(Option<Duration>);
+pub(super) struct ClaudeStop {
+    /// The first of those reads: its prompt has been idle since.
+    idle: Option<Duration>,
+    /// The first of the latest run of reads with no background work.
+    clear: Option<Duration>,
+}
 
 impl ClaudeStop {
     /// Claude at its prompt after Stop: `None` while it works or is redrawing, else whether its turn may be taken as
@@ -18,16 +24,32 @@ impl ClaudeStop {
     /// bounded by the step's time limit). Background agents are work the turn waits on.
     pub(super) async fn idle(&mut self, tmux: &farcooler_tmux::TmuxServer, pane: &str, now: Duration, heard: Duration,
         shell_quiet: Option<Duration>) -> Option<bool> {
-        use farcooler_core::activity::Background;
         static ACTIVITY: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(Registry::built_in);
         let background = tmux.capture_screen(pane).await.ok().and_then(|screen| (ACTIVITY.classify_main("claude", &screen)
             == AgentActivity::Idle).then(|| ACTIVITY.background_work("claude", &screen)));
+        self.see(background, now, heard, shell_quiet)
+    }
+
+    /// What one read of the pane says at `now`: `background` is the work shown beside an idle main loop, `None` while
+    /// the main loop works.
+    fn see(&mut self, background: Option<farcooler_core::activity::Background>, now: Duration, heard: Duration,
+        shell_quiet: Option<Duration>) -> Option<bool> {
+        use farcooler_core::activity::Background;
         let Some(background) = background.filter(|work| *work != Background::Agents) else {
-            self.0 = None;
+            *self = Self::default();
             return None;
         };
-        // Let Claude redraw after Stop and start a new turn when a background shell exits.
-        let quiet = now.saturating_sub((*self.0.get_or_insert(now)).max(heard));
+        let idle = *self.idle.get_or_insert(now);
+        // Let Claude redraw after Stop and start a new turn when a background shell exits. The redraw time runs from
+        // when the shells left the screen, not from the prompt's first idle read beside them: one half-drawn read
+        // then ended a build as it resumed (ov-1635).
+        let since = if background == Background::None {
+            *self.clear.get_or_insert(now)
+        } else {
+            self.clear = None;
+            idle
+        };
+        let quiet = now.saturating_sub(since.max(heard));
         (quiet >= Duration::from_millis(500)).then(|| background == Background::None || shell_quiet.is_some_and(|hold| quiet >= hold))
     }
 }
@@ -178,6 +200,30 @@ mod tests {
     use farcooler_agent_hooks::Agent;
     use farcooler_store::models::Actor;
     use tokio::io::AsyncBufReadExt;
+
+    #[test]
+    fn claude_gets_its_redraw_time_after_a_background_shell_leaves_the_screen() {
+        use farcooler_core::activity::Background;
+        let at = Duration::from_millis;
+        let hold = Some(at(4000));
+        let mut stop = ClaudeStop::default();
+        let mut see = |work, now| stop.see(work, at(now), at(0), hold);
+        assert_eq!(see(Some(Background::Shells), 0), None);
+        assert_eq!(see(Some(Background::Shells), 1500), Some(false));
+        // The shell's count has gone and the next turn's spinner isn't drawn yet. One such read ended the turn while
+        // the resumed build was editing (ov-1635).
+        assert_eq!(see(Some(Background::None), 1750), None);
+        assert_eq!(see(None, 2000), None);
+        // A prompt that stays clear for the redraw time is the turn's end.
+        assert_eq!(see(Some(Background::None), 2250), None);
+        assert_eq!(see(Some(Background::None), 2749), None);
+        assert_eq!(see(Some(Background::None), 2750), Some(true));
+        assert_eq!(see(None, 3000), None);
+        assert_eq!(see(Some(Background::Shells), 4000), None);
+        // A half-drawn read among running shells doesn't restart how long they may hold the turn.
+        assert_eq!(see(Some(Background::None), 6000), None);
+        assert_eq!(see(Some(Background::Shells), 8000), Some(true));
+    }
 
     #[tokio::test]
     async fn native_steering_is_consumed_once_by_the_exact_steps_waiting_stop() {

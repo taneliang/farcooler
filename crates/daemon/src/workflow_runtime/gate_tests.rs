@@ -20,10 +20,12 @@ def review_verdict(passed):
         identity='agent', candidate=os.environ['FARCOOLER_CANDIDATE'], passed=passed)))
 def wait_for_shell(seconds):
     build = subprocess.Popen(['/bin/sh', '-c', 'sleep "$1"', 'shell', str(seconds)])
+    # Claude's screen says it's working until the Stop hook returns. A blank one here reads as an idle prompt with
+    # nothing behind it, and an agent slow to redraw would be ended (ov-1635).
+    print('\x1b[2J\x1b[H  esc to interrupt', flush=True)
     hook('Stop')
     # Claude redraws its prompt after the Stop hook returns.
-    print('✻ Worked for 3s · 1 shell still running', flush=True)
-    print('─' * 40 + '\n❯ \n' + '─' * 40 + '\n  ⏵⏵ auto mode on · 1 shell', flush=True)
+    print('\x1b[2J\x1b[H✻ Worked for 3s · 1 shell still running\n' + '─' * 40 + '\n❯ \n' + '─' * 40 + '\n  ⏵⏵ auto mode on · 1 shell', flush=True)
     build.wait()
 hook('SessionStart')
 hook('UserPromptSubmit', prompt=prompt)
@@ -184,6 +186,25 @@ async fn a_claude_build_can_update_its_candidate_after_a_background_shell() {
     let candidate = state.items["one"].candidate.as_deref().unwrap();
     assert_eq!(adapters::git(&runtime.repository(), &["show", &format!("{candidate}:result.txt")]).await.unwrap(),
         "candidate after testing");
+}
+
+#[tokio::test]
+async fn reading_a_builds_tree_never_takes_its_index_lock() {
+    let (_dir, mut runtime, _fake) = three_gates("pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = super::coding_tests::admitted(&runtime).await;
+    let tree = runtime.repository();
+    std::fs::write(tree.join("read.txt"), "kept").unwrap();
+    adapters::git(&tree, &["add", "--", "read.txt"]).await.unwrap();
+    // A file whose time moved and whose content didn't is what makes `git status` rewrite the index, under a lock.
+    std::fs::File::options().write(true).open(tree.join("read.txt")).unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000)).unwrap();
+    let before = std::fs::read(tree.join(".git/index")).unwrap();
+    runtime.tree_changes(&binding, &tree).await.unwrap();
+    // The runner reads a tree its agent is working in: holding the lock refused the agent's own commit (ov-1635).
+    assert!(std::fs::read(tree.join(".git/index")).unwrap() == before, "reading the tree rewrote its index");
 }
 
 #[tokio::test]
