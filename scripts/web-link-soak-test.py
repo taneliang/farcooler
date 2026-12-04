@@ -95,6 +95,44 @@ class Soak(unittest.TestCase):
         (c,) = r["clients"].values()
         self.assertEqual((c["silent"], c["open_at_end"]), (0, 0))
 
+    def test_a_restart_closes_every_link_it_saw(self):
+        # A restart ends every link without an end line, so a link begun after
+        # it is the only one open: its own socket-close is no replacement.
+        log = f"""\
+2026-12-03T18:20:00.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T18:21:00.0Z  INFO farcoolerd: farcoolerd listening socket=/x.sock
+2026-12-03T18:21:30.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T18:22:00.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=socket-close idle_ms=200
+"""
+        r = report_of(log, since="2026-12-03T18:15Z")
+        self.assertEqual(r["drops"], [])
+        (c,) = r["clients"].values()
+        self.assertEqual(c["open_at_end"], 0)
+
+    def test_a_link_begun_before_the_window_counts_as_open(self):
+        # The old link began before --since; the page replaced it inside the
+        # window, and the old one closed after the silence.
+        log = f"""\
+2026-12-03T18:00:00.0Z  INFO farcoolerd: farcoolerd listening socket=/x.sock
+2026-12-03T18:10:00.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T18:22:08.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
+2026-12-03T18:22:13.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=socket-close idle_ms=31644
+"""
+        r = report_of(log, since="2026-12-03T18:15Z")
+        (d,) = r["drops"]
+        self.assertEqual((d["came_back"], d["replaced"]), (False, True))
+        (c,) = r["clients"].values()
+        self.assertEqual((c["began"], c["ended"], c["open_at_end"], c["open_at_start"]), (1, 1, 1, 1))
+        self.assertEqual(r["restarts"], 0)
+
+    def test_a_restart_just_before_the_window_is_no_relay_reconnect(self):
+        log = """\
+2026-12-03T18:14:59.0Z  INFO farcoolerd: farcoolerd listening socket=/x.sock
+2026-12-03T18:15:01.0Z  INFO farcooler_rtc::link: listening for web sessions through the relay
+"""
+        r = report_of(log, since="2026-12-03T18:15Z")
+        self.assertEqual((r["relay_listening"], r["relay_reconnects"]), (1, 0))
+
     def test_the_window_bounds_what_is_counted(self):
         self.assertEqual(run(since="2026-12-03T18:00Z")["clients"], {})
 

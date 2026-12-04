@@ -21,7 +21,8 @@ that was closed; sign-out and revoked were asked for. A socket-close whose
 idle_ms is at least --silent-ms is marked silent: the far end had stopped
 sending before the socket closed, which a page closed on purpose doesn't do. A runner
 restart ends every link without an end line; restarts are counted on their
-own, never as drops. The runner's own socket to the relay is counted apart too:
+own, never as drops. The log before --since is replayed only to learn which
+links were already open, so a link begun before the window still counts. The runner's own socket to the relay is counted apart too:
 a listen that no restart explains is a reconnect, and its time is printed so a
 page's drop can be laid beside it.
 """
@@ -85,19 +86,35 @@ def read_logs(directory):
 
 
 def report(evts, since, until, reconnect, silent_ms=25000):
-    evts = sorted((e for e in evts if since <= e[0] < until), key=lambda e: e[0])
+    evts = sorted((e for e in evts if e[0] < until), key=lambda e: e[0])
+    # The log before the window says which links were open when it began, and
+    # whether the relay socket was up: replay it for that state alone.
+    listening = True  # with no restart seen, the runner was already listening
+    open_links = {}  # client -> links open now
+    replacing = {}   # client -> times of begins made while another link was open
+    for when, kind, fields in (e for e in evts if e[0] < since):
+        if kind == "restart":
+            listening, open_links, replacing = False, {}, {}
+        elif kind == "relay-listening":
+            listening = True
+        elif kind in ("began", "ended"):
+            client = short(fields.get("client", "?"))
+            n = open_links.get(client, 0)
+            if kind == "began" and n > 0:
+                replacing.setdefault(client, []).append(when)
+            open_links[client] = n + 1 if kind == "began" else max(n - 1, 0)
+    open_at_start = {k: v for k, v in open_links.items() if v}
+    evts = [e for e in evts if e[0] >= since]
     clients = {}
     counts = {"restarts": 0, "web_connected": 0, "web_refused": 0, "relay_refused": 0,
               "relay_listening": 0, "relay_reconnects": 0}
     reconnect_at = []
-    listening = True  # a window that opens on a running runner opens on a listening one
     drops = []
-    open_links = {}  # client -> links open now, as far as this window has seen
-    replacing = {}   # client -> times of begins made while another link was open
     for i, (when, kind, fields) in enumerate(evts):
         if kind == "restart":
+            # A restart ends every link without an end line.
             counts["restarts"] += 1
-            listening = False
+            listening, open_links, replacing = False, {}, {}
             continue
         if kind == "relay-listening":
             if listening:
@@ -138,6 +155,7 @@ def report(evts, since, until, reconnect, silent_ms=25000):
                           "client_idle_ms": fields.get("client_idle_ms"),
                           "came_back": came_back, "replaced": replaced, "silent": silent})
     for name, c in clients.items():
+        c["open_at_start"] = open_at_start.get(name, 0)
         c["open_at_end"] = open_links.get(name, 0)
     return {"since": since.isoformat().replace("+00:00", "Z"),
             "until": until.isoformat().replace("+00:00", "Z"),
@@ -159,7 +177,7 @@ def render(r):
         idle = ", ".join("?" if i is None else str(i) for i in c["idle_ms"]) or "-"
         out.append(f"{name}: began {c['began']}, ended {c['ended']} ({causes}); "
                    f"idle_ms {idle}; silent closes {c['silent']}; drops {c['drops']}; "
-                   f"open at the end {c['open_at_end']}")
+                   f"open at the start {c['open_at_start']}, at the end {c['open_at_end']}")
     out.append(f"drops {len(r['drops'])}")
     for d in r["drops"]:
         out.append(f"  {d['at']} {d['client']} cause={d['cause']} idle_ms={d['idle_ms']} "
