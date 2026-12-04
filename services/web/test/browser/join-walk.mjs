@@ -238,7 +238,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   await a.getByRole('button', { name: 'Set Up build-box' }).click()
   await a.locator('#unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
   await a.locator('#join-command').filter({ hasText: / join / }).waitFor(wait)
-  assert((await a.textContent('#unenrolled')).includes('run the command below'), 'the step to set it up is said')
+  assert((await a.textContent('#unenrolled')).includes('run the command in step 2'), 'the step to set it up is said')
   await fits(a, 'the not-set-up list')
   await shot(a, 'unenrolled-add-runner')
   await a.click('#join-back')

@@ -1627,6 +1627,15 @@ def _self_test():
         elif "WEB_WASM_DIR" in step.env:
             readers.append(step.label())
             expect(f"{step.label()} has its wasm module built first", step.env["WEB_WASM_DIR"] in written, True)
+    # A browser check whose script reads WEB_WASM_DIR must be handed it, here and in CI:
+    # without it the check throws before it opens a page (ov-1621's connect-capture).
+    def reads_wasm_dir(step):
+        return [name for name in re.findall(r"test/browser/[\w-]+\.mjs", step.run)
+                if "process.env.WEB_WASM_DIR" in (ROOT / "services/web" / name).read_text()]
+
+    expect("every browser check that reads WEB_WASM_DIR is handed it",
+           [name for s in plans["web"] if not s.skip and "WEB_WASM_DIR" not in s.env and "WEB_WASM_DIR=" not in s.run
+            for name in reads_wasm_dir(s)], [])
     expect("the browser checks that read the wasm module still run here",
            [any(name in label for label in readers) for name in ("chat-check", "chat-files-check", "split-check", "work_view_bin")],
            [True, True, True, True])
