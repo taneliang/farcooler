@@ -209,6 +209,10 @@ jobs:
       # parser pinned to the test name it must find in a saved real failure,
       # since a parser that stops matching just finds nothing.
       - run: ./scripts/ci-flake-tally-test.sh
+      # The web bundle step's limits (ov-1629): a stalled half is stopped and
+      # named, a stalled download is retried once, and a stopped part's
+      # children go with it.
+      - run: ./scripts/ci-web-bundle-and-browsers-test.sh
       # No count in parentheses in the Mac's or the shared
       # package's copy (ov-101): its own patterns first, against cases it
       # must catch and cases it must pass, then the tree.
@@ -1615,20 +1619,14 @@ jobs:
           fi
           /usr/sbin/sshd -V 2>&1 | head -1
       - run: node scripts/size-gate.mjs --self-test
+      # 60 to 95 s normally. Each half has its own limit, and a stalled one is
+      # named in the log; the browsers' apt and CDN downloads get one retry
+      # (ov-1629: a 30 KB/s apt mirror once held this step until the job's
+      # 40-minute limit). The worst the script allows is about 9 minutes;
+      # this is the backstop if the script itself hangs.
       - name: Build the stable bundle and provision the browsers in parallel
-        shell: bash
-        run: |
-          npx playwright-core install --with-deps --only-shell chromium firefox webkit &
-          browsers=$!
-          (
-            ../../crates/web/build.sh --channel stable --out "$RUNNER_TEMP/wasm-stable"
-            WEB_WASM_DIR="$RUNNER_TEMP/wasm-stable" ./build.sh --channel stable --build "$GITHUB_SHA"
-          ) &
-          bundle=$!
-          result=0
-          wait "$bundle" || result=1
-          wait "$browsers" || result=1
-          exit "$result"
+        timeout-minutes: 11
+        run: ../../scripts/ci-web-bundle-and-browsers.sh
       - run: node scripts/size-gate.mjs dist
       - run: npx wrangler deploy --dry-run --outdir /tmp/web-build
       - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
