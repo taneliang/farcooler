@@ -65,7 +65,9 @@ export class FrontLink {
     el('link-note').hidden = !health.title
     if (!health.title) return
     el('link-title').textContent = health.title
-    el('link-detail').textContent = view.kind === 'failed' ? connectFailure(view.word, label) : health.detail
+    // A failed connect carries its failure word; the copy for it is still this
+    // page's own (copy.ts), as it was in app.ts before the move.
+    el('link-detail').textContent = 'word' in view ? connectFailure(view.word, label) : health.detail
     const action = el<HTMLButtonElement>('link-action')
     action.hidden = !health.action
     if (health.action) action.textContent = health.action
