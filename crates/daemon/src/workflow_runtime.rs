@@ -713,56 +713,12 @@ impl Runtime {
                 if at >= eligible {
                     let exec = self.exec.clone();
                     let recover_trees = std::mem::take(&mut recover_trees);
-                    let mut orphans = std::mem::take(&mut self.orphan_cleanup_retries);
+                    let orphans = std::mem::take(&mut self.orphan_cleanup_retries);
                     let prune_logs = self.next_process_log_prune.is_none_or(|due| at >= due);
                     if prune_logs {
                         self.next_process_log_prune = Some(at + build_cleanup::CLEANUP_MAINTENANCE_INTERVAL);
                     }
-                    let mut task = BackgroundTask::new(async move {
-                        if prune_logs {
-                            let pruner = exec.clone();
-                            match tokio::task::spawn_blocking(move || pruner.prune_process_logs()).await {
-                                Ok(Ok(())) => {}
-                                Ok(Err(error)) => tracing::warn!(%error, "could not prune orphan process logs"),
-                                Err(error) => tracing::warn!(%error, "process log pruning worker failed"),
-                            }
-                        }
-                        let workspaces = exec.store.workflow_workspaces()?;
-                        let deadline = exec.release_builds(&workspaces).await?;
-                        // At runner start and hourly, as logs are pruned (ov-1528).
-                        if prune_logs && exec.service_mode {
-                            match exec.sweep_scratch().await {
-                                Ok(0) => {}
-                                Ok(removed) => tracing::info!(removed, "swept empty scratch folders"),
-                                Err(error) => tracing::warn!(%error, "could not sweep empty scratch folders"),
-                            }
-                        }
-                        let now = tokio::time::Instant::now();
-                        if recover_trees {
-                            match exec.private_trees() {
-                                Ok(trees) => orphans.extend(trees.into_iter().map(|tree| (tree, now))),
-                                Err(error) => tracing::warn!(%error, "could not list legacy workflow trees"),
-                            }
-                        }
-                        let mut due = Vec::new();
-                        orphans.retain(|tree, retry_at| {
-                            if *retry_at > now { return true; }
-                            due.push(tree.clone());
-                            false
-                        });
-                        match exec.release_orphan_builds(&due).await {
-                            Ok(pending) => orphans.extend(pending),
-                            Err(error) => {
-                                tracing::warn!(%error, "could not sweep legacy build output");
-                                let retry_at = tokio::time::Instant::now() + build_cleanup::CLEANUP_RETRY;
-                                orphans.extend(due.iter().cloned().map(|tree| (tree, retry_at)));
-                            }
-                        }
-                        if (recover_trees || !due.is_empty()) && exec.service_mode {
-                            drop(exec.refresh_disk_usage());
-                        }
-                        Ok((deadline, orphans))
-                    });
+                    let mut task = BackgroundTask::new(exec.cleanup_round(prune_logs, recover_trees, orphans));
                     task.start();
                     cleanup = Some(task);
                     cleanup_requested = false;

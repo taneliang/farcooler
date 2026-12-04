@@ -51,6 +51,58 @@ pub(super) struct CleanupFences {
     _repository: Option<OwnedMutexGuard<()>>,
 }
 
+impl Exec {
+    /// One round of cleanup, run off the dispatch loop: releases build output and sweeps what is due. Returns
+    /// when the next release is due, and the legacy trees still to retry.
+    pub(super) async fn cleanup_round(self, prune_logs: bool, recover_trees: bool, mut orphans: BTreeMap<PathBuf, Instant>)
+        -> Result<(Option<Instant>, BTreeMap<PathBuf, Instant>)>
+    {
+        if prune_logs {
+            let pruner = self.clone();
+            match tokio::task::spawn_blocking(move || pruner.prune_process_logs()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::warn!(%error, "could not prune orphan process logs"),
+                Err(error) => tracing::warn!(%error, "process log pruning worker failed"),
+            }
+        }
+        let workspaces = self.store.workflow_workspaces()?;
+        let deadline = self.release_builds(&workspaces).await?;
+        // At runner start and hourly, as logs are pruned (ov-1528).
+        if prune_logs && self.service_mode {
+            match self.sweep_scratch().await {
+                Ok(0) => {}
+                Ok(removed) => tracing::info!(removed, "swept empty scratch folders"),
+                Err(error) => tracing::warn!(%error, "could not sweep empty scratch folders"),
+            }
+        }
+        let now = Instant::now();
+        if recover_trees {
+            match self.private_trees() {
+                Ok(trees) => orphans.extend(trees.into_iter().map(|tree| (tree, now))),
+                Err(error) => tracing::warn!(%error, "could not list legacy workflow trees"),
+            }
+        }
+        let mut due = Vec::new();
+        orphans.retain(|tree, retry_at| {
+            if *retry_at > now { return true; }
+            due.push(tree.clone());
+            false
+        });
+        match self.release_orphan_builds(&due).await {
+            Ok(pending) => orphans.extend(pending),
+            Err(error) => {
+                tracing::warn!(%error, "could not sweep legacy build output");
+                let retry_at = Instant::now() + CLEANUP_RETRY;
+                orphans.extend(due.iter().cloned().map(|tree| (tree, retry_at)));
+            }
+        }
+        if (recover_trees || !due.is_empty()) && self.service_mode {
+            drop(self.refresh_disk_usage());
+        }
+        Ok((deadline, orphans))
+    }
+}
+
 /// Retry on a monotonic deadline, only while a cleanup blocker remains.
 pub(super) async fn wait_for_retry(deadline: Option<tokio::time::Instant>) {
     match deadline {
