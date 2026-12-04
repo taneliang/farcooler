@@ -127,10 +127,11 @@ SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-
 WEB_LINUX_ONLY = re.compile(
     r"gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
 )
-# The web job's csp-check walks, its sleep-check (ov-1530) and what only they need (ov-1508). They match
+# The web job's csp-check walks, its sleep-check (ov-1530), the runner connect walk that runs the
+# farcooler they build (ov-1621) and what only they need (ov-1508). They match
 # WEB_LINUX_ONLY by name and run here anyway; landing_policy.web_walks leaves
 # them to CI when the change touches nothing they walk.
-WEB_WALK = re.compile(r"test/browser/(csp|sleep)-check\.mjs|--example fake_daemon|\./build\.sh --channel canary --build")
+WEB_WALK = re.compile(r"test/browser/(csp|sleep)-check\.mjs|test/e2e/connect-walk\.mjs|--example fake_daemon|\./build\.sh --channel canary --build")
 
 
 class Step:
@@ -1653,7 +1654,8 @@ def _self_test():
         return [s for s in steps if not s.skip and text in s.run]
 
     walk_commands = ("--tunnel-delay 100", "sleep-check.mjs --fake-daemon", "csp-check.mjs --join", '--workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"',
-                     "--example fake_daemon", "./build.sh --channel canary --build", "test-module.sh --bundle")
+                     "--example fake_daemon", "./build.sh --channel canary --build", "test-module.sh --bundle",
+                     "test/e2e/connect-walk.mjs --cli")
     for path in ("services/web/src/client/app.ts", "crates/web/src/lib.rs", "crates/client/src/lib.rs"):
         walked = web_plan("docs/a.md", path)
         expect(f"{path} runs both CI walks and what they need",
@@ -1672,6 +1674,11 @@ def _self_test():
     workday = running(walked, "--example web_workday_runner")
     expect("the walk's canary daemon is built apart from the target the Rust job runs",
            [s.run.startswith('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n') for s in workday], [True])
+    # The connect walk runs the farcooler the workday walk built, so it looks where that went (ov-1621).
+    connect = running(walked, "test/e2e/connect-walk.mjs")
+    expect("the connect walk runs the farcooler the workday walk built, after it",
+           [(s.run.startswith('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'),
+             walked.index(s) > walked.index(workday[0])) for s in connect], [(True, True)])
     expect("the walk finds the fake daemon wherever cargo put it",
            [s.run.count("${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon")
             for text in ("--tunnel-delay 100", "sleep-check.mjs --fake-daemon") for s in running(walked, text)], [1, 1])
