@@ -562,12 +562,26 @@ impl Exec {
             _ => true,
         };
         let run = run.filter(|_| relevant);
-        let subject = run.map_or_else(|| "a required CI workflow".to_string(), |r| format!("CI run {}, attempt {}", r.id, r.attempt));
+        // A receipt without `run_attempt` (a CI look pinned before `CI_LOOK`) still names its run, and links to it (ov-1631).
+        let named = receipt.as_ref().filter(|_| relevant);
+        let id = run.map(|r| r.id).or_else(|| named.and_then(|r| r.run["id"].as_u64()).filter(|id| *id != 0));
+        let link = named.and_then(|r| r.run["html_url"].as_str())
+            .filter(|url| url.starts_with("https://") && url.len() <= 512 && !url.chars().any(|c| c.is_control() || c.is_whitespace()))
+            .map(str::to_owned);
+        let linked = |mut failure: farcooler_workflow::GroupFailure| {
+            if let Some(link) = &link { failure.first_line = format!("{} {link}", failure.first_line); }
+            failure
+        };
+        let subject = match (run, id) {
+            (Some(r), _) => format!("CI run {}, attempt {}", r.id, r.attempt),
+            (None, Some(id)) => format!("CI run {id}"),
+            (None, None) => "a required CI workflow".to_string(),
+        };
         let reason = match label {
-            "cancelled" if run.is_none() => "A required CI workflow was cancelled.".into(),
+            "cancelled" if id.is_none() => "A required CI workflow was cancelled.".into(),
             "cancelled" => format!("{subject} was cancelled."),
             "timeout" => format!("Timed out waiting for a final result from {subject}."),
-            _ if run.is_none() => "A required CI workflow failed.".into(),
+            _ if id.is_none() => "A required CI workflow failed.".into(),
             _ => format!("{subject} failed."),
         };
         if label == "rejected" && let Some(mut failure) = receipt.and_then(|r| r.failure) {
@@ -575,7 +589,7 @@ impl Exec {
             failure.first_line = failure.first_line.chars().filter(|c| !c.is_control()).take(1000).collect();
             if failure.first_line.trim().is_empty() { failure.first_line = reason.clone(); }
             failure.split = false;
-            if !failure.job.is_empty() { return Ok(failure); }
+            if !failure.job.is_empty() { return Ok(linked(failure)); }
         }
         let config = self.coding.as_ref().ok_or(Error::Refused("missing coding config"))?;
         if let Some(run) = run
@@ -589,18 +603,18 @@ impl Exec {
             {
                 let job: String = String::from_utf8_lossy(&raw).trim().chars().filter(|c| !c.is_control()).take(256).collect();
                 if !job.is_empty() {
-                    return Ok(farcooler_workflow::GroupFailure {
+                    return Ok(linked(farcooler_workflow::GroupFailure {
                         job, first_line: format!("{reason} This job never acquired a runner."), split: false,
-                    });
+                    }));
                 }
             }
         }
-        Ok(farcooler_workflow::GroupFailure {
+        Ok(linked(farcooler_workflow::GroupFailure {
             job: run.and_then(|r| r.failed_jobs.first()).map(|job| job.chars().filter(|c| !c.is_control()).take(256).collect::<String>())
                 .filter(|job| !job.is_empty()).unwrap_or_else(|| "CI".into()),
             first_line: reason,
             split: false,
-        })
+        }))
     }
     /// One look at CI on `sha`, over every workflow the step waits on. The configured workflow must have a run; each
     /// other one a CI wait names (ov-1071) counts once the push started it. GitHub starts every workflow a push

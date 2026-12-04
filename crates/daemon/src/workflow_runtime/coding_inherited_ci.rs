@@ -100,7 +100,12 @@ impl Exec {
             // Its own receipt names: a receipt is written once, and the walk below reads the same commits.
             let numbered = 0xC000_0000 + (poll % 0x100_0000) * WALK + depth;
             match self.ci_poll(binding, &parent, numbered, cancel).await {
-                Ok(Some(previous)) => return matches!(previous.status, CiStatus::Running | CiStatus::Queued | CiStatus::Unknown),
+                // Only a workflow seen running or queued holds a red; the combined status reads both as `Unknown`, so ask
+                // each one. A look that couldn't say is no evidence: a CI look pinned before `CI_LOOK` exits 1 on a commit
+                // with no run, such as one below a push's head, and reading that as running held group 10640's completed
+                // red for its whole patience (ov-1631).
+                Ok(Some(previous)) => return previous.required.iter()
+                    .any(|check| matches!(check.status, CiStatus::Running | CiStatus::Queued)),
                 Ok(None) => continue,
                 Err(_) => return false,
             }
@@ -402,6 +407,63 @@ else:
                 assert_eq!(state.items[*ticket].landed.as_deref(), Some(remote_head(&runtime).await.as_str()));
             }
         }
+    }
+
+    // The CI look group 10640 (ov-1631) had pinned, from before `CI_LOOK`: no `run_attempt`, no failed jobs, and a
+    // look that finds no run for the commit exits 1 rather than writing nothing.
+    const PINNED_BEFORE_CI_LOOK: &str = r#"import json, os, pathlib, subprocess, sys
+candidate = os.environ['FARCOOLER_CANDIDATE']
+head = subprocess.check_output(['/usr/bin/git', '--git-dir', os.environ['REMOTE'], 'rev-parse', 'refs/heads/main'], text=True).strip()
+if candidate not in (head, os.environ['RED']):
+    sys.exit(1)
+pathlib.Path(__file__).with_name('looks').open('a').write(candidate[:12] + '\n')
+red = candidate != os.environ['RED']
+pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(
+    binding=os.environ['FARCOOLER_OPERATION_BINDING'], repository='offline/repository',
+    run=dict(id=47273318320 if red else 100, name=os.environ['FARCOOLER_CI_WORKFLOW'], head_sha=candidate,
+        status='completed', conclusion='failure' if red else 'success',
+        html_url='https://github.com/offline/repository/actions/runs/47273318320', created_at='2026-12-04T05:21:53Z',
+        updated_at='2026-12-04T06:10:24Z', display_title='ov-1518', event='push'))))
+"#;
+
+    /// Group 10640 (ov-1631): its push carried two commits, so the candidate's parent had no CI run. The pinned look
+    /// exited 1 on it, the wait read that as the parent's CI still running, and held a completed red for its whole
+    /// patience. A red with nothing known to be running below it settles within a poll, naming the run's link.
+    #[tokio::test]
+    async fn a_completed_red_settles_when_the_parents_ci_cannot_be_read() {
+        let (dir, runtime) = lander("pass").await;
+        let adapter = dir.path().join("adapter.py");
+        let script = std::fs::read_to_string(&adapter).unwrap();
+        let one = "'-m', 'build '+iteration])";
+        assert!(script.contains(one));
+        let two = format!("{one}\n    pathlib.Path('second-' + name).write_text('more')\n    subprocess.check_call(['/usr/bin/git', 'add', '--', 'second-' + name])\n    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'second'])");
+        std::fs::write(&adapter, script.replace(one, &two)).unwrap();
+        let provider = dir.path().join("provider.py");
+        std::fs::write(&provider, PINNED_BEFORE_CI_LOOK).unwrap();
+        let root = runtime.root.clone();
+        let mut config = runtime.coding.clone().unwrap();
+        config.ci.command.argv = vec!["/usr/bin/python3".into(), provider.to_string_lossy().into_owned()];
+        // An absolute gh, as the live runner has: the red reads as one on main whose parent's CI matters.
+        config.ci.command.environment.insert("CI_GH".into(), "/usr/bin/false".into());
+        std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+        drop(runtime);
+
+        let mut runtime = Runtime::open(&root).unwrap();
+        let definition = batched_push(&runtime, "any", 20_000);
+        at_join(&mut runtime, "one", &definition).await;
+        command(&runtime, Command::Queue { item: "one".into() });
+        let state = until(&mut runtime, |s| matches!(phase_of(s, "one"), Some(Phase::Done | Phase::Failed))).await;
+        let fact = settled(&runtime, StageKind::AwaitCi);
+        assert_eq!(fact["label"], "rejected", "{fact}");
+        assert_eq!(fact["detail"]["polls"], 1, "a completed red must not wait on a parent nothing says is running: {fact}");
+        assert_eq!(phase_of(&state, "one"), Some(Phase::Failed));
+        let group = state.items.values().find(|i| i.group_of.is_some())
+            .and_then(|i| i.group_failure.clone()).expect("the group failed with a reason");
+        assert_eq!(group.first_line,
+            "CI run 47273318320 failed. https://github.com/offline/repository/actions/runs/47273318320", "{group:?}");
+        // The look did reach the parent, and found nothing to wait for.
+        let looks = std::fs::read_to_string(dir.path().join("looks")).unwrap();
+        assert_eq!(looks.lines().count(), 1, "{looks}");
     }
 
     #[tokio::test]

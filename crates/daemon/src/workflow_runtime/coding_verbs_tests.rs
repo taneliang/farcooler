@@ -1028,7 +1028,8 @@ async fn two_gated_groups_push_while_the_first_ci_runs() {
             let failed = &state.items[&first_group];
             assert_eq!(failed.pushed.as_deref(), Some(first_sha.as_str()));
             assert_eq!(failed.handed, ["one"], "red CI keeps the tickets from its own push");
-            assert!(failed.group_failure.as_ref().unwrap().first_line.contains("CI workflow failed"), "{:?}", failed.group_failure);
+            // The run is named even where the fixture's receipt has no attempt (ov-1631).
+            assert_eq!(failed.group_failure.as_ref().unwrap().first_line, "CI run 73 failed.", "{:?}", failed.group_failure);
         }
         assert_eq!(phase_of(&state, &second_group), Some(Phase::Done));
         assert!(runtime.store.workflow_landing_holds().unwrap().is_empty(),
