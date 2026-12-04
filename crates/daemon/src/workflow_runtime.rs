@@ -779,6 +779,7 @@ impl Runtime {
                         continue;
                     }
                     let (workspace, effect, binding) = (job.workspace, job.effect, job.binding);
+                    let mut why = None;
                     let outcome = match result {
                         Ok(outcome) => {
                             match self.write_journal(&Journal { binding, outcome: outcome.clone() }) {
@@ -791,14 +792,25 @@ impl Runtime {
                         }
                         Err(error) => {
                             tracing::warn!(effect = %effect.id, %error, "workflow effect requires reconciliation");
+                            why = Some(match error { Error::Domain(said) => said.to_string(), other => other.to_string() });
                             Outcome::Uncertain
                         }
                     };
                     // A cancel fences the original Observe; its private settlement
                     // remains available for the Stop effect's quiescence check.
                     let current = self.state(&workspace)?.ok_or(Error::Refused("missing state"))?;
-                    if current.items.get(&effect.item).is_some_and(|i| i.pending.as_ref() == Some(&effect.id)) {
-                        self.observe(&workspace, &effect, outcome, false, clock())?;
+                    if current.items.get(&effect.item).is_some_and(|i| i.pending.as_ref() == Some(&effect.id))
+                        && self.observe(&workspace, &effect, outcome, false, clock())?
+                        && let Some(why) = why
+                        && matches!(effect.kind, EffectKind::Execute(_))
+                    {
+                        // The step says why it is Uncertain, not only the runner's log: ov-1620's review sat there with
+                        // no reason while its log named the files that stopped it (ov-1626). A cancel's stop already
+                        // says what it couldn't verify.
+                        let why: String = why.chars().filter(|c| !c.is_control()).take(650).collect();
+                        let reason = format!("The step ended with a result the runner couldn't take: {why} The runner \
+                            checks it again by itself.");
+                        self.observe(&workspace, &effect, Outcome::UncertainBecause(reason), true, clock())?;
                     }
                     drop(job._landing);
                     count += 1;

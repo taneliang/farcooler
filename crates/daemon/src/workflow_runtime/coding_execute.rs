@@ -1053,13 +1053,18 @@ impl Exec {
             }
         }
         let reused = matches!(kind, StageKind::Provision) && binding.effect.reuse_checkout;
-        let verified = if reused { self.verify_tree_identity(binding).await } else { self.verify_tree(binding).await };
+        // An agent's verdict is about the candidate commit, and files its turn left beside it don't change that commit.
+        // So they never stop the verdict being read: refusing it left ov-1585's and ov-1620's reviews Uncertain with no
+        // reason, where neither retry nor send-back could reach them (ov-1626). What they are is said below instead.
+        let agent_review = matches!(kind, StageKind::Review(Reviewer::Agent));
+        let verified = if reused || agent_review { self.verify_tree_identity(binding).await } else { self.verify_tree(binding).await };
         let mut candidate = match verified {
             // A provisioned tree with someone's changes in it fails the step with the sentence, never Uncertain (ov-1074).
             Err(Error::Domain(refused)) if matches!(kind, StageKind::Provision) =>
                 return Ok(Outcome::SafeFailureBecause(refused.to_string())),
             other => other?,
         };
+        let leftovers = if agent_review { self.tree_changes(binding, &tree).await? } else { Vec::new() };
         let mut review_rejection = None;
         let mut passed = check_rejection.is_none();
         match kind {
@@ -1093,7 +1098,15 @@ impl Exec {
                         self.git_recorded(binding, &tree, &["merge-base", "--is-ancestor", previous, &candidate]).await?;
                     }
                 } else {
-                    self.verify_candidate(binding, &tree).await?;
+                    // An agent's review checks only its commit: its leftovers are named below, not refused.
+                    if !agent_review { self.verify_candidate(binding, &tree).await?; }
+                    else if let Some(reviewed) = binding.effect.candidate.as_ref().filter(|reviewed| **reviewed != candidate) {
+                        // Its verdict was for a commit the branch no longer ends at, so it isn't taken.
+                        return Ok(Outcome::LaunchRefused(with_leftovers(format!("The reviewing agent moved the branch: it \
+                            ended its turn at {candidate}, not at {reviewed}, the commit it was reviewing, so its verdict \
+                            isn't taken. Put the branch back and run the review again with `workflow retry`, or send the \
+                            ticket back to its build with `workflow send-back` to carry on from the new commit."), &leftovers)));
+                    }
                     candidate = binding.effect.candidate.clone().ok_or(Error::Refused("missing candidate"))?;
                 }
                 if matches!(kind, StageKind::Review(_) | StageKind::Ci) {
@@ -1102,7 +1115,8 @@ impl Exec {
                     let raw = match self.bytes(&path) {
                         // An agent that ended its turn without a verdict gave none: it never passes, and it runs again (ov-969).
                         Err(Error::Io(error)) if agent && error.kind() == std::io::ErrorKind::NotFound =>
-                            return Ok(Outcome::SafeFailureBecause("The reviewing agent ended without recording a verdict.".into())),
+                            return Ok(Outcome::SafeFailureBecause(with_leftovers(
+                                "The reviewing agent ended without recording a verdict.".into(), &leftovers))),
                         raw => raw?,
                     };
                     let config = self.coding.as_ref().ok_or(Error::Refused("missing config"))?;
@@ -1118,7 +1132,15 @@ impl Exec {
                             let summary = receipt.summary.filter(|text| farcooler_workflow::valid_rework_reason(text))
                                 .unwrap_or_else(|| "The reviewer rejected the candidate.".into());
                             let name = path.file_name().expect("provider receipt filename").to_string_lossy().into_owned();
-                            review_rejection = Some((summary, name));
+                            review_rejection = Some((with_leftovers(summary, &leftovers), name));
+                        } else if !leftovers.is_empty() {
+                            // A pass would carry them on toward landing, where a person meets them with no context. Another
+                            // review would end the same way while they're there, so it fails now and spends no attempt.
+                            return Ok(Outcome::LaunchRefused(format!("The reviewer passed the candidate, but its turn \
+                                left changes that aren't committed in the worktree: {}. The pass isn't taken while they're \
+                                there. Discard them, or commit them if they belong to the work; then run the review again \
+                                with `workflow retry`, or send the ticket back to its build with `workflow send-back`.",
+                                shown_changes(&leftovers))));
                         }
                     } else {
                         self.verify_landing(binding).await?;
@@ -1152,6 +1174,22 @@ impl Exec {
     }
 }
 
+/// `text`, with a note naming the uncommitted changes an agent's review left in its worktree, if it left any (ov-1626).
+/// The note goes to the next build with a rejection, so it is kept within a rework reason's length.
+fn with_leftovers(text: String, leftovers: &[String]) -> String {
+    if leftovers.is_empty() { return text; }
+    let note = format!("\n\nThe reviewer also left changes that aren't committed in the worktree: {}. They aren't part of \
+        the candidate; remove them unless the work needs them.", shown_changes(leftovers));
+    let (text, _) = cut_at(&text, farcooler_workflow::MAX_REWORK_REASON_BYTES.saturating_sub(note.len()));
+    format!("{text}{note}")
+}
+/// Up to three changed paths, and how many more.
+fn shown_changes(changed: &[String]) -> String {
+    let shown = changed.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let (shown, _) = cut_at(&shown, 1000);
+    let more = if changed.len() > 3 { format!(" and {} more", changed.len() - 3) } else { String::new() };
+    format!("{shown}{more}")
+}
 /// The most of a send-back reason the launch command carries, so it stays inside what tmux takes in one command.
 pub(super) const MAX_BRIEF_REASON_BYTES: usize = 1500;
 /// Every engine agent is told not to ask in its terminal (ov-1580): no one is watching it, and a question there

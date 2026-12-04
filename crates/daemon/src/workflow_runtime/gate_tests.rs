@@ -44,6 +44,19 @@ if prompt.startswith('You are reviewing'):
     first = mode in ('subdir', 'nostop')
     if (first or len(log.read_text().splitlines()) > 1) and mode != 'never':
         review_verdict(mode != 'reject')
+    # ov-1620's reviewer recorded its verdict and left two empty files from a shell slip in its worktree (ov-1626).
+    if mode in ('litter', 'litter-reject'):
+        review_verdict(mode == 'litter')
+        for name in ('unresolved', 'unresolved:'): pathlib.Path(name).touch()
+        log.with_name('litter-tree').write_text(os.getcwd())
+    if mode == 'foreign':
+        pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(binding=os.environ['FARCOOLER_OPERATION_BINDING'],
+            identity='agent', candidate='a' * 40, passed=True)))
+    if mode == 'moves':
+        review_verdict(True)
+        pathlib.Path('review-fix.txt').write_text('a reviewer that fixed what it found')
+        subprocess.check_call(['/usr/bin/git','add','--','review-fix.txt'])
+        subprocess.check_call(['/usr/bin/git','-c','commit.gpgsign=false','commit','--quiet','-m','review fix'])
     if mode == 'subdir':
         os.makedirs('apps/android', exist_ok=True)
         os.chdir('apps/android')
@@ -289,6 +302,65 @@ async fn a_reviewer_that_ends_its_turn_in_a_subdirectory_settles_from_its_verdic
         .flat_map(|p| serde_json::from_slice::<serde_json::Value>(&std::fs::read(p).unwrap()).unwrap()["hooks"].as_array().unwrap().clone())
         .any(|hook| hook["event"] == "Stop" && hook["payload"]["cwd"].as_str().unwrap().ends_with("/apps/android"));
     assert!(heard, "the Stop from apps/android was not heard");
+}
+
+/// ov-1626: ov-1620's and ov-1585's reviewers recorded a verdict and left stray files in the worktree. The tree check
+/// refused the turn's result, the step sat Uncertain with no reason, and neither retry nor send-back would take it.
+/// The verdict is about the candidate commit, which those files don't touch: it is read, never left Uncertain.
+#[tokio::test]
+async fn a_reviewer_that_leaves_files_in_the_worktree_never_leaves_its_step_uncertain() {
+    // A rejection is taken, and its finding tells the next build what the reviewer left.
+    let (_dir, mut runtime, _fake) = three_gates("litter-reject").await;
+    let steps = definition(&runtime);
+    enqueue(&mut runtime, "w", "one", steps);
+    let state = settle(&mut runtime, 2).await;
+    assert_eq!(at(&state), ("agent-review".into(), Phase::Failed), "{:?}", state.items["one"]);
+    let reason = state.items["one"].failed_reason().unwrap();
+    assert!(reason.contains("The reviewer rejected the candidate.") && reason.contains("unresolved, unresolved:"), "{reason}");
+    controller_command(&runtime, Command::SendBack { item: "one".into(), reason: "Clear the reviewer's files.".into() });
+
+    // A pass isn't taken while the worktree holds changes the candidate doesn't. The step says so, and what to do.
+    // Another review would end the same way, so none runs until someone clears them.
+    let (dir, mut runtime, _fake) = three_gates("litter").await;
+    let steps = definition(&runtime);
+    enqueue(&mut runtime, "w", "one", steps);
+    let state = settle(&mut runtime, 2).await;
+    assert_eq!(at(&state), ("agent-review".into(), Phase::Failed), "{:?}", state.items["one"]);
+    assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:sonnet\n", "it reviewed once");
+    let reason = state.items["one"].failed_reason().unwrap();
+    assert!(reason.contains("unresolved, unresolved:") && reason.contains("workflow retry")
+        && reason.contains("workflow send-back"), "{reason}");
+    let tree = PathBuf::from(std::fs::read_to_string(dir.path().join("litter-tree")).unwrap());
+    for name in ["unresolved", "unresolved:"] { std::fs::remove_file(tree.join(name)).unwrap(); }
+    controller_command(&runtime, Command::Retry { item: "one".into() });
+
+    // A reviewer that commits moves the branch off what it reviewed: its verdict isn't taken, and the step says why.
+    let (dir, mut runtime, _fake) = three_gates("moves").await;
+    let steps = definition(&runtime);
+    enqueue(&mut runtime, "w", "one", steps);
+    let state = settle(&mut runtime, 2).await;
+    assert_eq!(at(&state), ("agent-review".into(), Phase::Failed), "{:?}", state.items["one"]);
+    assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:sonnet\n", "it reviewed once");
+    let reason = state.items["one"].failed_reason().unwrap();
+    assert!(reason.contains("moved the branch") && reason.contains("workflow send-back"), "{reason}");
+    controller_command(&runtime, Command::SendBack { item: "one".into(), reason: "Keep the reviewer's fix.".into() });
+
+    // A result the runner can't take at all still leaves the step Uncertain, but never without saying why.
+    let (_dir, mut runtime, _fake) = three_gates("foreign").await;
+    let steps = definition(&runtime);
+    enqueue(&mut runtime, "w", "one", steps);
+    let state = settle(&mut runtime, 2).await;
+    assert_eq!(at(&state), ("agent-review".into(), Phase::Uncertain), "{:?}", state.items["one"]);
+    let failure = state.items["one"].failure.clone().unwrap_or_default();
+    assert!(failure.contains("foreign review receipt") && failure.contains("checks it again"), "{failure}");
+}
+
+fn controller_command(runtime: &Runtime, command: Command) {
+    let state = runtime.state("w").unwrap().unwrap();
+    let sequence = state.source_sequences.get("controller").copied().unwrap_or(0) + 1;
+    let receipt = runtime.apply(Request { id: format!("command-{sequence}"), workspace: "w".into(),
+        expected_revision: state.revision, sequence, command }, "controller", Grant::Controller, 300).unwrap();
+    assert!(receipt.result.is_ok(), "{receipt:?}");
 }
 
 /// The review effect, admitted and not yet run.
