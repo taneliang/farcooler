@@ -1633,15 +1633,6 @@ def _self_test():
         elif "WEB_WASM_DIR" in step.env:
             readers.append(step.label())
             expect(f"{step.label()} has its wasm module built first", step.env["WEB_WASM_DIR"] in written, True)
-    # A browser check whose script reads WEB_WASM_DIR must be handed it, here and in CI:
-    # without it the check throws before it opens a page (ov-1621's connect-capture).
-    def reads_wasm_dir(step):
-        return [name for name in re.findall(r"test/browser/[\w-]+\.mjs", step.run)
-                if "process.env.WEB_WASM_DIR" in (ROOT / "services/web" / name).read_text()]
-
-    expect("every browser check that reads WEB_WASM_DIR is handed it",
-           [name for s in plans["web"] if not s.skip and "WEB_WASM_DIR" not in s.env and "WEB_WASM_DIR=" not in s.run
-            for name in reads_wasm_dir(s)], [])
     expect("the browser checks that read the wasm module still run here",
            [any(name in label for label in readers) for name in ("chat-check", "chat-files-check", "split-check", "work_view_bin")],
            [True, True, True, True])
@@ -1690,14 +1681,14 @@ def _self_test():
     # Every csp-check and sleep-check CI runs is one this gate runs: a walk added to ci.yml must not be skipped in silence.
     expect("no csp-check or sleep-check in CI is left to CI",
            [s.label() for s in walked if s.skip and re.search(r"(csp|sleep)-check\.mjs", s.run)], [])
-    # A check that serves a built dist/ can't run where nothing has built one: without a walk
-    # there is no producer, and the next such check CI gains must be skipped by name (ov-1600).
-    def reads_dist(step):
-        return [name for name in re.findall(r"test/browser/[\w-]+\.mjs", step.run)
-                if "join(dist, 'version.json')" in (ROOT / "services/web" / name).read_text()]
-
-    expect("no check that reads a built dist/ runs without the walks that build it",
-           [name for s in web_plan("services/relay/src/a.ts") if not s.skip for name in reads_dist(s)], [])
+    # Every web check the gate runs is one it can feed, with the walks and without (ov-1600, ov-1621, ov-1625).
+    expect("no running web check lacks the wasm module or dist/ it reads",
+           load_module("web_gate_inputs", ROOT / "scripts/web-gate-inputs.py").problems(text, ROOT, sys.modules[__name__]), [])
+    review, _later = walk_policy.split_quick({"wire": plans["wire"]}, ["wire"], "HEAD", Step,
+                                             typeshare_ready=True, review=True)
+    expect("the pre-review checks run that scan and its self-test",
+           [any(s.run.strip() == command and not s.skip for s in review["wire"])
+            for command in ("./scripts/web-gate-inputs.py", "./scripts/web-gate-inputs.py --self-test")], [True, True])
     # The Engine view's check runs for every web change (ov-1532): its page first, then the browser, both CI's.
     for path in ("services/web/src/client/engine-view.ts", "services/relay/src/a.ts"):
         engine = running(web_plan(path), "test/browser/engine-check.mjs")

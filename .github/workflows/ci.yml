@@ -311,6 +311,10 @@ jobs:
       # first-run check, which stalls under load (ov-551).
       - run: ./scripts/fresh-script-lint.py --self-test
       - run: ./scripts/fresh-script-lint.py
+      # A web check the local gate can't feed fails before review, not at
+      # landing (ov-1625): every wire step is one of the pre-review checks.
+      - run: ./scripts/web-gate-inputs.py --self-test
+      - run: ./scripts/web-gate-inputs.py
       # Every Start Orchestrator on the Mac goes through the charter's screens
       # (ov-519): only the start and the screens call startOrchestratorNow.
       - run: ./scripts/charter-intercept-lint.py --self-test
