@@ -233,7 +233,9 @@ jobs:
             x86_64)  want='x86-64' ;;
             aarch64) want='ARM aarch64' ;;
           esac
-          file "$out/farcooler-tunnel" | grep -q "$want" || {
+          # Not `file ... | grep -q`: under pipefail, grep -q can exit before
+          # `file` finishes writing, and the SIGPIPE fails the pipe (SC2337).
+          grep -q "$want" <<<"$(file "$out/farcooler-tunnel")" || {
             echo "farcooler-tunnel is not $ARCH; the cross-compile did not take" >&2
             exit 1
           }
