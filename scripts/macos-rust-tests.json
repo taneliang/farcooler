@@ -33,7 +33,8 @@
       "git_launch": "Darwin sandbox and Keychain-aware git subprocess environment.",
       "service": "Native agent PTYs, launch/shell behavior, private paths and lifecycle.",
       "watch": "Pane delivery while a Darwin process query is blocked.",
-      "workflow_runtime": "Native agent PTYs, launch/shell behavior, private paths and lifecycle."
+      "boot_session": "Darwin boot session ID and boot time read by sysctl.",
+    "workflow_runtime": "Native agent PTYs, launch/shell behavior, private paths and lifecycle."
     },
     "farcooler-core": {
       "shell": "Darwin directory-service-backed passwd lookup used for the login shell.",
