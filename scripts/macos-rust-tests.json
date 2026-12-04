@@ -31,6 +31,7 @@
       "rpc_agent_answer": "Mac paths, notifications and platform-facing responses.",
       "git_sandbox": "Darwin sandbox and Keychain-aware git subprocess environment.",
       "git_launch": "Darwin sandbox and Keychain-aware git subprocess environment.",
+      "session_agent": "The login session's SSH agent socket, read from the gui/<uid> launchd domain.",
       "service": "Native agent PTYs, launch/shell behavior, private paths and lifecycle.",
       "watch": "Pane delivery while a Darwin process query is blocked.",
       "boot_session": "Darwin boot session ID and boot time read by sysctl.",
