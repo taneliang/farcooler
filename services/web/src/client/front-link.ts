@@ -1,0 +1,74 @@
+/// What the page says about its link to the runner in front: which way it
+/// goes, why it was opened, and the notice above the terminal when it is not
+/// up. Moved out of app.ts (ov-1623) to keep that file within its budget.
+
+import { runnerHealth, type WebRunner } from 'fc-web'
+
+import { connectFailure } from './copy'
+import { firstOpening, type LinkView, type Opening, type Reconnector } from './reconnect'
+import { shell } from './shell/store'
+import type { Path, RunnerConn } from './tunnel'
+
+/// What the notice needs from the page around it.
+export interface FrontPage {
+  /// Whether the work screen is already up.
+  screenUp(): boolean
+  /// Bring the work screen forward.
+  showWork(): void
+  /// The notice's Reconnect.
+  reconnect(): void
+}
+
+export class FrontLink {
+  /// Which way the front runner's connection goes, once it has said.
+  path: Path | null = null
+  /// Whether this page has opened its first link to the runner in front.
+  private openedOne = false
+
+  constructor(private readonly page: FrontPage) {}
+
+  /// Why the page is opening a link to the runner in front (ov-1623): the
+  /// first says how the page was loaded, any later one is a Connect.
+  opening(): Opening {
+    if (this.openedOne) return 'connect'
+    this.openedOne = true
+    const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
+    return firstOpening(entry?.type)
+  }
+
+  /// The shared core's words for the connection (`workday::health`).
+  private health(view: LinkView, label: string): { state: string; title: string | null; detail: string | null; action: string | null } {
+    return JSON.parse(runnerHealth(label, JSON.stringify(view.kind === 'up' ? { ...view, path: this.path } : view)))
+  }
+
+  /// Ask the front connection which way it goes, and say so on the runner
+  /// line. Asked again with each refresh: ICE can move a relayed connection to
+  /// a direct path.
+  async showPath(rec: Reconnector<WebRunner, RunnerConn>, label: string): Promise<void> {
+    const conn = rec.connection
+    const path = (await conn?.path()) ?? null
+    if (!path || path === this.path || rec.connection !== conn || !rec.up) return
+    this.path = path
+    shell.set({ runner: { ...shell.read().runner, health: this.health({ kind: 'up' }, label).state } })
+  }
+
+  /// What the page says about the connection: nothing while it is up, else a
+  /// notice above the terminal, with Reconnect when a click is wanted.
+  show(view: LinkView, label: string): void {
+    // The first connection is still listing terminals; the screen is not up yet.
+    if (view.kind !== 'up' || this.page.screenUp()) this.page.showWork()
+    // A new connection says its own path once it is asked.
+    if (view.kind !== 'up') this.path = null
+    const health = this.health(view, label)
+    shell.set({ runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) }, linkLost: !!health.action })
+    const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+    el('link-note').hidden = !health.title
+    if (!health.title) return
+    el('link-title').textContent = health.title
+    el('link-detail').textContent = view.kind === 'failed' ? connectFailure(view.word, label) : health.detail
+    const action = el<HTMLButtonElement>('link-action')
+    action.hidden = !health.action
+    if (health.action) action.textContent = health.action
+    action.onclick = () => this.page.reconnect()
+  }
+}

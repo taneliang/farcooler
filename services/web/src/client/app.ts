@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, runnerHealth, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, needsYouFailure, registerFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -58,13 +58,14 @@ import { WorkspacePanes } from './workspace-panes'
 import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins, type PinRecord, preparePins, type Prepared, savePins } from './pins'
 import { registerDevice } from './sealed'
-import { firstOpening, type LinkView, type Opening, Reconnector, recheckOnReturn } from './reconnect'
+import { Reconnector, recheckOnReturn } from './reconnect'
+import { FrontLink } from './front-link'
 import { installSignOut } from './sign-out'
 import { mountWebPush, stopWebPush } from './web-push'
 import { relayCopy, relayRaw as requestRelay } from './relay-client'
 import { type RecoveryPresenter, type RecoveryView, SavedCopies } from './saved-copies'
 import { StartWatch } from './start'
-import { dial, type Path, type RunnerConn } from './tunnel'
+import { dial, type RunnerConn } from './tunnel'
 import { RunnerDialer } from './runner-dial'
 import { b64url, deriveKeys, fromB64url, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
 
@@ -717,55 +718,8 @@ const logLine = (line: string) => console.info(line)
 /// online can ask whether it still answers (ov-772).
 let link: Reconnector<WebRunner, RunnerConn> | null = null
 
-/// Which way the front runner's connection goes, once it has said.
-let frontPath: Path | null = null
-
-/// Whether this page has opened its first link to the runner in front.
-let openedOne = false
-
-/// Why the page is opening a link to the runner in front (ov-1623): the first
-/// says how the page was loaded, any later one is a Connect.
-function frontOpening(): Opening {
-  if (openedOne) return 'connect'
-  openedOne = true
-  const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
-  return firstOpening(entry?.type)
-}
-
-/// The shared core's words for the connection (`workday::health`).
-function healthOf(view: LinkView, label: string): { state: string; title: string | null; detail: string | null; action: string | null } {
-  return JSON.parse(runnerHealth(label, JSON.stringify(view.kind === 'up' ? { ...view, path: frontPath } : view)))
-}
-
-/// Ask the front connection which way it goes, and say so on the runner line.
-/// Asked again with each refresh: ICE can move a relayed connection to a
-/// direct path.
-async function showPath(rec: Reconnector<WebRunner, RunnerConn>, label: string): Promise<void> {
-  const conn = rec.connection
-  const path = (await conn?.path()) ?? null
-  if (!path || path === frontPath || rec.connection !== conn || !rec.up) return
-  frontPath = path
-  shell.set({ runner: { ...shell.read().runner, health: healthOf({ kind: 'up' }, label).state } })
-}
-
-/// What the page says about the connection: nothing while it is up, else a
-/// notice above the terminal, with Reconnect when a click is wanted.
-function showLink(view: LinkView, label: string): void {
-  // The first connection is still listing terminals; the screen is not up yet.
-  if (view.kind !== 'up' || panes) show('work')
-  // A new connection says its own path once it is asked.
-  if (view.kind !== 'up') frontPath = null
-  const health = healthOf(view, label)
-  shell.set({ runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) }, linkLost: !!health.action })
-  $('link-note').hidden = !health.title
-  if (!health.title) return
-  $('link-title').textContent = health.title
-  $('link-detail').textContent = view.kind === 'failed' ? connectFailure(view.word, label) : health.detail
-  const action = $<HTMLButtonElement>('link-action')
-  action.hidden = !health.action
-  if (health.action) action.textContent = health.action
-  action.onclick = () => void link?.reconnect()
-}
+/// What the page says about that connection (front-link.ts).
+const front = new FrontLink({ screenUp: () => !!panes, showWork: () => show('work'), reconnect: () => void link?.reconnect() })
 
 async function connectTo(session: Session, target: Granted): Promise<void> {
   // The page has one link to the runner in front: one still open is let go,
@@ -786,7 +740,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     },
     show: view => {
       if (view.kind === 'reconnecting' && view.tunnel === 'dialing') panes?.disconnect()
-      showLink(view, target.label)
+      front.show(view, target.label)
       engineSheet?.connection(view.kind === 'up')
       workflowSheet?.connection(view.kind === 'up')
       // Its list is read as soon as the connection is up, and set aside while
@@ -801,7 +755,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   })
   let checkingHealth: WebRunner | null = null
   async function refreshRuntimeHealth(): Promise<void> {
-    void showPath(reconnector, target.label)
+    void front.showPath(reconnector, target.label)
     const runner = reconnector.current
     if (!runner || checkingHealth === runner) return
     checkingHealth = runner
@@ -828,7 +782,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     return current ? { account: session.device.account, host: target.id, session: current } : null
   }, localStorage)
   link = reconnector
-  frontPath = null
+  front.path = null
   let inventory: string
   let initial: WorkView
   const params = new URLSearchParams(location.search)
@@ -836,7 +790,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const linkedTerminal = params.get('terminal') ?? undefined
   const linkedWorktree = params.get('worktree') ?? undefined
   try {
-    const why = frontOpening()
+    const why = front.opening()
     const runner = (await session.dialer.open(target, conn => reconnector.open(conn, why))).value
     inventory = await runner.work_inventory()
     initial = JSON.parse(workView(inventory, JSON.stringify({
