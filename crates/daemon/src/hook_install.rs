@@ -316,13 +316,10 @@ pub fn holds_only_ours(text: &str, socket: &Path) -> bool {
 mod native_host;
 pub(crate) use native_host::{native_completion_targets, native_codex_hooks};
 pub use native_host::moved_runner_refuses;
-
-/// The path this binary was launched as, resolved the same way the shim's
-/// own command line is (`service::cli_binary`), so a hooks file and a pane
-/// command never disagree about which CLI they mean.
-pub(crate) fn binary_path() -> String {
-    crate::service::cli_binary(std::env::current_exe().ok().as_deref())
-}
+mod cli_path;
+pub(crate) use cli_path::binary_path;
+#[cfg(test)]
+pub(crate) use self::{cli_path::LAUNCHED_AS, native_host::{INSTALLS_UNDER, canary_clis, moved_runner_refuses_with, native_completion_targets_for, with_cli_link}};
 
 /// Who "we" are, for telling an entry of ours from anybody else's.
 ///

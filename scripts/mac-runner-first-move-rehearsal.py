@@ -164,7 +164,9 @@ def fixture_app(source, home, domain):
     agent = plistlib.loads((source / "Contents/Library/LaunchAgents/com.farcooler.daemon.canary.plist").read_bytes())
     del agent["BundleProgram"]
     output = str(home / "app-runner.log")
-    agent.update(Label=APP, ProgramArguments=[str(resources / "farcoolerd")], StandardOutPath=output,
+    # Through the daemon link, as on the owner's Mac: the hooks the engine pins then run the CLI link beside it, the
+    # one the move repoints to the standalone runner's CLI (ov-1647).
+    agent.update(Label=APP, ProgramArguments=[str(home / ".local/bin/farcoolerd-canary")], StandardOutPath=output,
                  StandardErrorPath=output, EnvironmentVariables=dict(
                      HOME=str(home), PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"))
     plist = home / "app-agent.plist"
@@ -238,7 +240,8 @@ def rehearse(source, profile, temp, home, feed):
             "commit", "--allow-empty", "-m", "initial", env=env)
         run(old_cli, "root", "add", home.resolve(), env=env)
         run(old_cli, "repo", "register", repo.resolve(), env=env)
-        run(old_cli, "workspace", "create", "repo", "--name", "Keep", "--prefix", "keep", env=env)
+        keep = json.loads(run(old_cli, "--json", "workspace", "create", "repo", "--name", "Keep", "--prefix", "keep",
+                              env=env).stdout)
         tree = json.loads(run(old_cli, "--json", "worktree", "create", "repo", "keep-tree",
                                          "--branch", "keep-tree", "--workspace", "Keep", env=env).stdout)
         install_id = (runtime / "install-id").read_text().strip()
@@ -249,9 +252,22 @@ def rehearse(source, profile, temp, home, feed):
             return run("tmux", "-L", server, "list-panes", "-a", "-F", "#{pane_id} pid #{pane_pid}",
                        env=env).stdout.strip()
 
+        pane = panes().split()[0]
+        # The engine's hooks, pinned by the app's runner itself (`workflow get --full` writes Codex's): they run the CLI
+        # link, which the owner's dry run on Dec 5 refused (ov-1647). Asked from the runner's own pane, a caller it
+        # knows.
+        got = home / "workflow-get.status"
+        run("tmux", "-L", server, "send-keys", "-t", pane,
+            f"sh -c '\"$0\" workflow get --full \"$1\" >/dev/null 2>\"$2.err\"; echo $? > \"$2\"' "
+            f"'{new_cli}' {keep['id']} '{got}'", "Enter", env=env)
+        wait("workflow get", lambda: got.exists() and got.read_text().strip() != "")
+        assert got.read_text().strip() == "0", (got.read_text(), got.with_name(got.name + ".err").read_text())
+        pinned = sorted(runtime.glob("workflow-codex-hooks-*.json"))
+        assert pinned and all(f"'{new_cli}' hook --agent codex " in p.read_text() for p in pinned), pinned
+        log(f"The app's runner pinned {', '.join(p.name for p in pinned)}, running {new_cli}")
+
         # A stand-in agent: a long-lived process in the pane that keeps working.
         beat, agent_pid = home / "agent.beat", home / "agent.pid"
-        pane = panes().split()[0]
         run("tmux", "-L", server, "send-keys", "-t", pane,
             f"sh -c 'echo $$ > {agent_pid}; while :; do echo . >> {beat}; sleep 0.2; done'", "Enter", env=env)
         wait("the stand-in agent", lambda: beat.exists() and agent_pid.exists())
@@ -423,6 +439,8 @@ def rehearse(source, profile, temp, home, feed):
 
         log("PHASE 6: `runner update` once, from the standalone CLI the move linked")
         assert new_cli.readlink() == release_root / "current/farcooler-canary"
+        assert all(p.is_file() for p in pinned), pinned
+        log(f"The hooks the app's runner pinned now run the standalone CLI through {new_cli}")
         HANDOFF["publish"](feed, 900003, profile)
         with Watch(endpoint) as watch:
             update = run(new_cli, "runner", "update", env=env)

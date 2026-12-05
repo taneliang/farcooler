@@ -192,7 +192,7 @@ pub(crate) async fn activate(
     } else {
         farcooler_daemon_contracts::paths::ensure_runtime_dir()?
     };
-    check_hooks_kept(&runtime, &current.join(CLI))?;
+    check_hooks_kept(&runtime, &current.join(CLI), &links)?;
     // A dry run says to quit an open app rather than stopping there.
     let quit_first = dry_run && app_owns_runtime(&runtime)?;
     if !quit_first {
@@ -677,9 +677,11 @@ fn agent_refusal(app: Option<String>, found: Option<String>) -> Option<String> {
 
 /// The engine's agents report through hooks the published workflow pins by their bytes, naming the CLI of the runner
 /// that wrote them. Refused when the standalone runner, whose CLI is `cli`, would turn down hooks that steer the
-/// engine today: every step would be refused before it ran, fetches and pushes included (ov-1633).
-fn check_hooks_kept(runtime: &Path, cli: &Path) -> Fallible {
-    match hooks_refusal(&farcooler_daemon::hook_install::moved_runner_refuses(runtime, &cli.to_string_lossy())) {
+/// engine today: every step would be refused before it ran, fetches and pushes included (ov-1633). The move points
+/// each of `links` at its binary in `current/`, so a hook that runs the CLI link runs `cli` once it's done (ov-1647).
+fn check_hooks_kept(runtime: &Path, cli: &Path, links: &[(PathBuf, &'static str)]) -> Fallible {
+    let repointed: Vec<_> = links.iter().filter(|(_, binary)| *binary == CLI).map(|(link, _)| link.clone()).collect();
+    match hooks_refusal(&farcooler_daemon::hook_install::moved_runner_refuses(runtime, &cli.to_string_lossy(), &repointed)) {
         Some(why) => Err(why.into()),
         None => Ok(()),
     }

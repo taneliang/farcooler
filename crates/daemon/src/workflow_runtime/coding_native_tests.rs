@@ -794,46 +794,84 @@ async fn workflow_coding_native_settlement_survives_crash_without_launching_agai
 }
 #[tokio::test]
 async fn workflow_native_steering_continues_the_same_codex_and_claude_session_before_settlement() {
-    use farcooler_store::models::Actor;
     for (agent, mode) in [("claude", "steering"), ("codex", "steering"), ("claude", "active-steering"), ("codex", "active-steering")] {
-        let (dir, mut runtime, _fake) = native_agent(mode, agent).await;
-        let host = Uuid::now_v7();
-        let repository = runtime.repository();
-        let root = runtime.store.create_repository_root(host, dir.path().to_str().unwrap(), 0).unwrap();
-        let repo = runtime.store.create_repository(host, root.id, "Native", repository.join(".git").to_str().unwrap(), "").unwrap();
-        let board = runtime.store.ensure_main_workspace(repo.id).unwrap();
-        let task = runtime.store.create_task(board.id, "Steer this", Actor::User).unwrap();
-        let workspace = board.id.to_string();
-        let definition = runtime.configured_definition().unwrap();
-        enqueue(&mut runtime, &workspace, &task.key, definition);
-        runtime.pump(2).await.unwrap();
-        let state = runtime.state(&workspace).unwrap().unwrap();
-        let effect = runtime.store.workflow_outbox(&workspace).unwrap().into_iter().find(|s| s.active).unwrap().effect;
-        let claim = runtime.store.workflow_claim_effect(&workspace, &effect.id, "steering", state.revision, state.epoch, 10, 100).unwrap().unwrap();
-        let base = runtime.pin_base(&workspace, &effect).await.unwrap();
-        assert!(runtime.store.workflow_admit_effect(&claim, 10).unwrap());
-        let binding = Binding::new(&workspace, &effect, claim.resource_generation, 0, &base);
-        let (_cancel, cancel) = tokio::sync::watch::channel(false);
-        let steer = async {
-            for _ in 0..500 {
-                if dir.path().join("started").exists() { break; }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            if !dir.path().join("started").exists() { return false; }
-            let id = crate::engine_steering::find(board.id, &task.key).expect("the running step is listed");
-            assert_eq!(id, terminal(&binding));
-            runtime.store.send_manual_message(task.id, Actor::Manager, "Use the new API", Some(id), serde_json::json!({})).unwrap();
-            std::fs::write(dir.path().join("direction-ready"), "").unwrap();
-            true
-        };
-        let (outcome, started) = tokio::join!(runtime.execute_coding(&workspace, &binding, cancel), steer);
-        assert!(started, "{agent} {mode}: the agent never started; the build ended {outcome:?}");
-        assert!(matches!(outcome, Ok(Outcome::Passed(_))), "{agent} {mode}: {outcome:?}");
-        assert!(std::fs::read_to_string(dir.path().join("continued")).unwrap().contains("Use the new API"));
-        assert!(runtime.store.pending_message_wakes().unwrap().is_empty());
-        assert_eq!(runtime.state(&workspace).unwrap().unwrap(), state, "steering changes no workflow state");
-        assert!(crate::engine_steering::find(board.id, &task.key).is_none(), "unlisted after settlement");
+        let (dir, runtime, _fake) = native_agent(mode, agent).await;
+        steered(dir, runtime, agent, mode).await;
     }
+}
+
+/// A build step of `agent` in `mode` takes the manager's direction before it settles, and changes no workflow state.
+async fn steered(dir: tempfile::TempDir, mut runtime: Runtime, agent: &str, mode: &str) {
+    use farcooler_store::models::Actor;
+    let host = Uuid::now_v7();
+    let repository = runtime.repository();
+    let root = runtime.store.create_repository_root(host, dir.path().to_str().unwrap(), 0).unwrap();
+    let repo = runtime.store.create_repository(host, root.id, "Native", repository.join(".git").to_str().unwrap(), "").unwrap();
+    let board = runtime.store.ensure_main_workspace(repo.id).unwrap();
+    let task = runtime.store.create_task(board.id, "Steer this", Actor::User).unwrap();
+    let workspace = board.id.to_string();
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, &workspace, &task.key, definition);
+    runtime.pump(2).await.unwrap();
+    let state = runtime.state(&workspace).unwrap().unwrap();
+    let effect = runtime.store.workflow_outbox(&workspace).unwrap().into_iter().find(|s| s.active).unwrap().effect;
+    let claim = runtime.store.workflow_claim_effect(&workspace, &effect.id, "steering", state.revision, state.epoch, 10, 100).unwrap().unwrap();
+    let base = runtime.pin_base(&workspace, &effect).await.unwrap();
+    assert!(runtime.store.workflow_admit_effect(&claim, 10).unwrap());
+    let binding = Binding::new(&workspace, &effect, claim.resource_generation, 0, &base);
+    let (_cancel, cancel) = tokio::sync::watch::channel(false);
+    let steer = async {
+        for _ in 0..500 {
+            if dir.path().join("started").exists() { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        if !dir.path().join("started").exists() { return false; }
+        let id = crate::engine_steering::find(board.id, &task.key).expect("the running step is listed");
+        assert_eq!(id, terminal(&binding));
+        runtime.store.send_manual_message(task.id, Actor::Manager, "Use the new API", Some(id), serde_json::json!({})).unwrap();
+        std::fs::write(dir.path().join("direction-ready"), "").unwrap();
+        true
+    };
+    let (outcome, started) = tokio::join!(runtime.execute_coding(&workspace, &binding, cancel), steer);
+    assert!(started, "{agent} {mode}: the agent never started; the build ended {outcome:?}");
+    assert!(matches!(outcome, Ok(Outcome::Passed(_))), "{agent} {mode}: {outcome:?}");
+    assert!(std::fs::read_to_string(dir.path().join("continued")).unwrap().contains("Use the new API"));
+    assert!(runtime.store.pending_message_wakes().unwrap().is_empty());
+    assert_eq!(runtime.state(&workspace).unwrap().unwrap(), state, "steering changes no workflow state");
+    assert!(crate::engine_steering::find(board.id, &task.key).is_none(), "unlisted after settlement");
+}
+
+/// The app's runner runs as the daemon link in `~/.local/bin`, so the hooks it pins run the CLI link beside it, which a
+/// move points at the standalone runner's CLI (ov-1647). A build step under a runner whose own CLI is elsewhere (the
+/// standalone runner's `current/`) accepts those hooks, and its gating PreToolUse, run through the link by the pinned
+/// command itself, reaches the step and comes back with the manager's direction.
+#[tokio::test]
+async fn ov_1647_a_step_under_the_standalone_runner_hears_hooks_through_the_cli_link() {
+    let exe = std::env::current_exe().unwrap();
+    let built = farcooler_core::scratch::cargo_profile(&exe).unwrap().join("farcooler");
+    let installs = tempfile::tempdir().unwrap();
+    let (applications, home) = (installs.path().join("Applications"), installs.path().join("home"));
+    let standalone = farcooler_daemon_contracts::standalone_macos::install_root(&home).join("current/farcooler-canary");
+    let bin = home.join(".local/bin");
+    for dir in [standalone.parent().unwrap(), &bin, &applications] { std::fs::create_dir_all(dir).unwrap(); }
+    std::os::unix::fs::symlink(&built, &standalone).unwrap();
+    let channel = farcooler_protocol::CHANNEL;
+    let link = bin.join(channel.cli_binary_name());
+    std::os::unix::fs::symlink(&standalone, &link).unwrap();
+    std::fs::write(bin.join(channel.daemon_binary_name()), "").unwrap();
+
+    // Pinned by the app's writer, as the app's runner launched through the daemon link writes them.
+    crate::hook_install::LAUNCHED_AS.set(Some(bin.join(channel.daemon_binary_name())));
+    let (dir, runtime, _fake) = native_agent("active-steering", "claude").await;
+    crate::hook_install::LAUNCHED_AS.set(None);
+    let CodingHarness::Native { settings: Some(settings), .. } = &runtime.coding.as_ref().unwrap().harness else { unreachable!() };
+    let pinned = std::fs::read_to_string(&settings.path).unwrap();
+    assert!(pinned.contains(&format!("{} hook --agent claude --event PreToolUse", crate::service::shell_quote(&link.display().to_string()))));
+    assert_ne!(crate::hook_install::binary_path(), link.display().to_string(), "the runner's own CLI is elsewhere");
+
+    crate::hook_install::INSTALLS_UNDER.set(Some((applications, home)));
+    steered(dir, runtime, "claude", "active-steering").await;
+    crate::hook_install::INSTALLS_UNDER.set(None);
 }
 
 #[tokio::test]

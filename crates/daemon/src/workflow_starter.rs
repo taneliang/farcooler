@@ -564,3 +564,84 @@ esac
         }
     }
 }
+
+#[cfg(test)]
+mod ov_1647_tests {
+    use crate::hook_install::{LAUNCHED_AS, canary_clis, moved_runner_refuses_with, native_completion_targets_for, with_cli_link};
+
+    /// The app's runner runs as the daemon link in `~/.local/bin`, so the hooks it pins name the CLI link beside it,
+    /// the one the move repoints to the standalone runner's CLI. The owner's dry run on Dec 5 refused exactly those
+    /// (ov-1647). The file here is the app's own writer's output (`engine_hook_settings`), run as a daemon launched
+    /// through that link, not a fixture.
+    #[test]
+    fn ov_1647_hooks_the_app_pinned_through_the_cli_link_survive_the_move() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("workflow")).unwrap();
+        let socket = root.join("workflow/h.sock");
+        let installed = canary_clis(&root.join("Applications"), &root.join("home"));
+        let (app, standalone) = (installed[0].clone(), installed[1].clone());
+        for cli in &installed { std::fs::create_dir_all(cli.parent().unwrap()).unwrap(); }
+        std::fs::write(&app, "").unwrap();
+        std::fs::write(app.with_file_name("farcoolerd"), "").unwrap();
+        let bin = root.join("home/.local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let channel = farcooler_protocol::CHANNEL;
+        let link = bin.join(channel.cli_binary_name());
+        symlink(&app, &link).unwrap();
+        symlink(app.with_file_name("farcoolerd"), bin.join(channel.daemon_binary_name())).unwrap();
+
+        LAUNCHED_AS.set(Some(bin.join(channel.daemon_binary_name())));
+        let written = [super::engine_hook_settings(&root, true), super::engine_codex_hooks(&root, true)];
+        LAUNCHED_AS.set(None);
+        let written: Vec<_> = written.into_iter().map(|file| file.unwrap().path).collect();
+        let by = format!("{} hook --agent ", crate::service::shell_quote(&link.display().to_string()));
+        for file in &written {
+            assert!(std::fs::read_to_string(file).unwrap().contains(&by), "{file:?} doesn't run {link:?}");
+        }
+
+        let cli = standalone.display().to_string();
+        assert_eq!(moved_runner_refuses_with(&root, &cli, Some(&link), &installed), Vec::<std::path::PathBuf>::new(),
+            "the move repoints {link:?} to the standalone runner's CLI");
+        assert_eq!(moved_runner_refuses_with(&root, &cli, None, &installed), written,
+            "read as written, without the move's link, they run a CLI that isn't the standalone runner's");
+
+        // The standalone runner, after the move: the link leads to its CLI, and it reads them as its own.
+        std::fs::write(&standalone, "").unwrap();
+        std::fs::remove_file(&link).unwrap();
+        symlink(&standalone, &link).unwrap();
+        let after = with_cli_link(installed.clone(), &link);
+        assert_eq!(after.last(), Some(&link));
+        for (file, agent) in written.iter().zip(["claude", "codex"]) {
+            let text = std::fs::read_to_string(file).unwrap();
+            assert!(native_completion_targets_for(&text, agent, &socket, &cli, &after), "{agent} through {link:?}");
+            assert!(!native_completion_targets_for(&text, agent, &socket, &cli, &installed));
+        }
+
+        // Pointed anywhere else, the link is any other file with the CLI's name, and is refused as before.
+        let planted = root.join("worktree/tools").join(channel.cli_binary_name());
+        std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+        std::fs::write(&planted, "").unwrap();
+        std::fs::remove_file(&link).unwrap();
+        symlink(&planted, &link).unwrap();
+        assert_eq!(with_cli_link(installed.clone(), &link), installed);
+        let text = std::fs::read_to_string(&written[0]).unwrap();
+        assert!(!native_completion_targets_for(&text, "claude", &socket, &cli, &with_cli_link(installed.clone(), &link)));
+        assert_eq!(moved_runner_refuses_with(&root, &cli, None, &with_cli_link(installed.clone(), &link)), written);
+        // A copy in the link's place is not the link to an install location either.
+        std::fs::remove_file(&link).unwrap();
+        std::fs::write(&link, "").unwrap();
+        assert_eq!(with_cli_link(installed.clone(), &link), installed);
+
+        // The move's link stands in for no other CLI: hooks a runner launched beside a planted one pins are still
+        // refused, though they steer that runner today.
+        for file in &written { std::fs::remove_file(file).unwrap(); }
+        std::fs::write(planted.with_file_name(channel.daemon_binary_name()), "").unwrap();
+        LAUNCHED_AS.set(Some(planted.with_file_name(channel.daemon_binary_name())));
+        let planted_hooks = super::engine_hook_settings(&root, true).unwrap().path;
+        LAUNCHED_AS.set(None);
+        assert!(std::fs::read_to_string(&planted_hooks).unwrap().contains(&format!("{} hook ", crate::service::shell_quote(&planted.display().to_string()))));
+        assert_eq!(moved_runner_refuses_with(&root, &cli, Some(&link), &installed), vec![planted_hooks]);
+    }
+}

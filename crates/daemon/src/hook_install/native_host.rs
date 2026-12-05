@@ -11,7 +11,7 @@ pub(crate) fn native_completion_targets(text: &str, agent: &str, socket: &Path) 
 /// `native_completion_targets` as a runner whose own CLI is `ours` reads it: what the standalone runner a move
 /// installs will accept, asked before the move (`moved_runner_refuses`). `installed` is this channel's known install
 /// locations of its CLI (`installed_clis_of_this_channel`).
-fn native_completion_targets_for(text: &str, agent: &str, socket: &Path, ours: &str, installed: &[PathBuf]) -> bool {
+pub(crate) fn native_completion_targets_for(text: &str, agent: &str, socket: &Path, ours: &str, installed: &[PathBuf]) -> bool {
     let Some(mut value) = parse_hooks_file(text) else { return false };
     through_this_cli(&mut value, socket, ours, installed, &super::binary_path());
     if agent == "claude" && value.get("disableAllHooks").is_some_and(|v| v != false) { return false; }
@@ -78,34 +78,72 @@ fn through_this_cli(value: &mut serde_json::Value, socket: &Path, ours: &str, in
 }
 
 /// Where this channel installs its CLI on this account: the Canary app bundle's CLI in /Applications and the
-/// standalone runner's `current/` CLI. Only canary has a standalone runner, so every other channel has none and reads
-/// pinned hooks exactly, as before ov-1633. The standalone install records no app path (`--migrate-app` checks the one
-/// it is given and keeps nothing), so the app is the one in /Applications.
+/// standalone runner's `current/` CLI, and the link to the CLI in `~/.local/bin` while it resolves to one of those
+/// (`with_cli_link`). Only canary has a standalone runner, so every other channel has none and reads pinned hooks
+/// exactly, as before ov-1633. The standalone install records no app path (`--migrate-app` checks the one it is given
+/// and keeps nothing), so the app is the one in /Applications.
 fn installed_clis_of_this_channel() -> Vec<PathBuf> {
-    if farcooler_protocol::CHANNEL != farcooler_protocol::Channel::Canary { return Vec::new() }
-    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
-    let Some(home) = home else { return Vec::new() };
-    canary_clis(Path::new("/Applications"), &home)
+    #[cfg(test)]
+    if let Some((applications, home)) = INSTALLS_UNDER.with(|under| under.borrow().clone()) {
+        return with_cli_link(canary_clis(&applications, &home), &cli_link(&home));
+    }
+    let Some(home) = canary_home() else { return Vec::new() };
+    with_cli_link(canary_clis(Path::new("/Applications"), &home), &cli_link(&home))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The `/Applications` and home this test thread's runner finds this channel's installs under, whatever channel
+    /// the test binary was built for (ov-1647).
+    pub(crate) static INSTALLS_UNDER: std::cell::RefCell<Option<(PathBuf, PathBuf)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// This account's home, on the one channel with a standalone runner.
+fn canary_home() -> Option<PathBuf> {
+    if farcooler_protocol::CHANNEL != farcooler_protocol::Channel::Canary { return None }
+    std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute())
 }
 
 /// The Canary CLIs under `applications` and `home`.
-fn canary_clis(applications: &Path, home: &Path) -> Vec<PathBuf> {
+pub(crate) fn canary_clis(applications: &Path, home: &Path) -> Vec<PathBuf> {
     vec![
         applications.join("Far Cooler Canary.app/Contents/Resources/farcooler"),
         farcooler_daemon_contracts::standalone_macos::install_root(home).join("current/farcooler-canary"),
     ]
 }
 
+/// The link to this channel's CLI that both runners keep on the account's PATH: the app points it at its bundle and a
+/// move to the standalone runner points it at `current/` (`standalone_runner::Install::links`).
+fn cli_link(home: &Path) -> PathBuf {
+    home.join(".local/bin").join(farcooler_protocol::CHANNEL.cli_binary_name())
+}
+
+/// `installed`, and `link` when it resolves to one of them. The app's runner runs as the daemon link beside it
+/// (`~/.local/bin/farcoolerd-canary`), and `service::cli_binary` names the CLI beside the daemon's path as launched,
+/// so every hook it pins runs `link` (ov-1647). It counts only while it leads to an install location: pointed
+/// anywhere else, it's any other file with the CLI's name.
+pub(crate) fn with_cli_link(mut installed: Vec<PathBuf>, link: &Path) -> Vec<PathBuf> {
+    let leads_to_one = link.canonicalize().is_ok_and(|to| installed.iter()
+        .any(|cli| cli.as_path() != link && cli.canonicalize().is_ok_and(|cli| cli == to)));
+    if leads_to_one { installed.push(link.to_owned()) }
+    installed
+}
+
 /// The engine's own hook files under the runtime root `root` (`workflow-claude-hooks*.json`,
 /// `workflow-codex-hooks*.json`) that steer the engine's agents today and that a runner whose own CLI is `cli` would
 /// refuse: after a move to it, every step of a workflow that pins one, pushes included, would be refused before it
 /// ran (ov-1633). A file that steers nothing today is not the move's to lose.
-pub fn moved_runner_refuses(root: &Path, cli: &str) -> Vec<PathBuf> {
-    moved_runner_refuses_with(root, cli, &installed_clis_of_this_channel())
+///
+/// `repointed` are the links the move points at `cli`. When the CLI link (`cli_link`) is one, a hook that runs it runs
+/// `cli` after the move and is read as `cli`'s (ov-1647). No other link or path is.
+pub fn moved_runner_refuses(root: &Path, cli: &str, repointed: &[PathBuf]) -> Vec<PathBuf> {
+    let link = canary_home().map(|home| cli_link(&home)).filter(|link| repointed.contains(link));
+    moved_runner_refuses_with(root, cli, link.as_deref(), &installed_clis_of_this_channel())
 }
 
-/// `moved_runner_refuses` with `installed` as this channel's known CLI locations, before and after the move alike.
-fn moved_runner_refuses_with(root: &Path, cli: &str, installed: &[PathBuf]) -> Vec<PathBuf> {
+/// `moved_runner_refuses` with `installed` as this channel's known CLI locations, before and after the move alike, and
+/// `link`, when the move points it at `cli`.
+pub(crate) fn moved_runner_refuses_with(root: &Path, cli: &str, link: Option<&Path>, installed: &[PathBuf]) -> Vec<PathBuf> {
     let Ok(engine) = root.join("workflow").canonicalize() else { return Vec::new() };
     let socket = engine.join("h.sock");
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
@@ -117,10 +155,19 @@ fn moved_runner_refuses_with(root: &Path, cli: &str, installed: &[PathBuf]) -> V
         let named = runs(&text, &socket);
         named.is_some_and(|named| Path::new(&named).is_file()
             && native_completion_targets_for(&text, agent, &socket, &named, installed))
-            && !native_completion_targets_for(&text, agent, &socket, cli, installed)
+            && !native_completion_targets_for(&after_the_move(&text, &socket, link, cli), agent, &socket, cli, installed)
     }).collect();
     refused.sort();
     refused
+}
+
+/// `text` as it reads once the move has pointed `link` at `cli`: every command of ours that reports to `socket` through
+/// `link` runs `cli`.
+fn after_the_move(text: &str, socket: &Path, link: Option<&Path>, cli: &str) -> String {
+    let Some(link) = link else { return text.to_owned() };
+    let Some(mut value) = parse_hooks_file(text) else { return text.to_owned() };
+    through_this_cli(&mut value, socket, &link.to_string_lossy(), &[], cli);
+    value.to_string()
 }
 
 /// The CLI the first command of ours in `text` that reports to `socket` runs.
@@ -302,7 +349,7 @@ mod moved_runner_tests {
         let write = |file: &str, settings: &serde_json::Value, cli: &Path| std::fs::write(root.join(file), through(settings, cli)).unwrap();
         write("workflow-claude-hooks-0123456789abcdef.json", &super::super::claude_settings(&socket), &app);
         write("workflow-codex-hooks-0123456789abcdef.json", &native_codex_hooks(&socket), &app);
-        let refused = |installed: &[PathBuf]| moved_runner_refuses_with(&root, &standalone, installed);
+        let refused = |installed: &[PathBuf]| moved_runner_refuses_with(&root, &standalone, None, installed);
         assert_eq!(refused(&installed), Vec::<PathBuf>::new(), "the app's CLI still runs them");
         // A CLI outside the install locations steers today only as itself, even named as every channel's CLI is.
         let planted = root.join("worktree/tools/farcooler");
