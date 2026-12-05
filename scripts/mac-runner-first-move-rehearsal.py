@@ -467,8 +467,8 @@ def rehearse(source, profile, temp, home, feed):
         # The standalone runner runs git itself here (ov-1665: its launchd PATH must find git).
         made = json.loads(run(new_cli, "--json", "worktree", "create", "repo", "git-check", "--branch", "git-check",
                               "--workspace", "Keep", env=env).stdout)
-        assert (pathlib.Path(made["worktree_path"]) / ".git").exists(), made
-        log(f"The standalone runner ran git: it created worktree {made['worktree_path']}")
+        assert made["id"] and "git-check" in run("git", "-C", repo, "worktree", "list", env=env).stdout, made
+        log("The standalone runner ran git: it created worktree git-check")
 
         log("PHASE 6: `runner update` once, from the standalone CLI the move linked")
         assert new_cli.readlink() == release_root / "current/farcooler-canary"
