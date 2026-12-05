@@ -83,3 +83,71 @@ fn eight_daemons_started_at_once_leave_exactly_one_running() {
          where nothing could reach them"
     );
 }
+
+fn start(home: &std::path::Path) -> std::process::Child {
+    Command::new(daemon_binary())
+        .env("FARCOOLER_HOME", home)
+        .env("FARCOOLER_CONFIG", home.join("config.toml"))
+        .env("FARCOOLER_TEST_STUB_AGENTS", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn farcoolerd")
+}
+
+/// The hook socket's inode once something answers on it, within twenty seconds.
+fn answering(socket: &std::path::Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
+            return std::fs::metadata(socket).ok().map(|m| m.ino());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    None
+}
+
+fn exited_within(child: &mut std::process::Child, wait: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < deadline {
+        if !matches!(child.try_wait(), Ok(None)) { return true; }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+/// A daemon never deletes another daemon's hook socket (ov-1665). A move stops one runner and starts the other on the
+/// same runtime directory, and its undo does the same the other way; a start beside a live daemon happens whenever
+/// launchd or a client starts one early. The runtime's `h.sock` is where every pane's agent hooks report, so a second
+/// daemon that unlinked it would leave the first deaf with nothing in its log.
+#[test]
+fn a_second_daemon_leaves_the_first_ones_hook_socket_and_the_next_one_binds_its_own() {
+    let home = tempfile::tempdir().unwrap();
+    let socket = home.path().join("h.sock");
+    let mut first = start(home.path());
+    let owner = answering(&socket);
+
+    let mut second = start(home.path());
+    let second_exited = exited_within(&mut second, std::time::Duration::from_secs(20));
+    let kept = answering(&socket);
+
+    // A daemon told to stop, as a move or its undo stops one, hands the directory to the next.
+    // SAFETY: a signal to our own child.
+    unsafe { libc::kill(first.id() as i32, libc::SIGTERM); }
+    let first_exited = exited_within(&mut first, std::time::Duration::from_secs(30));
+    let mut next = start(home.path());
+    let after = answering(&socket);
+
+    for child in [&mut first, &mut second, &mut next] {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    reap_tmux(home.path());
+
+    assert!(owner.is_some(), "the first daemon never answered on {}", socket.display());
+    assert!(second_exited, "a daemon started beside a live one must exit");
+    assert_eq!(kept, owner, "the second daemon took the first one's hook socket");
+    assert!(first_exited, "the first daemon did not stop on SIGTERM");
+    assert!(after.is_some() && after != owner, "the next daemon must bind a hook socket of its own: {owner:?} then {after:?}");
+}
