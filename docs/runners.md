@@ -86,17 +86,25 @@ checks the executables' macOS code signatures. It puts the CLI and daemon in
 directory to your shell's `PATH`, or use the full command path below. The
 installer needs neither sudo nor the Mac app.
 
-The background job runs in the launchd user domain. An agent in
-`~/Library/LaunchAgents` starts it at graphical login, including the first
-login after reboot. If SSH is already reachable before that login, SSH stdio
-sessions and CLI commands can start the runner on demand. Automatic startup
-before the first graphical login requires system-level configuration.
+The runner's job runs in your login session, the launchd `gui` domain, as
+the app's runner did. launchd starts it at graphical login, including the
+first login after reboot. It runs there because the agents it starts are
+its children, and claude keeps its sign-in in the login keychain, which only
+the login session can read. A job in the background `user` domain can list
+that keychain but not read it, so every agent there stops at "Not logged
+in". The installer and `--dry-run` refuse when the runner's job couldn't read
+the keychain, or when nobody is logged in to the session to start it in.
+Runners installed before this moved there ran in the `user` domain with a
+second LaunchAgent that loaded them at login. Their next update moves them
+and removes that agent. If SSH is already reachable before the first login,
+SSH stdio sessions and CLI commands can start a runner on demand, but its
+agents can't sign in until you log in.
 Existing terminal processes live in tmux and can survive a runner restart.
 A machine reboot ends those processes.
 
 ```sh
 ~/.local/bin/farcooler-canary status
-launchctl print "user/$(id -u)/com.farcooler.daemon.canary.standalone"
+launchctl print "gui/$(id -u)/com.farcooler.daemon.canary.standalone"
 ~/.local/bin/farcooler-canary runner update
 ~/.local/bin/farcooler-canary runner update --wait
 ```

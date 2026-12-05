@@ -57,18 +57,24 @@ pub fn start_if_installed() -> io::Result<bool> {
     }
     // SAFETY: geteuid has no preconditions.
     let uid = unsafe { libc::geteuid() };
-    let output = Command::new("/bin/launchctl")
-        .args(["kickstart", &format!("user/{uid}/{LABEL}")]).output()?;
-    kickstart_result(output)
+    // The job runs in the login session (ov-1641). One from before that ran in the user domain.
+    for domain in ["gui", "user"] {
+        let output = Command::new("/bin/launchctl")
+            .args(["kickstart", &format!("{domain}/{uid}/{LABEL}")]).output()?;
+        if kickstart_result(output)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(target_os = "macos")]
 fn kickstart_result(output: std::process::Output) -> io::Result<bool> {
     match output.status.code() {
         Some(0) => Ok(true),
-        // sshd can create the user domain before the first Aqua login loads
-        // the LaunchAgent. launchctl reports "Could not find service" (113).
-        Some(113) => Ok(false),
+        // Before the first Aqua login loads the LaunchAgent, launchctl reports
+        // no login session's domain (112) or "Could not find service" (113).
+        Some(112 | 113) => Ok(false),
         _ => Err(io::Error::other(format!(
             "Could not start the standalone LaunchAgent: {}",
             String::from_utf8_lossy(&output.stderr).trim(),
@@ -95,6 +101,7 @@ mod tests {
     fn only_an_unloaded_launch_agent_allows_on_demand_startup() {
         assert!(kickstart_result(output(ExitStatus::from_raw(0), "")).unwrap());
         assert!(!kickstart_result(output(ExitStatus::from_raw(113 << 8), "Could not find service")).unwrap());
+        assert!(!kickstart_result(output(ExitStatus::from_raw(112 << 8), "Could not find domain")).unwrap());
         let denied = kickstart_result(output(ExitStatus::from_raw(1 << 8), "Operation not permitted"));
         assert!(denied.unwrap_err().to_string().contains("Operation not permitted"));
         assert!(kickstart_result(output(ExitStatus::from_raw(libc::SIGTERM), "")).is_err());

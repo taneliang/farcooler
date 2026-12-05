@@ -31,11 +31,13 @@ const CLI: &str = "farcooler-canary";
 const DAEMON: &str = "farcoolerd-canary";
 const INSTALLER: &str = "install-mac-runner.sh";
 const POLL: Duration = Duration::from_millis(250);
+/// The launchd session the runner's job runs in: the login session, where the app's runner ran (ov-1641).
+const SESSION: &str = "Aqua";
 
 struct Install {
     home: PathBuf,
     root: PathBuf,
-    domain: String,
+    uid: u32,
 }
 
 impl Install {
@@ -53,15 +55,26 @@ impl Install {
             return Err("The account needs an absolute home directory without control characters.".into());
         }
         let root = install_root(&home);
-        Ok(Self { home, root, domain: format!("user/{uid}") })
+        Ok(Self { home, root, uid })
     }
 
+    /// The runner's job, in the login session's domain.
     fn job(&self) -> String {
-        format!("{}/{LABEL}", self.domain)
+        format!("{}/{LABEL}", self.gui_domain())
+    }
+
+    /// Where a runner's job can be loaded: the login session's domain, and the `user/<uid>` domain a runner
+    /// from before ov-1641 ran in.
+    fn jobs(&self) -> [String; 2] {
+        [self.job(), format!("{}/{LABEL}", self.user_domain())]
     }
 
     fn gui_domain(&self) -> String {
-        self.domain.replacen("user/", "gui/", 1)
+        format!("gui/{}", self.uid)
+    }
+
+    fn user_domain(&self) -> String {
+        format!("user/{}", self.uid)
     }
 
     fn plist_path(&self) -> PathBuf {
@@ -72,25 +85,7 @@ impl Install {
         self.home.join(format!("Library/LaunchAgents/{LOGIN_LABEL}.plist"))
     }
 
-    fn login_plist(&self) -> String {
-        // The durable Aqua job repopulates the background user domain on
-        // login, including after a reboot. It can exit as soon as it loads it.
-        let domain = &self.domain;
-        let background = xml(&self.plist_path());
-        format!(r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key><string>{LOGIN_LABEL}</string>
-    <key>ProgramArguments</key>
-    <array><string>/bin/launchctl</string><string>bootstrap</string><string>{domain}</string><string>{background}</string></array>
-    <key>LimitLoadToSessionType</key><string>Aqua</string>
-    <key>RunAtLoad</key><true/>
-</dict>
-</plist>
-"#)
-    }
-
+    /// The runner's job. launchd loads an Aqua LaunchAgent at every login by itself, so it needs no helper.
     fn plist(&self) -> String {
         let executable = xml(&self.root.join("current").join(DAEMON));
         let home = xml(&self.home);
@@ -102,7 +97,7 @@ impl Install {
 <dict>
     <key>Label</key><string>{LABEL}</string>
     <key>ProgramArguments</key><array><string>{executable}</string></array>
-    <key>LimitLoadToSessionType</key><string>Background</string>
+    <key>LimitLoadToSessionType</key><string>{SESSION}</string>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
     <key>AbandonProcessGroup</key><true/>
@@ -181,12 +176,13 @@ pub(crate) async fn activate(
         return Err("The canary feed is older than the installed runner.".into());
     }
 
-    let background = LaunchAgent::inspect(&install, LABEL, install.domain.clone(),
-        install.plist_path(), install.plist())?;
-    let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.gui_domain(),
-        install.login_plist_path(), install.login_plist())?;
+    let background = LaunchAgent::inspect(&install, LABEL, install.plist_path(), Some(install.plist()))?;
+    // Runners from before ov-1641 ran in the Background session, and an Aqua job loaded them at each login. The
+    // runner's own job loads at login now, so the helper is taken off.
+    let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.login_plist_path(), None)?;
     let app = app.map(|path| migration_app(path, build)).transpose()?;
     check_agent_kept(&install)?;
+    check_signed_in(&install)?;
     let links = install.links();
     for (link, binary) in &links {
         check_link(link, &current.join(binary), app.as_deref())?;
@@ -232,7 +228,6 @@ pub(crate) async fn activate(
         // Recovery also covers an interrupted bootstrap after the current link moved.
         publish_links(&links, &current)?;
         background.bootstrap()?;
-        login.bootstrap_at_login()?;
         wait_for_job(&install, &socket, &installed_version(&current)?).await?;
         println!("Standalone canary runner build {build} is up to date.");
         return Ok(());
@@ -259,7 +254,7 @@ pub(crate) async fn activate(
     let activation = async {
         drained?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while job_pid(&install.job())?.is_some() {
+        while install.jobs().iter().map(|job| job_pid(job)).collect::<Result<Vec<_>, _>>()?.iter().any(Option::is_some) {
             if tokio::time::Instant::now() >= deadline {
                 return Err("The previous LaunchAgent process is still running.".into());
             }
@@ -280,7 +275,6 @@ pub(crate) async fn activate(
         let _ = release.keep();
         publish_links(&links, &current)?;
         background.bootstrap()?;
-        login.bootstrap_at_login()?;
         wait_for_job(&install, &socket, BUILD).await
     }.await;
     if let Err(error) = activation {
@@ -355,10 +349,12 @@ fn dry_run_report(run: &DryRun) -> String {
     }
     lines.push("LaunchAgents:".to_owned());
     for agent in run.agents {
-        let action = match (&agent.previous, agent.changed()) {
-            (_, false) => "unchanged",
-            (None, true) => "written",
-            (Some(_), true) => "replaced",
+        let action = match (&agent.previous, &agent.desired, agent.changed()) {
+            (None, None, _) => continue,
+            (_, _, false) => "unchanged",
+            (None, Some(_), true) => "written",
+            (Some(_), Some(_), true) => "replaced",
+            (Some(_), None, true) => "removed",
         };
         lines.push(format!("  {} {action}", agent.path.display()));
     }
@@ -562,6 +558,114 @@ fn check_agent_kept(install: &Install) -> Fallible {
     }
 }
 
+/// Agents the runner starts read claude's sign-in, or are refused, and the move is refused before anything changes
+/// when they'd be refused (ov-1641). On macOS claude keeps its sign-in in the login keychain, as the generic password
+/// "Claude Code-credentials", and reads it with `security find-generic-password -w`. Each engine step's tmux server
+/// is the runner's child, so every agent runs in the runner's launchd session. The login keychain is unlocked for the
+/// login (Aqua) session alone: a job in the `user/<uid>` domain's Background session still lists it and can read the
+/// item's attributes, but reading the secret fails with errSecInteractionNotAllowed (`security` exits 36), since
+/// unlocking it there would need a dialog that session can't show. That's how ov-1640's agent was "Not logged in".
+fn check_signed_in(install: &Install) -> Fallible {
+    match sign_in_refusal(keychain_reach(install.uid, SESSION)?) {
+        Some(why) => Err(why.into()),
+        None => Ok(()),
+    }
+}
+
+/// What a launchd job in a session found when it asked the login keychain for its settings, which needs the
+/// keychain unlocked for that session just as reading claude's sign-in does.
+#[derive(Debug, PartialEq)]
+enum KeychainReach {
+    Reached,
+    /// What `security` said, or its exit code.
+    Refused(String),
+    /// The session's launchd domain doesn't exist: nobody is logged in to it.
+    NoSession(String),
+}
+
+/// The launchd domain a job of `session` (its `LimitLoadToSessionType`) loads in.
+fn session_domain(uid: u32, session: &str) -> String {
+    match session {
+        "Background" => format!("user/{uid}"),
+        _ => format!("gui/{uid}"),
+    }
+}
+
+/// The session a LaunchAgent plist at `path` loads in. LaunchAgents without the key are Aqua's.
+fn plist_session(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let output = Command::new("/usr/bin/plutil")
+        .args(["-extract", "LimitLoadToSessionType", "raw", "-expect", "string", "-n", "-o", "-", "--"])
+        .arg(path).output()?;
+    Ok(if output.status.success() { String::from_utf8(output.stdout)? } else { "Aqua".into() })
+}
+
+/// Run `security show-keychain-info` on the default keychain as a transient launchd job in `session`, the way the
+/// runner's job runs, and report what it found. The job is unloaded again before this returns.
+fn keychain_reach(uid: u32, session: &str) -> Result<KeychainReach, Box<dyn std::error::Error>> {
+    static PROBES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let domain = session_domain(uid, session);
+    if launch_info(&domain)?.is_none() {
+        return Ok(KeychainReach::NoSession(domain));
+    }
+    let dir = tempfile::tempdir()?;
+    let label = format!("{LABEL}.keychain-probe.{}.{}", std::process::id(),
+        PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let (plist, said) = (dir.path().join("probe.plist"), dir.path().join("said"));
+    fs::write(&plist, format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>{label}</string>
+    <key>ProgramArguments</key><array><string>/usr/bin/security</string><string>show-keychain-info</string></array>
+    <key>LimitLoadToSessionType</key><string>{}</string>
+    <key>RunAtLoad</key><true/>
+    <key>StandardOutPath</key><string>/dev/null</string>
+    <key>StandardErrorPath</key><string>{}</string>
+</dict>
+</plist>
+"#, xml(Path::new(session)), xml(&said)))?;
+    success(Command::new("/bin/launchctl").args(["bootstrap", &domain]).arg(&plist).output()?,
+        "start the keychain check")?;
+    let job = format!("{domain}/{label}");
+    let exit = (|| -> Result<Option<i32>, Box<dyn std::error::Error>> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            if let Some(code) = launch_info(&job)?.as_deref().and_then(last_exit_code) {
+                return Ok(Some(code));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(None)
+    })();
+    let _ = Command::new("/bin/launchctl").args(["bootout", &job]).output();
+    Ok(match exit? {
+        None => return Err("The keychain check didn't finish within 10 seconds.".into()),
+        Some(0) => KeychainReach::Reached,
+        Some(code) => KeychainReach::Refused(match fs::read_to_string(&said).unwrap_or_default().trim() {
+            "" => format!("security exited {code}"),
+            said => said.to_owned(),
+        }),
+    })
+}
+
+/// The exit code `launchctl print` reports for a job that has run, as in `last exit code = 36`.
+fn last_exit_code(info: &str) -> Option<i32> {
+    info.lines().find_map(|line| line.trim().strip_prefix("last exit code = ")?.parse().ok())
+}
+
+/// Why a move would start agents that aren't signed in, given what a job in the runner's session found.
+fn sign_in_refusal(reach: KeychainReach) -> Option<String> {
+    match reach {
+        KeychainReach::Reached => None,
+        KeychainReach::Refused(said) => Some(format!("The standalone runner's agents wouldn't be signed in: claude \
+            keeps its sign-in in the login keychain, and a job in the runner's launchd session couldn't read it \
+            ({said}). Every agent would stop at \"Not logged in\", so nothing was changed.")),
+        KeychainReach::NoSession(domain) => Some(format!("The standalone runner runs in this account's login \
+            session ({domain}), where its agents can read claude's sign-in, and nobody is logged in to it now. Log \
+            in on this Mac and run this again. Nothing was changed.")),
+    }
+}
+
 /// Why a move would lose the app runner's agent `app`, when the standalone runner would sign in with `found`.
 fn agent_refusal(app: Option<String>, found: Option<String>) -> Option<String> {
     let app = app?;
@@ -596,8 +700,7 @@ fn check_app_stopped(install: &Install, runtime: &Path, migrating: bool) -> Fall
         return Err("Quit Far Cooler Canary before continuing.".into());
     }
     if !migrating {
-        let uid = install.domain.trim_start_matches("user/");
-        for domain in [&install.domain, &format!("gui/{uid}")] {
+        for domain in [install.user_domain(), install.gui_domain()] {
             if launch_info(&format!("{domain}/{APP_LABEL}"))?.is_some() {
                 return Err("The app still owns its LaunchAgent. Run the bootstrap installer with --migrate-app.".into());
             }
@@ -610,8 +713,7 @@ fn check_app_stopped(install: &Install, runtime: &Path, migrating: bool) -> Fall
 /// app says so: `launchctl bootout` and SMAppService both return before the
 /// job is gone. Under load the move saw it listed and rolled itself back.
 async fn wait_for_app_agent_gone(install: &Install) -> Fallible {
-    let uid = install.domain.trim_start_matches("user/");
-    let jobs = [format!("{}/{APP_LABEL}", install.domain), format!("gui/{uid}/{APP_LABEL}")];
+    let jobs = [format!("{}/{APP_LABEL}", install.user_domain()), format!("{}/{APP_LABEL}", install.gui_domain())];
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         let mut listed = false;
@@ -665,21 +767,22 @@ fn atomic_link(link: &Path, target: &Path) -> std::io::Result<()> {
 
 struct LaunchAgent {
     label: &'static str,
-    domain: String,
+    uid: u32,
     path: PathBuf,
-    desired: String,
+    /// The plist this build wants, or `None` for one it takes off.
+    desired: Option<String>,
     previous: Option<Vec<u8>>,
 }
 
 impl LaunchAgent {
     fn inspect(
-        install: &Install, label: &'static str, domain: String, path: PathBuf, desired: String,
+        install: &Install, label: &'static str, path: PathBuf, desired: Option<String>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let conflict = || format!("LaunchAgent conflict at {}", path.display());
         let previous = match fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_file() => {
                 let content = fs::read(&path)?;
-                if content != desired.as_bytes() && !owns_plist(install, label, &path)? {
+                if Some(content.as_slice()) != desired.as_deref().map(str::as_bytes) && !owns_plist(install, label, &path)? {
                     return Err(conflict().into());
                 }
                 Some(content)
@@ -688,62 +791,63 @@ impl LaunchAgent {
             Err(err) if err.kind() == ErrorKind::NotFound => None,
             Err(err) => return Err(err.into()),
         };
-        Ok(Self { label, domain, path, desired, previous })
+        Ok(Self { label, uid: install.uid, path, desired, previous })
     }
 
     fn changed(&self) -> bool {
-        self.previous.as_deref() != Some(self.desired.as_bytes())
+        self.previous.as_deref() != self.desired.as_deref().map(str::as_bytes)
     }
 
     fn replace(&self) -> Fallible {
         if self.changed() {
             self.bootout()?;
-            write_plist(&self.path, self.desired.as_bytes(), self.previous.is_some())?;
+            match &self.desired {
+                Some(desired) => write_plist(&self.path, desired.as_bytes(), self.previous.is_some())?,
+                None => remove_plist(&self.path)?,
+            }
         }
         Ok(())
     }
 
     fn restore(&self) -> Fallible {
         if self.changed() {
-            if let Some(previous) = &self.previous {
-                write_plist(&self.path, previous, true)?;
-            } else if self.label == LABEL {
+            match (&self.previous, &self.desired) {
+                (Some(previous), _) => write_plist(&self.path, previous, true)?,
                 // An earlier interrupted install may have left only the
-                // release pointer. The background job still needs a plist.
-                write_plist(&self.path, self.desired.as_bytes(), true)?;
-            } else {
-                match fs::remove_file(&self.path) {
-                    Ok(()) => {}
-                    Err(err) if err.kind() == ErrorKind::NotFound => {}
-                    Err(err) => return Err(err.into()),
-                }
+                // release pointer. The runner's job still needs a plist.
+                (None, Some(desired)) if self.label == LABEL => write_plist(&self.path, desired.as_bytes(), true)?,
+                (None, _) => remove_plist(&self.path)?,
             }
         }
         Ok(())
     }
 
-    fn job(&self) -> String {
-        format!("{}/{}", self.domain, self.label)
+    /// The domain the job is loaded in, of the login session's and the `user/<uid>` one.
+    fn loaded_in(&self) -> Result<Option<String>, Box<dyn std::error::Error>> {
+        for domain in [session_domain(self.uid, "Aqua"), session_domain(self.uid, "Background")] {
+            let job = format!("{domain}/{}", self.label);
+            let Some(info) = launch_info(&job)? else { continue };
+            let path = info.lines().find_map(|line| line.trim_start().strip_prefix("path = ")).map(Path::new);
+            let owns_job = path.is_some_and(|path| {
+                path == self.path || path.canonicalize().is_ok_and(|loaded| {
+                    self.path.canonicalize().is_ok_and(|expected| loaded == expected)
+                })
+            });
+            if !owns_job {
+                return Err(format!("LaunchAgent {job} is loaded from a different location.").into());
+            }
+            return Ok(Some(domain));
+        }
+        Ok(None)
     }
 
     fn is_loaded(&self) -> Result<bool, Box<dyn std::error::Error>> {
-        let job = self.job();
-        let Some(info) = launch_info(&job)? else { return Ok(false) };
-        let path = info.lines().find_map(|line| line.trim_start().strip_prefix("path = ")).map(Path::new);
-        let owns_job = path.is_some_and(|path| {
-            path == self.path || path.canonicalize().is_ok_and(|loaded| {
-                self.path.canonicalize().is_ok_and(|expected| loaded == expected)
-            })
-        });
-        if !owns_job {
-            return Err(format!("LaunchAgent {job} is loaded from a different location.").into());
-        }
-        Ok(true)
+        Ok(self.loaded_in()?.is_some())
     }
 
     fn bootout(&self) -> Fallible {
-        let job = self.job();
-        if self.is_loaded()? {
+        if let Some(domain) = self.loaded_in()? {
+            let job = format!("{domain}/{}", self.label);
             let output = Command::new("/bin/launchctl").args(["bootout", &job]).output()?;
             if !output.status.success() && self.is_loaded()? {
                 success(output, &format!("unload LaunchAgent {job}"))?;
@@ -752,23 +856,37 @@ impl LaunchAgent {
         Ok(())
     }
 
+    /// The domain the plist on disk loads in: a restored plist from before ov-1641 loads in `user/<uid>`.
+    fn domain(&self) -> Result<String, Box<dyn std::error::Error>> {
+        Ok(session_domain(self.uid, &plist_session(&self.path)?))
+    }
+
     fn bootstrap(&self) -> Fallible {
-        let job = self.job();
         if !self.is_loaded()? {
-            let output = Command::new("/bin/launchctl").args(["bootstrap", &self.domain])
+            let domain = self.domain()?;
+            let output = Command::new("/bin/launchctl").args(["bootstrap", &domain])
                 .arg(&self.path).output()?;
             if !output.status.success() && !self.is_loaded()? {
-                success(output, &format!("register LaunchAgent {job}"))?;
+                success(output, &format!("register LaunchAgent {domain}/{}", self.label))?;
             }
         }
         Ok(())
     }
 
+    /// Load the plist on disk, if there is one, when its session is there to load it in. Otherwise the next
+    /// login loads it.
     fn bootstrap_at_login(&self) -> Fallible {
-        if launch_info(&self.domain)?.is_some() {
+        if self.path.is_file() && launch_info(&self.domain()?)?.is_some() {
             self.bootstrap()?;
         }
         Ok(())
+    }
+}
+
+fn remove_plist(path: &Path) -> Fallible {
+    match fs::remove_file(path) {
+        Err(err) if err.kind() != ErrorKind::NotFound => Err(err.into()),
+        _ => Ok(()),
     }
 }
 
@@ -794,10 +912,10 @@ fn owns_plist(install: &Install, label: &str, path: &Path) -> Result<bool, Box<d
     let Some(program) = extract(program_key, "raw", "string")? else { return Ok(false) };
     let program = Path::new(std::str::from_utf8(&program)?);
     if label == LOGIN_LABEL && program == Path::new("/bin/launchctl") {
-        // The original login helper calls launchctl directly.
+        // The login helper of runners from before ov-1641 calls launchctl directly.
         let Some(args) = extract("ProgramArguments", "json", "array")? else { return Ok(false) };
         return Ok(serde_json::from_slice::<serde_json::Value>(&args)? == serde_json::json!([
-            "/bin/launchctl", "bootstrap", install.domain, install.plist_path(),
+            "/bin/launchctl", "bootstrap", install.user_domain(), install.plist_path(),
         ]));
     }
     Ok(program.strip_prefix(&install.root).is_ok_and(|relative| {

@@ -74,7 +74,7 @@ fn standalone_migration_replaces_only_links_from_the_selected_bundle() {
 fn standalone_launch_agent_is_valid_xml_and_preserves_child_processes() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("Test & <user>");
-    let install = Install { home, root: dir.path().join("runner"), domain: "user/999".into() };
+    let install = Install { home, root: dir.path().join("runner"), uid: 999 };
     let path = dir.path().join("job.plist");
     fs::write(&path, install.plist()).unwrap();
     let read = |key| {
@@ -82,7 +82,7 @@ fn standalone_launch_agent_is_valid_xml_and_preserves_child_processes() {
             .arg(&path).output().unwrap();
         success(out, key).unwrap().trim().to_owned()
     };
-    assert_eq!(read("LimitLoadToSessionType"), "Background");
+    assert_eq!(read("LimitLoadToSessionType"), "Aqua", "the login session, whose keychain holds claude's sign-in (ov-1641)");
     assert_eq!(read("RunAtLoad"), "true");
     assert_eq!(read("AbandonProcessGroup"), "true");
     assert_eq!(read("KeepAlive.SuccessfulExit"), "false");
@@ -93,10 +93,10 @@ fn standalone_launch_agent_is_valid_xml_and_preserves_child_processes() {
 fn standalone_update_replaces_owned_older_plists_and_can_restore_them() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().to_owned();
-    let install = Install { root: install_root(&home), home, domain: "user/999".into() };
-    for (label, domain, path, desired) in [
-        (LABEL, install.domain.clone(), install.plist_path(), install.plist()),
-        (LOGIN_LABEL, install.gui_domain(), install.login_plist_path(), install.login_plist()),
+    let install = Install { root: install_root(&home), home, uid: 999 };
+    for (label, path, desired) in [
+        (LABEL, install.plist_path(), install.plist()),
+        (LOGIN_LABEL, install.login_plist_path(), legacy_login_plist(&install)),
     ] {
         let older = desired.replace("<key>RunAtLoad</key><true/>", "<key>RunAtLoad</key><false/>")
             .replace("</dict>\n</plist>", "<key>TemplateData</key><data>YWJj</data>\n</dict>\n</plist>");
@@ -106,9 +106,9 @@ fn standalone_update_replaces_owned_older_plists_and_can_restore_them() {
         success(Command::new("/usr/bin/plutil").args(["-convert", "binary1"])
             .arg(&path).output().unwrap(), "convert fixture plist").unwrap();
         let old_bytes = fs::read(&path).unwrap();
-        let agent = LaunchAgent::inspect(&install, label, domain, path.clone(), desired.clone()).unwrap();
+        let agent = LaunchAgent::inspect(&install, label, path.clone(), Some(desired.clone())).unwrap();
         assert!(agent.changed());
-        write_plist(&agent.path, agent.desired.as_bytes(), true).unwrap();
+        write_plist(&agent.path, desired.as_bytes(), true).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), desired);
         agent.restore().unwrap();
         assert_eq!(fs::read(&path).unwrap(), old_bytes);
@@ -119,7 +119,7 @@ fn standalone_update_replaces_owned_older_plists_and_can_restore_them() {
 fn standalone_update_refuses_foreign_launch_agents() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().to_owned();
-    let install = Install { root: install_root(&home), home, domain: "user/999".into() };
+    let install = Install { root: install_root(&home), home, uid: 999 };
     let desired = install.plist();
     let path = install.plist_path();
     let daemon = xml(&install.root.join("current").join(DAEMON));
@@ -130,17 +130,19 @@ fn standalone_update_refuses_foreign_launch_agents() {
         desired.replace("<key>ProgramArguments</key>", "<key>Program</key><string>/bin/sleep</string><key>ProgramArguments</key>"),
     ] {
         write_plist(&path, foreign.as_bytes(), true).unwrap();
-        let result = LaunchAgent::inspect(&install, LABEL, install.domain.clone(), path.clone(), desired.clone());
+        let result = LaunchAgent::inspect(&install, LABEL, path.clone(), Some(desired.clone()));
         assert!(result.err().unwrap().to_string().contains("LaunchAgent conflict"));
         assert_eq!(fs::read_to_string(&path).unwrap(), foreign);
     }
 
-    let desired = install.login_plist();
+    let legacy = legacy_login_plist(&install);
     let path = install.login_plist_path();
-    let foreign = desired.replace(&xml(&install.plist_path()), "/tmp/another.plist");
-    write_plist(&path, foreign.as_bytes(), false).unwrap();
-    let result = LaunchAgent::inspect(&install, LOGIN_LABEL, install.gui_domain(), path, desired);
-    assert!(result.err().unwrap().to_string().contains("LaunchAgent conflict"));
+    for foreign in [legacy.replace(&xml(&install.plist_path()), "/tmp/another.plist"), legacy.replace("user/999", "gui/999")] {
+        write_plist(&path, foreign.as_bytes(), true).unwrap();
+        let result = LaunchAgent::inspect(&install, LOGIN_LABEL, path.clone(), None);
+        assert!(result.err().unwrap().to_string().contains("LaunchAgent conflict"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), foreign, "a plist it doesn't own stays");
+    }
 }
 
 #[test]
@@ -160,7 +162,7 @@ fn standalone_migration_refuses_a_running_app_for_the_same_runtime() {
 
 #[test]
 fn standalone_first_move_prints_its_one_recovery_command() {
-    let install = Install { home: "/Users/it's me".into(), root: "/root".into(), domain: "user/501".into() };
+    let install = Install { home: "/Users/it's me".into(), root: "/root".into(), uid: 501 };
     let app = Path::new("/Applications/Far Cooler Canary.app");
     // One link pointed into the app, and no release was selected.
     let before = vec![
@@ -169,7 +171,7 @@ fn standalone_first_move_prints_its_one_recovery_command() {
     ];
     let command = recovery_command(&install, app, &before);
     assert_eq!(command, format!(
-        "launchctl bootout gui/501/{LOGIN_LABEL}; launchctl bootout user/501/{LABEL}; \
+        "launchctl bootout gui/501/{LOGIN_LABEL}; launchctl bootout gui/501/{LABEL}; \
          rm -f '/Users/it'\\''s me/Library/LaunchAgents/{LOGIN_LABEL}.plist' \
          '/Users/it'\\''s me/Library/LaunchAgents/{LABEL}.plist'; \
          rm -f '/root/current'; \
@@ -232,7 +234,7 @@ async fn standalone_first_move_recovery_does_not_accept_an_unapproved_registrati
 fn standalone_first_move_recovery_removes_the_half_made_install() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().to_owned();
-    let install = Install { root: install_root(&home), home, domain: "user/999".into() };
+    let install = Install { root: install_root(&home), home, uid: 999 };
     let current = install.root.join("current");
     let links = install.links();
     // Before the move: the CLI links point into the app, and one is absent.
@@ -261,13 +263,11 @@ fn standalone_first_move_recovery_removes_the_half_made_install() {
 fn standalone_dry_run_reports_the_first_move_and_says_to_quit_an_open_app() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().to_owned();
-    let install = Install { root: install_root(&home), home: home.clone(), domain: "user/999".into() };
-    let background = LaunchAgent::inspect(&install, LABEL, install.domain.clone(),
-        install.plist_path(), install.plist()).unwrap();
-    // The login agent is already as wanted, so it's left alone.
-    write_plist(&install.login_plist_path(), install.login_plist().as_bytes(), false).unwrap();
-    let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.gui_domain(),
-        install.login_plist_path(), install.login_plist()).unwrap();
+    let install = Install { root: install_root(&home), home: home.clone(), uid: 999 };
+    let background = LaunchAgent::inspect(&install, LABEL, install.plist_path(), Some(install.plist())).unwrap();
+    // A login helper from before ov-1641 is taken off.
+    write_plist(&install.login_plist_path(), legacy_login_plist(&install).as_bytes(), false).unwrap();
+    let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.login_plist_path(), None).unwrap();
     let current = install.root.join("current");
     let links = install.links();
     let bundled = PathBuf::from("/Applications/Far Cooler Canary.app/Contents/Resources/farcooler");
@@ -288,8 +288,8 @@ Links:
   {} -> {} (new)
 LaunchAgents:
   {} written
-  {} unchanged
-It would stop the app's runner, unregister the app's LaunchAgent, and start user/999/{LABEL}. Terminals \
+  {} removed
+It would stop the app's runner, unregister the app's LaunchAgent, and start gui/999/{LABEL}. Terminals \
 stay in tmux with the same pane IDs.
 Quit Far Cooler Canary before the move. The move won't start while it's open.
 If the new runner fails, the installer turns the app's runner back on by itself. If the runner still \
@@ -299,8 +299,16 @@ doesn't answer, run this on this Mac:
         daemon.display(), current.join(DAEMON).display(),
         config.display(), current.join(CLI).display(),
         install.plist_path().display(), install.login_plist_path().display()));
-    // Nothing was written by the report: the background plist is still absent.
-    assert!(!install.plist_path().exists());
+    // Nothing was written by the report: the runner's plist is still absent, and the helper still there.
+    assert!(!install.plist_path().exists() && install.login_plist_path().exists());
+    // Without a helper to take off, the report doesn't name one.
+    let absent = LaunchAgent::inspect(&install, LOGIN_LABEL, dir.path().join("none.plist"), None).unwrap();
+    assert!(!absent.changed());
+    let report = dry_run_report(&DryRun {
+        build: 42, installed: None, current: &current, links: &links, before: &before,
+        agents: [&background, &absent], first_move: false, quit_first: false, job: &install.job(), recovery: None,
+    });
+    assert!(!report.contains("none.plist"), "{report}");
 }
 
 /// A move keeps the agent the app's runner pushes with, or is refused before anything changes (ov-1633).
@@ -323,4 +331,82 @@ fn ov_1633_a_move_that_would_refuse_the_pinned_hooks_is_refused() {
         && one.contains("nothing was changed"), "{one}");
     let two = hooks_refusal(&[PathBuf::from("/r/a.json"), PathBuf::from("/r/b.json")]).unwrap();
     assert!(two.contains("/r/a.json and 1 more"), "{two}");
+}
+
+/// The runner's job reaches the login keychain, where claude keeps its sign-in, whenever a job in the login session
+/// does: under a job that can't, every agent the runner starts is "Not logged in" (ov-1640, ov-1641). Live: it loads
+/// a transient job in the session the installed plist names. Without a login session, or with a keychain that even
+/// the login session can't read, there's nothing to compare, and it passes.
+#[test]
+fn ov_1641_the_runners_job_reaches_the_login_keychain() {
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    if keychain_reach(uid, "Aqua").unwrap() != KeychainReach::Reached { return; }
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().to_owned();
+    let install = Install { root: install_root(&home), home, uid };
+    let plist = dir.path().join("job.plist");
+    fs::write(&plist, install.plist()).unwrap();
+    let session = plist_session(&plist).unwrap();
+    assert_eq!(keychain_reach(uid, &session).unwrap(), KeychainReach::Reached,
+        "a job in the runner's session ({session}) can't read the login keychain");
+}
+
+/// The Aqua job runners from before ov-1641 loaded their Background job with at each login.
+fn legacy_login_plist(install: &Install) -> String {
+    format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>{LOGIN_LABEL}</string>
+    <key>ProgramArguments</key>
+    <array><string>/bin/launchctl</string><string>bootstrap</string><string>{}</string><string>{}</string></array>
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+    <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+"#, install.user_domain(), xml(&install.plist_path()))
+}
+
+/// A runner from before ov-1641 is taken off its helper and moved into the login session; a rollback puts its plists
+/// back, and its job loads in the domain its own plist names again.
+#[test]
+fn ov_1641_an_update_retires_the_login_helper_and_a_rollback_restores_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().to_owned();
+    let install = Install { root: install_root(&home), home, uid: 999 };
+    let old_job = install.plist().replace("<string>Aqua</string>", "<string>Background</string>");
+    write_plist(&install.plist_path(), old_job.as_bytes(), false).unwrap();
+    write_plist(&install.login_plist_path(), legacy_login_plist(&install).as_bytes(), false).unwrap();
+    let job = LaunchAgent::inspect(&install, LABEL, install.plist_path(), Some(install.plist())).unwrap();
+    let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.login_plist_path(), None).unwrap();
+    assert!(job.changed() && login.changed());
+    assert_eq!(job.domain().unwrap(), "user/999", "the old job loads in the user domain");
+
+    // What `replace` writes, without launchd: uid 999 has no jobs to unload.
+    write_plist(&job.path, install.plist().as_bytes(), true).unwrap();
+    remove_plist(&login.path).unwrap();
+    assert_eq!(job.domain().unwrap(), "gui/999", "the runner's job loads in the login session");
+    login.bootstrap_at_login().unwrap();
+
+    job.restore().unwrap();
+    login.restore().unwrap();
+    assert_eq!(fs::read_to_string(&job.path).unwrap(), old_job);
+    assert_eq!(fs::read_to_string(&login.path).unwrap(), legacy_login_plist(&install));
+    assert_eq!(job.domain().unwrap(), "user/999");
+}
+
+/// A move whose runner's agents couldn't read claude's sign-in is refused, and says why (ov-1641).
+#[test]
+fn ov_1641_a_move_whose_agents_would_not_be_signed_in_is_refused() {
+    assert_eq!(sign_in_refusal(KeychainReach::Reached), None);
+    let refused = sign_in_refusal(KeychainReach::Refused("User interaction is not allowed.".into())).unwrap();
+    assert!(refused.contains("User interaction is not allowed.") && refused.contains("Not logged in")
+        && refused.contains("nothing was changed"), "{refused}");
+    let away = sign_in_refusal(KeychainReach::NoSession("gui/501".into())).unwrap();
+    assert!(away.contains("gui/501") && away.contains("Log in on this Mac") && away.contains("Nothing was changed"), "{away}");
+    assert_eq!(session_domain(501, "Background"), "user/501");
+    assert_eq!(session_domain(501, "Aqua"), "gui/501");
+    assert_eq!(last_exit_code("\tstate = not running\n\tlast exit code = 36\n"), Some(36));
+    assert_eq!(last_exit_code("\tlast exit code = (never exited)\n"), None);
 }
