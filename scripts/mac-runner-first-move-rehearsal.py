@@ -192,7 +192,8 @@ def rehearse(source, profile, temp, home, feed):
     env = environment(home)
     gui = f"gui/{UID}"
     domain = gui if loaded(gui) else f"user/{UID}"
-    app_job, job, login_job = f"{domain}/{APP}", f"user/{UID}/{STANDALONE}", f"{gui}/{BOOTSTRAP}"
+    # The standalone runner's job runs in the login session since ov-1641.
+    app_job, job, login_job = f"{domain}/{APP}", f"{gui}/{STANDALONE}", f"{gui}/{BOOTSTRAP}"
     app, app_plist = fixture_app(source, home, domain)
     old_cli = app / RESOURCES / "farcooler"
     new_cli = home / ".local/bin/farcooler-canary"
@@ -372,7 +373,8 @@ def rehearse(source, profile, temp, home, feed):
         output = process.communicate(timeout=10)[0]
         command = printed_command(output)
         assert peer_pid(endpoint) is None and not loaded(app_job), "nothing should have recovered yet"
-        assert (release_root / "current").is_symlink() and all(path.exists() for path in plists)
+        # The runner's own plist, and no login helper: launchd loads an Aqua job at login by itself (ov-1641).
+        assert (release_root / "current").is_symlink() and plists[0].exists() and not plists[1].exists()
         log("Installer killed: no runner answers, the app agent is unregistered, the new release is selected")
         log(f"Running exactly what it printed: {command}")
         # A step that finds nothing to undo fails, and the next one still runs.
@@ -501,7 +503,7 @@ def main():
         """Read only: what this rehearsal must leave exactly as it was."""
         return (sorted((p.name, p.stat().st_mtime_ns) for p in agents.glob("*")),
                 job_pid(f"gui/{UID}/com.farcooler.daemon.canary"),
-                loaded(f"user/{UID}/com.farcooler.daemon.canary.standalone"))
+                [loaded(f"{domain}/{UID}/com.farcooler.daemon.canary.standalone") for domain in ("user", "gui")])
 
     before = real_account()
     with tempfile.TemporaryDirectory(dir=os.environ.get("FARCOOLER_SCRATCH")) as temp:

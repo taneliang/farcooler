@@ -1,0 +1,12 @@
+[   1.64s] App build 6598: farcooler 0.1.0+fa94efec2; new build: farcooler 0.1.0+fbde60ab3
+[   1.64s] Old runner under launchd as gui/$UID/com.farcooler.rehearsal.app; scratch HOME $SCRATCH/m
+[   2.37s] The app's runner pinned workflow-codex-hooks-9e365d4baf967058.json, running $SCRATCH/m/.local/bin/farcooler-canary
+[   2.50s] tmux panes: %0 pid 14270
+%1 pid 14298; stand-in agent pid 14332
+[   2.51s] PHASE 1: a build the app's runner couldn't read after the move is refused
+[  11.99s]   one-way installer: error: The standalone runner couldn't run the hooks the engine's agents use ($SCRATCH/m/Library/Application Support/com.farcooler.FarCoolerCanary/workflow-codex-hooks-9e365d4baf967058.json): they run a CLI that isn't the Far Cooler Canary app's in /Applications or the standalone runner's. Every engine step, fetches and pushes included, would be refused, so nothing was changed. Keep the app's runner until the published workflow pins hooks from Far Cooler Canary.
+[  12.00s] old runner log tail:
+
+[  12.03s] Real account unchanged (~/Library/LaunchAgents names and times, the app agent's pid, no real standalone job): True
+AssertionError: error: The standalone runner couldn't run the hooks the engine's agents use ($SCRATCH/m/Library/Application Support/com.farcooler.FarCoolerCanary/workflow-codex-hooks-9e365d4baf967058.json): they run a CLI that isn't the Far Cooler Canary app's in /Applications or the standalone runner's. Every engine step, fetches and pushes included, would be refused, so nothing was changed. Keep the app's runner until the published workflow pins hooks from Far Cooler Canary.
+

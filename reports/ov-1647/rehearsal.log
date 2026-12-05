@@ -1,0 +1,70 @@
+[   0.94s] App build 6598: farcooler 0.1.0+fa94efec2; new build: farcooler 0.1.0+5c00119fa
+[   0.94s] Old runner under launchd as gui/$UID/com.farcooler.rehearsal.app; scratch HOME $SCRATCH/m
+[   1.52s] The app's runner pinned workflow-codex-hooks-de3865b184f7326a.json, running $SCRATCH/m/.local/bin/farcooler-canary
+[   1.65s] tmux panes: %0 pid 93036
+%1 pid 93065; stand-in agent pid 93101
+[   1.65s] PHASE 1: a build the app's runner couldn't read after the move is refused
+[  11.29s]   one-way installer: error: Nothing was changed. A failed move couldn't be undone automatically: this build upgrades the runner database from schema 70 to 71, and the app's runner can't open it after that. Update Far Cooler Canary to a build that uses schema 71, open it once, quit it, and run this again.
+[  11.30s] Refused with the old runner (pid 92979) untouched: no release selected, no plist, app never asked
+[  11.30s] PHASE 2: the new runner never answers within its 30 seconds
+[  13.96s] Data folder while the old runner serves, before the move: 10 files; database inode 1153611311; farcooler.db sha256 08a53a6778a59a75; contents (SQL dump) sha256 c079c95b8581d522; schema 71, floor 71
+[  14.53s]   failing installer: This moves the runner out of Far Cooler Canary for the first time. If the new runner fails, the installer turns the app's runner back on by itself. Keep this command. If the runner still doesn't answer, run it on this Mac:
+[  14.53s]   failing installer:   launchctl bootout gui/$UID/com.farcooler.rehearsal.bootstrap; launchctl bootout gui/$UID/com.farcooler.rehearsal.standalone; rm -f '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.bootstrap.plist' '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.standalone.plist'; rm -f '$SCRATCH/m/.local/share/farcooler-runner-canary/current'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcooler' '$SCRATCH/m/.local/bin/farcooler-canary'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcoolerd' '$SCRATCH/m/.local/bin/farcoolerd-canary'; rm -f '$SCRATCH/m/.config/farcooler/canary/bin/farcooler'; FARCOOLER_SERVICE_PROBE=register '$SCRATCH/m/Far Cooler Canary.app/Contents/MacOS/FarCooler'
+[  45.07s]   failing installer: The move failed. Turning the app's runner back on.
+[  45.46s]   failing installer: error: The move failed: The selected runner did not answer as the launchd service. Check the runner log and rerun the installer. The app's runner is back on and answering.
+[  45.71s] OLD RUNNER ANSWERING AGAIN: gui/$UID/com.farcooler.rehearsal.app pid 96676 (was 92979), with no person involved
+[  45.71s] DOWNTIME, failed move: 30.7s with no runner accepting connections (installer ran 31.7s)
+[  46.06s] After the failed move: same tmux panes (%0 pid 93036
+%1 pid 93065), agent pid 93101 alive and still writing; workspace and worktree listed
+[  46.06s] Data folder with the old runner stopped, before the new one: 12 files; database inode 1153611311; farcooler.db sha256 588898587c94105e; contents (SQL dump) sha256 7b7c4b96e3c8084f; schema 71, floor 71
+[  46.06s] Data folder after the failed new one, before the old restarts: 12 files; database inode 1153611311; farcooler.db sha256 588898587c94105e; contents (SQL dump) sha256 7b7c4b96e3c8084f; schema 71, floor 71
+[  46.06s]   across the failed new runner: file count 12 -> 12; added none; removed none; database bytes identical; tables with changed rows: none
+[  46.06s] Data folder after recovery: 12 files; database inode 1153611311; farcooler.db sha256 c1d2bacbf2d42233; contents (SQL dump) sha256 dbad4da7bd541df0; schema 71, floor 71
+[  46.06s]   before the move -> after recovery: file count 10 -> 12; added ['landing-update-waiters.lock', 'landing-update.lock']; removed none; database bytes differ; tables with changed rows: check_in_instance
+[  46.06s] PHASE 3: the installer is killed while it waits, and a person runs the printed command
+[  50.36s] Installer killed: no runner answers, the app agent is unregistered, the new release is selected
+[  50.36s] Running exactly what it printed: launchctl bootout gui/$UID/com.farcooler.rehearsal.bootstrap; launchctl bootout gui/$UID/com.farcooler.rehearsal.standalone; rm -f '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.bootstrap.plist' '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.standalone.plist'; rm -f '$SCRATCH/m/.local/share/farcooler-runner-canary/current'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcooler' '$SCRATCH/m/.local/bin/farcooler-canary'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcoolerd' '$SCRATCH/m/.local/bin/farcoolerd-canary'; rm -f '$SCRATCH/m/.config/farcooler/canary/bin/farcooler'; FARCOOLER_SERVICE_PROBE=register '$SCRATCH/m/Far Cooler Canary.app/Contents/MacOS/FarCooler'
+[  50.56s] OLD RUNNER ANSWERING AGAIN after the one command: pid 97354
+[  50.84s] After the manual command: same tmux panes (%0 pid 93036
+%1 pid 93065), agent pid 93101 alive and still writing; workspace and worktree listed
+[  50.84s] PHASE 4: a dry run with the app open changes nothing and says to quit it
+[  50.85s] Data folder while the old runner serves, before the good move: 12 files; database inode 1153611311; farcooler.db sha256 b6017e43c4f7e87c; contents (SQL dump) sha256 7d0b30ca1653a425; schema 71, floor 71
+[  61.20s]   dry run installer: Dry run: the move's checks passed and nothing was changed.
+[  61.20s]   dry run installer: It would install standalone canary runner build 900002.
+[  61.20s]   dry run installer: Links:
+[  61.20s]   dry run installer:   $SCRATCH/m/.local/bin/farcooler-canary -> $SCRATCH/m/.local/share/farcooler-runner-canary/current/farcooler-canary (now $SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcooler)
+[  61.20s]   dry run installer:   $SCRATCH/m/.local/bin/farcoolerd-canary -> $SCRATCH/m/.local/share/farcooler-runner-canary/current/farcoolerd-canary (now $SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcoolerd)
+[  61.20s]   dry run installer:   $SCRATCH/m/.config/farcooler/canary/bin/farcooler -> $SCRATCH/m/.local/share/farcooler-runner-canary/current/farcooler-canary (new)
+[  61.20s]   dry run installer: LaunchAgents:
+[  61.20s]   dry run installer:   $SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.standalone.plist written
+[  61.20s]   dry run installer: It would stop the app's runner, unregister the app's LaunchAgent, and start gui/$UID/com.farcooler.rehearsal.standalone. Terminals stay in tmux with the same pane IDs.
+[  61.20s]   dry run installer: Quit Far Cooler Canary before the move. The move won't start while it's open.
+[  61.20s]   dry run installer: If the new runner fails, the installer turns the app's runner back on by itself. If the runner still doesn't answer, run this on this Mac:
+[  61.20s]   dry run installer:   launchctl bootout gui/$UID/com.farcooler.rehearsal.bootstrap; launchctl bootout gui/$UID/com.farcooler.rehearsal.standalone; rm -f '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.bootstrap.plist' '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.standalone.plist'; rm -f '$SCRATCH/m/.local/share/farcooler-runner-canary/current'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcooler' '$SCRATCH/m/.local/bin/farcooler-canary'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcoolerd' '$SCRATCH/m/.local/bin/farcoolerd-canary'; rm -f '$SCRATCH/m/.config/farcooler/canary/bin/farcooler'; FARCOOLER_SERVICE_PROBE=register '$SCRATCH/m/Far Cooler Canary.app/Contents/MacOS/FarCooler'
+[  61.21s]   before the dry run -> after it: file count 12 -> 13; added ['app.sock.lock']; removed none; database bytes identical; tables with changed rows: none
+[  61.39s] After the dry run: same tmux panes (%0 pid 93036
+%1 pid 93065), agent pid 93101 alive and still writing; workspace and worktree listed
+[  61.39s] Dry run printed the plan; old runner, links, plists, releases and data folder untouched
+[  61.39s] PHASE 5: the same Mac then moves with a good build
+[  62.30s]   good installer: This moves the runner out of Far Cooler Canary for the first time. If the new runner fails, the installer turns the app's runner back on by itself. Keep this command. If the runner still doesn't answer, run it on this Mac:
+[  62.30s]   good installer:   launchctl bootout gui/$UID/com.farcooler.rehearsal.bootstrap; launchctl bootout gui/$UID/com.farcooler.rehearsal.standalone; rm -f '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.bootstrap.plist' '$SCRATCH/m/Library/LaunchAgents/com.farcooler.rehearsal.standalone.plist'; rm -f '$SCRATCH/m/.local/share/farcooler-runner-canary/current'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcooler' '$SCRATCH/m/.local/bin/farcooler-canary'; ln -sfn '$SCRATCH/m/Far Cooler Canary.app/Contents/Resources/farcoolerd' '$SCRATCH/m/.local/bin/farcoolerd-canary'; rm -f '$SCRATCH/m/.config/farcooler/canary/bin/farcooler'; FARCOOLER_SERVICE_PROBE=register '$SCRATCH/m/Far Cooler Canary.app/Contents/MacOS/FarCooler'
+[  63.72s]   good installer: Standalone canary runner build 900002 is running.
+[  63.94s] DOWNTIME, successful move: 1.1s; gui/$UID/com.farcooler.rehearsal.standalone pid 98583 answers
+[  64.15s] After the successful move: same tmux panes (%0 pid 93036
+%1 pid 93065), agent pid 93101 alive and still writing; workspace and worktree listed
+[  64.16s] Data folder with the old runner stopped, before the good move: 13 files; database inode 1153611311; farcooler.db sha256 4bebce6c052ebc2f; contents (SQL dump) sha256 346cb0ea26229c91; schema 71, floor 71
+[  64.16s] Data folder with the new runner serving: 13 files; database inode 1153611311; farcooler.db sha256 4f8f2f9fb4bdaf25; contents (SQL dump) sha256 14f8da5d38832508; schema 71, floor 71
+[  64.16s]   old runner stopped -> new runner serving: file count 13 -> 13; added none; removed none; database bytes differ; tables with changed rows: check_in_instance
+[  64.16s]   before the move -> new runner serving: file count 12 -> 13; added ['app.sock.lock']; removed none; database bytes differ; tables with changed rows: check_in_instance
+[  64.16s] SCHEMA: the app's runner and the new build both use schema 71; no migration ran
+[  64.16s] PHASE 6: `runner update` once, from the standalone CLI the move linked
+[  64.16s] The hooks the app's runner pinned now run the standalone CLI through $SCRATCH/m/.local/bin/farcooler-canary
+[  74.84s]   runner update: Installed standalone canary runner build: 900002
+  runner update: Latest standalone canary runner build: 900003
+  runner update: Standalone canary runner build 900003 is running.
+[  74.85s] DOWNTIME, runner update: 0.9s; gui/$UID/com.farcooler.rehearsal.standalone pid 99223 (was 98583) answers
+[  75.07s] After runner update: same tmux panes (%0 pid 93036
+%1 pid 93065), agent pid 93101 alive and still writing; workspace and worktree listed
+[  76.03s] A second `runner update` found build 900003 current and left the runner alone
+[  76.03s] PASS
+[  76.07s] Real account unchanged (~/Library/LaunchAgents names and times, the app agent's pid, no real standalone job): True
