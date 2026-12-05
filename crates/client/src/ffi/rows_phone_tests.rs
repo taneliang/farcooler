@@ -66,6 +66,26 @@ async fn daemon(dir: &Path) -> Daemon {
     Daemon { process }
 }
 
+/// Kills `daemon` as a crash would, and returns once the next one can start in
+/// `dir` (ov-1638). SIGKILL closes the daemon's own descriptors, but a child it
+/// was forking (git, tmux) holds copies of them until it execs, close-on-exec
+/// or not. Through such a copy the old listener still accepts on the socket
+/// left behind, so `daemon`'s probe was answered by nobody and its connection
+/// reset at the exec; and the old lock is still held, so a daemon started then
+/// takes another to be running and exits.
+///
+/// Both ends are waited for, not timed: the lock is free once every copy is
+/// closed, and with the old socket removed only the next daemon can answer.
+fn kill_and_release(daemon: Daemon, dir: &Path) {
+    use std::os::fd::AsRawFd;
+    drop(daemon);
+    let lock = std::fs::File::open(dir.join("farcoolerd.lock")).expect("the daemon's lock file");
+    // SAFETY: `lock` owns the descriptor for the whole call.
+    let taken = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
+    assert_eq!(taken, 0, "flock: {}", std::io::Error::last_os_error());
+    std::fs::remove_file(dir.join("farcoolerd.sock")).expect("the killed daemon's socket");
+}
+
 /// A worktree and a claude pane in it, made over the socket, and the path
 /// claude would write the pane's transcript to.
 async fn a_claude_pane(dir: &Path) -> (String, PathBuf) {
@@ -161,7 +181,7 @@ async fn an_app_pages_follows_and_pages_again_after_a_restart() {
     assert_eq!(insert["row"]["kind"]["Turn"]["prompt"], "And the lexer.");
     let before = dispatch(&session, "agent.rows", &json!({ "terminal": terminal })).await.unwrap();
     drop(session);
-    drop(first);
+    kill_and_release(first, dir.path());
 
     let _second = daemon(dir.path()).await;
     let session = Session::connect_local(&dir.path().join("farcoolerd.sock")).await.expect("reconnect");
