@@ -1,11 +1,13 @@
-// The way back from a dead tunnel (src/client/reconnect.ts, ov-772): the
-// notice, the dial made ahead of the click, one touch, and the pane put back.
-// Every browser call is played by the test, and time is a number the test sets.
+// The way back from a dead tunnel (src/client/reconnect.ts, ov-772, ov-1653):
+// a network change moves the live connection, a connection that can't be
+// moved is made again by itself, and Reconnect is offered only when the page
+// can't go on alone. Every browser call is played by the test, and time is a
+// number the test sets.
 
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  type Deps, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, Reconnector, Replacement, firstOpening, paneOutput, recheckOnReturn,
+  AUTO_FOR_MS, type Deps, HEARD_WAIT_MS, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, RETRY_GAPS_MS, Reconnector, Replacement, firstOpening, paneOutput, recheckOnReturn,
 } from '../src/client/reconnect'
 import { LEAVE_HOPS } from '../src/client/page-leave'
 
@@ -19,6 +21,9 @@ class Runner implements Linked {
   }
   /// What the page told the runner over this link, in order.
   said: string[] = []
+  /// Each `hold`, in order.
+  holds: boolean[] = []
+  checks = 0
   signing_out() {
     this.use()
     return 4200
@@ -32,8 +37,13 @@ class Runner implements Linked {
     this.use()
     this.said.push(`opening ${why} after=${after}`)
   }
+  hold(on: boolean) {
+    this.use()
+    this.holds.push(on)
+  }
   async check() {
     this.use()
+    this.checks++
     if (!this.answers) this.onLost()
     return this.answers
   }
@@ -46,13 +56,28 @@ class Runner implements Linked {
   }
 }
 
-function rig(options: { dialFails?: () => boolean; connectFails?: () => string | null } = {}) {
+interface Options {
+  dialFails?: () => boolean
+  /// The sign-in's failure word, if any; `automatic` when no click is behind it.
+  connectFails?: (automatic: boolean) => string | null
+  /// A restart's failure word, if any.
+  restartFails?: () => string | null
+  /// Nothing arrives over a connection once it is restarted.
+  silentAfterRestart?: boolean
+}
+
+function rig(options: Options = {}) {
   const log: string[] = []
   const views: LinkView[] = []
   const lines: string[] = []
   let clock = 0
   let dials = 0
   const runners: Runner[] = []
+  /// Each tunnel's trouble listener, as the reconnector watches it.
+  const troubles = new Map<string, () => void>()
+  /// Tunnels whose ICE has no path now.
+  const pathless = new Set<string>()
+  const waits: number[] = []
   const deps: Deps<Runner, string> = {
     dial: async () => {
       const n = ++dials
@@ -61,13 +86,28 @@ function rig(options: { dialFails?: () => boolean; connectFails?: () => string |
       return `tunnel ${n}`
     },
     discard: (conn, why) => void log.push(why ? `discard ${conn} ${why}` : `discard ${conn}`),
-    connect: async (conn, onLost) => {
-      log.push(`touch over ${conn}`)
-      const why = options.connectFails?.()
+    connect: async (conn, onLost, automatic) => {
+      log.push(automatic ? `sign in over ${conn} by itself` : `touch over ${conn}`)
+      const why = options.connectFails?.(automatic)
       if (why) throw new Error(why)
       const runner = new Runner(onLost, conn)
       runners.push(runner)
       return runner
+    },
+    restart: async conn => {
+      log.push(`restart ${conn}`)
+      clock += 1200
+      const why = options.restartFails?.()
+      if (why) throw new Error(why)
+      pathless.delete(conn)
+    },
+    watch: (conn, trouble) => void troubles.set(conn, trouble),
+    connected: conn => !pathless.has(conn),
+    quiet: conn => (options.silentAfterRestart && t.log.includes(`restart ${conn}`) ? Infinity : 0),
+    // Time moves by the wait, and nothing waits for it.
+    wait: async ms => {
+      waits.push(ms)
+      clock += ms
     },
     resume: async r => void log.push(`resume on ${r.conn}`),
     show: v => void views.push(v),
@@ -75,76 +115,114 @@ function rig(options: { dialFails?: () => boolean; connectFails?: () => string |
     log: line => void lines.push(line),
   }
   const link = new Reconnector(deps)
-  return {
+  const t = {
     link,
     log,
     lines,
     views,
     runners,
+    waits,
+    pathless,
+    /// ICE lost its path under `conn`.
+    trouble: (conn: string) => troubles.get(conn)!(),
     at: (ms: number) => void (clock = ms),
     last: () => views[views.length - 1],
+    kinds: () => views.map(v => v.kind),
     ended: () => lines.filter(l => l.includes('link ended')),
     settle: () => new Promise<void>(r => setTimeout(r, 0)),
   }
+  return t
 }
 
+describe('a network change (ov-1653)', () => {
+  it('moves the live connection with no click: ICE restarts with the silence rule held, the runner is asked, every pane is kept', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    expect(t.log).toEqual(['touch over tunnel 0', 'restart tunnel 0'])
+    expect(t.kinds()).toEqual(['up', 'resuming', 'up'])
+    expect(first.holds).toEqual([true, false])
+    expect(first.checks).toBe(0)
+    expect(t.link.current).toBe(first)
+    expect(t.lines.at(-1)).toBe('far cooler: link restarted ms=1200')
+    expect(t.ended()).toEqual([])
+  })
+
+  it('makes a new connection by itself when the restart fails, and puts the panes back', async () => {
+    const t = rig({ restartFails: () => 'no_session' })
+    const first = await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    expect(t.kinds()).toEqual(['up', 'resuming', 'retrying', 'up'])
+    expect(first.holds).toEqual([true, false])
+    expect(t.lines).toContain('far cooler: link restart-failed word=no_session ms=1200')
+    expect(t.ended()).toEqual(['far cooler: link ended cause=restart-failed idle_ms=3100'])
+    expect(t.log.slice(1)).toEqual(['restart tunnel 0', 'discard tunnel 0', 'dial 1', 'sign in over tunnel 1 by itself', 'resume on tunnel 1'])
+    expect(t.link.current?.conn).toBe('tunnel 1')
+    expect(t.runners[1]!.said).toEqual(['opening reconnect after=restart-failed'])
+  })
+
+  it('gives a restarted connection that carries nothing a few probes, still held, then makes a new one', async () => {
+    const t = rig({ silentAfterRestart: true })
+    const first = await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    expect(first.holds).toEqual([true, false])
+    expect(first.checks).toBe(0)
+    expect(t.waits.reduce((a, b) => a + b, 0)).toBe(HEARD_WAIT_MS)
+    expect(t.lines).toContain(`far cooler: link restart-failed word=silence ms=${1200 + HEARD_WAIT_MS}`)
+    expect(t.link.current?.conn).toBe('tunnel 1')
+    expect(t.last()).toEqual({ kind: 'up' })
+  })
+
+  it('runs one restart at a time', async () => {
+    const t = rig()
+    await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    expect(t.log.filter(l => l.startsWith('restart'))).toHaveLength(1)
+  })
+
+  it('moves a connection the tab comes back to with no path, rather than wait to be told', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0')
+    t.pathless.add('tunnel 0')
+    await t.link.recheck()
+    await t.settle()
+    expect(t.log).toContain('restart tunnel 0')
+    expect(t.link.current).toBe(first)
+  })
+})
+
 describe('a connection that is lost', () => {
-  it('says Reconnecting at once, closes the old tunnel and dials ahead of the click', async () => {
+  it('reconnects by itself at once, on a tunnel dialed straight away, and puts the pane back', async () => {
     const t = rig()
     const first = await t.link.open('tunnel 0')
     first.onLost()
-    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'dialing' })
+    expect(t.last()).toEqual({ kind: 'retrying' })
     expect(t.link.current).toBeNull()
     expect(first.freed).toBe(false)
     expect(t.log).toContain('discard tunnel 0')
-    expect(t.log).toContain('dial 1')
-    expect(t.log.some(l => l.startsWith('touch') && l !== 'touch over tunnel 0')).toBe(false)
     await t.settle()
-    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'ready' })
-  })
-
-  it('takes one touch on the tunnel it already has, then puts the pane back', async () => {
-    const t = rig()
-    const first = await t.link.open('tunnel 0')
-    first.onLost()
-    await t.settle()
-    t.at(5_000)
-    await t.link.reconnect()
-    expect(t.log.filter(l => l.startsWith('dial'))).toEqual(['dial 1'])
-    expect(t.log.slice(-2)).toEqual(['touch over tunnel 1', 'resume on tunnel 1'])
-    expect(t.log.filter(l => l.startsWith('touch'))).toHaveLength(2)
+    expect(t.log.slice(-4)).toEqual(['discard tunnel 0', 'dial 1', 'sign in over tunnel 1 by itself', 'resume on tunnel 1'])
     expect(t.last()).toEqual({ kind: 'up' })
     expect(t.link.current?.conn).toBe('tunnel 1')
   })
 
-  it('dials again at the click when the tunnel dialed ahead has gone stale', async () => {
-    const t = rig()
-    const first = await t.link.open('tunnel 0')
-    first.onLost()
-    await t.settle()
-    t.at(PREDIAL_MAX_AGE_MS + 1)
-    await t.link.reconnect()
-    expect(t.log).toContain('discard tunnel 1')
-    expect(t.log).toContain('touch over tunnel 2')
-  })
-
-  it('keeps a tunnel that is exactly as old as the limit', async () => {
-    const t = rig()
-    const first = await t.link.open('tunnel 0')
-    first.onLost()
-    await t.settle()
-    t.at(PREDIAL_MAX_AGE_MS)
-    await t.link.reconnect()
-    expect(t.log).toContain('touch over tunnel 1')
-  })
-
-  it('never hangs: a dial nobody answers ends in failed with the dial word, and Reconnect tries again', async () => {
+  it('keeps trying by itself, spread out, then offers Reconnect saying how long it tried', async () => {
     let failing = true
     const t = rig({ dialFails: () => failing })
     const first = await t.link.open('tunnel 0')
     first.onLost()
     await t.settle()
-    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'failed' })
+    expect(t.waits.slice(0, RETRY_GAPS_MS.length - 1)).toEqual(RETRY_GAPS_MS.slice(1))
+    expect(t.waits.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(AUTO_FOR_MS)
+    const offered = t.views.find(v => v.kind === 'reconnecting')
+    expect(offered).toMatchObject({ kind: 'reconnecting', stuck: { why: 'gave_up', seconds: 62 } })
+    expect(t.kinds().filter(k => k === 'retrying')).toHaveLength(1)
+    // The click tries once more: still nothing, and it says the dial's word.
     await t.link.reconnect()
     expect(t.last()).toEqual({ kind: 'failed', word: 'no_answer' })
     failing = false
@@ -152,15 +230,65 @@ describe('a connection that is lost', () => {
     expect(t.last()).toEqual({ kind: 'up' })
   })
 
-  it('shows a refused login as failed with its word, and Reconnect tries again', async () => {
-    let refuse: string | null = null
-    const t = rig({ connectFails: () => refuse })
+  it('tries again by itself when the tab comes back to tries that gave up', async () => {
+    let failing = true
+    const t = rig({ dialFails: () => failing })
     const first = await t.link.open('tunnel 0')
     first.onLost()
     await t.settle()
-    refuse = 'key_rejected'
+    expect(t.last()).toMatchObject({ stuck: { why: 'gave_up' } })
+    failing = false
+    await t.link.recheck()
+    await t.settle()
+    expect(t.last()).toEqual({ kind: 'up' })
+  })
+
+  it('offers Reconnect at once when the passkey wants a click, with the tunnel dialed, and one touch brings it back', async () => {
+    const t = rig({ connectFails: automatic => (automatic ? 'passkey_declined' : null) })
+    const first = await t.link.open('tunnel 0')
+    first.onLost()
+    await t.settle()
+    expect(t.views.filter(v => v.kind === 'reconnecting')[0]).toEqual({ kind: 'reconnecting', tunnel: 'dialing', stuck: { why: 'passkey' } })
+    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'ready', stuck: { why: 'passkey' } })
+    expect(t.waits).toEqual([])
+    expect(t.log).toContain('discard tunnel 1')
+    t.at(5_000)
     await t.link.reconnect()
+    expect(t.log.slice(-2)).toEqual(['touch over tunnel 2', 'resume on tunnel 2'])
+    expect(t.log.filter(l => l.startsWith('dial'))).toEqual(['dial 1', 'dial 2'])
+    expect(t.last()).toEqual({ kind: 'up' })
+  })
+
+  it('dials again at the click when the tunnel dialed ahead has gone stale', async () => {
+    const t = rig({ connectFails: automatic => (automatic ? 'passkey_declined' : null) })
+    const first = await t.link.open('tunnel 0')
+    first.onLost()
+    await t.settle()
+    t.at(PREDIAL_MAX_AGE_MS + 1)
+    await t.link.reconnect()
+    expect(t.log).toContain('discard tunnel 2')
+    expect(t.log).toContain('touch over tunnel 3')
+  })
+
+  it('keeps a tunnel that is exactly as old as the limit', async () => {
+    const t = rig({ connectFails: automatic => (automatic ? 'passkey_declined' : null) })
+    const first = await t.link.open('tunnel 0')
+    first.onLost()
+    await t.settle()
+    t.at(PREDIAL_MAX_AGE_MS)
+    await t.link.reconnect()
+    expect(t.log).toContain('touch over tunnel 2')
+  })
+
+  it('shows a word no try can mend at once, and Reconnect tries again', async () => {
+    let refuse: string | null = null
+    const t = rig({ connectFails: () => refuse })
+    const first = await t.link.open('tunnel 0')
+    refuse = 'key_rejected'
+    first.onLost()
+    await t.settle()
     expect(t.last()).toEqual({ kind: 'failed', word: 'key_rejected' })
+    expect(t.waits).toEqual([])
     expect(t.link.current).toBeNull()
     refuse = null
     await t.link.reconnect()
@@ -172,7 +300,6 @@ describe('a connection that is lost', () => {
     const first = await t.link.open('tunnel 0')
     first.onLost()
     await t.settle()
-    await t.link.reconnect()
     const views = t.views.length
     first.onLost()
     expect(t.views.length).toBe(views)
@@ -181,7 +308,7 @@ describe('a connection that is lost', () => {
   })
 
   it('does not start a second reconnection while one is under way', async () => {
-    const t = rig()
+    const t = rig({ connectFails: automatic => (automatic ? 'passkey_declined' : null) })
     const first = await t.link.open('tunnel 0')
     first.onLost()
     await t.settle()
@@ -198,7 +325,6 @@ describe('what the page asks after a loss', () => {
     first.onLost()
     expect(t.link.hasLost(first)).toBe(true)
     await t.settle()
-    await t.link.reconnect()
     expect(t.link.hasLost(t.runners[1])).toBe(false)
     expect(t.link.current).toBe(t.runners[1])
   })
@@ -207,32 +333,35 @@ describe('what the page asks after a loss', () => {
     let refuse = false
     const t = rig({ connectFails: () => (refuse ? 'key_rejected' : null) })
     const first = await t.link.open('tunnel 0')
+    refuse = true
     first.onLost()
     await t.settle()
-    refuse = true
-    await t.link.reconnect()
     expect(t.log).toContain('discard tunnel 1')
   })
 })
 
 describe('a tab that comes back', () => {
-  it('asks the runner at once, and a silent runner brings the notice up', async () => {
+  it('asks the runner at once, and a silent runner is replaced by itself', async () => {
     const t = rig()
     const first = await t.link.open('tunnel 0')
     await t.link.recheck()
     expect(t.last()).toEqual({ kind: 'up' })
     first.answers = false
     await t.link.recheck()
-    expect(t.last().kind).toBe('reconnecting')
+    await t.settle()
+    expect(t.kinds()).toContain('retrying')
     expect(t.log).toContain('dial 1')
+    expect(t.link.current?.conn).toBe('tunnel 1')
   })
 
-  it('asks nothing while a reconnection is waiting', async () => {
-    const t = rig()
+  it('asks nothing while a reconnection is under way', async () => {
+    const t = rig({ connectFails: automatic => (automatic ? 'passkey_declined' : null) })
     const first = await t.link.open('tunnel 0')
     first.onLost()
     let asked = 0
     first.check = async () => ++asked > 0
+    await t.link.recheck()
+    await t.settle()
     await t.link.recheck()
     expect(asked).toBe(0)
   })
@@ -326,7 +455,6 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
     expect(first.said).toEqual(['opening page-reload after='])
     first.onLost('probe-timeout', 9_000)
     await t.settle()
-    await t.link.reconnect()
     expect(t.runners[1]!.said).toEqual(['opening reconnect after=probe-timeout'])
     expect(t.lines).toEqual([
       'far cooler: link opened why=page-reload after=-',
@@ -400,7 +528,7 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
     expect(t.log).not.toContain('dial 1')
   })
 
-  it('closes the link of a page kept in the back-forward cache, and dials ahead when it comes back', async () => {
+  it('closes the link of a page kept in the back-forward cache, and reconnects by itself when it comes back', async () => {
     const t = rig()
     const first = await t.link.open('tunnel 0')
     t.link.leave()
@@ -410,10 +538,9 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
     expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'dialing' })
     expect(t.log).not.toContain('dial 1')
     await t.link.recheck()
-    expect(t.log).toContain('dial 1')
     await t.settle()
-    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'ready' })
-    await t.link.reconnect()
+    expect(t.log).toContain('dial 1')
+    expect(t.last()).toEqual({ kind: 'up' })
     expect(t.runners[1]!.said).toEqual(['opening reconnect after=page-leave'])
   })
 

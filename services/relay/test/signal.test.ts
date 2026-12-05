@@ -382,6 +382,28 @@ describe('a browser and its runner', () => {
     expect(messageOf({ session: 'not-a-session', type: 'end' }, 'browser')).toBeNull()
   })
 
+  it('carries an ICE restart’s offer on a session of its own, naming the one it moves (ov-1653)', async () => {
+    const { runner, device: dev, key, line, browser: alice } = await scene('alice')
+    const first = (await alice.open(runner.id, dev)).body.session
+    await line.next()
+    await alice.send(runner.id, dev, { session: first, type: 'offer', sdp: OFFER })
+    await line.next()
+
+    // The network changed: a new session, with fresh servers for both sides.
+    const opened = await alice.open(runner.id, dev)
+    const session = opened.body.session
+    expect(session).not.toBe(first)
+    expect(await line.next()).toEqual(opened.body.ice_servers)
+    expect((await alice.send(runner.id, dev, { session, type: 'offer', sdp: OFFER, restart: first })).status).toBe(200)
+    expect(await line.next()).toEqual({ session, type: 'offer', sdp: OFFER, restart: first, device: { id: dev, account: 'alice', fingerprints: [key] } })
+
+    // Only a session id is carried, and never the offer's own.
+    for (const restart of ['not-a-session', 42, session]) {
+      expect(messageOf({ session, type: 'offer', sdp: OFFER, restart }, 'browser')).toBeNull()
+    }
+    expect(messageOf({ session, type: 'answer', sdp: ANSWER, restart: first }, 'runner')).toEqual({ session, type: 'answer', sdp: ANSWER })
+  })
+
   it('says the runner is offline rather than holding the offer, and mints nothing for it', async () => {
     const runner = await runnerFor('alice')
     const key = await fp('offline-browser')

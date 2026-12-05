@@ -221,6 +221,33 @@ async fn a_healthy_idle_link_is_probed_and_stays_up() {
     .await;
 }
 
+/// ov-1653: while the page restarts ICE under a link, silence does not end it,
+/// however long the restart takes; the page's own deadline decides. Let go,
+/// the rule is back: a link still silent ends within one interval, not
+/// another nine seconds.
+#[tokio::test(start_paused = true)]
+async fn a_held_link_outlives_its_silence_until_it_is_let_go() {
+    local(async {
+        let rig = Rig::up().await;
+        rig.runner.hold(true);
+        rig.kill();
+        for _ in 0..30 {
+            rig.second().await;
+        }
+        assert_eq!(rig.lost.load(Ordering::SeqCst), 0, "held through thirty silent seconds");
+        assert!(!rig.runner.lost());
+        assert!(rig.probes_sent_into_the_dark() > 0, "and it still probed");
+        rig.runner.hold(false);
+        for _ in 0..Liveness::TUNNEL.probe_after.as_secs() {
+            rig.second().await;
+        }
+        assert!(rig.runner.lost(), "let go, a silent link ends at the next look");
+        assert_eq!(rig.runner.ended().map(|e| e.cause), Some("silence"));
+        assert_eq!(rig.lost.load(Ordering::SeqCst), 1);
+    })
+    .await;
+}
+
 /// A terminal that is open when the tunnel dies is told it ended, which is
 /// what the page turns into "Reconnecting". A stream over a dead tunnel never
 /// ends by itself.

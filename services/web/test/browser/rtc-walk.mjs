@@ -17,9 +17,16 @@
 // - **relay**: the runner end is held to relayed candidates, so no direct pair
 //   exists, and the page says "Connected through a relay". Over TURN/UDP, then
 //   with the browser handed only TURN/TCP.
-// - **network change**: the relay a session is on goes away. The page says the
-//   link dropped, and one Reconnect brings the pane back over a new session,
-//   with no reload.
+// - **network change** (ov-1653): the relay a session is on goes away, and
+//   another takes its place. With no click and no reload, the page restarts
+//   ICE on the same peer connection over a new signaling session, and a
+//   keystroke typed into the dead path reaches the runner once it is back: the
+//   same SSH session, so the pane keeps its scrollback and cursor. The time
+//   from the relay going to that keystroke is the time to recover.
+// - **network change, restart refused**: the same, with a runner that no
+//   longer holds the connection. The page makes a fresh session by itself,
+//   signs in (the software passkey needs no click) and puts the pane back,
+//   again with no click and no reload; timed the same way.
 //
 // And in Chromium alone, which can be told to send no UDP
 // (`disable_non_proxied_udp`): with only TURN over TLS it connects through the
@@ -117,6 +124,7 @@ const rtc = await startRtc({
     runner: () => use.runner ?? [turn.urls.udp],
   },
   standInPolicy: () => (use.standInRelayOnly ? 'relay' : 'all'),
+  standInRestarts: () => use.standInRestarts !== false,
 })
 await rtc.runner('studio', sshd.port)
 const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync)
@@ -286,31 +294,60 @@ async function engineRun(engine) {
       })
     }
 
-    await step(engine, 'network change', async () => {
-      use = { browser: ['udp'], standInRelayOnly: true }
+    /// The relay under the session goes and another takes its place, as when
+    /// the network under a session changes. A keystroke is typed into the
+    /// dead path at once; recovered is when the runner has it.
+    const networkChange = async (tag, restarts) => {
+      use = { browser: ['udp'], standInRelayOnly: true, standInRestarts: restarts }
       await connect(s)
       await pathSays(page, RELAY)
       await page.evaluate(() => (window.__sameLoad = true))
-      const offers = rtc.seen.offers
+      const seen = { ...rtc.seen }
+      await page.locator(`${LIVE} .xterm`).click()
       const at = Date.now()
-      // The relay this session is on goes, and another takes its place, as
-      // when the network under a session changes.
       await turn.stop()
       turn = await startTurn(turnsrv, { cert, key })
-      await page.waitForSelector('#link-note:not([hidden])', { timeout: 90_000 })
-      const noticed = Date.now() - at
-      const button = page.locator('#link-action')
-      await button.waitFor({ state: 'visible', timeout: 30_000 })
-      assert((await health(page)) !== RELAY, 'a lost link still named a path')
-      await button.click()
-      await page.waitForSelector(LIVE, { timeout: 60_000 })
-      await pathSays(page, RELAY)
+      const marker = `moved-${tag}`
+      await page.keyboard.type(marker)
+      let noticed = null
+      let offered = false
+      let retyped = false
+      const fresh = () => rtc.seen.offers - rtc.seen.restarts > seen.offers - seen.restarts
+      await waitFor('the keystroke to reach the runner after the network change', async () => {
+        if (noticed === null && (await page.isVisible('#link-note'))) noticed = Date.now() - at
+        offered ||= await page.isVisible('#link-action')
+        if (sshd.typed().includes(marker)) return true
+        // A fresh session puts the pane back, but what was typed into the
+        // dead one went with it: type it again once the pane is back.
+        if (!restarts && !retyped && fresh() && !(await page.isVisible('#link-note')) && (await page.isVisible(LIVE))) {
+          retyped = true
+          await page.locator(`${LIVE} .xterm`).click()
+          await page.keyboard.type(marker)
+        }
+        return false
+      }, 90_000)
+      const recovered = Date.now() - at
+      assert(!offered, 'the page asked for Reconnect')
       assert(await page.evaluate(() => window.__sameLoad === true), 'the page reloaded')
-      assert(rtc.seen.offers > offers, 'no new session was signaled')
-      await page.locator(`${LIVE} .xterm`).click()
-      await page.keyboard.type(`after-${engine}`)
-      await waitFor('input after reconnecting', () => sshd.typed().includes(`after-${engine}`))
-      return `the page noticed in ${noticed} ms; one Reconnect brought the pane back on a new session, with no reload`
+      await pathSays(page, RELAY)
+      const restartsSent = rtc.seen.restarts - seen.restarts
+      const freshOffers = rtc.seen.offers - seen.offers - restartsSent
+      assert(restartsSent >= 1, 'no ICE restart was signaled')
+      if (restarts === false) assert(freshOffers >= 1, 'no fresh session was made after the restart was refused')
+      else assert(freshOffers === 0, `a fresh session was made (${freshOffers}) though the restart could work`)
+      await page.keyboard.type(`after-${tag}`)
+      await waitFor('input after recovering', () => sshd.typed().includes(`after-${tag}`))
+      return { recovered, noticed, restartsSent, freshOffers }
+    }
+
+    await step(engine, 'network change', async () => {
+      const r = await networkChange(`${engine}-moved`, true)
+      return `recovered in ${r.recovered} ms with no click and no reload: ${r.restartsSent} ICE restart, no new session; the notice came up at ${r.noticed ?? 'never'} ms`
+    })
+
+    await step(engine, 'network change, restart refused', async () => {
+      const r = await networkChange(`${engine}-fresh`, false)
+      return `recovered in ${r.recovered} ms with no click and no reload: the restart was refused, and ${r.freshOffers} fresh session was made by itself; the notice came up at ${r.noticed ?? 'never'} ms`
     })
     for (const v of s.violations) failures.push(`${engine} CSP violation: ${v}`)
     for (const e of s.errors) failures.push(`${engine} ${e}`)

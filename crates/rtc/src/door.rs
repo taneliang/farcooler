@@ -19,6 +19,15 @@
 //!   the SSH stream ending, the device's line going ([`Config::recheck`]), the
 //!   connection failing, or no data channel within [`Config::open_timeout`].
 //!
+//! A network change under a live session (ov-1653): the page restarts ICE
+//! with an offer on a new signaling session that names the live one
+//! (`restart`). The door hands it to that session, if the same device holds
+//! it and the offer keeps the session's DTLS fingerprint, and the session
+//! answers on the new one and trickles there from then on. The peer
+//! connection, its data channel and the sshd splice are kept, so the page's
+//! SSH session never notices. Anything else is answered `end no_session` on
+//! the new session alone, and the page dials a fresh one.
+//!
 //! Limits once a session is spliced (ov-1543): no byte either way for
 //! [`Config::idle`] ends it, and so does [`Config::lifetime`] after the offer
 //! however busy it is. One device holds at most [`Config::max_per_device`]
@@ -148,6 +157,8 @@ struct IceServers {
 
 enum Cmd {
     Candidate(RTCIceCandidateInit),
+    /// An ICE restart, signaled on the session `session` (ov-1653).
+    Restart { session: String, sdp: String, ice: Option<IceServers> },
     /// The browser ended it; nothing is sent back.
     PeerEnded(String),
     /// The runner is stopping: end it, and say so to the browser.
@@ -168,6 +179,9 @@ struct Inner {
     pending: Mutex<HashMap<String, IceServers>>,
     /// Set once by [`Door::shut`] and never cleared.
     shut: tokio::sync::watch::Sender<bool>,
+    /// A restart's signaling session, to the live session it restarted
+    /// (ov-1653): its candidates and its `end` go there.
+    restarts: Mutex<HashMap<String, String>>,
 }
 
 /// One per runner. Cheap to clone.
@@ -187,6 +201,7 @@ impl Door {
                 sessions: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
                 shut: tokio::sync::watch::channel(false).0,
+                restarts: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -240,21 +255,66 @@ impl Door {
                 }
                 pending.insert(session, IceServers { urls, username, credential, at: Instant::now() });
             }
-            Inbound::Offer { session, sdp, device } => self.offer(session, sdp, device.fingerprints).await,
+            Inbound::Offer { session, sdp, device, restart: Some(live) } => self.restart(session, live, sdp, device.fingerprints).await,
+            Inbound::Offer { session, sdp, device, restart: None } => self.offer(session, sdp, device.fingerprints).await,
             Inbound::Candidate { session, candidate, sdp_mid, sdp_mline_index } => {
                 if candidate.is_empty() {
                     return;
                 }
                 let init = RTCIceCandidateInit { candidate, sdp_mid, sdp_mline_index, ..Default::default() };
-                if let Some(live) = self.inner.sessions.lock().unwrap().get(&session) {
-                    let _ = live.cmds.try_send(Cmd::Candidate(init));
+                if let Some(cmds) = self.cmds_for(&session) {
+                    let _ = cmds.try_send(Cmd::Candidate(init));
                 }
             }
             Inbound::End { session, reason } => {
-                if let Some(live) = self.inner.sessions.lock().unwrap().get(&session) {
-                    let _ = live.cmds.try_send(Cmd::PeerEnded(reason));
+                if let Some(cmds) = self.cmds_for(&session) {
+                    let _ = cmds.try_send(Cmd::PeerEnded(reason));
                 }
             }
+        }
+    }
+
+    /// The live session `session` signals for: its own, or the one a restart
+    /// signaled on it restarted.
+    fn cmds_for(&self, session: &str) -> Option<mpsc::Sender<Cmd>> {
+        let sessions = self.inner.sessions.lock().unwrap();
+        if let Some(live) = sessions.get(session) {
+            return Some(live.cmds.clone());
+        }
+        let restarted = self.inner.restarts.lock().unwrap().get(session).cloned()?;
+        sessions.get(&restarted).map(|live| live.cmds.clone())
+    }
+
+    /// An ICE restart of `live`, signaled on `session` (ov-1653). Only the
+    /// device that holds `live` may move it: the relay checked the caller, and
+    /// this checks the fingerprints against our own `authorized_keys` again,
+    /// as any offer is. The session itself checks the DTLS fingerprint.
+    async fn restart(&self, session: String, live: String, sdp: String, fingerprints: Vec<String>) {
+        let inner = &self.inner;
+        // A shut door moves nothing either (ov-1674): the session it would
+        // move is ending with `stopping`.
+        if self.is_shut() {
+            let _ = inner.out.try_send(Outbound::End { session, reason: reason::STOPPING.into() });
+            return;
+        }
+        let ice = inner.pending.lock().unwrap().remove(&session);
+        let client_id = inner.enrollment.enrolled(&fingerprints).await;
+        let cmds = {
+            let sessions = inner.sessions.lock().unwrap();
+            match sessions.get(&live) {
+                Some(l) if Some(&l.client_id) == client_id.as_ref() && !sessions.contains_key(&session) => Some(l.cmds.clone()),
+                _ => None,
+            }
+        };
+        let Some(cmds) = cmds.filter(|_| !inner.restarts.lock().unwrap().contains_key(&session)) else {
+            tracing::info!(session = %session, restart = %live, "refused an ICE restart of a session this device does not hold here");
+            let _ = inner.out.try_send(Outbound::End { session, reason: reason::NO_SESSION.into() });
+            return;
+        };
+        inner.restarts.lock().unwrap().insert(session.clone(), live);
+        if cmds.try_send(Cmd::Restart { session: session.clone(), sdp, ice }).is_err() {
+            inner.restarts.lock().unwrap().remove(&session);
+            let _ = inner.out.try_send(Outbound::End { session, reason: reason::NO_SESSION.into() });
         }
     }
 
@@ -303,6 +363,7 @@ impl Door {
             let run = Session {
                 inner: inner.clone(),
                 id: session.clone(),
+                signal: Mutex::new(session.clone()),
                 client_id: client_id.clone(),
                 fingerprints,
                 started: Instant::now(),
@@ -339,6 +400,9 @@ impl PeerConnectionEventHandler for Handler {
 struct Session {
     inner: Arc<Inner>,
     id: String,
+    /// The signaling session the page hears this one on: its own, then each
+    /// restart's (ov-1653).
+    signal: Mutex<String>,
     client_id: String,
     fingerprints: Vec<String>,
     started: Instant,
@@ -369,9 +433,13 @@ impl Session {
         // The end is queued before the session leaves the map, so a stopping
         // link that waits for `live` to reach 0 finds it queued (ov-1674).
         if ending.tell_peer {
-            let _ = self.inner.out.send(Outbound::End { session: self.id.clone(), reason: ending.reason }).await;
+            // The page hears on the session it signals on now: the last
+            // restart's, if there was one.
+            let to = self.signal.lock().unwrap().clone();
+            let _ = self.inner.out.send(Outbound::End { session: to, reason: ending.reason }).await;
         }
         self.inner.sessions.lock().unwrap().remove(&self.id);
+        self.inner.restarts.lock().unwrap().retain(|_, live| *live != self.id);
     }
 
     async fn serve(&self, sdp: String, ice: Option<IceServers>, mut cmds: mpsc::Receiver<Cmd>, path: &mut Option<Path>) -> Ending {
@@ -392,11 +460,12 @@ impl Session {
         // Whatever happens below, the connection and its sockets close here.
         // The shims go with it, but only once it has closed: its TURN
         // allocations are released (Refresh, lifetime 0) through them.
-        let _close = CloseOnDrop { pc: pc.clone(), shims: std::mem::take(&mut plan.shims) };
+        let mut close = CloseOnDrop { pc: pc.clone(), shims: std::mem::take(&mut plan.shims) };
 
         // webrtc-rs gives its own candidates an empty sdpMid, which a browser
         // refuses; a data-only session has one m-line, so name the offer's.
         let mid = sdp.lines().find_map(|l| l.trim().strip_prefix("a=mid:")).unwrap_or("0").to_string();
+        let first_offer = sdp.clone();
         let offer = match RTCSessionDescription::offer(sdp) {
             Ok(offer) => offer,
             Err(_) => return end(reason::BAD_OFFER),
@@ -423,6 +492,11 @@ impl Session {
         let mut splicing = false;
         let mut remote_candidates = 0usize;
         let mut log_path_at: Option<tokio::time::Instant> = None;
+        // When the last ICE restart was asked for, until it connects.
+        let mut restarted_at: Option<tokio::time::Instant> = None;
+        // The page's DTLS certificate, which a restart must keep: a restart
+        // moves this connection, it never makes another.
+        let dtls = fingerprint_lines(&first_offer);
 
         loop {
             tokio::select! {
@@ -436,6 +510,15 @@ impl Session {
                             tracing::debug!(%error, session = %self.id, "skipped a remote candidate");
                         }
                     }
+                    Some(Cmd::Restart { session, sdp, ice }) => {
+                        restarted_at = Some(tokio::time::Instant::now());
+                        if let Err(why) = self.restart(&*pc, &mut plan, &mut close.shims, &dtls, &session, sdp, ice).await {
+                            tracing::info!(session = %self.id, restart = %session, why, "refused an ICE restart");
+                            self.inner.restarts.lock().unwrap().remove(&session);
+                            let _ = self.inner.out.send(Outbound::End { session, reason: reason::BAD_OFFER.into() }).await;
+                            restarted_at = None;
+                        }
+                    }
                     // The page's own word, if the runner knows it (ov-1623).
                     Some(Cmd::PeerEnded(r)) => {
                         return Ending { reason: format!("peer: {}", reason::from_peer(&r)), tell_peer: false };
@@ -445,8 +528,9 @@ impl Session {
                 },
                 event = events.recv() => match event {
                     Some(Event::Candidate(init)) => {
+                        let session = self.signal.lock().unwrap().clone();
                         let _ = self.inner.out.send(Outbound::Candidate {
-                            session: self.id.clone(),
+                            session,
                             candidate: init.candidate,
                             sdp_mid: init.sdp_mid.filter(|m| !m.is_empty()).or_else(|| Some(mid.clone())),
                             sdp_mline_index: init.sdp_mline_index.or(Some(0)),
@@ -454,6 +538,12 @@ impl Session {
                     }
                     Some(Event::State(RTCPeerConnectionState::Connected)) => {
                         log_path_at = Some(tokio::time::Instant::now() + Duration::from_millis(500));
+                        if let Some(at) = restarted_at.take() {
+                            tracing::info!(
+                                session = %self.id, device = %self.client_id, signal = %self.signal.lock().unwrap(),
+                                restart_ms = at.elapsed().as_millis() as u64, "web session moved to a new path"
+                            );
+                        }
                     }
                     // Failed is ICE's consent check giving up on a far end
                     // that went quiet, 30 s on; Closed is a far end that said
@@ -518,6 +608,62 @@ impl Session {
             }
         }
     }
+}
+
+impl Session {
+    /// Apply an ICE restart's offer, and answer it on `session`, the restart's
+    /// signaling session, which the page hears this one on from now (ov-1653).
+    /// The relay's fresh TURN credentials for that session replace the old
+    /// ones, which may have run out; the old shims stay until the connection
+    /// closes, since its current path may still be on one.
+    #[allow(clippy::too_many_arguments)]
+    async fn restart(
+        &self,
+        pc: &dyn PeerConnection,
+        plan: &mut ice::Plan,
+        shims: &mut Vec<crate::turn_tcp::Shim>,
+        dtls: &[String],
+        session: &str,
+        sdp: String,
+        servers: Option<IceServers>,
+    ) -> Result<(), &'static str> {
+        if fingerprint_lines(&sdp) != dtls {
+            return Err("the offer has another DTLS certificate");
+        }
+        let config = &self.inner.config;
+        if let Some(i) = &servers {
+            let mut fresh = ice::plan(&i.urls, i.username.as_deref(), i.credential.as_deref(), &config.tls, &config.ice_hosts).await;
+            let mut rtc = RTCConfigurationBuilder::new().with_ice_servers(fresh.servers.clone());
+            if config.relay_only {
+                rtc = rtc.with_ice_transport_policy(RTCIceTransportPolicy::Relay);
+            }
+            match pc.set_configuration(rtc.build()).await {
+                Ok(()) => {
+                    shims.append(&mut fresh.shims);
+                    plan.via.extend(fresh.via.drain());
+                    plan.servers = fresh.servers;
+                }
+                Err(error) => tracing::info!(%error, session = %self.id, "kept the old ICE servers for a restart"),
+            }
+        }
+        let offer = RTCSessionDescription::offer(sdp).map_err(|_| "the offer is unreadable")?;
+        pc.set_remote_description(offer).await.map_err(|_| "the offer was refused")?;
+        let answer = pc.create_answer(None).await.map_err(|_| "no answer")?;
+        pc.set_local_description(answer).await.map_err(|_| "no answer")?;
+        let local = pc.local_description().await.ok_or("no answer")?;
+        // Before the answer leaves: every candidate the restart gathers is
+        // the new session's.
+        *self.signal.lock().unwrap() = session.to_string();
+        let _ = self.inner.out.send(Outbound::Answer { session: session.to_string(), sdp: local.sdp }).await;
+        Ok(())
+    }
+}
+
+/// An offer's `a=fingerprint` lines: the page's DTLS certificate.
+fn fingerprint_lines(sdp: &str) -> Vec<String> {
+    let mut lines: Vec<String> = sdp.lines().map(str::trim).filter(|l| l.starts_with("a=fingerprint:")).map(str::to_string).collect();
+    lines.sort();
+    lines
 }
 
 /// How long the shims stay after the connection closes, for its TURN

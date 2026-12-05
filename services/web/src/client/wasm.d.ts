@@ -132,6 +132,8 @@ declare module 'fc-web' {
     /// Tell the runner why the page opened this link, and how its last one
     /// ended (empty for none) (ov-1623).
     opening(why: string, after: string): void
+    /// Hold the silence rule off while ICE restarts, or let it go (ov-1653).
+    hold(on: boolean): void
     terminal_writer_supported(): boolean
     on_terminal_writer_change(listener: ((terminal: string | null) => void) | undefined): void
     terminal_writer(terminal: string, action: string): Promise<string>

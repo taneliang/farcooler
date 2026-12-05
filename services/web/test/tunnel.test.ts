@@ -7,9 +7,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LEAVE_HOPS } from '../src/client/page-leave'
-import { ANSWER_WAIT_MS, CHUNK, dial, OPEN_WAIT_MS, pathOf, UPGRADE_MS } from '../src/client/tunnel'
+import { ANSWER_WAIT_MS, CHUNK, dial, OPEN_WAIT_MS, PATH_QUIET_MS, pathCount, pathOf, QUIET_MS, RESTART_WAIT_MS, UPGRADE_MS } from '../src/client/tunnel'
 
 const SESSION = '0123456789abcdef0123456789abcdef'
+/// A restart's session (ov-1653).
+const SESSION2 = 'fedcba9876543210fedcba9876543210'
 const TARGET = { runner: 'runner-a', device: 'device-a' }
 const ICE = { session: SESSION, type: 'ice_servers', urls: ['stun:stun.cloudflare.com:3478', 'turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c', ttl: 3600 }
 
@@ -47,14 +49,24 @@ class FakePeer {
   onicecandidate: ((e: { candidate: { candidate: string; sdpMid: string; sdpMLineIndex: number } | null }) => void) | null = null
   onconnectionstatechange: (() => void) | null = null
   stats = new Map<string, any>()
+  restarts = 0
   constructor(public config: RTCConfiguration) {}
+  getConfiguration() {
+    return this.config
+  }
+  setConfiguration(config: RTCConfiguration) {
+    this.config = config
+  }
+  restartIce() {
+    this.restarts++
+  }
   createDataChannel(label: string) {
     const channel = new FakeChannel(label)
     this.channels.push(channel)
     return channel
   }
-  async createOffer() {
-    return { type: 'offer', sdp: 'v=0 offer' }
+  async createOffer(options?: { iceRestart?: boolean }) {
+    return { type: 'offer', sdp: options?.iceRestart ? 'v=0 restart' : 'v=0 offer' }
   }
   localDescription: { type: string; sdp: string } | null = null
   async setLocalDescription(d: { type: string; sdp: string }) {
@@ -92,27 +104,34 @@ type Answer = { status: number; body: any }
 function fakeRelay(options: { open?: Answer; send?: (message: any) => Answer; ice?: object } = {}) {
   const calls: { route: string; body: any; keepalive?: boolean }[] = []
   const queue: { seq: number; message: any }[] = []
+  /// The sessions `open` hands out, in order: the dial's, then a restart's.
+  const sessions = [SESSION, SESSION2]
+  let opens = 0
   let waiting: (() => void) | null = null
   let seq = 0
   const call = async (route: string, body: any, keepalive?: boolean): Promise<Answer> => {
     calls.push(keepalive ? { route, body, keepalive } : { route, body })
-    if (route === 'rtc/open') return options.open ?? { status: 200, body: { session: SESSION, ice_servers: options.ice ?? ICE } }
+    if (route === 'rtc/open') {
+      const session = sessions[Math.min(opens++, sessions.length - 1)]
+      return options.open ?? { status: 200, body: { session, ice_servers: { ...(options.ice ?? ICE), session } } }
+    }
     if (route === 'rtc/send') return options.send?.(body.message) ?? { status: 200, body: { ok: true } }
-    if (!queue.some(q => q.seq > body.after)) {
+    const mine = () => queue.filter(q => q.seq > body.after && q.message.session === body.session)
+    if (!mine().length) {
       await new Promise<void>(resolve => {
         waiting = resolve
         setTimeout(resolve, body.wait * 1000)
       })
     }
-    const due = queue.filter(q => q.seq > body.after)
+    const due = mine()
     return { status: 200, body: { messages: due.map(q => q.message), cursor: due.at(-1)?.seq ?? body.after, ended: due.some(q => q.message.type === 'end') } }
   }
   return {
     call,
     calls,
     sent: () => calls.filter(c => c.route === 'rtc/send').map(c => c.body.message),
-    say(message: object) {
-      queue.push({ seq: ++seq, message: { session: SESSION, ...message } })
+    say(message: object, session = SESSION) {
+      queue.push({ seq: ++seq, message: { session, ...message } })
       waiting?.()
       waiting = null
     },
@@ -329,16 +348,20 @@ describe('the stream', () => {
     expect(await conn.read()).toBeNull()
   })
 
-  it('wakes a waiting read when the connection fails, as it does after sleep or a network change', async () => {
+  it('says when the path goes after the channel opened, and waits for a restart or a close rather than end (ov-1653)', async () => {
     const { conn, peer } = await connected()
+    const troubles: string[] = []
+    conn.watch(state => void troubles.push(state))
     const waiting = conn.read()
-    // `disconnected` can recover by itself, so it is not the end.
-    peer().state('disconnected')
     let done = false
     void waiting.then(() => (done = true))
-    await settle()
-    expect(done).toBe(false)
+    peer().state('disconnected')
     peer().state('failed')
+    await settle()
+    expect(troubles).toEqual(['disconnected', 'failed'])
+    expect(done).toBe(false)
+    expect(conn.connected()).toBe(false)
+    conn.close()
     expect(await waiting).toBeNull()
   })
 
@@ -445,6 +468,121 @@ describe('the stream', () => {
     t.relay.say({ type: 'end', reason: 'busy' })
     await expect(t.dialing).rejects.toThrow('busy')
     expect(t.hides.size).toBe(0)
+  })
+})
+
+describe('a restart, after a network change (ov-1653)', () => {
+  async function restarting() {
+    const t = await connected()
+    t.peer().state('connected')
+    t.peer().state('disconnected')
+    const restart = t.conn.restart()
+    restart.catch(() => {})
+    await settle()
+    return { ...t, restart }
+  }
+
+  it('signals an ICE restart of the same connection on a new session that names the first, with fresh servers', async () => {
+    const { relay, peer, restart, conn, channel } = await restarting()
+    expect(relay.calls.filter(c => c.route === 'rtc/open')).toHaveLength(2)
+    expect(peer().restarts).toBe(1)
+    expect(peer().config.iceServers?.[0]).toMatchObject({ urls: ICE.urls, username: 'u', credential: 'c' })
+    const offer = relay.sent().find(m => m.type === 'offer' && m.session === SESSION2)
+    expect(offer).toEqual({ session: SESSION2, type: 'offer', sdp: 'v=0 restart', restart: SESSION })
+    // The restart's candidates go on its own session, after its offer.
+    peer().gather('candidate:after-restart')
+    await settle()
+    expect(relay.sent().at(-1)).toMatchObject({ session: SESSION2, type: 'candidate', candidate: 'candidate:after-restart' })
+
+    relay.say({ type: 'answer', sdp: 'v=0 restart answer' }, SESSION2)
+    relay.say({ type: 'candidate', candidate: 'candidate:runner-new', sdpMid: '0', sdpMLineIndex: 0 }, SESSION2)
+    await settle()
+    expect(peer().remote).toEqual({ type: 'answer', sdp: 'v=0 restart answer' })
+    expect(peer().added).toContainEqual({ candidate: 'candidate:runner-new', sdpMid: '0', sdpMLineIndex: 0 })
+    let done = false
+    void restart.then(() => (done = true))
+    await settle()
+    expect(done).toBe(false)
+    peer().state('connected')
+    await restart
+    expect(conn.connected()).toBe(true)
+    // The same channel, the same stream.
+    channel.receive(7)
+    expect(await conn.read()).toEqual(new Uint8Array([7]))
+    // And a close now tells the runner on the session it hears this one on.
+    conn.close()
+    expect(relay.sent().at(-1)).toEqual({ session: SESSION2, type: 'end', reason: 'closed' })
+  })
+
+  it('says quiet when nothing has arrived for QUIET_MS, once for each quiet stretch, before ICE has said anything', async () => {
+    const { conn, channel } = await connected()
+    const troubles: string[] = []
+    conn.watch(state => void troubles.push(state))
+    await vi.advanceTimersByTimeAsync(QUIET_MS - 1_000)
+    channel.receive(1)
+    await vi.advanceTimersByTimeAsync(QUIET_MS - 1_000)
+    expect(troubles).toEqual([])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(troubles).toEqual(['quiet'])
+    expect(conn.quietMs()).toBeGreaterThanOrEqual(QUIET_MS)
+    await vi.advanceTimersByTimeAsync(QUIET_MS * 2)
+    expect(troubles).toEqual(['quiet'])
+    channel.receive(2)
+    await vi.advanceTimersByTimeAsync(QUIET_MS + 1_000)
+    expect(troubles).toEqual(['quiet', 'quiet'])
+    conn.close()
+    await vi.advanceTimersByTimeAsync(QUIET_MS * 2)
+    expect(troubles).toHaveLength(2)
+  })
+
+  it('says nothing of a quiet runner while the path still carries: its SCTP acks the probes (a busy runner)', async () => {
+    const { conn, peer } = await connected()
+    const troubles: string[] = []
+    conn.watch(state => void troubles.push(state))
+    let bytes = 0
+    for (let ms = 0; ms < QUIET_MS * 3; ms += 1_000) {
+      peer().stats = new Map([['pair', { type: 'candidate-pair', bytesReceived: (bytes += 40), responsesReceived: 3 }]])
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    expect(troubles).toEqual([])
+    // The path stops carrying: once it has been still for PATH_QUIET_MS, it is gone.
+    await vi.advanceTimersByTimeAsync(PATH_QUIET_MS - 1_500)
+    expect(troubles).toEqual([])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(troubles).toEqual(['quiet'])
+  })
+
+  it('counts what every candidate pair received, and nothing without a pair', () => {
+    const report = (rows: object[]) => new Map(rows.map((r, i) => [String(i), r])) as unknown as RTCStatsReport
+    expect(pathCount(report([{ type: 'transport' }]))).toBeNull()
+    expect(pathCount(report([{ type: 'candidate-pair', bytesReceived: 10, responsesReceived: 2 }, { type: 'candidate-pair', responsesReceived: 1 }]))).toBe(13)
+  })
+
+  it('asks once, however many times it is asked while one runs', async () => {
+    const { relay, conn, restart } = await restarting()
+    expect(conn.restart()).toBe(restart)
+    await settle()
+    expect(relay.calls.filter(c => c.route === 'rtc/open')).toHaveLength(2)
+  })
+
+  it('says no_session when the runner no longer holds the connection, and the stream is still the caller’s to close', async () => {
+    const { relay, restart, conn } = await restarting()
+    relay.say({ type: 'end', reason: 'no_session' }, SESSION2)
+    await expect(restart).rejects.toThrow('no_session')
+    expect(conn.connected()).toBe(false)
+  })
+
+  it('gives up with no_path when ICE is not back in time', async () => {
+    const { relay, restart } = await restarting()
+    relay.say({ type: 'answer', sdp: 'v=0 restart answer' }, SESSION2)
+    await vi.advanceTimersByTimeAsync(RESTART_WAIT_MS + 10)
+    await expect(restart).rejects.toThrow('no_path')
+  })
+
+  it('stops when the page closes the connection under it', async () => {
+    const { restart, conn } = await restarting()
+    conn.close()
+    await expect(restart).rejects.toThrow('closed')
   })
 })
 

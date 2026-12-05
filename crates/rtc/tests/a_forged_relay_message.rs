@@ -58,6 +58,7 @@ async fn a_device_the_runner_revoked_is_not_readmitted_by_the_relay() {
             session: "after-revoke".into(),
             sdp: "v=0\r\n".into(),
             device: Device { id: common::CLIENT_ID.into(), account: "owner".into(), fingerprints: vec![common::FINGERPRINT.into()] },
+            restart: None,
         })
         .await;
 
@@ -81,6 +82,7 @@ async fn a_device_confirmed_by_sign_in_alone_is_refused_until_this_runner_enroll
         session: session.into(),
         sdp: "v=0\r\n".into(),
         device: Device { id: "dk_new_browser".into(), account: "owner".into(), fingerprints: vec![SIGNED_IN.into()] },
+        restart: None,
     };
 
     let mut before = rig.route("before-enroll");

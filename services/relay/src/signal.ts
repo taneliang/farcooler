@@ -11,8 +11,13 @@
 /// **The contract** (shared with the runner and web tickets; changed only by
 /// telling the orchestrator). Every message is `{session, type, ...}`:
 ///
-/// - `offer {sdp}`: browser to runner. The relay adds `device {id, account,
-///   fingerprints}`, the device it checked, so the runner can check it too.
+/// - `offer {sdp, restart?}`: browser to runner. The relay adds `device {id,
+///   account, fingerprints}`, the device it checked, so the runner can check
+///   it too. `restart` names an earlier session whose live connection this
+///   offer moves to a new network path (an ICE restart, ov-1653). It is only
+///   carried: the earlier session has usually left this object long since
+///   (`SESSION_TTL_MS`), and the runner, which still holds the connection,
+///   moves it only for the device that holds it.
 /// - `answer {sdp}`: runner to browser.
 /// - `candidate {candidate, sdpMid, sdpMLineIndex}`: both ways, trickled.
 /// - `end {reason}`: either way. The relay writes two of its own: `revoked`,
@@ -115,7 +120,7 @@ const ID = /^[A-Za-z0-9-]{1,64}$/
 const SESSION = /^[0-9a-f]{32}$/
 
 export type Message =
-  | { session: string; type: 'offer'; sdp: string; device?: Device }
+  | { session: string; type: 'offer'; sdp: string; restart?: string; device?: Device }
   | { session: string; type: 'answer'; sdp: string }
   | { session: string; type: 'candidate'; candidate: string; sdpMid: string | null; sdpMLineIndex: number | null }
   | { session: string; type: 'end'; reason: string }
@@ -141,6 +146,10 @@ export function messageOf(raw: unknown, from: 'browser' | 'runner'): Message | n
     case 'answer':
       if (m.type !== (from === 'browser' ? 'offer' : 'answer')) return null
       if (typeof m.sdp !== 'string' || !m.sdp || m.sdp.length > MAX_SDP) return null
+      if (m.type === 'offer' && m.restart !== undefined) {
+        if (typeof m.restart !== 'string' || !SESSION.test(m.restart) || m.restart === session) return null
+        return { session, type: 'offer', sdp: m.sdp, restart: m.restart }
+      }
       return { session, type: m.type, sdp: m.sdp }
     case 'candidate': {
       // An empty candidate is the end-of-candidates marker, and passes.

@@ -550,6 +550,13 @@ impl WebRunner {
         self.0.opening(&why, &after)
     }
 
+    /// Hold the nine-second silence rule off while the page moves this
+    /// connection to a new network path (an ICE restart, ov-1653), or let it
+    /// go again. A closed connection still ends it at once.
+    pub fn hold(&self, on: bool) {
+        self.0.hold(on)
+    }
+
     /// Whether the connection has been given up on.
     #[wasm_bindgen(getter)]
     pub fn lost(&self) -> bool {

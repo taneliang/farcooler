@@ -23,7 +23,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -138,6 +138,8 @@ pub struct Link {
     ended: OnceLock<Ended>,
     /// Foreground checks under way (`Link::checking`).
     checks: AtomicUsize,
+    /// The page is moving the connection to a new path (`Link::hold`).
+    held: AtomicBool,
     lost_tx: tokio::sync::watch::Sender<bool>,
 }
 
@@ -161,6 +163,7 @@ impl Link {
             heard: AtomicU64::new(0),
             ended: OnceLock::new(),
             checks: AtomicUsize::new(0),
+            held: AtomicBool::new(false),
             lost_tx,
         })
     }
@@ -191,6 +194,21 @@ impl Link {
     pub fn checking(&self) -> Checking<'_> {
         self.checks.fetch_add(1, Ordering::SeqCst);
         Checking(self)
+    }
+
+    /// Hold the quiet-link rule off while the page moves the connection to a
+    /// new network path (an ICE restart, ov-1653), or let it go again. While
+    /// held it still probes, and the probes wait in the connection for the new
+    /// path, but silence does not end the link: the page has its own deadline
+    /// for the restart and releases the hold, or closes the connection, when
+    /// it is up. A connection that closes still ends the link at once.
+    pub fn hold(&self, on: bool) {
+        self.held.store(on, Ordering::SeqCst);
+    }
+
+    /// Whether silence may end the link now: no check and no hold.
+    fn unguarded(&self) -> bool {
+        self.checks.load(Ordering::SeqCst) == 0 && !self.held.load(Ordering::SeqCst)
     }
 
     /// Whether the link has been given up on.
@@ -237,12 +255,12 @@ impl Link {
             let now = self.clock.now_ms();
             let step = self.watch.lock().unwrap_or_else(|p| p.into_inner()).step(now);
             match step {
-                Step::Dead if self.checks.load(Ordering::SeqCst) == 0 => {
+                Step::Dead if self.unguarded() => {
                     self.lose(link_ending::SILENCE);
                     return;
                 }
-                // A check is under way, and its verdict is the one that
-                // counts. The rule is looked at again an interval on.
+                // A check or a restart is under way, and its verdict is the
+                // one that counts. The rule is looked at again an interval on.
                 Step::Dead => {}
                 Step::Probe => {
                     probe();

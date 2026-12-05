@@ -4,7 +4,7 @@
 //!
 //! - in: `ice_servers {urls, username, credential, ttl}` (or `stun_only` in
 //!   place of the two credentials), always before that session's `offer`;
-//!   `offer {sdp, device: {id, account, fingerprints}}`; `candidate
+//!   `offer {sdp, device: {id, account, fingerprints}, restart?}`; `candidate
 //!   {candidate, sdpMid, sdpMLineIndex}`; `end {reason}`.
 //! - out: `answer {sdp}`, `candidate {...}`, `end {reason}`.
 //!
@@ -48,6 +48,12 @@ pub enum Inbound {
         session: String,
         sdp: String,
         device: Device,
+        /// An ICE restart (ov-1653): the session whose live connection this
+        /// offer moves to a new network path. The offer arrives on a session
+        /// of its own, which carries the restart's signaling; the data
+        /// channel, and the SSH inside it, stay where they are.
+        #[serde(default)]
+        restart: Option<String>,
     },
     Candidate {
         session: String,
@@ -138,8 +144,9 @@ impl Inbound {
                     && username.as_ref().is_none_or(|u| u.len() <= 512)
                     && credential.as_ref().is_none_or(|c| c.len() <= 512)
             }
-            Inbound::Offer { sdp, device, .. } => {
-                sdp.len() <= MAX_SDP
+            Inbound::Offer { sdp, device, restart, .. } => {
+                restart.as_deref().is_none_or(valid_session)
+                    && sdp.len() <= MAX_SDP
                     && device.id.len() <= 256
                     && device.fingerprints.len() <= 8
                     && device.fingerprints.iter().all(|f| f.len() <= 128)
@@ -220,6 +227,11 @@ pub mod reason {
     /// stopped answering (ov-1623).
     pub const PEER_CLOSED: &str = "peer_closed";
 
+    /// A restart named a session this runner does not hold for that device:
+    /// it ended, or it was never the device's (ov-1653). The page makes a new
+    /// one.
+    pub const NO_SESSION: &str = "no_session";
+
     /// The page went away: `farcooler_protocol::link_ending::PAGE_LEAVE`.
     pub const PAGE_LEAVE: &str = "page-leave";
     /// The page opened another link in this one's place:
@@ -279,6 +291,13 @@ mod tests {
         let Some(Inbound::Offer { device, sdp, .. }) = Inbound::parse(offer) else { panic!("offer did not parse") };
         assert_eq!(sdp, "v=0\r\n");
         assert_eq!(device.fingerprints, vec!["SHA256:abc", "SHA256:def"]);
+
+        let Some(Inbound::Offer { restart, .. }) = Inbound::parse(offer) else { panic!() };
+        assert_eq!(restart, None, "an offer is a new session unless it says otherwise");
+        let restart = r#"{"session":"s2","type":"offer","sdp":"v=0\r\n","restart":"s1","device":{"id":"dk_1","fingerprints":["SHA256:abc"]}}"#;
+        assert!(matches!(Inbound::parse(restart), Some(Inbound::Offer { restart: Some(r), .. }) if r == "s1"));
+        let bad = r#"{"session":"s2","type":"offer","sdp":"v=0","restart":"a b","device":{"id":"dk_1","fingerprints":[]}}"#;
+        assert_eq!(Inbound::parse(bad), None, "a restart names a session as any frame does");
 
         let cand = r#"{"session":"s1","type":"candidate","candidate":"candidate:1 1 udp 2122260223 192.168.1.2 50000 typ host","sdpMid":"0","sdpMLineIndex":0}"#;
         assert!(matches!(Inbound::parse(cand), Some(Inbound::Candidate { sdp_mid: Some(m), sdp_mline_index: Some(0), .. }) if m == "0"));

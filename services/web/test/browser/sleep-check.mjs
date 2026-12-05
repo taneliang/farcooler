@@ -36,7 +36,11 @@
 // - A busy runner (ov-1513): the fake daemon answers each probe 5 s late, with
 //   everything behind it, while the tab comes back. The link must be kept.
 //
-// Every case that ends a link also expects the page's line saying why.
+// Every case that ends a link also expects the page's line saying why. Since
+// ov-1653 a dead link is followed by a fresh session the page makes by
+// itself, signed in with no click where the browser allows it (the software
+// passkey here does), so the dead cases end "reconnected without help" too;
+// the Reconnect click is left for when those tries give up.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -170,6 +174,10 @@ async function typesThrough(page, tag, pane = LIVE) {
 // slack.
 const NOTICE_WITHIN_MS = 17_000
 
+// How long the page may take to put a dead link back by itself: its
+// automatic tries (reconnect.ts `AUTO_FOR_MS`) and some slack.
+const SELF_WITHIN_MS = 70_000
+
 const T1 = 60_000
 const T10 = 600_000
 
@@ -246,16 +254,26 @@ async function run(engine, s, c, n) {
   } while (after.link === 'up' && Date.now() - woke < watch)
   if (c.slow) rmSync(join(dir, 'slow'))
   const said = s.endings.slice(endings)
-  const whys = /link ended cause=(probe-timeout|silence|socket-close) idle_ms=\d+/
+  const whys = /link ended cause=(probe-timeout|silence|socket-close|restart-failed) idle_ms=\d+/
   if (c.dead && !said.some(line => whys.test(line))) return { ...out, result: 'lost the pane', detail: `no line saying why the link ended: ${JSON.stringify(said)}` }
   if (!c.dead && said.length) return { ...out, result: 'lost the pane', detail: `a live link was ended: ${said.join('; ')}` }
   if (c.slow && after.link !== 'up') return { ...out, result: 'lost the pane', detail: `a busy runner's link was given up: ${after.link}` }
   out.notice = after.link
   out.noticedMs = after.link === 'up' ? null : Date.now() - woke
+  // The page reconnecting by itself (ov-1653) shows a notice without a
+  // button; wait it out, to the pane back or a Reconnect button.
+  const selfUntil = Date.now() + SELF_WITHIN_MS
+  while (after.link !== 'up' && !after.action && !/Can’t|couldn’t|Couldn’t/.test(after.link) && Date.now() < selfUntil) {
+    await sleepMs(250)
+    after = await state(page)
+  }
+  if (after.link === 'up') await page.waitForSelector(LIVE, { timeout: 15_000 }).catch(() => {})
+  after = await state(page)
   if (after.link === 'up') {
     const ok = after.live && (await typesThrough(page, `ok${n}a`))
     out.result = ok ? 'reconnected without help' : 'lost the pane'
-    out.detail = ok ? 'no notice shown; input reached the runner' : `link up but pane live=${after.live}, note=${JSON.stringify(after.paneNote)}`
+    const shown = out.notice === 'up' ? 'no notice shown' : `back by itself ${Date.now() - woke} ms after waking, past a notice without a button`
+    out.detail = ok ? `${shown}; input reached the runner` : `link up but pane live=${after.live}, note=${JSON.stringify(after.paneNote)}`
   } else if (after.action) {
     const touchesBefore = after.touches
     const clicked = Date.now()

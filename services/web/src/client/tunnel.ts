@@ -9,9 +9,13 @@
 /// - **Nothing here authenticates anybody.** The relay checks the device
 ///   before the runner hears of a session, and SSH inside checks the pinned
 ///   host key and the passkey. A TURN server sees only DTLS records.
-/// - **One dial is one signaling session and one peer connection.** There is no
-///   ICE restart: a connection that dies (sleep, a new network, an expired
-///   TURN credential) ends the stream, and reconnect.ts dials a new one.
+/// - **A network change moves the connection, it doesn't end it** (ov-1653).
+///   `restart` opens a new signaling session that names the first one, sends
+///   an ICE restart's offer on it, and trickles there: the peer connection,
+///   its data channel and the SSH inside stay as they are, and the runner
+///   moves its end to match (crates/rtc's door). After the channel opens, ICE
+///   failing ends nothing by itself: it says so (`watch`), and
+///   reconnect.ts restarts, or closes the connection and dials a new one.
 ///
 /// Failures reject with an Error whose message is one of the words copy.ts has
 /// a sentence for.
@@ -30,6 +34,24 @@ export interface TunnelConn {
 export type Path = 'direct' | 'relay'
 
 export interface RunnerConn extends TunnelConn {
+  /// Move the connection to the network the device is on now: an ICE restart,
+  /// signaled on a session of its own (ov-1653). Resolves once ICE is
+  /// connected again; rejects with a word (`no_session` when the runner no
+  /// longer holds this connection, `no_path`, a refusal's) when it can't be.
+  /// One at a time: a second call while one runs answers the same promise.
+  restart(): Promise<void>
+  /// Whether ICE has a working path right now.
+  connected(): boolean
+  /// Call `listener` when the path looks lost after the channel opened: ICE says
+  /// `disconnected` (which may pass by itself) or `failed`, or nothing has
+  /// arrived for `QUIET_MS` (`quiet`), which is the first sign in browsers
+  /// whose ICE takes longer to say. The stream goes on; a restart, or a
+  /// close, is the caller's. A method, not a property the caller sets: a
+  /// minifier took a property set only from outside this module for its
+  /// initial null and dropped every call to it.
+  watch(listener: (state: string) => void): void
+  /// Milliseconds since anything arrived, or since the channel opened.
+  quietMs(): number
   /// Asked of the connection each time, since ICE may move to a better path.
   /// Null while it can't say.
   path(): Promise<Path | null>
@@ -67,6 +89,29 @@ export const OPEN_WAIT_MS = 20_000
 /// How long after the channel opens candidates are still exchanged, so a
 /// connection that opened through the relay can move to a direct path.
 export const UPGRADE_MS = 5_000
+/// How long a restart has, from asking the relay for a session to ICE
+/// connected again: a TURN allocation on the new network after the direct
+/// checks went unanswered, as `OPEN_WAIT_MS` allows a first dial, less what a
+/// first dial spends on DTLS and SCTP, which a restart keeps.
+export const RESTART_WAIT_MS = 15_000
+/// How long nothing may arrive before the path is taken for lost. The wasm
+/// client probes a link quiet for 3 s and gives it up at 9 s
+/// (`Liveness::TUNNEL`); a probe a working path carries is answered in a
+/// round trip, so 6 s quiet is a probe unanswered for 3 s, and leaves the
+/// restart time to start before the 9 s rule would end the link. Chromium's
+/// ICE did not say `disconnected` within those 9 s when its relay went
+/// (rtc-walk's network change, ov-1653).
+export const QUIET_MS = 6_000
+/// How long the path itself must have carried nothing, as the peer
+/// connection's stats count it, for that quiet to mean the path is gone. The
+/// runner's SCTP acknowledges each probe the page sends, and ICE's consent
+/// checks are answered, whether or not the runner's daemon is slow to reply:
+/// so a busy runner (sleep-check's busy-runner-5s) keeps a path that carries,
+/// and is left to the 9 s rule, while a path that is gone carries nothing at
+/// all.
+export const PATH_QUIET_MS = 4_000
+/// How often the quiet is looked at.
+const QUIET_LOOK_MS = 1_000
 /// The most one data channel message carries: what every browser and
 /// webrtc-rs take.
 export const CHUNK = 16 * 1024
@@ -111,6 +156,9 @@ function endedWord(reason: unknown): string {
       return 'runner_offline'
     case 'no_sshd':
       return 'no_sshd'
+    // A restart naming a connection the runner no longer holds (ov-1653).
+    case 'no_session':
+      return 'no_session'
     default:
       return 'no_path'
   }
@@ -146,13 +194,16 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
   const call = (route: Parameters<DialDeps['call']>[0], body: Record<string, unknown>) =>
     deps.call(route, body).catch(() => ({ status: 0, body: null }))
   const opened = await call('rtc/open', { ...target })
-  const session: unknown = opened.body?.session
+  const first: unknown = opened.body?.session
   const ice = opened.body?.ice_servers
   if (opened.status !== 200) throw new Error(refused(opened.status))
-  if (typeof session !== 'string' || !Array.isArray(ice?.urls)) throw new Error('signaling')
+  if (typeof first !== 'string' || !Array.isArray(ice?.urls)) throw new Error('signaling')
 
-  const send = (message: Record<string, unknown>, keepalive = false) =>
-    deps.call('rtc/send', { ...target, message: { session, ...message } }, keepalive).catch(() => ({ status: 0, body: null }))
+  const sendOn = (on: string, message: Record<string, unknown>, keepalive = false) =>
+    deps.call('rtc/send', { ...target, message: { session: on, ...message } }, keepalive).catch(() => ({ status: 0, body: null }))
+  /// The signaling session the runner hears this connection on: the first,
+  /// then each restart's.
+  let session = first
   let told = false
   /// Free the session at the relay and the runner, once, saying why. Sent
   /// with keepalive: a page that is going away still gets it out, and the
@@ -162,25 +213,20 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
     if (told) return
     told = true
     unlisten()
-    void send({ type: 'end', reason: why }, true)
+    void sendOn(session, { type: 'end', reason: why }, true)
   }
 
-  const server: RTCIceServer = { urls: ice.urls }
-  if (typeof ice.username === 'string' && typeof ice.credential === 'string') {
-    server.username = ice.username
-    server.credential = ice.credential
-  }
   /// Leaving the page ends the session at the runner: the relay is told now,
   /// and the connection closes once the wasm client's last word over it
   /// (reconnect.ts's `leave`) has had its microtasks (page-leave.ts). The
   /// close is what the runner hears from a link of any age: the relay drops
   /// an `end` for a session past its signaling lifetime.
   let unlisten = () => {}
-  const pc = deps.peer({ iceServers: [server] })
+  const pc = deps.peer({ iceServers: [serverOf(ice)] })
   const channel = pc.createDataChannel(LABEL)
   channel.binaryType = 'arraybuffer'
 
-  /// The runner's relayed addresses, from its answer and its candidates.
+  /// The runner's relayed addresses, from its answers and its candidates.
   const relays = new Set<string>()
   const noteRelay = (line: string) => {
     const address = relayAddress(line)
@@ -190,15 +236,55 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
   const queue: Uint8Array[] = []
   let waiting: ((bytes: Uint8Array | null) => void) | null = null
   let over = false
+  /// When something last arrived.
+  let heardAt = Date.now()
+  /// What the path had carried at the last look (`pathCount`), and when that
+  /// last changed. Null where the stats don't say.
+  let carried: number | null = null
+  let carriedAt = Date.now()
+  /// Whether `quiet` was said for this stretch of quiet.
+  let saidQuiet = false
+  let looking: ReturnType<typeof setInterval> | undefined
   /// No more bytes will arrive: reads answer what is queued, then null.
   const finish = () => {
     if (over) return
     over = true
+    clearInterval(looking)
     waiting?.(null)
     waiting = null
   }
 
+  /// One offer and its answer, on one signaling session: the first dial's,
+  /// or a restart's.
+  interface Round {
+    session: string
+    /// When this round's path came up: the channel opening, or ICE connected
+    /// again after a restart. Candidates go on being exchanged for
+    /// `UPGRADE_MS` after, so a relayed path can become direct.
+    settledAt: number | null
+    answered: boolean
+    done: boolean
+    offered: Promise<void>
+    offerSent: () => void
+    fail: (word: string) => void
+    settle: () => void
+  }
+  const round = (on: string): Round => {
+    let offerSent!: () => void
+    const offered = new Promise<void>(done => (offerSent = done))
+    return { session: on, settledAt: null, answered: false, done: false, offered, offerSent, fail: () => {}, settle: () => {} }
+  }
+  let current = round(first)
+  /// Whether `r`'s candidates still matter: while it negotiates, and a while
+  /// after. A later round takes over from it.
+  const signaling = (r: Round) => !over && r === current && !(r.done && r.settledAt === null) && (r.settledAt === null || Date.now() - r.settledAt < UPGRADE_MS)
+
+  let restarting: Promise<void> | null = null
+  let trouble: (state: string) => void = () => {}
   const conn: RunnerConn = {
+    watch(listener) {
+      trouble = listener
+    },
     read() {
       const next = queue.shift()
       if (next) return Promise.resolve(next)
@@ -219,6 +305,7 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
       end(why)
       finish()
       queue.length = 0
+      current.fail('closed')
       channel.close()
       pc.close()
     },
@@ -229,6 +316,16 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
         () => null,
       )
     },
+    connected() {
+      return !over && pc.connectionState === 'connected' // platform copy: RTCPeerConnection's own state, not a runner word
+    },
+    quietMs() {
+      return Date.now() - heardAt
+    },
+    restart() {
+      restarting ??= restartIce().finally(() => (restarting = null))
+      return restarting
+    },
   }
 
   unlisten =
@@ -237,118 +334,215 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
       afterMicrotasks(() => conn.close('page-leave'))
     }) ?? unlisten
 
+  channel.onmessage = e => {
+    if (over) return
+    heardAt = Date.now()
+    saidQuiet = false
+    const bytes = new Uint8Array(e.data as ArrayBuffer)
+    if (waiting) {
+      waiting(bytes)
+      waiting = null
+    } else queue.push(bytes)
+  }
+
+  /// Read `r`'s session at the relay until it stops mattering: the runner's
+  /// answer, its candidates, or its end.
+  const listen = async (r: Round) => {
+    let cursor = 0
+    let misses = 0
+    /// The runner's candidates that arrived before its answer.
+    const early: RTCIceCandidateInit[] = []
+    const add = (candidate: RTCIceCandidateInit) => pc.addIceCandidate(candidate).catch(() => {})
+    while (signaling(r)) {
+      const reply = await call('rtc/poll', { runner: target.runner, session: r.session, after: cursor, wait: POLL_WAIT_S })
+      if (!signaling(r)) return
+      // The relay checks the device again at every poll (ov-1541), so these
+      // two are its answer, not a miss.
+      if (reply.status === 404 || reply.status === 401) return r.fail(refused(reply.status))
+      if (reply.status !== 200 || !Array.isArray(reply.body?.messages)) {
+        if (++misses >= POLL_FAILURES) return r.fail('signaling')
+        await sleep(POLL_GAP_MS * misses)
+        continue
+      }
+      misses = 0
+      cursor = reply.body.cursor
+      for (const message of reply.body.messages) {
+        if (message.type === 'answer' && !r.answered) { // platform copy: the signaling contract's WebRTC message type, not a runner word
+          String(message.sdp)
+            .split('\n')
+            .filter(line => line.startsWith('a=candidate:'))
+            .forEach(noteRelay)
+          try {
+            await pc.setRemoteDescription({ type: 'answer', sdp: message.sdp })
+          } catch {
+            return r.fail('no_path')
+          }
+          r.answered = true
+          for (const candidate of early.splice(0)) await add(candidate)
+          if (r !== first0 && conn.connected()) r.settle()
+          else if (r === first0 && openedAt === null) wait(OPEN_WAIT_MS, noPath)
+        } else if (message.type === 'candidate' && message.candidate) {
+          noteRelay(message.candidate)
+          const candidate = { candidate: message.candidate, sdpMid: message.sdpMid, sdpMLineIndex: message.sdpMLineIndex }
+          if (r.answered) await add(candidate)
+          else early.push(candidate)
+        } else if (message.type === 'end') {
+          return r.fail(endedWord(message.reason))
+        }
+      }
+      if (reply.body.ended) return r.fail('no_path')
+      if (!reply.body.messages.length) await sleep(POLL_GAP_MS)
+    }
+  }
+
+  // The offer goes first: the runner has nowhere to put a candidate for a
+  // session whose offer it hasn't had. Gathering starts before it leaves.
+  pc.onicecandidate = e => {
+    const found = e.candidate
+    const r = current
+    void r.offered.then(() => {
+      if (!signaling(r)) return
+      void sendOn(r.session, { type: 'candidate', candidate: found?.candidate ?? '', sdpMid: found?.sdpMid ?? null, sdpMLineIndex: found?.sdpMLineIndex ?? null })
+    })
+  }
+
+  /// Null while dialing, then when the channel opened.
+  let openedAt: number | null = null
+  let timer: ReturnType<typeof setTimeout>
+  const noPath = () => (ice.stun_only ? 'no_relay' : 'no_path')
+  const wait = (ms: number, word: () => string) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => first0.fail(word()), ms)
+  }
+  const first0 = current
+
+  pc.onconnectionstatechange = () => {
+    const state = pc.connectionState
+    if (state === 'connected' && current.answered) current.settle() // platform copy: RTCPeerConnection's own states, not runner words
+    if (state === 'closed') return openedAt === null ? first0.fail(noPath()) : finish() // platform copy: RTCPeerConnection's own state
+    if (state !== 'failed' && state !== 'disconnected') return // platform copy: RTCPeerConnection's own states
+    if (openedAt === null) {
+      // `disconnected` can come back by itself while dialing.
+      if (state === 'failed') first0.fail(noPath()) // platform copy: RTCPeerConnection's own state
+      return
+    }
+    // Once open, a lost path ends nothing here: the stream waits, and the
+    // caller restarts ICE or closes (reconnect.ts). The wasm client's probe
+    // still gives up on a silence nobody acts on (crates/web/src/liveness.rs).
+    trouble(state)
+  }
+
+  /// An ICE restart on `pc`, signaled on a new session that names the first
+  /// (ov-1653): the runner keys the connection by the session it was made on.
+  async function restartIce(): Promise<void> {
+    if (over || openedAt === null) throw new Error('closed')
+    const o = await call('rtc/open', { ...target })
+    if (o.status !== 200) throw new Error(refused(o.status))
+    const next: unknown = o.body?.session
+    const fresh = o.body?.ice_servers
+    if (typeof next !== 'string') throw new Error('signaling')
+    if (over) throw new Error('closed')
+    // The relay minted fresh TURN credentials with the session: the first
+    // ones may have run out, and the new network may need a relay.
+    if (Array.isArray(fresh?.urls)) {
+      try {
+        pc.setConfiguration?.({ ...pc.getConfiguration?.(), iceServers: [serverOf(fresh)] })
+      } catch {
+        // The old servers still serve a path that needs none.
+      }
+    }
+    const r = round(next)
+    current.done = true
+    current = r
+    session = next
+    return await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(() => r.fail('no_path'), RESTART_WAIT_MS)
+      r.fail = word => {
+        if (r.done) return
+        r.done = true
+        clearTimeout(deadline)
+        reject(new Error(word))
+      }
+      r.settle = () => {
+        if (r.done) return
+        r.done = true
+        r.settledAt = Date.now()
+        clearTimeout(deadline)
+        resolve()
+      }
+      void (async () => {
+        pc.restartIce?.()
+        await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }))
+        const sent = await sendOn(next, { type: 'offer', sdp: pc.localDescription?.sdp ?? '', restart: first })
+        if (sent.status !== 200) return r.fail(refused(sent.status))
+        r.offerSent()
+        await listen(r)
+      })().catch(() => r.fail('no_path'))
+    })
+  }
+
   return await new Promise<RunnerConn>((resolve, reject) => {
-    /// Null while dialing, then when the channel opened.
-    let openedAt: number | null = null
-    let failed = false
-    let timer: ReturnType<typeof setTimeout>
-    const noPath = () => (ice.stun_only ? 'no_relay' : 'no_path')
-    const fail = (word: string) => {
-      if (failed || openedAt !== null) return
-      failed = true
+    first0.fail = (word: string) => {
+      if (first0.done || openedAt !== null) return
+      first0.done = true
       clearTimeout(timer)
       finish()
       pc.close()
       end()
       reject(new Error(word))
     }
-    const wait = (ms: number, word: () => string) => {
-      clearTimeout(timer)
-      timer = setTimeout(() => fail(word()), ms)
-    }
-    /// Whether candidates still matter: while dialing, and a while after.
-    const signaling = () => !failed && !over && (openedAt === null || Date.now() - openedAt < UPGRADE_MS)
-
-    channel.onmessage = e => {
-      if (over) return
-      const bytes = new Uint8Array(e.data as ArrayBuffer)
-      if (waiting) {
-        waiting(bytes)
-        waiting = null
-      } else queue.push(bytes)
-    }
     channel.onopen = () => {
-      if (failed) return
+      if (first0.done) return
       openedAt = Date.now()
+      heardAt = openedAt
+      first0.settledAt = openedAt
+      first0.done = true
       clearTimeout(timer)
+      const look = async () => {
+        const count = await pc.getStats().then(pathCount, () => null)
+        if (count !== null && count !== carried) {
+          carried = count
+          carriedAt = Date.now()
+        }
+        if (over || saidQuiet || restarting || Date.now() - heardAt < QUIET_MS) return
+        if (count !== null && Date.now() - carriedAt < PATH_QUIET_MS) return
+        saidQuiet = true
+        trouble('quiet')
+      }
+      looking = setInterval(() => void look(), QUIET_LOOK_MS)
       resolve(conn)
     }
-    channel.onclose = () => (openedAt === null ? fail(noPath()) : finish())
-    pc.onconnectionstatechange = () => {
-      // `disconnected` can come back by itself; the wasm client's probe
-      // decides how long that may take (crates/web/src/liveness.rs).
-      if (pc.connectionState !== 'failed' && pc.connectionState !== 'closed') return // platform copy: RTCPeerConnection's own states, not runner words
-      if (openedAt === null) fail(noPath())
-      else finish()
-    }
-
-    // The offer goes first: the runner has nowhere to put a candidate for a
-    // session whose offer it hasn't had. Gathering starts before it leaves.
-    let offerSent!: () => void
-    const offered = new Promise<void>(done => (offerSent = done))
-    pc.onicecandidate = e => {
-      const found = e.candidate
-      void offered.then(() => {
-        if (!signaling()) return
-        void send({ type: 'candidate', candidate: found?.candidate ?? '', sdpMid: found?.sdpMid ?? null, sdpMLineIndex: found?.sdpMLineIndex ?? null })
-      })
-    }
-
-    const listen = async () => {
-      let cursor = 0
-      let misses = 0
-      /// The runner's candidates that arrived before its answer.
-      const early: RTCIceCandidateInit[] = []
-      let answered = false
-      const add = (candidate: RTCIceCandidateInit) => pc.addIceCandidate(candidate).catch(() => {})
-      while (signaling()) {
-        const reply = await call('rtc/poll', { runner: target.runner, session, after: cursor, wait: POLL_WAIT_S })
-        if (!signaling()) return
-        // The relay checks the device again at every poll (ov-1541), so these
-        // two are its answer, not a miss.
-        if (reply.status === 404 || reply.status === 401) return fail(refused(reply.status))
-        if (reply.status !== 200 || !Array.isArray(reply.body?.messages)) {
-          if (++misses >= POLL_FAILURES) return fail('signaling')
-          await sleep(POLL_GAP_MS * misses)
-          continue
-        }
-        misses = 0
-        cursor = reply.body.cursor
-        for (const message of reply.body.messages) {
-          if (message.type === 'answer' && !answered) { // platform copy: the signaling contract's WebRTC message type, not a runner word
-            String(message.sdp)
-              .split('\n')
-              .filter(line => line.startsWith('a=candidate:'))
-              .forEach(noteRelay)
-            try {
-              await pc.setRemoteDescription({ type: 'answer', sdp: message.sdp })
-            } catch {
-              return fail('no_path')
-            }
-            answered = true
-            if (openedAt === null) wait(OPEN_WAIT_MS, noPath)
-            for (const candidate of early.splice(0)) await add(candidate)
-          } else if (message.type === 'candidate' && message.candidate) {
-            noteRelay(message.candidate)
-            const candidate = { candidate: message.candidate, sdpMid: message.sdpMid, sdpMLineIndex: message.sdpMLineIndex }
-            if (answered) await add(candidate)
-            else early.push(candidate)
-          } else if (message.type === 'end') {
-            return fail(endedWord(message.reason))
-          }
-        }
-        if (reply.body.ended) return fail('no_path')
-        if (!reply.body.messages.length) await sleep(POLL_GAP_MS)
-      }
-    }
+    channel.onclose = () => (openedAt === null ? first0.fail(noPath()) : finish())
 
     void (async () => {
       wait(ANSWER_WAIT_MS, () => 'no_answer')
       await pc.setLocalDescription(await pc.createOffer())
-      const offer = await send({ type: 'offer', sdp: pc.localDescription?.sdp ?? '' })
-      if (offer.status !== 200) return fail(refused(offer.status))
-      offerSent()
-      await listen()
-    })().catch(() => fail('no_path'))
+      const offer = await sendOn(first, { type: 'offer', sdp: pc.localDescription?.sdp ?? '' })
+      if (offer.status !== 200) return first0.fail(refused(offer.status))
+      first0.offerSent()
+      await listen(first0)
+    })().catch(() => first0.fail('no_path'))
   })
+}
+
+/// Everything the connection's candidate pairs have received: bytes, and
+/// answers to ICE's checks. Only whether it changed matters. Null when the
+/// stats list no pair.
+export function pathCount(report: RTCStatsReport): number | null {
+  let count: number | null = null
+  report.forEach((row: any) => {
+    if (row.type !== 'candidate-pair') return
+    count = (count ?? 0) + (row.bytesReceived ?? 0) + (row.responsesReceived ?? 0)
+  })
+  return count
+}
+
+/// An ICE server as the relay hands one out.
+function serverOf(ice: { urls: string[]; username?: unknown; credential?: unknown }): RTCIceServer {
+  const server: RTCIceServer = { urls: ice.urls }
+  if (typeof ice.username === 'string' && typeof ice.credential === 'string') {
+    server.username = ice.username
+    server.credential = ice.credential
+  }
+  return server
 }

@@ -73,16 +73,34 @@ export const iceFor = urls =>
 
 /// The stand-in runner's page: one peer connection per session. Runs in the
 /// browser, so it takes only what it is passed.
+///
+/// An offer that names `restart` is an ICE restart of that session's
+/// connection (ov-1653), as crates/rtc's door takes one: the same peer
+/// connection answers it, with the new session's servers, and signals on the
+/// new session from then on. `restarts` false refuses it `no_session`, as a
+/// runner that no longer holds the connection does.
 function standInPage() {
   const sessions = new Map()
-  globalThis.fromRelay = async (runner, splice, message, policy) => {
+  globalThis.fromRelay = async (runner, splice, message, policy, restarts) => {
     const id = message.session
     let s = sessions.get(id)
-    if (!s) sessions.set(id, (s = { runner, early: [] }))
-    const send = m => globalThis.toRelay(runner, { session: id, ...m })
+    if (!s) sessions.set(id, (s = { runner, early: [], signal: id }))
+    const send = m => globalThis.toRelay(runner, { session: s.signal, ...m })
     if (message.type === 'ice_servers') {
       const { urls, username, credential } = message
       s.ice = [{ urls, ...(username ? { username, credential } : {}) }]
+    } else if (message.type === 'offer' && message.restart) {
+      const live = sessions.get(message.restart)
+      if (!restarts || !live?.pc || live.pc.connectionState === 'closed') {
+        return globalThis.toRelay(runner, { session: id, type: 'end', reason: 'no_session' })
+      }
+      if (s.ice) live.pc.setConfiguration({ iceServers: s.ice, iceTransportPolicy: policy })
+      // The new session's messages are the live one's from now on.
+      sessions.set(id, live)
+      live.signal = id
+      await live.pc.setRemoteDescription({ type: 'offer', sdp: message.sdp })
+      await live.pc.setLocalDescription(await live.pc.createAnswer())
+      globalThis.toRelay(runner, { session: id, type: 'answer', sdp: live.pc.localDescription.sdp })
     } else if (message.type === 'offer') {
       const pc = (s.pc = new RTCPeerConnection({ iceServers: s.ice ?? [], iceTransportPolicy: policy }))
       // The answer goes first: the page has nowhere to put a candidate before it.
@@ -134,13 +152,14 @@ function standInPage() {
 /// splice message this many ms each way; `ice` says which ICE servers each
 /// side is handed, asked per session; `standInPolicy` `'relay'` keeps the
 /// stand-in to relayed candidates, so no direct pair exists.
-export async function startRtc({ delay = 0, ice = { browser: () => [], runner: () => [] }, standInPolicy = () => 'all' } = {}) {
+export async function startRtc({ delay = 0, ice = { browser: () => [], runner: () => [] }, standInPolicy = () => 'all', standInRestarts = () => true } = {}) {
   const later = send => (delay > 0 ? setTimeout(send, delay) : send())
   const trusted = new Map()
   const runners = new Map()
   const sessions = new Map()
-  /// Every signaling call and offer, for a walk to count.
-  const seen = { opens: 0, offers: 0 }
+  /// Every signaling call and offer, for a walk to count; `restarts` are the
+  /// offers that name an earlier session (ov-1653).
+  const seen = { opens: 0, offers: 0, restarts: 0 }
 
   const server = createServer((_, response) => response.writeHead(404).end())
   const sockets = new WebSocketServer({ noServer: true })
@@ -242,6 +261,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
     if (!session || session.runner !== runner) return json({ error: 'not found' }, 404)
     if (session.ended) return json({ error: 'ended' }, 410)
     if (message.type === 'offer') seen.offers++
+    if (message.type === 'offer' && message.restart) seen.restarts++
     runner.socket.send(JSON.stringify(message.type === 'offer' ? { ...message, device: { id: device.id, account: ACCOUNT, fingerprints: [device.fingerprint] } } : message))
     if (message.type === 'end') {
       sessions.delete(session.id)
@@ -272,7 +292,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
       const page = await peerPage()
       const client = (runner.client = new WebSocket(`${url.replace('http', 'ws')}/v1/rtc/runner`, { headers: { authorization: `Bearer ${runner.token}` } }))
       client.on('message', data => {
-        void page.evaluate(([name, splice, message, policy]) => globalThis.fromRelay(name, splice, message, policy), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy()]).catch(() => {})
+        void page.evaluate(([name, splice, message, policy, restarts]) => globalThis.fromRelay(name, splice, message, policy, restarts), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy(), standInRestarts()]).catch(() => {})
       })
       await new Promise((resolve, reject) => {
         client.once('error', reject)

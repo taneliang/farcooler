@@ -348,6 +348,14 @@ impl Runner {
         self.session.say_opening(why, link_ending::known(after).unwrap_or(""));
     }
 
+    /// Hold the quiet-link rule off while the page restarts ICE under this
+    /// connection, or let it go again (`Link::hold`, ov-1653).
+    pub fn hold(&self, on: bool) {
+        if let Some(link) = &self.link {
+            link.hold(on);
+        }
+    }
+
     /// Whether the watch has given up on this connection.
     pub fn lost(&self) -> bool {
         self.link.as_ref().is_some_and(|l| l.is_lost())

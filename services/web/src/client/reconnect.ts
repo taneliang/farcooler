@@ -5,13 +5,21 @@
 /// there this decides what the page does, with every browser call handed in so
 /// a test runs it with a clock it moves by hand:
 ///
-/// - **Reconnecting is shown at once.** The old connection is let go and the
-///   page says so; nothing waits on the person to find out.
-/// - **The tunnel is dialed straight away, the sign-in waits for a click.**
-///   The dial needs no touch, so it runs while the notice is up. The SSH login
-///   needs the passkey, and Safari prompts for a passkey only inside a click,
-///   so the person selects Reconnect and touches once. With the tunnel already
-///   up, that is one handshake and one touch, not a dial too.
+/// - **A network change moves the connection** (ov-1653). When ICE loses its
+///   path (`disconnected`, `failed`), or the tab comes back to a connection
+///   with none, the page restarts ICE on the live peer connection
+///   (tunnel.ts's `restart`), holding the silence rule off meanwhile. The SSH
+///   session and every terminal are kept as they are; the page says
+///   "Reconnecting" and asks nothing.
+/// - **A connection that can't be moved is made again, by itself.** When the
+///   restart fails, or the link was lost some other way, the page dials and
+///   signs in again with no click, a few times over `AUTO_FOR_MS`. The panes
+///   come back as they were left (the runner replays each one's history).
+/// - **Reconnect is asked for only when the page can't go on alone**: after
+///   `AUTO_FOR_MS` of failed tries, or when signing in needs the passkey and
+///   the browser prompts for one only inside a click (Safari). The notice
+///   says which. The tunnel is dialed ahead of that click, so it costs one
+///   handshake and one touch, not a dial too.
 /// - **A dialed tunnel goes stale.** One held for `PREDIAL_MAX_AGE_MS` is
 ///   dropped and dialed again at the click, since the runner closes a tunnel
 ///   whose SSH never starts.
@@ -47,7 +55,13 @@ export const GOODBYE_MS = 250
 /// `probe-timeout`, `silence`, `socket-close` or `sign-out`; or the page's
 /// own: `page-leave`, `replaced`.
 export function endedLine(cause: string, idleMs: number): string {
-  return `far cooler: link ended cause=${cause} idle_ms=${Math.round(idleMs)}` // platform copy: a browser console line, never on the page
+  return linkLine('ended', { cause, idle_ms: Math.round(idleMs) })
+}
+
+/// Every line the link is logged as: `far cooler: link <event> key=value…`.
+function linkLine(event: string, fields: Record<string, string | number>): string {
+  const pairs = Object.entries(fields).map(([key, value]) => ` ${key}=${value}`).join('')
+  return `far cooler: link ${event}${pairs}` // platform copy: a browser console line, never on the page
 }
 
 /// Why a page opens a link: `farcooler_protocol::link_opening`'s words.
@@ -56,7 +70,7 @@ export type Opening = 'page-open' | 'page-reload' | 'page-back' | 'connect' | 'r
 /// The one line a link's opening is logged as: why, and how the page's last
 /// link on this reconnector ended (`-` for none).
 export function openedLine(why: Opening, after: string): string {
-  return `far cooler: link opened why=${why} after=${after || '-'}` // platform copy: a browser console line, never on the page
+  return linkLine('opened', { why, after: after || '-' })
 }
 
 /// Why the page's first link opened, from how the page itself was loaded
@@ -82,11 +96,47 @@ export function recheckOnReturn(
   })
 }
 
+/// How long the page goes on reconnecting by itself before it offers
+/// Reconnect (ov-1653).
+export const AUTO_FOR_MS = 60_000
+
+/// How long a restarted connection has to carry anything from the runner
+/// before it is given up: the wasm client probes a quiet link every 3 s, so
+/// this is two probes and a slow runner's answer to one (ov-1513's busy
+/// runner answers 5 s late).
+export const HEARD_WAIT_MS = 8_000
+/// How often a restarted connection is looked at for that.
+const HEARD_LOOK_MS = 250
+
+/// The waits between tries at a fresh connection: the first at once, then
+/// spread out, so a network that takes a while to come up is caught without
+/// asking the relay in a loop.
+export const RETRY_GAPS_MS = [0, 2_000, 5_000, 10_000, 15_000]
+
+/// Failure words no try by itself can mend: the runner refused this browser,
+/// or its key changed. Reconnect is offered at once, with the word.
+const FINAL = new Set(['host_key_changed', 'host_key_unknown', 'key_rejected', 'not_enrolled', 'signed_out', 'device_unlisted'])
+
+/// The one line a restart's outcome is logged as: how long it took and, when
+/// it failed, why.
+export function restartLine(ms: number, word: string | null): string {
+  const took = Math.round(ms)
+  return word === null ? linkLine('restarted', { ms: took }) : linkLine('restart-failed', { word, ms: took })
+}
+
+/// What stopped the page reconnecting by itself (crates/client `Stuck`).
+export type Stuck = { why: 'passkey' } | { why: 'gave_up'; seconds: number }
+
 /// What the page is showing about the connection.
 export type LinkView =
   | { kind: 'up' }
-  /// Waiting for Reconnect. `tunnel` says whether the dial is already done.
-  | { kind: 'reconnecting'; tunnel: 'dialing' | 'ready' | 'failed' }
+  /// ICE is being restarted under the live connection (ov-1653).
+  | { kind: 'resuming' }
+  /// A new connection is being made by itself (ov-1653).
+  | { kind: 'retrying' }
+  /// Waiting for Reconnect. `tunnel` says whether the dial is already done,
+  /// `stuck` why the page didn't reconnect by itself.
+  | { kind: 'reconnecting'; tunnel: 'dialing' | 'ready' | 'failed'; stuck?: Stuck }
   /// The click was made; the dial and the login are under way.
   | { kind: 'connecting' }
   /// Reconnect did not work. `word` is the stable failure word.
@@ -95,6 +145,8 @@ export type LinkView =
 /// The connected runner, as far as this needs it.
 export interface Linked {
   check(): Promise<boolean>
+  /// Hold the silence rule off while ICE restarts, or let it go (ov-1653).
+  hold(on: boolean): void
   free(): void
   /// Tell the runner this is a sign-out, and answer how many milliseconds
   /// nothing had arrived.
@@ -113,8 +165,21 @@ export interface Deps<R extends Linked, C> {
   discard(conn: C, why?: string): void
   /// SSH in over `conn`, signing with the passkey (a touch). `onLost` is
   /// passed to the wasm client, which calls it once if this connection dies,
-  /// with why and how long nothing had arrived.
-  connect(conn: C, onLost: (cause: string, idleMs: number) => void): Promise<R>
+  /// with why and how long nothing had arrived. `automatic`: no click is
+  /// behind this sign-in, so a passkey the browser won't prompt for without
+  /// one fails as `passkey_declined` rather than asking.
+  connect(conn: C, onLost: (cause: string, idleMs: number) => void, automatic: boolean): Promise<R>
+  /// Move `conn` to the network the device is on now (tunnel.ts's
+  /// `restart`). Rejects with a word.
+  restart(conn: C): Promise<void>
+  /// Call `trouble` whenever ICE loses its path under `conn`.
+  watch(conn: C, trouble: () => void): void
+  /// Whether ICE has a path under `conn` right now.
+  connected(conn: C): boolean
+  /// Milliseconds since anything arrived over `conn`.
+  quiet(conn: C): number
+  /// Resolve after `ms`.
+  wait(ms: number): Promise<void>
   /// The page's log: one line for each link that ends.
   log(line: string): void
   /// Put the pane the person was in back on `runner`.
@@ -136,17 +201,21 @@ export class Reconnector<R extends Linked, C> {
   private ahead: { at: number; conn: Promise<C | null> } | null = null
   /// How the last link here ended, for the next one's `opening`.
   private lastEnded = ''
-  /// The page went away (`leave`); coming back dials ahead again.
+  /// The page went away (`leave`); coming back reconnects by itself.
   private left = false
+  /// An ICE restart under way.
+  private resuming = false
+  /// Each run of tries by itself has a number; a click or a stop ends one.
+  private tries = 0
 
   constructor(private readonly deps: Deps<R, C>) {}
 
   /// Make the first connection (or a later one) and adopt it, telling the
   /// runner `why` it was opened.
-  async open(conn: C, why: Opening = 'connect'): Promise<R> {
+  async open(conn: C, why: Opening = 'connect', automatic = false): Promise<R> {
     if (this.stopped) throw new Error('closed')
     const generation = ++this.generation
-    const runner = await this.deps.connect(conn, (cause, idleMs) => this.lost(generation, cause, idleMs))
+    const runner = await this.deps.connect(conn, (cause, idleMs) => this.lost(generation, cause, idleMs), automatic)
     if (generation !== this.generation) {
       runner.free()
       throw new Error('closed')
@@ -154,6 +223,7 @@ export class Reconnector<R extends Linked, C> {
     this.runner = runner
     this.activeTunnel = conn
     this.left = false
+    this.deps.watch(conn, () => void this.resume(generation))
     runner.opening(why, this.lastEnded)
     this.deps.log(openedLine(why, this.lastEnded))
     this.set({ kind: 'up' })
@@ -170,6 +240,7 @@ export class Reconnector<R extends Linked, C> {
     if (saying) this.deps.log(endedLine(cause, runner.ending(cause)))
     this.stopped = true
     this.generation++
+    this.tries++
     this.dropAhead()
     this.release(saying ? GOODBYE_MS : 0, cause)
   }
@@ -179,9 +250,10 @@ export class Reconnector<R extends Linked, C> {
   /// the link is closed once that word has had the microtasks it needs to go
   /// out (page-leave.ts): the close is what reaches the runner from a link of
   /// any age, where the relay's `end` stops at its signaling session. A
-  /// cached page that comes back dials ahead and shows Reconnect.
+  /// cached page that comes back reconnects by itself.
   leave(): void {
     if (this.stopped) return
+    this.tries++
     const ahead = this.ahead
     this.ahead = null
     void ahead?.conn.then(conn => conn && this.deps.discard(conn, 'page-leave'))
@@ -239,15 +311,108 @@ export class Reconnector<R extends Linked, C> {
     return this.view.kind === 'up'
   }
 
+  /// ICE lost its path under connection `generation`, or the tab came back
+  /// to one with none: restart ICE on it (ov-1653), with the silence rule
+  /// held off, then ask the runner itself. The SSH session is the same one
+  /// throughout, so a pane notices nothing. A restart that fails ends the
+  /// link, and a fresh one is made by itself.
+  private async resume(generation: number): Promise<void> {
+    const runner = this.runner
+    const conn = this.activeTunnel
+    if (generation !== this.generation || this.resuming || this.stopped || this.signedOut || !runner || !conn) return
+    this.resuming = true
+    const at = this.deps.now()
+    runner.hold(true)
+    this.set({ kind: 'resuming' })
+    let word: string | null = null
+    try {
+      await this.deps.restart(conn)
+    } catch (e) {
+      word = (e as Error).message
+    }
+    if (generation !== this.generation) return void (this.resuming = false)
+    if (word === null && !(await this.heard(generation, conn))) word = 'silence'
+    this.resuming = false
+    runner.hold(false)
+    this.deps.log(restartLine(this.deps.now() - at, word))
+    if (generation !== this.generation) return
+    if (word === null) return this.set({ kind: 'up' })
+    this.lost(generation, 'restart-failed', runner.ending('restart-failed'))
+  }
+
+  /// Whether anything arrives over `conn` within `HEARD_WAIT_MS` of now: the
+  /// wasm client's probes, still sent while held, or their answers. Not
+  /// `check`, which ends the link itself on a runner slower than its
+  /// allowance.
+  private async heard(generation: number, conn: C): Promise<boolean> {
+    const back = this.deps.now()
+    while (generation === this.generation) {
+      const since = this.deps.now() - back
+      if (this.deps.quiet(conn) <= since) return true
+      if (since >= HEARD_WAIT_MS) return false
+      await this.deps.wait(HEARD_LOOK_MS)
+    }
+    return false
+  }
+
   private lost(generation: number, cause: string, idleMs: number): void {
     if (generation !== this.generation || this.signedOut) return
     this.generation++
     this.lastEnded = cause
     this.deps.log(endedLine(cause, idleMs))
     if (this.runner) this.gone.add(this.runner)
-    this.release(cause === 'socket-close' ? 0 : GOODBYE_MS)
+    this.release(cause === 'socket-close' || cause === 'restart-failed' ? 0 : GOODBYE_MS)
+    void this.retry()
+  }
+
+  /// Make a new connection by itself (ov-1653): a try at once, then more
+  /// over `AUTO_FOR_MS`, each signing in with no click. Stops at the first
+  /// that works, at a word no retry can mend, when the passkey wants a
+  /// click, or after `AUTO_FOR_MS`; then Reconnect is offered, with why.
+  private async retry(): Promise<void> {
+    if (this.stopped) return
+    const run = ++this.tries
+    const started = this.deps.now()
+    const mine = () => !this.stopped && run === this.tries && !this.runner
+    this.set({ kind: 'retrying' })
     this.dialAhead()
-    this.set({ kind: 'reconnecting', tunnel: 'dialing' })
+    for (let n = 0; ; n++) {
+      if (!mine()) return
+      const word = await this.attempt(true)
+      if (word === null || !mine()) return
+      const seconds = Math.round((this.deps.now() - started) / 1000)
+      if (word === 'passkey_declined') return this.offer({ why: 'passkey' })
+      if (FINAL.has(word)) return this.set({ kind: 'failed', word })
+      if (this.deps.now() - started >= AUTO_FOR_MS) return this.offer({ why: 'gave_up', seconds })
+      this.dialAhead()
+      await this.deps.wait(RETRY_GAPS_MS[Math.min(n + 1, RETRY_GAPS_MS.length - 1)]!)
+    }
+  }
+
+  /// Ask for Reconnect, saying why, with a tunnel dialed ahead of the click.
+  private offer(stuck: Stuck): void {
+    this.set({ kind: 'reconnecting', tunnel: 'dialing', stuck })
+    this.dialAhead()
+  }
+
+  /// One try at a new connection, on the tunnel dialed ahead when it is
+  /// fresh. Null when it is up, else the failure word.
+  private async attempt(automatic: boolean): Promise<string | null> {
+    try {
+      const conn = await this.tunnel()
+      let runner: R
+      try {
+        runner = await this.open(conn, 'reconnect', automatic)
+      } catch (e) {
+        // A tunnel the login never used must not be left dialed.
+        this.deps.discard(conn)
+        throw e
+      }
+      await this.deps.resume(runner)
+      return null
+    } catch (e) {
+      return (e as Error).message
+    }
   }
 
   private dialAhead(): void {
@@ -255,11 +420,11 @@ export class Reconnector<R extends Linked, C> {
     const at = this.deps.now()
     const connPromise = this.deps.dial().then(
       conn => {
-        if (!this.stopped && this.ahead?.conn === connPromise && this.view.kind === 'reconnecting') this.set({ kind: 'reconnecting', tunnel: 'ready' })
+        if (!this.stopped && this.ahead?.conn === connPromise && this.view.kind === 'reconnecting') this.set({ ...this.view, tunnel: 'ready' })
         return conn
       },
       () => {
-        if (!this.stopped && this.ahead?.conn === connPromise && this.view.kind === 'reconnecting') this.set({ kind: 'reconnecting', tunnel: 'failed' })
+        if (!this.stopped && this.ahead?.conn === connPromise && this.view.kind === 'reconnecting') this.set({ ...this.view, tunnel: 'failed' })
         return null
       },
     )
@@ -274,13 +439,19 @@ export class Reconnector<R extends Linked, C> {
 
   /// The tab is visible again, restored, or the browser says it is online.
   async recheck(): Promise<void> {
-    if (this.left && !this.stopped && this.view.kind === 'reconnecting' && !this.ahead) {
+    if (this.stopped) return
+    const view = this.view
+    // Back from leaving, or from tries that gave up: try again by itself.
+    // Tries that stopped for the passkey would only stop there again.
+    if (!this.runner && view.kind === 'reconnecting' && (this.left || view.stuck?.why === 'gave_up')) {
       this.left = false
-      this.dialAhead()
-      return
+      return void this.retry()
     }
     const runner = this.runner
-    if (!runner || !this.up) return
+    const conn = this.activeTunnel
+    if (!runner || !conn || !this.up) return
+    // No path under the connection: move it rather than wait to be told.
+    if (!this.deps.connected(conn)) return void this.resume(this.generation)
     // A false answer has already told the wasm client, which calls `lost`.
     await runner.check().catch(() => {})
   }
@@ -288,22 +459,11 @@ export class Reconnector<R extends Linked, C> {
   /// The Reconnect button. Must be called from the click itself.
   async reconnect(): Promise<void> {
     // The view is the guard: a second click lands on `connecting`.
-    if (this.stopped || this.view.kind === 'up' || this.view.kind === 'connecting') return
+    if (this.stopped || this.view.kind === 'up' || this.view.kind === 'connecting' || this.view.kind === 'resuming') return
+    this.tries++
     this.set({ kind: 'connecting' })
-    try {
-      const conn = await this.tunnel()
-      let runner: R
-      try {
-        runner = await this.open(conn, 'reconnect')
-      } catch (e) {
-        // A tunnel the login never used must not be left dialed.
-        this.deps.discard(conn)
-        throw e
-      }
-      await this.deps.resume(runner)
-    } catch (e) {
-      if (!this.stopped && !this.runner) this.set({ kind: 'failed', word: (e as Error).message })
-    }
+    const word = await this.attempt(false)
+    if (word !== null && !this.stopped && !this.runner) this.set({ kind: 'failed', word })
   }
 
   /// The tunnel to sign in over: the one dialed ahead when it is fresh, else

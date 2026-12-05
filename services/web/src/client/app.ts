@@ -655,6 +655,27 @@ function signIn(session: Session, label: string): (challenge: Uint8Array) => Pro
 
 const logLine = (line: string) => console.info(line)
 
+/// What every reconnector here asks of a tunnel (tunnel.ts, ov-1653).
+const tunnelDeps = {
+  discard: (conn: RunnerConn, why?: string) => conn.close(why),
+  restart: (conn: RunnerConn) => conn.restart(),
+  watch: (conn: RunnerConn, trouble: () => void) => conn.watch(trouble),
+  connected: (conn: RunnerConn) => conn.connected(),
+  quiet: (conn: RunnerConn) => conn.quietMs(),
+  wait: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
+}
+
+/// Sign in with no click behind it, for a reconnect the page makes by itself
+/// (ov-1653): the passkey is asked for once, and a browser that prompts only
+/// inside a click (Safari) refuses, which is `passkey_declined`, and the page
+/// offers Reconnect. Never the Use Passkey screen: that would take the
+/// terminal off the screen for a prompt nobody asked for.
+function quietSignIn(session: Session): (challenge: Uint8Array) => Promise<Signed> {
+  const passkey = session.device.passkey as Passkey
+  const rp = rpId()
+  return async challenge => await signed(session, assertWith(passkey, rp, challenge))
+}
+
 /// The connection on the page, so a tab coming back or the browser coming
 /// online can ask whether it still answers (ov-772).
 let link: Reconnector<WebRunner, RunnerConn> | null = null
@@ -672,26 +693,28 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   let mineFleet: Fleet | null = null
   const writerKey = newWriterKey()
   const reconnector = new Reconnector<WebRunner, RunnerConn>({
+    ...tunnelDeps,
     dial: () => session.dialer.dial(target),
-    discard: (conn, why) => conn.close(why),
-    connect: (conn, onLost) => session.local
+    connect: (conn, onLost, automatic) => session.local
       ? connectLocal(conn, session.local.open, onLost, writerKey)
-      : connect(conn, target.host_key, target.user, session.keyLine, signIn(session, target.label), onLost, writerKey),
+      : connect(conn, target.host_key, target.user, session.keyLine, automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey),
     resume: async next => {
       await panes?.resume(next)
       await screen?.refresh()
     },
     show: view => {
-      if (view.kind === 'reconnecting' && view.tunnel === 'dialing') panes?.disconnect()
+      // A restart keeps the panes attached: the SSH session is the same one.
+      if (view.kind === 'retrying' || (view.kind === 'reconnecting' && view.tunnel === 'dialing')) panes?.disconnect()
       front.show(view, target.label)
-      engineSheet?.connection(view.kind === 'up')
-      workflowSheet?.connection(view.kind === 'up')
+      const live = view.kind === 'up' || view.kind === 'resuming'
+      engineSheet?.connection(live)
+      workflowSheet?.connection(live)
       // Its list is read as soon as the connection is up, and set aside while
       // it is not.
       if (view.kind === 'up') {
         mineFleet?.up(target.id)
         void refreshRuntimeHealth()
-      } else mineFleet?.unreachable(target.id, needsYouFailure('closed', target.label))
+      } else if (view.kind !== 'resuming') mineFleet?.unreachable(target.id, needsYouFailure('closed', target.label))
     },
     now: () => Date.now(),
     log: logLine,
@@ -1162,8 +1185,8 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   const passkey = session.device.passkey as Passkey
   const rp = rpId()
   const rec = new Reconnector<WebRunner, RunnerConn>({
+    ...tunnelDeps,
     dial: () => session.dialer.dial(target),
-    discard: (conn, why) => conn.close(why),
     connect: (conn, onLost) =>
       connect(
         conn,
@@ -1184,7 +1207,9 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
       if (view.kind === 'up') {
         everUp = true
         into.up(target.id)
-      } else if (view.kind === 'connecting') into.connecting(target.id)
+      } else if (view.kind === 'resuming') {
+        // Moving to a new network: its list stays as it is meanwhile.
+      } else if (view.kind === 'connecting' || view.kind === 'retrying') into.connecting(target.id)
       else if (view.kind === 'failed') into.unreachable(target.id, connectFailure(view.word, target.label), 'Reconnect')
       else into.unreachable(target.id, runnerStopped(target.label), 'Reconnect')
     },

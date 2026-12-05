@@ -115,6 +115,7 @@ impl Rig {
                 session: session.into(),
                 sdp: sdp.into(),
                 device: Device { id: "dk_1".into(), account: "user_1".into(), fingerprints: fingerprints.iter().map(|s| s.to_string()).collect() },
+                restart: None,
             })
             .await;
     }
