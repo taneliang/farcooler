@@ -1,0 +1,40 @@
+# ov-1602: every web session the real canary runner on the owner's Mac has logged, Dec 2 17:31 UTC to Dec 5 18:20 UTC.
+# From farcoolerd.log.2, .log.1 and .log (Far Cooler Canary), farcooler_rtc::door lines only, colors stripped, oldest first.
+# Device farcooler-94fc19866e0d is "Safari-on-Mac" in `farcooler-canary client list`; no other device has dialed this runner.
+# No line here holds a token, a TURN credential or an address.
+2026-12-03T18:15:16.827432Z  INFO farcooler_rtc::door: web session connected session=6e7e5c93f3f0ba84b3583ef78ff56850 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=0.309542 connect_ms=1319
+2026-12-03T18:21:07.581305Z  INFO farcooler_rtc::door: web session connected session=65694195f73723cf7bfe9aec6f2bf7a0 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=6.8635 connect_ms=1430
+2026-12-03T18:22:03.852588Z  INFO farcooler_rtc::door: web session connected session=7e8d0a87dd775e4b4616ebc250cef15e device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=8.15475 connect_ms=1297
+2026-12-03T18:22:13.291633Z  INFO farcooler_rtc::door: web session ended session=65694195f73723cf7bfe9aec6f2bf7a0 device=farcooler-94fc19866e0d reason=failed path=host wire=udp rtt_ms=102.419708 held_s=67
+2026-12-03T18:23:19.490236Z  INFO farcooler_rtc::door: web session ended session=7e8d0a87dd775e4b4616ebc250cef15e device=farcooler-94fc19866e0d reason=failed path=host wire=udp rtt_ms=9.727292 held_s=76
+2026-12-03T18:24:14.012176Z  INFO farcooler_rtc::door: web session connected session=18d39c2a6b94476474d77d086e1b27e1 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=9.916334 connect_ms=1363
+2026-12-03T18:24:33.724753Z  INFO farcooler_rtc::door: web session connected session=18d39c2a6b94476474d77d086e1b27e1 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=8.325292 connect_ms=21076
+2026-12-03T18:25:58.137926Z  INFO farcooler_rtc::door: web session ended session=18d39c2a6b94476474d77d086e1b27e1 device=farcooler-94fc19866e0d reason=failed path=host wire=udp rtt_ms=12.119665999999999 held_s=105
+2026-12-03T20:20:57.820844Z  INFO farcooler_rtc::door: web session ended session=6e7e5c93f3f0ba84b3583ef78ff56850 device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=35.475874999999995 held_s=7542
+2026-12-03T20:21:00.737224Z  INFO farcooler_rtc::door: web session connected session=c17d39ec2c2d8aa2fa00a24f0febbdcd device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=18.436874999999997 connect_ms=1515
+2026-12-03T20:21:30.498513Z  INFO farcooler_rtc::door: web session ended session=c17d39ec2c2d8aa2fa00a24f0febbdcd device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=1.217416 held_s=31
+2026-12-04T08:25:59.346769Z  INFO farcooler_rtc::door: web session connected session=be75e722b1b72136b3fc30f49c4b9d8a device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=0.403959 connect_ms=1367
+2026-12-04T08:26:23.196986Z  INFO farcooler_rtc::door: web session ended session=be75e722b1b72136b3fc30f49c4b9d8a device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=0.32754099999999997 held_s=25
+2026-12-04T08:26:25.895282Z  INFO farcooler_rtc::door: web session connected session=8e4af99dc578696012a0067bd8c0a2e1 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=0.44412500000000005 connect_ms=1311
+2026-12-04T08:57:49.615102Z  INFO farcooler_rtc::door: web session connected session=8e70af651b1414047a6527580145ce8b device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=31.901290999999997 connect_ms=1075
+2026-12-04T08:58:21.864041Z  INFO farcooler_rtc::door: web session ended session=8e70af651b1414047a6527580145ce8b device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=0.670208 held_s=33
+2026-12-04T09:00:53.285321Z  INFO farcooler_rtc::door: web session connected session=7628ce4e21960517371002193a2a65cf device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=0.441 connect_ms=1010
+2026-12-04T09:01:15.707478Z  INFO farcooler_rtc::door: web session ended session=7628ce4e21960517371002193a2a65cf device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=0.3105 held_s=23
+2026-12-04T09:01:18.565785Z  INFO farcooler_rtc::door: web session connected session=5a29d1446f8bac046a09e8b86cda1720 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=0.288584 connect_ms=1026
+2026-12-04T09:05:12.491894Z  INFO farcooler_rtc::door: web session connected session=0ff622af4336abc59bf1edc6f91b1187 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=0.34620799999999996 connect_ms=979
+2026-12-04T09:16:50.026596Z  INFO farcooler_rtc::door: web session connected session=2cb90b8381566f27e4d0f0814d360636 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=1.08 connect_ms=1306
+2026-12-04T09:17:22.057413Z  INFO farcooler_rtc::door: web session ended session=2cb90b8381566f27e4d0f0814d360636 device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=0.317417 held_s=33
+2026-12-04T18:07:08.903181Z  INFO farcooler_rtc::door: web session connected session=63ab569b413c0de2f567960bc4d06b57 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=26.341666999999998 connect_ms=1510
+2026-12-04T18:09:02.348460Z  INFO farcooler_rtc::door: web session connected session=63ab569b413c0de2f567960bc4d06b57 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=858.532167 connect_ms=114955
+2026-12-04T18:09:51.286764Z  INFO farcooler_rtc::door: web session ended session=63ab569b413c0de2f567960bc4d06b57 device=farcooler-94fc19866e0d reason=failed path=host wire=udp rtt_ms=33.251834 held_s=163
+2026-12-05T05:07:40.712744Z  INFO farcooler_rtc::door: web session connected session=da64b827a39fc84f7261a3599bc04679 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=1.089 connect_ms=1020
+2026-12-05T05:08:47.585485Z  INFO farcooler_rtc::door: web session connected session=aeed3494ec3722f67257cae06743e219 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=2.913583 connect_ms=956
+2026-12-05T05:09:20.526269Z  INFO farcooler_rtc::door: web session ended session=aeed3494ec3722f67257cae06743e219 device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=0.31591600000000003 held_s=33
+2026-12-05T17:51:40.043844Z  INFO farcooler_rtc::door: web session connected session=0459717fa6becd90b42a99eb1996626f device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=11.987541 connect_ms=914
+2026-12-05T17:52:29.507504Z  INFO farcooler_rtc::door: web session ended session=0459717fa6becd90b42a99eb1996626f device=farcooler-94fc19866e0d reason=failed path=host wire=udp rtt_ms=20.586459 held_s=50
+2026-12-05T17:53:38.502900Z  INFO farcooler_rtc::door: web session connected session=13d594acecf07513851e6f19d6d13b5e device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=8.321458 connect_ms=1025
+2026-12-05T17:54:08.691468Z  INFO farcooler_rtc::door: web session ended session=13d594acecf07513851e6f19d6d13b5e device=farcooler-94fc19866e0d reason=closed path=host wire=udp rtt_ms=7.9258750000000004 held_s=31
+2026-12-05T17:54:19.563140Z  INFO farcooler_rtc::door: web session connected session=e4e32ff95a88a6c4816432ef6ffcf460 device=farcooler-94fc19866e0d path=host wire=udp rtt_ms=12.897416999999999 connect_ms=982
+2026-12-05T17:56:16.448613Z  INFO farcooler_rtc::door: web session connected session=565c638582690ba263bca6602cfbf65a device=farcooler-94fc19866e0d path=relay wire=udp rtt_ms=24.845292 connect_ms=1245
+# Other door lines in the same window (refusals, "not enrolled", "refused an offer"):
+#   none (0 lines)
