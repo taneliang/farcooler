@@ -35,8 +35,7 @@ class EvidenceTest(unittest.TestCase):
             shutil.copyfile(ROOT / "scripts" / name, self.scripts / name)
         (self.repo / ".github/workflows").mkdir(parents=True)
         jobs = []
-        extra_jobs = ["tunnel-helper",
-                      "web-tests", "web-bundles"]
+        extra_jobs = ["tunnel-helper"] + evidence.load_lane().WEB_CI_JOBS
         for job in [j for j in evidence.load_lane().JOBS if j != "doc-comments"] + extra_jobs:
             jobs.append(f"  {job}:\n    steps:\n      - run: printf '{job} output\\n'\n")
         # The local Rust plan is derived from CI's archive consumer even when

@@ -1547,16 +1547,34 @@ jobs:
           /usr/sbin/sshd -V 2>&1 | head -1
       - run: cargo test --locked --manifest-path ../../crates/web/Cargo.toml
       - run: npx tsc --noEmit -p tsconfig.client.json
+      # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
+      # Its presses answer from a stand-in session, not a runner. It reads no
+      # bundle, so it runs here, beside the bundles job, instead of after it
+      # (ov-1654); its daemon dependencies come from this job's rust-cache.
+      - name: Provision the browsers
+        timeout-minutes: 6
+        run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
+      # The old page is removed first, so a renamed test that writes none turns this red.
+      - name: Check the Engine view in Chrome
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/engine-fixture.json"
+          rm -f "$fixture"
+          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
+          node test/browser/engine-check.mjs "$fixture"
 
+  # The web client's two bundles, built once (ov-1654). The check jobs below
+  # download the canary build: dist/ for the walks that serve it, and the wasm
+  # module on its own for the checks that load it through WEB_WASM_DIR.
   web-bundles:
-    name: Web bundles and browser checks
+    name: Web bundles
     runs-on: ubuntu-latest
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
-    # 18 to 27 minutes over 17 green main runs before the Engine view's check,
-    # which compiles the daemon's tests too (ov-1532). scripts/ci-job-time-check.py
-    # wants 25% over the slowest.
-    timeout-minutes: 40
+    # About 5 minutes (ov-1654); scripts/ci-job-time-check.py wants 25% over the slowest.
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: services/web
@@ -1575,11 +1593,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/web
-      # For the walks' local TURN server (services/web/test/turnsrv, ov-1536).
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: services/web/test/turnsrv/go.mod
-          cache-dependency-path: services/web/test/turnsrv/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -1612,6 +1625,65 @@ jobs:
           echo "WASM_BINDGEN=$RUNNER_TEMP/wasm-tools/wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl/wasm-bindgen" >> "$GITHUB_ENV"
           echo "WASM_OPT=$RUNNER_TEMP/wasm-tools/binaryen-$BINARYEN_VERSION/bin/wasm-opt" >> "$GITHUB_ENV"
       - run: npm ci
+      - run: node scripts/size-gate.mjs --self-test
+      # 60 to 95 s normally, under its own limit (ov-1629). The browsers are
+      # installed by the check jobs that use them (ov-1654).
+      - name: Build the stable bundle
+        timeout-minutes: 11
+        run: ../../scripts/ci-web-bundle-and-browsers.sh --only bundle
+      - run: node scripts/size-gate.mjs dist
+      - run: npx wrangler deploy --dry-run --outdir /tmp/web-build
+      - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
+      - run: WEB_WASM_DIR="$RUNNER_TEMP/wasm-canary" ./build.sh --channel canary --build "$GITHUB_SHA"
+      - run: node scripts/size-gate.mjs dist
+      - run: npx wrangler deploy --dry-run --env canary --outdir "$RUNNER_TEMP/web-build-canary"
+      # dist/ now holds the canary build, as it did for the checks when they
+      # ran in this job.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-canary-dist
+          path: services/web/dist
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-canary-wasm
+          path: ${{ runner.temp }}/wasm-canary
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
+
+  # The checks that load the canary wasm module, or serve the canary dist/
+  # without a daemon, and the work and board actions over work_view_bin.
+  web-browser-checks:
+    name: Web browser checks
+    runs-on: ubuntu-latest
+    needs: [changes, web-bundles]
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && needs.web-bundles.result == 'success' }}
+    # Estimated 10 minutes with the dependency cache cold (ov-1654).
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # crates/protocol's build.rs asks scripts/version.sh which channel
+          # the tree stamps, and that reads tags and the commit count.
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      # work_view_bin's dependencies, rebuilt from nothing on every run until
+      # ov-1655. rust-cache keeps dependencies only, keyed by the toolchain,
+      # Cargo.lock and this job; the workspace's own crates are always
+      # compiled from the checkout.
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - run: npm ci
       - name: Make sure there is an sshd for the passkey login
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -1622,22 +1694,17 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 install -y openssh-server
           fi
           /usr/sbin/sshd -V 2>&1 | head -1
-      - run: node scripts/size-gate.mjs --self-test
-      # 60 to 95 s normally. Each half has its own limit, and a stalled one is
-      # named in the log; the browsers' apt and CDN downloads get one retry
-      # (ov-1629: a 30 KB/s apt mirror once held this step until the job's
-      # 40-minute limit). The worst the script allows is about 9 minutes;
-      # this is the backstop if the script itself hangs.
-      - name: Build the stable bundle and provision the browsers in parallel
-        timeout-minutes: 11
-        run: ../../scripts/ci-web-bundle-and-browsers.sh
-      - run: node scripts/size-gate.mjs dist
-      - run: npx wrangler deploy --dry-run --outdir /tmp/web-build
-      - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
-      - run: WEB_WASM_DIR="$RUNNER_TEMP/wasm-canary" ./build.sh --channel canary --build "$GITHUB_SHA"
-      - run: node scripts/size-gate.mjs dist
-      - run: npx wrangler deploy --dry-run --env canary --outdir "$RUNNER_TEMP/web-build-canary"
-      - run: cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-canary-dist
+          path: services/web/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-canary-wasm
+          path: ${{ runner.temp }}/wasm-canary
+      - name: Provision the browsers
+        timeout-minutes: 6
+        run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
       - run: node test/browser/chat-check.mjs
         env:
           WEB_WASM_DIR: ${{ runner.temp }}/wasm-canary
@@ -1668,9 +1735,61 @@ jobs:
             node test/browser/work-check.mjs
           WORK_VIEW_BIN="${CARGO_TARGET_DIR:-../../target}/debug/examples/work_view_bin" \
             node test/browser/board-check.mjs
-      - run: node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
       - run: node test/browser/passkey-keep-check.mjs
       - run: node test/browser/pins-check.mjs
+
+  # The canary dist/ against the fake daemon: the CSP walk, sleep, and the
+  # direct and relayed paths in three browsers.
+  web-walks:
+    name: Web walks on a fake daemon
+    runs-on: ubuntu-latest
+    needs: [changes, web-bundles]
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && needs.web-bundles.result == 'success' }}
+    # Estimated 9 minutes (ov-1654).
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # crates/protocol's build.rs asks scripts/version.sh which channel
+          # the tree stamps, and that reads tags and the commit count.
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/web
+      # For the walks' local TURN server (services/web/test/turnsrv, ov-1536).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/web/test/turnsrv/go.mod
+          cache-dependency-path: services/web/test/turnsrv/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - run: npm ci
+      - name: Make sure there is an sshd for the passkey login
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y openssh-server
+          fi
+          /usr/sbin/sshd -V 2>&1 | head -1
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-canary-dist
+          path: services/web/dist
+      - name: Provision the browsers
+        timeout-minutes: 6
+        run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
+      - run: cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
+      - run: node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
       - run: node test/browser/sleep-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split
       # Which way a session reaches its runner, in all three engines (ov-1536):
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.
@@ -1679,6 +1798,53 @@ jobs:
           (cd test/turnsrv && go build -o "$RUNNER_TEMP/turnsrv" .)
           node test/browser/rtc-walk.mjs --turnsrv "$RUNNER_TEMP/turnsrv" \
             --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
+
+  # The canary dist/ against real Rust runners: joining, the two-runner
+  # workday, the local core, and runner connect against a local relay.
+  web-workday:
+    name: Web workday walks
+    runs-on: ubuntu-latest
+    needs: [changes, web-bundles]
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && needs.web-bundles.result == 'success' }}
+    # Estimated 14 minutes with the dependency cache cold (ov-1654).
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # crates/protocol's build.rs asks scripts/version.sh which channel
+          # the tree stamps, and that reads tags and the commit count.
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      # farcoolerd's and farcooler's dependencies (ov-1655); see web-browser-checks.
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            services/web/package-lock.json
+            services/relay/package-lock.json
+      - run: npm ci
+      - name: Make sure there is an sshd for the passkey login
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y openssh-server
+          fi
+          /usr/sbin/sshd -V 2>&1 | head -1
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-canary-dist
+          path: services/web/dist
+      - name: Provision the browsers
+        timeout-minutes: 6
+        run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
       - name: Make sure there is tmux for the workday walk
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -1721,35 +1887,31 @@ jobs:
         run: |
           npm ci
           node test/e2e/connect-walk.mjs --cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
-      # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
-      # Its presses answer from a stand-in session, not a runner. The old page
-      # is removed first, so a renamed test that writes none turns this red.
-      - name: Check the Engine view in Chrome
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          set -euo pipefail
-          fixture="$RUNNER_TEMP/engine-fixture.json"
-          rm -f "$fixture"
-          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
-          node test/browser/engine-check.mjs "$fixture"
 
-  # Keep the existing Web check green only when both jobs pass, or when
+  # Keep the existing Web check green only when every Web job passes, or when
   # Changes explicitly skipped Web, as it did for the original job.
   web:
     name: Web
-    needs: [changes, web-tests, web-bundles]
+    needs: [changes, web-tests, web-bundles, web-browser-checks, web-walks, web-workday]
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check Web jobs
         env:
-          TEST_RESULT: ${{ needs.web-tests.result }}
-          BUNDLE_RESULT: ${{ needs.web-bundles.result }}
+          RESULTS: >-
+            web-tests=${{ needs.web-tests.result }}
+            web-bundles=${{ needs.web-bundles.result }}
+            web-browser-checks=${{ needs.web-browser-checks.result }}
+            web-walks=${{ needs.web-walks.result }}
+            web-workday=${{ needs.web-workday.result }}
         run: |
-          if [[ "$TEST_RESULT" == success && "$BUNDLE_RESULT" == success ]]; then
-            exit 0
-          fi
-          echo "Web tests: $TEST_RESULT, Web bundles: $BUNDLE_RESULT"
-          exit 1
+          failed=0
+          for result in $RESULTS; do
+            echo "$result"
+            case "$result" in
+              *=success) ;;
+              *) failed=1 ;;
+            esac
+          done
+          exit "$failed"

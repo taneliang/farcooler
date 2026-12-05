@@ -111,10 +111,14 @@ CI_JOB_ALIASES = {
     "wire": "wire", "tunnel": "tunnel", "tunnel-helper": "tunnel", "rust": "rust", "swift": "swift", "swift-tests": "swift-tests",
     "rust-build": "rust", "rust-tests": "rust", "rust-macos-tests": "rust", "rust-macos-build": "rust",
     "relay": "relay", "site": "site", "web-tests": "web", "web-bundles": "web",
+    "web-browser-checks": "web", "web-walks": "web", "web-workday": "web",
 }
+# The local web job, in order: CI's bundles job writes the dist/ and wasm the
+# check jobs download, so it runs before them.
+WEB_CI_JOBS = ["web-tests", "web-bundles", "web-browser-checks", "web-walks", "web-workday"]
 CI_JOBS_NOT_RUN = {
     "changes": "decides which jobs CI runs; this script does that from the diff",
-    "web": "joins the two Web jobs, which are run locally under one name",
+    "web": "joins the Web jobs, which are run locally under one name",
 }
 
 # Steps that set up a CI runner rather than check anything.
@@ -126,9 +130,11 @@ SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-
 # that read the dist those builds write (passkey-keep-check and pins-check, dist/version.json).
 # Since ov-1629 the stable build and the browser install run inside
 # scripts/ci-web-bundle-and-browsers.sh, so the step's text names only the script.
-WEB_STABLE_BUNDLE = r"ci-web-bundle-and-browsers\.sh"
+# Since ov-1654 the check jobs run the same script with --only browsers, which builds nothing.
+WEB_BUNDLE_SCRIPT = r"ci-web-bundle-and-browsers\.sh"
+WEB_STABLE_BUNDLE = WEB_BUNDLE_SCRIPT + r"(?! --only browsers)"
 WEB_LINUX_ONLY = re.compile(
-    rf"{WEB_STABLE_BUNDLE}|gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
+    rf"{WEB_BUNDLE_SCRIPT}|gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
 )
 # The web job's csp-check walks, its sleep-check (ov-1530), the local core workday (ov-1642) and runner
 # connect walk (ov-1621) that run the farcooler they build, and what only they need (ov-1508). Those that
@@ -315,7 +321,9 @@ def steps_for(job, workflows, ctx):
     if job == "tunnel":
         ids = ["tunnel", "tunnel-helper"]
     if job == "web":
-        ids = ["web-tests", "web-bundles"]
+        # CI runs these in parallel (ov-1654); here they run in this order, the
+        # bundles before the checks that read them, in one tree.
+        ids = WEB_CI_JOBS
     steps = []
     for ci_id in ids:
         block = job_block(text, ci_id)
@@ -328,7 +336,7 @@ def steps_for(job, workflows, ctx):
                 skip = "installs a toolchain on a CI runner"
             elif job == "rust" and name == "macOS native Rust tests":
                 skip = "local gate runs the full Rust suite; the filtered Mac CI replay would duplicate it"
-            elif ci_id == "web-bundles" and run.strip() == "npm ci":
+            elif job == "web" and ci_id != "web-tests" and run.strip() == "npm ci":
                 skip = "the local Web jobs share the dependencies installed by web-tests"
             elif job == "web" and not WEB_WALK.search(run) and WEB_LINUX_ONLY.search(hay):
                 skip = "needs the Linux x86 wasm toolchain CI downloads; left to CI"

@@ -14,12 +14,14 @@ trap 'rm -rf "$WORK"' EXIT
 PASS=0
 FAIL=0
 
-# Runs the script with the given env; leaves its output in $out, status in $st.
+# Runs the script with the given env (and the script's own arguments from
+# ARGS); leaves its output in $out, status in $st.
+ARGS=()
 run() {
   out=$(env BUNDLE_LIMIT=2 DEPS_LIMIT=2 SHELLS_LIMIT=2 RETRY_WAIT=0 KILL_AFTER=1 \
     WEB_BUNDLE_CMD='true' BROWSER_DEPS_CMD='true' BROWSER_SHELLS_CMD='true' \
     BROWSER_DEPS_CLEANUP="touch $WORK/cleaned" \
-    "$@" "$SCRIPT" 2>&1)
+    "$@" "$SCRIPT" ${ARGS[@]+"${ARGS[@]}"} 2>&1)
   st=$?
 }
 
@@ -82,6 +84,28 @@ expect "and fails the step" '[ "$st" = 1 ]'
 run WEB_BUNDLE_CMD="sleep 30 >/dev/null 2>&1 & echo \$! > $WORK/child; wait"
 sleep 1
 expect "a stalled part's children are stopped with it" '! kill -0 "$(cat "$WORK/child")" 2>/dev/null'
+
+# One half alone (ov-1654): the bundle job builds, the check jobs install browsers.
+ARGS=(--only bundle)
+run BROWSER_DEPS_CMD='exit 5' BROWSER_SHELLS_CMD='exit 5'
+expect "--only bundle passes with the browser parts broken" '[ "$st" = 0 ]'
+expect "--only bundle builds" 'has "bundle: build: done in"'
+expect "--only bundle starts no browser part" '! has "browsers:"'
+run WEB_BUNDLE_CMD='exit 4'
+expect "--only bundle still fails on a failed build" '[ "$st" = 1 ]'
+
+ARGS=(--only browsers)
+run WEB_BUNDLE_CMD='exit 5'
+expect "--only browsers passes with the bundle broken" '[ "$st" = 0 ]'
+expect "--only browsers installs both parts" 'has "browsers: system packages (apt): done in" && has "browsers: browser builds (Playwright CDN): done in"'
+expect "--only browsers starts no build" '! has "bundle:"'
+run BROWSER_SHELLS_CMD='exit 3'
+expect "--only browsers still fails when a download fails twice" '[ "$st" = 1 ]'
+
+ARGS=(--only wasm)
+run
+expect "an unknown half is refused" '[ "$st" = 2 ] && has "usage:"'
+ARGS=()
 
 echo "ci-web-bundle-and-browsers-test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -25,11 +25,26 @@
 # the second try does not start from nothing. The bundle half is a build, not
 # retried: cargo retries its own fetches.
 #
+# Since ov-1654 the web checks run in several jobs. The bundle job needs no
+# browsers and the check jobs need no stable bundle, so each runs one half:
+# --only bundle or --only browsers. With no flag both run, as before.
+#
 # WEB_BUNDLE_CMD, BROWSER_DEPS_CMD, BROWSER_SHELLS_CMD and the limits are
 # overridable for scripts/ci-web-bundle-and-browsers-test.sh.
 #
-#   ../../scripts/ci-web-bundle-and-browsers.sh   (in services/web)
+#   ../../scripts/ci-web-bundle-and-browsers.sh [--only bundle|browsers]   (in services/web)
 set -uo pipefail
+
+ONLY=both
+if [ "${1:-}" = --only ]; then
+  case "${2:-}" in
+    bundle|browsers) ONLY=$2 ;;
+    *) echo "usage: $0 [--only bundle|browsers]" >&2; exit 2 ;;
+  esac
+elif [ $# -gt 0 ]; then
+  echo "usage: $0 [--only bundle|browsers]" >&2
+  exit 2
+fi
 
 BUNDLE_LIMIT=${BUNDLE_LIMIT:-420}
 DEPS_LIMIT=${DEPS_LIMIT:-150}
@@ -99,12 +114,17 @@ bundle() {
   return 1
 }
 
-browsers &
-browsers_pid=$!
-bundle &
-bundle_pid=$!
-
 result=0
-wait "$bundle_pid" || result=1
-wait "$browsers_pid" || result=1
+if [ "$ONLY" != bundle ]; then
+  browsers &
+  browsers_pid=$!
+fi
+if [ "$ONLY" != browsers ]; then
+  bundle &
+  bundle_pid=$!
+  wait "$bundle_pid" || result=1
+fi
+if [ "$ONLY" != bundle ]; then
+  wait "$browsers_pid" || result=1
+fi
 exit "$result"
