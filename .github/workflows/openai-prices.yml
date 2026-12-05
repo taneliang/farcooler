@@ -21,11 +21,10 @@ on:
 permissions:
   contents: read
 
-# Share the background budget with Nightly and shipping (ov-1190).
+# Its own group: a short Linux job never waits behind Mac builds (ov-1644).
 concurrency:
-  group: background-macos
+  group: openai-prices
   cancel-in-progress: false
-  queue: max
 
 jobs:
   prices:

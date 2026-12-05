@@ -49,9 +49,11 @@ on:
         required: false
         type: string
 
-# Share the background budget with Nightly and shipping (ov-1190).
+# One Site run at a time, in order, so an older run's deploy can't overtake a
+# newer one while both are planning. Outside the Mac builds' `background-macos`:
+# these are Linux jobs (ov-1644).
 concurrency:
-  group: background-macos
+  group: site
   cancel-in-progress: false
   queue: max
 

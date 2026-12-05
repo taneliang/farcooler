@@ -14,7 +14,8 @@
 # cancels a run that a newer push supersedes, and that is right for a build,
 # which the newer run redoes. It is wrong here: this checks the range a push
 # ADDED, `before..after`, so a cancelled run is a range nobody ever checks —
-# shown grey, not red. Runs here queue instead, and each takes seconds.
+# shown grey, not red. Runs here have no concurrency group, so none is
+# cancelled or replaced, and none waits behind Mac builds (ov-1644).
 #
 # A doc moved on purpose passes with a `Doc-Comment-Check: moved` trailer on
 # the commit that moved it.
@@ -24,11 +25,6 @@ on:
   push:
     branches: [main]
   pull_request:
-
-concurrency:
-  group: background-macos
-  cancel-in-progress: false
-  queue: max
 
 jobs:
   doc-comments:

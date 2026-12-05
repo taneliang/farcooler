@@ -14,11 +14,10 @@ name: Site analytics
 on:
   workflow_dispatch:
 
-# Share the background budget with Nightly and shipping (ov-1190).
+# Its own group: a short Linux job never waits behind Mac builds (ov-1644).
 concurrency:
-  group: background-macos
+  group: site-analytics
   cancel-in-progress: false
-  queue: max
 
 jobs:
   site-tag:

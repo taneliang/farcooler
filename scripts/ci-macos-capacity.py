@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Check the repository's four landing / one background Mac reservation (ov-1190).
 
+Short Ubuntu-only workflows stay out of the background queue (ov-1644). They
+hold no Mac, and are left out of the 20-job total: beyond it GitHub makes a job
+wait for a hosted runner, which is shorter than waiting behind a Mac build.
+
 Uses the same small workflow reader as the wire lint; no third-party modules.
 All repository triggers are conservatively allowed to overlap one landing;
 path filters and deployment variables never reduce the reservation.
@@ -21,6 +25,17 @@ GROUP = "group: background-macos\ncancel-in-progress: false\nqueue: max"
 RECORDER = "canary-baseline.yml"
 RETRY_CONTROLLERS = ("ci-runner-retry.yml", "ci-runner-retry-recover.yml")
 RETRY_GROUP = "group: ci-runner-retry\ncancel-in-progress: false\nqueue: max"
+# Ubuntu-only workflows outside the background queue, with the concurrency
+# block each must declare ("" for none).
+LINUX = {
+    "claude-prices.yml": "group: claude-prices\ncancel-in-progress: false",
+    "openai-prices.yml": "group: openai-prices\ncancel-in-progress: false",
+    "site-analytics.yml": "group: site-analytics\ncancel-in-progress: false",
+    "doc-comments.yml": "",
+    "relay.yml": "group: relay-${{ inputs.environment || 'canary' }}\ncancel-in-progress: false\nqueue: max",
+    "site.yml": "group: site\ncancel-in-progress: false\nqueue: max",
+    "web.yml": "",
+}
 SOAK = "macos-rust-soak.yml"
 SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"
 
@@ -117,6 +132,11 @@ def check(texts):
         counts[name] = peak(jobs, total), peak(jobs, mac)
         if name == SOAK and top.get("concurrency", "").strip() != SOAK_GROUP:
             problems.append(f"{name} must queue one whole soak at a time")
+        if name in LINUX:
+            if top.get("concurrency", "").strip() != LINUX[name]:
+                problems.append(f"{name} must declare its own concurrency: {LINUX[name] or 'none'!r}")
+            if counts[name][1] or any(k.get("runs-on") != "ubuntu-latest" for k in jobs.values()):
+                problems.append(f"{name} must run only on ubuntu-latest")
         if workflow_lock:
             entries.append((name, *counts[name]))
             if counts[name][1] > 1:
@@ -152,6 +172,9 @@ def check(texts):
                     problems.append(f"{name}/{job} must run on ubuntu-latest")
                 if name in RETRY_CONTROLLERS and keys.get("concurrency", "").strip() != RETRY_GROUP:
                     problems.append(f"{name}/{job} must share the ci-runner-retry queue")
+            elif name in LINUX:
+                if "group: background-macos" in top.get("concurrency", "").splitlines() + child_groups:
+                    problems.append(f"{name}/{job} must remain outside the background-macos queue")
             elif not workflow_lock:
                 if name == "nightly.yml" and job.startswith("yield-"):
                     # Linux gate that waits for main CI; holds no Mac (ov-1226).
@@ -160,7 +183,7 @@ def check(texts):
                     continue
                 if lock:
                     entries.append((f"{name}/{job}", total[job], mac[job]))
-                elif not called_lock:
+                elif not called_lock and called not in LINUX:
                     problems.append(f"{name}/{job} escapes background-macos")
         if name == "nightly.yml":
             for job, keys in jobs.items():
@@ -171,6 +194,9 @@ def check(texts):
     landing = counts["ci.yml"]
     background = max((entry[1] for entry in entries), default=0)
     background_mac = max((entry[2] for entry in entries), default=0)
+    for name in LINUX:
+        if name not in counts:
+            problems.append(f"{name} is listed as Ubuntu-only but was not checked")
     for name in (RECORDER, SOAK, *RETRY_CONTROLLERS):
         if counts.get(name) != (1, 0):
             problems.append(f"{name} must reserve exactly one Linux job")
@@ -208,12 +234,6 @@ def main():
             ("native shards overlap Swift tests", "ci.yml", "needs: [changes, rust-macos-build, swift, swift-tests]", "needs: [changes, rust-macos-build, swift]"),
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
             ("tunnel helper overlaps Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: [changes]"),
-            ("Doc comments outside the budget", "doc-comments.yml", "group: background-macos", "group: doc-comments"),
-            ("Site outside the budget", "site.yml", "group: background-macos", "group: site"),
-            ("Web outside the budget", "web.yml", "group: background-macos", "group: web"),
-            ("Relay outside the budget", "relay.yml", "group: background-macos", "group: relay"),
-            ("Nightly Linux outside the budget", "nightly.yml", "  report:\n    # Waiting for the shared budget consumes no runner (ov-1190).\n    concurrency:\n      group: background-macos\n      cancel-in-progress: false\n      queue: max\n", "  report:\n"),
-            ("maintenance outside the budget", "openai-prices.yml", "group: background-macos", "group: prices"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
             ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),
@@ -229,16 +249,23 @@ def main():
         nested["canary.yml"] = nested["canary.yml"].replace("group: canary-macos", "group: background-macos")
         if not any("own workflow's lock" in p for p in check(nested)[0]):
             problems.append("parent/child lock deadlock escaped the model")
-        # The review's simultaneous landing/Nightly/Canary/doc/site/web/relay
-        # case. Removing their shared queue recreates the rejected policy.
-        simultaneous = dict(texts)
-        for name in ("site.yml", "web.yml", "relay.yml", "doc-comments.yml"):
-            simultaneous[name] = simultaneous[name].replace("group: background-macos", "group: private")
-        simultaneous_problems, simultaneous_counts, _ = check(simultaneous)
-        if (not all(any(name in problem for problem in simultaneous_problems)
-                    for name in ("site.yml", "web.yml", "relay.yml", "doc-comments.yml"))
-                or total > 20 or simultaneous_counts["site.yml"] != (2, 0)):
-            problems.append("simultaneous deployment/landing reservation regression")
+        for name, block in LINUX.items():
+            queued = dict(texts)
+            own = "concurrency:\n" + "".join(f"  {line}\n" for line in block.splitlines()) if block else ""
+            shared = "concurrency:\n" + "".join(f"  {line}\n" for line in GROUP.splitlines())
+            queued[name] = (texts[name].replace(own, shared) if own
+                            else texts[name].replace("jobs:\n", shared + "jobs:\n"))
+            if not any(f"{name}/" in p and "outside the background-macos queue" in p for p in check(queued)[0]):
+                problems.append(f"self-test did not keep {name} out of background-macos")
+            mac = dict(texts)
+            mac[name] = texts[name].replace("runs-on: ubuntu-latest", "runs-on: macos-latest")
+            if name != "site.yml" and not any(f"{name} must run only on ubuntu-latest" in p for p in check(mac)[0]):
+                problems.append(f"self-test let {name} take a Mac")
+        for name in ("relay.yml", "site.yml"):
+            unordered = dict(texts)
+            unordered[name] = texts[name].replace("  queue: max\n", "", 1)
+            if not any(f"{name} must declare" in p for p in check(unordered)[0]):
+                problems.append(f"self-test let {name} drop its deploy queue")
         new_workflow = dict(texts, **{"new.yml": "on:\n  push:\njobs:\n  job:\n    runs-on: ubuntu-latest\n"})
         if not check(new_workflow)[0]:
             problems.append("a newly discovered workflow escaped the budget")
@@ -264,6 +291,7 @@ def main():
         return 1
     print(f"Mac capacity: landing {counts['ci.yml'][1]} + shared background 1 (limit 5); "
           f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
+    print(f"Outside the budget: {sum(counts[n][0] for n in LINUX)} short Ubuntu jobs (ov-1644)")
     print("All triggers/path matches conservatively overlap; reusable calls expanded inside their caller budget")
     print("Workflow peaks (total, macOS): " + str(counts))
     return 0
