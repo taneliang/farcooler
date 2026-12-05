@@ -5,6 +5,8 @@ export const readDevice = page =>
     () =>
       new Promise((resolve, reject) => {
         const open = indexedDB.open('farcooler', 1)
+        // Read only: never make the app's database before the app does.
+        open.onupgradeneeded = () => open.transaction.abort()
         open.onerror = () => reject(open.error)
         open.onsuccess = () => {
           const get = open.result.transaction('device', 'readonly').objectStore('device').get('this')

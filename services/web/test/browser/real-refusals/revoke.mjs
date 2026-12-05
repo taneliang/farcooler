@@ -4,7 +4,11 @@
 //
 // 1. **Waits for the owner's sign-in and join.** It polls `client list` until
 //    a device appears that `DIR/baseline.json` (taken before the sitting)
-//    doesn't have. That is this window's scratch key.
+//    doesn't have *and* whose fingerprint is this window's own key: the
+//    passkey the page stored, made by this holder's virtual authenticator (the
+//    credential ids must match), as `client list` fingerprints it. Any other
+//    new device, say a phone the owner adds meanwhile, is logged as
+//    `revoke.ignored` and never offered for revoking.
 // 2. **Connects**, then shows the owner, in the scratch window, the two
 //    `farcooler-canary client revoke` lines to paste into Terminal.app (agents
 //    are refused there). The first is the new scratch id, and the second is
@@ -20,6 +24,7 @@
 //      the relay has caught up, the relay refuses first ("doesn't list this
 //      browser yet"); that is recorded as `relayCaughtUp`.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -39,6 +44,62 @@ const settle = async (page, done, ms, each) => {
 }
 const live = t => /Connected directly|Connected through/.test(t)
 const refused = t => /Can’t connect to/.test(t)
+// crates/web passkey.rs: a P-256 SPKI is this prefix, then the 65-byte point.
+const P256_SPKI_PREFIX = Buffer.from('3059301306072a8648ce3d020106082a8648ce3d030107034200', 'hex')
+const sshString = bytes => {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(bytes.length)
+  return Buffer.concat([length, Buffer.from(bytes)])
+}
+
+// The `SHA256:` fingerprint `client list` shows for a passkey device key: the
+// `sk-ecdsa-sha2-nistp256@openssh.com` blob that `passkey::public_line_for`
+// writes (point and rp id), hashed as `ssh-keygen -lf` does.
+export const passkeyFingerprint = (spki, rpId) => {
+  const der = Buffer.from(spki)
+  const point = der.subarray(P256_SPKI_PREFIX.length)
+  if (!der.subarray(0, P256_SPKI_PREFIX.length).equals(P256_SPKI_PREFIX) || point.length !== 65 || point[0] !== 4) return null
+  const blob = Buffer.concat([sshString(Buffer.from('sk-ecdsa-sha2-nistp256@openssh.com')), sshString(Buffer.from('nistp256')), sshString(point), sshString(Buffer.from(rpId))])
+  return `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/, '')}`
+}
+
+// This window's device key fingerprint, or null before the owner has signed
+// in. Only a passkey this holder's virtual authenticator made counts: the id
+// the page stored must be one of its credentials. Its private half stays here.
+export const ownFingerprint = async ({ page, cdp, authenticatorId }) => {
+  const stored = await page
+    .evaluate(
+      () =>
+        new Promise(resolve => {
+          // Read only: if the app hasn't made its database yet, abort the
+          // upgrade rather than leave an empty one in its way.
+          const open = indexedDB.open('farcooler', 1)
+          open.onupgradeneeded = () => open.transaction.abort()
+          open.onerror = () => resolve(null)
+          open.onsuccess = () => {
+            try {
+              const get = open.result.transaction('device', 'readonly').objectStore('device').get('this')
+              get.onerror = () => resolve(null)
+              get.onsuccess = () => {
+                const p = get.result?.passkey
+                open.result.close()
+                resolve(p?.id && p?.spki ? { id: Array.from(p.id), spki: Array.from(p.spki) } : null)
+              }
+            } catch {
+              open.result.close()
+              resolve(null)
+            }
+          }
+        }),
+    )
+    .catch(() => null)
+  if (!stored) return null
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId })
+  const id = Buffer.from(stored.id).toString('base64')
+  const own = credentials.find(c => Buffer.from(c.credentialId, 'base64').toString('base64') === id)
+  return own?.rpId ? passkeyFingerprint(stored.spki, own.rpId) : null
+}
+
 const clients = () => JSON.parse(execFileSync('farcooler-canary', ['client', 'list', '--json'], { encoding: 'utf8' })).clients
 
 // The box the owner reads. Put back if the app re-renders over it.
@@ -67,13 +128,23 @@ export default async state => {
   const baseline = new Set(JSON.parse(readFileSync(join(state.dir, 'baseline.json'), 'utf8')).clients.map(c => c.clientId))
 
   // 1. The owner signs in and joins; the new device is this window's key.
+  // Only a device whose key is this window's own is the scratch key.
   let scratch
+  let own = null
+  const ignored = new Set()
   const joinDeadline = Date.now() + 6 * HOUR
   while (!scratch && Date.now() < joinDeadline) {
     await page.waitForTimeout(3000)
-    scratch = clients().find(c => !baseline.has(c.clientId))
+    own ??= await ownFingerprint(state)
+    for (const c of clients().filter(c => !baseline.has(c.clientId))) {
+      if (own && c.fingerprint === own) scratch = c
+      else if (own && !ignored.has(c.clientId)) {
+        ignored.add(c.clientId)
+        log('revoke.ignored', { clientId: c.clientId, label: c.label, fingerprint: c.fingerprint, own })
+      }
+    }
   }
-  if (!scratch) return { error: 'no new device joined within 6 hours' }
+  if (!scratch) return { error: 'this window’s key never joined within 6 hours', own, ignored: [...ignored] }
   const joinedAt = new Date().toISOString()
   log('revoke.joined', { clientId: scratch.clientId, label: scratch.label, fingerprint: scratch.fingerprint })
 
