@@ -1,0 +1,8 @@
+{"at":"2026-12-05T22:13:00.403Z","kind":"hold.ready","url":"https://app.canary.farcooler.com","authenticator":"2f3d9d57-d584-4148-b73f-95e489a948ca"}
+{"at":"2026-12-05T22:13:00.835Z","kind":"console.error","text":"Loading the script 'https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092' violates the following Content Security Policy directive: \"default-src 'none'\". Note that 'script-src-elem' was not explicitly set, so 'default-src' is used as a fallback. The acti"}
+{"at":"2026-12-05T22:13:00.900Z","kind":"console.error","text":"Failed to load resource: the server responded with a status of 404 ()"}
+{"at":"2026-12-05T22:13:13.890Z","kind":"step.start","name":"00-look.mjs"}
+{"at":"2026-12-05T22:13:13.975Z","kind":"step.done","name":"00-look.mjs"}
+{"at":"2026-12-05T22:13:13.976Z","kind":"step.start","name":"revoke.mjs"}
+{"at":"2026-12-05T22:13:51.144Z","kind":"step.failed","name":"revoke.mjs","error":"page.waitForTimeout: Target page, context or browser has been closed"}
+{"at":"2026-12-05T22:13:51.188Z","kind":"hold.closed"}

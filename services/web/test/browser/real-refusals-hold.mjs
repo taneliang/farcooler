@@ -77,11 +77,19 @@ page.on('pageerror', e => log('page.error', { message: String(e.message).slice(0
 page.on('console', m => {
   if (m.type() === 'error' || m.type() === 'warning') log(`console.${m.type()}`, { text: m.text().slice(0, 300) })
 })
+// The owner's first click or key on each page load, so the owner's time is
+// measured from when they start, not from when this window opened.
+await page.exposeBinding('__holdInput', (_source, kind) => log('owner.input', { kind, url: page.url().split('?')[0] }))
+await ctx.addInitScript(() => {
+  for (const kind of ['pointerdown', 'keydown']) {
+    addEventListener(kind, e => { if (e.isTrusted) globalThis.__holdInput?.(kind) }, { capture: true, once: true })
+  }
+})
 log('hold.ready', { url, authenticator: authenticatorId })
 await page.goto(url)
 
 mkdirSync(join(dir, 'shots'), { recursive: true })
-const state = { page, cdp, ctx, events, log, authenticatorId, shots: join(dir, 'shots') }
+const state = { page, cdp, ctx, events, log, authenticatorId, dir, shots: join(dir, 'shots') }
 let busy = false
 setInterval(async () => {
   if (busy) return

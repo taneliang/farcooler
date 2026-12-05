@@ -7,7 +7,8 @@ Split from ov-1602. These refusals ran on Dec 5, 2026 (UTC), on the canary relay
 **Three of the four refusals are shown. The untrusted device key is not yet.**
 
 - **Shown:** the wrong host-key pin, the cancelled passkey and the failed passkey. Each was refused on the real canary relay and runner, with the runner's own sshd and door lines.
-- **Not yet:** the untrusted device key. The scratch window was lost when the lane's first step ended, because the engine clears the scratch directory and the profile and its virtual passkey lived there. So the revoke never ran. The step that does it is ready (`real-refusals/revoke.mjs`). It needs one owner sitting of about 3 minutes, set out under **Owner runbook** below.
+- **Not yet:** the untrusted device key. The scratch window was lost when the lane's first step ended, because the engine clears the scratch directory and the profile and its virtual passkey lived there. So the revoke never ran.
+- **Second try (Dec 5, 22:13Z), also not run.** I opened a new scratch window with the revoke step already waiting in it, so the window and its in-memory key would live until the revoke. The board ask for the owner's sitting was blocked by the agent's permission check, so no one knew to sit. I closed the window at 22:13:51Z, and nothing enrolled (`second-attempt-events.jsonl`: no `owner.input`, no passkey created). **This line and the owner's time (acceptance 4) should move to their own ticket**, with the sitting arranged ahead of time (board note `8e333517`). The runbook below is now three owner steps from one agent command.
 - **Owner's devices:** none was revoked, pinned wrong or refused, at any point.
 
 | Refusal | Page | Runner's own record | Owner step |
@@ -87,25 +88,29 @@ As of 21:35Z the runner's log (`~/Library/Logs/com.farcooler.FarCoolerCanary/far
 | Add Runner's `join` command in Terminal.app, then yes and They Match | `join` refuses agent panes | (in the above) |
 | `client revoke` of the scratch key | `client revoke` refuses agents | Not yet done |
 
+**Owner time is not yet measured.** The holder now logs `owner.input` at the owner's first click or keypress in the window, and `revoke.mjs` logs `revoke.joined` and `revoke.dropped`. The owner's time is the first `owner.input` to `revoke.dropped`. The time from `hold.ready` is also recorded, but it includes waiting for the owner to arrive.
+
 - **The pin and passkey refusals needed no owner step of their own.** The owner's one step was signing in the scratch window and adding it, done once before them.
 - **The first sitting wasn't timed.** The lane didn't record when the owner started. Each part is a paste or a code entry, so 3 minutes is a fair estimate, but it is not a measurement. The runbook below asks the agent running it to time the sitting from the first `hold.ready` line to the revoke.
 
 ## Owner runbook: the one sitting left (about 3 minutes)
 
-A lane agent starts the holder and the revoke step. The owner does only steps 2, 3 and 5.
+The whole sitting runs in **one engine step**, because the scratch window and its key live only as long as the step. Arrange the owner's time first.
 
-1. **Agent:** in `services/web`, run `node test/browser/real-refusals-hold.mjs "$FARCOOLER_SCRATCH/hold"` in the background. A Chrome window opens on the canary app.
-2. **Owner:** sign in that window with your email and the emailed code. The window's passkey is virtual, so no Touch ID prompt appears.
-3. **Owner:** in that window, Add Runner, then paste its `join` command into **Terminal.app** and answer yes and They Match.
-4. **Agent:** copy `real-refusals/revoke.mjs` into `$FARCOOLER_SCRATCH/hold/cmd/`. Read the new device id from `farcooler-canary client list`: it is the `Chrome-on-Mac` line that wasn't there before.
-5. **Owner:** in Terminal.app, run these. The first is the new scratch window's key, and the second is the dead one from the first sitting:
+1. **Agent:** in `services/web` (after `npm ci`, with node 22 first on `PATH`):
    ```
-   farcooler-canary client revoke <new scratch id>
-   farcooler-canary client revoke farcooler-744a502b91a7
+   farcooler-canary client list --json > "$FARCOOLER_SCRATCH/hold/baseline.json"
+   node test/browser/real-refusals-hold.mjs "$FARCOOLER_SCRATCH/hold" &
+   cp test/browser/real-refusals/revoke.mjs "$FARCOOLER_SCRATCH/hold/cmd/"
    ```
-6. **Agent:** copy the door lines for the new id out of `farcoolerd.log`, and the step's `revoke.out.json`, into this folder. Then check that `client list` shows the owner's six devices from before.
+   A Chrome window opens on the canary app. The revoke step waits in it for up to 6 hours.
+2. **Owner:** sign in that window with your email and the emailed code. Its passkey is virtual, so no Touch ID prompt appears.
+3. **Owner:** Add Runner for Cosmo, run its `join` command in **Terminal.app**, answer yes and They Match.
+4. **The window, by itself:** finds the new device (the one not in `baseline.json`), connects, and shows a yellow box with two lines.
+5. **Owner:** paste both lines into Terminal.app. The first is the new scratch id, and the second is the dead `farcooler-744a502b91a7`. Neither is in the owner's six.
+6. **Agent:** copy `revoke.out.json`, `events.jsonl`, the `shots/revoked-*.png`, and the door lines for the new device and its sessions from `farcoolerd.log` into this folder. Check that `client list` shows exactly the six baseline devices, and close the window by the holder's PID.
 
-Never revoke anything but the scratch ids. The six lines `client list` showed at 21:33Z are the owner's, and stay.
+Never revoke anything but the scratch ids. The six other lines in `client list` (22:11Z) are the owner's, and stay.
 
 ## What's left behind
 
