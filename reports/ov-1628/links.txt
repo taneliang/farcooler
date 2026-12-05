@@ -1,0 +1,50 @@
+2026-12-05T17:54:08Z  web session ended session=13d594ac device=farcooler-94…61dcc6 reason=closed path=host wire=udp rtt_ms=7.9258750000000004 held_s=31
+2026-12-05T17:54:19Z  web session connected session=e4e32ff9 device=farcooler-94…61dcc6 path=host wire=udp rtt_ms=12.897416999999999 connect_ms=982
+2026-12-05T17:54:24Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T17:54:25Z  a device link opened client=farcooler-94…61dcc6 why=reconnect after=socket-close
+2026-12-05T17:56:16Z  web session connected session=565c6385 device=farcooler-94…61dcc6 path=relay wire=udp rtt_ms=24.845292 connect_ms=1245
+2026-12-05T17:56:18Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T17:56:18Z  a device link opened client=farcooler-94…61dcc6 why=page-open after=-
+2026-12-05T18:19:49Z  web session ended before it connected session=c9c94041 device=farcooler-94…61dcc6 reason=peer: closed held_s=10
+2026-12-05T18:19:54Z  web session connected session=0347fda0 device=farcooler-94…61dcc6 path=relay wire=udp rtt_ms=47.006 connect_ms=1447
+2026-12-05T18:19:58Z  web session ended session=e4e32ff9 device=farcooler-94…61dcc6 reason=failed path=host wire=udp rtt_ms=6.7129579999999995 held_s=1540
+2026-12-05T18:19:58Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=30773
+2026-12-05T18:20:00Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:20:00Z  a device link opened client=farcooler-94…61dcc6 why=page-open after=-
+2026-12-05T18:21:04Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:21:25Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=20688
+2026-12-05T18:21:42Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:21:50Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=7763
+2026-12-05T18:22:21Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:22:24Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=3407
+2026-12-05T18:22:28Z  web session ended session=0347fda0 device=farcooler-94…61dcc6 reason=closed path=relay wire=udp rtt_ms=53.404959000000005 held_s=155
+2026-12-05T18:22:33Z  web session connected session=537e16ed device=farcooler-94…61dcc6 path=host wire=udp rtt_ms=8.476833 connect_ms=877
+2026-12-05T18:22:38Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:22:38Z  a device link opened client=farcooler-94…61dcc6 why=page-open after=-
+2026-12-05T18:22:44Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=18284
+2026-12-05T18:22:55Z  web session connected session=7cf4d955 device=farcooler-94…61dcc6 path=relay wire=udp rtt_ms=243.054875 connect_ms=1528
+2026-12-05T18:22:58Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:22:58Z  a device link opened client=farcooler-94…61dcc6 why=reconnect after=silence
+2026-12-05T18:22:59Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:23:06Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=7476
+2026-12-05T18:23:12Z  web session ended session=537e16ed device=farcooler-94…61dcc6 reason=failed path=host wire=udp rtt_ms=6.140083 held_s=40
+2026-12-05T18:23:12Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=33541
+2026-12-05T18:25:16Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:25:19Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=3242
+2026-12-05T18:25:22Z  web session ended session=565c6385 device=farcooler-94…61dcc6 reason=closed path=relay wire=udp rtt_ms=83.491125 held_s=1747
+2026-12-05T18:25:23Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=1128
+2026-12-05T18:25:26Z  web session connected session=f369f218 device=farcooler-94…61dcc6 path=host wire=udp rtt_ms=12.454042 connect_ms=1334
+2026-12-05T18:25:27Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:25:27Z  a device link opened client=farcooler-94…61dcc6 why=page-reload after=-
+2026-12-05T18:25:37Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T18:25:41Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=3677
+2026-12-05T18:34:58Z  web session ended session=7cf4d955 device=farcooler-94…61dcc6 reason=failed path=relay wire=udp rtt_ms=60.098375000000004 held_s=724
+2026-12-05T18:34:58Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=30060
+2026-12-05T18:42:35Z  web session connected session=ce788e4a device=farcooler-94…61dcc6 path=host wire=udp rtt_ms=55.980583 connect_ms=1177
+2026-12-05T18:43:07Z  web session ended session=ce788e4a device=farcooler-94…61dcc6 reason=closed path=host wire=udp rtt_ms=26.721542 held_s=33
+2026-12-05T18:43:55Z  listening for web sessions through the relay
+2026-12-05T19:37:56Z  web session ended session=f369f218 device=farcooler-94…61dcc6 reason=closed path=host wire=udp rtt_ms=7.960666999999999 held_s=4351
+2026-12-05T19:37:59Z  web session connected session=766c888a device=farcooler-94…61dcc6 path=host wire=udp rtt_ms=6.419459 connect_ms=960
+2026-12-05T19:38:01Z  a device session began client=farcooler-94…61dcc6 scope=control
+2026-12-05T19:38:01Z  a device link opened client=farcooler-94…61dcc6 why=page-reload after=-
+2026-12-05T19:38:03Z  a device session ended client=farcooler-94…61dcc6 reason=closed cause=socket-close idle_ms=7272

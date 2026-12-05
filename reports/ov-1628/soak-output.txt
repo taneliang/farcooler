@@ -1,0 +1,35 @@
+$ python3 scripts/web-link-soak.py --since 2026-12-05T18:01:00Z --until 2026-12-05T19:48:28Z   # the whole watch
+Window 2026-12-05T18:01:00Z to 2026-12-05T19:48:28Z
+runner restarts 0; web sessions connected 6, refused 0; relay refused the runner 0 times, listening began 1 times, 1 without a restart
+relay reconnects at 2026-12-05T18:43:55.874593Z
+farcooler-94…61dcc6: began 11, ended 12 (socket-close 12); idle_ms 30773, 20688, 7763, 3407, 18284, 7476, 33541, 3242, 1128, 3677, 30060, 7272; silent closes 3; drops 11; open at the start 2, at the end 1
+drops 11
+  2026-12-05T18:19:58.607869Z farcooler-94…61dcc6 cause=socket-close idle_ms=30773 client_idle_ms=None came_back=True replaced=False silent=True
+  2026-12-05T18:21:25.289206Z farcooler-94…61dcc6 cause=socket-close idle_ms=20688 client_idle_ms=None came_back=True replaced=True silent=False
+  2026-12-05T18:21:50.436861Z farcooler-94…61dcc6 cause=socket-close idle_ms=7763 client_idle_ms=None came_back=True replaced=True silent=False
+  2026-12-05T18:22:24.530823Z farcooler-94…61dcc6 cause=socket-close idle_ms=3407 client_idle_ms=None came_back=True replaced=True silent=False
+  2026-12-05T18:22:44.570817Z farcooler-94…61dcc6 cause=socket-close idle_ms=18284 client_idle_ms=None came_back=True replaced=True silent=False
+  2026-12-05T18:23:06.642631Z farcooler-94…61dcc6 cause=socket-close idle_ms=7476 client_idle_ms=None came_back=False replaced=True silent=False
+  2026-12-05T18:23:12.365511Z farcooler-94…61dcc6 cause=socket-close idle_ms=33541 client_idle_ms=None came_back=False replaced=True silent=True
+  2026-12-05T18:25:19.519694Z farcooler-94…61dcc6 cause=socket-close idle_ms=3242 client_idle_ms=None came_back=True replaced=True silent=False
+  2026-12-05T18:25:23.702958Z farcooler-94…61dcc6 cause=socket-close idle_ms=1128 client_idle_ms=None came_back=True replaced=True silent=False
+  2026-12-05T18:25:41.363101Z farcooler-94…61dcc6 cause=socket-close idle_ms=3677 client_idle_ms=None came_back=False replaced=True silent=False
+  2026-12-05T19:38:03.336786Z farcooler-94…61dcc6 cause=socket-close idle_ms=7272 client_idle_ms=None came_back=False replaced=True silent=False
+
+$ python3 scripts/web-link-soak.py --since 2026-12-05T18:25:26Z --until 2026-12-05T19:48:28Z   # from when the Chrome tab is confirmed
+Window 2026-12-05T18:25:26Z to 2026-12-05T19:48:28Z
+runner restarts 0; web sessions connected 3, refused 0; relay refused the runner 0 times, listening began 1 times, 1 without a restart
+relay reconnects at 2026-12-05T18:43:55.874593Z
+farcooler-94…61dcc6: began 3, ended 3 (socket-close 3); idle_ms 3677, 30060, 7272; silent closes 1; drops 2; open at the start 1, at the end 1
+drops 2
+  2026-12-05T18:25:41.363101Z farcooler-94…61dcc6 cause=socket-close idle_ms=3677 client_idle_ms=None came_back=False replaced=True silent=False
+  2026-12-05T19:38:03.336786Z farcooler-94…61dcc6 cause=socket-close idle_ms=7272 client_idle_ms=None came_back=False replaced=True silent=False
+
+$ python3 scripts/web-link-soak.py --since 2026-12-04T04:00:58Z --until 2026-12-05T18:01:00Z   # build with ov-1623, before the watch
+Window 2026-12-04T04:00:58Z to 2026-12-05T18:01:00Z
+runner restarts 14; web sessions connected 15, refused 0; relay refused the runner 0 times, listening began 34 times, 20 without a restart
+relay reconnects at 2026-12-04T06:22:47.817770Z, 2026-12-04T06:39:32.228113Z, 2026-12-04T09:48:01.691876Z, 2026-12-04T13:14:38.419747Z, 2026-12-04T13:47:39.708102Z, 2026-12-04T13:48:11.964290Z, 2026-12-04T16:04:21.183810Z, 2026-12-04T17:07:52.708444Z, 2026-12-04T17:56:48.987363Z, 2026-12-04T20:01:20.533234Z, 2026-12-04T20:31:51.942378Z, 2026-12-04T20:38:11.917004Z, 2026-12-04T22:14:37.750569Z, 2026-12-04T22:30:13.902403Z, 2026-12-05T00:59:27.583734Z, 2026-12-05T04:35:02.605355Z, 2026-12-05T06:44:10.980458Z, 2026-12-05T09:15:08.600204Z, 2026-12-05T11:33:28.837391Z, 2026-12-05T15:06:36.224999Z
+farcooler-94…61dcc6: began 12, ended 3 (socket-close 3); idle_ms 1154, 33680, 31250; silent closes 2; drops 2; open at the start 0, at the end 2
+drops 2
+  2026-12-04T09:01:15.707761Z farcooler-94…61dcc6 cause=socket-close idle_ms=1154 client_idle_ms=None came_back=True replaced=False silent=False
+  2026-12-05T17:52:29.508122Z farcooler-94…61dcc6 cause=socket-close idle_ms=31250 client_idle_ms=None came_back=True replaced=False silent=True
