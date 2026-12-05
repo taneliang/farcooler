@@ -1,0 +1,36 @@
+# ov-1657: the runner's own record of the scratch device's sessions, Dec 5 2026.
+# farcoolerd.log (Far Cooler Canary), farcooler_rtc lines for device farcooler-744a502b91a7 only, colors stripped.
+# sshd lines from the macOS unified log (local time, PST = UTC-8), process sshd*, auth lines only.
+# No token, credential or address beyond loopback.
+
+## Runner door (UTC)
+2026-12-05T20:20:54.460946Z  INFO farcooler_rtc::door: web session connected session=ffa43956f4dd5f7be8b8dabd881411c3 device=farcooler-744a502b91a7 path=host wire=udp rtt_ms=0.28808399999999995 connect_ms=1016
+2026-12-05T20:21:23.919415Z  INFO farcooler_rtc::door: web session ended session=ffa43956f4dd5f7be8b8dabd881411c3 device=farcooler-744a502b91a7 reason=closed path=host wire=udp rtt_ms=2.2825409999999997 held_s=30
+2026-12-05T20:21:29.144473Z  INFO farcooler_rtc::door: web session ended before it connected session=e7a666776fd650ec3d90d1081dce9fa7 device=farcooler-744a502b91a7 reason=closed held_s=0
+2026-12-05T20:22:14.085309Z  INFO farcooler_rtc::door: web session connected session=a8d6f3d701c2fb98cfa609f796c662cc device=farcooler-744a502b91a7 path=host wire=udp rtt_ms=0.36824999999999997 connect_ms=1000
+2026-12-05T20:22:31.550185Z  INFO farcooler_rtc::door: web session ended session=a8d6f3d701c2fb98cfa609f796c662cc device=farcooler-744a502b91a7 reason=closed path=host wire=udp rtt_ms=0.439417 held_s=18
+2026-12-05T20:25:25.328459Z  INFO farcooler_rtc::door: web session connected session=781416a7cad31a634cd39e078b3fe885 device=farcooler-744a502b91a7 path=host wire=udp rtt_ms=1.41 connect_ms=1178
+2026-12-05T20:25:25.582684Z  INFO farcooler_rtc::door: web session ended session=781416a7cad31a634cd39e078b3fe885 device=farcooler-744a502b91a7 reason=closed path=host wire=udp rtt_ms=1.41 held_s=1
+2026-12-05T20:25:44.724947Z  INFO farcooler_rtc::door: web session ended before it connected session=2dae37681bf0bc7e5ff662b9544df735 device=farcooler-744a502b91a7 reason=closed held_s=1
+2026-12-05T20:26:08.146149Z  INFO farcooler_rtc::door: web session connected session=ebf571d32d384e1278e2578555174dbe device=farcooler-744a502b91a7 path=host wire=udp rtt_ms=0.9985829999999999 connect_ms=1106
+2026-12-05T20:26:25.495774Z  INFO farcooler_rtc::door: web session ended session=ebf571d32d384e1278e2578555174dbe device=farcooler-744a502b91a7 reason=closed path=host wire=udp rtt_ms=0.5894579999999999 held_s=18
+
+## sshd, baseline connect (20:20:54Z = 12:20:54 local)
+(not captured: macOS keeps sshd's Info lines in memory only, and they had aged out when this file was written)
+
+## sshd, wrong host-key pin (20:21:28Z)
+(copied from the lane's own `log show` read at about 20:21:35Z; aged out of the unified log by 20:28Z)
+2026-12-05 12:21:29.121 I  sshd-session[15342:314024f] Connection from 127.0.0.1 port 54450 on 127.0.0.1 port 22
+2026-12-05 12:21:29.137 I  sshd-session[15342:314024f] Connection closed by 127.0.0.1 port 54450 [preauth]
+
+## sshd, passkey cancelled (20:25:23Z)
+2026-12-05 12:25:24.825 I  sshd-session[42881:3154c6d] Connection from 127.0.0.1 port 54876 on 127.0.0.1 port 22
+2026-12-05 12:25:24.852 I  sshd-session[42881:3154c6d] Accepted key ECDSA-SK SHA256:dEpQK5GnMqpRg+Ce4YfK2S1FvHKtixnnAFsehru60l4 found at /Users/e-liang/.ssh/authorized_keys:13
+2026-12-05 12:25:24.852 I  sshd-session[42881:3154c6d] Postponed publickey for e-liang from 127.0.0.1 port 54876 ssh2 [preauth]
+2026-12-05 12:25:25.573 I  sshd-session[42881:3154c6d] Connection closed by authenticating user e-liang 127.0.0.1 port 54876 [preauth]
+
+## sshd, passkey bogus signature (20:25:42Z)
+2026-12-05 12:25:44.659 I  sshd-session[44486:3156ae9] Connection from 127.0.0.1 port 54915 on 127.0.0.1 port 22
+2026-12-05 12:25:44.688 I  sshd-session[44486:3156ae9] Accepted key ECDSA-SK SHA256:dEpQK5GnMqpRg+Ce4YfK2S1FvHKtixnnAFsehru60l4 found at /Users/e-liang/.ssh/authorized_keys:13
+2026-12-05 12:25:44.696 I  sshd-session[44486:3156ae9] Postponed publickey for e-liang from 127.0.0.1 port 54915 ssh2 [preauth]
+2026-12-05 12:25:44.715 I  sshd-session[44486:3156ae9] Connection closed by authenticating user e-liang 127.0.0.1 port 54915 [preauth]

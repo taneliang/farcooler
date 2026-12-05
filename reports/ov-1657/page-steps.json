@@ -1,0 +1,40 @@
+{
+ "101-connect": {
+  "clicked": "2026-12-05T20:19:57.083Z",
+  "settled": "2026-12-05T20:19:58.086Z",
+  "text": "Far Cooler\nCan\u2019t connect to Cosmo\n\nCosmo doesn\u2019t list this browser yet. If you just added it, wait a minute, then try again. Otherwise use Add Runner and run its command on Cosmo.\n\nConnect\n<account email>\nWeb Push\nAccoun",
+  "touches": 0
+ },
+ "20-pin": {
+  "from": "2026-12-05T20:21:23.746Z",
+  "clicked": "2026-12-05T20:21:28.001Z",
+  "settled": "2026-12-05T20:21:30.093Z",
+  "pinned": "SHA256:Ze6ehne6bLDu09lqMN86W2yLKDPgE+P0f36nxyYg1Kw",
+  "real": "SHA256:G2JJRi+NMX6/EDu+3B1AqUU7lnLIMcRfS/a/iUoVoA4",
+  "text": "Far Cooler\nCan\u2019t connect to Cosmo\n\nCosmo\u2019s host key has changed since this browser was added, so Far Cooler won\u2019t connect. If you reinstalled it, add this browser again.\n\nAdd Again\n<account email>\nWeb Push\nAccount\nSaved ",
+  "touches": []
+ },
+ "23-reload": {
+  "from": "2026-12-05T20:22:06.330Z",
+  "settled": "2026-12-05T20:22:13.894Z",
+  "text": "Far Cooler\nRunner\n\nCosmo\n\nConnected directly\nRunner healthy\n\nAdd Runner\nDevices\nWorkspace\nMain \u00b7 overnight (33)\n\u2304\nTerminals\nNeeds You (33)\nBoard\nPlan\nOrchestrator\nEngine\nWorkflow Runs\nCommands\nWorkspace Link\nOrchestrator",
+  "touches": 1
+ },
+ "32-cancel": {
+  "from": "2026-12-05T20:25:20.218Z",
+  "clicked": "2026-12-05T20:25:23.567Z",
+  "asked": "2026-12-05T20:25:25.573Z",
+  "cancelledAt": "2026-12-05T20:25:25.585Z",
+  "settled": "2026-12-05T20:25:26.662Z",
+  "text": "Far Cooler\nCan\u2019t connect to Cosmo\n\nFar Cooler didn\u2019t get your passkey, so it didn\u2019t connect to Cosmo. Select Connect, then touch your passkey when your browser asks.\n\nConnect\n<account email>\nWeb Push\nAccount\nSaved Copies",
+  "touches": 0,
+  "restored": 1
+ },
+ "33-failed": {
+  "from": "2026-12-05T20:25:39.242Z",
+  "clicked": "2026-12-05T20:25:42.421Z",
+  "settled": "2026-12-05T20:25:45.507Z",
+  "text": "Far Cooler\nCan\u2019t connect to Cosmo\n\nThis browser\u2019s passkey couldn\u2019t sign in. Reload the page and try again.\n\nConnect\n<account email>\nWeb Push\nAccount\nSaved Copies\nSign Out",
+  "touches": 1
+ }
+}
