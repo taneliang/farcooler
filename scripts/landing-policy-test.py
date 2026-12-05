@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -201,7 +202,7 @@ class LandingTests(unittest.TestCase):
     def test_cpu_budget_reaches_real_steps_without_changing_the_checks(self):
         command = ('test "$CARGO_BUILD_JOBS" = 4 && test "$GOMAXPROCS" = 2 && '
                    'test "$GIT_OPTIONAL_LOCKS" = 0 && '
-                   'test "$NEXTEST_TEST_THREADS" = 6 && test "$GOFLAGS" = "-p=2" && '
+                   'test "$NEXTEST_TEST_THREADS" = 8 && test "$GOFLAGS" = "-p=2" && '
                    'test "$CARGO_PROFILE_DEV_DEBUG" = 0\n')
         args = argparse.Namespace(workers=4, strict_leaks=False, no_load_wait=True, landing=True)
         # The 4 build jobs are the 10-core, 24 GiB Mac's default (machine_limits caps jobs at one per 6 GiB), so pin
@@ -474,6 +475,81 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(list(progress.iterdir()), [])
         self.assertEqual(lint.job, "rust")
         self.assertTrue(any(r[2] == "FAIL" for r in rows))
+
+    def test_ci_rust_steps_beside_the_archive_run_are_the_ones_that_never_read_it(self):
+        """ov-1656: clippy, feature checks/tests and the quarantine test leave the serial Rust path."""
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1656-plan"), "HEAD")
+        steps = [s for s in lane.steps_for("rust", {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}, ctx)
+                 if not s.skip]
+        lints, features = policy.beside_tests(steps)
+        labels = [s.label() for s in lints]
+        self.assertEqual(len([l for l in labels if l.startswith("cargo clippy ")]), 6, labels)
+        self.assertEqual(len([l for l in labels if l.startswith("cargo check ")]), 3, labels)
+        self.assertIn("python3 scripts/quarantine-test.py", labels)
+        self.assertEqual(len(lints), 10, labels)
+        labels = [s.label() for s in features]
+        self.assertEqual(len(features), 6, labels)
+        self.assertTrue(all(l.startswith("cargo nextest run --profile ci -p ") and " --features " in l
+                            for l in labels), labels)
+        moved = lints + features
+        kept = [s.label() for s in steps if s not in moved]
+        for needed in ("./scripts/rust-archive.sh target/rust-tests.tar.zst", "cargo test --workspace --doc"):
+            self.assertIn(needed, kept)
+        self.assertTrue(any(l.startswith("for name in farcooler-local") for l in kept), kept)
+        self.assertFalse(any(" --features " in s.run or s.run.startswith(("cargo clippy", "cargo check"))
+                             for s in steps if s not in moved), kept)
+
+    def test_lints_wait_for_the_archive_then_run_beside_its_tests(self):
+        """ov-1656: side threads hold no family worker; lints start after the archive and overlap
+        its run; feature tests start at once, in their own target."""
+        plan = [lane.Step("rust", "lint", "cargo clippy --workspace --all-targets -- -D warnings\n"),
+                lane.Step("rust", "feature", "cargo nextest run --profile ci -p farcooler-tailcat --features helper\n"),
+                lane.Step("rust", "archive", "./scripts/rust-archive.sh target/rust-tests.tar.zst\n"),
+                lane.Step("rust", "run", "cargo nextest run --profile gate --archive-file x\n")]
+        events, lock = [], threading.Lock()
+        run_and_lint = threading.Barrier(2, timeout=10)
+        feature_and_archive = threading.Barrier(2, timeout=10)
+        seen = {}
+        def job(j, plans, rows, repo, tmp, ctx, logdir, args):
+            seen[j] = plans[j]
+            for step in plans[j]:
+                with lock:
+                    events.append((j, step.name))
+                if step.name in {"run", "lint"}:
+                    run_and_lint.wait()  # the lint and the archive run are in flight together
+                if step.name in {"feature", "archive"}:
+                    feature_and_archive.wait()  # feature tests do not wait for the archive
+                if step.name == "archive":
+                    time.sleep(0.5)  # a lint that does not wait would start inside this
+                    with lock:
+                        events.append((j, "archive built"))
+                args.after_step(j, step)
+            rows.append((j, "steps", "pass", "0", ""))
+            return False
+        with tempfile.TemporaryDirectory() as t, patch.dict(os.environ, {"CARGO_TARGET_DIR": ""}):
+            rows = []
+            # One family worker: the side threads must not need it.
+            self.assertFalse(policy.run(["rust"], {"rust": plan}, rows, ROOT, Path(t), {},
+                                        Path(t), argparse.Namespace(workers=1), job))
+        self.assertLess(events.index(("rust", "archive built")), events.index(("rust-lints", "lint")), events)
+        self.assertEqual([s.name for s in seen["rust"]], ["archive", "run"])
+        self.assertEqual([s.name for s in seen["rust-lints"]], ["lint"])
+        self.assertEqual([s.name for s in seen["rust-features"]], ["feature"])
+        self.assertIsNone(seen["rust-lints"][0].env.get("CARGO_TARGET_DIR"))
+        self.assertEqual(seen["rust-features"][0].env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-features"))
+        self.assertEqual([s.job for s in plan], ["rust"] * 4, "the caller's plan is not rewritten")
+        self.assertEqual(sorted(r[0] for r in rows), ["landing", "rust", "rust-features", "rust-lints"])
+
+    def test_a_rust_job_that_fails_before_its_archive_still_releases_the_lints(self):
+        def job(j, plans, rows, *rest):
+            rows.append((j, "steps", "FAIL" if j == "rust" else "pass", "0", ""))
+            return j == "rust"
+        lint = lane.Step("rust", "lint", "cargo clippy --workspace --all-targets -- -D warnings\n")
+        with tempfile.TemporaryDirectory() as t:
+            rows = []
+            self.assertTrue(policy.run(["rust"], {"rust": [lint]}, rows, ROOT, Path(t), {}, Path(t),
+                                       argparse.Namespace(workers=1), job))
+        self.assertEqual([r[0] for r in rows], ["rust", "rust-lints", "landing"])
 
     def test_environment_files_are_private_and_steps_keep_exports(self):
         jobs = ["relay", "site"]

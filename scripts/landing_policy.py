@@ -1,7 +1,9 @@
 """Local landing policy (ov-1185); CI and plain lane-gate retain full proof.
 
 Families have private GitHub environment files. Cargo arbitrates its shared target directory with its own
-lock; do not give each worker a cold target. Admission still uses scripts/heavy.
+lock; do not give each worker a cold target. The one exception is the Rust
+feature tests, whose binaries would replace the archive run's (feature_target).
+Admission still uses scripts/heavy.
 """
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -414,9 +416,13 @@ def budget_worker(env, workers):
     env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(machine_limits.build_jobs(env), os.cpu_count() or 1))))
     env.setdefault("GOMAXPROCS", str(share))
     # Most integration tests wait on I/O. Dividing this pool between compiler
-    # families serializes those waits; six is the measured stable local pool
-    # documented in nextest.toml. Keep CI's groups and stricter user limits.
-    env.setdefault("NEXTEST_TEST_THREADS", str(min(6, os.cpu_count() or 1)))
+    # families serializes those waits. Eight, not nextest.toml's six (ov-1656):
+    # the full archive run used 2.8 of 10 cores at six threads (707 s wall,
+    # 1,969 CPU s) and 606 s at eight under a busier machine, with no new
+    # failures; the flakes nextest.toml records were at ten. The gate also
+    # reruns a test that fails once, alone (gate-flaky.py). Keep CI's groups
+    # and stricter user limits.
+    env.setdefault("NEXTEST_TEST_THREADS", str(min(8, os.cpu_count() or 1)))
     env["GOFLAGS"] = (env.get("GOFLAGS", "") + f" -p={share}").strip()
 
 
@@ -550,6 +556,33 @@ def clippy_steps(steps):
     return [step for step in steps if step.run.lstrip().startswith("cargo clippy ")]
 
 
+def beside_tests(steps):
+    """CI Rust steps that use nothing the archive run makes: (lints, feature tests) (ov-1656).
+
+    Lints are Clippy, CI's feature-variant `cargo check`s and the quarantine
+    runner's own test; they share the main target. Feature tests are the
+    `cargo nextest run --features` lines, which get a target of their own
+    (feature_target). Together they took about eight minutes of the serial
+    Rust job ahead of its archive.
+    """
+    def first(step):
+        return step.run.lstrip()
+    lints = [s for s in steps if first(s).startswith(("cargo clippy ", "cargo check "))
+             or first(s) == "python3 scripts/quarantine-test.py\n"]
+    features = [s for s in steps if first(s).startswith("cargo nextest run ") and " --features " in s.run]
+    return lints, features
+
+
+def feature_target(repo):
+    """Feature tests build their package's binaries, and Cargo copies those to
+    target/debug. The archive run executes target/debug/farcoolerd, so a
+    tailcat-helper farcoolerd there would replace it mid-run. Their own target
+    keeps that from happening; it stays warm across gates with target/ (ov-1656).
+    """
+    base = os.environ.get("CARGO_TARGET_DIR") or "target"
+    return str((Path(repo) / base) / "rust-features")
+
+
 def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     """Bounded parallel families, ordered steps, deterministic complete results."""
     import copy
@@ -568,25 +601,50 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             except Exception as exc:
                 own_rows.append((job, "family runner", f"FAIL: {type(exc).__name__}: {exc}", "", ""))
                 failed = True
+            finally:
+                if job == "rust":
+                    archive_built.set()
             if failed and args.stop_event:
                 args.stop_event.set()
         return failed, own_rows
 
-    # Clippy does not consume the binaries/PATH exported by Rust's test setup.
-    # Run its feature variants serially beside the test family. Cargo's build
-    # lock still protects artifacts; test execution can overlap lint compilation.
+    # The archive build needs the shared target's Cargo lock, and the full test
+    # run after it sets the Rust plan's length. Clippy, the feature checks and
+    # tests never read the archive or the PATH its setup exports, so they run on
+    # their own threads rather than family workers (ov-1656). Lints share the
+    # main target, so they wait for the archive and run beside its tests;
+    # feature tests have their own target and lock, so they start at once.
+    # Before, all of them ran or held the Cargo lock ahead of the archive and
+    # the plan took 24-27 minutes end to end.
+    archive_built = threading.Event()
+    def after_step(job, step):
+        if job == "rust" and step.run.lstrip().startswith("./scripts/rust-archive.sh"):
+            archive_built.set()
+    args.after_step = after_step
     chosen, plans = list(chosen), dict(plans)
+    beside = []
     if "rust" in chosen:
-        lints = clippy_steps(plans["rust"])
-        if lints:
-            plans["rust-lints"] = [copy.copy(step) for step in lints]
-            for step in plans["rust-lints"]:
-                step.job = "rust-lints"
-            plans["rust"] = [s for s in plans["rust"] if s not in lints]
-            chosen.append("rust-lints")
+        lints, features = beside_tests(plans["rust"])
+        target = feature_target(repo)
+        for job, steps, wait in (("rust-features", features, False), ("rust-lints", lints, True)):
+            if not steps:
+                continue
+            plans[job] = [copy.copy(step) for step in steps]
+            for step in plans[job]:
+                step.job = job
+                if job == "rust-features":
+                    step.env = {**step.env, "CARGO_TARGET_DIR": target}
+            beside.append((job, wait))
+        plans["rust"] = [s for s in plans["rust"] if s not in lints + features]
+    def side(job, wait):
+        if wait:
+            archive_built.wait()
+        return worker([job])
     started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+    with ThreadPoolExecutor(max_workers=args.workers) as pool, \
+            ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:
         futures = [pool.submit(worker, jobs) for jobs in families(chosen)]
+        futures += [threads.submit(side, job, wait) for job, wait in beside]
         failed = False
         for future in futures:
             bad, job_rows = future.result()

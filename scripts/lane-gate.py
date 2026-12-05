@@ -1380,6 +1380,8 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             if getattr(args, "landing", False):
                 landing_policy.record_timing(logdir, j, s, f"skipped: {s.skip}", started, started)
             print(f"  skip {s.label()}  ({s.skip})")
+            if getattr(args, "after_step", None):
+                args.after_step(j, s)
             continue
         if not getattr(args, "quick_only", False):
             print(f"  run  {s.label()}", flush=True)
@@ -1391,6 +1393,9 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         rows.append((j, s.label(), result, f"{secs:.0f}", counts))
         if getattr(args, "landing", False):
             landing_policy.record_timing(logdir, j, s, result, started, time.monotonic())
+        # The landing schedule starts the Rust lints once the test archive is built (ov-1656).
+        if getattr(args, "after_step", None):
+            args.after_step(j, s)
         if not ok:
             if getattr(args, "quick_only", False):
                 print(f"  run  {s.label()}", flush=True)

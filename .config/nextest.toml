@@ -23,6 +23,8 @@ nextest-version = "0.9.100"
 # handshake), where `cargo test` failed 1 of 6, because nextest overlaps the
 # test binaries that cargo ran one after another. Six costs 20-25% more wall
 # time than ten (180-207 s against 150-170 s).
+# The local landing gate sets NEXTEST_TEST_THREADS=8 (scripts/landing_policy.py,
+# ov-1656): its run had grown to 640 s at six while using under three cores.
 test-threads = 6
 # A hung test used to hold the job until its 35-minute timeout. Ten minutes
 # is well past the slowest honest test: `live_tmux`'s 300-round stress test
