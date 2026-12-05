@@ -4,7 +4,11 @@ Split from ov-1602. These refusals ran on Dec 5, 2026 (UTC), on the canary relay
 
 ## Answer
 
-**Three of the four refusals are shown. The untrusted device key is not yet.**
+**Three of the four refusals are shown. The owner waived the untrusted device key and the owner's time (Dec 5, board note `86ef08ee`: "yeah waive the check").**
+
+- **Waived, not shown:** acceptance line 1 (an untrusted device key refused with the runner's own line) and line 4 (the owner's time measured). The Tailcat and Go deletion (ov-1538) no longer waits on them. `revoke.mjs` and the runbook below stay ready if anyone wants to run the sitting later.
+- **Closed (22:49Z):** the third scratch window, opened at 22:16Z for a sitting until 23:45Z, was closed by its PIDs after the waiver. Its `events.jsonl` has `hold.ready` and `step.start revoke.mjs` only: no `owner.input`, no join. `client list` still shows the owner's six devices and the dead scratch one.
+- **The owner's one cleanup step:** `farcooler-canary client revoke farcooler-744a502b91a7`, in Terminal.app. That is the dead scratch device from the first sitting. Its private half is gone, so nothing can use it, but agents can't revoke it.
 
 - **Shown:** the wrong host-key pin, the cancelled passkey and the failed passkey. Each was refused on the real canary relay and runner, with the runner's own sshd and door lines.
 - **Not yet:** the untrusted device key. The scratch window was lost when the lane's first step ended, because the engine clears the scratch directory and the profile and its virtual passkey lived there. So the revoke never ran.
@@ -115,7 +119,7 @@ Never revoke anything but the scratch ids. The six other lines in `client list` 
 
 ## What's left behind
 
-- **The scratch device.** `farcooler-744a502b91a7` is still enrolled on the runner, with no private key left anywhere. Step 5 of the runbook revokes it. It is still a device on the account, with no browser behind it once the window closes. It can be removed from the web app's Devices list. The owner's devices are unchanged: `client list` before and after shows the same six lines.
+- **The scratch device.** `farcooler-744a502b91a7` is still enrolled on the runner, with no private key left anywhere. The owner can remove it with `farcooler-canary client revoke farcooler-744a502b91a7` in Terminal.app; step 5 of the runbook does the same. It is still a device on the account, with no browser behind it once the window closes. It can be removed from the web app's Devices list. The owner's devices are unchanged: `client list` before and after shows the same six lines.
 - **The scratch profile** lived under the lane's scratch directory, which the engine clears when the step ends. The virtual credential's private half was held only in the holder's memory, and never written to disk.
 
 ## Notes for next time
