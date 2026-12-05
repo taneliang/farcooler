@@ -644,4 +644,47 @@ mod ov_1647_tests {
         assert!(std::fs::read_to_string(&planted_hooks).unwrap().contains(&format!("{} hook ", crate::service::shell_quote(&planted.display().to_string()))));
         assert_eq!(moved_runner_refuses_with(&root, &cli, Some(&link), &installed), vec![planted_hooks]);
     }
+
+    /// A failed first move turns the app's runner back on, and launchd then runs the bundle's daemon, whatever the
+    /// runner ran as before. On Dec 5 the undo restarted build 6598, which refused every engine step: the hooks it had
+    /// pinned while it ran as the daemon link call the CLI link (ov-1665). The move asks first.
+    #[test]
+    fn ov_1665_hooks_pinned_through_the_link_need_an_app_that_reads_it_after_an_undo() {
+        use crate::hook_install::{INSTALLS_UNDER, undone_runner_refuses};
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("workflow")).unwrap();
+        let (applications, home) = (root.join("Applications"), root.join("home"));
+        let app = canary_clis(&applications, &home)[0].clone();
+        std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+        std::fs::write(&app, "").unwrap();
+        std::fs::write(app.with_file_name("farcoolerd"), "").unwrap();
+        let bin = home.join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let channel = farcooler_protocol::CHANNEL;
+        let link = bin.join(channel.cli_binary_name());
+        symlink(&app, &link).unwrap();
+        symlink(app.with_file_name("farcoolerd"), bin.join(channel.daemon_binary_name())).unwrap();
+        INSTALLS_UNDER.set(Some((applications, home.clone())));
+
+        // Pinned by the app's runner launched through the daemon link, as on the owner's Mac before the move.
+        LAUNCHED_AS.set(Some(bin.join(channel.daemon_binary_name())));
+        let through_link: Vec<_> = [super::engine_hook_settings(&root, true), super::engine_codex_hooks(&root, true)]
+            .into_iter().map(|file| file.unwrap().path).collect();
+        LAUNCHED_AS.set(None);
+        assert_eq!(undone_runner_refuses(&root, &app, None), through_link,
+            "an app before ov-1647 reads only its own CLI, and refuses hooks that call the link");
+        assert_eq!(undone_runner_refuses(&root, &app, Some(&link)), Vec::<std::path::PathBuf>::new(),
+            "an app that reads the link runs them");
+
+        // Pinned by the app's runner launched from its bundle: every app build runs those.
+        for file in &through_link { std::fs::remove_file(file).unwrap(); }
+        LAUNCHED_AS.set(Some(app.with_file_name("farcoolerd")));
+        let from_bundle = super::engine_hook_settings(&root, true).unwrap().path;
+        LAUNCHED_AS.set(None);
+        assert!(std::fs::read_to_string(&from_bundle).unwrap().contains(&crate::service::shell_quote(&app.display().to_string())));
+        assert_eq!(undone_runner_refuses(&root, &app, None), Vec::<std::path::PathBuf>::new());
+        INSTALLS_UNDER.set(None);
+    }
 }

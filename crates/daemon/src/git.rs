@@ -286,7 +286,14 @@ async fn spawn_bounded(
         Ok(Ok(out)) => out,
         Ok(Err(e)) => {
             farcooler_core::process_limit::note_spawn_failure("git", &e);
-            tracing::warn!(error = %e, "failed to spawn git");
+            // A folder that's gone fails the spawn with the same error as a missing git. Every runner start logged
+            // fourteen of these for worktrees whose folders were deleted, which read as the runner not finding git
+            // (ov-1665).
+            if e.kind() == std::io::ErrorKind::NotFound && !cwd.is_dir() {
+                tracing::warn!(cwd = %cwd.display(), "git couldn't start because the folder it runs in is gone");
+            } else {
+                tracing::warn!(error = %e, program = %launch.program.display(), "failed to spawn git");
+            }
             return Err(DomainError::OperationFailed);
         }
         Err(_) => {

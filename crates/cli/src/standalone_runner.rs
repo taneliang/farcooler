@@ -181,7 +181,10 @@ pub(crate) async fn activate(
     // Runners from before ov-1641 ran in the Background session, and an Aqua job loaded them at each login. The
     // runner's own job loads at login now, so the helper is taken off.
     let login = LaunchAgent::inspect(&install, LOGIN_LABEL, install.login_plist_path(), None)?;
-    let app = app.map(|path| migration_app(path, build)).transpose()?;
+    let (app, app_build) = match app.map(|path| migration_app(path, build)).transpose()? {
+        Some((app, app_build)) => (Some(app), Some(app_build)),
+        None => (None, None),
+    };
     check_agent_kept(&install)?;
     check_signed_in(&install)?;
     let links = install.links();
@@ -210,6 +213,9 @@ pub(crate) async fn activate(
         && let Some(refusal) = farcooler_store::read_schema(&database)?.and_then(one_way_refusal)
     {
         return Err(refusal.into());
+    }
+    if let (Some(app), Some(app_build)) = (first_move.as_deref(), app_build) {
+        check_hooks_kept_after_undo(&runtime, app, app_build, &links)?;
     }
     let before = snapshot_links(&current, &links);
     let recovery = first_move.as_deref().map(|app| recovery_command(&install, app, &before));
@@ -554,7 +560,7 @@ fn release_build(path: &Path) -> Option<u64> {
     build.parse().ok()
 }
 
-fn migration_app(path: &Path, build: u64) -> Result<PathBuf, Box<dyn std::error::Error>> {
+fn migration_app(path: &Path, build: u64) -> Result<(PathBuf, u64), Box<dyn std::error::Error>> {
     let path = path.canonicalize()?;
     let info = path.join("Contents/Info.plist");
     let value = |key| -> Result<String, Box<dyn std::error::Error>> {
@@ -569,7 +575,7 @@ fn migration_app(path: &Path, build: u64) -> Result<PathBuf, Box<dyn std::error:
     if build < app_build {
         return Err(format!("Canary app build {app_build} is newer than standalone build {build}.").into());
     }
-    Ok(path)
+    Ok((path, app_build))
 }
 
 fn app_owns_runtime(runtime: &Path) -> std::io::Result<bool> {
@@ -725,6 +731,42 @@ fn check_hooks_kept(runtime: &Path, cli: &Path, links: &[(PathBuf, &'static str)
         Some(why) => Err(why.into()),
         None => Ok(()),
     }
+}
+
+/// The first app build whose runner reads the CLI link as its own CLI (ov-1647, commit ee42c6f60). Build numbers count
+/// main's commits (`scripts/version.sh build`).
+const APP_READS_CLI_LINK: u64 = 6601;
+
+/// The hooks the engine's agents use must work on the app's runner too, because a failed first move turns it back on.
+/// The undo registers the app's LaunchAgent again, which runs the bundle's daemon, and points the CLI link back at the
+/// bundle's CLI. Refused when that runner, at `app_build`, would turn down hooks that steer the engine today: on Dec 5
+/// the undo restarted build 6598, and every engine step after it was refused (ov-1665).
+fn check_hooks_kept_after_undo(runtime: &Path, app: &Path, app_build: u64, links: &[(PathBuf, &'static str)]) -> Fallible {
+    let app_cli = app.join("Contents/Resources/farcooler");
+    let link = links.iter().find(|(_, binary)| *binary == CLI).map(|(link, _)| link.as_path())
+        .filter(|_| app_build >= APP_READS_CLI_LINK);
+    match undo_hooks_refusal(app_build, &farcooler_daemon::hook_install::undone_runner_refuses(runtime, &app_cli, link)) {
+        Some(why) => Err(why.into()),
+        None => Ok(()),
+    }
+}
+
+/// Why a move would leave the engine stopped if it were undone, when the app's runner at `app_build` would refuse the
+/// pinned hooks in `files`.
+fn undo_hooks_refusal(app_build: u64, files: &[PathBuf]) -> Option<String> {
+    let first = files.first()?;
+    let more = match files.len() { 1 => String::new(), n => format!(" and {} more", n - 1) };
+    let start = format!("If this move had to be undone, the app's runner couldn't run the hooks the engine's agents \
+        use ({}{more}), so every engine step after the undo would be refused, as on Dec 5.", first.display());
+    Some(if app_build < APP_READS_CLI_LINK {
+        format!("{start} Far Cooler Canary build {app_build} runs only hooks that call its own CLI, and these call \
+            another, such as the CLI link in ~/.local/bin. Update Far Cooler Canary to build {APP_READS_CLI_LINK} or \
+            later, open it once, quit it, and run this again. Nothing was changed.")
+    } else {
+        format!("{start} They call a CLI that isn't Far Cooler Canary's, directly or through the CLI link in \
+            ~/.local/bin. Keep the app's runner until the published workflow pins hooks from Far Cooler Canary. \
+            Nothing was changed.")
+    })
 }
 
 /// Why a move would stop the engine, when the standalone runner would refuse the pinned hooks in `files`.

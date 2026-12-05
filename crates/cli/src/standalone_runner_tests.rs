@@ -425,3 +425,14 @@ fn ov_1641_a_move_whose_agents_would_not_be_signed_in_is_refused() {
     assert_eq!(last_exit_code("\tstate = not running\n\tlast exit code = 36\n"), Some(36));
     assert_eq!(last_exit_code("\tlast exit code = (never exited)\n"), None);
 }
+
+/// A first move is refused when undoing it would leave the app's runner unable to run the engine's hooks (ov-1665).
+#[test]
+fn ov_1665_a_move_whose_undo_would_refuse_the_pinned_hooks_is_refused() {
+    assert_eq!(undo_hooks_refusal(6598, &[]), None);
+    let old = undo_hooks_refusal(6598, &[PathBuf::from("/r/workflow-claude-hooks-2d5c.json")]).unwrap();
+    assert!(old.contains("/r/workflow-claude-hooks-2d5c.json") && old.contains("build 6598")
+        && old.contains("Update Far Cooler Canary to build 6601 or later") && old.ends_with("Nothing was changed."), "{old}");
+    let two = undo_hooks_refusal(6601, &[PathBuf::from("/r/a.json"), PathBuf::from("/r/b.json")]).unwrap();
+    assert!(two.contains("/r/a.json and 1 more") && !two.contains("Update Far Cooler Canary"), "{two}");
+}

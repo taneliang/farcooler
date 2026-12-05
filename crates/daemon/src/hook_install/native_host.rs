@@ -144,10 +144,33 @@ pub fn moved_runner_refuses(root: &Path, cli: &str, repointed: &[PathBuf]) -> Ve
 /// `moved_runner_refuses` with `installed` as this channel's known CLI locations, before and after the move alike, and
 /// `link`, when the move points it at `cli`.
 pub(crate) fn moved_runner_refuses_with(root: &Path, cli: &str, link: Option<&Path>, installed: &[PathBuf]) -> Vec<PathBuf> {
+    steering_refused(root, installed, |text, agent, socket|
+        !native_completion_targets_for(&after_the_move(text, socket, link, cli), agent, socket, cli, installed))
+}
+
+/// The engine's own hook files under the runtime root `root` that steer its agents today and that the app's runner
+/// would refuse once a failed first move is undone (ov-1665).
+///
+/// The undo registers the app's LaunchAgent again, and launchd runs the daemon in the bundle: that runner's own CLI is
+/// the bundle's `app_cli`, whatever it ran as before the move. The undo also points the CLI link back at `app_cli`. An
+/// app build that reads the link as its own CLI (ov-1647) passes it as `link`, and runs hooks that call it; an older
+/// one passes `None`, and refuses them. On Dec 5 the undo restarted build 6598, which refused every engine step after
+/// it: the hooks the app's runner had pinned while it ran as the link call the link.
+pub fn undone_runner_refuses(root: &Path, app_cli: &Path, link: Option<&Path>) -> Vec<PathBuf> {
+    let app = app_cli.to_string_lossy();
+    let after: Vec<PathBuf> = std::iter::once(app_cli.to_owned()).chain(link.map(Path::to_owned)).collect();
+    steering_refused(root, &installed_clis_of_this_channel(), |text, agent, socket|
+        !native_completion_targets_for(text, agent, socket, &app, &after))
+}
+
+/// The engine's hook files under `root` (`workflow-claude-hooks*.json`, `workflow-codex-hooks*.json`) that steer its
+/// agents today, as a runner whose own CLI is the one they name reads them with `installed`, and that `refused` says
+/// another runner would refuse. A file that steers nothing today is not a move's to lose.
+fn steering_refused(root: &Path, installed: &[PathBuf], refused: impl Fn(&str, &str, &Path) -> bool) -> Vec<PathBuf> {
     let Ok(engine) = root.join("workflow").canonicalize() else { return Vec::new() };
     let socket = engine.join("h.sock");
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    let mut refused: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|path| {
+    let mut found: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|path| {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
         let agent = if name.starts_with("workflow-claude-hooks") { "claude" }
             else if name.starts_with("workflow-codex-hooks") { "codex" } else { return false };
@@ -155,10 +178,10 @@ pub(crate) fn moved_runner_refuses_with(root: &Path, cli: &str, link: Option<&Pa
         let named = runs(&text, &socket);
         named.is_some_and(|named| Path::new(&named).is_file()
             && native_completion_targets_for(&text, agent, &socket, &named, installed))
-            && !native_completion_targets_for(&after_the_move(&text, &socket, link, cli), agent, &socket, cli, installed)
+            && refused(&text, agent, &socket)
     }).collect();
-    refused.sort();
-    refused
+    found.sort();
+    found
 }
 
 /// `text` as it reads once the move has pointed `link` at `cli`: every command of ours that reports to `socket` through

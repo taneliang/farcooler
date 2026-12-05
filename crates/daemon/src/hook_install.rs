@@ -315,7 +315,7 @@ pub fn holds_only_ours(text: &str, socket: &Path) -> bool {
 
 mod native_host;
 pub(crate) use native_host::{native_completion_targets, native_codex_hooks};
-pub use native_host::moved_runner_refuses;
+pub use native_host::{moved_runner_refuses, undone_runner_refuses};
 mod cli_path;
 pub(crate) use cli_path::binary_path;
 #[cfg(test)]
