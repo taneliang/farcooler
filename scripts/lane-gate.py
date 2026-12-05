@@ -57,7 +57,7 @@ is 20 or more.
 
 A change under services/web, crates/web or crates/client also runs CI's
 csp-check walks (ov-1508): the fake daemon one, the join walk and the two-runner
-workday, and its sleep-check (ov-1530). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
+workday, its sleep-check (ov-1530) and the local core workday (ov-1642). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
 Chromium and a committed tree, and their canary daemon builds in target/web-walks.
 Every web run also checks the Engine view (ov-1532): a daemon test writes the
 page, and engine-check.mjs drives it in Chromium.
@@ -130,11 +130,11 @@ WEB_STABLE_BUNDLE = r"ci-web-bundle-and-browsers\.sh"
 WEB_LINUX_ONLY = re.compile(
     rf"{WEB_STABLE_BUNDLE}|gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
 )
-# The web job's csp-check walks, its sleep-check (ov-1530), the runner connect walk that runs the
-# farcooler they build (ov-1621) and what only they need (ov-1508). They match
-# WEB_LINUX_ONLY by name and run here anyway; landing_policy.web_walks leaves
+# The web job's csp-check walks, its sleep-check (ov-1530), the local core workday (ov-1642) and runner
+# connect walk (ov-1621) that run the farcooler they build, and what only they need (ov-1508). Those that
+# match WEB_LINUX_ONLY by name run here anyway; landing_policy.web_walks leaves
 # them to CI when the change touches nothing they walk.
-WEB_WALK = re.compile(r"test/browser/(csp|sleep)-check\.mjs|test/e2e/connect-walk\.mjs|--example fake_daemon|\./build\.sh --channel canary --build")
+WEB_WALK = re.compile(r"test/browser/(csp|sleep)-check\.mjs|test/browser/local-workday\.mjs|test/e2e/connect-walk\.mjs|--example fake_daemon|\./build\.sh --channel canary --build")
 
 
 class Step:
@@ -1651,7 +1651,7 @@ def _self_test():
 
     walk_commands = ("--tunnel-delay 100", "sleep-check.mjs --fake-daemon", "csp-check.mjs --join", '--workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"',
                      "--example fake_daemon", "./build.sh --channel canary --build", "test-module.sh --bundle",
-                     "test/e2e/connect-walk.mjs --cli")
+                     "test/e2e/connect-walk.mjs --cli", "test/browser/local-workday.mjs")
     for path in ("services/web/src/client/app.ts", "crates/web/src/lib.rs", "crates/client/src/lib.rs"):
         walked = web_plan("docs/a.md", path)
         expect(f"{path} runs both CI walks and what they need",
@@ -1675,6 +1675,12 @@ def _self_test():
     expect("the connect walk runs the farcooler the workday walk built, after it",
            [(s.run.startswith('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'),
              walked.index(s) > walked.index(workday[0])) for s in connect], [(True, True)])
+    # The local core workday loads dist/ and runs the same binaries (ov-1642).
+    local = running(walked, "test/browser/local-workday.mjs")
+    dist_at = next(i for i, s in enumerate(walked) if not s.skip and "./build.sh --channel canary --build" in s.run)
+    expect("the local core workday runs after dist/ and the workday walk's binaries, from their target",
+           [(s.run.startswith('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'),
+             walked.index(s) > max(dist_at, walked.index(workday[0]))) for s in local], [(True, True)])
     expect("the walk finds the fake daemon wherever cargo put it",
            [s.run.count("${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon")
             for text in ("--tunnel-delay 100", "sleep-check.mjs --fake-daemon") for s in running(walked, text)], [1, 1])

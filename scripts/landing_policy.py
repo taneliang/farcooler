@@ -293,11 +293,13 @@ def web_walks(steps, files):
     dist = next(i for i, s in enumerate(steps) if s.walk and "./build.sh --channel canary --build" in s.run)
     steps.insert(dist, module)
     for step in steps:
-        if step.walk and ("--example web_workday_runner" in step.run or "connect-walk.mjs" in step.run):
+        if step.walk and any(name in step.run for name in
+                             ("--example web_workday_runner", "local-workday.mjs", "connect-walk.mjs")):
             # It builds a canary farcooler and farcoolerd. In the shared target
             # those would replace the binaries the Rust job's tests spawn,
-            # while both families run (ov-1185). The connect walk runs that
-            # farcooler, so it looks in the same place (ov-1621).
+            # while both families run (ov-1185). The local core workday and the
+            # connect walk run that farcooler, so they look in the same place
+            # (ov-1621, ov-1642).
             step.run = ('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'
                         + step.run)
 

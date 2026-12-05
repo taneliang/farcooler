@@ -31,7 +31,8 @@ VARIANTS = (("with the browser walks", "services/web/x"), ("without the browser 
 SCRIPT = re.compile(r"(?<![\w/.-])(?:test|scripts)/[\w/.-]+\.mjs")
 NEEDS = {
     "wasm": re.compile(r"""process\.env(?:\.WEB_WASM_DIR\b|\[['"]WEB_WASM_DIR['"]\])|\{[^{}]*\bWEB_WASM_DIR\b[^{}]*\}\s*=\s*process\.env\b"""),
-    "dist": re.compile(r"\b(?:join|resolve)\(dist,|\$\{dist\}/"),
+    # A path under dist, or 'dist' itself as the default a script resolves and hands on (ov-1642).
+    "dist": re.compile(r"""\b(?:join|resolve)\(dist,|\$\{dist\}/|(?:\?\?|:|\bresolve\()\s*['"]dist['"]"""),
 }
 # services/web/build.sh, which writes dist/; crates/web/build.sh builds only the module.
 DIST_BUILD = re.compile(r"(?<![\w/.])\./build\.sh --channel ")
@@ -128,6 +129,10 @@ def self_test():
     run("... or spelling it in a template", "readFileSync(`${dist}/version.json`)\n", [(no_walks, "dist/")])
     # With the walks, their canary build has written dist/ before this step.
     run("a check reading dist/ where no walk builds it", dist, [(no_walks, "dist/")])
+    # local-workday.mjs only hands the directory to farcooler web, and slipped past (ov-1642).
+    run("... or defaulting a flag to it and handing it on", "const dist = resolve(flag('--dist') ?? 'dist')\n", [(no_walks, "dist/")])
+    run("... or resolving it outright", "serve(resolve('dist'))\n", [(no_walks, "dist/")])
+    run("... or choosing it when no flag is given", "const dist = resolve(at >= 0 ? args[at + 1] : 'dist')\n", [(no_walks, "dist/")])
     run("a check that needs neither", plain, [])
     # Left to CI by name: the same dist reader, listed in WEB_LINUX_ONLY.
     kept = lane.WEB_LINUX_ONLY
@@ -137,7 +142,7 @@ def self_test():
     finally:
         lane.WEB_LINUX_ONLY = kept
     # Reading nothing would pass every plan: the real readers must be seen.
-    for script, need in (("chat-check", "wasm"), ("pins-check", "dist")):
+    for script, need in (("chat-check", "wasm"), ("pins-check", "dist"), ("local-workday", "dist")):
         seen = needs((ROOT / f"services/web/test/browser/{script}.mjs").read_text())
         if need not in seen:
             failures.append(f"{script} was not seen to need {need}: {seen}")
