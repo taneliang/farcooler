@@ -22,6 +22,8 @@ mod agent_rows;
 mod conversation_check;
 mod app_update;
 mod browser;
+mod local_web;
+mod local_web_store;
 mod join;
 mod daemon_link;
 mod hook;
@@ -306,6 +308,11 @@ enum Command {
     Client(clients::ClientCmd),
     /// Grant a browser control on this runner from an existing SSH login.
     EnrollBrowser(browser::Args),
+    /// Open this computer's own core in your browser, with no account.
+    ///
+    /// Serves the web client on 127.0.0.1 only and opens it. Keep it running
+    /// while you use it; run it again to open another browser.
+    Web(local_web::Args),
     /// Add this runner to your browser and account, from a terminal here.
     ///
     /// The browser's Add Runner screen shows the whole command. It's also how
@@ -1195,6 +1202,7 @@ async fn run() -> Fallible {
         Command::Events => events(runner).await,
         Command::Push(c) => push(runner, c).await,
         Command::EnrollBrowser(args) => browser::enroll(runner, args).await,
+        Command::Web(args) => local_web::web(runner, args).await,
         Command::Join(args) => join::join(runner, args).await,
         Command::Client(c) => clients::client(runner, c, cli.json).await,
         Command::RunnerCmd(RunnerCmd::Install { target, from }) => {

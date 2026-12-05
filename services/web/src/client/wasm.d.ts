@@ -78,6 +78,15 @@ declare module 'fc-web' {
   export function fingerprint(publicKey: string): string | undefined
   /// `{priv, pub}` as JSON, or '' for a seed that isn't 32 bytes.
   export function nodeKeyFromSeed(seed: Uint8Array): string
+  /// This computer's own core through `farcooler web` (local.ts, ov-1471):
+  /// `conn` is the first WebSocket to the bridge, `open` another for each
+  /// channel after it. No SSH and no passkey; `onLost` is `connect`'s.
+  export function connectLocal(
+    conn: import('./tunnel').TunnelConn,
+    open: () => Promise<import('./tunnel').TunnelConn>,
+    onLost: (cause: string, idleMs: number) => void,
+    writerKey?: string,
+  ): Promise<WebRunner>
   export function connect(
     conn: import('./tunnel').TunnelConn,
     hostKey: string,

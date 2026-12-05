@@ -187,6 +187,24 @@ impl Runner {
         on_lost: impl FnOnce() + 'static,
     ) -> Result<Runner, WebError> {
         let session = Rc::new(Session::over_ssh(conn, CLIENT_NAME, writer_instance).await?);
+        Ok(Self::watch(session, link, on_lost))
+    }
+
+    /// Start the control session on a local core through its loopback bridge
+    /// (ov-1471), watched as `start_watched` watches a tunnel. Every channel
+    /// `local` opens is tapped by `link`, as every SSH channel rides the one
+    /// tapped stream.
+    pub async fn start_local(
+        local: crate::local::LocalLink,
+        link: Arc<Link>,
+        writer_instance: Option<Uuid>,
+        on_lost: impl FnOnce() + 'static,
+    ) -> Result<Runner, WebError> {
+        let session = Rc::new(Session::over_exec(Box::new(local), CLIENT_NAME, writer_instance).await?);
+        Ok(Self::watch(session, link, on_lost))
+    }
+
+    fn watch(session: Rc<Session>, link: Arc<Link>, on_lost: impl FnOnce() + 'static) -> Runner {
         let (stop, stopped) = futures::channel::oneshot::channel::<()>();
         let (watched, watching) = (session.clone(), link.clone());
         spawn(async move {
@@ -213,7 +231,7 @@ impl Runner {
                 on_lost();
             }
         });
-        Ok(Self::with_session(session, Some(link), Some(stop)))
+        Self::with_session(session, Some(link), Some(stop))
     }
 
     fn with_session(

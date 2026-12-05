@@ -14,6 +14,8 @@ export function connectFailure(word: string, runner: string): string {
       return `${runner} doesn’t recognize this browser’s key. To get back in, use Add Runner and run its command on ${runner}.`
     case 'no_answer':
       return `${runner} didn’t answer. Check that it’s on and online, then try again.`
+    case 'core_offline':
+      return `Far Cooler isn’t serving ${runner} right now. Run farcooler web on ${runner}, then try again.` // platform copy: the local bridge (ov-1471)
     case 'runner_offline':
       return `${runner} isn’t connected to your account right now. Check that it’s on and online and that Far Cooler is running on it, then try again.`
     case 'signaling':

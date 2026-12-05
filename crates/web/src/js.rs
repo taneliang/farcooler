@@ -459,6 +459,37 @@ pub async fn connect(
     Ok(WebRunner(std::rc::Rc::new(runner)))
 }
 
+/// Start the control session on this computer's own core, served by
+/// `farcooler web` (ov-1471): `conn` is a WebSocket the page dialed to the
+/// bridge, shaped as a tunnel connection is, and `open()` answers a promise
+/// of another for each channel the session opens next (a pane's stream).
+/// There is no SSH and no passkey: the bridge admitted the page's session
+/// token at each WebSocket's upgrade. `on_lost` is `connect`'s.
+#[wasm_bindgen(js_name = connectLocal)]
+pub async fn connect_local(conn: JsValue, open: Function, on_lost: Function, writer_key: Option<String>) -> Result<WebRunner, JsValue> {
+    let clock: std::sync::Arc<dyn crate::liveness::Clock> = std::sync::Arc::new(PageClock);
+    let link = Link::new(clock.clone(), Liveness::TUNNEL);
+    let first = bridge(conn)?;
+    let opener = move || {
+        let open = open.clone();
+        async move {
+            let promise = open.call0(&JsValue::NULL).map_err(|_| "the page could not open a channel".to_string())?;
+            let conn = JsFuture::from(Promise::from(promise)).await.map_err(|e| e.as_string().unwrap_or_else(|| "closed".into()))?;
+            bridge(conn).map_err(|_| "not a connection".to_string())
+        }
+    };
+    let local = crate::local::local_link(Some(first), opener, link.clone());
+    let writer_instance = writer_key.and_then(|key| Uuid::parse_str(&key).ok());
+    let watched = link.clone();
+    let budget = handshake::Budget::new(clock, handshake::HANDSHAKE);
+    let starting = Runner::start_local(local, link, writer_instance, move || {
+        let (cause, idle_ms) = watched.ended().map_or(("", 0), |e| (e.cause, e.idle_ms));
+        let _ = on_lost.call2(&JsValue::NULL, &cause.into(), &(idle_ms as f64).into());
+    });
+    let runner = budget.run(starting).await.unwrap_or(Err(WebError::NoAnswer)).map_err(web_failure)?;
+    Ok(WebRunner(std::rc::Rc::new(runner)))
+}
+
 #[wasm_bindgen]
 impl WebRunner {
     /// The devices that may log in here, as `[{clientId, label, here}]`.

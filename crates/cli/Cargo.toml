@@ -38,6 +38,12 @@ serde_json.workspace = true
 thiserror.workspace = true
 # `plan lane pr-body --apply`: an exclusive, private file for `gh pr edit --body-file`.
 tempfile = "3"
+# `farcooler web` (ov-1471): the loopback bridge's request heads, its
+# WebSocket framing and its token digests. All three already in the lock.
+httparse = "1"
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+futures = "0.3"
+sha2 = "0.10"
 # `runner install` reads the target's sshd host keys to tell whether it is this computer, before
 # it makes a first-key code (ov-988); tests also check a printed proof the way the relay does.
 # Same version and features as the daemon, so it is one copy of the crate.

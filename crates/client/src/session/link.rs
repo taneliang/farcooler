@@ -155,6 +155,18 @@ impl Session {
         Self::over_link(Box::new(connection), client_name, writer_instance, true).await
     }
 
+    /// Start a daemon session over channels some other link opens: the local
+    /// web client's loopback bridge, which splices each to the daemon's own
+    /// socket (ov-1471). Everything after the connect is `over_ssh`'s.
+    pub async fn over_exec(
+        link: Box<dyn ssh::Exec>,
+        client_name: &'static str,
+        writer_instance: Option<uuid::Uuid>,
+    ) -> Result<Self, SessionError> {
+        let writer_instance = writer_instance.map(|id| bytes::Bytes::copy_from_slice(id.as_bytes())).unwrap_or_default();
+        Self::over_link(link, client_name, writer_instance, true).await
+    }
+
     async fn over_link(
         link: Box<dyn ssh::Exec>,
         client_name: &'static str,

@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -73,6 +73,7 @@ import { StartWatch } from './start'
 import { dial, type RunnerConn } from './tunnel'
 import { RunnerDialer } from './runner-dial'
 import type { Session } from './session'
+import { localLabel, localSession, localSessionFor, openWire, type Socket } from './local'
 import { vouch as vouchFor } from './vouch'
 import { b64url, deriveKeys, fromB64url, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
 
@@ -673,7 +674,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const reconnector = new Reconnector<WebRunner, RunnerConn>({
     dial: () => session.dialer.dial(target),
     discard: (conn, why) => conn.close(why),
-    connect: (conn, onLost) => connect(conn, target.host_key, target.user, session.keyLine, signIn(session, target.label), onLost, writerKey),
+    connect: (conn, onLost) => session.local
+      ? connectLocal(conn, session.local.open, onLost, writerKey)
+      : connect(conn, target.host_key, target.user, session.keyLine, signIn(session, target.label), onLost, writerKey),
     resume: async next => {
       await panes?.resume(next)
       await screen?.refresh()
@@ -780,7 +783,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     devices: () => devices.open(),
   })
   $('side-unenrolled').hidden = true
-  void listUnenrolled(session).then(listed => {
+  if (!session.local) void listUnenrolled(session).then(listed => {
     if ($('work').hidden) return
     $('side-unenrolled').hidden = !listed?.length
     drawUnenrolled($('side-unenrolled-list'), listed ?? [], toAddRunner, Date.now())
@@ -1369,6 +1372,8 @@ async function start(watch: StartWatch): Promise<void> {
   loading.catch(() => {})
   useNeedsYouPresenter(needsYouView)
   useConversationWords(planView)
+  const local = localLabel(document)
+  if (local !== null) return await startLocal(watch, local, loading)
 
   // Which account is signed in decides which device this browser may use, so
   // nothing starts without it.
@@ -1433,6 +1438,26 @@ async function start(watch: StartWatch): Promise<void> {
   else if (!device.passkey) passkeyScreen(session, migrated)
   else if (device.runners?.length) void work(session)
   else void firstScreen(session)
+}
+
+/// This computer's own core, from a page `farcooler web` served (local.ts).
+async function startLocal(watch: StartWatch, label: string, loading: Promise<unknown>): Promise<void> {
+  for (const id of ['show-account', 'show-saved-copies', 'sign-out-form']) $(id).hidden = true
+  watch.at('load')
+  const token = await localSession({ fetch: (url, init) => fetch(url, init), storage: localStorage, location, replace: url => history.replaceState(history.state, '', url) })
+  try {
+    await loading
+  } catch {
+    watch.done()
+    return status('Far Cooler couldn’t start in this browser', 'Reload the page to try again.', reload)
+  }
+  watch.done()
+  if (!token) return status('Open Far Cooler from your terminal', `Run farcooler web on ${label}. It opens Far Cooler in your browser.`)
+  const wire = `ws://${location.host}/wire`
+  const session = localSessionFor(label, () => openWire(wire, token, (url, protocols) => new WebSocket(url, protocols) as unknown as Socket))
+  signedIn = session
+  shell.set({ local: true })
+  void connectTo(session, session.device.runners![0])
 }
 
 void boot()

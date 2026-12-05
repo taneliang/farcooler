@@ -33,6 +33,9 @@ export interface ShellState {
   runner: { id: string; label: string; health: string; runtime: string }
   /// Every runner this browser holds, for switching. One runner: no switcher.
   runners: Choice[]
+  /// This computer's own core (`farcooler web`): no runners to add or devices
+  /// to list.
+  local: boolean
   /// The workspaces on the runner, each labeled with what waits in it.
   spaces: Choice[]
   space: string | null
@@ -70,6 +73,7 @@ export const INITIAL: ShellState = {
   screen: 'status',
   runner: { id: '', label: '', health: '', runtime: '' },
   runners: [],
+  local: false,
   spaces: [],
   space: null,
   repository: '',
@@ -134,7 +138,7 @@ export class ShellStore {
   /// nothing but the screen and the runner's connection kept.
   reset(): void {
     this.handlers = NOTHING
-    this.set({ ...INITIAL, screen: this.state.screen, runner: this.state.runner, linkLost: this.state.linkLost })
+    this.set({ ...INITIAL, screen: this.state.screen, runner: this.state.runner, linkLost: this.state.linkLost, local: this.state.local })
   }
 }
 

@@ -533,6 +533,45 @@ impl Streams {
             writer: Box::pin(ChannelWriter { inner, _guard: guard }),
         }
     }
+
+    /// A stream another transport carries: the local web client's
+    /// WebSocket to its loopback bridge (ov-1471), one per channel as SSH
+    /// gives one per exec.
+    ///
+    /// The reader is pumped into the same chunk queue a channel's is, so the
+    /// session reads both alike. Once both halves are dropped the pump stops
+    /// and drops `reader`, which is what closes the far end.
+    pub fn over(
+        reader: impl AsyncRead + Unpin + Send + 'static,
+        writer: std::pin::Pin<Box<dyn AsyncWrite + Send>>,
+    ) -> Self {
+        use tokio::io::AsyncReadExt;
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (closed, mut closing) = tokio::sync::oneshot::channel::<()>();
+        let guard: ChannelGuard = Arc::new(closed);
+        let mut reader = reader;
+        farcooler_transport::rt::spawn(async move {
+            let mut buf = vec![0u8; 1 << 15];
+            loop {
+                let read = tokio::select! {
+                    _ = &mut closing => break,
+                    read = reader.read(&mut buf) => read,
+                };
+                match read {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Self {
+            reader: ChannelReader::new(rx, guard.clone()),
+            writer: Box::pin(ChannelWriter { inner: writer, _guard: guard }),
+        }
+    }
 }
 
 /// The channel's write half, holding its end of the channel open.

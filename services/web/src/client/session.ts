@@ -4,6 +4,7 @@
 import type { Device } from './device'
 import type { PinRecord } from './pins'
 import type { RunnerDialer } from './runner-dial'
+import type { RunnerConn } from './tunnel'
 import type { Vault } from './vault'
 
 export interface Session {
@@ -31,4 +32,7 @@ export interface Session {
   /// ones aside. A new passkey may replace one of these without this page
   /// knowing its id, so the screen says so first (ov-1596).
   passkeyDevices: number
+  /// This computer's own core, served by `farcooler web` (local.ts, ov-1471):
+  /// how to open one more channel to it. Absent on the hosted page.
+  local?: { open(): Promise<RunnerConn> }
 }
