@@ -19,6 +19,18 @@
 //!   token. A token is had only by trading a single-use launch token, which
 //!   this command prints and opens for the person who ran it. Tokens are kept
 //!   hashed, in a `0600` file beside the daemon's socket.
+//! - **The origin is only ours while we hold the port.** While no bridge
+//!   holds it, another OS user can, and serve their own page on this same
+//!   origin: it reads whatever the page kept in storage, and can register a
+//!   service worker there. So:
+//!   - every token dies with the run that gave it (local_web_store.rs), and a
+//!     token read during an outage opens nothing on the next run;
+//!   - each run serves on a port no earlier run served on, so no page ever
+//!     kept anything, and no squatter ever planted a worker, on its origin;
+//!   - a second `farcooler web` mints a launch link for a running bridge only
+//!     once that bridge proves it holds the run's secret, which is in the
+//!     `0700` runtime directory and no other user can read. A server that
+//!     can't is never sent a launch token or opened in the browser.
 //!
 //! A session is the owner's: the daemon admits the bridge's socket connection
 //! as it admits the CLI's, so the page holds what a terminal here holds.
@@ -43,9 +55,6 @@ const MAX_BODY: usize = 4 * 1024;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The loopback port to serve on. 0 picks a free one.
-    #[arg(long)]
-    port: Option<u16>,
     /// The built web client: services/web's dist folder.
     #[arg(long)]
     assets: Option<PathBuf>,
@@ -54,16 +63,8 @@ pub struct Args {
     no_open: bool,
 }
 
-/// Each channel's own port, so a canary and a stable bridge can both run.
-pub fn default_port() -> u16 {
-    use farcooler_protocol::Channel;
-    match farcooler_protocol::CHANNEL {
-        Channel::Stable => 47_820,
-        Channel::Preview => 47_821,
-        Channel::Canary => 47_822,
-        Channel::Local => 47_823,
-    }
-}
+/// How many free ports to try for one no earlier run served on.
+const PORT_TRIES: usize = 64;
 
 /// What the bridge serves, and to whom.
 pub struct Bridge {
@@ -73,8 +74,8 @@ pub struct Bridge {
     pub label: String,
     pub socket: PathBuf,
     pub store: SessionStore,
-    /// Names this core, so a second `farcooler web` knows its own bridge.
-    pub home: String,
+    /// This run's secret, which `/local/hello` proves it holds.
+    pub secret: String,
 }
 
 /// The shell's three named files, from the build's version.json.
@@ -149,6 +150,12 @@ pub fn local_index(html: &str, label: &str) -> Option<String> {
     Some(format!("{}<meta name=\"farcooler-local\" content=\"{escaped}\">{}", &html[..at], &html[at..]))
 }
 
+/// What `/local/hello` answers for `nonce`: proof of the run's secret that
+/// doesn't give the secret away.
+pub fn proof(secret: &str, nonce: &str) -> String {
+    hex_digest(format!("farcooler-web hello {secret} {nonce}").as_bytes())
+}
+
 /// The address the person opens: the page, with a launch token in its
 /// fragment, which never reaches a server's log or a Referer.
 pub fn launch_url(port: u16, token: &str) -> String {
@@ -167,27 +174,20 @@ pub async fn web(remote: Option<&str>, args: Args) -> Fallible {
         .map_err(|e| format!("Can’t read the web client in {}: {e}", assets.display()))?;
     let files = shell_files(&version).ok_or("The web client’s version.json doesn’t name its files.")?;
     let runtime = farcooler_daemon_contracts::paths::ensure_runtime_dir()?;
-    let home = hex_digest(runtime.display().to_string().as_bytes())[..16].to_string();
     let store = SessionStore::new(runtime.join("web-sessions.json"));
-    let wanted = args.port.unwrap_or_else(default_port);
 
-    let listener = match TcpListener::bind(("127.0.0.1", wanted)).await {
-        Ok(listener) => listener,
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && wanted != 0 => {
-            if hello(wanted).await.as_deref() == Some(home.as_str()) {
-                let url = launch_url(wanted, &store.mint_launch()?);
-                eprintln!("Far Cooler is already open on this computer.");
-                println!("{url}");
-                if !args.no_open {
-                    open_browser(&url);
-                }
-                return Ok(());
-            }
-            return Err(format!("Port {wanted} is in use. Run farcooler web --port with another port.").into());
+    if let Some(port) = running_bridge(&store).await {
+        let url = launch_url(port, &store.mint_launch()?);
+        eprintln!("Far Cooler is already open on this computer.");
+        println!("{url}");
+        if !args.no_open {
+            open_browser(&url);
         }
-        Err(e) => return Err(format!("Can’t listen on 127.0.0.1:{wanted}: {e}").into()),
-    };
+        return Ok(());
+    }
+    let listener = unserved_listener(&store).await?;
     let port = listener.local_addr()?.port();
+    let secret = store.begin(port)?;
 
     // The core first, so the page's first channel finds it.
     drop(crate::daemon_link::connect().await?);
@@ -198,7 +198,7 @@ pub async fn web(remote: Option<&str>, args: Args) -> Fallible {
         label: host_label(),
         socket: farcooler_daemon_contracts::paths::socket_path()?,
         store,
-        home,
+        secret,
     });
     let url = launch_url(port, &bridge.store.mint_launch()?);
     eprintln!("Far Cooler is open at http://127.0.0.1:{port}. Keep this running while you use it.");
@@ -206,6 +206,7 @@ pub async fn web(remote: Option<&str>, args: Args) -> Fallible {
     if !args.no_open {
         open_browser(&url);
     }
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {
             accepted = listener.accept() => {
@@ -215,9 +216,36 @@ pub async fn web(remote: Option<&str>, args: Args) -> Fallible {
                     let _ = handle(bridge, stream).await;
                 });
             }
-            _ = tokio::signal::ctrl_c() => return Ok(()),
+            _ = tokio::signal::ctrl_c() => break,
+            _ = terminate.recv() => break,
         }
     }
+    // The port is anyone's from here, so nothing this run gave opens anything.
+    // A run that dies without this is ended by the next one's begin.
+    drop(listener);
+    bridge.store.end(&bridge.secret)?;
+    Ok(())
+}
+
+/// The port of this core's bridge, if one is running and proves it: a server
+/// on the port the store names that can't answer for the run's secret is
+/// someone else's, and is never sent a launch token.
+pub async fn running_bridge(store: &SessionStore) -> Option<u16> {
+    let run = store.running()?;
+    hello(run.port, &run.secret).await.then_some(run.port)
+}
+
+/// A loopback listener on a free port no earlier run served on.
+async fn unserved_listener(store: &SessionStore) -> Result<TcpListener, Box<dyn std::error::Error>> {
+    for _ in 0..PORT_TRIES {
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .map_err(|e| format!("Can’t listen on 127.0.0.1: {e}"))?;
+        if !store.served_on(listener.local_addr()?.port()) {
+            return Ok(listener);
+        }
+    }
+    Err("Can’t find a free port on 127.0.0.1 that Far Cooler hasn’t used before.".into())
 }
 
 /// The installed web client: `share/farcooler-web` beside this binary's
@@ -267,20 +295,29 @@ fn open_browser(url: &str) {
     eprintln!("Open the address above in your browser.");
 }
 
-/// The `home` a bridge already on `port` answers, if one does.
-async fn hello(port: u16) -> Option<String> {
+/// Whether the server on `port` is the bridge holding `secret`: it answers a
+/// fresh nonce with [`proof`] of the secret.
+pub async fn hello(port: u16, secret: &str) -> bool {
+    let Ok(nonce) = crate::local_web_store::new_token() else { return false };
     let work = async {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
-        let ask = format!("GET /local/hello HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        let ask = format!("GET /local/hello?nonce={nonce} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
         stream.write_all(ask.as_bytes()).await.ok()?;
         let mut answer = Vec::new();
-        stream.read_to_end(&mut answer).await.ok()?;
+        (&mut stream).take(MAX_BODY as u64).read_to_end(&mut answer).await.ok()?;
         let text = String::from_utf8_lossy(&answer);
         let body = text.split("\r\n\r\n").nth(1)?;
         let json: serde_json::Value = serde_json::from_str(body).ok()?;
-        (json["app"] == "farcooler-web").then(|| json["home"].as_str().map(str::to_string))?
+        json["proof"].as_str().map(str::to_string)
     };
-    tokio::time::timeout(Duration::from_secs(2), work).await.ok()?
+    let answered = tokio::time::timeout(Duration::from_secs(2), work).await.ok().flatten();
+    answered.is_some_and(|p| p == proof(secret, &nonce))
+}
+
+/// The nonce a `/local/hello` asks to be answered for.
+fn hello_nonce(path: &str) -> Option<&str> {
+    let nonce = path.strip_prefix("/local/hello?nonce=")?;
+    ((32..=128).contains(&nonce.len()) && nonce.bytes().all(|b| b.is_ascii_hexdigit())).then_some(nonce)
 }
 
 /// One parsed request head.
@@ -321,6 +358,8 @@ pub enum Verdict {
     WrongHost,
     /// `localhost`: the same page at the one origin the page's storage is in.
     Redirect(String),
+    /// A request target that isn't a path: absolute-form, or `*`.
+    NotAPath,
     /// A WebSocket or a POST from another origin.
     WrongOrigin,
     Allowed,
@@ -328,6 +367,11 @@ pub enum Verdict {
 
 pub fn judge(head: &Head, port: u16) -> Verdict {
     let origin = format!("http://127.0.0.1:{port}");
+    // A redirect's Location is this origin and the target: one that doesn't
+    // start with `/` could name another host (`@evil.example/`).
+    if !head.path.starts_with('/') {
+        return Verdict::NotAPath;
+    }
     match head.header("host") {
         Some(host) if host == format!("127.0.0.1:{port}") => {}
         Some(host) if host == format!("localhost:{port}") && head.method == "GET" && head.header("upgrade").is_none() => {
@@ -378,6 +422,7 @@ async fn handle(bridge: Arc<Bridge>, mut stream: TcpStream) -> std::io::Result<(
     let rest = buf[used..].to_vec();
 
     match judge(&head, bridge.port) {
+        Verdict::NotAPath => return respond(&mut stream, 400, &[], b"").await,
         Verdict::WrongHost => return respond(&mut stream, 421, &[], b"").await,
         Verdict::WrongOrigin => return respond(&mut stream, 403, &[], b"").await,
         Verdict::Redirect(to) => return respond(&mut stream, 308, &[("location", &to)], b"").await,
@@ -392,10 +437,13 @@ async fn handle(bridge: Arc<Bridge>, mut stream: TcpStream) -> std::io::Result<(
             eprintln!("farcooler web: the page reported a policy violation: {}", String::from_utf8_lossy(&body));
             respond(&mut stream, 204, &[], b"").await
         }
-        ("GET", "/local/hello") => {
-            let body = serde_json::json!({ "app": "farcooler-web", "home": bridge.home }).to_string();
-            respond(&mut stream, 200, &[("content-type", "application/json"), ("cache-control", "no-store")], body.as_bytes()).await
-        }
+        ("GET", "/local/hello") => match hello_nonce(&head.path) {
+            Some(nonce) => {
+                let body = serde_json::json!({ "app": "farcooler-web", "proof": proof(&bridge.secret, nonce) }).to_string();
+                respond(&mut stream, 200, &[("content-type", "application/json"), ("cache-control", "no-store")], body.as_bytes()).await
+            }
+            None => respond(&mut stream, 400, &[], b"").await,
+        },
         ("GET" | "HEAD", "/") => {
             let origin = format!("http://127.0.0.1:{}", bridge.port);
             let html = std::fs::read_to_string(bridge.assets.join("index.html")).ok().and_then(|h| local_index(&h, &bridge.label));

@@ -15,7 +15,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'no_answer':
       return `${runner} didn’t answer. Check that it’s on and online, then try again.`
     case 'core_offline':
-      return `Far Cooler isn’t serving ${runner} right now. Run farcooler web on ${runner}, then try again.` // platform copy: the local bridge (ov-1471)
+      return `Far Cooler isn’t serving ${runner} on this page anymore. Run farcooler web on ${runner} to open it again.` // platform copy: the local bridge (ov-1471)
     case 'runner_offline':
       return `${runner} isn’t connected to your account right now. Check that it’s on and online and that Far Cooler is running on it, then try again.`
     case 'signaling':

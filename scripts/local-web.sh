@@ -14,7 +14,7 @@
 # and runs `farcooler-canary web`, which starts the core and serves the client
 # on 127.0.0.1 only, with no account. Later, `farcooler-canary web` alone opens
 # it again. Arguments after the script's own go to `farcooler-canary web`
-# (`--port`, `--no-open`).
+# (`--no-open`, `--assets`).
 #
 # Needs: a clean checkout, rustup's cargo, Node with npm, tmux, git, and
 # binaryen's wasm-opt (`brew install binaryen`, `apt install binaryen`). The

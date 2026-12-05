@@ -539,8 +539,11 @@ impl Streams {
     /// gives one per exec.
     ///
     /// The reader is pumped into the same chunk queue a channel's is, so the
-    /// session reads both alike. Once both halves are dropped the pump stops
-    /// and drops `reader`, which is what closes the far end.
+    /// session reads both alike. That queue is unbounded, so there is no
+    /// backpressure: the pump reads as fast as the far end sends, and a
+    /// session that stops reading holds what arrives in memory, as it does
+    /// for an SSH channel. Once both halves are dropped the pump stops and
+    /// drops `reader`, which is what closes the far end.
     pub fn over(
         reader: impl AsyncRead + Unpin + Send + 'static,
         writer: std::pin::Pin<Box<dyn AsyncWrite + Send>>,

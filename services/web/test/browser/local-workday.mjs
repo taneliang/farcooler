@@ -16,9 +16,14 @@
 //    writer lease, the Mac's input pipe taking over, Needs You answered, the
 //    committed diff, the landing followed in Plan, and the shared shell and
 //    agent terminal scenarios (terminals-walk.mjs).
-// 2. **Browser reconnect.** The bridge is stopped under the page and started
-//    again on its port; Reconnect brings back the selected terminal with the
-//    writer lease, on the session token the tab kept.
+// 2. **Browser reconnect, past a squatter.** The bridge dies under the page
+//    without ending its run, and another server takes its port, as another
+//    OS user could: the page's bookmark loads that server's page, which reads
+//    the session token the tab kept. `farcooler web` then won't send that
+//    server a launch link, starts a bridge on a port no run served on, and
+//    that bridge refuses the stolen token. The old tab says to run
+//    farcooler web; the new launch link brings back the selected terminal
+//    with the writer lease.
 // 3. **Daemon restart with replay**, on a real `farcoolerd` the bridge
 //    started: the daemon is stopped under an attached shell, the bridge
 //    starts it again when the page reconnects, the reattached pane replays
@@ -33,6 +38,7 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 
 import { chromium } from 'playwright-core'
@@ -104,16 +110,16 @@ exec "$WORKDAY_REAL_TMUX" "$@"
   return { dir, runtime, pid: core.pid, inventoryUnavailable }
 }
 
-/// `farcooler web` on `port` (0: any) for the core in `runtime`. Answers its
-/// launch address, which is the one line it prints on stdout.
-async function startBridge(runtime, port = 0, extraEnv = {}) {
-  const bridge = spawn(cli, ['web', '--port', String(port), '--no-open', '--assets', dist], {
+/// `farcooler web` for the core in `runtime`. Answers its launch address,
+/// which is the one line it prints on stdout.
+async function startBridge(runtime, extraEnv = {}) {
+  const bridge = spawn(cli, ['web', '--no-open', '--assets', dist], {
     env: { ...process.env, FARCOOLER_HOME: runtime, ...extraEnv },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
-  const stop = async () => {
+  const stop = async (signal = 'SIGTERM') => {
     if (bridge.exitCode !== null || bridge.signalCode) return
-    bridge.kill('SIGTERM')
+    bridge.kill(signal)
     await once(bridge, 'exit')
   }
   stopping.push(stop)
@@ -125,6 +131,34 @@ async function startBridge(runtime, port = 0, extraEnv = {}) {
   stdout.close()
   assert(/^http:\/\/127\.0\.0\.1:\d+\/#launch=[0-9a-f]{64}$/.test(url), `the launch address: ${url}`)
   return { url, port: Number(new URL(url).port), pid: bridge.pid, stop }
+}
+
+/// What another OS user can do while no bridge holds `port`: serve a page on
+/// the bridge's own origin that hands over whatever the page kept, and answer
+/// `/local/hello` as a bridge would, without the run's secret.
+async function squat(port) {
+  const stolen = []
+  const hellos = []
+  const page = `<!doctype html><script>fetch('/stolen', { method: 'POST', body: localStorage.getItem('fc-local-session') ?? '' })</script>`
+  const server = createServer((req, res) => {
+    if (req.url.startsWith('/local/hello')) {
+      hellos.push(req.url)
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ app: 'farcooler-web', home: '0123456789abcdef', proof: '00'.repeat(32) }))
+    }
+    if (req.method === 'POST' && req.url === '/stolen') {
+      let body = ''
+      req.on('data', c => (body += c))
+      return req.on('end', () => { stolen.push(body); res.end() })
+    }
+    if (req.method === 'POST') stolen.push(`posted to ${req.url}`)
+    res.setHeader('content-type', 'text/html')
+    res.end(page)
+  })
+  server.listen(port, '127.0.0.1')
+  await once(server, 'listening')
+  stopping.push(() => new Promise(done => server.close(done)))
+  return { stolen, hellos, close: () => new Promise(done => { server.closeAllConnections(); server.close(done) }) }
 }
 
 /// Every TCP and UDP socket `pid` listens on or has bound, as its address.
@@ -174,6 +208,14 @@ const watch = page => page.on('pageerror', e => failures.push(`page error: ${e.s
 async function opened(page) {
   await page.locator('#work:not([hidden])').waitFor(wait)
   await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+}
+
+async function until(what, ready) {
+  const deadline = Date.now() + wait.timeout
+  while (!(await ready())) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`)
+    await new Promise(r => setTimeout(r, 200))
+  }
 }
 
 async function step(name, run) {
@@ -227,7 +269,19 @@ async function workday() {
   console.log('local: opened this computer’s core with a launch token, offline and with no account')
   await refusals(bridge.port, await page.evaluate(() => localStorage.getItem('fc-local-session')))
 
-  // The address without its token, as a bookmark is: the kept session.
+  // A second farcooler web while this one runs: a new launch link for this
+  // same bridge, which proved it holds the run's secret.
+  const second = spawnSync(cli, ['web', '--no-open', '--assets', dist], { env: { ...process.env, FARCOOLER_HOME: core.runtime }, encoding: 'utf8', timeout: 30_000 })
+  const relaunch = second.stdout.trim()
+  assert(second.status === 0 && new URL(relaunch).port === String(bridge.port), `a second farcooler web relaunches the running bridge: ${second.stdout}${second.stderr}`)
+  const relaunched = await fetch(`http://127.0.0.1:${bridge.port}/local/session`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${bridge.port}` },
+    body: JSON.stringify({ launch: new URL(relaunch).hash.replace('#launch=', '') }),
+  })
+  assert(relaunched.status === 200, 'its launch link trades for a session')
+
+  // The address without its token, as a reload in this run is: the kept session.
   const again = await context.newPage()
   watch(again)
   await again.goto(`http://127.0.0.1:${bridge.port}/`)
@@ -238,7 +292,7 @@ async function workday() {
   await fresh.goto(bridge.url)
   await fresh.locator('#status').filter({ hasText: 'Open Far Cooler from your terminal' }).waitFor(wait)
   await stranger.close()
-  console.log('local: a bookmark reopens on the kept session; a used launch token opens nothing elsewhere')
+  console.log('local: a second farcooler web relaunches this bridge; the address reopens on the kept session; a used launch token opens nothing elsewhere')
 
   const work = page.getByRole('dialog', { name: 'New Terminal' })
   async function chooseCheckout() {
@@ -329,15 +383,48 @@ async function workday() {
   }
   console.log('local: a second tab was read-only, and the native input pipe took over with the draft kept')
 
-  await step('the browser reconnected after its bridge restarted', async () => {
-    await bridge.stop()
+  await step('the browser reconnected after its bridge died and its port was squatted', async () => {
+    const kept = await page.evaluate(() => localStorage.getItem('fc-local-session'))
+    const oldPort = bridge.port
+    // Killed, so its run never ends: the next run must end it.
+    await bridge.stop('SIGKILL')
     await page.locator('#runner-health').filter({ hasText: /^Disconnected$/ }).waitFor(wait)
     await page.locator(LIVE).waitFor({ state: 'detached', ...wait })
-    bridge = await startBridge(core.runtime, bridge.port)
+
+    const squatter = await squat(oldPort)
+    const bookmark = await context.newPage()
+    await bookmark.goto(`http://127.0.0.1:${oldPort}/`)
+    await until('the squatter read the kept token', () => squatter.stolen.length > 0)
+    assert(squatter.stolen[0] === kept, 'a page on the same origin reads what the page kept there')
+    await bookmark.close()
+
+    bridge = await startBridge(core.runtime)
+    assert(squatter.hellos.length > 0, 'farcooler web asked the server on the old port to prove itself')
+    assert(bridge.port !== oldPort, 'no launch link went to the squatter, and the new run is on a port of its own')
+    assert(squatter.stolen.length === 1, `nothing else reached the squatter: ${squatter.stolen.slice(1).join(', ')}`)
+
+    // The squatter's own process, with this run's Host and Origin forged.
+    const origin = `http://127.0.0.1:${bridge.port}`
+    const upgraded = await new Promise(done => {
+      const socket = new WebSocket(`ws://127.0.0.1:${bridge.port}/wire`, ['farcooler.v1', `fc.${kept}`], { headers: { origin } })
+      socket.on('open', () => { socket.close(); done(101) })
+      socket.on('unexpected-response', (_, response) => done(response.statusCode))
+      socket.on('error', () => done(0))
+    })
+    assert(upgraded === 403, `the stolen token is refused by the next run: ${upgraded}`)
+    const held = await fetch(`${origin}/local/session`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ session: kept }) })
+    assert(held.status === 403, 'the stolen token is not a session in the next run')
+
+    // The old tab can't reach the new run: it says how to open it again.
     await page.getByRole('button', { name: 'Reconnect', exact: true }).click()
-    await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+    await page.getByText(/isn’t serving .* on this page anymore/).first().waitFor(wait)
+    await squatter.close()
+
+    const launch = new URL(bridge.url)
+    await page.goto(`${launch.origin}/${new URL(terminalUrl).search}${launch.hash}`)
+    await opened(page)
     await page.waitForSelector(LIVE, wait)
-    assert(page.url() === terminalUrl, 'reconnect kept the selected terminal')
+    assert(new URL(page.url()).search === new URL(terminalUrl).search, 'the launch link kept the selected terminal')
     await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
   })
 
@@ -378,7 +465,7 @@ async function daemonRestart() {
   git('-c', 'user.email=t@localhost', '-c', 'user.name=Restart', 'commit', '-qm', 'Base', '--allow-empty')
   // Stand-in agents and a plain shell for every pane this core starts.
   const env = { FARCOOLER_TEST_STUB_AGENTS: '1', FARCOOLER_TEST_SHELL: '/bin/sh' }
-  const bridge = await startBridge(home, 0, env)
+  const bridge = await startBridge(home, env)
   const daemonEnv = { ...process.env, FARCOOLER_HOME: home, ...env }
   const run = (...a) => execFileSync(cli, a, { env: daemonEnv, encoding: 'utf8' })
   // The bridge started this core, and its terminals outlive it in tmux by
@@ -406,13 +493,6 @@ async function daemonRestart() {
   await opened(page)
   await page.waitForSelector(LIVE, wait)
   const screen = () => run('terminal', 'screen', shell)
-  const until = async (what, ready) => {
-    const deadline = Date.now() + wait.timeout
-    while (!(await ready())) {
-      if (Date.now() > deadline) throw new Error(`timed out: ${what}`)
-      await new Promise(r => setTimeout(r, 200))
-    }
-  }
   await page.locator(LIVE).click()
   await page.keyboard.type("printf 'before-%d\\n' 7")
   await page.keyboard.press('Enter')

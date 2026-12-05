@@ -17,8 +17,11 @@ import type { RunnerDialer } from './runner-dial'
 import type { Session } from './session'
 import type { RunnerConn } from './tunnel'
 
-/// Where the session token is kept: this origin's storage, which no page on
-/// another port can read.
+/// Where the session token is kept: this origin's storage. A page on this
+/// same origin can read it, and while no bridge holds the port another OS
+/// user can serve one, so the token is good only for the bridge run that gave
+/// it, and each run serves on a port no earlier run did (crates/cli's
+/// local_web.rs).
 export const SESSION_KEY = 'fc-local-session'
 /// The subprotocol the bridge speaks; the token rides beside it.
 export const PROTOCOL = 'farcooler.v1'
@@ -49,7 +52,7 @@ async function ask(deps: SessionDeps, body: Record<string, string>): Promise<str
 }
 
 /// The page's session token: a launch token traded for a new one, or the one
-/// kept from before when the bridge still holds it. Null when neither is.
+/// kept from a reload in this same bridge run. Null when neither is.
 export async function localSession(deps: SessionDeps): Promise<string | null> {
   const launch = /^#launch=([0-9a-f]{16,128})$/.exec(deps.location.hash)?.[1]
   if (launch) {
