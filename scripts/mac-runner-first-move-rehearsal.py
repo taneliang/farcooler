@@ -464,11 +464,6 @@ def rehearse(source, profile, temp, home, feed):
         # opened the app build's database and ran no migration.
         assert int(after["schema"]) == schema
         log(f"SCHEMA: the app's runner and the new build both use schema {schema}; no migration ran")
-        # The standalone runner runs git itself here (ov-1665: its launchd PATH must find git).
-        made = json.loads(run(new_cli, "--json", "worktree", "create", "repo", "git-check", "--branch", "git-check",
-                              "--workspace", "Keep", env=env).stdout)
-        assert made["id"] and "git-check" in run("git", "-C", repo, "worktree", "list", env=env).stdout, made
-        log("The standalone runner ran git: it created worktree git-check")
 
         log("PHASE 6: `runner update` once, from the standalone CLI the move linked")
         assert new_cli.readlink() == release_root / "current/farcooler-canary"
@@ -489,6 +484,12 @@ def rehearse(source, profile, temp, home, feed):
         assert "build 900003 is up to date" in again.stdout, again.stdout + again.stderr
         assert job_pid(job) == updated
         log("A second `runner update` found build 900003 current and left the runner alone")
+        # The standalone runner runs git itself here (ov-1665: its launchd PATH must find git). Last, because the
+        # worktree opens a pane that `survived` would count.
+        made = json.loads(run(new_cli, "--json", "worktree", "create", "repo", "git-check", "--branch", "git-check",
+                              "--workspace", "Keep", env=env).stdout)
+        assert made["id"] and "git-check" in run("git", "-C", repo, "worktree", "list", env=env).stdout, made
+        log("The standalone runner ran git: it created worktree git-check")
         log("PASS")
     except BaseException:
         runner_log = home / "app-runner.log"
