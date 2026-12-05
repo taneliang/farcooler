@@ -1702,6 +1702,17 @@ jobs:
           TMPDIR="$RUNNER_TEMP" node test/browser/csp-check.mjs \
             --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
             --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+      # This computer's own core through `farcooler web` (ov-1471): the same
+      # workday on the bridge's loopback origin with no account and every
+      # off-host request refused, then a bridge restart and a daemon restart
+      # under an attached shell. The binaries are the step above's.
+      - name: Walk a workday on a local core
+        env:
+          FARCOOLER_CHANNEL: canary
+        run: |
+          TMPDIR="$RUNNER_TEMP" node test/browser/local-workday.mjs \
+            --cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler" \
+            --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner"
       # `farcooler runner connect` (ov-1612): the CLI built above, against the
       # real relay under `wrangler dev` over a fresh local D1, with a code typed
       # and confirmed, the y at the runner, --yes and --claim.
