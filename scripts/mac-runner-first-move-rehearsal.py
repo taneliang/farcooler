@@ -284,8 +284,11 @@ def rehearse(source, profile, temp, home, feed):
             assert int(agent_pid.read_text()) == agent
             assert "Keep" in run(old_cli, "--json", "workspace", "list", env=env).stdout
             assert tree["id"] in run(old_cli, "--json", "worktree", "list", env=env).stdout
+            # The runner's hook socket, where every pane's agent hooks report: no daemon deletes another's (ov-1665).
+            with socket.socket(socket.AF_UNIX) as hooks:
+                hooks.connect(str(runtime / "h.sock"))
             log(f"{when}: same tmux panes ({terminals}), agent pid {agent} alive and still writing; "
-                "workspace and worktree listed")
+                "workspace and worktree listed; the hook socket answers")
 
         def untouched(old):
             assert old_answers() == old, "the old runner was disturbed"
@@ -313,6 +316,28 @@ def rehearse(source, profile, temp, home, feed):
         assert code and "Nothing was changed. A failed move couldn't be undone automatically" in output, output
         untouched(old)
         log(f"Refused with the old runner (pid {old}) untouched: no release selected, no plist, app never asked")
+
+        app_build = int(plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleVersion"])
+        if app_build < 6601:
+            log(f"PHASE 1b: app build {app_build} couldn't run the link's hooks after an undo, so the move is refused")
+            code, output = installer("undo would refuse hooks")
+            assert code and "If this move had to be undone, the app's runner couldn't run the hooks" in output, output
+            assert f"Far Cooler Canary build {app_build} runs only hooks that call its own CLI" in output, output
+            assert "Nothing was changed." in output, output
+            untouched(old)
+            log("Refused with the old runner untouched. Updating the scratch app to this build, as the refusal says")
+            for name in ("farcoolerd", "farcooler"):
+                shutil.copy(profile / name, app / RESOURCES / name)
+                run("/usr/bin/codesign", "-f", "-s", "-", app / RESOURCES / name)
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+            info["CFBundleVersion"] = "899999"
+            (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+            run("/bin/launchctl", "bootout", app_job, env=env)
+            wait("the old runner to stop", lambda: not loaded(app_job))
+            run("/bin/launchctl", "bootstrap", domain, app_plist, env=env)
+            old = wait("the updated app runner", old_answers)
+            schema = int(data_folder(runtime)["schema"])
+            survived("After the app update")
 
         log("PHASE 2: the new runner never answers within its 30 seconds")
         hung_source = temp / "hung.c"
@@ -439,6 +464,11 @@ def rehearse(source, profile, temp, home, feed):
         # opened the app build's database and ran no migration.
         assert int(after["schema"]) == schema
         log(f"SCHEMA: the app's runner and the new build both use schema {schema}; no migration ran")
+        # The standalone runner runs git itself here (ov-1665: its launchd PATH must find git).
+        made = json.loads(run(new_cli, "--json", "worktree", "create", "repo", "git-check", "--branch", "git-check",
+                              "--workspace", "Keep", env=env).stdout)
+        assert (pathlib.Path(made["worktree_path"]) / ".git").exists(), made
+        log(f"The standalone runner ran git: it created worktree {made['worktree_path']}")
 
         log("PHASE 6: `runner update` once, from the standalone CLI the move linked")
         assert new_cli.readlink() == release_root / "current/farcooler-canary"
