@@ -140,7 +140,7 @@ jobs:
     # the one signed manifest (ov-1660). A failed need skips this job; there is
     # no status function here.
     needs: [plan, wire]
-    # One Mac slot shared with Nightly, Release and tunnel E2E, queued rather
+    # One Mac slot shared with Nightly and Release, queued rather
     # than cancelled: a newer push must not cancel the build of one whose CI
     # is still going green. CI keeps the other four macOS runners.
     concurrency:
@@ -155,18 +155,12 @@ jobs:
       - name: Set standalone build directories
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/mac-runner-target
-          FARCOOLER_TAILCAT_OUTPUT_DIR: ${{ runner.temp }}/mac-runner-tailcat
         run: |
           echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
-          echo "FARCOOLER_TAILCAT_OUTPUT_DIR=$FARCOOLER_TAILCAT_OUTPUT_DIR" >> "$GITHUB_ENV"
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
         with:
           key: standalone-mac-runner
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          cache-dependency-path: crates/tailcat/go/go.sum
       - name: Build the Mac runner and CLI
         run: |
           test "$(scripts/version.sh channel)" = canary

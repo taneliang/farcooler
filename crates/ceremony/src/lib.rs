@@ -16,20 +16,17 @@
 //! token, so whoever films it derives exactly what the scanner derives.
 //!
 //! So the first code carries public keys, a name, an opaque account id, a
-//! channel and a random ceremony id; the reply carries addresses and tunnel
-//! tokens. A photograph of the first is worth nothing on its own: enrolling
+//! channel and a random ceremony id; the reply carries addresses and runner
+//! names. A photograph of the first is worth nothing on its own: enrolling
 //! those keys grants access to a device the photographer does not hold. A
 //! photograph of the reply is worth your fleet topology, which is why it is
 //! stated in the threat model rather than waved away.
 //!
-//! A tunnel token is part of that topology and not a credential on top of it: it
-//! names a runner's rendezvous point, and the runner admits only the node keys
-//! in its allowlist, so whoever films one still cannot open a connection. The
-//! private half of a tunnel — a device's own node key — is the thing that would
-//! be draft three's mistake again, and it structurally cannot travel here:
-//! `Reach::Tailcat::client_key` is `#[serde(skip)]`.
-//! `the_offer_carries_no_secret` and `the_manifest_carries_no_private_key` exist
-//! so a future field cannot undo either statement quietly.
+//! A browser's runner is granted as [`Reach::Relay`], which carries nothing:
+//! the browser finds the runner in the account's directory and the relay
+//! signals the WebRTC session, so there is no token to film.
+//! `the_offer_carries_no_secret` exists so a future field cannot undo that
+//! quietly.
 //!
 //! ## The ceremony id is a correlator, not a secret
 //!
@@ -68,10 +65,10 @@ mod teammate;
 pub use teammate::{HeldKey, Teammate, TeammateOffer, accept_teammate_offer, teammates};
 
 mod join;
-pub use join::{JoinCode, accept_browser_offer, join_command, tunneled_runner};
+pub use join::{JoinCode, accept_browser_offer, join_command, relayed_runner};
 
 mod route;
-use route::alternative_is_an_address_beside_a_tunnel;
+use route::alternative_is_an_address_beside_the_relay;
 pub use route::usable_address;
 
 mod seal;
@@ -81,17 +78,17 @@ pub use seal::{CODE_LENGTH, ReplyKey, check_reply_key, open_reply, seal_reply, t
 ///
 /// Checked before any other field is read, so a code from a build that knows
 /// more than this one is refused rather than half-understood.
-pub const VERSION: u8 = 2;
-
-/// Which versions this build can act on.
 ///
-/// Not `v == VERSION`. A v=1 offer comes from a phone in the field that cannot
-/// be upgraded before it is enrolled, and everything in it is still true — it
-/// simply names no node key, so it can be granted direct runners and nothing
-/// else. A v=3 offer comes from a build that knows more than this one, and
-/// half-understanding it is how a device gets enrolled with a field ignored.
+/// 3 since the tunnel was deleted (ov-1538): a browser's runner is granted as
+/// [`Reach::Relay`], which a v=2 page can't read, and a v=2 page's runner
+/// answer needed a tunnel token this runner no longer has. Either side of
+/// that change refuses the other with `version`, which says to update, rather
+/// than failing on a field.
+pub const VERSION: u8 = 3;
+
+/// Which versions this build can act on: this one only.
 pub fn accepts(v: u8) -> bool {
-    v == 1 || v == VERSION
+    v == VERSION
 }
 
 /// How long a scan may sit unanswered on the scanner's own clock.
@@ -115,29 +112,25 @@ pub const FRESHNESS: Duration = Duration::from_secs(120);
 ///
 /// The estimate this constant was written against — "fifteen records at roughly
 /// 120 bytes" — was wrong about both halves, and the measurement is
-/// `the_ceiling_for_tunneled_runners_is_measured`:
+/// `the_ceiling_is_measured`:
 ///
 /// | record | bytes | fits in 1800 |
 /// | --- | --- | --- |
-/// | direct, a 36-byte id and a pinned host key | 232 | **7** |
-/// | tunneled, the same plus a 184-byte token | 386 | **4** |
-/// | tunneled, with a LAN address kept as the alternative (ov-485) | ~450 | **3** |
+/// | relayed, a 36-byte id and a pinned host key | 190 | **8** |
+/// | direct, the same plus an address and port | 230 | **7** |
+/// | relayed, with a LAN address kept as the alternative (ov-485) | 255 | **6** |
 ///
 /// A reply over budget is first degraded, not refused: see [`fit_manifest`],
-/// which drops alternatives and then tunnels until the address-only reply,
-/// which holds 7, is all that's left.
+/// which gives up pending reasons and then alternatives before it refuses.
 ///
 /// The 120-byte record never existed: a UUID id is 36 bytes and a `SHA256:`
-/// fingerprint 50 before anything else is counted. A production tailcat
-/// `ConnBlob` measures 184 bytes — see
-/// `TestAProductionTokenIsMeasuredAndDoesNotMoveAcrossARestart` in
-/// `crates/tailcat/go` — and adds 154 to a record once its `kind` tag and field
-/// name are counted. With a 166-byte envelope that is `166 + 386n <= 1800`, so
-/// n = 4.
+/// fingerprint 50 before anything else is counted. With a 165-byte envelope
+/// that is `165 + 190n <= 1800` for relayed runners, so n = 8, and
+/// `165 + 230n <= 1800` for direct ones, so n = 7.
 ///
-/// Four is a real limit on a real screen and it is stated here rather than
-/// discovered: a fleet of a dozen tunneled runners takes three ceremonies. Both
-/// numbers are floors — every field is variable-width, and a long label or an
+/// Seven is a real limit on a real screen and it is stated here rather than
+/// discovered: a fleet of a dozen direct runners takes two ceremonies. Every
+/// number is a floor — every field is variable-width, and a long label or an
 /// alias costs what it costs — which is why the test measures rather than
 /// restating them.
 ///
@@ -173,20 +166,6 @@ pub struct Offer {
     pub channel: String,
     /// 128 random bits as hex. A correlator the reply must echo.
     pub ceremony: String,
-    /// The device's tailcat node public key: 43 characters of unpadded base64.
-    ///
-    /// Empty from a v=1 device, which is not "unknown" — it is a device that
-    /// cannot be granted a tunneled runner, and the join screen says so. Empty
-    /// on a v=2 offer means the same thing: a device that has not joined a
-    /// tunnel yet. The version says what a code can express; this field says
-    /// what the device it came from can be granted.
-    ///
-    /// Public like every other field, and not a secret: a node public key names
-    /// which peer a tunnel will admit, and holding it grants nothing. It is
-    /// filled in by the app that has one, because `offer` is given the keys a
-    /// device holds rather than reaching for them.
-    #[serde(default)]
-    pub node_key: String,
     /// The public X25519 key a camera-less device's reply is sealed to: [`seal_reply`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_key: Option<String>,
@@ -211,21 +190,22 @@ pub struct RunnerEntry {
     /// reach it belongs to, which is what stops the unknown-host prompt from
     /// ever appearing and what makes an interception a refusal.
     ///
-    /// Pinned on a tunneled runner too. WireGuard proves which NODE answered;
-    /// the host key proves which SSHD did, and those are the same question only
-    /// on a box carrying exactly one runner.
+    /// Pinned on a relayed runner too. The relay's signaling and the data
+    /// channel's DTLS say nothing about which SSHD answered at the far end;
+    /// the host key does.
     pub host_key: String,
-    /// An address and a port, or a tunnel token. One or the other and never
-    /// both: see [`Reach`]. This is the route the new device dials.
+    /// An address and a port, or the relay. One or the other and never both:
+    /// see [`Reach`]. This is the route the new device dials.
     pub reach: Reach,
-    /// The address the granting side also knows for a tunneled runner, kept
-    /// as the route a person can CHOOSE when the tunnel fails (ov-485).
+    /// The address the granting side also knows for a relayed runner, kept
+    /// as the route a person can CHOOSE when the relay fails (ov-485).
     ///
     /// Never dialed on its own. One route at a time still holds: a device
     /// dials `reach`, and only a person answering "Connect directly to …
     /// instead?" moves it here. Absent from older builds and from a direct
-    /// runner, and [`accept_manifest`] refuses one anywhere but beside a tunnel,
-    /// so "both are addresses" or "the alternative is a tunnel" cannot arrive.
+    /// runner, and [`accept_manifest`] refuses one anywhere but beside the
+    /// relay, so "both are addresses" or "the alternative is the relay" cannot
+    /// arrive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternative: Option<Reach>,
     /// This runner does NOT have the new device's key.
@@ -279,8 +259,8 @@ pub enum CeremonyError {
     AlreadyTaken,
     #[error("this manifest is larger than the byte budget")]
     TooLarge,
-    /// A reply granted a runner reachable only through the tunnel, to a device
-    /// that named no node key a tunnel could admit.
+    /// A reply granted a runner reachable only through the relay to a device
+    /// that isn't a browser, or a browser's reply granted no runner at all.
     #[error("this reply grants a runner this device cannot reach")]
     NoTunnel,
     /// A teammate's code, scanned when the team directory couldn't be asked
@@ -354,10 +334,6 @@ pub fn offer(name: &str, account: &str, key_a: &str, key_b: Option<&str>) -> Off
         account: account.to_string(),
         channel: farcooler_protocol::CHANNEL.as_str().to_string(),
         ceremony: fresh_ceremony_id(),
-        // Empty until a device has joined a tunnel and knows its own node key.
-        // Set by the caller that holds one rather than taken as an argument
-        // here, so that no app has to pass an empty string to say "none".
-        node_key: String::new(),
         reply_key: None,
         model: String::new(),
     }
@@ -527,16 +503,16 @@ pub fn accept_manifest(
     }
 
     // Last, because it is the only rule here that is about capability rather
-    // than about who a reply belongs to: a tunneled runner granted to a device
-    // with no node key is a bug on the GRANTING side, and it must not be
+    // than about who a reply belongs to: a relayed runner granted to a device
+    // that isn't a browser is a bug on the GRANTING side, and it must not be
     // reported as a reply meant for somebody else.
-    if !can_be_granted_a_tunnel(expecting) && has_a_tunneled_runner(&manifest) {
+    if !join::is_a_browser(expecting) && has_a_relayed_runner(&manifest) {
         return Err(CeremonyError::NoTunnel);
     }
-    let odd = manifest.runners.iter().find(|r| !alternative_is_an_address_beside_a_tunnel(r));
+    let odd = manifest.runners.iter().find(|r| !alternative_is_an_address_beside_the_relay(r));
     if let Some(odd) = odd {
         return Err(CeremonyError::Malformed(format!(
-            "{} holds an alternative route that is not an address beside a tunnel",
+            "{} holds an alternative route that is not an address beside the relay",
             odd.label
         )));
     }
@@ -544,26 +520,8 @@ pub fn accept_manifest(
     Ok(manifest)
 }
 
-/// Whether this device could ever be admitted to a tunnel.
-///
-/// Keyed on the NODE KEY and deliberately not on the version. A v=2 offer with
-/// an empty node key is a real device that has not joined a tunnel yet, and it
-/// can no more reach one than a v=1 device can — so a rule that read the version
-/// would grant a tunneled runner to a device that will never connect, and refuse
-/// a v=1 device the day one learns to carry a key. The version says what a code
-/// can express; the node key says what the device it came from can be granted.
-///
-/// The predicate is the fence's own, not a second spelling of it: it lives in
-/// `farcooler-protocol` so this crate can build for a browser, and
-/// `farcooler_fence::usable_node_key` is the same function re-exported. A key
-/// this refuses is a key `fence::render` would refuse to write, so it could
-/// never appear in the allowlist the runner's tunnel admits.
-fn can_be_granted_a_tunnel(offer: &Offer) -> bool {
-    farcooler_protocol::usable_node_key(&offer.node_key)
-}
-
-fn has_a_tunneled_runner(manifest: &Manifest) -> bool {
-    manifest.runners.iter().any(|r| matches!(r.reach, Reach::Tailcat { .. }))
+fn has_a_relayed_runner(manifest: &Manifest) -> bool {
+    manifest.runners.iter().any(|r| matches!(r.reach, Reach::Relay))
 }
 
 /// The SHA256 fingerprint of an OpenSSH public key, in the form a person reads
@@ -629,9 +587,9 @@ fn check_version(value: &serde_json::Value) -> Result<(), CeremonyError> {
     let Some(v) = value.get("v").and_then(|v| v.as_u64()) else {
         return Err(CeremonyError::Malformed("no version".into()));
     };
-    // Saturating rather than truncating, and now load-bearing rather than
-    // tidy: truncation would land a `v` of 257 on 1, and 1 is a version this
-    // build acts on. A number too large for a version is not a version.
+    // Saturating rather than truncating, and load-bearing rather than tidy:
+    // truncation would land a `v` of 259 on 3, and 3 is the version this build
+    // acts on. A number too large for a version is not a version.
     let v = v.min(u8::MAX as u64) as u8;
     if !accepts(v) {
         return Err(CeremonyError::Version(v));
@@ -658,32 +616,18 @@ mod tests {
     const KEY_B: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDMdwe233CUbxjpEHkissIUGdCxhkTsDE/Zg7f+LB6S+ device-b";
 
-    /// A node key as the fence spells one: 43 characters of unpadded base64.
-    ///
-    /// The same constant the fence and daemon suites use, on purpose — a node
-    /// key that round-trips here and not through `fence::render` is a node key
-    /// that never reaches a line.
-    const NODE_KEY: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    /// A browser's passkey, the one kind of Key A that may be granted a
+    /// runner through the relay.
+    const PASSKEY: &str = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t farcooler-web";
 
-    /// An offer carrying a node key.
-    ///
-    /// `offer` itself takes none: which node key a device holds is the app's to
-    /// supply once it has one, and a device that has not joined a tunnel yet
-    /// shows an offer with this field empty.
-    fn build_offer(
-        name: &str,
-        account: &str,
-        key_a: &str,
-        key_b: Option<&str>,
-        node_key: &str,
-    ) -> Offer {
-        Offer { node_key: node_key.to_string(), ..offer(name, account, key_a, key_b) }
+    /// A browser's offer.
+    fn a_browser(name: &str, account: &str) -> Offer {
+        offer(name, account, PASSKEY, None)
     }
 
-    /// A payload as a build of version `v` would have written it — with no
-    /// `node_key` key at all, which is the thing `#[serde(default)]` has to
-    /// survive. Built as JSON rather than by serializing `Offer`, because
-    /// serializing today's struct cannot reproduce yesterday's shape.
+    /// A payload as a build of version `v` would have written it, built as
+    /// JSON rather than by serializing `Offer`, because serializing today's
+    /// struct cannot reproduce another version's shape.
     fn v_offer_json(v: u64, name: &str, account: &str, key_a: &str) -> String {
         serde_json::json!({
             "v": v,
@@ -694,11 +638,6 @@ mod tests {
             "ceremony": "0123456789abcdef0123456789abcdef",
         })
         .to_string()
-    }
-
-    /// What a phone still on the shipped build shows.
-    fn v1_offer_json(name: &str, account: &str, key_a: &str) -> String {
-        v_offer_json(1, name, account, key_a)
     }
 
     fn a_runner() -> RunnerEntry {
@@ -726,30 +665,14 @@ mod tests {
         }
     }
 
-    /// A token the size of a real one, so anything measured against it is
-    /// measured against what a device would actually carry.
-    ///
-    /// 184 bytes, which is what `crates/tailcat/go` prints for a production
-    /// `ConnBlob` when its live test is run. The content is not a real blob and
-    /// nothing here parses it; the LENGTH is the fact being held onto.
-    const TOKEN: &str = concat!(
-        "tc-",
-        "0000000000000000000000000000000000000000000000000000000000000000",
-        "0000000000000000000000000000000000000000000000000000000000000000",
-        "00000000000000000000000000000000000000000000000000000",
-    );
-
-    fn a_tunneled_runner_named(label: &str) -> RunnerEntry {
-        a_runner_reached(
-            label,
-            Reach::Tailcat { token: TOKEN.into(), client_key: String::new() },
-        )
+    fn a_relayed_runner_named(label: &str) -> RunnerEntry {
+        a_runner_reached(label, Reach::Relay)
     }
 
-    /// What every ceremony now grants (ov-485): the tunnel, with the address a
-    /// LAN-only runner has kept beside it.
-    fn a_tunneled_runner_with_its_address(label: &str) -> RunnerEntry {
-        let mut runner = a_tunneled_runner_named(label);
+    /// The relay, with the address a LAN-only runner has kept beside it
+    /// (ov-485).
+    fn a_relayed_runner_with_its_address(label: &str) -> RunnerEntry {
+        let mut runner = a_relayed_runner_named(label);
         runner.alternative = Some(Reach::Direct { host: "192.168.1.180".into(), port: 22 });
         runner
     }
@@ -774,41 +697,13 @@ mod tests {
 
     /// And neither does the reply carry a KEY. The reply is worth filming — it
     /// is a fleet topology — but filming it must not be the same as holding one.
-    ///
-    /// `token` left the forbidden list when a runner gained a tunnel, and that
-    /// is a change of fact rather than a relaxed guard: a tunnel token names a
-    /// runner's rendezvous point, and the runner admits only the node keys in
-    /// its allowlist, so whoever films one still cannot open a connection. What
-    /// would be a secret is the private half — a device's own node key — and
-    /// `the_manifest_carries_no_private_key` below is the guard on that,
-    /// enforced by the type rather than by this list.
     #[test]
     fn the_manifest_carries_no_secret() {
-        let o = offer("iPhone 17", "acct_1", KEY_A, None);
-        let json = encode_manifest(&manifest(&o, vec![a_runner()]));
-        for forbidden in ["secret", "password", "seed", "jwt", "private"] {
+        let o = a_browser("Chrome on Mac", "acct_1");
+        let json = encode_manifest(&manifest(&o, vec![a_runner(), a_relayed_runner_named("web")]));
+        for forbidden in ["secret", "token", "password", "seed", "jwt", "private"] {
             assert!(!json.contains(forbidden), "{forbidden} in a manifest: {json}");
         }
-    }
-
-    /// The private half of a tunnel cannot be written into a reply.
-    ///
-    /// Structural, not conventional: `Reach::Tailcat::client_key` is
-    /// `#[serde(skip)]`, so a granting device that somehow held a device's node
-    /// private key still could not put it on a screen. A reply therefore decodes
-    /// with the field empty, and whoever dials fills in the key it already
-    /// holds — the key is per device, not per runner.
-    #[test]
-    fn the_manifest_carries_no_private_key() {
-        let o = offer("iPhone 17", "acct_1", KEY_A, None);
-        let leaked = a_runner_reached(
-            "box",
-            Reach::Tailcat { token: TOKEN.into(), client_key: "the-private-half".into() },
-        );
-        let json = encode_manifest(&manifest(&o, vec![leaked]));
-        assert!(json.contains(TOKEN), "the token a device needs did not travel: {json}");
-        assert!(!json.contains("the-private-half"), "a node private key travelled: {json}");
-        assert!(!json.contains("client_key"), "a slot for one travelled: {json}");
     }
 
     /// A ceremony id is a correlator, and two are never the same.
@@ -906,64 +801,43 @@ mod tests {
         ));
     }
 
-    // MARK: - The node key
+    // MARK: - Versions
 
+    /// An offer from a page or app built before the relay replaced the tunnel
+    /// is refused with its version, which says to update, rather than taken
+    /// and answered with a reply it can't read.
     #[test]
-    fn an_offer_carries_a_node_key() {
-        let offer = build_offer("phone", "acct", KEY_A, None, NODE_KEY);
-        let decoded = accept_offer(&encode_offer(&offer), "acct").unwrap();
-        assert_eq!(decoded.node_key, NODE_KEY);
-        assert_eq!(decoded.v, 2);
-    }
-
-    /// Rollout: a phone on the old build shows a v=1 offer with no node key. It
-    /// is accepted, and it can be granted direct runners — which is exactly
-    /// what it can use. Refusing it would strand every device in the field.
-    #[test]
-    fn a_version_one_offer_is_accepted_without_a_node_key() {
-        let old = v1_offer_json("phone", "acct", KEY_A);
-        let decoded = accept_offer(&old, "acct").unwrap();
-        assert_eq!(decoded.v, 1);
-        assert_eq!(decoded.node_key, "");
-    }
-
-    /// An empty node key is a device with no tunnel, not a malformed code.
-    ///
-    /// True on this version too: a phone on the new build that has not joined a
-    /// tunnel yet shows v=2 with the field empty, and nothing downstream may
-    /// read that as damage. The version says what the code can express; the
-    /// node key says what this device can be granted.
-    #[test]
-    fn a_current_offer_without_a_node_key_is_not_malformed() {
-        let decoded = accept_offer(&v_offer_json(VERSION as u64, "phone", "acct", KEY_A), "acct")
-            .expect("a device with no tunnel yet still enrolls");
-        assert_eq!(decoded.v, VERSION);
-        assert_eq!(decoded.node_key, "");
+    fn an_offer_from_before_the_relay_is_refused_with_its_version() {
+        for v in [1u8, 2] {
+            let old = v_offer_json(u64::from(v), "phone", "acct", KEY_A);
+            assert_eq!(accept_offer(&old, "acct"), Err(CeremonyError::Version(v)), "v{v}");
+        }
+        let current = accept_offer(&v_offer_json(u64::from(VERSION), "phone", "acct", KEY_A), "acct");
+        assert_eq!(current.expect("this version").v, VERSION);
     }
 
     #[test]
     fn an_offer_from_a_future_build_is_refused_rather_than_half_understood() {
-        let future = v_offer_json(3, "phone", "acct", KEY_A);
-        assert!(matches!(accept_offer(&future, "acct"), Err(CeremonyError::Version(3))));
+        let future = v_offer_json(u64::from(VERSION) + 1, "phone", "acct", KEY_A);
+        assert_eq!(accept_offer(&future, "acct"), Err(CeremonyError::Version(VERSION + 1)));
     }
 
-    /// The account check that already guards the reply leg guards this one too.
-    /// A new field must not become a new way around it.
+    /// A browser's offer is held to the account like any other.
     #[test]
-    fn another_accounts_offer_is_still_refused() {
-        let offer = build_offer("phone", "theirs", KEY_A, None, NODE_KEY);
+    fn another_accounts_browser_offer_is_still_refused() {
+        let offer = a_browser("Chrome on Mac", "theirs");
         assert!(accept_offer(&encode_offer(&offer), "ours").is_err());
     }
 
-    /// A number too large to be a version is not version 1.
+    /// A number too large to be a version is not this one.
     ///
-    /// The saturation in `check_version` is load-bearing rather than tidy now
-    /// that more than one version is accepted: `257 as u8` truncates to 1, and
-    /// 1 is a version this build acts on — so a truncating check would read a
-    /// number that means nothing as a code from the field and act on it.
+    /// The saturation in `check_version` is load-bearing rather than tidy:
+    /// `259 as u8` truncates to 3, and 3 is the version this build acts on — so
+    /// a truncating check would read a number that means nothing as a current
+    /// code and act on it.
     #[test]
-    fn a_version_that_overflows_a_byte_is_not_mistaken_for_an_old_one() {
-        for v in [256u64, 257, 258, 513, u64::from(u32::MAX)] {
+    fn a_version_that_overflows_a_byte_is_not_mistaken_for_this_one() {
+        for v in [256u64, 257, 258, 259, 515, u64::from(u32::MAX)] {
             let json = v_offer_json(v, "phone", "acct", KEY_A);
             assert!(
                 matches!(accept_offer(&json, "acct"), Err(CeremonyError::Version(255))),
@@ -972,16 +846,15 @@ mod tests {
         }
     }
 
-    /// Exactly two versions, and no others.
+    /// Exactly one version, and no others.
     ///
     /// Spelled out so that widening the window is a deliberate edit to a test
     /// rather than a side effect of bumping `VERSION`.
     #[test]
-    fn this_build_acts_on_version_one_and_version_two_and_nothing_else() {
-        assert!(accepts(1), "a device in the field would be stranded");
-        assert!(accepts(2));
-        assert_eq!(VERSION, 2);
-        for v in [0u8, 3, 4, 99, u8::MAX] {
+    fn this_build_acts_on_version_three_and_nothing_else() {
+        assert!(accepts(3));
+        assert_eq!(VERSION, 3);
+        for v in [0u8, 1, 2, 4, 99, u8::MAX] {
             assert!(!accepts(v), "v{v} was accepted by a build that cannot read it");
         }
     }
@@ -1102,8 +975,7 @@ mod tests {
     /// The cap is measured bytes, never an assumed runner count.
     ///
     /// A count is a consequence; the budget is the mechanism. What the count
-    /// works out to now that a record can carry a 184-byte token is
-    /// `the_ceiling_for_tunneled_runners_is_measured`.
+    /// works out to is `the_ceiling_is_measured`.
     #[test]
     fn the_manifest_is_capped_by_measured_bytes() {
         let mine = offer("iPhone", "acct_1", KEY_A, None);
@@ -1157,44 +1029,41 @@ mod tests {
     /// A reply carries either kind, and each survives the round trip whole.
     #[test]
     fn a_manifest_round_trips_both_kinds_of_reach() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
+        let mine = a_browser("Chrome on Mac", "acct_1");
         let m = manifest(
             &mine,
-            vec![a_runner_named("direct"), a_tunneled_runner_named("tunneled")],
+            vec![a_runner_named("direct"), a_relayed_runner_named("relayed")],
         );
         let back = accept_manifest(&encode_manifest(&m), &mine, false).expect("accept");
         assert!(matches!(
             &back.runners[0].reach,
             Reach::Direct { host, port } if host == "direct.tail-1234.ts.net" && *port == 22
         ));
-        assert!(matches!(
-            &back.runners[1].reach,
-            Reach::Tailcat { token, .. } if token == TOKEN
-        ));
+        assert_eq!(back.runners[1].reach, Reach::Relay);
     }
 
     /// The wire shape is tagged, so a third kind of reach is additive rather
     /// than a field two decoders disagree about.
     #[test]
     fn a_reach_is_tagged_on_the_wire() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
+        let mine = a_browser("Chrome on Mac", "acct_1");
         let json = encode_manifest(&manifest(&mine, vec![a_runner()]));
         assert!(json.contains(r#""kind":"direct""#), "{json}");
-        let tunneled =
-            encode_manifest(&manifest(&mine, vec![a_tunneled_runner_named("box")]));
-        assert!(tunneled.contains(r#""kind":"tailcat""#), "{tunneled}");
-        // No alternative, no key at all: a reply an older build reads unchanged.
-        assert!(!tunneled.contains("alternative"), "{tunneled}");
+        let relayed =
+            encode_manifest(&manifest(&mine, vec![a_relayed_runner_named("box")]));
+        assert!(relayed.contains(r#""reach":{"kind":"relay"}"#), "{relayed}");
+        // No alternative, no key at all.
+        assert!(!relayed.contains("alternative"), "{relayed}");
     }
 
-    /// A tunneled runner's address travels beside it, as the route a person
-    /// may choose when the tunnel fails, and comes back whole (ov-485).
+    /// A relayed runner's address travels beside it, as the route a person
+    /// may choose when the relay fails, and comes back whole (ov-485).
     #[test]
-    fn a_tunneled_runner_keeps_its_address_as_the_alternative() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let m = manifest(&mine, vec![a_tunneled_runner_with_its_address("box")]);
+    fn a_relayed_runner_keeps_its_address_as_the_alternative() {
+        let mine = a_browser("Chrome on Mac", "acct_1");
+        let m = manifest(&mine, vec![a_relayed_runner_with_its_address("box")]);
         let back = accept_manifest(&encode_manifest(&m), &mine, false).expect("accept");
-        assert!(matches!(&back.runners[0].reach, Reach::Tailcat { token, .. } if token == TOKEN));
+        assert_eq!(back.runners[0].reach, Reach::Relay);
         assert!(matches!(
             &back.runners[0].alternative,
             Some(Reach::Direct { host, port }) if host == "192.168.1.180" && *port == 22
@@ -1206,9 +1075,9 @@ mod tests {
     /// 65535 doesn't decode at all (ov-485 M1).
     #[test]
     fn an_alternative_that_isnt_an_address_is_refused() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
+        let mine = a_browser("Chrome on Mac", "acct_1");
         for (host, port) in [("a b", 22), ("box\nProxyCommand x", 22), ("box%h", 22), ("box", 0), ("-oProxy", 22)] {
-            let mut odd = a_tunneled_runner_named("box");
+            let mut odd = a_relayed_runner_named("box");
             odd.alternative = Some(Reach::Direct { host: host.into(), port });
             let m = manifest(&mine, vec![odd]);
             assert!(
@@ -1216,36 +1085,35 @@ mod tests {
                 "{host:?}:{port} was accepted"
             );
         }
-        let mut fine = a_tunneled_runner_with_its_address("box");
+        let mut fine = a_relayed_runner_with_its_address("box");
         let json = encode_manifest(&manifest(&mine, vec![fine.clone()])).replace(":22}", ":65536}");
         assert!(accept_manifest(&json, &mine, false).is_err(), "port 65536 decoded");
         fine.alternative = Some(Reach::Direct { host: "fe80::1".into(), port: 2222 });
         accept_manifest(&encode_manifest(&manifest(&mine, vec![fine])), &mine, false).expect("IPv6");
     }
 
-    /// An older reply has no alternative, and decodes as having none.
+    /// A reply with no alternative decodes as having none.
     #[test]
     fn a_reply_without_an_alternative_still_decodes() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let json = encode_manifest(&manifest(&mine, vec![a_tunneled_runner_named("box")]));
+        let mine = a_browser("Chrome on Mac", "acct_1");
+        let json = encode_manifest(&manifest(&mine, vec![a_relayed_runner_named("box")]));
         let back = accept_manifest(&json, &mine, false).expect("accept");
         assert_eq!(back.runners[0].alternative, None);
     }
 
-    /// The alternative is an address beside a tunnel, and nothing else: an
-    /// address beside an address leaves two routes and nobody choosing, and a
-    /// tunnel held in reserve is a route the device might never dial.
+    /// The alternative is an address beside the relay, and nothing else: an
+    /// address beside an address leaves two routes and nobody choosing, and
+    /// the relay held in reserve is a route the device might never dial.
     #[test]
-    fn an_alternative_that_is_not_an_address_beside_a_tunnel_is_refused() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
+    fn an_alternative_that_is_not_an_address_beside_the_relay_is_refused() {
+        let mine = a_browser("Chrome on Mac", "acct_1");
         let mut two_addresses = a_runner_named("box");
         two_addresses.alternative = Some(Reach::Direct { host: "other".into(), port: 22 });
-        let mut tunnel_in_reserve = a_runner_named("box");
-        tunnel_in_reserve.alternative =
-            Some(Reach::Tailcat { token: TOKEN.into(), client_key: String::new() });
-        let mut two_tunnels = a_tunneled_runner_named("box");
-        two_tunnels.alternative = tunnel_in_reserve.alternative.clone();
-        for odd in [two_addresses, tunnel_in_reserve, two_tunnels] {
+        let mut relay_in_reserve = a_runner_named("box");
+        relay_in_reserve.alternative = Some(Reach::Relay);
+        let mut relay_twice = a_relayed_runner_named("box");
+        relay_twice.alternative = Some(Reach::Relay);
+        for odd in [two_addresses, relay_in_reserve, relay_twice] {
             let m = manifest(&mine, vec![odd]);
             assert!(
                 matches!(
@@ -1257,81 +1125,37 @@ mod tests {
         }
     }
 
-    /// A device that named no node key cannot be admitted to any tunnel, so a
-    /// tunneled runner in a reply addressed to one is a bug on the granting
-    /// side. Refuse the whole reply rather than hand somebody a runner that can
-    /// only ever fail to connect.
-    ///
-    /// A v=1 device is the case that will actually happen: it is a phone in the
-    /// field that cannot be upgraded before it is enrolled.
+    /// Only a browser reaches a runner through the relay, so a relayed runner
+    /// in a reply addressed to anything else is a bug on the granting side.
+    /// Refuse the whole reply rather than hand somebody a runner that can only
+    /// ever fail to connect.
     #[test]
-    fn a_tunneled_runner_is_refused_when_the_device_named_no_node_key() {
-        let old = decode_offer(&v1_offer_json("phone", "acct_1", KEY_A)).expect("a v1 offer");
-        let m = manifest(&old, vec![a_tunneled_runner_named("box")]);
-        assert!(matches!(
-            accept_manifest(&encode_manifest(&m), &old, false),
-            Err(CeremonyError::NoTunnel)
-        ));
+    fn a_relayed_runner_is_refused_to_a_device_that_isnt_a_browser() {
+        let phone = offer("iPhone", "acct_1", KEY_A, None);
+        let m = manifest(&phone, vec![a_relayed_runner_named("box")]);
+        assert_eq!(accept_manifest(&encode_manifest(&m), &phone, false), Err(CeremonyError::NoTunnel));
     }
 
-    /// And the rule is keyed on the node key, not on the version.
-    ///
-    /// A v=2 device with an empty node key is a real device that has not joined
-    /// a tunnel yet. A check that read the version would grant it a runner it
-    /// can never reach — which is the whole failure this rule exists to stop —
-    /// and would refuse a v=1 device the day one learns to carry a key.
+    /// The refusal is about the relay and nothing else: a device that isn't a
+    /// browser is still granted every direct runner it was given.
     #[test]
-    fn a_current_device_with_no_node_key_is_refused_a_tunneled_runner_too() {
-        let no_tunnel_yet = offer("iPhone", "acct_1", KEY_A, None);
-        assert_eq!(no_tunnel_yet.v, VERSION, "the version is not what is being tested");
-        assert_eq!(no_tunnel_yet.node_key, "");
-        let m = manifest(&no_tunnel_yet, vec![a_tunneled_runner_named("box")]);
-        assert!(matches!(
-            accept_manifest(&encode_manifest(&m), &no_tunnel_yet, false),
-            Err(CeremonyError::NoTunnel)
-        ));
-    }
-
-    /// A node key `fence::render` would refuse is a node key no allowlist can
-    /// ever contain, so it grants no tunnel here either. One predicate, asked
-    /// in both places.
-    #[test]
-    fn a_node_key_the_fence_would_refuse_grants_no_tunnel() {
-        for unusable in ["short", &"k".repeat(44), &format!("{}\"", &NODE_KEY[1..])] {
-            let device = build_offer("iPhone", "acct_1", KEY_A, None, unusable);
-            let m = manifest(&device, vec![a_tunneled_runner_named("box")]);
-            assert!(
-                matches!(
-                    accept_manifest(&encode_manifest(&m), &device, false),
-                    Err(CeremonyError::NoTunnel)
-                ),
-                "a tunnel was granted on the strength of {unusable:?}"
-            );
-        }
-    }
-
-    /// The refusal is about the tunnel and nothing else: a device with no node
-    /// key is still granted every direct runner it was given. Refusing those
-    /// would strand every phone in the field.
-    #[test]
-    fn a_device_with_no_node_key_is_still_granted_direct_runners() {
-        let old = decode_offer(&v1_offer_json("phone", "acct_1", KEY_A)).expect("a v1 offer");
-        let m = manifest(&old, vec![a_runner(), a_runner_named("build-vm")]);
-        let back = accept_manifest(&encode_manifest(&m), &old, false).expect("accept");
+    fn a_device_that_isnt_a_browser_is_still_granted_direct_runners() {
+        let phone = offer("iPhone", "acct_1", KEY_A, None);
+        let m = manifest(&phone, vec![a_runner(), a_runner_named("build-vm")]);
+        let back = accept_manifest(&encode_manifest(&m), &phone, false).expect("accept");
         assert_eq!(back.runners.len(), 2);
     }
 
-    /// A tunnel does not replace the pin. WireGuard proves which NODE answered;
-    /// the host key proves which SSHD did, and those are the same question only
-    /// on a box carrying exactly one runner.
+    /// The relay does not replace the pin. The relay's signaling and the data
+    /// channel's DTLS say nothing about which SSHD answered; the host key does.
     #[test]
-    fn a_host_key_is_still_pinned_on_a_tunneled_runner() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let m = manifest(&mine, vec![a_tunneled_runner_named("box")]);
+    fn a_host_key_is_still_pinned_on_a_relayed_runner() {
+        let mine = a_browser("Chrome on Mac", "acct_1");
+        let m = manifest(&mine, vec![a_relayed_runner_named("box")]);
         let back = accept_manifest(&encode_manifest(&m), &mine, false).expect("accept");
         assert!(
             back.runners[0].host_key.starts_with("SHA256:"),
-            "a tunneled runner lost its host key"
+            "a relayed runner lost its host key"
         );
     }
 
@@ -1340,18 +1164,17 @@ mod tests {
     /// What the budget works out to in runners, measured rather than assumed.
     ///
     /// This is the number a person feels, and it is smaller than `BUDGET`'s
-    /// first comment claimed: a record with a 184-byte token is 386 bytes to a
-    /// direct record's 232, and `166 + 386n <= 1800` gives four.
+    /// first comment claimed: see the table there.
     ///
     /// Asserted exactly rather than as a range. A range wide enough to survive
     /// a new field is a range that would not have caught this one — the estimate
-    /// this replaces was out by a factor of nearly four and nothing failed. A
-    /// field that moves the ceiling should fail here, be measured again, and be
-    /// written into `BUDGET`'s table, because it is a limit somebody meets while
-    /// ticking boxes on a screen.
+    /// this replaces was out by a factor of two and nothing failed. A field that
+    /// moves the ceiling should fail here, be measured again, and be written
+    /// into `BUDGET`'s table, because it is a limit somebody meets while ticking
+    /// boxes on a screen.
     #[test]
-    fn the_ceiling_for_tunneled_runners_is_measured() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
+    fn the_ceiling_is_measured() {
+        let mine = a_browser("Chrome on Mac", "acct_1");
         let fits = |n: usize, make: fn(&str) -> RunnerEntry| {
             let runners: Vec<_> = (0..n).map(|i| make(&format!("r{i}"))).collect();
             manifest_fits(&manifest(&mine, runners), BUDGET)
@@ -1359,14 +1182,14 @@ mod tests {
         let ceiling = |make| (1..=40).take_while(|n| fits(*n, make)).count();
 
         assert_eq!(
-            ceiling(a_tunneled_runner_named),
-            4,
-            "the tunneled ceiling moved; measure it again and update BUDGET's table"
+            ceiling(a_relayed_runner_named),
+            8,
+            "the relayed ceiling moved; measure it again and update BUDGET's table"
         );
         assert_eq!(
-            ceiling(a_tunneled_runner_with_its_address),
-            3,
-            "the ceiling with an address beside the tunnel moved; measure it again and \
+            ceiling(a_relayed_runner_with_its_address),
+            6,
+            "the ceiling with an address beside the relay moved; measure it again and \
              update BUDGET's table"
         );
         assert_eq!(
@@ -1385,12 +1208,12 @@ mod tests {
     /// was given; `manifest_fits` is what says no.
     #[test]
     fn a_manifest_over_budget_is_refused_rather_than_trimmed() {
-        let mine = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
+        let mine = a_browser("Chrome on Mac", "acct_1");
         let granted: Vec<_> =
-            (0..20).map(|i| a_tunneled_runner_named(&format!("r{i}"))).collect();
+            (0..20).map(|i| a_relayed_runner_named(&format!("r{i}"))).collect();
         let m = manifest(&mine, granted.clone());
         assert_eq!(m.runners.len(), granted.len(), "the builder dropped a runner");
-        assert!(!manifest_fits(&m, BUDGET), "20 tunneled runners claimed to fit");
+        assert!(!manifest_fits(&m, BUDGET), "20 relayed runners claimed to fit");
     }
 
     // MARK: - Freshness
@@ -1477,15 +1300,16 @@ mod tests {
         }
     }
 
-    /// ov-989: a phone's model rides in its offer for the approve list, and an offer without one (an
-    /// older phone, a Mac) reads as none and writes no key.
+    /// ov-989: a phone's model rides in its offer for the approve list, and an offer without one (a
+    /// Mac, or a build that doesn't say) reads as none and writes no key.
     #[test]
     fn an_offer_carries_the_model_a_phone_says_and_none_from_an_older_one() {
         let said = Offer { model: "iPhone 17 Pro".to_string(), ..offer("phone", "acct", KEY_A, None) };
         let back = decode_offer(&encode_offer(&said)).expect("round trip");
         assert_eq!(back.model, "iPhone 17 Pro");
         assert!(!encode_offer(&offer("phone", "acct", KEY_A, None)).contains("model"), "none is not written");
-        assert_eq!(decode_offer(&v1_offer_json("phone", "acct", KEY_A)).expect("older").model, "");
+        let older = v_offer_json(u64::from(VERSION), "phone", "acct", KEY_A);
+        assert_eq!(decode_offer(&older).expect("older").model, "");
     }
 }
 

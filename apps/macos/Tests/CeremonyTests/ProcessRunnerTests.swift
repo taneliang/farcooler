@@ -175,16 +175,14 @@ struct ProcessRunnerTests {
         #expect(result.said.contains("could not reach box"))
     }
 
-    /// What `Enrollment`'s default writer reads its token from: stdout, with
-    /// nothing of ssh's in it. Joined, the warning lines were in it too (the
-    /// token scan skips them, which is why this checks the text itself).
+    /// What `Enrollment`'s default writer reads: stdout, with nothing of
+    /// ssh's in it. Joined, the warning lines were in it too.
     @Test func theTextAnEnrollmentReadsHasNoSshWarningInIt() async throws {
         let script = try Self.fakeCLI(
-            "echo 'Warning: Permanently added x' >&2; echo '{\"connBlob\":\"tok\"}'")
+            "echo 'Warning: Permanently added x' >&2; echo '{\"alreadyEnrolled\":false}'")
         defer { try? FileManager.default.removeItem(atPath: script) }
         let result = await Self.runCLI(script, ["client", "enroll"])
-        #expect(result.output == #"{"connBlob":"tok"}"#, "\(result.output)")
-        #expect(Enrollment.token(in: result.output) == "tok")
+        #expect(result.output == #"{"alreadyEnrolled":false}"#, "\(result.output)")
     }
 
     /// Runs the stand-in as `/bin/sh script args...`, never as a program of its

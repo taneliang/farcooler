@@ -17,11 +17,9 @@ fn fingerprint(key: &PrivateKey) -> String {
     key.public_key().fingerprint(HashAlg::Sha256).to_string()
 }
 
-const NODE: &str = "nodekeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
 /// One rendered line, read back as an entry.
-fn line(key: &PrivateKey, name: &str, id: &str, scope: Scope, grant: fence::Grant, node: Option<&str>) -> Entry {
-    let text = fence::render(&public(key), name, id, scope, grant, node).unwrap();
+fn line(key: &PrivateKey, name: &str, id: &str, scope: Scope, grant: fence::Grant) -> Entry {
+    let text = fence::render(&public(key), name, id, scope, grant).unwrap();
     read_back(&text).unwrap()
 }
 
@@ -52,12 +50,12 @@ fn written(change: fence::Change) -> (Vec<String>, Vec<String>) {
 fn phone_and_friends() -> (PrivateKey, Vec<Entry>) {
     let phone = key(1);
     let other = key(2);
-    let mut foreign = line(&key(3), "x", "unused", Scope::Read, fence::Grant::FarCooler, None);
+    let mut foreign = line(&key(3), "x", "unused", Scope::Read, fence::Grant::FarCooler);
     foreign.client_id.clear();
     foreign.line = format!("ssh-ed25519 {} someone@laptop", public(&key(3)).split(' ').nth(1).unwrap());
     let entries = vec![
-        line(&other, "iPad", "farcooler-ipad", Scope::Read, fence::Grant::FarCooler, None),
-        line(&phone, "iPhone", "farcooler-old", Scope::Control, fence::Grant::FarCooler, Some(NODE)),
+        line(&other, "iPad", "farcooler-ipad", Scope::Read, fence::Grant::FarCooler),
+        line(&phone, "iPhone", "farcooler-old", Scope::Control, fence::Grant::FarCooler),
         foreign,
     ];
     (phone, entries)
@@ -75,7 +73,6 @@ fn the_callers_line_moves_to_the_new_key_and_keeps_everything_else() {
     assert_eq!(entry.client_id, "farcooler-old", "the id changed, and with it whose device this is");
     assert_eq!(entry.fingerprint, fingerprint(&new));
     assert_eq!(entry.scope, Scope::Control, "the scope changed");
-    assert_eq!(entry.node_key, NODE, "the node key was dropped");
     assert!(!entry.shell_access, "the line gained a shell");
     assert_eq!(fence::device_name(&entry.label), Some("iPhone"));
 
@@ -131,8 +128,8 @@ fn a_mac_with_a_shell_line_is_refused() {
     let mac = key(4);
     let shell = key(5);
     let entries = vec![
-        line(&mac, "Mac", "mac-1", Scope::HostAdmin, fence::Grant::FarCooler, None),
-        line(&shell, "Mac", "mac-1", Scope::HostAdmin, fence::Grant::Shell, None),
+        line(&mac, "Mac", "mac-1", Scope::HostAdmin, fence::Grant::FarCooler),
+        line(&shell, "Mac", "mac-1", Scope::HostAdmin, fence::Grant::Shell),
     ];
     let new = key(9);
     let refused = rewrite(
@@ -162,7 +159,7 @@ fn a_new_key_already_here_as_someone_elses_line_is_refused() {
     let (phone, mut entries) = phone_and_friends();
     let new = key(9);
     // A member's phone; the new key's line, from a ceremony, is bound to nobody.
-    entries.push(line(&new, "iPhone", "farcooler-new", Scope::Control, fence::Grant::FarCooler, None));
+    entries.push(line(&new, "iPhone", "farcooler-new", Scope::Control, fence::Grant::FarCooler));
     let whose = |id: &str| if id == "farcooler-old" { Some(Some("sam".to_string())) } else { Some(None) };
     let refused = rewrite(
         &entries, "farcooler-old", new.public_key(), &fingerprint(&new), &proof(&new, &fingerprint(&phone)),
@@ -182,7 +179,7 @@ fn a_new_key_already_here_only_takes_the_old_line_off() {
     let (phone, mut entries) = phone_and_friends();
     let new = key(9);
     // Someone scanned the phone's new code from a Mac first.
-    entries.push(line(&new, "iPhone", "farcooler-new", Scope::Read, fence::Grant::FarCooler, None));
+    entries.push(line(&new, "iPhone", "farcooler-new", Scope::Read, fence::Grant::FarCooler));
     let (change, entry) = rewrite(
         &entries, "farcooler-old", new.public_key(), &fingerprint(&new), &proof(&new, &fingerprint(&phone)),
         &ask(&new, "farcooler-new"), &owner,
@@ -213,7 +210,7 @@ fn a_passkey_line_is_never_moved_to_a_software_key() {
         "app.farcooler.com" => "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAARYXBwLmZhcmNvb2xlci5jb20=",
         _ => "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t",
     };
-    let text = fence::render(passkey, "Browser", "farcooler-web", Scope::Control, fence::Grant::FarCooler, None).unwrap();
+    let text = fence::render(passkey, "Browser", "farcooler-web", Scope::Control, fence::Grant::FarCooler).unwrap();
     let browser = read_back(&text).unwrap();
     let entries = vec![browser.clone()];
     let new = key(9);

@@ -3,7 +3,7 @@
 //! A browser has no route to a runner and may have no camera, so the reply
 //! that a phone would show as a QR code travels through the relay instead. The
 //! relay must never read it: a reply is the fleet's topology, every runner's
-//! address, host key and tunnel token, and the relay is the one party in the
+//! name, address and host key, and the relay is the one party in the
 //! ceremony that was never in the room.
 //!
 //! So the new device puts a fresh X25519 public key in its offer

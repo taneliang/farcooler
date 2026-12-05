@@ -33,8 +33,7 @@ extension DaemonClient {
     /// short of proof, and a proven one moves it to `.noAccess`.
     ///
     /// And `.noAccess` for a failure to reach the runner once it has said it
-    /// released this Mac (`heardReleased`, ov-820), until a read gets in: over
-    /// Tailcat a revoked Mac is never refused, only met with silence. Not a
+    /// released this Mac (`heardReleased`, ov-820), until a read gets in. Not a
     /// changed host key or a version mismatch, which say something else and
     /// which a re-admitted Mac must still be shown, as on the phones.
     func removal(after reason: String) async -> HostState? {

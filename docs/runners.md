@@ -24,42 +24,14 @@ Three consequences worth understanding before anything else:
   Tailscale, a bastion, or an SSH config alias. Far Cooler does not reimplement
   any of that.
 
-  A runner can also serve a **tunnel**: a connection it makes outward and holds
-  open, which a device that runner admits dials to reach that runner's own sshd.
-  Nothing is opened on the runner and no address is needed, so a box behind NAT
-  is reachable without any of the three above. It carries ordinary SSH inside, so
-  it changes how a device arrives and nothing about who is let in — and it has
-  its own consequences, in [Security posture](#security-posture).
-
-  The tunnel is called **Tailcat** in the apps, and it is the route they grant
-  first (ov-485). Every device mints a node key and
-  offers it when it is added; a runner that answers the enrollment with a tunnel
-  token is granted through Tailcat, and the address the granting device knows is
-  kept beside it. A device dials one route at a time and never switches on its
-  own: when Tailcat fails for a runner with an address, the app says so and
-  asks, "Connecting through Tailcat failed. Connect directly to <address>
-  instead?", and only that answer moves the runner to its address, until it is
-  moved back in the runner's settings. Both routes are held to the host key the
-  granting device pinned.
-
-  A device paired before the tunnel existed doesn't need pairing again: once it
-  connects, it registers its own node key on its own line
-  (`client.set_node_key`, at `read`; the runner names the line from the
-  connection, never from the request). A phone keeps the runner's answer as the
-  other route and leaves the working address in place; a Mac registers the key
-  and leaves its `~/.ssh/config` alone. A device too old to carry a node key is
-  granted addresses only.
-
-  The Mac's part of this has ended. The CLI no longer has `runner pipe` or the
-  commands that kept its keys (ov-1537), so a Mac with this CLI can't mint a
-  node key or use the tunnel. For a runner it reached that way, write your own
-  `Host` block, under a name the app doesn't use, with a `HostName` and `Port`
-  that `ssh` can reach. Don't copy the app's block: it sends the known_hosts
-  files to `/dev/null`. Check the runner's host key before you trust it.
-
-  The route is real and its cost is worth
-  reading before you rely on it. Either way, `--runner` is SSH: this is the
-  apps' route, not the command line's.
+  A browser reaches a runner another way, over **WebRTC**: the relay passes
+  the offer and answer between them, and the data channel that results is
+  spliced to the runner's own sshd on loopback. The runner dials out, so
+  nothing is opened on it and no address is needed, and a box behind NAT is
+  reachable without any of the three above. It carries ordinary SSH inside,
+  so it changes how a browser arrives and nothing about who is let in: see
+  [Security posture](#security-posture). Either way, `--runner` is SSH: this
+  is the browser's route, not the command line's.
 - **Everything installs into your home directory.** No root, no package manager,
   no system service. A user who can SSH in can install Far Cooler; a user who
   cannot, cannot. This is also why runners are per-user rather than per-host.
@@ -496,7 +468,7 @@ architecture. It stops at the first check that fails.
 ```
 
 The archive unpacks to a folder named for the architecture, holding
-`farcooler`, `farcoolerd`, `farcooler-lfs-filter` and `farcooler-tunnel`.
+`farcooler`, `farcoolerd` and `farcooler-lfs-filter`.
 Give that folder to `--from`, using the canary CLI. It installs the files on
 the host under their canary names, and verifies each one's SHA-256 there:
 
@@ -749,48 +721,16 @@ already proved it is the Unix user who owns that runner's database and worktrees
 someone who could read them directly regardless. The daemon runs as that user
 and never as root.
 
-The tunnel does not change any of that: what arrives down it is handed to the
-sshd already on the host, which authenticates it exactly as it authenticates a
-connection from the open internet. What the tunnel changes is who can *reach*
-that sshd, and the three paragraphs below are what that costs.
+A browser's WebRTC session does not change any of that: what arrives down it
+is handed to the sshd already on the host, which authenticates it exactly as it
+authenticates a connection from the open internet. The runner answers an offer
+only when one of the key fingerprints it names is on one of its own
+`authorized_keys` lines, read fresh for every offer, and checks again while the
+session is up, so revoking a device refuses its next offer and closes the
+session it holds.
 
-**One tunnel entrance per box, not per runner.** A runner's tunnel forwards to
-the sshd on its host, and a host may carry several runners. So one runner's
-token plus one admitted node key opens a TCP connection to the sshd that fronts
-every runner there. Nothing is granted by this: each user's `authorized_keys`
-still gates their own account, and a device holding no key on your account gets
-an authentication failure exactly as it would from the open internet. But "three
-engineers on one box is three runners sharing nothing" now has one shared thing,
-and it is this.
-
-**A runner cannot check that a device owns the node key it registers.** A device
-tells its runner which key to admit, and the runner writes that key onto the
-device's own line — which is what stops a device putting a key on somebody
-else's line or widening its own access. It is not what stops a device sending a
-key it does not hold the private half of: the tunnel admits by key, so an
-enrolled device can extend tunnel reachability to a machine that is not enrolled
-at all. That machine gets a TCP connection to your host's sshd and nothing more:
-holding no key on any account there, it fails authentication exactly as it would
-from the open internet. Asking devices to prove possession
-would not close it — a device that wants to admit a machine controls that
-machine, and could prove whatever was asked — so what bounds it is revoking the
-device, which removes its line and its node key in the same write. Read it as
-one more reason enrollment is a decision about a device rather than about a
-scope.
-
-**Revoking one device drops every device's tunnel, and it happens at the
-revocation.** The line goes immediately, so the revoked device cannot log in
-from that moment, the sessions it was holding are closed, and its tunnel *route*
-goes with them rather than outliving them. The tunnel is handed the list of
-admitted keys when it starts and one key cannot be subtracted from a running
-one, so the only withdrawal is starting a fresh tunnel — which drops every other
-device's live tunnel with it. That cost is real and it is paid there and then,
-by the revocation itself, rather than deferred to the runner's next restart. A
-device with a tunnel open when somebody else is revoked has to dial again.
-
-Two things soften it. A device that never registered a node key was never in the
-allowlist, so revoking it leaves the tunnel entirely alone — and most
-revocations are of devices like that. And revoking the last device that *did*
-carry one leaves the runner serving no tunnel at all, which is the correct end
-state rather than a gap: a tunnel handed an empty allowlist would admit
-everyone.
+The session reaches the host's sshd, and a host may carry several runners, so
+a browser one runner admits gets a TCP connection to the sshd that fronts every
+runner there. Nothing is granted by this: each user's `authorized_keys` still
+gates their own account, and a key that isn't on yours fails authentication
+exactly as it would from the open internet.

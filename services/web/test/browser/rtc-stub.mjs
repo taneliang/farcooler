@@ -31,7 +31,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 /// An OpenSSH key line's `SHA256:` fingerprint, as `ssh-keygen -lf` prints it.
 const fingerprintOf = line => `SHA256:${createHash('sha256').update(Buffer.from(line.trim().split(/\s+/)[1], 'base64')).digest('base64').replace(/=+$/, '')}`
 
-/// The local TURN server (test/turnsrv): UDP, TCP and, with a certificate,
+/// The local TURN server (crates/turnsrv): UDP, TCP and, with a certificate,
 /// TLS, all on loopback with one credential. It stops when its stdin closes.
 export async function startTurn(binary, { cert, key } = {}) {
   const args = ['-udp', '127.0.0.1:0', '-tcp', '127.0.0.1:0', ...(cert ? ['-tls', '127.0.0.1:0', '-cert', cert, '-key', key] : [])]

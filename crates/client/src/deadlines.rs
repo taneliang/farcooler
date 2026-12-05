@@ -44,7 +44,7 @@ pub const INPUT: Duration = Duration::from_secs(15);
 pub const WORK: Duration = Duration::from_secs(120);
 /// The deadline for every other call.
 pub const ORDINARY: Duration = Duration::from_secs(30);
-/// The deadline for the foreground probe (ov-613). A round trip through DERP
+/// The deadline for the foreground probe (ov-613). A round trip to a runner
 /// from a phone on cellular is a few hundred milliseconds; a runner that has
 /// not answered the one question it answers from memory in ten of those is on
 /// a link not worth waiting on. `LinkRevival.probeDeadline` in AgentKit is

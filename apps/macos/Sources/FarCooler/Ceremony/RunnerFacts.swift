@@ -44,8 +44,7 @@ enum RunnerFacts {
             user: user,
             host_key: await hostKey(for: address) ?? "",
             // Direct, because `ssh -G` is what answered: this Mac reaches the
-            // runner at an address, so that is what it can grant. A tunneled
-            // reach comes from the runner's own daemon, not from an ssh config.
+            // runner at an address, so that is what it can grant.
             reach: .direct(host: address, port: port),
             // True here, and true of every record this file makes: `pending`
             // means "this runner does not have the new device's key", and at
@@ -73,7 +72,7 @@ enum RunnerFacts {
     /// `~/.ssh/authorized_keys` on this Mac — that write is a `client enroll`
     /// with no `--runner`, and it fails whenever the daemon is not installed,
     /// not running, or refuses. That failure is not hypothetical: the bug
-    /// ``Enrollment/arguments(key:label:clientID:scope:shell:nodeKey:runner:)``
+    /// ``Enrollment/arguments(key:label:clientID:scope:shell:runner:forTeammate:model:)``
     /// documents was exactly this write failing, and a hardcoded `pending:
     /// false` here is what let the phone be told its key had landed on the very
     /// Mac it was being added from.
@@ -336,10 +335,6 @@ extension RunnerFacts {
         /// that is not an address at all. Neither reaches the new device
         /// tomorrow, and `.unknown` refusing to guess about WHY does not make
         /// it a working address.
-        ///
-        /// The tunnel no longer turns on it (ov-485: every runner with a token
-        /// is granted the tunnel first). It still says whether an address is
-        /// worth keeping as the only route, for a device too old for Tailcat.
         var travels: Bool { reach == .anywhere || betterAddress != nil }
     }
 
@@ -357,13 +352,7 @@ extension RunnerFacts {
     /// the loop; nil there means no Tailscale, which is not an error and not
     /// unusual.
     static func addressing(of runner: CeremonyRunner, in tailnet: Tailnet?) -> Addressing {
-        // A tunneled runner has no address to judge, and nothing to improve: a
-        // tunnel is what this whole judgement exists to reach for. Saying
-        // `.anywhere` here is a statement about the reach rather than about a
-        // string, which is the one case where that is true by construction.
-        guard let address = runner.reach.host else {
-            return Addressing(address: "", reach: .anywhere, betterAddress: nil)
-        }
+        let address = runner.reach.host
         let reach = reach(of: address)
         guard reach != .anywhere else {
             return Addressing(address: address, reach: reach, betterAddress: nil)

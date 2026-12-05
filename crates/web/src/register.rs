@@ -17,9 +17,7 @@
 //! `device_keys::register_statement`, byte for byte. That module is native-only
 //! (it signs with the fence's Ed25519), so this is the one place the browser
 //! spells the statement, and `tests/a_passkey_registers_with_the_directory.rs`
-//! holds it to the relay's fixture. Like the phones' it names no node key and
-//! no Key B, and a relay holding a node key would expect the statement to
-//! cover it.
+//! holds it to the relay's fixture. Like the phones' it names no Key B.
 
 use base64ct::{Base64, Encoding as _};
 use sha2::{Digest as _, Sha512};

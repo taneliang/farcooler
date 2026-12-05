@@ -111,7 +111,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     if (!device.offer) {
       const secret = newReplySecret()
       keepSecret(secret)
-      device.offer = makeOffer(deviceName(), device.account, session.keyLine, device.nodePub, secret)
+      device.offer = makeOffer(deviceName(), device.account, session.keyLine, secret)
       device.offerShownAt = Date.now()
       await saveDevice(device)
     }

@@ -169,16 +169,6 @@ struct AddDeviceView: View {
     private func confirming(_ confirmation: CeremonyStore.Confirmation) -> some View {
         let name = confirmation.offer.name
         let isMac = confirmation.shell != nil
-        // Whether the new device can use Tailcat at all: an offer with no node
-        // key is an older device, granted at addresses only.
-        let tunnel = !(confirmation.offer.node_key ?? "").isEmpty
-        // The runners one code has no room to give Tailcat (ov-485 N1), warned
-        // about here, before anything is written.
-        let addressOnly =
-            tunnel
-            ? CeremonyStore.predictedAddressOnly(
-                offer: confirmation.offerJSON, rows: confirmation.rows, budget: codeBudgetBytes)
-            : []
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -212,17 +202,10 @@ struct AddDeviceView: View {
                             Toggle(isOn: grant(row)) {
                                 Text(row.note.map { "\(row.runner.label) · \($0)" } ?? row.runner.label)
                             }
-                            reachNote(
-                                for: row, tunnel: tunnel && !addressOnly.contains(row.runner.id),
-                                addressOnly: addressOnly.contains(row.runner.id))
+                            reachNote(for: row)
                         }
                     }
                 }
-
-                // The one picture, once, under the rows it is about: the route
-                // is Tailcat, and the address on each row is kept for the day
-                // Tailcat can't connect (ov-485).
-                if tunnel { TailcatPairingNote(name: name) }
 
                 Text(
                     "Far Cooler adds this device’s key to ~/.ssh/authorized_keys on each selected "
@@ -269,13 +252,6 @@ struct AddDeviceView: View {
         _ confirmation: CeremonyStore.Confirmation, _ teammate: CeremonyStore.TeammateChoice
     ) -> some View {
         let name = confirmation.offer.name
-        let tunnel = !(confirmation.offer.node_key ?? "").isEmpty
-        let addressOnly =
-            tunnel
-            ? CeremonyStore.predictedAddressOnly(
-                offer: confirmation.offerJSON, rows: confirmation.rows, budget: codeBudgetBytes,
-                grantedBy: teammate.grantedBy)
-            : []
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -310,14 +286,10 @@ struct AddDeviceView: View {
                             Toggle(isOn: grant(row)) {
                                 Text(row.note.map { "\(row.runner.label) · \($0)" } ?? row.runner.label)
                             }
-                            reachNote(
-                                for: row, tunnel: tunnel && !addressOnly.contains(row.runner.id),
-                                addressOnly: addressOnly.contains(row.runner.id))
+                            reachNote(for: row)
                         }
                     }
                 }
-
-                if tunnel { TailcatPairingNote(name: name) }
 
                 Text(
                     "Far Cooler adds this device’s key to ~/.ssh/authorized_keys on each selected runner and "
@@ -435,21 +407,6 @@ struct AddDeviceView: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Under the warning and above the transcript, in the ordinary
-            // secondary color: nothing went wrong here. It says which route
-            // the new device will take, now that the writes have answered.
-            if let addressOnlyNote = store.addressOnlyNote {
-                Text(addressOnlyNote)
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let tunnelNote = store.tunnelNote {
-                Text(tunnelNote)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             if let transcript = store.transcript {
                 DetailBox(text: transcript)
             }
@@ -477,18 +434,11 @@ struct AddDeviceView: View {
     ///
     /// On the row rather than in one paragraph at the bottom, because the fact
     /// is per runner, and shown for every runner: "which machine is `cosmo`
-    /// actually" is the question somebody asks a week later.
-    ///
-    /// **With Tailcat, the address is the alternative**, so how far it travels
-    /// matters only on the day the tunnel fails, and the row says nothing about
-    /// it (ov-485). Without Tailcat, an older device, the address is the only
-    /// route, and one that stops at this network is said in orange with what
-    /// fixes it: updating that device, not installing a VPN.
+    /// actually" is the question somebody asks a week later. One that stops at
+    /// this network is said in orange.
     @ViewBuilder
-    private func reachNote(
-        for row: CeremonyStore.RunnerRow, tunnel: Bool, addressOnly: Bool = false
-    ) -> some View {
-        let verdict = tunnel ? nil : addressing[row.runner.id]
+    private func reachNote(for row: CeremonyStore.RunnerRow) -> some View {
+        let verdict = addressing[row.runner.id]
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(row.runner.reach.display)
                 .font(.system(.caption, design: .monospaced))
@@ -512,37 +462,7 @@ struct AddDeviceView: View {
             }
         }
         .padding(.leading, 20)
-
-        if addressOnly {
-            Text(Self.noRoomForTailcat)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 20)
-        } else if verdict?.reach == .thisNetwork, verdict?.betterAddress == nil {
-            Text(Self.updateForTailcat)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 20)
-        }
     }
-
-    /// Under the rows, for a device that can use Tailcat.
-    static func tunnelFirst(_ name: String) -> String {
-        "\(name) will connect through Tailcat, Far Cooler’s tunnel, which works from any network. "
-            + "If Tailcat can’t connect, it’ll offer the address shown instead."
-    }
-
-    /// Under a row one code has no room to give Tailcat (ov-485 N1).
-    static let noRoomForTailcat =
-        "There isn’t room in one code for this runner’s Tailcat route, so it’ll connect at this "
-        + "address. Add it again on its own to use Tailcat."
-
-    /// Under a LAN-only row, for a device too old to use Tailcat.
-    static let updateForTailcat =
-        "This device will only reach it on your current network. Update Far Cooler on it and "
-        + "add it again to connect from anywhere."
 
     /// The runners being added to, or every runner while none is ticked yet.
     private func addingTo(_ confirmation: CeremonyStore.Confirmation) -> [CeremonyStore.RunnerRow] {
@@ -638,15 +558,6 @@ struct AddDeviceView: View {
         // from `confirmation.shell`, which is what the screen shows about the
         // choice; this is the key material the runner will be handed.
         let keyB = confirmation.offer.key_b
-        // The new device's tailcat node public key, read out of the offer it
-        // showed. Empty for a v=1 device, for a phone whose own mint failed and
-        // for a Mac that could not make one (``MacNodeIdentity``) — all of
-        // which enroll exactly as they always have.
-        //
-        // Read HERE with `keyA` and `keyB`, for the same reason they are:
-        // `store.confirm` moves to `.enrolling` before it calls back, so a
-        // closure that went looking for the offer then would find none.
-        let nodeKey = confirmation.offer.node_key ?? ""
         let model = confirmation.offer.model ?? ""
         // ONE id for both keys, and it is what the forced command will carry —
         // so it is what closing this device's sessions later will name, and what
@@ -684,7 +595,7 @@ struct AddDeviceView: View {
                 await store.confirm(reason: "Confirm adding \(name) for \(teammate.who.email)") { granted in
                     guard let clientID else { return .nothingWritten(Enrollment.unreadableKey) }
                     return await TeammateEnrollment.enroll(
-                        keyA: keyA, label: name, clientID: clientID, scope: scope, nodeKey: nodeKey,
+                        keyA: keyA, label: name, clientID: clientID, scope: scope,
                         member: member, on: granted)
                 }
             }
@@ -718,7 +629,7 @@ struct AddDeviceView: View {
                     // passed from here, because a plain line cannot be held to a
                     // scope at all — `Enrollment` owns that, so no screen can
                     // accidentally ask for a shell at `read`.
-                    scope: "control", nodeKey: nodeKey, model: model, on: granted)
+                    scope: "control", model: model, on: granted)
             }
         }
     }
@@ -750,19 +661,6 @@ struct RefusalView: View {
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
-    }
-}
-
-/// The line under the runners on Add Device for a device that can use
-/// Tailcat (ov-485). Its own view so a capture draws the real one.
-struct TailcatPairingNote: View {
-    let name: String
-
-    var body: some View {
-        Text(AddDeviceView.tunnelFirst(name))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

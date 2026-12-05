@@ -29,8 +29,7 @@ crates/
 ├── agent-hooks  parsing agents' lifecycle hooks
 ├── review       diff parsing, and anchoring review comments to a moving diff
 ├── fence        the fenced block Far Cooler owns in authorized_keys and ssh config
-├── ffi-guard    the panic guard every function the apps call goes through
-└── tailcat      the tunnel, a Go library in crates/tailcat/go
+└── ffi-guard    the panic guard every function the apps call goes through
 apps/macos       the Mac app, SwiftUI
 apps/shared      AgentKit: logic the Apple apps must agree on, bit for bit
 services/relay   the push notification relay, a Cloudflare Worker
@@ -54,9 +53,6 @@ platform writes its renderer.
 - **tmux 3.x** and **git**, for the daemon and its tests. A few daemon tests
   also want `git-lfs` and `fish`; with `CI` set they fail rather than skip when
   one is missing.
-- **Go**, the version in `crates/tailcat/go/go.mod`, for the tunnel. Only the
-  Mac app bundle and the Linux release binaries need it;
-  a plain `cargo build` doesn't.
 - **Xcode 27** with the macOS SDK, for the Mac app.
 - **musl cross-compilers**, only to build Linux runner binaries on a Mac:
   `brew install FiloSottile/musl-cross/musl-cross`.
@@ -170,7 +166,6 @@ how to build on the runner itself instead.
 | AgentKit | `swift test --package-path apps/shared/AgentKit` |
 | Mac app | `apps/macos/test.sh` (builds the Rust cores the app links, then runs `swift test`; takes `swift test`'s arguments) |
 | Relay | `cd services/relay && npm ci && npm test` |
-| Tunnel | `cd crates/tailcat/go && gofmt -l . && go vet ./... && go test ./...`, once with `CGO_ENABLED=1` and once with `0` |
 
 Per-push Rust CI runs the full workspace suite on Linux and builds every
 workspace test target on macOS, where it runs the native selection in
@@ -263,7 +258,7 @@ doc comment check on every commit. A doc comment you moved on purpose takes a
 - **Never run `cargo fmt`.** The Rust tree is formatted by hand, and default
   rustfmt would rewrite much of it; CI skips `fmt --check` on purpose. Match the
   style around your change: about 100 columns, short struct literals on one
-  line. Go code under `crates/tailcat/go` is the exception, and is `gofmt`'s.
+  line.
 - **Doc comments say why.** Most items carry a comment explaining the decision
   behind them and the failure it prevents. Keep that comment with its item when
   you insert code nearby, and update it when you change what it describes.

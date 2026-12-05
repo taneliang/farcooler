@@ -1,8 +1,8 @@
 //! A remote runner is reached over plain SSH, with no tunnel in the way
 //! (ov-1537).
 //!
-//! `farcooler runner pipe` was the Tailcat tunnel as an `ssh` `ProxyCommand`.
-//! It is gone, so what is left to show is that everything which could have gone
+//! `farcooler runner pipe` was a tunnel as an `ssh` `ProxyCommand`. It is
+//! gone, so what is left to show is that everything which could have gone
 //! through it reaches a real runner from an ordinary `Host` block: a real
 //! unprivileged sshd, a real `farcoolerd` behind it, and the real CLI.
 //!
@@ -443,16 +443,14 @@ fn runner_install_puts_a_working_runner_on_a_bare_host_over_plain_ssh() {
     let channel = farcooler_protocol::CHANNEL;
     let bin = root.join("home/.local/bin");
 
-    // What a build leaves for `--from`, under cargo's names. The two stand-ins
-    // hold every byte value, so an upload that isn't binary safe shows.
+    // What a build leaves for `--from`, under cargo's names. The stand-in
+    // holds every byte value, so an upload that isn't binary safe shows.
     let dist = root.join("dist");
     std::fs::create_dir(&dist).expect("a dist directory");
     std::os::unix::fs::symlink(daemon_binary(), dist.join("farcoolerd")).expect("link the daemon");
     std::os::unix::fs::symlink(CLI, dist.join("farcooler")).expect("link the CLI");
     let every_byte: Vec<u8> = (0..=u8::MAX).cycle().take(70_000).collect();
-    for name in ["farcooler-tunnel", "farcooler-lfs-filter"] {
-        std::fs::write(dist.join(name), &every_byte).expect("a stand-in binary");
-    }
+    std::fs::write(dist.join("farcooler-lfs-filter"), &every_byte).expect("a stand-in binary");
 
     let install = || {
         let from = dist.to_str().expect("a utf-8 path");
@@ -468,7 +466,6 @@ fn runner_install_puts_a_working_runner_on_a_bare_host_over_plain_ssh() {
     for (sent, name) in [
         ("farcoolerd", channel.daemon_binary_name()),
         ("farcooler", channel.cli_binary_name()),
-        ("farcooler-tunnel", channel.tunnel_binary_name()),
         ("farcooler-lfs-filter", "farcooler-lfs-filter"),
     ] {
         let there = bin.join(name);
@@ -583,7 +580,7 @@ fn runner_install_puts_a_working_runner_on_a_bare_host_over_plain_ssh() {
     assert!(!services.contains("launchctl"), "a Linux runner was given launchd: {services}");
 }
 
-/// The pipe and the six commands that only kept its files are gone, rather
+/// The pipe and the commands that only kept its files are gone, rather
 /// than left to fail on a tunnel nobody can open.
 #[test]
 fn the_tunnel_commands_are_gone() {
@@ -592,7 +589,7 @@ fn the_tunnel_commands_are_gone() {
     assert!(help.contains("install"), "this is not `runner`'s help: {help}");
 
     for command in
-        ["pipe", "mint-node-key", "store-node-key", "store-runners", "forget-runners", "pinned-key", "known-host"]
+        ["pipe", "store-runners", "forget-runners", "pinned-key", "known-host"]
     {
         let out = Command::new(CLI)
             .args(["runner", command, "--help"])

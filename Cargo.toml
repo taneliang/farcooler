@@ -9,7 +9,6 @@ members = [
     "crates/workflow",
     "crates/tmux",
     "crates/transport",
-    "crates/tailcat",
     "crates/fence",
     "crates/ceremony",
     "crates/ffi-guard",
@@ -18,6 +17,7 @@ members = [
     "crates/client",
     "crates/daemon-contracts",
     "crates/rtc",
+    "crates/turnsrv",
     "crates/daemon",
     "crates/cli",
 ]
@@ -37,7 +37,6 @@ farcooler-store = { path = "crates/store" }
 farcooler-workflow = { path = "crates/workflow" }
 farcooler-tmux = { path = "crates/tmux" }
 farcooler-transport = { path = "crates/transport" }
-farcooler-tailcat = { path = "crates/tailcat" }
 farcooler-fence = { path = "crates/fence" }
 farcooler-ceremony = { path = "crates/ceremony" }
 farcooler-ffi-guard = { path = "crates/ffi-guard" }

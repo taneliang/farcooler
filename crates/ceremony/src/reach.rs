@@ -6,25 +6,16 @@
 //! reply carries one per runner, so the rules that read a reply need it, and
 //! `farcooler_client::ssh::Reach` re-exports this one.
 
-/// How to reach a runner: an address, or a connection token that dials the
-/// tunnel that runner holds open. Which one this device has is decided when the
-/// runner is set up, not per connection.
+/// How to reach a runner: an address, or the relay. Which one this device has
+/// is decided when the runner is granted, not per connection.
 ///
-/// **A token comes from one of two calls and from nowhere else.** A ceremony
-/// is the ordinary one: the device's offer carries its node key, the granting
-/// side sends it in `client.enroll`, and the runner answers with
-/// `ClientEnrollResult.conn_blob` — the token it is now serving, which the
-/// granting side puts in the reply as this variant. The other is
-/// `client.set_node_key`, for a device that already holds a session on a runner
-/// it can reach directly and wants a tunnel route as well; that is the
-/// migration path for a fleet enrolled before the tunnel existed.
-///
-/// A ceremony still produces `Direct` for every device that offers no node key,
-/// and for every runner whose tunnel could not be started — which is not a
-/// failure of the pairing and must never be made into one.
+/// **The relay is a browser's.** A browser has no raw TCP, so the reply that
+/// grants it a runner says only that: the page finds the runner in the
+/// account's directory and the relay signals a WebRTC session to it
+/// (ov-1536). There is no token, so a reply carries no secret for it.
 ///
 /// One reach per runner, and no fallback. A `Direct` runner never quietly
-/// tries the tunnel and a `Tailcat` runner never quietly tries an address —
+/// tries the relay and a `Relay` runner never quietly tries an address —
 /// because a transport that races two paths reports the wrong failure, and the
 /// failure message is most of what this product is.
 /// Serialized because a ceremony reply carries one per runner: this is the
@@ -39,27 +30,14 @@
 pub enum Reach {
     /// You exchanged a key yourself and you know where the box is.
     Direct { host: String, port: u16 },
-    /// The runner told you its token and you told it your node key.
-    Tailcat {
-        token: String,
-        /// This device's OWN tailcat node private key, and the one field here
-        /// that is a secret.
-        ///
-        /// `skip` rather than a convention that callers blank it: a manifest
-        /// is photographable — the design says so in as many words — and a
-        /// private key in one would be draft three's mistake with a new
-        /// name. Nothing else needs it on a wire either, because the key is
-        /// per DEVICE and not per runner: whoever dials fills in the key it
-        /// already holds. A reply therefore decodes with this empty, which is
-        /// not "unknown" — it is "yours, and you have it".
-        #[serde(skip)]
-        client_key: String,
-    },
-    /// The tunnel, through the CLI that carries it: `<cli> runner pipe <id>`
-    /// spawned and spoken SSH over, as a `ProxyCommand` is.
+    /// A browser's: through the relay's WebRTC signaling, to the runner the
+    /// account's directory names.
+    Relay,
+    /// The runner through the CLI: `<cli> runner pipe <id>` spawned and
+    /// spoken SSH over, as a `ProxyCommand` is.
     ///
-    /// For a client that has no tunnel linked of its own (the Mac app), and
-    /// that reads the command from the owner's `ssh_config`. **Never on a
+    /// For the Mac app, which reads the command from the owner's
+    /// `ssh_config`. **Never on a
     /// wire**: `serde(skip)` makes a manifest naming a program to run
     /// undecodable, and serializing it an error. Only
     /// `farcooler_client::pipe::argv_is_a_runner_pipe` shapes are spawned.
@@ -69,14 +47,13 @@ pub enum Reach {
 }
 
 impl Reach {
-    /// What to name in an error. Never a token: it is long, it is meaningless
-    /// to a person, and it is the one field here worth stealing.
+    /// What to name in an error.
     pub fn label(&self) -> String {
         match self {
             Self::Direct { host, port } => format!("{host}:{port}"),
-            Self::Tailcat { .. } => "the tunnel".to_string(),
+            Self::Relay => "the relay".to_string(),
             #[cfg(target_os = "macos")]
-            Self::Pipe { .. } => "the tunnel".to_string(),
+            Self::Pipe { .. } => "the runner pipe".to_string(),
         }
     }
 }
@@ -103,25 +80,22 @@ pub struct Liveness {
 impl Liveness {
     /// An address. A dead host there is rare and the probe is paid for in
     /// radio wake-ups on a phone, so it is noticed in two minutes. This is
-    /// the setting every direct connection already had; a tunnel's
+    /// the setting every direct connection already had; the relay's
     /// tighter one must not leak onto it.
     pub const DIRECT: Liveness =
         Liveness { probe_after: std::time::Duration::from_secs(30), unanswered: 3 };
 
-    /// The tunnel. A runner crash or restart, or a relay drop, sends
-    /// nothing to the device: its TCP lives inside the tunnel, so no reset
-    /// ever arrives and the session hangs until a probe goes unanswered
-    /// (ov-781). Three seconds with two allowed to go unanswered notices
-    /// within nine, and still waits six seconds for an answer before giving
-    /// up, which a slow cellular round trip through the relay fits inside.
+    /// A stream inside another transport: the browser's data channel, or
+    /// the CLI's pipe. A runner crash or restart sends nothing to the device,
+    /// since no TCP reset crosses it, so the session hangs until a probe goes
+    /// unanswered (ov-781). Three seconds with two allowed to go unanswered
+    /// notices within nine, and still waits six seconds for an answer before
+    /// giving up, which a slow cellular round trip through TURN fits inside.
     ///
     /// **The cost, accepted by the owner (ov-781):** an idle session sends a
     /// probe and gets an answer every three seconds, 52 and 36 bytes at the
-    /// SSH layer (about 1.7 KB a minute before the tunnel's own framing), and
-    /// on a phone that keeps the cellular radio from dropping to idle while
-    /// the app is in the foreground on the tunnel. A suspended app runs no
-    /// timers and a direct connection never sees this setting, so neither
-    /// pays it.
+    /// SSH layer (about 1.7 KB a minute before the transport's own framing).
+    /// A direct connection never sees this setting.
     pub const TUNNEL: Liveness =
         Liveness { probe_after: std::time::Duration::from_secs(3), unanswered: 2 };
 
@@ -136,12 +110,12 @@ impl Liveness {
 impl Reach {
     /// How a connection on this reach notices a far end that went quiet.
     ///
-    /// `Pipe` is the tunnel too, carried by the CLI: a dead tunnel leaves the
-    /// CLI's pipe open and silent, exactly as it leaves a phone's socket.
+    /// `Pipe` and `Relay` are streams inside another transport: a dead runner
+    /// leaves either open and silent.
     pub fn liveness(&self) -> Liveness {
         match self {
             Self::Direct { .. } => Liveness::DIRECT,
-            Self::Tailcat { .. } => Liveness::TUNNEL,
+            Self::Relay => Liveness::TUNNEL,
             #[cfg(target_os = "macos")]
             Self::Pipe { .. } => Liveness::TUNNEL,
         }
@@ -155,19 +129,19 @@ mod tests {
     use super::{Liveness, Reach};
 
     #[test]
-    fn a_tunnel_notices_a_dead_far_end_within_ten_seconds() {
-        let tunnel = Reach::Tailcat { token: "tc-x".into(), client_key: String::new() };
-        assert_eq!(tunnel.liveness(), Liveness::TUNNEL);
+    fn the_relay_notices_a_dead_far_end_within_ten_seconds() {
+        let relay = Reach::Relay;
+        assert_eq!(relay.liveness(), Liveness::TUNNEL);
         assert!(
-            tunnel.liveness().noticed_within() <= Duration::from_secs(10),
-            "a dead tunnel goes unnoticed for {:?}",
-            tunnel.liveness().noticed_within()
+            relay.liveness().noticed_within() <= Duration::from_secs(10),
+            "a dead runner goes unnoticed for {:?}",
+            relay.liveness().noticed_within()
         );
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn the_macs_pipe_is_a_tunnel_too() {
+    fn the_macs_pipe_is_probed_like_the_relay() {
         let pipe = Reach::Pipe { argv: vec!["/x/farcooler".into()] };
         assert_eq!(pipe.liveness(), Liveness::TUNNEL);
     }

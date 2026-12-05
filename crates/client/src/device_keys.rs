@@ -53,9 +53,6 @@ pub enum DeviceKeyError {
     /// The challenge isn't 64 lowercase hex characters.
     #[error("challenge")]
     Challenge,
-    /// A node key that isn't `nodekey:` and 64 lowercase hex characters.
-    #[error("node")]
-    Node,
     /// The signer itself failed.
     #[error("signing")]
     Signing,
@@ -67,7 +64,6 @@ impl DeviceKeyError {
             DeviceKeyError::Key => "key",
             DeviceKeyError::Account => "account",
             DeviceKeyError::Challenge => "challenge",
-            DeviceKeyError::Node => "node",
             DeviceKeyError::Signing => "signing",
         }
     }
@@ -83,32 +79,29 @@ pub struct Registration {
 }
 
 /// The relay's `registerStatement`, byte for byte.
-pub fn register_statement(
-    account: &str,
-    challenge: &str,
-    key_a: &str,
-    key_b: Option<&str>,
-    node: Option<&str>,
-) -> String {
+///
+/// `node none` is a fixed line of the signed text. It once named the device's
+/// tunnel node key, which nothing has since ov-1538, and the relay still
+/// signs over it for older clients.
+pub fn register_statement(account: &str, challenge: &str, key_a: &str, key_b: Option<&str>) -> String {
     format!(
-        "farcooler register-device\naccount {account}\nchallenge {challenge}\nkey-a {key_a}\nkey-b {}\nnode {}\n",
+        "farcooler register-device\naccount {account}\nchallenge {challenge}\nkey-a {key_a}\nkey-b {}\nnode none\n",
         key_b.unwrap_or("none"),
-        node.unwrap_or("none"),
     )
 }
 
-/// The relay's `certifyStatement`, byte for byte.
-pub fn certify_statement(account: &str, key_a: &str, key_b: Option<&str>, node: Option<&str>) -> String {
+/// The relay's `certifyStatement`, byte for byte, `node none` as in
+/// [`register_statement`].
+pub fn certify_statement(account: &str, key_a: &str, key_b: Option<&str>) -> String {
     format!(
-        "farcooler certify-device\naccount {account}\nkey-a {key_a}\nkey-b {}\nnode {}\n",
+        "farcooler certify-device\naccount {account}\nkey-a {key_a}\nkey-b {}\nnode none\n",
         key_b.unwrap_or("none"),
-        node.unwrap_or("none"),
     )
 }
 
 /// Prove this device holds `private_key`, for `account`, over `challenge`.
 ///
-/// Key A only: no Key B and no node key. The relay holds a device to the keys
+/// Key A only, no Key B. The relay holds a device to the keys
 /// it first registered with, so a Mac that later sends its Key B too is a new
 /// device to it (`keys changed`); adding one is a later change to the relay.
 pub fn registration(private_key: &str, account: &str, challenge: &str) -> Result<Registration, DeviceKeyError> {
@@ -121,13 +114,13 @@ pub fn registration(private_key: &str, account: &str, challenge: &str) -> Result
     let key = ed25519_private(private_key)?;
     let public = bare(key.public_key())?;
     let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
-    let statement = register_statement(account, challenge, &fingerprint, None, None);
+    let statement = register_statement(account, challenge, &fingerprint, None);
     Ok(Registration { key_a: public, proof_a: sign(&key, REGISTER_NAMESPACE, &statement)? })
 }
 
 /// Vouch, as `voucher` (one of `account`'s trusted or certified devices'
-/// Key A), for another of that person's devices: its Key A, its Key B when it
-/// has one, and its node key when it has one.
+/// Key A), for another of that person's devices: its Key A, and its Key B
+/// when it has one.
 ///
 /// The keys must be the ones this device scanned in person from the other
 /// device's code: never ones the relay supplied (see the module notes).
@@ -136,15 +129,9 @@ pub fn certificate(
     account: &str,
     key_a: &str,
     key_b: Option<&str>,
-    node: Option<&str>,
 ) -> Result<String, DeviceKeyError> {
     if !account_ok(account) {
         return Err(DeviceKeyError::Account);
-    }
-    if let Some(node) = node
-        && !node_ok(node)
-    {
-        return Err(DeviceKeyError::Node);
     }
     let key = ed25519_private(voucher)?;
     let key_a = key_a_fingerprint(key_a)?;
@@ -152,7 +139,7 @@ pub fn certificate(
     if key_b.as_deref() == Some(key_a.as_str()) {
         return Err(DeviceKeyError::Key);
     }
-    let statement = certify_statement(account, &key_a, key_b.as_deref(), node);
+    let statement = certify_statement(account, &key_a, key_b.as_deref());
     sign(&key, CERTIFY_NAMESPACE, &statement)
 }
 
@@ -170,7 +157,7 @@ pub fn certificate_for_scanned(voucher: &str, account: &str, key_a: &str) -> Res
     if scanned.key_data() == own.public_key().key_data() {
         return Err(DeviceKeyError::Key);
     }
-    certificate(voucher, account, key_a, None, None)
+    certificate(voucher, account, key_a, None)
 }
 
 /// What `client.rekey` takes (ov-569): the new key, the client id its line
@@ -258,12 +245,6 @@ fn account_ok(account: &str) -> bool {
 /// Exactly what the relay mints: 32 bytes as lowercase hex.
 fn challenge_ok(challenge: &str) -> bool {
     challenge.len() == 64 && challenge.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// The relay's `NODE_KEY`.
-fn node_ok(node: &str) -> bool {
-    node.strip_prefix("nodekey:")
-        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
 #[cfg(test)]

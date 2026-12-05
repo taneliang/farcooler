@@ -58,7 +58,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # never match. No test reads docs/ or a root-level .md (checked for ov-507:
 # the Rust and Swift tests that name a README.md write their own into a
 # scratch repository).
-# Only documentation and investigation artifacts may skip tunnel and site.
+# Only documentation and investigation artifacts may skip site.
 # Keep this narrower than SITE_ONLY, which also includes executable web inputs.
 DOCS_ONLY = [
     r"docs/.+",

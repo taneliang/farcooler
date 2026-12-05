@@ -33,7 +33,7 @@
 //!     its own); a caller whose terminal is a pane's is unknown, an orphan
 //!     that pane's shell left behind;
 //!   - root's `sshd` on the chain (`sshd-session` too, OpenSSH 9.8's): a
-//!     device reaching the runner over ssh, tailcat's included, whose
+//!     device reaching the runner over ssh, a web session's included, whose
 //!     `farcoolerd --stdio` relays to this socket. Known by its program's
 //!     name, which any user's process may read (`proc_table::name_of`), and
 //!     its owner, root (`uid_of`): a real session's chain always has root's

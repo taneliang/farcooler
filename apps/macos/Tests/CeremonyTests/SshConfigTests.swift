@@ -156,65 +156,6 @@ struct SshConfigTests {
         }
     }
 
-    /// A tunneled runner has no address, so `HostName` has nothing true to say
-    /// and OpenSSH is given a command it can execute instead.
-    ///
-    /// **The token never lands in this file.** It is read by every editor and
-    /// tool on the machine, and the id is enough — the CLI resolves the token
-    /// from its own runner store.
-    @Test func aTunneledRunnerGetsAProxyCommandAndNoHostName() throws {
-        let identity = ShellKey.directory.appendingPathComponent("farcooler-macbook-air")
-        let lines = SshConfig.block(
-            for: runner(id: "r1", label: "box", reach: .tailcat(token: "tc-secret")),
-            alias: "box",
-            identity: identity, program: SshConfig.proxyProgram("/Applications/Far Cooler.app/farcooler"))
-
-        let program = "'/Applications/Far Cooler.app/farcooler'"
-        #expect(lines == [
-            "Host box",
-            "  ProxyCommand \(program) runner pipe r1",
-            "  HostKeyAlias farcooler-r1",
-            "  KnownHostsCommand \(program) runner known-host r1 %I '%H' %t %K",
-            "  UserKnownHostsFile /dev/null",
-            "  GlobalKnownHostsFile /dev/null",
-            "  StrictHostKeyChecking yes",
-            "  UpdateHostKeys no",
-            "  User you",
-            "  IdentityFile ~/.ssh/farcooler-macbook-air",
-            "  IdentitiesOnly yes",
-        ])
-        for line in lines {
-            #expect(!line.contains("tc-secret"), "the token landed in ssh config: \(line)")
-            #expect(!line.contains("\n") && !line.trimmingCharacters(in: .whitespaces).isEmpty)
-            try SshConfig.assertNotKeyA(line)
-        }
-    }
-
-    /// `ssh` hands a `ProxyCommand` to a shell, after expanding `%` itself. A
-    /// path with a space, a quote or a percent sign must survive both.
-    @Test func theProxyProgramIsOneWordToTheShellAndToSsh() {
-        #expect(SshConfig.proxyProgram("/usr/local/bin/farcooler") == "/usr/local/bin/farcooler")
-        #expect(SshConfig.proxyProgram("/Far Cooler.app/farcooler") == "'/Far Cooler.app/farcooler'")
-        #expect(SshConfig.proxyProgram("/it's/farcooler") == "'/it'\\''s/farcooler'")
-        #expect(SshConfig.proxyProgram("/100%/farcooler") == "'/100%%/farcooler'")
-    }
-
-    /// The tunneled alias is namespaced and has no dot, whatever the label says.
-    @Test func aTunneledAliasCannotBeARealHostname() {
-        let tunneled = runner(id: "r1", label: "github.com", reach: .tailcat(token: "t"))
-        let direct = runner(id: "r2", label: "box")
-        let resolved = SshConfig.aliases(for: [tunneled, direct], avoiding: [])
-
-        #expect(resolved.aliases["r1"] == "fc-github-com")
-        #expect(resolved.aliases["r2"] == "box", "direct aliases are as they were")
-        // And a second tunneled runner with the same label is renamed inside the namespace.
-        let two = SshConfig.aliases(
-            for: [tunneled, runner(id: "r3", label: "github.com", reach: .tailcat(token: "t"))],
-            avoiding: [])
-        #expect(two.aliases.values.allSatisfy { $0.hasPrefix("fc-") && !$0.contains(".") })
-        #expect(Set(two.aliases.values).count == 2)
-    }
-
     /// The home directory is collapsed, because this file is frequently in a
     /// dotfiles repository shared between machines where `/Users/someone` is
     /// wrong on every machine but one.

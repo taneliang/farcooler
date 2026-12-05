@@ -242,7 +242,6 @@ try {
     await statusSays(A.page, 'Connect to studio')
     const kept = await device(A.page)
     if (kept.runners?.[0]?.host_key !== HOST_KEY) throw new Error(`A kept ${JSON.stringify(kept.runners)}`)
-    if (!kept.nodeDerived || kept.nodePub !== enrolled.nodePub) throw new Error('A’s node key wasn’t derived from its PRF output again')
     await until('a sealed copy made again', () => reports.vaults.has(credential))
   })
   await A.context.close()

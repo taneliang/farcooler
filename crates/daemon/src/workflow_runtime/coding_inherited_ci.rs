@@ -305,12 +305,10 @@ else:
 
     type TestStep = (&'static str, &'static str, usize);
     const SHARD: TestStep = ("Full Rust workspace shard", "farcooler-daemon", 20);
-    const TAILCAT: TestStep = (
-        "Run cargo nextest run --profile ci -p farcooler-tailcat --features helper", "farcooler-tailcat", 20,
-    );
-    const TAILCAT_INTEGRATION: TestStep = (
-        "Run cargo nextest run --profile ci -p farcooler-daemon --features tailcat-helper --test an_empty_allowlist_starts_no_tunnel",
-        "farcooler-daemon::an_empty_allowlist_starts_no_tunnel", 4,
+    const RTC: TestStep = ("Run cargo nextest run --profile ci -p farcooler-rtc", "farcooler-rtc", 20);
+    const RTC_INTEGRATION: TestStep = (
+        "Run cargo nextest run --profile ci -p farcooler-rtc --test relayed_paths",
+        "farcooler-rtc::relayed_paths", 4,
     );
     const SINGLE_TEST: TestStep = ("Run targeted Rust test", "farcooler-daemon", 1);
 
@@ -478,12 +476,12 @@ pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(
 
     #[tokio::test]
     async fn a_new_failure_on_an_already_red_main_still_fails_the_ticket() {
-        exercise(Some(TAILCAT_INTEGRATION.0), "Rust (ubuntu-24.04)", &[TAILCAT, TAILCAT_INTEGRATION]).await;
+        exercise(Some(RTC_INTEGRATION.0), "Rust (ubuntu-24.04)", &[RTC, RTC_INTEGRATION]).await;
     }
 
     #[tokio::test]
-    async fn an_inherited_failure_in_the_linux_tailcat_step_still_lands() {
-        exercise(None, "Rust (ubuntu-24.04)", &[TAILCAT]).await;
+    async fn an_inherited_failure_in_the_linux_rtc_step_still_lands() {
+        exercise(None, "Rust (ubuntu-24.04)", &[RTC]).await;
     }
 
     #[tokio::test]
@@ -498,7 +496,7 @@ pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(
 
     #[tokio::test]
     async fn every_failing_test_step_in_a_job_is_named_in_the_landing_note() {
-        exercise(None, "Rust (ubuntu-24.04)", &[TAILCAT, TAILCAT_INTEGRATION, SINGLE_TEST]).await;
+        exercise(None, "Rust (ubuntu-24.04)", &[RTC, RTC_INTEGRATION, SINGLE_TEST]).await;
     }
 
     /// Lines `gh run view --log-failed` (2.106.0) printed for job 139928161060, escapes and all: it

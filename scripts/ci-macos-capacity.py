@@ -159,7 +159,6 @@ def check(texts):
                 waits_for = {
                     "rust": {"rust-macos-build"},
                     "rust-macos-tests": {"swift", "swift-tests"},
-                    "tunnel-helper": {"rust-tests"},
                     "site": {"rust-tests"},
                     "relay": {"rust-tests"},
                 }
@@ -250,7 +249,6 @@ def main():
             ("Nightly pending run replacement", "nightly.yml", "  queue: max\n", ""),
             ("Nightly pending shard replacement", "nightly.yml", "      queue: max\n", ""),
             ("Nightly cancels shipping", "nightly.yml", "      cancel-in-progress: false", "      cancel-in-progress: true"),
-            ("Tunnel escapes", "tunnel-e2e.yml", "  group: background-macos", "  group: tunnel"),
             ("Nightly perf ignores main CI", "nightly.yml", "needs: [yield-perf]", "needs: []"),
             ("publish-mac off the manifest queue", "canary.yml", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed"),
             ("a second Nightly Mac", "nightly.yml", "    runs-on: ubuntu-latest", "    runs-on: xcode-27"),
@@ -262,7 +260,6 @@ def main():
             ("native shards overlap Swift build", "ci.yml", "needs: [changes, rust-macos-build, swift, swift-tests]", "needs: [changes, rust-macos-build, swift-tests]"),
             ("native shards overlap Swift tests", "ci.yml", "needs: [changes, rust-macos-build, swift, swift-tests]", "needs: [changes, rust-macos-build, swift]"),
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
-            ("tunnel helper overlaps Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: [changes]"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
             ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),

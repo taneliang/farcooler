@@ -2,7 +2,6 @@ import AgentKit
 import CFarCoolerClient
 import Foundation
 import LocalAuthentication
-import os
 
 // MARK: - What crosses the FFI
 
@@ -20,21 +19,6 @@ struct CeremonyOffer: Codable, Equatable {
     var account: String
     var channel: String
     var ceremony: String
-    /// The device's tailcat node public key: 43 characters of unpadded
-    /// base64-URL, or empty from a device that has none.
-    ///
-    /// **Optional here, not on the wire.** `crates/ceremony/src/lib.rs`
-    /// always serializes it, so a code this build scanned always carries the
-    /// key. Decoding it as optional anyway costs one `?? ""` and buys the one
-    /// thing that matters: a missing field turns into an empty node key rather
-    /// than into `.unreadable`, which would refuse the whole ceremony over a
-    /// field that only ever decides whether a tunnel is offered.
-    ///
-    /// Empty is not "unknown". It is a device that cannot be admitted to a
-    /// tunnel — a v=1 offer, or a phone whose own mint failed — and the reply
-    /// grants it addresses only. `ceremony::can_be_granted_a_tunnel` reads the
-    /// same field for the same reason on the other side of the exchange.
-    var node_key: String?
     /// What the device says it is, such as `iPhone 17 Pro` (ov-989), sent on to the runner for the approve
     /// list. Optional: an older phone's offer has none.
     var model: String?
@@ -62,26 +46,21 @@ struct CeremonyRunner: Codable, Equatable, Identifiable {
     var host_key: String
     var reach: CeremonyReach
     var pending: Bool
-    /// A tunneled runner's address, kept as the route a person may choose when
-    /// the tunnel fails (ov-485). Nil beside an address, and from older builds.
-    /// Never dialed on its own: see `TunnelRoute`.
-    var alternative: CeremonyReach? = nil
 }
 
-/// How a granted runner is reached: an address, or the tunnel.
+/// How a granted runner is reached: an address and a port.
 ///
-/// One or the other and never both — two optional fields would admit "both set"
-/// and "neither set", and then something here would have to pick a winner. The
-/// wire is tagged on `kind` so a third kind is additive, and an unrecognized one
-/// throws rather than decoding to a default: the core has already accepted the
-/// manifest by the time this runs, so a tag this does not know is this app
-/// failing, and ``Refusal/unreadable`` is what says so.
+/// The wire is tagged on `kind`, so another kind is additive, and one this
+/// build doesn't know throws rather than decoding to a default: the core has
+/// already accepted the manifest by the time this runs, so a tag this does not
+/// know is this app failing, and ``Refusal/unreadable`` is what says so. The
+/// core's other kind, `relay`, is a browser's, and it refuses a reply carrying
+/// one to this Mac before this decodes it.
 enum CeremonyReach: Codable, Equatable {
     case direct(host: String, port: Int)
-    case tailcat(token: String)
 
     private enum Field: String, CodingKey {
-        case kind, host, port, token
+        case kind, host, port
     }
 
     init(from decoder: Decoder) throws {
@@ -91,8 +70,6 @@ enum CeremonyReach: Codable, Equatable {
             self = .direct(
                 host: try wire.decode(String.self, forKey: .host),
                 port: try wire.decode(Int.self, forKey: .port))
-        case "tailcat":
-            self = .tailcat(token: try wire.decode(String.self, forKey: .token))
         case let other:
             throw DecodingError.dataCorruptedError(
                 forKey: .kind, in: wire, debugDescription: "unknown reach \(other)")
@@ -106,52 +83,33 @@ enum CeremonyReach: Codable, Equatable {
             try wire.encode("direct", forKey: .kind)
             try wire.encode(host, forKey: .host)
             try wire.encode(port, forKey: .port)
-        case .tailcat(let token):
-            try wire.encode("tailcat", forKey: .kind)
-            try wire.encode(token, forKey: .token)
         }
     }
 
-    /// The address, for the things that are genuinely about one — judging how
-    /// far it travels, writing a `HostName`. Nil for a tunnel, which has none,
-    /// so a caller has to say what it does about that rather than inherit an
-    /// empty string.
-    var host: String? {
-        if case .direct(let host, _) = self { return host }
-        return nil
+    /// The address, for judging how far it travels and writing a `HostName`.
+    var host: String {
+        switch self {
+        case .direct(let host, _): return host
+        }
     }
 
-    var port: Int? {
-        if case .direct(_, let port) = self { return port }
-        return nil
+    var port: Int {
+        switch self {
+        case .direct(_, let port): return port
+        }
     }
 
     /// The same reach at a different address. Used where this Mac finds a name
-    /// for the same runner that survives leaving the building; a tunnel already
-    /// does, so it comes back unchanged.
+    /// for the same runner that survives leaving the building.
     func replacingHost(_ host: String) -> CeremonyReach {
-        guard case .direct(_, let port) = self else { return self }
-        return .direct(host: host, port: port)
+        .direct(host: host, port: port)
     }
 
     /// What a person sees where an address would go.
-    ///
-    /// Never the token: it is long, it is meaningless to read, and it is the one
-    /// field here worth stealing.
-    var display: String {
-        switch self {
-        case .direct(let host, _): return host
-        case .tailcat: return "Through the tunnel"
-        }
-    }
+    var display: String { host }
 
     /// A name for a sentence, when the granting side sent no label or alias.
-    func name(user: String) -> String {
-        switch self {
-        case .direct(let host, _): return "\(user)@\(host)"
-        case .tailcat: return "a tunneled runner"
-        }
-    }
+    func name(user: String) -> String { "\(user)@\(host)" }
 }
 
 /// The reply: the runners a trusted device granted, addressed to one ceremony.
@@ -187,10 +145,10 @@ enum Refusal: Equatable {
     case stale
     case alreadyTaken
     case tooLarge
-    /// The reply granted a runner reachable only through the tunnel, and this
-    /// device named no node key a tunnel would admit. The granting side's bug,
-    /// refused whole rather than handed on as a runner that can only fail.
-    case noTunnel
+    /// The reply granted a runner only a browser can reach. The granting
+    /// side's bug, refused whole rather than handed on as a runner that can
+    /// only fail.
+    case browserOnly
     /// The team directory couldn't be asked whether this code's account is on
     /// one of yours, so it was refused rather than waved through (ov-525).
     case directoryUnreachable
@@ -223,7 +181,7 @@ enum Refusal: Equatable {
         case .stale: return "This code expired"
         case .alreadyTaken: return "This code was already used"
         case .tooLarge: return "Too many runners selected"
-        case .noTunnel: return "This Mac can’t reach one of those runners"
+        case .browserOnly: return "This Mac can’t reach one of those runners"
         case .directoryUnreachable: return TeammateRefusalCopy.directoryUnreachableTitle
         case .notATeammate: return TeammateRefusalCopy.notATeammateTitle
         case .teammateShell: return TeammateRefusalCopy.teammateShellTitle
@@ -256,9 +214,9 @@ enum Refusal: Equatable {
             return "Show a new code, then try again."
         case .tooLarge:
             return "Select fewer runners. You can add the others later."
-        case .noTunnel:
-            return "One of them is reachable only through a tunnel, and this Mac isn’t on "
-                + "one. Try again, choosing runners it can reach."
+        case .browserOnly:
+            return "One of them is reachable only from a browser. Try again, choosing runners "
+                + "this Mac can reach."
         case .directoryUnreachable:
             return TeammateRefusalCopy.directoryUnreachable
         case .notATeammate(let email):
@@ -304,7 +262,9 @@ enum Refusal: Equatable {
         case "stale": return .stale
         case "already_taken": return .alreadyTaken
         case "too_large": return .tooLarge
-        case "no_tunnel": return .noTunnel
+        // The core's word for a runner granted through the relay, which only
+        // a browser can use.
+        case "no_tunnel": return .browserOnly
         case "directory_unreachable": return .directoryUnreachable
         // The email is the caller's to fill in: see `CeremonyStore.checkTeammate`.
         case "not_a_teammate": return .notATeammate("")
@@ -328,23 +288,16 @@ enum Refusal: Equatable {
 /// most and never truncates — a half-written payload parses as nothing and
 /// looks exactly like a corrupt scan.
 enum CeremonyFFI {
-    /// `nodeKey` is this Mac's tunnel public key, or nil. Nil is the `v=1`
-    /// offer: direct runners granted, tunneled ones refused by the core rather
-    /// than half-accepted here. See ``MacNodeIdentity``.
     static func offer(
-        name: String, account: String, keyA: String, keyB: String?, nodeKey: String? = nil,
-        model: String = ""
+        name: String, account: String, keyA: String, keyB: String?, model: String = ""
     ) -> String? {
         name.withCString { name in
             account.withCString { account in
                 keyA.withCString { keyA in
                     withOptionalCString(keyB) { keyB in
-                        withOptionalCString(nodeKey) { nodeKey in
-                            model.withCString { model in
-                                spill {
-                                    farcooler_client_ceremony_offer(
-                                        name, account, keyA, keyB, nodeKey, model, $0, $1)
-                                }
+                        model.withCString { model in
+                            spill {
+                                farcooler_client_ceremony_offer(name, account, keyA, keyB, model, $0, $1)
                             }
                         }
                     }
@@ -528,21 +481,6 @@ final class CeremonyStore: ObservableObject {
     /// actually did — see ``Enrollment/note(about:outcome:)``. Nil when every
     /// selected runner took the key, which is the ordinary case.
     @Published private(set) var note: String?
-    /// The sentence about runners the reply granted through the tunnel, or nil
-    /// when it granted none that way — which is every ordinary pairing.
-    ///
-    /// Its own property rather than a second value in ``note`` because it is not
-    /// a warning: ``note`` is drawn in orange and says something went wrong,
-    /// while this says the ceremony routed around a runner's dead address. Both
-    /// can be true at once, on different runners, so neither may replace the
-    /// other.
-    @Published private(set) var tunnelNote: String?
-    /// The runners the reply had to grant at their address alone, by name, or
-    /// nil (ov-485 N1). A warning, drawn in orange: the new device can't use
-    /// Tailcat for them.
-    @Published private(set) var addressOnlyNote: String?
-
-    private static let log = Logger(subsystem: "com.farcooler.FarCooler", category: "ceremony")
 
     private var alreadyTaken = false
 
@@ -593,12 +531,8 @@ final class CeremonyStore: ObservableObject {
     /// Mac keeps, to hand back as `expecting` when the reply arrives. Keeping
     /// one string rather than re-encoding the struct is what stops what is on
     /// screen and what is remembered from drifting apart.
-    func present(
-        name: String, account: String, keyA: String, keyB: String?, nodeKey: String? = nil
-    ) {
-        guard
-            let answer = CeremonyFFI.offer(
-                name: name, account: account, keyA: keyA, keyB: keyB, nodeKey: nodeKey)
+    func present(name: String, account: String, keyA: String, keyB: String?) {
+        guard let answer = CeremonyFFI.offer(name: name, account: account, keyA: keyA, keyB: keyB)
         else { return refuse(.unreadable) }
         if let refusal = Refusal.from(answer) { return refuse(refusal) }
         alreadyTaken = false
@@ -811,10 +745,10 @@ final class CeremonyStore: ObservableObject {
         let grantedBy = teammate?.grantedBy
 
         let wanted = confirmation.rows.filter(\.granted).map(\.runner)
-        // Measured BEFORE anything is written (ov-485 H1). The core degrades
-        // a reply over budget down to the address-only one, which no token
-        // changes, so a refusal here is the only one the reply below can give:
-        // asked now, it comes before a key reaches any runner.
+        // Measured BEFORE anything is written (ov-485 H1). Nothing the writes
+        // do changes the reply's size, so a refusal here is the only one the
+        // reply below can give: asked now, it comes before a key reaches any
+        // runner.
         if let refusal = Self.refusalBeforeWriting(
             offer: confirmation.offerJSON, runners: wanted, budget: codeBudgetBytes, grantedBy: grantedBy)
         {
@@ -844,19 +778,12 @@ final class CeremonyStore: ObservableObject {
         let granted = outcome.granting(wanted)
         transcript = outcome.transcript
         note = Enrollment.note(about: granted, outcome: outcome)
-        tunnelNote = outcome.tunneled.isEmpty ? nil : Enrollment.reachedThroughTheTunnel(others: false)
 
         guard
             let answer = CeremonyFFI.reply(
                 offer: confirmation.offerJSON, runners: granted, budget: codeBudgetBytes, grantedBy: grantedBy)
         else { return refuse(.unreadable) }
         if let refusal = Refusal.from(answer) { return refuse(refusal) }
-        let fellBack = Self.addressOnly(granted: granted, reply: answer)
-        addressOnlyNote = TunnelRoute.addressOnlySentence(fellBack.map(\.label))
-        if !fellBack.isEmpty {
-            tunnelNote = fellBack.count == granted.filter(\.isTunneled).count
-                ? nil : Enrollment.reachedThroughTheTunnel(others: true)
-        }
         phase = .showingManifest(answer)
 
         // Your own device, confirmed with a fingerprint just now: vouch for
@@ -878,53 +805,6 @@ final class CeremonyStore: ObservableObject {
         struct Answer: Decodable { let held: [CeremonyHold]? }
         guard let decoded = try? JSONDecoder().decode(Answer.self, from: Data(answer.utf8)) else { return nil }
         return decoded.held ?? []
-    }
-
-    /// The granted runners the reply carries at their address alone, though
-    /// the grant meant Tailcat (ov-485 N1).
-    ///
-    /// A reply that doesn't decode names nobody, so a fallback in it would go
-    /// unnamed. It comes from our own core and should never happen; when it
-    /// does, `undecodable` is told (the log, in the app) so it isn't silent
-    /// (ov-530 R2-4).
-    static func addressOnly(
-        granted: [CeremonyRunner], reply: String,
-        undecodable: (Error) -> Void = { log.error("the ceremony reply didn’t decode: \($0)") }
-    ) -> [CeremonyRunner] {
-        let manifest: CeremonyManifest
-        do {
-            manifest = try JSONDecoder().decode(CeremonyManifest.self, from: Data(reply.utf8))
-        } catch {
-            undecodable(error)
-            return []
-        }
-        let ids = TunnelRoute.addressOnly(
-            meant: granted.map { (id: $0.id, reach: $0.reach) },
-            replied: manifest.runners.map { (id: $0.id, reach: $0.reach) },
-            isTunnel: { if case .tailcat = $0 { return true } else { return false } })
-        return granted.filter { ids.contains($0.id) }
-    }
-
-    /// Which of these rows the reply would grant at their address alone if
-    /// every one of them answered with a token: what the confirm screen warns
-    /// about before anything is written (ov-485 N1). Measured by the core, on a
-    /// token of production size.
-    static func predictedAddressOnly(
-        offer: String, rows: [RunnerRow], budget: Int, grantedBy: String? = nil
-    ) -> Set<String> {
-        let token = String(repeating: "t", count: 184)
-        let meant = rows.filter(\.granted).map { row -> CeremonyRunner in
-            var runner = row.runner
-            if case .direct = runner.reach {
-                runner.alternative = runner.reach
-                runner.reach = .tailcat(token: token)
-            }
-            return runner
-        }
-        guard let answer = CeremonyFFI.reply(offer: offer, runners: meant, budget: budget, grantedBy: grantedBy),
-            Refusal.from(answer) == nil
-        else { return [] }
-        return Set(addressOnly(granted: meant, reply: answer).map(\.id))
     }
 
     /// The refusal the reply would give these runners as picked, or nil.
@@ -955,8 +835,6 @@ final class CeremonyStore: ObservableObject {
         scanNumber += 1
         transcript = nil
         note = nil
-        tunnelNote = nil
-        addressOnlyNote = nil
         phase = .scanning
     }
 

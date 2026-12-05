@@ -1,7 +1,7 @@
-// The node key survives storage eviction (src/client/vault.ts, ov-779): what
-// the passkey's PRF output derives, the sealed copy at the relay, and the
-// restore after the site's storage was cleared. The passkey, the relay and the
-// node key's derivation are played by the test.
+// This browser's grants survive storage eviction (src/client/vault.ts,
+// ov-779): what the passkey's PRF output derives, the sealed copy at the
+// relay, and the restore after the site's storage was cleared. The passkey
+// and the relay are played by the test.
 
 import { describe, expect, it } from 'vitest'
 
@@ -16,32 +16,28 @@ const HANDLE = new Uint8Array(32).fill(9)
 
 const prfBytes = (fill: number) => new Uint8Array(32).fill(fill)
 
-/// What `nodeKeyFromSeed` answers: a stand-in that is a function of the seed
-/// alone, as the real one is (crates/web, nodekey.rs).
-const nodeKey = (seed: Uint8Array) => ({ priv: `priv-${b64url(seed)}`, pub: `pub-${b64url(seed)}` })
-
 function enrolled(over: Partial<Device> = {}): Device {
-  return { account: ACCOUNT, passkey: { id: CRED, spki: SPKI }, nodePriv: 'np', nodePub: 'nP', registered: true, runners: RUNNERS, nodeDerived: true, ...over }
+  return { account: ACCOUNT, passkey: { id: CRED, spki: SPKI }, registered: true, runners: RUNNERS, ...over }
 }
 
+/// A copy as a build before ov-1538 sealed it: it may hold a `node` member
+/// (the key pair of the tunnel that build used), and its runners carry tokens.
+const legacyCopy = (): Copy & { node: { priv: string; pub: string } } => ({ ...copyOf(enrolled()), node: { priv: 'random-priv', pub: 'random-pub' } })
+
 describe('the keys a PRF output derives', () => {
-  it('are the same from the same output, in any browser: the node key a second browser derives equals the enrolled one', async () => {
+  it('are the same from the same output, in any browser', async () => {
     const first = await deriveKeys(prfBytes(7))
     const second = await deriveKeys(prfBytes(7))
-    expect(nodeKey(first.nodeSeed)).toEqual(nodeKey(second.nodeSeed))
-    // And the second browser opens what the first sealed.
+    // The second browser opens what the first sealed.
     const sealed = await sealCopy(first.vaultKey, ACCOUNT, CRED, copyOf(enrolled()))
     expect(await openCopy(second.vaultKey, ACCOUNT, CRED, sealed)).toEqual(copyOf(enrolled()))
   })
 
-  it('differ for another output, and the node seed is not the copy’s key', async () => {
+  it('differ for another output, and the copy’s key can’t be read out', async () => {
     const a = await deriveKeys(prfBytes(7))
     const b = await deriveKeys(prfBytes(8))
-    expect(b64url(a.nodeSeed)).not.toBe(b64url(b.nodeSeed))
-    expect(a.nodeSeed).toHaveLength(32)
     const sealed = await sealCopy(a.vaultKey, ACCOUNT, CRED, copyOf(enrolled()))
     expect(await openCopy(b.vaultKey, ACCOUNT, CRED, sealed)).toBeNull()
-    // The copy's key can't be read out, so the seed isn't it in another form.
     await expect(crypto.subtle.exportKey('raw', a.vaultKey)).rejects.toThrow()
   })
 })
@@ -67,9 +63,12 @@ describe('the sealed copy', () => {
     expect(await sealCopy(vaultKey, ACCOUNT, CRED, copyOf(enrolled()))).not.toBe(sealed)
   })
 
-  it('carries the node key only when it isn’t derived from the passkey', () => {
-    expect(copyOf(enrolled()).node).toBeUndefined()
-    expect(copyOf(enrolled({ nodeDerived: false })).node).toEqual({ priv: 'np', pub: 'nP' })
+  it('opens when an earlier build sealed it with a `node` member, and reads past it', async () => {
+    const { vaultKey } = await deriveKeys(prfBytes(7))
+    const sealed = await sealCopy(vaultKey, ACCOUNT, CRED, legacyCopy())
+    const opened = await openCopy(vaultKey, ACCOUNT, CRED, sealed)
+    expect(opened).toEqual(copyOf(enrolled()))
+    expect(opened && 'node' in opened).toBe(false)
   })
 
   it('is saved when it changed, and not again when it didn’t', async () => {
@@ -119,23 +118,18 @@ describe('the sealed copy', () => {
 
 describe('what one assertion’s PRF output may change', () => {
   const prf = (uv: boolean): Prf => ({ output: prfBytes(7), uv })
-  const fresh = (over: Partial<Device> = {}): Device => ({ account: ACCOUNT, passkey: { id: CRED, spki: SPKI }, nodePriv: 'random', nodePub: 'Random', ...over })
+  const fresh = (over: Partial<Device> = {}): Device => ({ account: ACCOUNT, passkey: { id: CRED, spki: SPKI }, ...over })
 
-  it('derives the node key only for a browser that hasn’t named one in an offer or been granted runners', () => {
-    expect(prfUse(fresh(), prf(false))).toEqual({ use: true, deriveNode: true })
-    // An offer on screen names the random key: a phone may already have it.
-    expect(prfUse(fresh({ offer: '{}' }), prf(false))).toEqual({ use: true, deriveNode: false })
-    // A browser enrolled before ov-779: its runners admit the random key.
-    expect(prfUse(fresh({ runners: RUNNERS }), prf(false))).toEqual({ use: true, deriveNode: false })
-    // Derived already: never again.
-    expect(prfUse(fresh({ nodeDerived: true }), prf(false))).toEqual({ use: true, deriveNode: false })
+  it('is the copy’s key for a device that hasn’t used an output yet, or used one with the same flag', () => {
+    expect(prfUse(fresh(), prf(false))).toEqual({ use: true })
+    expect(prfUse(fresh({ prfUv: false, runners: RUNNERS }), prf(false))).toEqual({ use: true })
   })
 
   it('is nothing at all without PRF, or with the other verification flag than this device’s', () => {
     expect(prfUse(fresh(), null)).toEqual({ use: false })
     expect(prfUse(fresh({ prfUv: true }), prf(false))).toEqual({ use: false })
     expect(prfUse(fresh({ prfUv: false }), prf(true))).toEqual({ use: false })
-    expect(prfUse(fresh({ prfUv: true, runners: RUNNERS }), prf(true))).toEqual({ use: true, deriveNode: false })
+    expect(prfUse(fresh({ prfUv: true, runners: RUNNERS }), prf(true))).toEqual({ use: true })
   })
 })
 
@@ -186,15 +180,12 @@ describe('restoring after the site’s storage was cleared', () => {
           assertion: { authenticatorData: none, clientDataJSON: none, signature: none },
         }
       },
-      nodeKey,
-      mint: () => ({ priv: 'minted', pub: 'minted' }),
     }
     return { deps, asked }
   }
 
-  it('gets the runners and the enrolled node key back with one touch and no ceremony', async () => {
-    const { nodeSeed } = await deriveKeys(prfBytes(7))
-    const before = enrolled({ nodePriv: nodeKey(nodeSeed).priv, nodePub: nodeKey(nodeSeed).pub })
+  it('gets the runners back with one touch and no ceremony', async () => {
+    const before = enrolled()
     const vaults = [await stored(before)]
     const { deps, asked } = passkey({})
     const done = await restore(deps, ACCOUNT, HANDLE, vaults, [], 'app.canary.farcooler.com')
@@ -203,8 +194,6 @@ describe('restoring after the site’s storage was cleared', () => {
     expect(done.device.runners).toEqual(RUNNERS)
     expect(done.device.passkey).toEqual({ id: CRED, spki: SPKI })
     expect(done.device.registered).toBe(true)
-    expect([done.device.nodePriv, done.device.nodePub]).toEqual([before.nodePriv, before.nodePub])
-    expect(done.device.nodeDerived).toBe(true)
     expect(done.device.prfUv).toBe(false)
     // No ceremony: nothing about an offer comes back.
     expect(done.device.offer).toBeUndefined()
@@ -212,11 +201,13 @@ describe('restoring after the site’s storage was cleared', () => {
     expect(await needsSaving(done.device)).toBe(false)
   })
 
-  it('gets back a node key enrolled before ov-779 from the copy, since the passkey can’t derive it', async () => {
-    const vaults = [await stored(enrolled({ nodeDerived: false, nodePriv: 'random-priv', nodePub: 'random-pub' }))]
+  it('restores from a copy an earlier build sealed with a `node` member, its grants and tokens as they were', async () => {
+    const { vaultKey } = await deriveKeys(prfBytes(7))
+    const vaults = [{ credential: b64url(CRED), uv: false, sealed: await sealCopy(vaultKey, ACCOUNT, CRED, legacyCopy()) }]
     const done = await restore(passkey({}).deps, ACCOUNT, HANDLE, vaults, [], 'app.canary.farcooler.com')
     if (!done.ok) throw new Error(done.word)
-    expect([done.device.nodePriv, done.device.nodePub, done.device.nodeDerived]).toEqual(['random-priv', 'random-pub', false])
+    expect(done.device.runners).toEqual(RUNNERS)
+    expect('nodePriv' in done.device || 'node' in done.device).toBe(false)
   })
 
   it('asks for verification when the copy was sealed with it', async () => {

@@ -135,17 +135,15 @@ impl Runner {
     }
 
     /// Add the browser `offer` names to this runner, approved with this
-    /// browser's passkey, and answer the tunnel token it dials.
-    pub async fn approve_browser<F, Fut>(&self, offer: &farcooler_ceremony::Offer, key_line: &str, host_key: &str, assert: F) -> Result<String, WebError>
+    /// browser's passkey. The new browser reaches it through the relay.
+    pub async fn approve_browser<F, Fut>(&self, offer: &farcooler_ceremony::Offer, key_line: &str, host_key: &str, assert: F) -> Result<(), WebError>
     where
         F: FnOnce(Vec<u8>) -> Fut,
         Fut: Future<Output = Result<Assertion, SignError>>,
     {
         let args = crate::approve::enroll_args(offer);
         match self.passkey_approved("client.enroll", &args, key_line, host_key, assert).await? {
-            farcooler_protocol::v1::result::Value::ClientEnroll(done) if !done.conn_blob.is_empty() => Ok(done.conn_blob),
-            // Added, with no tunnel to reach it by: no use to a browser.
-            farcooler_protocol::v1::result::Value::ClientEnroll(_) => Err(WebError::Refused { code: "resource-conflict".into(), what: "no_tunnel".into() }),
+            farcooler_protocol::v1::result::Value::ClientEnroll(_) => Ok(()),
             _ => Err(WebError::Protocol("the runner answered another call".into())),
         }
     }

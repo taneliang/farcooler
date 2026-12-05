@@ -12,7 +12,7 @@
 // virtual authenticator. A "touch" is one `credentials.get`. The page dials as
 // it does in production, over a WebRTC data channel signaled through a stub
 // relay (rtc-stub.mjs); a reconnect is a new signaling session and a new peer
-// connection, with no reload. --turnsrv (services/web/test/turnsrv) gives both
+// connection, with no reload. --turnsrv (crates/turnsrv's binary) gives both
 // ends a relay too, for a machine where an engine's direct pair can't connect.
 //
 // How a sleep is simulated, and what each part is and is not:

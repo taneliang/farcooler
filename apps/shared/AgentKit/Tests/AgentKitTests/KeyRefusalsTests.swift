@@ -123,32 +123,32 @@ struct KeyRefusalsTests {
         var refusals = KeyRefusals(admitted: true)
         _ = RunnerTrouble.keyRejected.reading(&refusals)
         #expect(RunnerTrouble.unreachable.reading(&refusals) == .unreachable)
-        #expect(RunnerTrouble.tunnelFailed(.noAnswer).reading(&refusals) == .tunnelFailed(.noAnswer))
+        #expect(RunnerTrouble.pipeFailed.reading(&refusals) == .pipeFailed)
         #expect(refusals.refusals == 1)
     }
 
     // MARK: - What the runner said (ov-820)
 
-    /// A Tailcat-only device is never refused after its revoke, only
-    /// ignored: once the runner has said `released`, every failure to reach
+    /// A device the runner closed may never be refused afterwards, only fail
+    /// to reach it: once the runner has said `released`, every failure to reach
     /// it is the no-access screen, from the first dial, checked slowly.
     @Test func aReleasedDeviceReadsEveryFailureToReachTheRunnerAsNoAccess() throws {
         let defaults = try #require(ScratchDefaults.suite("KeyRefusalsTests.\(UUID().uuidString)"))
         var refusals = KeyRefusals.remembered("studio", in: defaults)
         refusals.letIn("studio", in: defaults)
         refusals.release("studio", in: defaults)
-        for gone in [RunnerTrouble.tunnelFailed(.noAnswer), .tunnelFailed(.unspecified), .unreachable, .keyRejected, .other] {
+        for gone in [RunnerTrouble.pipeFailed, .unreachable, .keyRejected, .other] {
             let kind = gone.reading(&refusals)
             #expect(kind == .accessRemoved, "\(gone)")
             #expect(kind.retry == .afterAWhile)
         }
         // This device's own trouble, or a different host key, isn't the release.
-        for own in [RunnerTrouble.noNodeKey, .noIdentity, .hostKeyChanged, .stopped] {
+        for own in [RunnerTrouble.noIdentity, .hostKeyChanged, .stopped] {
             #expect(own.reading(&refusals) == own)
         }
-        // Not released: a tunnel that doesn't answer is a runner that may be asleep.
+        // Not released: a runner that doesn't answer may be asleep.
         var unsaid = KeyRefusals(admitted: true)
-        #expect(RunnerTrouble.tunnelFailed(.noAnswer).reading(&unsaid) == .tunnelFailed(.noAnswer))
+        #expect(RunnerTrouble.unreachable.reading(&unsaid) == .unreachable)
     }
 
     /// Kept for that runner across launches, and gone when a dial gets in:
@@ -164,7 +164,7 @@ struct KeyRefusalsTests {
         relaunched.letIn("studio", in: defaults)
         #expect(!relaunched.released)
         #expect(!KeyRefusals.remembered("studio", in: defaults).released)
-        #expect(RunnerTrouble.tunnelFailed(.noAnswer).reading(&relaunched) == .tunnelFailed(.noAnswer))
+        #expect(RunnerTrouble.unreachable.reading(&relaunched) == .unreachable)
     }
 
     @Test func theNoAccessScreenSaysWhatHappenedAndWhatToDo() {
@@ -360,7 +360,7 @@ struct KeyRefusalsTests {
     }
 
     /// A runner that said it released this device is settled without a
-    /// single refusal, over Tailcat's silence.
+    /// single refusal.
     @Test func aDeviceTheRunnerReleasedHoldsOffADialToo() throws {
         let defaults = try #require(ScratchDefaults.suite("KeyRefusalsTests.\(UUID().uuidString)"))
         var refusals = KeyRefusals(admitted: true)

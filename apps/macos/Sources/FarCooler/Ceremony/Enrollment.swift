@@ -22,7 +22,7 @@ import Foundation
 ///
 /// ```
 /// farcooler --json --runner you@box client enroll --key <public key> \
-///     --label "iPhone 17" --client-id <uuid> --scope control --node-key <43 chars>
+///     --label "iPhone 17" --client-id <uuid> --scope control
 /// farcooler --json --runner you@box client enroll --key <public key> \
 ///     --label "MacBook Air" --client-id <uuid> --scope host_admin --shell-access
 /// ```
@@ -89,19 +89,6 @@ enum Enrollment {
         /// The runner ids that took Key A and refused Key B. Empty for a phone,
         /// which has no second key.
         var shellRefused: Set<String> = []
-        /// The runners this enrollment decided to offer through the tunnel, and
-        /// the token each one answered with.
-        ///
-        /// The DECISION, not the raw answer: only a runner
-        /// ``Enrollment/reach(granting:token:)`` said yes about appears here,
-        /// so nothing downstream re-decides it from a token lying around.
-        ///
-        /// Since ov-485 that is every runner that answered with a token: the
-        /// tunnel first, with the address kept beside it as the alternative.
-        /// Empty means no runner could give the new device a tunnel — it named
-        /// no node key, or every runner predates the tunnel — and the fleet
-        /// pairs at its addresses, as it always did.
-        var tunneled: [String: String] = [:]
         /// The CLI's own words, for the runners something went wrong on. Nil
         /// when every write landed.
         var transcript: String?
@@ -126,15 +113,6 @@ enum Enrollment {
             runners.map { runner in
                 var runner = runner
                 runner.pending = !written.contains(runner.id)
-                // The tunnel is the route, and the address moves beside it as
-                // the alternative (ov-485). Still one route at a time: the new
-                // device dials `reach`, and only a person answering "Connect
-                // directly to … instead?" ever moves it to `alternative`. A
-                // runner not in ``tunneled`` keeps the address it arrived with.
-                if let token = tunneled[runner.id] {
-                    if case .direct = runner.reach { runner.alternative = runner.reach }
-                    runner.reach = .tailcat(token: token)
-                }
                 return runner
             }
         }
@@ -142,7 +120,7 @@ enum Enrollment {
 
     /// One `client enroll`, as the thing that runs it.
     ///
-    /// Injected so that ``enroll(keyA:keyB:label:clientID:scope:nodeKey:on:using:)`` —
+    /// Injected so that ``enroll(keyA:keyB:label:clientID:scope:model:on:using:)`` —
     /// which is where every decision about what got written is made — can be
     /// tested without a runner to write to. The default is the real CLI, and no
     /// caller in the app passes anything else.
@@ -153,23 +131,15 @@ enum Enrollment {
     /// `keyB` is a Mac's shell key and nil for everything else — there is no Zed
     /// on a phone. Its scope is not a parameter because it cannot vary.
     ///
-    /// `nodeKey` is the new device's tailcat node public key, exactly as its
-    /// offer carried it, and empty for a device that has none. It goes on Key
-    /// A's call and never on Key B's — see
-    /// ``arguments(key:label:clientID:scope:shell:nodeKey:runner:)``. An empty
-    /// one changes nothing about this enrollment: no runner is asked to join a
-    /// tunnel, and the pairing is the direct one it has always been.
-    ///
     /// One runner at a time rather than concurrently: these are writes to the
     /// same kind of file on different machines, and a transcript that interleaves
     /// is a transcript nobody can read. The list is short.
     static func enroll(
         keyA: String, keyB: String?, label: String, clientID: String, scope: String,
-        nodeKey: String, model: String = "", on runners: [CeremonyRunner],
+        model: String = "", on runners: [CeremonyRunner],
         using run: @escaping Writer = {
             let result = await CLI.run($0)
-            // The reply a caller reads a token from is stdout alone; a failure
-            // is shown in everything the CLI said.
+            // A failure is shown in everything the CLI said.
             return (result.ok, result.ok ? result.output : result.said)
         }
     ) async -> Outcome {
@@ -178,7 +148,7 @@ enum Enrollment {
         for runner in runners {
             let a = await write(
                 key: keyA, label: label, clientID: clientID, scope: scope, shell: false,
-                nodeKey: nodeKey, model: model, to: runner, using: run)
+                model: model, to: runner, using: run)
             if !a.ok {
                 // Key B is skipped when Key A did not land, and only then. Not a
                 // rollback — the two lines are independent and one without the
@@ -193,15 +163,6 @@ enum Enrollment {
             // is the fact the new device is about to be handed.
             outcome.written.insert(runner.id)
 
-            // Read off KEY A's reply and nowhere else. Key A's line is the one
-            // carrying the node key, so it is the only call that can admit
-            // anybody to a tunnel — and Key B's reply, which is a second `--json`
-            // object in the same transcript, would answer with an empty
-            // `connBlob` and silently undo the decision if it were read too.
-            if case .tailcat(let token) = Self.reach(granting: runner, token: Self.token(in: a.output)) {
-                outcome.tunneled[runner.id] = token
-            }
-
             guard let keyB else { continue }
             // Sequential here only because the transcript should read in order.
             // It used to have to be: the daemon read the fence OUTSIDE its
@@ -211,13 +172,9 @@ enum Enrollment {
             // the write, and `rpc_over_socket.rs`'s
             // `a_macs_two_enrollments_may_land_at_the_same_moment` fires exactly
             // this pair concurrently and asserts both lines survive.
-            // No node key on this one, and the empty string says so rather than
-            // the argument being absent: a plain line has no forced command to
-            // carry one, the daemon refuses the pair, and one device's node key
-            // belongs on one line anyway.
             let b = await write(
                 key: keyB, label: label, clientID: clientID, scope: "host_admin", shell: true,
-                nodeKey: "", to: runner, using: run)
+                to: runner, using: run)
             if !b.ok {
                 outcome.shellRefused.insert(runner.id)
                 // Named, because a runner that took Key A and refused Key B is a
@@ -237,13 +194,13 @@ enum Enrollment {
     /// no value rather than `--shell-access true` so that its absence is the
     /// restricted line, which is what every existing caller means.
     private static func write(
-        key: String, label: String, clientID: String, scope: String, shell: Bool, nodeKey: String,
+        key: String, label: String, clientID: String, scope: String, shell: Bool,
         model: String = "", to runner: CeremonyRunner, using run: Writer
     ) async -> (ok: Bool, output: String) {
         await run(
             arguments(
                 key: key, label: label, clientID: clientID, scope: scope, shell: shell,
-                nodeKey: nodeKey, runner: runner.id, model: model))
+                runner: runner.id, model: model))
     }
 
     /// The command line for one enrollment.
@@ -264,36 +221,11 @@ enum Enrollment {
     ///
     /// `model` is the new device's own word for what it is, such as `iPhone 17 Pro`, off its offer (ov-989).
     ///
-    /// ## `--node-key`, and why it is on one of a Mac's two calls
-    ///
-    /// The new device's tailcat node public key, straight off its offer: 43
-    /// characters of unpadded base64-URL, or empty from a device that has none.
-    /// Handing it to the daemon is the ONLY way it reaches the runner's line —
-    /// `enrollment::enroll` passes it to `fence::render`, and nothing else in
-    /// the tree writes a node key onto a line somebody else's key is on. A
-    /// pairing that omitted it wrote a perfectly good `authorized_keys` line
-    /// that the runner's tunnel then refused to admit, and the symptom was ten
-    /// seconds of silence and `no_answer` on the phone.
-    ///
-    /// **Only on the restricted line.** The key is written INTO the forced
-    /// command, and Key B's line has no forced command to write it into — so
-    /// the daemon refuses `--node-key` beside `--shell-access` rather than
-    /// dropping it, and a caller told "written" about a key that went nowhere
-    /// would wait forever for a tunnel that admits it. The `!shell` guard here
-    /// is not a second copy of that rule: it is this Mac never asking for the
-    /// pair in the first place, so the refusal stays a bug report rather than a
-    /// thing people meet.
-    ///
-    /// **Empty means "this device asked for no tunnel", and the flag is left
-    /// off entirely.** Not `--node-key ""`: the daemon reads absence and an
-    /// unusable key differently, and `fence::render` refuses the empty string
-    /// as unusable — so passing it would refuse a v=1 device, or a phone whose
-    /// own mint failed, an enrollment it is entitled to.
     /// `forTeammate` is the Add Teammate's write: the runner keeps that
     /// device nobody's until the `member add` that follows binds it (ov-828).
     static func arguments(
         key: String, label: String, clientID: String, scope: String, shell: Bool,
-        nodeKey: String, runner: String, forTeammate: Bool = false, model: String = ""
+        runner: String, forTeammate: Bool = false, model: String = ""
     ) -> [String] {
         var arguments = ["--json"]
         if !runner.isEmpty { arguments += ["--runner", runner] }
@@ -302,73 +234,11 @@ enum Enrollment {
             "--key", key, "--label", label, "--client-id", clientID, "--scope", scope,
         ]
         if shell { arguments.append("--shell-access") }
-        if !shell, !nodeKey.isEmpty { arguments += ["--node-key", nodeKey] }
         if forTeammate { arguments.append("--for-teammate") }
         // What the device said it is, for the approve list (ov-989). Key A's call only: a Mac's shell key
         // has no phone behind it, and the runner keeps what Key A said.
         if !shell, !model.isEmpty { arguments += ["--model", model] }
         return arguments
-    }
-
-    // MARK: - Which reach the reply carries
-
-    /// The reach the reply carries for one runner: its tunnel, or the address
-    /// it was granted under.
-    ///
-    /// **The tunnel first, the address only on request** (owner, Oct 13,
-    /// ov-485). A runner that answered with a token is granted through the
-    /// tunnel, whatever its address, and ``Outcome/granting(_:)`` keeps the
-    /// address beside it as the alternative. The new device dials the tunnel;
-    /// when that fails it says so and asks before it dials the address, and it
-    /// never switches on its own (``TunnelRoute``).
-    ///
-    /// This used to keep every address that travels and grant the tunnel only
-    /// to a runner stranded on a LAN name, because a reply held one route and a
-    /// tunnel that failed had nothing to fall back on. The alternative is what
-    /// changed that: a failed tunnel is now a question with an answer, not a
-    /// runner that is gone.
-    ///
-    /// No token, no tunnel: a runner serving none, one too old to have one, and
-    /// one that could not start one all pair at their address, and a device
-    /// that named no node key is never given a token at all. A tunnel that
-    /// will not come up never fails a pairing.
-    static func reach(granting runner: CeremonyRunner, token: String) -> CeremonyReach {
-        // Already a tunnel, so there is nothing to decide. Falling through
-        // would overwrite that runner's token with the token of whatever runner
-        // this enrollment happened to be talking to.
-        guard case .direct = runner.reach else { return runner.reach }
-        guard !token.isEmpty else { return runner.reach }
-        return .tailcat(token: token)
-    }
-
-    /// The tunnel token in one `client enroll --json` reply, or `""`.
-    ///
-    /// **Line by line, not on the whole string.** `CLI.run` hands back stdout
-    /// and stderr concatenated, and the CLI's stderr carries whatever `tracing`
-    /// wrote — so the reply is one line among several and parsing the join would
-    /// fail on every runner that logged anything. The first line that is a JSON
-    /// object naming `connBlob` is the reply: `client enroll --json` prints
-    /// exactly one, and prints it before it returns.
-    ///
-    /// Anything else is `""`, which reads as "no tunnel" and keeps the address.
-    /// That covers an older CLI whose reply has no such field, a reply this
-    /// build cannot parse, and a runner that failed — none of which is a reason
-    /// to fail a pairing, and all of which are a reason not to hand somebody a
-    /// token nothing vouched for.
-    ///
-    /// The value is not inspected beyond being non-empty. A token is the Go
-    /// side's own encoding of a node's address, its key and a DERP map; this
-    /// app has no business having an opinion about its shape, and a length check
-    /// invented here would be a rule with no owner.
-    static func token(in output: String) -> String {
-        for line in output.components(separatedBy: .newlines) {
-            guard let data = line.data(using: .utf8),
-                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let blob = object["connBlob"] as? String
-            else { continue }
-            return blob
-        }
-        return ""
     }
 
     /// The sentence shown when some runners could not be written to.
@@ -431,25 +301,6 @@ enum Enrollment {
     static let shellAccessIncomplete =
         "The new Mac can use Far Cooler with these runners, but Zed, Git, and Terminal on it "
         + "can’t reach all of them yet."
-
-    /// What to say when runners were granted through the tunnel.
-    ///
-    /// Builds the one picture a person needs: Tailcat is the route and works
-    /// from anywhere, and the address is kept for the day it doesn't. Not a
-    /// warning: nothing went wrong, so it is drawn in the secondary color, not
-    /// the orange ``couldNotReachAll`` uses. It names no runner; one sentence
-    /// covers a fleet.
-    ///
-    /// When some runners, not all, were granted at their address alone, the
-    /// warning above this one names those, so this one says "the other
-    /// runners" rather than appearing to contradict it (ov-530 R2-3).
-    static func reachedThroughTheTunnel(others: Bool) -> String {
-        // With some runners already at their address, "each runner" would
-        // include the ones the warning above names (ov-530 S3).
-        "The new device connects to \(others ? "the other" : "these") runners through Tailcat, Far Cooler’s "
-            + "tunnel, from any network. If Tailcat can’t connect, it’ll offer "
-            + (others ? "their addresses instead." : "each runner’s address instead.")
-    }
 
     /// What to say about this enrollment, or nil when there is nothing to say.
     ///

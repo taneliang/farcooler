@@ -17,8 +17,6 @@ use ssh_key::private::Ed25519Keypair;
 use ssh_key::{LineEnding, PrivateKey};
 use tokio::io::AsyncWriteExt;
 
-const NODE_KEY: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
 /// An OpenSSH private key for a seed, as a phone keeps one.
 fn key(seed: u8) -> PrivateKey {
     PrivateKey::from(Ed25519Keypair::from_seed(&[seed; 32]))
@@ -50,7 +48,7 @@ async fn open_service(root: &Path) -> Service {
         .enrolling_into(home.join(".ssh").join("authorized_keys"))
 }
 
-fn enrolling(seed: u8, name: &str, scope: Scope, node_key: &str) -> ClientEnroll {
+fn enrolling(seed: u8, name: &str, scope: Scope) -> ClientEnroll {
     ClientEnroll {
         model: String::new(),
         public_key: public(seed),
@@ -58,7 +56,6 @@ fn enrolling(seed: u8, name: &str, scope: Scope, node_key: &str) -> ClientEnroll
         client_id: client_id(seed),
         scope: scope as i32,
         shell_access: false,
-        node_key: node_key.into(),
         for_teammate: false,
         step_up_key: None,
         teammate: None,
@@ -91,8 +88,8 @@ fn peer(id: &str) -> Peer {
 async fn the_phones_line_moves_to_its_new_key_and_nobody_elses_does() {
     let dir = tempfile::tempdir().unwrap();
     let service = open_service(dir.path()).await;
-    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control, NODE_KEY)).await.unwrap();
-    enrollment::enroll(&service, &enrolling(2, "iPad", Scope::Read, "")).await.unwrap();
+    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control)).await.unwrap();
+    enrollment::enroll(&service, &enrolling(2, "iPad", Scope::Read)).await.unwrap();
     let ipad = line_of(&entries(&service).await, &client_id(2)).unwrap().line.clone();
 
     let out = enrollment::rekey(&service, &peer(&client_id(1)), &moving(9, 1)).await.expect("moved");
@@ -102,7 +99,6 @@ async fn the_phones_line_moves_to_its_new_key_and_nobody_elses_does() {
     let moved = line_of(&after, &client_id(1)).expect("the phone has no line");
     assert_eq!(moved.fingerprint, fingerprint(9), "the line still holds the old key");
     assert_eq!(moved.scope, Scope::Control);
-    assert_eq!(moved.node_key, NODE_KEY);
     assert_eq!(farcooler_fence::device_name(&moved.label), Some("iPhone"));
     assert_eq!(line_of(&after, &client_id(2)).unwrap().line, ipad, "another device's line changed");
 }
@@ -111,8 +107,8 @@ async fn the_phones_line_moves_to_its_new_key_and_nobody_elses_does() {
 async fn a_proof_for_another_devices_old_key_moves_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let service = open_service(dir.path()).await;
-    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control, "")).await.unwrap();
-    enrollment::enroll(&service, &enrolling(2, "iPad", Scope::Read, "")).await.unwrap();
+    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control)).await.unwrap();
+    enrollment::enroll(&service, &enrolling(2, "iPad", Scope::Read)).await.unwrap();
     let before: Vec<String> = entries(&service).await.into_iter().map(|e| e.line).collect();
 
     // The iPad's connection, replaying the phone's proof.
@@ -177,7 +173,7 @@ async fn a_read_scoped_phone_moves_its_own_line_over_the_wire() {
     let mut admin = connect(&h, None).await;
     for (seed, name, scope) in [(1, "iPhone", Scope::Read), (2, "iPad", Scope::Read)] {
         let mut req = request("client.enroll");
-        req.payload = Some(request::Payload::ClientEnroll(enrolling(seed, name, scope, "")));
+        req.payload = Some(request::Payload::ClientEnroll(enrolling(seed, name, scope)));
         admin.call(req).await.expect("client.enroll");
     }
 
@@ -210,7 +206,7 @@ async fn a_read_scoped_phone_moves_its_own_line_over_the_wire() {
 async fn a_members_phone_is_still_theirs_after_a_new_key() {
     let dir = tempfile::tempdir().unwrap();
     let service = open_service(dir.path()).await;
-    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control, "")).await.unwrap();
+    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control)).await.unwrap();
     service.store.set_member("sam", "Sam", &[client_id(1)]).unwrap();
 
     enrollment::rekey(&service, &peer(&client_id(1)), &moving(9, 1)).await.expect("moved");
@@ -228,7 +224,7 @@ async fn a_members_phone_is_still_theirs_after_a_new_key() {
 async fn a_released_device_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let service = open_service(dir.path()).await;
-    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control, "")).await.unwrap();
+    enrollment::enroll(&service, &enrolling(1, "iPhone", Scope::Control)).await.unwrap();
     service.store.set_member("sam", "Sam", &[client_id(1)]).unwrap();
     service.store.remove_member("sam").unwrap();
     let before: Vec<String> = entries(&service).await.into_iter().map(|e| e.line).collect();

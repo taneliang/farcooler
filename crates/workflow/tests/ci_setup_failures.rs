@@ -82,7 +82,7 @@ fn setup_steps_are_read_from_the_step_or_the_action() {
         (step("Rust", "Set up job", None), true),
         (step("Rust", "Run actions/checkout@v4", None), true),
         (step("Rust", "Run dtolnay/rust-toolchain@stable", None), true),
-        (step("Go", "Run actions/setup-go@v5", None), true),
+        (step("Python", "Run actions/setup-python@v5", None), true),
         (step("Rust", "Run Swatinem/rust-cache@v2", None), true),
         (step("Rust", "Run actions/checkout@v4", Some("__actions_checkout")), true),
         (step("Web", "Run ./.github/actions/web", Some("__self.__actions_setup-node")), true),

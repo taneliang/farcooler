@@ -3,11 +3,11 @@
 //! It binds no port on any interface. The only entry point it accepts on
 //! directly is a mode-0600 Unix socket under a user-only directory; reaching a
 //! runner from elsewhere means going through sshd, which already authenticates
-//! both directions. That holds for the tunnel this process may also hold open
-//! (`allowlist::start_tunnel`): it is an OUTBOUND connection, and what arrives
-//! down it is delivered to this host's own sshd on loopback rather than to the
-//! daemon. That is the whole of Far Cooler's attack surface, and it is
-//! deliberately this small.
+//! both directions. That holds for the web sessions this process may also
+//! carry (`web_door`): the relay link is an OUTBOUND connection, and what
+//! arrives down a data channel is delivered to this host's own sshd on
+//! loopback rather than to the daemon. That is the whole of Far Cooler's attack
+//! surface, and it is deliberately this small.
 //!
 //! The daemon owns the SQLite database. Nothing else may open it — two writers
 //! would contend for the same file lock and, worse, two processes would each
@@ -311,11 +311,23 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // for the warning a runner with members shows (ov-651).
     service.refresh_claude_key_exports();
     // A released device a failed revoke left a line for is cut off (ov-783),
-    // before the tunnel below reads the file, so the first tunnel never
-    // admits its node key. Awaited: one store read and one file write at
-    // most, with no tunnel to rebuild yet, and never past
+    // before the web door below admits anyone from the file. Awaited: one
+    // store read and one file write at most, and never past
     // `release_sweep::START_LIMIT` (the fence's lock has no timeout).
     farcooler_daemon::release_sweep::sweep_at_start(&service).await;
+    // Lines from the tunnel's builds lose their unused `--node-key` (ov-1538).
+    // Bounded like the sweep: the fence's lock has no timeout.
+    match tokio::time::timeout(
+        farcooler_daemon::release_sweep::START_LIMIT,
+        farcooler_daemon::enrollment::strip_node_keys(&service),
+    )
+    .await
+    {
+        Ok(Ok(0)) => {}
+        Ok(Ok(n)) => tracing::info!(lines = n, "took the node key off older device lines"),
+        Ok(Err(e)) => tracing::warn!(error = %e, "could not take node keys off older device lines"),
+        Err(_) => tracing::warn!("gave up taking node keys off older device lines: the file stayed locked"),
+    }
     // Whose each device is, and what each person may do, written down once
     // from the lines as they are (ov-856, slice 1). Nothing enforces from it
     // yet, and it writes no line.
@@ -333,7 +345,6 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // A stop while it's stuck on such a volume removes the socket and gives
     // up the lock as usual: `main` exits the process rather than dropping
     // the runtime, which would wait for that read to return (ov-1674).
-    // `start_tunnel` holds the same pool the same way.
     let homes = service.clone();
     let homes_ticket = homes.admit_writer("delivery").ok();
     tokio::spawn(async move {
@@ -343,45 +354,8 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
         if let Some(t) = homes_ticket { t.finish(); }
     });
 
-    // Not fatal, ever. A runner that cannot start its tunnel is still a runner
-    // reachable by address, and refusing to boot would take away the access
-    // somebody would use to fix it.
-    //
-    // `tokio::spawn`, not `.await`ed inline. `start_tunnel` can block on the
-    // blocking pool for 30-50 seconds — the Go side holds a package-wide
-    // mutex across up to two 15-second region-pick budgets, two `Start`
-    // attempts and a 2-second hang-up of live tunnels — and the Unix socket
-    // this runner is reached through does not exist until
-    // `UnixListenerServer::bind` a few lines down. Awaiting this here would
-    // leave the runner unreachable, still holding the daemon
-    // lock so nothing else could take over either, for the whole of that
-    // window. `farcooler daemon ensure` gives a starting daemon 5 seconds
-    // (`crates/cli/src/daemon_link.rs`) — a runner on a slow DERP region
-    // would look dead rather than busy.
-    // Before anything serves, because the URL is read when the tunnel's server
-    // is built and a runner that started on the wrong rendezvous stays there
-    // until it is restarted.
-    //
-    // The decision is `rendezvous::apply_configured_derp_map` and not these
-    // bytes, for the reason that module's header gives: nothing in this
-    // workspace can reach a line inside `main`, so the version of this that
-    // read the variable and called `set_derp_map_url` here could be deleted
-    // whole with every test still green.
-    farcooler_daemon::rendezvous::apply_configured_derp_map();
-
-    let tunnel_service = service.clone();
-    tokio::spawn(async move {
-        if let Some(blob) = farcooler_daemon::allowlist::start_tunnel(&tunnel_service).await.blob() {
-            // The token is a dial credential and the log is a file that outlives
-            // this process: say that it exists, and how long, never what it is.
-            tracing::info!(token_chars = blob.chars().count(), "serving the tunnel");
-        }
-    });
-
     // Web sessions over WebRTC (ov-1535): an outbound socket to the relay, and
     // nothing listening until an enrolled device's offer arrives through it.
-    // Beside the tunnel above until the web client moves over (ov-1536), and
-    // the tunnel is deleted then.
     let web_door = farcooler_daemon::web_door::start(&service);
 
     // One watcher for the runner, shared by every connection. Deriving activity

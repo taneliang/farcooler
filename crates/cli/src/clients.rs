@@ -59,20 +59,6 @@ pub enum ClientCmd {
         /// for. The daemon refuses it beside any scope but host_admin.
         #[arg(long)]
         shell_access: bool,
-        /// The device's tailcat node public key, as a ceremony offer carried it:
-        /// 43 characters of unpadded base64-URL.
-        ///
-        /// Giving one is what asks this runner to join the tunnel network, so
-        /// the answer carries the token that device dials. Omitting it enrolls
-        /// the device exactly as this command always has, and creates no tunnel
-        /// identity — a runner nobody asked to join does not join.
-        ///
-        /// NOT with `--shell-access`: a plain line has no forced command and so
-        /// nowhere to put a key, and the daemon refuses the pair rather than
-        /// writing a line that admits nothing. A Mac passes it on its Key A call
-        /// only.
-        #[arg(long)]
-        node_key: Option<String>,
         /// The device is a teammate's, bound to them by the `member add` that
         /// follows. Until then the runner treats it as nobody's: refused every
         /// call, and never the owner's (ov-828). The Mac's Add Teammate passes it.
@@ -114,19 +100,6 @@ pub enum ClientCmd {
         #[arg(long, requires = "revoke")]
         yes: bool,
     },
-    /// Add this device's own tunnel key to its own line on the runner, so a
-    /// runner it was paired with before the tunnel existed admits it (ov-485).
-    ///
-    /// Writes onto the line this connection logged in with and no other: the
-    /// runner names it from the connection, and there is no client id to give.
-    /// Answers with the runner's tunnel token when it is serving one now.
-    #[command(hide = true)]
-    SetNodeKey {
-        /// This device's tailcat node public key: 43 characters of unpadded
-        /// base64-URL.
-        #[arg(long)]
-        node_key: String,
-    },
 }
 
 pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallible {
@@ -137,7 +110,7 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
     // whatever the far end says about an enum it was handed.
     let outbound = match &cmd {
         ClientCmd::List | ClientCmd::Apps { .. } => req("client.list"),
-        ClientCmd::Enroll { key, label, client_id, scope, shell_access, node_key, for_teammate, model } => with(
+        ClientCmd::Enroll { key, label, client_id, scope, shell_access, for_teammate, model } => with(
             req("client.enroll"),
             request::Payload::ClientEnroll(pb::ClientEnroll {
                 public_key: key.clone(),
@@ -145,9 +118,6 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
                 client_id: client_id.clone(),
                 scope: parse_scope(scope)? as i32,
                 shell_access: *shell_access,
-                // Absent is the empty string, which the daemon reads as "this
-                // device asked for no tunnel" — not as an unusable key.
-                node_key: node_key.clone().unwrap_or_default(),
                 for_teammate: *for_teammate,
                 step_up_key: None,
                 teammate: None,
@@ -158,14 +128,6 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
             req("client.revoke"),
             request::Payload::ClientRevoke(pb::ClientRevoke { client_id: client_id.clone(), with_added: *with_added }),
         ),
-        ClientCmd::SetNodeKey { node_key } => with(
-            req("client.set_node_key"),
-            request::Payload::ClientSetNodeKey(pb::ClientSetNodeKey {
-                // Ignored by the runner, which names the line from the connection.
-                client_id: String::new(),
-                node_key: node_key.clone(),
-            }),
-        ),
     };
 
     let mut link = connect_to(runner).await?;
@@ -173,15 +135,8 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
     // any of the three would answer "unknown method", which is true and tells a
     // person nothing about what to do — and by then a ceremony has already had
     // somebody scan a code. The list arrives in the handshake, so asking is free.
-    let needed = match cmd {
-        ClientCmd::SetNodeKey { .. } => farcooler_protocol::capability::TUNNEL,
-        _ => farcooler_protocol::capability::ENROLLMENT,
-    };
-    if !link.daemon_capabilities().iter().any(|c| c == needed) {
-        return Err(match cmd {
-            ClientCmd::SetNodeKey { .. } => "that runner's Far Cooler has no tunnel; update it".into(),
-            _ => "that runner's Far Cooler is too old to manage device keys; update it".into(),
-        });
+    if !link.daemon_capabilities().iter().any(|c| c == farcooler_protocol::capability::ENROLLMENT) {
+        return Err("that runner's Far Cooler is too old to manage device keys; update it".into());
     }
     let r = link.call(outbound).await?;
 
@@ -217,12 +172,6 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
                         // `crates/client/src/session.rs`. One decoder, two
                         // transports.
                         "alreadyEnrolled": outcome.already_enrolled,
-                        // The tunnel token, when this runner just admitted the
-                        // device to one. Empty otherwise, which is every
-                        // enrollment that carried no node key — and the ONLY
-                        // way a granting Mac learns a token to put in a
-                        // ceremony reply's `Reach::Tailcat`.
-                        "connBlob": outcome.conn_blob,
                     })
                 );
                 return Ok(());
@@ -240,19 +189,6 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
                 println!("already enrolled · {what} · nothing was written");
             } else {
                 println!("enrolled {what}");
-            }
-        }
-
-        ClientCmd::SetNodeKey { .. } => {
-            let result::Value::ClientSetNodeKey(outcome) = expect_value(r.value)? else {
-                return Err(crate::daemon_link::UNREADABLE.into());
-            };
-            if json {
-                println!("{}", serde_json::json!({ "connBlob": outcome.conn_blob }));
-            } else if outcome.conn_blob.is_empty() {
-                println!("registered · the runner admits this key when its tunnel next starts");
-            } else {
-                println!("registered · the runner's tunnel admits this key now");
             }
         }
 
@@ -655,7 +591,6 @@ mod tests {
         let outcome = pb::ClientEnrollResult {
             client: Some(line("device-1", false, false, pb::Scope::Control)),
             already_enrolled: true,
-            conn_blob: String::new(),
         };
         let json = serde_json::json!({
             "client": outcome.client.as_ref().map(client_json),

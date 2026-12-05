@@ -1109,7 +1109,7 @@ async fn another_workspaces_orchestrator_never_takes_or_removes_a_lane() {
 }
 
 /// ov-1288: a pane that names a device in its session preamble acts as no
-/// device: `client.rekey` and `client.set_node_key` (and every other call) are
+/// device: `client.rekey` (and every other call) is
 /// refused before dispatch, so an agent can't move a phone's Key A to a key it
 /// holds. The same preamble from a person, and a pane naming no device, pass.
 #[tokio::test]
@@ -1121,7 +1121,7 @@ async fn a_pane_naming_a_device_is_refused_before_dispatch() {
     let agent = factory(&r.svc, Some("phone-b"), Scope::HostAdmin).with_caller_pid(Some(pid));
     let person = factory(&r.svc, Some("phone-b"), Scope::HostAdmin);
     let plain = factory(&r.svc, None, Scope::HostAdmin).with_caller_pid(Some(pid));
-    for method in ["client.rekey", "client.set_node_key"] {
+    for method in ["client.rekey", "client.set_step_up_key"] {
         assert_eq!(refused(&agent, call(method)).await.as_deref(), Some("scope-denied:"), "{method}: a pane");
         assert_ne!(refused(&person, call(method)).await.as_deref(), Some("scope-denied:"), "{method}: a person");
         assert_ne!(refused(&plain, call(method)).await.as_deref(), Some("scope-denied:"), "{method}: no device named");

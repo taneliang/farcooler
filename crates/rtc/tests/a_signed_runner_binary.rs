@@ -49,7 +49,7 @@ fn enroll(state: &std::path::Path) -> String {
     let ok = Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", "device", "-f"]).arg(&key).status().unwrap().success();
     assert!(ok, "ssh-keygen");
     let public = std::fs::read_to_string(key.with_extension("pub")).unwrap();
-    let line = farcooler_fence::render(public.trim(), "Firewall check", "dev-fw", farcooler_protocol::v1::Scope::Read, farcooler_fence::Grant::FarCooler, None).unwrap();
+    let line = farcooler_fence::render(public.trim(), "Firewall check", "dev-fw", farcooler_protocol::v1::Scope::Read, farcooler_fence::Grant::FarCooler).unwrap();
     farcooler_fence::write(&ssh.join("authorized_keys"), farcooler_fence::AUTHORIZED_KEYS, std::slice::from_ref(&line), &[], farcooler_fence::Placement::Last).unwrap();
     let out = Command::new("ssh-keygen").arg("-lf").arg(key.with_extension("pub")).output().unwrap();
     String::from_utf8_lossy(&out.stdout).split_whitespace().nth(1).unwrap().to_string()

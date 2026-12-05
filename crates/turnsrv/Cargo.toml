@@ -1,0 +1,27 @@
+[package]
+name = "farcooler-turnsrv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# A local TURN server that stands in for Cloudflare TURN in tests: the runner's
+# relayed paths (crates/rtc/tests/relayed_paths.rs, scripts/rtc-paths.sh) and
+# the web client's browser walks (services/web/test/browser/rtc-walk.mjs).
+# Not product code; nothing depends on it.
+#
+# Every dependency is one the lock already builds for farcooler-rtc, and TLS is
+# rustls on `ring` as there, so this adds nothing new to compile.
+[[bin]]
+name = "turnsrv"
+path = "src/main.rs"
+
+[dependencies]
+crc32fast = "1"
+hmac = "0.12"
+md-5 = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha1 = "0.10"
+tokio.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

@@ -16,7 +16,7 @@ use farcooler_ceremony::{Reach, RunnerEntry};
 use farcooler_web::enroll;
 use farcooler_web::ssh;
 use farcooler_web::wire::Runner;
-use support::{BROWSER_KEY, EPOCH, Ed25519InMemory, HOST_KEY, NODE_KEY, Seen, TERMINAL, fingerprint, key, line};
+use support::{BROWSER_KEY, EPOCH, Ed25519InMemory, HOST_KEY, PASSKEY_LINE, Seen, TERMINAL, fingerprint, key, line};
 
 const TURN: &str = r#"{"ord":0,"rev":1,"id":"turn:a","turn":null,"provisional":false,"kind":{"Turn":{"prompt":"Fix the build","origin":"Typed","outcome":null,"background_running":0,"activity":"Busy"}}}"#;
 const PROSE: &str = r#"{"ord":1,"rev":2,"id":"prose:1","turn":"turn:a","provisional":false,"kind":{"Prose":{"text":"Looking at the log","conclusion":false,"at_ms":null}}}"#;
@@ -26,14 +26,14 @@ async fn connect() -> (Runner, Arc<Seen>) {
     let (browser_side, runner_side) = tokio::io::duplex(1 << 16);
     let seen = Arc::new(Seen::default());
     support::serve(runner_side, HOST_KEY, Some(key(BROWSER_KEY).public_key().clone()), seen.clone());
-    let offer = enroll::offer("Chrome on Linux", "acct-owner", &line(BROWSER_KEY), NODE_KEY, &enroll::new_reply_secret()).unwrap();
+    let offer = enroll::offer("Chrome on Linux", "acct-owner", PASSKEY_LINE, &enroll::new_reply_secret()).unwrap();
     let entry = RunnerEntry {
         id: "01990000-0000-7000-8000-00000000a001".into(),
         label: "studio".into(),
         alias: "studio".into(),
         user: "owner".into(),
         host_key: fingerprint(HOST_KEY),
-        reach: Reach::Tailcat { token: "tc-token".into(), client_key: String::new() },
+        reach: Reach::Relay,
         alternative: None,
         pending: false,
         pending_why: None,

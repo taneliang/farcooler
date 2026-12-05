@@ -46,7 +46,7 @@ class RustSchedulingTests(unittest.TestCase):
         self.assertEqual(capacity.widths(jobs["rust-macos-tests"], {}), (2, 2))
         # Capacity predecessors may fail/skip. Only an absent archive should
         # prevent its consumers, not the result of Swift or Android checks.
-        for job in ("rust", "rust-macos-tests", "relay", "site", "tunnel-helper"):
+        for job in ("rust", "rust-macos-tests", "relay", "site"):
             self.assertIn("!cancelled()", jobs[job]["if"])
             self.assertNotRegex(jobs[job]["if"], r"needs\.swift[^ ]*\.result")
 

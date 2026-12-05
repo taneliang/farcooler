@@ -8,7 +8,7 @@
     "host_key_unknown": "question",
     "exec_failed": "other",
     "tunnel": "tunnel",
-    "tunnel_port_closed": "other",
+    "relay_only": "other",
     "protocol": "other",
     "wrong_result": "other",
     "daemon_missing": "daemon_missing",
@@ -18,9 +18,6 @@
     "bad_config": "other"
   },
   "tunnel": {
-    "no_answer": "no_answer",
-    "derp": "rendezvous",
-    "no_tailcat": "not_in_this_build",
     "io": "unspecified"
   }
 }

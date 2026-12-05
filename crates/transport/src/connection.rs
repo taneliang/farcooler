@@ -867,14 +867,14 @@ pub const DRAIN_DEADLINE: Duration = Duration::from_secs(30);
 ///
 /// One frame of a few bytes, written in microseconds to any reader that is
 /// reading. The bound is for one that isn't: a stalled device must not hold up
-/// the revocation that is closing it, which waits on `farewell_said`.
+/// the connection's end.
 pub const FAREWELL_DEADLINE: Duration = Duration::from_secs(1);
 
 /// Send `handler`'s farewell, if it has one, then say so, whatever came of it.
 ///
 /// "Said" means on the wire, not queued: `send` only hands a frame to the
 /// writer, so this waits for the writer to have written everything queued,
-/// the farewell last. Only then can a daemon tear down the route under it.
+/// the farewell last.
 async fn say_farewell<R: AsyncRead + Unpin, H: Handler>(conn: &mut Connection<R>, handler: &H) {
     if let Some(event) = handler.farewell() {
         let written = conn.written.clone();

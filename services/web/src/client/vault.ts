@@ -1,4 +1,4 @@
-/// The node key survives storage eviction (ov-779, plan-763 slice 16).
+/// This browser's grants survive storage eviction (ov-779, plan-763 slice 16).
 ///
 /// Everything this browser keeps about itself lives in its site storage
 /// (device.ts), which Safari wipes after seven days without a visit and anyone
@@ -7,19 +7,13 @@
 ///
 /// With it, the passkey gives the keys back. Every assertion asks the passkey
 /// for its WebAuthn PRF output (`PRF_SALT`), which is the same for the same
-/// passkey in any browser it syncs to, and never leaves this page. HKDF turns
-/// it into two keys, one per label:
-///
-/// - **`farcooler-node-v1`**: the seed of this browser's node key
-///   (crates/web `nodekey.rs`). A browser that registers its
-///   passkey after ov-779 derives its node key from it before its offer names
-///   the key, so the node key runners admit is one the passkey can always make
-///   again.
-/// - **`farcooler-vault-v1`**: an AES-256-GCM key, non-extractable, for a
-///   sealed copy of the device kept at the relay (services/relay
-///   `src/web-vault.ts`): the passkey's public key, whether it is registered,
-///   the runners with their host keys and tokens, and the node key itself only
-///   when the passkey didn't derive it (a browser enrolled before ov-779).
+/// passkey in any browser it syncs to, and never leaves this page. HKDF with
+/// the label `farcooler-vault-v1` turns it into an AES-256-GCM key,
+/// non-extractable, for a sealed copy of the device kept at the relay
+/// (services/relay `src/web-vault.ts`): the passkey's public key, whether it
+/// is registered, and the runners with their host keys. A copy sealed by an
+/// earlier build may also hold a `node` member; it is read past and never
+/// written again.
 ///
 /// After a wipe, `restore` asks the passkey once, opens the copy, and the
 /// browser is what it was: no new passkey, no code to scan. The relay holds
@@ -68,20 +62,15 @@ export function prfOf(credential: PublicKeyCredential): Prf | null {
 }
 
 export interface Keys {
-  /// 32 bytes for crates/web's `nodeKeyFromSeed`.
-  nodeSeed: Uint8Array
   /// The copy's key. It can't be exported.
   vaultKey: CryptoKey
 }
 
-const LABEL = { node: 'farcooler-node-v1', vault: 'farcooler-vault-v1' }
-
 export async function deriveKeys(prf: Uint8Array): Promise<Keys> {
-  const base = await crypto.subtle.importKey('raw', prf as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveBits', 'deriveKey'])
-  const params = (info: string): HkdfParams => ({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode(info) })
-  const nodeSeed = new Uint8Array(await crypto.subtle.deriveBits(params(LABEL.node), base, 256))
-  const vaultKey = await crypto.subtle.deriveKey(params(LABEL.vault), base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
-  return { nodeSeed, vaultKey }
+  const base = await crypto.subtle.importKey('raw', prf as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveKey'])
+  const params: HkdfParams = { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('farcooler-vault-v1') }
+  const vaultKey = await crypto.subtle.deriveKey(params, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  return { vaultKey }
 }
 
 // MARK: The copy
@@ -94,14 +83,10 @@ export interface Copy {
   spki: string
   registered: boolean
   runners: Granted[]
-  /// Only for a node key the passkey didn't derive.
-  node?: { priv: string; pub: string }
 }
 
 export function copyOf(device: Device): Copy {
-  const copy: Copy = { v: 1, spki: b64url(device.passkey?.spki ?? new Uint8Array()), registered: !!device.registered, runners: device.runners ?? [] }
-  if (!device.nodeDerived) copy.node = { priv: device.nodePriv, pub: device.nodePub }
-  return copy
+  return { v: 1, spki: b64url(device.passkey?.spki ?? new Uint8Array()), registered: !!device.registered, runners: device.runners ?? [] }
 }
 
 /// Binds a copy to its account and passkey: the relay can't hand one account's
@@ -127,8 +112,11 @@ export async function openCopy(key: CryptoKey, account: string, credential: Uint
   try {
     const bytes = fromB64url(sealed)
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: aad(account, credential) }, key, bytes.slice(12))
-    const copy = JSON.parse(new TextDecoder().decode(plain)) as Copy
-    return isCopy(copy) ? copy : null
+    const copy = JSON.parse(new TextDecoder().decode(plain)) as Copy & { node?: unknown }
+    if (!isCopy(copy)) return null
+    // An earlier build's copy may hold a `node` member nothing reads now.
+    delete copy.node
+    return copy
   } catch {
     return null
   }
@@ -141,8 +129,7 @@ function isCopy(copy: Copy): boolean {
     text(copy.spki) &&
     typeof copy.registered === 'boolean' &&
     Array.isArray(copy.runners) &&
-    copy.runners.every(r => r && text(r.id) && text(r.label) && text(r.user) && text(r.host_key) && text(r.token) && text(r.why)) &&
-    (copy.node === undefined || (text(copy.node.priv) && text(copy.node.pub)))
+    copy.runners.every(r => r && text(r.id) && text(r.label) && text(r.user) && text(r.host_key) && text(r.token) && text(r.why))
   )
 }
 
@@ -205,9 +192,8 @@ export async function syncCopy(call: VaultCall, key: CryptoKey, device: Device, 
     const ours = (read.body.vaults as Vault[]).find(v => v.credential === b64url(snapshot.passkey!.id))
     const copy = ours && await openCopy(key, snapshot.account, snapshot.passkey!.id, ours.sealed)
     const changed = await needsSaving(snapshot)
-    // Copies with another public or legacy node key cannot describe this
-    // device. Never combine grants made to different node identities.
-    if (copy && (copy.spki !== copyOf(snapshot).spki || JSON.stringify(copy.node) !== JSON.stringify(copyOf(snapshot).node))) return 'refused'
+    // A copy with another public key cannot describe this device.
+    if (copy && copy.spki !== copyOf(snapshot).spki) return 'refused'
     const merged = copyOf(snapshot)
     const hashes = await runnerHashes(merged.runners)
     let missingRunner = false
@@ -233,7 +219,7 @@ export async function syncCopy(call: VaultCall, key: CryptoKey, device: Device, 
     }
     const remember = async () => {
       // Learn missing runners, but never replace an existing local host pin
-      // or token merely because another browser changed the shared copy.
+      // merely because another browser changed the shared copy.
       const original = snapshot.runners ?? []
       const imported = merged.runners.filter(r => !original.some(local => local.id === r.id))
       snapshot.runners = [...original, ...imported]
@@ -278,14 +264,11 @@ async function sealedHash(sealed: string): Promise<string> {
 ///   - Nothing, without PRF, or with the other verification flag than the
 ///     one this device's output came with: an authenticator may give another
 ///     output with it, and another output is another vault key.
-///   - The node key, only for a browser that hasn't named its random one in an
-///     offer (a phone may already have scanned it) or been granted runners
-///     with it (a browser enrolled before ov-779), and only once.
-export type PrfUse = { use: false } | { use: true; deriveNode: boolean }
+///   - The sealed copy's key, otherwise.
+export type PrfUse = { use: boolean }
 
 export function prfUse(device: Device, prf: Prf | null): PrfUse {
-  if (!prf || (device.prfUv !== undefined && device.prfUv !== prf.uv)) return { use: false }
-  return { use: true, deriveNode: !device.nodeDerived && !device.offer && !device.runners?.length }
+  return { use: !!prf && (device.prfUv === undefined || device.prfUv === prf.uv) }
 }
 
 // MARK: Restoring
@@ -302,11 +285,6 @@ export interface RestoreDeps {
   /// PRF, with verification required when `uv`, over a random challenge of
   /// this page's. Throws `declined` or `failed`.
   ask: (ids: Uint8Array[], uv: boolean) => Promise<Asked>
-  /// crates/web `nodeKeyFromSeed`.
-  nodeKey: (seed: Uint8Array) => { priv: string; pub: string } | null
-  /// A random node key, for a passkey that gave no PRF output. The page no
-  /// longer dials with it (ov-1536), so a new one costs nothing.
-  mint: () => { priv: string; pub: string }
 }
 
 export type Restored =
@@ -351,14 +329,9 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
   if (vault) {
     const copy = keys && (await openCopy(keys.vaultKey, account, answer.id, vault.sealed))
     if (copy) {
-      const node = copy.node ?? deps.nodeKey(keys.nodeSeed)
-      if (!node) return { ok: false, word: 'failed' }
       const device: Device = {
         account,
         passkey: { id: answer.id, spki: fromB64url(copy.spki) },
-        nodePriv: node.priv,
-        nodePub: node.pub,
-        nodeDerived: !copy.node,
         prfUv: answer.prf!.uv,
         registered: copy.registered,
         runners: copy.runners,
@@ -387,18 +360,13 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
   const spki = await provenKey(statements, credential, rpId, answer.challenge, answer.assertion)
   const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId }))
   if (!spki || !vouched) return { ok: false, word: failure ?? 'unverified' }
-  const derived = keys ? deps.nodeKey(keys.nodeSeed) : null
-  const node = derived ?? deps.mint()
   const device: Device = {
     account,
     passkey: { id: answer.id, spki },
-    nodePriv: node.priv,
-    nodePub: node.pub,
-    nodeDerived: !!derived,
     runners: vouched.runners,
     pinnedAt: vouched.pinnedAt,
   }
-  if (derived) device.prfUv = answer.prf!.uv
+  if (keys) device.prfUv = answer.prf!.uv
   // A copy this passkey couldn't open may be another browser's, sealed under
   // another PRF output: this browser leaves it be rather than overwrite it.
   return { ok: true, device, vaultKey: keys && !vault ? keys.vaultKey : null }

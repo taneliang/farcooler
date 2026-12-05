@@ -8,7 +8,7 @@ use std::time::Duration;
 use farcooler_ceremony::{CeremonyError, Manifest, Offer, Reach, ReplyKey};
 use serde::{Deserialize, Serialize};
 
-/// The code this browser shows: today's v2 offer, with its node key.
+/// The code this browser shows.
 ///
 /// The channel is the build's (`farcooler_protocol::CHANNEL`), so a canary page
 /// makes a code only a canary phone accepts.
@@ -16,10 +16,9 @@ use serde::{Deserialize, Serialize};
 /// `reply_secret` is the secret half of this ceremony's [`ReplyKey`] (made by
 /// [`new_reply_secret`]); its public half goes in the offer, so a phone with no
 /// camera to read a reply back with can post one sealed to it.
-pub fn offer(name: &str, account: &str, key_a: &str, node_key: &str, reply_secret: &str) -> Result<Offer, CeremonyError> {
+pub fn offer(name: &str, account: &str, key_a: &str, reply_secret: &str) -> Result<Offer, CeremonyError> {
     let reply_key = ReplyKey::from_secret(reply_secret)?;
     Ok(Offer {
-        node_key: node_key.to_string(),
         reply_key: Some(reply_key.public().to_string()),
         ..farcooler_ceremony::offer(name, account, key_a, None)
     })
@@ -225,12 +224,13 @@ pub struct Granted {
     pub user: String,
     /// The `SHA256:` fingerprint every connection is refused without.
     pub host_key: String,
-    /// The tunnel token to dial. Empty when the runner can't be dialed from a
-    /// browser, and `why` says why.
+    /// Always empty: kept because grants stored and sealed in the vault carry
+    /// it, and the vault's runner hashes cover it (services/web `vault.ts`).
+    #[serde(default)]
     pub token: String,
     /// Empty for a runner this browser can dial; otherwise `pending` (the
     /// phone could not write this browser's key there) or `address_only` (a
-    /// browser has no raw TCP, so it reaches runners through the tunnel only).
+    /// browser has no raw TCP, so it reaches runners through the relay only).
     pub why: String,
     /// Why `pending`, when the phone said (ov-828): one of [`CAUSES`], or
     /// empty. A word the page has no sentence for is empty here, so the page
@@ -261,17 +261,17 @@ pub fn granted(manifest: &Manifest) -> Vec<Granted> {
         .runners
         .iter()
         .map(|r| {
-            let (token, why) = match (&r.reach, r.pending) {
-                (_, true) => (String::new(), "pending"),
-                (Reach::Tailcat { token, .. }, false) => (token.clone(), ""),
-                _ => (String::new(), "address_only"),
+            let why = match (&r.reach, r.pending) {
+                (_, true) => "pending",
+                (Reach::Relay, false) => "",
+                _ => "address_only",
             };
             Granted {
                 id: r.id.clone(),
                 label: r.label.clone(),
                 user: r.user.clone(),
                 host_key: r.host_key.clone(),
-                token,
+                token: String::new(),
                 why: why.to_string(),
                 cause: match (r.pending, r.pending_why.as_deref()) {
                     (true, Some(word)) if CAUSES.contains(&word) => word.to_string(),
@@ -286,14 +286,14 @@ pub fn granted(manifest: &Manifest) -> Vec<Granted> {
 mod tests {
     use super::*;
 
-    const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR browser";
-    const NODE: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    /// A browser's passkey line: only a browser may be granted the relay.
+    const KEY: &str = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t farcooler-web";
     const SHOWN: f64 = 1_000_000.0;
 
     #[test]
     fn ov1020_unsigned_teammate_reply_is_refused() {
         let secret = new_reply_secret();
-        let o = offer("Chrome", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome", "bob", KEY, &secret).unwrap();
         let mut m = farcooler_ceremony::manifest(&o, vec![runner(HOST)]);
         m.granted_by = Some("alice@example.com".into());
         let (sealed, _) = farcooler_ceremony::seal_reply(&o, &m).unwrap();
@@ -315,14 +315,14 @@ mod tests {
     #[test]
     fn a_pending_runner_carries_the_phones_reason() {
         use farcooler_ceremony::RunnerEntry;
-        let o = offer("Chrome on Mac", "acct", KEY, NODE, &new_reply_secret()).unwrap();
+        let o = offer("Chrome on Mac", "acct", KEY, &new_reply_secret()).unwrap();
         let entry = |id: &str, pending: bool, why: Option<&str>| RunnerEntry {
             id: id.into(),
             label: id.into(),
             alias: id.into(),
             user: "you".into(),
             host_key: String::new(),
-            reach: Reach::Tailcat { token: "tc".into(), client_key: String::new() },
+            reach: Reach::Relay,
             alternative: None,
             pending,
             pending_why: why.map(str::to_string),
@@ -342,7 +342,7 @@ mod tests {
         );
     }
 
-    /// One runner whose host key prints as `host_key`, reached by tunnel.
+    /// One runner whose host key prints as `host_key`, reached through the relay.
     fn runner(host_key: &str) -> farcooler_ceremony::RunnerEntry {
         farcooler_ceremony::RunnerEntry {
             id: "01990000-0000-7000-8000-00000000a001".into(),
@@ -350,7 +350,7 @@ mod tests {
             alias: "studio".into(),
             user: "owner".into(),
             host_key: host_key.into(),
-            reach: Reach::Tailcat { token: "tc-token".into(), client_key: String::new() },
+            reach: Reach::Relay,
             alternative: None,
             pending: false,
             pending_why: None,
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn a_sealed_reply_opens_to_the_code_the_phone_shows() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "acct", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "acct", KEY, &secret).unwrap();
         let (sealed, phone_code) = farcooler_ceremony::seal_reply(&o, &farcooler_ceremony::manifest(&o, vec![runner(HOST)])).unwrap();
         let opened = open_earliest(&relay_says(&[&sealed]), &o, &secret, false, SHOWN, SHOWN).unwrap();
         assert_eq!(opened.code, phone_code);
@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn a_reply_with_an_altered_host_key_shows_a_different_code() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "acct", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "acct", KEY, &secret).unwrap();
         let (_, phone_code) = farcooler_ceremony::seal_reply(&o, &farcooler_ceremony::manifest(&o, vec![runner(HOST)])).unwrap();
         let (forged, _) = farcooler_ceremony::seal_reply(&o, &farcooler_ceremony::manifest(&o, vec![runner(FORGED)])).unwrap();
         let opened = open_earliest(&relay_says(&[&forged]), &o, &secret, false, SHOWN, SHOWN).unwrap();
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn of_the_owners_replies_only_the_earliest_is_opened() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "acct", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "acct", KEY, &secret).unwrap();
         let (honest, honest_code) = farcooler_ceremony::seal_reply(&o, &farcooler_ceremony::manifest(&o, vec![runner(HOST)])).unwrap();
         let (forged, forged_code) = farcooler_ceremony::seal_reply(&o, &farcooler_ceremony::manifest(&o, vec![runner(FORGED)])).unwrap();
         let first = open_earliest(&relay_says(&[&forged, &honest]), &o, &secret, false, SHOWN, SHOWN).unwrap();
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn the_owners_reply_wins_over_a_teammate_who_posted_first() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "acct", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "acct", KEY, &secret).unwrap();
         let (honest, honest_code) = farcooler_ceremony::seal_reply(&o, &farcooler_ceremony::manifest(&o, vec![runner(HOST)])).unwrap();
         let (forged, forged_code) = sealed_by(&o, FORGED, Some("mate@example.com"));
         let (second, _) = sealed_by(&o, HOST, Some("mate2@example.com"));
@@ -460,7 +460,7 @@ mod tests {
     fn ov1020_signatures_bind_the_whole_reply_and_every_runner() {
         use farcooler_ceremony::{signed, seal_reply};
         let secret = new_reply_secret();
-        let o = offer("Browser", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Browser", "bob", KEY, &secret).unwrap();
         let (sealed, _) = sealed_by(&o, HOST, Some("alice@example.com"));
         let (manifest, _) = open(&sealed, &o, &secret, false, SHOWN, SHOWN).unwrap();
         let trust = || signed::Trust {
@@ -474,7 +474,7 @@ mod tests {
         empty = trust();
         empty.runners.clear();
         assert!(signed::verify(&manifest, &o, &empty).is_err());
-        let other = offer("Browser", "bob", KEY, NODE, &new_reply_secret()).unwrap();
+        let other = offer("Browser", "bob", KEY, &new_reply_secret()).unwrap();
         assert!(signed::verify(&manifest, &other, &trust()).is_err());
         let mut changed = manifest.clone();
         changed.runners[0].host_key = FORGED.into();
@@ -502,7 +502,7 @@ mod tests {
     fn ov1020_a_valid_device_signature_cannot_repair_another_devices_runner_authority() {
         use farcooler_ceremony::signed;
         let secret = new_reply_secret();
-        let o = offer("Browser", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Browser", "bob", KEY, &secret).unwrap();
         let (honest, honest_code) = sealed_by(&o, HOST, Some("alice@example.com"));
         let (mut manifest, _) = open(&honest, &o, &secret, false, SHOWN, SHOWN).unwrap();
         let mut proof = manifest.proof.take().unwrap();
@@ -527,7 +527,7 @@ mod tests {
     fn ov1020_every_runner_needs_its_own_directory_pin_and_attestation() {
         use farcooler_ceremony::{signed, seal_reply};
         let secret = new_reply_secret();
-        let o = offer("Browser", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Browser", "bob", KEY, &secret).unwrap();
         let (first, _) = sealed_by(&o, HOST, Some("alice@example.com"));
         let (mut manifest, _) = open(&first, &o, &secret, false, SHOWN, SHOWN).unwrap();
         let device = signing_key(1);
@@ -609,7 +609,7 @@ mod tests {
     #[test]
     fn ov1149_an_offline_runner_does_not_stop_the_online_one_enrolling() {
         let secret = new_reply_secret();
-        let o = offer("Browser", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Browser", "bob", KEY, &secret).unwrap();
         let (m, device_fp) = offline_and_online(&o);
         let (sealed, code) = farcooler_ceremony::seal_reply(&o, &m).unwrap();
         // The directory pins only runners the device administers and that
@@ -618,9 +618,9 @@ mod tests {
             .unwrap();
         assert_eq!(opened[0].code, code);
         let runners = &opened[0].taken.runners;
-        assert_eq!((runners[0].label.as_str(), runners[0].why.as_str(), runners[0].cause.as_str(), runners[0].token.as_str()),
-            ("laptop", "pending", "not_connected", ""));
-        assert_eq!((runners[1].label.as_str(), runners[1].why.as_str(), runners[1].token.as_str()), ("studio", "", "tc-token"));
+        assert_eq!((runners[0].label.as_str(), runners[0].why.as_str(), runners[0].cause.as_str()),
+            ("laptop", "pending", "not_connected"));
+        assert_eq!((runners[1].label.as_str(), runners[1].why.as_str()), ("studio", ""));
     }
 
     /// Ov-1149: holding the device key lets a forger re-sign any payload, but
@@ -630,7 +630,7 @@ mod tests {
     fn ov1149_a_forger_cannot_turn_a_pending_entry_into_an_enrolled_one() {
         use farcooler_ceremony::signed;
         let secret = new_reply_secret();
-        let o = offer("Browser", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Browser", "bob", KEY, &secret).unwrap();
         let (honest, device_fp) = offline_and_online(&o);
         let device = signing_key(1);
         let online_pin = honest.runners[1].id.clone();
@@ -702,7 +702,7 @@ mod tests {
     #[test]
     fn a_teammates_reply_naming_someone_else_is_refused_and_the_real_one_behind_it_opens() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "bob", KEY, &secret).unwrap();
         let (forged, _) = sealed_by(&o, FORGED, Some("alice@example.com"));
         let (honest, honest_code) = sealed_by(&o, HOST, Some("alice@example.com"));
         let answer = relay_says_from(&[(&forged, "carol", Some("carol@example.com")), (&honest, "alice", Some("alice@example.com"))]);
@@ -729,7 +729,7 @@ mod tests {
     #[test]
     fn every_reply_that_passes_is_offered_in_posting_order() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "bob", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "bob", KEY, &secret).unwrap();
         let (forged, forged_code) = sealed_by(&o, FORGED, Some("carol@example.com"));
         let (honest, honest_code) = sealed_by(&o, HOST, Some("alice@example.com"));
         let (liar, _) = sealed_by(&o, FORGED, Some("alice@example.com"));
@@ -748,8 +748,8 @@ mod tests {
     #[test]
     fn a_teammates_junk_is_passed_over_but_the_window_is_not() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "bob", KEY, NODE, &secret).unwrap();
-        let elsewhere = offer("Chrome on Mac", "bob", KEY, NODE, &new_reply_secret()).unwrap();
+        let o = offer("Chrome on Mac", "bob", KEY, &secret).unwrap();
+        let elsewhere = offer("Chrome on Mac", "bob", KEY, &new_reply_secret()).unwrap();
         let (junk, _) = sealed_by(&elsewhere, FORGED, Some("carol@example.com"));
         let (honest, honest_code) = sealed_by(&o, HOST, Some("alice@example.com"));
         let answer = relay_says_from(&[(&junk, "carol", Some("carol@example.com")), (&honest, "alice", Some("alice@example.com"))]);
@@ -764,7 +764,7 @@ mod tests {
     #[test]
     fn a_sealed_reply_is_refused_for_the_wrong_key_a_late_hour_or_a_second_take() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "acct", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "acct", KEY, &secret).unwrap();
         let (sealed, _) = farcooler_ceremony::seal_reply(&o, &farcooler_ceremony::manifest(&o, vec![runner(HOST)])).unwrap();
         let answer = relay_says(&[&sealed]);
         let other = new_reply_secret();
@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(open_earliest(&answer, &o, &secret, false, SHOWN, SHOWN + window + 1.0), Err(CeremonyError::Stale));
         assert_eq!(open_earliest(&answer, &o, &secret, true, SHOWN, SHOWN), Err(CeremonyError::AlreadyTaken));
         // A reply sealed to a different offer's key doesn't open for this one.
-        let elsewhere = offer("Chrome on Mac", "acct", KEY, NODE, &other).unwrap();
+        let elsewhere = offer("Chrome on Mac", "acct", KEY, &other).unwrap();
         let (stray, _) = farcooler_ceremony::seal_reply(&elsewhere, &farcooler_ceremony::manifest(&elsewhere, vec![runner(HOST)])).unwrap();
         assert!(open_earliest(&relay_says(&[&stray]), &o, &secret, false, SHOWN, SHOWN).is_err());
     }
@@ -783,8 +783,8 @@ mod tests {
     #[test]
     fn the_offer_names_the_key_its_reply_is_sealed_to() {
         let secret = new_reply_secret();
-        let o = offer("Chrome on Mac", "acct", KEY, NODE, &secret).unwrap();
+        let o = offer("Chrome on Mac", "acct", KEY, &secret).unwrap();
         assert_eq!(o.reply_key.as_deref(), Some(farcooler_ceremony::ReplyKey::from_secret(&secret).unwrap().public()));
-        assert!(offer("Chrome on Mac", "acct", KEY, NODE, "not a key").is_err());
+        assert!(offer("Chrome on Mac", "acct", KEY, "not a key").is_err());
     }
 }

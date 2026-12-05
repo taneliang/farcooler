@@ -472,7 +472,6 @@ fn release_binaries_keep_their_bare_names() {
     // and an App Store build cannot be corrected for days.
     assert_eq!(Channel::Stable.daemon_binary_name(), "farcoolerd");
     assert_eq!(Channel::Stable.cli_binary_name(), "farcooler");
-    assert_eq!(Channel::Stable.tunnel_binary_name(), "farcooler-tunnel");
 }
 
 #[test]
@@ -480,7 +479,6 @@ fn each_channel_has_its_own_binary_name() {
     for names in [
         ALL_CHANNELS.map(Channel::daemon_binary_name),
         ALL_CHANNELS.map(Channel::cli_binary_name),
-        ALL_CHANNELS.map(Channel::tunnel_binary_name),
     ] {
         let unique: std::collections::BTreeSet<_> = names.iter().collect();
         assert_eq!(unique.len(), ALL_CHANNELS.len(), "two channels cannot share one path: {names:?}");
@@ -497,7 +495,6 @@ fn a_lookup_prefers_this_channels_name_over_the_bare_one() {
     for c in ALL_CHANNELS {
         assert_eq!(c.daemon_binary_candidates().first(), Some(&c.daemon_binary_name()));
         assert_eq!(c.cli_binary_candidates().first(), Some(&c.cli_binary_name()));
-        assert_eq!(c.tunnel_binary_candidates().first(), Some(&c.tunnel_binary_name()));
     }
 }
 
@@ -512,7 +509,6 @@ fn every_channel_also_answers_to_the_name_cargo_gives_it() {
     for c in ALL_CHANNELS {
         assert!(c.daemon_binary_candidates().contains(&"farcoolerd"), "{c:?}");
         assert!(c.cli_binary_candidates().contains(&"farcooler"), "{c:?}");
-        assert!(c.tunnel_binary_candidates().contains(&"farcooler-tunnel"), "{c:?}");
     }
 }
 
@@ -523,5 +519,4 @@ fn stable_looks_for_exactly_one_name() {
     // every error message list a path twice.
     assert_eq!(Channel::Stable.daemon_binary_candidates(), &["farcoolerd"]);
     assert_eq!(Channel::Stable.cli_binary_candidates(), &["farcooler"]);
-    assert_eq!(Channel::Stable.tunnel_binary_candidates(), &["farcooler-tunnel"]);
 }

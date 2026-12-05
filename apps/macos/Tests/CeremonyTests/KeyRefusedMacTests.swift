@@ -137,9 +137,8 @@ struct KeyRefusedMacTests {
         #expect(client.state.refusal == RunnerPeople.noAccessBody)
     }
 
-    /// A Mac that reaches its runner only through Tailcat, and that the
-    /// runner said it released (ov-820): every read after fails without a
-    /// refusal, only the tunnel's silence, and each is no access, with the
+    /// A Mac that the runner said it released (ov-820): every read after fails
+    /// without a refusal, only silence, and each is no access, with the
     /// team's work gone and the slow cadence, across a relaunch, and no probe.
     /// A read that gets in ends it.
     @Test func aRunnerThatSaidItReleasedThisMacIsNoAccessThroughItsSilence() async throws {

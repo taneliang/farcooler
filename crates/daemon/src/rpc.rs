@@ -365,8 +365,6 @@ impl Handler for RpcFactory {
     fn farewell(&self) -> Option<farcooler_protocol::v1::Event> {
         (!self.session.closed_quietly()).then(crate::sessions::farewell)
     }
-
-    fn farewell_said(&self) { self.session.said_farewell() }
 }
 
 /// `Host.agents_found` for this runner, now.
@@ -658,19 +656,7 @@ fn scope_of(method: Method) -> Scope {
         // account to lend, so the runner's admins' say alone (ov-652).
         Method::MemberSetOwnLogin => Scope::HostAdmin,
         Method::RepStart | Method::MemberConnectors => Scope::Control, // a rep's connectors too (ov-586)
-        // Registering a node key is `read`, and that is not an oversight.
-        //
-        // It writes into `authorized_keys`, which everything else in this
-        // paragraph is `host_admin` for — but what it writes is a route onto
-        // the CALLER'S OWN line, chosen by this runner's file rather than by
-        // the request, and a route to access the caller is already using to
-        // make the call. It widens nobody's access, least of all its own: a
-        // device that could not log in cannot make this call, and a device
-        // that can gains nothing it did not have. Requiring `host_admin` here
-        // would mean a read-scoped phone could never migrate onto the tunnel,
-        // which is the entire purpose of the method.
-        Method::ClientSetNodeKey => Scope::Read,
-        Method::ClientRekey => Scope::Read, // its own line only, as `set_node_key`
+        Method::ClientRekey => Scope::Read, // its own line only (`enrollment::rekey`)
         Method::SettingsSetBranchPrefix
         | Method::SettingsSetProjector
         | Method::ThemeUpsert
@@ -1053,36 +1039,6 @@ impl Rpc {
                 crate::person_access::refuse_admin_from_pane(svc, self.caller_pid).await?;
                 tracing::info!(by = self.who(), client = %p.client_id, with_added = p.with_added, "revoking a device");
                 Ok(result::Value::ClientList(crate::person_access::revoke_logged(svc, &self.peer, self.caller_pid, &p).await?))
-            }
-
-            // A device registers its own node key over the access it already
-            // holds.
-            //
-            // `&self.peer` and NEVER `p.client_id`. The peer is this
-            // connection's identity as sshd proved it and this runner's own
-            // `authorized_keys` names it; `p.client_id` is a string the caller
-            // chose. Passing the latter — or building a `Peer` out of it here —
-            // would let any enrolled device add a tunnel route to any other
-            // device's line, which is the one thing this method must never do.
-            // `enrollment::set_node_key` reads the peer and ignores the
-            // request's field, and it can only do that if this arm hands it the
-            // connection's own.
-            "client.set_node_key" => {
-                let Some(request::Payload::ClientSetNodeKey(p)) = req.payload else {
-                    return Err(DomainError::InvalidArgument { what: "payload" });
-                };
-                // Both ids, deliberately: `by` is the line that will be
-                // written and `client` is the line the caller believed it was
-                // writing. When they differ, the log is the only place that
-                // shows a client got this wrong.
-                tracing::info!(
-                    by = self.who(),
-                    client = %p.client_id,
-                    "registering a device's node key"
-                );
-                Ok(result::Value::ClientSetNodeKey(
-                    crate::enrollment::set_node_key_on(svc, &self.peer, &p, Some(self.session.clone())).await?,
-                ))
             }
 
             // The connection's own line, never one the request names (`enrollment::rekey`).

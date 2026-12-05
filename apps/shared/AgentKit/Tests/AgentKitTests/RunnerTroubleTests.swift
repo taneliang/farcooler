@@ -10,19 +10,17 @@ import Testing
 struct RunnerTroubleTests {
     private let words = RunnerTrouble.Words(
         name: "mini.local", reachDetail: "e@mini.local", port: 2222)
-    private let tunneled = RunnerTrouble.Words(
-        name: "the spare room", reachDetail: "e, through the tunnel", port: nil)
+    private let unaddressed = RunnerTrouble.Words(
+        name: "the spare room", reachDetail: "e, in the spare room", port: nil)
 
     // MARK: - Reading the core's word
 
     /// `test/fixtures/connect-trouble.json`: every `trouble` word the core
-    /// sends on a failed connect, and every `tunnel` word, each with what the
-    /// phones must make of it. Rust's `the_connect_words_are_the_shared_fixture`
-    /// holds the core to the same file and `TunnelWordTest` holds Android, so
-    /// a word renamed on any side fails somewhere (ov-127).
+    /// sends on a failed connect, each with what the phones must make of it.
+    /// Rust's `the_connect_words_are_the_shared_fixture` holds the core to the
+    /// same file, so a word renamed on either side fails somewhere (ov-127).
     struct ConnectWords: Decodable {
         var trouble: [String: String]
-        var tunnel: [String: String]
 
         static func load() throws -> ConnectWords {
             var root = URL(fileURLWithPath: #filePath)
@@ -42,10 +40,7 @@ struct RunnerTroubleTests {
     private static let kinds: [String: RunnerTrouble] = [
         "key_rejected": .keyRejected, "host_key_changed": .hostKeyChanged,
         "unreachable": .unreachable, "daemon_missing": .daemonMissing, "other": .other,
-    ]
-    private static let tunnelWords: [String: RunnerTrouble.TunnelWord] = [
-        "no_answer": .noAnswer, "rendezvous": .rendezvous,
-        "not_in_this_build": .notInThisBuild, "unspecified": .unspecified,
+        "tunnel": .pipeFailed,
     ]
 
     /// Every word in the fixture means here what the fixture says it means.
@@ -58,13 +53,6 @@ struct RunnerTroubleTests {
                 #expect(
                     RunnerTrouble.hostKeyQuestion(trouble: word, fingerprint: "SHA256:x") != nil,
                     "\(word)")
-            case "tunnel":
-                for (tunnel, named) in words.tunnel {
-                    let expected = try #require(Self.tunnelWords[named], "\(named)")
-                    #expect(
-                        RunnerTrouble(trouble: word, tunnel: tunnel) == .tunnelFailed(expected),
-                        "\(word) \(tunnel)")
-                }
             default:
                 let expected = try #require(Self.kinds[meaning], "unknown meaning \(meaning)")
                 #expect(RunnerTrouble(trouble: word) == expected, "\(word)")
@@ -84,27 +72,6 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble(trouble: nil).showsTheRunnersOwnWords)
     }
 
-    /// A tunnel failure is named by the tunnel's own stable word, which
-    /// crosses as `tunnel` beside `"trouble": "tunnel"`.
-    @Test(arguments: [
-        ("no_answer", RunnerTrouble.TunnelWord.noAnswer),
-        ("derp", RunnerTrouble.TunnelWord.rendezvous),
-        ("no_tailcat", RunnerTrouble.TunnelWord.notInThisBuild),
-        ("io", RunnerTrouble.TunnelWord.unspecified),
-    ])
-    func aTunnelFailureIsClassifiedByItsStableWord(
-        tunnel: String, word: RunnerTrouble.TunnelWord
-    ) {
-        #expect(RunnerTrouble(trouble: "tunnel", tunnel: tunnel) == .tunnelFailed(word))
-    }
-
-    /// A tunnel word this build has never seen, or none at all, is still a
-    /// sentence — `unspecified` — and never `other`, which is the raw text.
-    @Test func aWordThisBuildHasNeverSeenIsStillASentence() {
-        #expect(RunnerTrouble(trouble: "tunnel", tunnel: "quic") == .tunnelFailed(.unspecified))
-        #expect(RunnerTrouble(trouble: "tunnel", tunnel: nil) == .tunnelFailed(.unspecified))
-    }
-
     /// The first-contact question is the word plus the fingerprint field, and
     /// nothing else: no fingerprint, or another word, is no question.
     @Test func theHostKeyQuestionIsTheWordAndTheField() {
@@ -118,71 +85,37 @@ struct RunnerTroubleTests {
                 == nil)
     }
 
-    /// **The rule, stated as a test.** No tunnel failure may put the core's
-    /// text on screen, and no sentence any of them draws may contain the
-    /// machine word — which is what the person actually read before this
-    /// existed.
-    @Test func noTunnelFailurePutsAMachineWordOnAScreen() {
-        for word in RunnerTrouble.TunnelWord.allCases {
-            let kind = RunnerTrouble.tunnelFailed(word)
-            // The core's log line, which `detail` must never fall back to.
-            let message = "cannot open the tunnel: \(word.rawValue)"
-            #expect(
-                !kind.showsTheRunnersOwnWords,
-                "\(word.rawValue) would print the core's own words in a box")
-            for line in [kind.headline(tunneled), kind.detail(message: message, words: tunneled)] {
-                #expect(!line.contains(word.rawValue), "the stable word leaked into the copy: \(line)")
-                #expect(!line.contains("cannot open the tunnel"), "the core's log line: \(line)")
-            }
-            #expect(kind.detail(message: message, words: tunneled).hasSuffix("."), "not a sentence")
+    /// **The rule, stated as a test.** A pipe that never opened may not put the
+    /// core's text on screen, and no sentence it draws may contain the core's
+    /// log line.
+    @Test func aPipeFailurePutsNoMachineWordOnAScreen() {
+        let kind = RunnerTrouble.pipeFailed
+        let message = "cannot open the tunnel: io"
+        #expect(!kind.showsTheRunnersOwnWords, "it would print the core's own words in a box")
+        for line in [kind.headline(unaddressed), kind.detail(message: message, words: unaddressed)] {
+            #expect(!line.contains("cannot open"), "the core's log line: \(line)")
         }
-    }
-
-    /// A tunneled runner has no address, so the one headline that names it has
-    /// to name it the way `Runner.named` does. `words.name` is that; the empty
-    /// string a tunneled runner's `address` returns would read as
-    /// "Can’t Reach ".
-    @Test func theTunnelHeadlineNamesTheRunnerTheWayASentenceDoes() {
-        #expect(
-            RunnerTrouble.tunnelFailed(.noAnswer).headline(tunneled)
-                == "Can’t Reach the spare room")
-        // The rendezvous is not the runner, and blaming the runner would send
-        // somebody to wake a machine that was awake the whole time.
-        #expect(
-            RunnerTrouble.tunnelFailed(.rendezvous).headline(tunneled) == "Can’t Reach Tailcat")
-    }
-
-    /// The one thing a person can act on when their access was revoked is
-    /// knowing that it might have been. A sentence naming only a sleeping
-    /// runner sends half the people who read it to the wrong place.
-    @Test func theUnansweredTunnelNamesBothCauses() {
-        let detail = RunnerTrouble.tunnelFailed(.noAnswer).detail(message: "", words: tunneled)
-        #expect(detail.contains("asleep"))
-        #expect(detail.contains("revoked"))
+        #expect(kind.detail(message: message, words: unaddressed).hasSuffix("."), "not a sentence")
+        #expect(kind.headline(unaddressed) == "Can’t Reach the spare room")
     }
 
     // MARK: - Retrying, and not
 
-    /// **A dial cannot put the Go archive into a build that was linked without
-    /// one**, so a schedule would be a ten-second timeout every thirty seconds
-    /// forever for an answer that cannot change. Every other tunnel word is
-    /// worth chasing: a runner that was asleep is exactly what the backoff is
-    /// for.
+    /// A failure that needs a person is never dialed again on a schedule; one
+    /// that can pass, like a runner that was asleep, is what the backoff is for.
     ///
     /// Read back here rather than left in `Connection`'s reconnect, because
     /// the iOS UI suite is compiled by CI and never executed — a `switch` in
     /// the app target is a decision nothing reads.
     @Test func theScheduleMatchesWhatTheFailureMeans() {
         for kind: RunnerTrouble in [
-            .keyRejected, .hostKeyChanged, .noIdentity, .noNodeKey, .keyNotTrusted,
-            .tunnelFailed(.notInThisBuild),
+            .keyRejected, .hostKeyChanged, .noIdentity, .keyNotTrusted,
         ] {
             #expect(kind.retry == .never, "\(kind) must not dial again on a schedule")
         }
         #expect(RunnerTrouble.daemonMissing.retry == .afterAWhile)
         for kind: RunnerTrouble in [
-            .unreachable, .stopped, .other, .tunnelFailed(.noAnswer),
-            .tunnelFailed(.rendezvous), .tunnelFailed(.unspecified),
+            .unreachable, .stopped, .other, .pipeFailed,
         ] {
             #expect(kind.retry == .onTheBackoff, "\(kind) should be chased on the backoff")
         }
@@ -198,24 +131,17 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.keyRejected.nextMove == .authorizeThisDevice)
         #expect(RunnerTrouble.hostKeyChanged.nextMove == .reviewTheNewKey)
         #expect(RunnerTrouble.keyNotTrusted.nextMove == .showTheKeyAgain)
-        #expect(RunnerTrouble.noNodeKey.nextMove == .addThisDeviceAgain)
         #expect(RunnerTrouble.unreachable.nextMove == .tryAgain)
         #expect(RunnerTrouble.daemonMissing.nextMove == .tryAgain)
         #expect(RunnerTrouble.noIdentity.nextMove == .tryAgain)
         #expect(RunnerTrouble.stopped.nextMove == .tryAgain)
         #expect(RunnerTrouble.other.nextMove == .tryAgain)
-        for word in RunnerTrouble.TunnelWord.allCases {
-            #expect(RunnerTrouble.tunnelFailed(word).nextMove == .tryAgain)
-        }
+        #expect(RunnerTrouble.pipeFailed.nextMove == .tryAgain)
     }
 
-    /// A key the runner has never seen is not fixed by dialing again, and a
-    /// missing tunnel key cannot be: the dial would use the key that is
-    /// missing, so the button could only fail, every time, forever. Android's
-    /// row answers the first with "Try again" and iOS must not follow it there.
-    @Test func theTwoFailuresRetryingCannotFixDoNotOfferItAsTheMove() {
+    /// A key the runner has never seen is not fixed by dialing again.
+    @Test func theFailureRetryingCannotFixDoesNotOfferItAsTheMove() {
         #expect(RunnerTrouble.keyRejected.nextMove != .tryAgain)
-        #expect(RunnerTrouble.noNodeKey.nextMove != .tryAgain)
     }
 
     /// Retrying is worth a second, quieter offer under exactly one primary
@@ -225,8 +151,8 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.keyRejected.worthRetryingAsAlternative)
         for kind: RunnerTrouble in [
             .hostKeyChanged, .keyNotTrusted, .unreachable, .daemonMissing, .noIdentity,
-            .noNodeKey, .stopped, .other,
-        ] + RunnerTrouble.TunnelWord.allCases.map(RunnerTrouble.tunnelFailed) {
+            .stopped, .other, .pipeFailed,
+        ] {
             #expect(!kind.worthRetryingAsAlternative, "\(kind) should not offer retry twice")
         }
     }
@@ -237,9 +163,9 @@ struct RunnerTroubleTests {
     @Test func everyFailureButOneOffersTheRunnerEditor() {
         #expect(!RunnerTrouble.noIdentity.offersEditingTheRunner)
         for kind: RunnerTrouble in [
-            .keyRejected, .hostKeyChanged, .unreachable, .daemonMissing, .noNodeKey,
-            .keyNotTrusted, .stopped, .other,
-        ] + RunnerTrouble.TunnelWord.allCases.map(RunnerTrouble.tunnelFailed) {
+            .keyRejected, .hostKeyChanged, .unreachable, .daemonMissing,
+            .keyNotTrusted, .stopped, .other, .pipeFailed,
+        ] {
             #expect(kind.offersEditingTheRunner, "\(kind) should offer the editor")
         }
     }
@@ -249,7 +175,6 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.NextMove.authorizeThisDevice.label == "Authorize This Device")
         #expect(RunnerTrouble.NextMove.reviewTheNewKey.label == "Review the New Key")
         #expect(RunnerTrouble.NextMove.showTheKeyAgain.label == "Show the Key Again")
-        #expect(RunnerTrouble.NextMove.addThisDeviceAgain.label == "Add This Device Again")
         #expect(RunnerTrouble.NextMove.tryAgain.label == "Try Again")
     }
 
@@ -261,9 +186,9 @@ struct RunnerTroubleTests {
     @Test func onlyAChangedHostKeyIsAlarming() {
         #expect(RunnerTrouble.hostKeyChanged.isAlarming)
         for kind: RunnerTrouble in [
-            .keyRejected, .unreachable, .daemonMissing, .noIdentity, .noNodeKey,
-            .keyNotTrusted, .stopped, .other,
-        ] + RunnerTrouble.TunnelWord.allCases.map(RunnerTrouble.tunnelFailed) {
+            .keyRejected, .unreachable, .daemonMissing, .noIdentity,
+            .keyNotTrusted, .stopped, .other, .pipeFailed,
+        ] {
             #expect(!kind.isAlarming, "\(kind) should not be painted as alarming")
         }
     }
@@ -275,8 +200,8 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.other.showsTheRunnersOwnWords)
         for kind: RunnerTrouble in [
             .keyRejected, .hostKeyChanged, .unreachable, .daemonMissing, .noIdentity,
-            .noNodeKey, .keyNotTrusted, .stopped,
-        ] + RunnerTrouble.TunnelWord.allCases.map(RunnerTrouble.tunnelFailed) {
+            .keyNotTrusted, .stopped, .pipeFailed,
+        ] {
             #expect(!kind.showsTheRunnersOwnWords, "\(kind) has a diagnosis of its own")
         }
     }
@@ -304,15 +229,13 @@ struct RunnerTroubleTests {
         }
     }
 
-    /// A tunnel has no port to name and no address to have got wrong, so the
-    /// two things a person can check are different ones. The nil port is the
-    /// whole of how the copy tells them apart.
-    @Test func anUnreachableTunnelIsNotToldToCheckAPort() {
+    /// A runner with no port to name is not told to check one. The nil port
+    /// is the whole of how the copy tells them apart.
+    @Test func anUnreachableRunnerWithNoPortIsNotToldToCheckOne() {
         let direct = RunnerTrouble.unreachable.detail(message: "", words: words)
         #expect(direct.contains("port 2222"))
-        let tunnel = RunnerTrouble.unreachable.detail(message: "", words: tunneled)
-        #expect(!tunnel.contains("port"))
-        #expect(tunnel.contains("Tailcat"))
+        let portless = RunnerTrouble.unreachable.detail(message: "", words: unaddressed)
+        #expect(!portless.contains("port"))
     }
 
     /// The two messages that must survive verbatim: a changed host key carries
@@ -322,18 +245,18 @@ struct RunnerTroubleTests {
     @Test func theMessagesWrittenToBeReadArePassedThrough() {
         let written = "The key mini.local presented is not the one Far Cooler has recorded."
         for kind: RunnerTrouble in [
-            .hostKeyChanged, .noIdentity, .noNodeKey, .keyNotTrusted, .stopped,
+            .hostKeyChanged, .noIdentity, .keyNotTrusted, .stopped,
         ] {
             #expect(kind.detail(message: written, words: words) == written)
         }
     }
 
     /// The one headline that names the runner names it the way the runner is
-    /// named in a sentence — an address for a direct runner, a label for a
-    /// tunneled one, which is `Runner.named`'s business and not this file's.
+    /// named in a sentence — an address, or a label, which is
+    /// `Runner.named`'s business and not this file's.
     @Test func theUnreachableHeadlineNamesTheRunner() {
         #expect(RunnerTrouble.unreachable.headline(words) == "Can’t Reach mini.local")
-        #expect(RunnerTrouble.unreachable.headline(tunneled) == "Can’t Reach the spare room")
+        #expect(RunnerTrouble.unreachable.headline(unaddressed) == "Can’t Reach the spare room")
     }
 
     /// Headlines are title case, name what happened, and never blame the user
@@ -343,30 +266,23 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.hostKeyChanged.headline(words) == "This Runner’s Key Changed")
         #expect(RunnerTrouble.daemonMissing.headline(words) == "Far Cooler Isn’t Installed")
         #expect(RunnerTrouble.noIdentity.headline(words) == "This Device Has No Key")
-        #expect(RunnerTrouble.noNodeKey.headline(words) == "This Device Has No Tailcat Key")
         #expect(RunnerTrouble.keyNotTrusted.headline(words) == "Key Not Trusted")
         #expect(RunnerTrouble.stopped.headline(words) == "Stopped Waiting")
         #expect(RunnerTrouble.other.headline(words) == "Can’t Connect")
     }
 
-    /// Every kind has a mark, and the three that are about a key share one.
+    /// Every kind has a mark, and the ones that are about a key share one.
     /// Checked because a symbol name that does not exist draws nothing at all
     /// and reads as a layout bug rather than a typo.
     @Test func everyFailureHasAMark() {
         #expect(RunnerTrouble.keyRejected.symbol == "key.slash")
         #expect(RunnerTrouble.noIdentity.symbol == "key.slash")
-        #expect(RunnerTrouble.noNodeKey.symbol == "key.slash")
         #expect(RunnerTrouble.hostKeyChanged.symbol == "exclamationmark.shield")
         #expect(RunnerTrouble.keyNotTrusted.symbol == "key")
         #expect(RunnerTrouble.unreachable.symbol == "network.slash")
         #expect(RunnerTrouble.daemonMissing.symbol == "square.and.arrow.down")
         #expect(RunnerTrouble.stopped.symbol == "clock")
-        #expect(RunnerTrouble.tunnelFailed(.noAnswer).symbol == "network.slash")
-        #expect(RunnerTrouble.tunnelFailed(.rendezvous).symbol == "network.slash")
-        #expect(RunnerTrouble.tunnelFailed(.unspecified).symbol == "network.slash")
-        // Not the network's mark: nothing about this device's connection
-        // changes which archive a build linked.
-        #expect(RunnerTrouble.tunnelFailed(.notInThisBuild).symbol == "exclamationmark.triangle")
+        #expect(RunnerTrouble.pipeFailed.symbol == "network.slash")
         #expect(RunnerTrouble.other.symbol == "exclamationmark.triangle")
     }
 }

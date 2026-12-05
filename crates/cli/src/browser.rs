@@ -37,7 +37,7 @@ pub async fn enroll(remote: Option<&str>, args: Args) -> Fallible {
         .ok_or("No browser offer received.")?;
     let offer = ceremony::accept_browser_offer(&encoded, &args.account)
         .map_err(|e| match e {
-            ceremony::CeremonyError::NotABrowser => "Expected a browser offer with a passkey and a tunnel key.".into(),
+            ceremony::CeremonyError::NotABrowser => "Expected a browser offer with a passkey.".into(),
             other => Box::<dyn std::error::Error>::from(other),
         })?;
     eprint!(
@@ -73,16 +73,11 @@ pub(crate) async fn grant(offer: &Offer, label: &str, user: &str, host_key: &str
     {
         return Err("This runner does not accept web passkeys. Check that the runner and OpenSSH are up to date.".into());
     }
-    let result::Value::ClientEnroll(done) = expect_value(link.call(enrollment(offer)?).await?.value)? else {
+    let result::Value::ClientEnroll(_) = expect_value(link.call(enrollment(offer)?).await?.value)? else {
         return Err(crate::daemon_link::UNREADABLE.into());
     };
-    if done.conn_blob.is_empty() {
-        return Err(
-            "This runner returned no tunnel token. Check runner tunnel setup and try again.".into(),
-        );
-    }
     let id = farcooler_daemon::service::stable_host_id(&install).to_string();
-    Ok((install, ceremony::tunneled_runner(&id, label, user, host_key, &done.conn_blob)))
+    Ok((install, ceremony::relayed_runner(&id, label, user, host_key)))
 }
 
 fn enrollment(offer: &Offer) -> Result<pb::Request, Box<dyn std::error::Error>> {
@@ -94,7 +89,6 @@ fn enrollment(offer: &Offer) -> Result<pb::Request, Box<dyn std::error::Error>> 
             label: offer.name.clone(),
             client_id,
             scope: pb::Scope::Control as i32,
-            node_key: offer.node_key.clone(),
             ..Default::default()
         }),
     ))

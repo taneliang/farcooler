@@ -148,7 +148,6 @@ mod tests {
             client_id: "farcooler-0123456789ab".into(),
             scope: Scope::Control as i32,
             shell_access: false,
-            node_key: String::new(),
             for_teammate: false,
             step_up_key: None,
             teammate: None,

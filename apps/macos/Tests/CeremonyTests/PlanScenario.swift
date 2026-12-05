@@ -164,7 +164,7 @@ enum PlanScenario {
                 line(492, "ios-overwrite", "iOS: a draft is never overwritten by the daemon's echo while someone is typing in the composer", stage: "building", since: 130, landing: 86, rounds: 2, stale: true, fixing: "agent:b3"),
                 line(301, "ci-green", "CI: the Rust jobs get 35 minutes on a slow runner", stage: "landing", since: 20, landing: 88),
                 line(503, "mac-plan", "Plan: the sections, glance band, landing card, agents table and themes grid on the Mac", stage: "reviewing", since: 25),
-                line(485, "tail-tunnel", "Tailcat: the tunnel is the default transport and falls back to SSH only on request", stage: "reviewing", since: 190, stale: true),
+                line(485, "web-rtc", "Web: browsers reach runners over WebRTC and fall back to the relay only on request", stage: "reviewing", since: 190, stale: true),
                 line(490, "site-ship", "Site: one web project, previewed before it ships", stage: "building", since: 70),
                 line(504, "phones-plan", "Phones: the Plan on iPhone, iPad and Android in one inset list", stage: "building", since: 12),
                 line(474, "old-one", "Relay: a ticket that stayed waiting on a landing that has landed", stage: "waiting", since: 3000, landing: 83),

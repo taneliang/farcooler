@@ -18,7 +18,7 @@ import Foundation
 /// **Whose refusal it is.** On the phones, the core checks the host key
 /// against the one this device pinned before it authenticates, so a refusal
 /// is the runner's own. **The Mac pins nothing for a runner at its address**
-/// (`SshConfig` pins only Tailcat's), and the CLI's ssh uses the owner's own
+/// (`SshConfig` writes no pin), and the CLI's ssh uses the owner's own
 /// config and agent, so "Permission denied (publickey)" there can just as well
 /// be an agent that wouldn't sign (a locked 1Password, a Touch ID prompt
 /// nobody answered), a passphrase key with no agent, a refusing ProxyJump
@@ -97,9 +97,8 @@ public struct KeyRefusals: Sendable, Equatable {
     /// `released` notice, its connection's last frame before the runner
     /// closed it. Kept across launches until a dial gets in.
     ///
-    /// What a device that reaches the runner only through Tailcat has to go
-    /// on: after the revoke, the tunnel ignores it in silence, so it is never
-    /// refused, and every dial ends `no_answer`. Read by
+    /// What a device the runner closed rather than refused has to go on: it
+    /// may never be refused afterwards, only fail to reach it. Read by
     /// `RunnerTrouble.reading`, which takes any failure to reach the runner
     /// as ``Verdict/revoked`` while this holds. A device offline when it was
     /// revoked never hears it, and reads a runner that isn't answering.

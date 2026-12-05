@@ -1,0 +1,15 @@
+#!/bin/bash
+rev=$1
+EX=(':!reports' ':!.claude/agent/reports' ':!test/fixtures/landing-gate' ':!scripts/fixtures' ':!scripts/ov-1326-report.md' ':!scripts/rust-select-landings.json' ':!proto/baseline' ':!test/fixtures/plan-*.json' ':!crates/core/captures')
+g() { local mode=$1; shift; if [ "$rev" = WORKTREE ]; then git grep -I --untracked $mode "$@" -- . "${EX[@]}"; else git grep -I $mode "$@" "$rev" -- . "${EX[@]}"; fi; }
+cnt() { local lbl=$1; shift; local n f; n=$(g -c "$@" | awk -F: '{s+=$NF} END{print s+0}'); f=$(g -l "$@" | wc -l | tr -d ' '); printf '| %s | %s | %s |\n' "$lbl" "$n" "$f"; }
+if [ "$rev" = WORKTREE ]; then files() { git ls-files -co --exclude-standard | while read -r p; do [ -e "$p" ] && echo "$p"; done; }; else files() { git ls-tree -r --name-only "$rev"; }; fi
+echo "| Go source files (.go, go.mod, go.sum), whole tree incl. reports | $(files | grep -cE '(\.go|(^|/)go\.(mod|sum))$') | |"
+cnt 'tailcat (any case)' -i -e tailcat
+cnt 'DERP (derp, derper, derp_map, derp-hosts)' -i -w -E -e 'derp|derper|derp_map|derp-hosts'
+cnt 'FARCOOLER_DERP_MAP' -e FARCOOLER_DERP_MAP
+cnt 'node key (node_key, nodeKey, node-key, nodekey)' -i -E -e 'node[_-]?key'
+cnt 'actions/setup-go' -e setup-go
+cnt 'tunnel-e2e, tunnel-smoke, tunnel-helper' -E -e 'tunnel-(e2e|smoke|helper)'
+cnt 'conn_blob, connBlob' -i -E -e 'conn_?blob'
+cnt 'allowlist.rs' -e 'allowlist\.rs'

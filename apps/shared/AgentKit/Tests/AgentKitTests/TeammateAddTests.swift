@@ -26,7 +26,7 @@ struct TeammateAddTests {
         var teammate = choice(scope: .read)
         teammate.name = "  Bob Smith  "
         let arguments = TeammateAddRequest.arguments(
-            publicKey: "ssh-ed25519 AAAA bob", label: "Bob’s iPhone", clientId: "phone-bob", nodeKey: "NODE",
+            publicKey: "ssh-ed25519 AAAA bob", label: "Bob’s iPhone", clientId: "phone-bob",
             teammate: teammate)
         #expect(arguments["scope"] as? String == "read")
         #expect(arguments["handle"] as? String == "bob-smith")
@@ -34,7 +34,6 @@ struct TeammateAddTests {
         #expect(arguments["account"] as? String == "user_bob")
         #expect(arguments["email"] as? String == "bob.smith@example.com")
         #expect(arguments["clientId"] as? String == "phone-bob")
-        #expect(arguments["nodeKey"] as? String == "NODE")
         #expect(arguments["shellAccess"] == nil, "a teammate never gets a shell line")
     }
 
@@ -72,8 +71,7 @@ struct TeammateAddTests {
     @Test("Each outcome word the client core answers decodes, and a stillThere survives")
     func outcomesDecode() {
         func decode(_ json: String) -> TeammateAddOutcome { TeammateAddOutcome.decode(Data(json.utf8)) }
-        #expect(decode(#"{"outcome":"written","tunnel":"tok"}"#) == .written(tunnel: "tok"))
-        #expect(decode(#"{"outcome":"written"}"#) == .written(tunnel: ""))
+        #expect(decode(#"{"outcome":"written"}"#) == .written)
         #expect(decode(#"{"outcome":"needs_admin"}"#) == .needsAdmin)
         #expect(decode(#"{"outcome":"too_old"}"#) == .tooOld)
         #expect(decode(#"{"outcome":"could_not_read"}"#) == .couldNotRead)
@@ -91,7 +89,7 @@ struct TeammateAddTests {
             #expect(outcome == .notReached, "\(json)")
             #expect(!outcome.isWritten)
         }
-        #expect(TeammateAddOutcome.written(tunnel: "").isWritten)
+        #expect(TeammateAddOutcome.written.isWritten)
     }
 
     // MARK: What the phone says
@@ -99,11 +97,11 @@ struct TeammateAddTests {
     @Test("A bound runner is not mentioned; each other one is, by name, with what to do")
     func notesNameTheRunnersThatFailed() throws {
         #expect(
-            TeammateAddCopy.note(about: [("Cosmo", .written(tunnel: "")), ("Atlas", .written(tunnel: "t"))], device: "iPhone")
+            TeammateAddCopy.note(about: [("Cosmo", .written), ("Atlas", .written)], device: "iPhone")
                 == nil)
         let note = try #require(
             TeammateAddCopy.note(
-                about: [("Cosmo", .written(tunnel: "")), ("Atlas", .needsAdmin), ("Borealis", .tooOld)], device: "iPhone"))
+                about: [("Cosmo", .written), ("Atlas", .needsAdmin), ("Borealis", .tooOld)], device: "iPhone"))
         #expect(!note.contains("Cosmo"))
         #expect(note.contains("This iPhone can only control Atlas, so it can’t add a teammate there. Add your teammate from your Mac."))
         #expect(note.contains("Borealis’s Far Cooler is too old to record whose device this is"))

@@ -17,7 +17,6 @@ pub(super) fn enroll_payload(
     client_id: &str,
     scope: &str,
     shell_access: bool,
-    node_key: &str,
     for_teammate: bool,
     teammate: Option<farcooler_protocol::v1::TeammateBind>,
     model: &str,
@@ -34,9 +33,6 @@ pub(super) fn enroll_payload(
         // plain line, which the daemon refuses unless the scope beside it is
         // host_admin.
         shell_access,
-        // Empty means "this device asked for no tunnel", which is NOT an
-        // unusable key: the daemon reads absence and presence differently.
-        node_key: node_key.to_string(),
         for_teammate,
         step_up_key: None,
         teammate,
@@ -46,12 +42,10 @@ pub(super) fn enroll_payload(
 
 /// `client.enroll`'s answer as an app reads it. `alreadyEnrolled` is its own
 /// field rather than an error: it is the ordinary outcome of enrolling a Mac on
-/// itself. `connBlob` is this runner's tunnel token, empty for an enrollment
-/// that carried no node key.
+/// itself.
 pub(super) fn enroll_json(r: &farcooler_protocol::v1::ClientEnrollResult) -> serde_json::Value {
     json!({
         "client": r.client.as_ref().map(enrolled_client_json),
         "alreadyEnrolled": r.already_enrolled,
-        "connBlob": r.conn_blob,
     })
 }

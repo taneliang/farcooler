@@ -147,7 +147,6 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::ApprovalGrant
         | M::ApprovalStatus
         | M::ApprovalDeny
-        | M::ClientSetNodeKey
         | M::ClientRekey
         | M::ClaudeSignIn
         | M::ClaudeSignInFinish

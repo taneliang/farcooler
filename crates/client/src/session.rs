@@ -47,7 +47,6 @@ mod enroll_wire;
 use enroll_wire::{enroll_json, enroll_payload};
 pub mod teammate;
 mod approval;
-mod node_key;
 mod rekey;
 mod pr_actions;
 mod crash_report;
@@ -1344,13 +1343,6 @@ impl Session {
     /// re-checked here: the daemon owns every rule about what may be written into
     /// `authorized_keys`, and a copy of that rule in three client languages is
     /// three places for it to drift from the file's authority.
-    /// `node_key` is the device's tailcat node public key, exactly as its
-    /// ceremony offer carried it, and empty for a device that has none. Sending
-    /// one is what asks this runner to join the tunnel network, and the answer's
-    /// `connBlob` is the token the granting app puts in the reply's
-    /// `Reach::Tailcat`. It goes on the Key A call only — the daemon refuses it
-    /// beside `shell_access`, because a plain line has no forced command to hold
-    /// it — and, like the pairing rule above, that refusal is the daemon's.
     pub async fn enroll_client(
         &self,
         public_key: &str,
@@ -1358,9 +1350,8 @@ impl Session {
         client_id: &str,
         scope: &str,
         shell_access: bool,
-        node_key: &str,
     ) -> Result<serde_json::Value, SessionError> {
-        self.enroll_client_for(public_key, label, client_id, scope, shell_access, node_key, false).await
+        self.enroll_client_for(public_key, label, client_id, scope, shell_access, false).await
     }
 
     /// `enroll_client`, saying whose the new device is (ov-854).
@@ -1370,7 +1361,6 @@ impl Session {
     /// it (ov-828). It is the one flag this client never defaults on: a device
     /// written without it is the owner's until somebody binds it, which is what
     /// the owner's own devices want and a teammate's must never get.
-    #[allow(clippy::too_many_arguments)]
     pub async fn enroll_client_for(
         &self,
         public_key: &str,
@@ -1378,10 +1368,9 @@ impl Session {
         client_id: &str,
         scope: &str,
         shell_access: bool,
-        node_key: &str,
         for_teammate: bool,
     ) -> Result<serde_json::Value, SessionError> {
-        let payload = enroll_payload(public_key, label, client_id, scope, shell_access, node_key, for_teammate, None, "")?;
+        let payload = enroll_payload(public_key, label, client_id, scope, shell_access, for_teammate, None, "")?;
         match self.value("client.enroll", None, Some(payload)).await? {
             result::Value::ClientEnroll(r) => Ok(enroll_json(&r)),
             other => Err(wrong("client_enroll", &other)),

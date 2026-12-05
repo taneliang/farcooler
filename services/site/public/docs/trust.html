@@ -40,7 +40,7 @@
 
 <h2>How your devices reach it</h2>
 <p>Only over SSH. The Mac reaches a runner the way you do, and each device’s key goes on its own line in that account’s <code>~/.ssh/authorized_keys</code>. There’s no Far Cooler password and no certificate to manage.</p>
-<p>The apps can also reach a runner through <b>Tailcat</b>, a tunnel the runner opens outward, so a runner behind a router needs no open port. What travels through it is your ordinary SSH connection, which the runner’s own SSH server authenticates as it would any other.</p>
+<p>The browser can also reach a runner over <b>WebRTC</b>. The relay only passes along the messages the two sides use to find each other. Then your browser and the runner connect directly where they can, and through a relay server (TURN) where a router gets in the way, so the runner needs no open port. The connection is encrypted, and your ordinary SSH connection runs inside it, end to end: the relay and the TURN server see only ciphertext. The browser checks the runner’s SSH host key against the one it saved when you paired, and the runner’s own SSH server authenticates you as it would any other.</p>
 
 <h2>What goes through Far Cooler’s relay</h2>
 <p>The relay handles account, enrollment and notification requests. It knows your account, your devices and the runners you’ve paired, and for teams, the team’s members, invites, runners and each device’s public key.</p>

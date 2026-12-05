@@ -19,7 +19,7 @@ struct ColumnHeaderTests {
     }
 
     private static let longTask = WorkspaceNavigation.Crumb(
-        title: "ov-6 Tunnel migration UI for existing runners (parked) and a good deal more besides", target: nil)
+        title: "ov-6 Migration UI for existing runners (parked) and a good deal more besides", target: nil)
     private static let main = WorkspaceNavigation.Crumb(
         title: "Main", target: .workspace(host: "", workspace: "ws", focus: nil))
     private static let menu = WorktreeCrumb(title: "Worktrees", isHere: false, tasks: [], loose: [])

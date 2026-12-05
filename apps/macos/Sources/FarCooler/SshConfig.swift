@@ -55,9 +55,6 @@ enum SshConfig {
     ///   IdentitiesOnly yes
     /// ```
     ///
-    /// A tunneled runner gets a `ProxyCommand` in place of `HostName` and
-    /// `Port` — see ``reachLines(for:cli:)``.
-    ///
     /// `HostName` is always explicit, so the alias is never resolved as a
     /// hostname — shadowing an existing pattern is the only risk the alias
     /// carries, and ``aliases(for:avoiding:)`` is what addresses that.
@@ -66,13 +63,10 @@ enum SshConfig {
     /// writer's rules: it refuses an entry containing a newline, and its
     /// read-back check counts non-empty lines, so a blank separator would make
     /// the file fail to read back as what was written.
-    static func block(
-        for runner: CeremonyRunner, alias: String, identity: URL,
-        program: String = StableCLI.word()
-    ) -> [String] {
+    static func block(for runner: CeremonyRunner, alias: String, identity: URL) -> [String] {
         [
             ["Host \(alias)"],
-            reachLines(for: runner, program: program),
+            ["  HostName \(runner.reach.host)", "  Port \(runner.reach.port)"],
             [
                 "  User \(runner.user)",
                 "  IdentityFile \(tildeCollapsed(identity))",
@@ -82,61 +76,6 @@ enum SshConfig {
                 "  IdentitiesOnly yes",
             ],
         ].flatMap { $0 }
-    }
-
-    /// How ssh gets to the runner: an address, or a command that is one.
-    ///
-    /// A tunnel has no address, so `HostName` has nothing true to say and
-    /// `ProxyCommand` is what OpenSSH can execute instead. **The token is
-    /// deliberately not written here**: this file is read by every editor and
-    /// tool on the machine, and the id is enough — the CLI resolves the token
-    /// from its own runner store, which `TunnelRunners` fills when the runner
-    /// is granted.
-    ///
-    /// `farcooler runner pipe` is `crates/cli/src/runner_pipe.rs`, and these
-    /// three words are a contract with it: a rename on either side does not
-    /// rewrite the `~/.ssh/config` files already written, it only stops them
-    /// from working. `crates/cli/tests/a_tunneled_runner_gets_a_proxy_command.rs`
-    /// guards the binary's half.
-    ///
-    /// **The program is ``StableCLI``'s link, not the bundle's current path.**
-    /// A bare `farcooler` finds whatever is first on a `PATH` this block cannot
-    /// see (a build with no tunnel, another channel's runner store), and the
-    /// bundle's own path moves when the app is renamed, moved, or run from a
-    /// quarantined download.
-    ///
-    /// **The host key is pinned, not learned.** `runner known-host` is
-    /// `KnownHostsCommand`: it vouches for the key `ssh` was offered only when
-    /// its fingerprint is the one the granting device pinned, and both
-    /// known-hosts files are `/dev/null`, so nothing learned earlier can stand in
-    /// for it and nothing stale can block it. `UpdateHostKeys no` stops `ssh`
-    /// trying to record a rotation into `/dev/null`.
-    private static func reachLines(for runner: CeremonyRunner, program: String) -> [String] {
-        switch runner.reach {
-        case .direct(let host, let port):
-            return ["  HostName \(host)", "  Port \(port)"]
-        case .tailcat:
-            return [
-                "  ProxyCommand \(program) runner pipe \(runner.id)",
-                "  HostKeyAlias farcooler-\(runner.id)",
-                "  KnownHostsCommand \(program) runner known-host \(runner.id) %I '%H' %t %K",
-                "  UserKnownHostsFile /dev/null",
-                "  GlobalKnownHostsFile /dev/null",
-                "  StrictHostKeyChecking yes",
-                "  UpdateHostKeys no",
-            ]
-        }
-    }
-
-    /// `path` as one word for the shell `ssh` hands a `ProxyCommand` to, with
-    /// `%` doubled because `ssh` expands `%h` and friends before the shell sees
-    /// the line. `/Applications/Far Cooler.app/…` has a space in it.
-    static func proxyProgram(_ path: String) -> String {
-        let plain = path.unicodeScalars.allSatisfy {
-            CharacterSet.alphanumerics.contains($0) || "/._-+".unicodeScalars.contains($0)
-        }
-        let word = plain ? path : "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        return word.replacingOccurrences(of: "%", with: "%%")
     }
 
     /// `~/.ssh/farcooler-macbook-air`, not `/Users/you/.ssh/…`.
@@ -171,24 +110,12 @@ enum SshConfig {
         var renamed: [String] = []
 
         for runner in runners {
-            // A tunnel has no address to fall back on, so a runner that
-            // carried no label falls back to `runner`, which
-            // ``slug(_:)``'s own empty case already produces.
-            let base = slug(runner.label.isEmpty ? (runner.reach.host ?? "") : runner.label)
-            // **A tunneled alias is namespaced and has no dot in it**, so no
-            // label a granting device sends can name a real host. The block is
-            // first-match-wins and sits at the top of the file: a runner called
-            // `github.com` would otherwise answer every `git push`, and the
-            // host key it presented would be one nobody had ever been asked
-            // about.
-            let tunneled = runner.isTunneled
-            let wanted = tunneled ? "fc-" + base.replacingOccurrences(of: ".", with: "-") : base
+            let wanted = slug(runner.label.isEmpty ? runner.reach.host : runner.label)
             var alias = wanted
             if used.contains(alias) {
                 // The user first: two runners on one machine differ by user,
                 // and `alice-box` is a name somebody can read.
-                let user = slug(runner.user).replacingOccurrences(of: ".", with: tunneled ? "-" : ".")
-                alias = tunneled ? "fc-\(user)-\(wanted.dropFirst(3))" : "\(user)-\(wanted)"
+                alias = "\(slug(runner.user))-\(wanted)"
             }
             var counter = 2
             while used.contains(alias) {

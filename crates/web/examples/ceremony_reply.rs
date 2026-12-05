@@ -17,7 +17,7 @@ fn main() {
     let runner_fp = ceremony::fingerprint(&runner_key).unwrap();
     let entry = ceremony::RunnerEntry {
         id: runner_fp.clone(), label: "studio".into(), alias: "studio".into(), user: args[3].clone(),
-        host_key: args[2].clone(), reach: ceremony::Reach::Tailcat { token: "test".into(), client_key: String::new() },
+        host_key: args[2].clone(), reach: ceremony::Reach::Relay,
         alternative: None, pending: false, pending_why: None,
     };
     let mut manifest = ceremony::manifest(&offer, vec![entry]);

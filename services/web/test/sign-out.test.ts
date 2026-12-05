@@ -59,7 +59,6 @@ describe('Sign Out recovery deletion', () => {
     const { vaultKey } = await deriveKeys(new Uint8Array(32).fill(7))
     const copyWork = syncCopy(relayCopy, vaultKey, {
       account: 'owner', passkey: { id: new Uint8Array([1]), spki: new Uint8Array([2]) },
-      nodePriv: 'private', nodePub: 'public', nodeDerived: true,
     }, false).then(() => {})
     await reading
     const { form, title } = setup(() => relayCopy('web/vault/delete', { credential: 'AQ' }), copyWork)

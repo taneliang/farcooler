@@ -17,7 +17,6 @@ struct JoinView: View {
 
     @State private var shell = ShellKeyChoice(deviceName: thisMacName)
     @State private var existing: [ExistingKey] = []
-    @State private var preparing = false
     @State private var problem: String?
     /// What happened to `~/.ssh/config`, in a sentence — a collision that was
     /// renamed, or a write that could not happen. Never a Rust error.
@@ -45,7 +44,6 @@ struct JoinView: View {
         .padding(20)
         .frame(width: 460)
         .task { existing = ShellKey.existing() }
-        .task { await MacNodeIdentity.shared.prepare() }
         .onChange(of: scanner.scanned?.payload) { _, _ in takeReply() }
     }
 
@@ -111,10 +109,9 @@ struct JoinView: View {
                 HStack {
                     Spacer()
                     Button("Cancel", action: dismissed).keyboardShortcut(.cancelAction)
-                    if preparing { ProgressView().controlSize(.small) }
                     Button("Show Code", action: present)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!ready || preparing)
+                        .disabled(!ready)
                 }
             }
         }
@@ -224,21 +221,7 @@ struct JoinView: View {
                     keyB = shell.existing?.publicKey
                 }
             }
-            let name = thisMacName
-            let userId = account.userId
-            // The tunnel key is asked for off the button's call, because making
-            // it can run the bundled CLI. Nil is the address-only offer: a Mac
-            // that won't write `~/.ssh/config`, or that has no key to give.
-            // One at a time: a second click would start a second ceremony.
-            guard !preparing else { return }
-            preparing = true
-            Task {
-                defer { preparing = false }
-                let nodeKey = await MacNodeIdentity.shared.offer(for: shell)
-                store.present(
-                    name: name, account: userId, keyA: keyA.publicKey, keyB: keyB,
-                    nodeKey: nodeKey)
-            }
+            store.present(name: thisMacName, account: account.userId, keyA: keyA.publicKey, keyB: keyB)
         } catch {
             problem = (error as? LocalizedError)?.errorDescription
                 ?? "Couldn’t prepare keys for this Mac."
@@ -257,15 +240,15 @@ struct JoinView: View {
     ///
     /// **Runners it can now reach**, which is not every runner in the reply.
     /// A pending one is added to nothing here — see ``Joined``, which is where
-    /// that decision and its reasons live — and a tunneled one is added only
-    /// once it can be dialed, which ``JoinApply`` decides.
+    /// that decision and its reasons live — and one `ssh` can't be told about
+    /// is left out, which ``JoinApply`` decides.
     private func apply(_ manifest: CeremonyManifest) {
         let identity = shell.wanted && shell.addToConfig ? identityForConfig() : nil
         Task {
             // The alias when there is one, because the alias is the thing
             // `~/.ssh/config` names. `Editors.swift` builds `ssh://{host}{path}`
             // out of this exact string.
-            let applied = await JoinApply(keeper: CLINodeKeyTool()).settle(
+            let applied = await JoinApply().settle(
                 manifest, configIdentity: identity, target: target(for:), runners: runners,
                 aliases: DefaultsAliasStore())
             joined = applied.joined
@@ -376,9 +359,9 @@ struct Joined {
     let reachable: [CeremonyRunner]
     /// The runners that do not.
     let pending: [CeremonyRunner]
-    /// Tunneled runners that took the key and were still left out of
-    /// ``reachable``, and why. See ``JoinApply``.
-    private(set) var lost: [(runner: CeremonyRunner, because: TunnelTrouble)] = []
+    /// Runners that took the key and were still left out of ``reachable``,
+    /// and why. See ``JoinApply``.
+    private(set) var lost: [(runner: CeremonyRunner, because: JoinTrouble)] = []
 
     init(_ runners: [CeremonyRunner]) {
         reachable = runners.filter { !$0.pending }
@@ -387,7 +370,7 @@ struct Joined {
 
     private init(
         reachable: [CeremonyRunner], pending: [CeremonyRunner],
-        lost: [(runner: CeremonyRunner, because: TunnelTrouble)]
+        lost: [(runner: CeremonyRunner, because: JoinTrouble)]
     ) {
         self.reachable = reachable
         self.pending = pending
@@ -395,7 +378,7 @@ struct Joined {
     }
 
     /// Without `runners`, which this Mac cannot use after all.
-    func losing(_ runners: [CeremonyRunner], because trouble: TunnelTrouble) -> Joined {
+    func losing(_ runners: [CeremonyRunner], because trouble: JoinTrouble) -> Joined {
         let ids = Set(runners.map(\.id))
         return Joined(
             reachable: reachable.filter { !ids.contains($0.id) }, pending: pending,
@@ -443,29 +426,22 @@ struct Joined {
     private var pendingNote: String? {
         guard !pending.isEmpty else { return nil }
         let names = ListFormatter.localizedString(byJoining: pending.map(name(of:)))
-        return Self.capitalized(pending.count == 1
+        return (pending.count == 1
             ? "\(names) doesn’t have this Mac’s key yet. To use it, add this Mac again "
                 + "from a device that can reach it."
             : "\(names) don’t have this Mac’s key yet. To use them, add this Mac again "
                 + "from a device that can reach them.")
     }
 
-    /// A runner with no label is named “a tunneled runner”, which cannot start a
-    /// sentence in lowercase.
-    static func capitalized(_ sentence: String) -> String {
-        sentence.hasPrefix("a tunneled runner")
-            ? sentence.prefix(1).uppercased() + sentence.dropFirst() : sentence
-    }
-
     /// One sentence per reason, so two runners that failed the same way read as
     /// one problem.
     private var lostNotes: [String] {
-        var order: [TunnelTrouble] = []
+        var order: [JoinTrouble] = []
         for entry in lost where !order.contains(entry.because) { order.append(entry.because) }
         return order.map { trouble in
             let names = lost.filter { $0.because == trouble }.map { name(of: $0.runner) }
-            return Self.capitalized(trouble.sentence(
-                naming: ListFormatter.localizedString(byJoining: names), plural: names.count > 1))
+            return trouble.sentence(
+                naming: ListFormatter.localizedString(byJoining: names), plural: names.count > 1)
         }
     }
 

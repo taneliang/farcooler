@@ -26,10 +26,10 @@ use farcooler_web::enroll;
 use farcooler_web::error::WebError;
 use farcooler_web::ssh;
 use farcooler_web::wire::Runner;
-use support::{BROWSER_KEY, Ed25519InMemory, HOST_KEY, NODE_KEY, OTHER_KEY, Seen, TERMINAL, fingerprint, key, line};
+use support::{BROWSER_KEY, Ed25519InMemory, HOST_KEY, OTHER_KEY, PASSKEY_LINE, Seen, TERMINAL, fingerprint, key, line};
 
 /// A runner holding `host_key`, admitting only the browser's key, on one end
-/// of an in-memory pipe. The other end is what a Tailcat connection would be.
+/// of an in-memory pipe. The other end is what a WebRTC data channel would be.
 fn runner(host_key: &str) -> (tokio::io::DuplexStream, Arc<Seen>) {
     let (browser_side, runner_side) = tokio::io::duplex(1 << 16);
     let seen = Arc::new(Seen::default());
@@ -38,17 +38,18 @@ fn runner(host_key: &str) -> (tokio::io::DuplexStream, Arc<Seen>) {
 }
 
 /// The reply a phone would show for this browser's offer, granting one
-/// tunneled runner whose host key prints as `host_key`, taken through the
-/// browser's own acceptance.
+/// relayed runner whose host key prints as `host_key`, taken through the
+/// browser's own acceptance. The offer names a passkey, as a browser's does;
+/// the SSH sign-in below uses an Ed25519 stand-in.
 fn granted_runner(host_key: &str) -> enroll::Granted {
-    let offer = enroll::offer("Chrome on Linux", "acct-owner", &line(BROWSER_KEY), NODE_KEY, &enroll::new_reply_secret()).unwrap();
+    let offer = enroll::offer("Chrome on Linux", "acct-owner", PASSKEY_LINE, &enroll::new_reply_secret()).unwrap();
     let entry = RunnerEntry {
         id: "01990000-0000-7000-8000-00000000a001".into(),
         label: "studio".into(),
         alias: "studio".into(),
         user: "owner".into(),
         host_key: host_key.to_string(),
-        reach: Reach::Tailcat { token: "tc-token".into(), client_key: String::new() },
+        reach: Reach::Relay,
         alternative: None,
         pending: false,
         pending_why: None,
@@ -118,7 +119,7 @@ async fn a_key_the_runner_never_enrolled_is_rejected_by_name() {
         .await;
 }
 
-/// The whole slice-1 path past the tunnel: the pinned runner connects with the
+/// The whole slice-1 path past the transport: the pinned runner connects with the
 /// browser's signer, lists one terminal, and a pane types on the control
 /// channel and reads on its own.
 #[tokio::test]
@@ -172,11 +173,11 @@ async fn the_pinned_runner_lists_attaches_and_takes_keystrokes_on_the_control_ch
         .await;
 }
 
-/// A browser dials runners through the tunnel only, and a runner the phone
+/// A browser dials runners through the relay only, and a runner the phone
 /// could not write its key to is listed but never dialed.
 #[test]
-fn only_a_written_tunneled_runner_is_dialable_from_a_browser() {
-    let offer = enroll::offer("Chrome on Linux", "acct-owner", &line(BROWSER_KEY), NODE_KEY, &enroll::new_reply_secret()).unwrap();
+fn only_a_written_relayed_runner_is_dialable_from_a_browser() {
+    let offer = enroll::offer("Chrome on Linux", "acct-owner", PASSKEY_LINE, &enroll::new_reply_secret()).unwrap();
     let entry = |id: &str, reach: Reach, pending: bool| RunnerEntry {
         id: id.into(),
         label: id.into(),
@@ -188,20 +189,16 @@ fn only_a_written_tunneled_runner_is_dialable_from_a_browser() {
         pending,
         pending_why: None,
     };
-    let tunnel = || Reach::Tailcat { token: "tc-token".into(), client_key: String::new() };
     let reply = farcooler_ceremony::encode_manifest(&farcooler_ceremony::manifest(
         &offer,
         vec![
-            entry("tunneled", tunnel(), false),
-            entry("pending", tunnel(), true),
+            entry("relayed", Reach::Relay, false),
+            entry("pending", Reach::Relay, true),
             entry("address", Reach::Direct { host: "box.local".into(), port: 22 }, false),
         ],
     ));
     let granted = support::open_own_reply(&offer, &serde_json::from_str(&reply).unwrap());
-    let why: Vec<(&str, &str, &str)> =
-        granted.iter().map(|g| (g.id.as_str(), g.token.as_str(), g.why.as_str())).collect();
-    assert_eq!(
-        why,
-        vec![("tunneled", "tc-token", ""), ("pending", "", "pending"), ("address", "", "address_only")]
-    );
+    let why: Vec<(&str, &str)> = granted.iter().map(|g| (g.id.as_str(), g.why.as_str())).collect();
+    assert_eq!(why, vec![("relayed", ""), ("pending", "pending"), ("address", "address_only")]);
+    assert!(granted.iter().all(|g| g.token.is_empty()), "a grant carried a token");
 }

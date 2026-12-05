@@ -11,7 +11,7 @@ use crate::session::Session;
 fn args(scope: &str) -> serde_json::Value {
     json!({
         "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1iLbeqDzK4CDeUC3t+ffVPDI9Gk+sBwIZqJZW1NfS5 bob-phone",
-        "label": "Bob’s iPhone", "clientId": "phone-bob", "scope": scope, "nodeKey": "",
+        "label": "Bob’s iPhone", "clientId": "phone-bob", "scope": scope,
         "handle": "bob", "name": "Bob Smith", "account": "user_bob", "email": "bob@example.com",
     })
 }

@@ -337,7 +337,7 @@ mod tests {
             r#"{"session":"s1","type":"set_cap","device":"dev-1","cap":null}"#.to_string(),
             r#"{"session":"s1","type":"grant","account":"user_m","role":"admin","devices":["SHA256:forged"]}"#.to_string(),
             r#"{"session":"s1","type":"invite","account":"user_m","runner":"r1"}"#.to_string(),
-            r#"{"session":"s1","type":"allow","node_key":"nodekey:forged"}"#.to_string(),
+            r#"{"session":"s1","type":"allow","device":"SHA256:forged"}"#.to_string(),
         ];
         for frame in &forged {
             assert_eq!(Inbound::parse(frame), None, "a forged granting frame was taken: {frame}");

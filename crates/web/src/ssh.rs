@@ -1,8 +1,8 @@
 //! SSH to one runner over a byte stream, with its host key pinned.
 //!
-//! The stream is whatever carries the bytes: in a browser, a Tailcat
-//! connection the Go module dialed (see `js.rs`); in the tests, one end of an
-//! in-memory pipe to an in-process server. Nothing here knows which.
+//! The stream is whatever carries the bytes: in a browser, a WebRTC data
+//! channel the page dialed through the relay (see `js.rs`); in the tests, one
+//! end of an in-memory pipe to an in-process server. Nothing here knows which.
 //!
 //! **The host key is pinned, never learned.** The enrollment reply carries each
 //! runner's `SHA256:` fingerprint beside its route (`RunnerEntry.host_key`),
@@ -88,7 +88,7 @@ where
     let handler = Pinned { expected: pinned_host_key.to_string(), seen: seen.clone() };
     // No keepalive and no inactivity timer: russh runs both on tokio's clock,
     // which a browser does not have, and a timer that cannot fire is worse
-    // than none. A dead tunnel is noticed when a read or a write fails.
+    // than none. A dead channel is noticed when a read or a write fails.
     let config = Arc::new(client::Config::default());
     let mut handle = match client::connect_stream(config, stream, handler).await {
         Ok(handle) => handle,

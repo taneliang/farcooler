@@ -94,8 +94,8 @@ trap 'rm -f "$BUILD_LOG"; [ -z "$SWIFT_PID" ] || kill -- "-$SWIFT_PID" 2>/dev/nu
 rm -rf "$APP"
 
 # In the BACKGROUND (ov-301): the Swift build needs only the static libraries
-# `build-vt.sh` just staged, and the Go tunnel archive and the three release
-# Rust builds below need nothing from Swift, so they overlap instead of queuing.
+# `build-vt.sh` just staged, and the release Rust build below needs nothing
+# from Swift, so they overlap instead of queuing.
 # They use different build directories (`.build` here, `target/` there), and the
 # Rust builds hold cargo's lock on `target/` among themselves, so the pieces
 # that must be serial still are. It is waited on, by its PID, before anything
@@ -127,28 +127,10 @@ set +m
 #
 # One Cargo graph for the CLI, daemon and LFS filter (ov-1183). Separate
 # invocations resolve different crypto dependency features and optimize the
-# daemon library repeatedly. The bin-scoped link arguments in each package's
-# build.rs let Cargo build all three together without linking Go into the LFS
-# filter or any library. No global RUSTFLAGS: -l static there would duplicate
-# the Go archive into every rlib. The Swift FFI libraries above stay separate,
-# without the tunnel feature, exactly as before.
+# daemon library repeatedly. The Swift FFI libraries above stay separate.
 ROOT="$(cd ../.. && pwd)"
-TAILCAT_TARGET="darwin-$(uname -m)"
-echo "==> Building the tunnel archive"
-(cd "$ROOT" && ./scripts/build-tailcat.sh "$TAILCAT_TARGET") || {
-  echo "    the tunnel archive did not build; refusing to bundle a daemon that serves no tunnel"
-  exit 1
-}
-
-# The daemon serves tunnels, so it links the real archive, with
-# Security.framework for Go's system certificate verification. The CLI has no
-# tunnel code since `runner pipe` went (ov-1537), and neither does the filter.
-# The archive directory is scoped to this command so other builds keep their
-# existing linkage (including the plain builds used by Rust and Mac tests).
 echo "==> Building the CLI, daemon and LFS filter (release)"
-(cd "$ROOT" && FARCOOLER_BUNDLE_TAILCAT_DIR="$ROOT/dist/tailcat/$TAILCAT_TARGET" \
-  cargo build --release -p farcooler-cli -p farcooler-daemon --bins \
-  --features farcooler-daemon/tailcat) || {
+(cd "$ROOT" && cargo build --release -p farcooler-cli -p farcooler-daemon --bins) || {
   echo "    the Rust build failed; refusing to bundle a stale binary"
   exit 1
 }

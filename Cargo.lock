@@ -1222,7 +1222,6 @@ dependencies = [
  "farcooler-ffi-guard",
  "farcooler-protocol",
  "farcooler-store",
- "farcooler-tailcat",
  "farcooler-tmux",
  "farcooler-transport",
  "farcooler-workflow",
@@ -1284,7 +1283,6 @@ dependencies = [
  "farcooler-review",
  "farcooler-rtc",
  "farcooler-store",
- "farcooler-tailcat",
  "farcooler-tmux",
  "farcooler-transport",
  "farcooler-vt",
@@ -1424,18 +1422,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "farcooler-tailcat"
-version = "0.1.0"
-dependencies = [
- "farcooler-protocol",
- "libc",
- "tempfile",
- "thiserror 2.0.19",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "farcooler-tmux"
 version = "0.1.0"
 dependencies = [
@@ -1468,6 +1454,19 @@ dependencies = [
  "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "farcooler-turnsrv"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "hmac 0.12.1",
+ "md-5",
+ "rustls",
+ "sha1 0.10.7",
+ "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

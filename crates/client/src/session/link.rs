@@ -119,22 +119,6 @@ impl Session {
         destination: &ssh::Destination,
         writer_instance: bytes::Bytes,
     ) -> Result<Self, SessionError> {
-        // The rendezvous, applied before the dial that needs it. tailcat's
-        // default DERP map is documented as best-effort and revocable at any
-        // time, and DERP is where every tunneled connection meets rather than
-        // a fallback for the ones that could not go direct — so this is the
-        // line that makes recovering from a revocation a setting instead of
-        // three app releases.
-        //
-        // Empty is left alone rather than sent. Empty already means "the
-        // library default" to `set_derp_map_url`, so sending it would be a
-        // no-op for an app that configured nothing and a CLEARING for any
-        // process that was configured another way — a `farcoolerd` that read
-        // `FARCOOLER_DERP_MAP` and then opened a client session of its own
-        // would move itself off its own rendezvous on the way past.
-        if !destination.derp_map.is_empty() {
-            farcooler_tailcat::set_derp_map_url(&destination.derp_map);
-        }
         let transport = ssh::Session::open(destination).await?;
         Self::over_link(Box::new(transport), NATIVE_CLIENT, writer_instance, false).await
     }

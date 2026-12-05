@@ -71,11 +71,11 @@ policy, and why each directive is what it is, is `shellCsp` in
 
 `test/browser/rtc-walk.mjs` walks the direct, relayed and changed-network paths
 in Chromium, WebKit and Firefox against a stub relay (`rtc-stub.mjs`) and a
-local TURN server (`test/turnsrv`, in Go):
+local TURN server (`crates/turnsrv`):
 
 ```sh
-(cd test/turnsrv && go build -o "$TMPDIR/turnsrv" .)
-node test/browser/rtc-walk.mjs --turnsrv "$TMPDIR/turnsrv" --fake-daemon <fake_daemon>
+cargo build --manifest-path ../../Cargo.toml -p farcooler-turnsrv
+node test/browser/rtc-walk.mjs --turnsrv ../../target/debug/turnsrv --fake-daemon <fake_daemon>
 ```
 
 `--cloudflare FILE` adds Chromium with its own UDP blocked, relayed through

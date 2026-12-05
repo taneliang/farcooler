@@ -93,9 +93,8 @@ pub struct Sessions {
     pub(crate) terminal_writers: crate::terminal_writers::TerminalWriters,
     /// Devices revoked, until each is enrolled again (ov-820 review B1),
     /// kept in the store across a restart when [`Sessions::persisted`]. A connection one of them opens later, a new
-    /// channel on an ssh transport the revoke hasn't severed yet, say while a
-    /// tunneled device's farewell is let through, starts closed: it is told
-    /// its farewell and served nothing.
+    /// channel on an ssh transport the revoke hasn't severed yet, starts
+    /// closed: it is told its farewell and served nothing.
     revoked: Mutex<std::collections::HashSet<String>>,
     /// How many times each device has been marked revoked since this daemon
     /// started, never lowered, not even by `readmit` (ov-826). A session
@@ -116,8 +115,6 @@ pub struct Sessions {
 struct Live {
     client_id: Option<String>,
     gate: Arc<tokio::sync::Semaphore>,
-    /// Closed once the connection has said its farewell (ov-820), or ended.
-    said: Arc<tokio::sync::Semaphore>,
     /// Closed because its person's access changed, not because the device was
     /// revoked: it says no `device_released` and just reconnects (ov-856).
     quiet: Arc<AtomicBool>,
@@ -147,9 +144,8 @@ impl Sessions {
         // forever, so a connection cannot survive by being registered a moment
         // too late.
         let gate = Arc::new(tokio::sync::Semaphore::new(0));
-        let said = Arc::new(tokio::sync::Semaphore::new(0));
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        // Checked and registered under `live`'s lock, the one `closing` holds
+        // Checked and registered under `live`'s lock, the one `close` holds
         // while it records the device, so no connection slips between them.
         let mut live = self.live.lock().unwrap();
         if client_id.as_ref().is_some_and(|id| self.revoked.lock().unwrap().contains(id)) {
@@ -157,9 +153,9 @@ impl Sessions {
         }
         let revocations_at_open = client_id.as_deref().map_or(0, |id| self.revocations_of(id));
         let quiet = Arc::new(AtomicBool::new(false));
-        live.insert(id, Live { client_id: client_id.clone(), gate: gate.clone(), said: said.clone(), quiet: quiet.clone() });
+        live.insert(id, Live { client_id: client_id.clone(), gate: gate.clone(), quiet: quiet.clone() });
         drop(live);
-        Arc::new(Session { sessions: self.clone(), id, client_id, revocations_at_open, gate, said, quiet, challenges: Default::default(), writer_instance: Default::default(), track_writers: Default::default(), writer_terminals: Default::default(), displaced_terminals: Default::default() })
+        Arc::new(Session { sessions: self.clone(), id, client_id, revocations_at_open, gate, quiet, challenges: Default::default(), writer_instance: Default::default(), track_writers: Default::default(), writer_terminals: Default::default(), displaced_terminals: Default::default() })
     }
 
     /// Close every connection this device is holding. Answers with how many.
@@ -171,8 +167,21 @@ impl Sessions {
     ///
     /// A connection with no client id is never matched, whatever is asked for.
     /// Those are the local callers, including the one doing the revoking.
+    ///
+    /// It marks nothing (ov-832, the ov-826 review's N2): every caller has
+    /// already marked the device with [`mark_revoked`](Self::mark_revoked), so
+    /// a connection it opens from then on starts closed (review B1). Marking
+    /// here too, after the revoke's write and outside the fence lock, could
+    /// land just after a real re-enrollment and shut that device out, now past
+    /// a restart.
     pub fn close(&self, client_id: &str) -> usize {
-        self.closing(client_id).count()
+        let live = self.live.lock().unwrap();
+        let mut closed = 0;
+        for session in live.values().filter(|s| s.client_id.as_deref() == Some(client_id)) {
+            session.gate.close();
+            closed += 1;
+        }
+        closed
     }
 
     /// Close every connection this device is holding because its person's
@@ -184,34 +193,10 @@ impl Sessions {
         let mut closed = 0;
         for session in live.values().filter(|s| s.client_id.as_deref() == Some(client_id)) {
             session.quiet.store(true, Ordering::SeqCst);
-            session.said.close();
             session.gate.close();
             closed += 1;
         }
         closed
-    }
-
-    /// [`close`](Self::close), keeping what it takes to wait for each closed
-    /// connection's farewell (ov-820). A revocation that is about to tear
-    /// down a tunneled device's route waits on it first, so the
-    /// `device_released` frame isn't cut off on its way.
-    ///
-    /// It closes and marks nothing (ov-832, the ov-826 review's N2): every
-    /// caller has already marked the device with
-    /// [`mark_revoked`](Self::mark_revoked), so a connection it opens from
-    /// then on starts closed (review B1). Marking here too, after the
-    /// revoke's write and outside the fence lock, could land just after a
-    /// real re-enrollment and shut that device out, now past a restart.
-    pub fn closing(&self, client_id: &str) -> Closing {
-        let live = self.live.lock().unwrap();
-        let mut said = Vec::new();
-        for session in live.values() {
-            if session.client_id.as_deref() == Some(client_id) {
-                session.gate.close();
-                said.push(session.said.clone());
-            }
-        }
-        Closing { said }
     }
 }
 
@@ -279,42 +264,6 @@ pub fn farewell() -> farcooler_protocol::v1::Event {
     }
 }
 
-/// Connections [`Sessions::closing`] closed, whose farewells can be waited on.
-#[must_use = "a closing that nobody waits on is `Sessions::close`"]
-pub struct Closing {
-    said: Vec<Arc<tokio::sync::Semaphore>>,
-}
-
-impl Closing {
-    /// How many connections were closed.
-    pub fn count(&self) -> usize {
-        self.said.len()
-    }
-
-    /// Wait until every closed connection has said its farewell or ended,
-    /// for `within` at most. Answers whether they all had.
-    pub async fn said_within(self, within: std::time::Duration) -> bool {
-        let all = async {
-            for said in &self.said {
-                // Closed is the only way it finishes, as with `gate`.
-                let _ = said.acquire().await;
-            }
-        };
-        tokio::time::timeout(within, all).await.is_ok()
-    }
-
-    /// Several devices' closings as one, waited on together.
-    pub fn and(mut self, other: Closing) -> Closing {
-        self.said.extend(other.said);
-        self
-    }
-
-    /// Nothing closed yet: what [`and`](Self::and) starts from.
-    pub fn none() -> Closing {
-        Closing { said: Vec::new() }
-    }
-}
-
 /// One connection's registration, alive as long as the connection is.
 ///
 /// Held by the connection's `Handler` and dropped with it, so nothing has to
@@ -327,7 +276,6 @@ pub struct Session {
     /// [`Sessions::revocations`] for this device when the session opened.
     revocations_at_open: u64,
     gate: Arc<tokio::sync::Semaphore>,
-    said: Arc<tokio::sync::Semaphore>,
     quiet: Arc<AtomicBool>,
     /// The step-up challenges this connection asked for (ov-856, S9): never
     /// shared with another connection, so one session's nonce is no other's.
@@ -390,12 +338,6 @@ impl Session {
         self.gate.is_closed()
     }
 
-    /// This connection has said its farewell, or couldn't (ov-820): what
-    /// [`Closing::said_within`] waits for.
-    pub fn said_farewell(&self) {
-        self.said.close();
-    }
-
     /// Whether this session's device has been revoked since the session
     /// opened, or is marked revoked now (ov-826). Never for a session that
     /// names no device.
@@ -415,8 +357,6 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.gate.close();
-        // An ended connection has nothing left to say, so nobody waits on it.
-        self.said.close();
         // A poisoned lock would mean a panic inside `close`, which does nothing
         // that can panic. Ignored rather than propagated so a connection ending
         // never becomes a second panic during unwind.
@@ -478,28 +418,6 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(1), phone.closed())
             .await
             .expect("a waiter that arrived after the close never woke");
-    }
-
-    #[tokio::test]
-    async fn a_closing_waits_for_each_farewell_or_end() {
-        // What a revocation waits on before it tears down a tunneled
-        // device's route (ov-820): every closed connection's farewell, or
-        // its end, and no longer than it is told.
-        let sessions = Sessions::new();
-        let control = sessions.open(Some("phone".into()));
-        let events = sessions.open(Some("phone".into()));
-        let short = std::time::Duration::from_millis(50);
-
-        let closing = sessions.closing("phone");
-        assert_eq!(closing.count(), 2);
-        control.said_farewell();
-        assert!(!closing.said_within(short).await, "one connection had said nothing and it didn't wait");
-
-        let closing = sessions.closing("phone");
-        drop(events);
-        assert!(closing.said_within(short).await, "an ended connection and a said farewell were waited on still");
-        drop(control);
-        assert_eq!(sessions.closing("phone").count(), 0);
     }
 
     #[tokio::test]

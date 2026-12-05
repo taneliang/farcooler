@@ -120,29 +120,6 @@ impl Channel {
         }
     }
 
-    /// What this channel's tunnel helper is called on disk. Same rule as the
-    /// daemon's.
-    ///
-    /// A Linux runner serves its tunnel from a separate process rather than
-    /// from inside `farcoolerd`, because a Go c-archive linked into a musl
-    /// binary segfaults in Go's runtime startup — see
-    /// `crates/tailcat/go/exports_cgo.go` for the measurement. iOS and macOS
-    /// link the archive and ship no helper at all, so this name only ever
-    /// resolves to a file on Linux.
-    ///
-    /// Named here rather than next to the code that spawns it for the reason
-    /// the daemon's own name is: four channels share one `~/.local/bin`, and a
-    /// canary daemon must find the canary helper rather than whichever one an
-    /// earlier stable install left behind.
-    pub fn tunnel_binary_name(self) -> &'static str {
-        match self {
-            Channel::Stable => "farcooler-tunnel",
-            Channel::Preview => "farcooler-tunnel-preview",
-            Channel::Canary => "farcooler-tunnel-canary",
-            Channel::Local => "farcooler-tunnel-local",
-        }
-    }
-
     /// The names this channel's daemon may go by on disk, most specific first.
     ///
     /// Two names, because two different things produce a Far Cooler binary and
@@ -180,17 +157,6 @@ impl Channel {
             Channel::Preview => &["farcooler-preview", "farcooler"],
             Channel::Canary => &["farcooler-canary", "farcooler"],
             Channel::Local => &["farcooler-local", "farcooler"],
-        }
-    }
-
-    /// The names this channel's tunnel helper may go by on disk. Same rule as
-    /// the daemon's.
-    pub fn tunnel_binary_candidates(self) -> &'static [&'static str] {
-        match self {
-            Channel::Stable => &["farcooler-tunnel"],
-            Channel::Preview => &["farcooler-tunnel-preview", "farcooler-tunnel"],
-            Channel::Canary => &["farcooler-tunnel-canary", "farcooler-tunnel"],
-            Channel::Local => &["farcooler-tunnel-local", "farcooler-tunnel"],
         }
     }
 
@@ -390,27 +356,12 @@ pub mod capability {
     /// falls back to polling if that stays silent. See
     /// `Session::open_stream` in `crates/client`.
     pub const TERMINAL_STREAM: &str = "terminal_stream";
-    /// Registering a device's tailcat node key on this runner:
-    /// `client.set_node_key`, answered with the runner's own connection token.
-    ///
-    /// Its own capability rather than part of `ENROLLMENT`, for the reason
-    /// `WATCHING` and `TERMINAL_STREAM` above are their own: every daemon that
-    /// ever shipped advertises `enrollment` and none of them before this one
-    /// can serve this method. Folding it in would have every runner in the
-    /// field claim a call half of them refuse — and the client asking is a
-    /// device deciding whether it can reach this runner at all, which is a
-    /// question it should be able to answer from the hello rather than from a
-    /// failed round trip.
-    ///
-    /// Absent means the runner has no tunnel to be admitted to, so the client
-    /// keeps reaching it by address exactly as it always did.
-    pub const TUNNEL: &str = "tunnel";
     /// Dragging worktrees into an order and having the runner keep it:
     /// `worktree.reorder`, and the `Worktree.ordinal` that comes back.
     ///
     /// Its own capability rather than part of `WORKTREES`, for the reason
-    /// `WATCHING`, `TERMINAL_STREAM` and `TUNNEL` above are their own — and
-    /// here the silence it prevents is the quietest of the four. `workspaces`
+    /// `WATCHING` and `TERMINAL_STREAM` above are their own — and here the
+    /// silence it prevents is the quietest of the three. `workspaces`
     /// is the floor: every daemon that has ever existed advertises it, and none
     /// before this one stores a rank. A client that folded this in would draw
     /// drag handles against an older runner, let somebody rearrange their
@@ -771,9 +722,9 @@ pub mod capability {
     /// A device moving its own line to a new key it holds: `client.rekey`
     /// (ov-569), a phone's "Make a New Key".
     ///
-    /// Its own capability rather than part of `ENROLLMENT`, for the reason
-    /// `TUNNEL` is: every runner in the field advertises `enrollment` and none
-    /// of them can serve this. Absent means the phone keeps its old key on
+    /// Its own capability rather than part of `ENROLLMENT`: every runner in
+    /// the field advertises `enrollment` and none before this one can serve
+    /// it. Absent means the phone keeps its old key on
     /// that runner and says the runner needs an update.
     pub const REKEY: &str = "rekey";
     /// A phone acting on a pull request as the runner's `gh` login (ov-317,
@@ -879,7 +830,7 @@ pub mod capability {
     pub const ALL: &[&str] =
         &[
             WORKFLOW_COMMANDS, WORKTREES, TERMINALS, AGENT, CHANGES, STACK, LAYOUT, PASTE, THEMES,
-            ENROLLMENT, WATCHING, TERMINAL_STREAM, TUNNEL, WORKTREE_ORDER, TASKS,
+            ENROLLMENT, WATCHING, TERMINAL_STREAM, WORKTREE_ORDER, TASKS,
             LAUNCH_PROMPT, TERMINAL_TASK, WORKTREE_FORK_ONLY, WORKSTREAMS, ORCHESTRATOR_HANDOFF,
             NEEDS_YOU, WAKE_ON_ANSWER, STREAM_SIZE_MARKERS, TASK_NOTICES, REPORT, AGENT_USAGE,
             AGENTS_FOUND,
@@ -1139,7 +1090,6 @@ pub mod method {
         ClientList = "client.list" => ENROLLMENT,
         ClientEnroll = "client.enroll" => ENROLLMENT,
         ClientRevoke = "client.revoke" => ENROLLMENT,
-        ClientSetNodeKey = "client.set_node_key" => TUNNEL,
         WorktreeReorder = "worktree.reorder" => WORKTREE_ORDER,
         WorktreeHydrateLfs = "worktree.hydrate_lfs" => LFS_POINTERS,
         TaskList = "task.list" => TASKS,
@@ -1235,24 +1185,6 @@ pub mod method {
         ApprovalStatus = "approval.status" => PHONE_APPROVAL,
         ApprovalDeny = "approval.deny" => PHONE_APPROVAL,
     }
-}
-
-/// Whether a tailcat node public key is spelled the one way this product
-/// writes it: 43 characters of unpadded base64-URL, and nothing else.
-///
-/// Deliberately not a base64 decode: what matters is that the string cannot end
-/// the quoted command the fence interpolates it into, and a decoder that
-/// accepts whitespace or padding would let it. An X25519 public key is 32
-/// bytes, so the length is a constant rather than a range.
-///
-/// Here rather than in `farcooler-fence`, which re-exports it, because two
-/// callers ask it: the fence before it writes `--node-key` into a line, and the
-/// enrollment ceremony of an offer — "is this a key a tunnel could ever admit".
-/// A second spelling would be a second answer, and the ceremony builds for a
-/// browser where the fence's file writer cannot (ov-764).
-pub fn usable_node_key(node_key: &str) -> bool {
-    node_key.len() == 43
-        && node_key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Control envelopes are capped at 1 MiB.

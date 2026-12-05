@@ -46,7 +46,7 @@ pub fn app_host() -> &'static str {
     app_host_for(farcooler_protocol::CHANNEL)
 }
 
-/// Whether `render` and `with_node_key` may write a line for `key`.
+/// Whether `render` and the rebuilds may write a line for `key`.
 ///
 /// Ed25519 as before, on either kind of line. A passkey only on Key A, and
 /// only for this channel's app host.
@@ -122,7 +122,7 @@ pub fn admits_as_key_a(key: &PublicKey) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{entry_from_line, render, with_node_key, Rejected};
+    use crate::{entry_from_line, render, without_node_key, Rejected};
     use farcooler_protocol::v1::Scope;
 
     /// The base64 of an sk-ecdsa key for `application`, its point the P-256
@@ -145,7 +145,7 @@ mod tests {
     const RSA: &str = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAIH+rq6urq6urq6urq6urq6urq6urq6urq6urq6urq6sB x";
 
     fn key_a(received: &str) -> Result<String, Rejected> {
-        render(received, "Browser", "farcooler-0123456789ab", Scope::Control, Grant::FarCooler, None)
+        render(received, "Browser", "farcooler-0123456789ab", Scope::Control, Grant::FarCooler)
     }
 
     /// An sk line parses at all. This is the test that needs `ssh-key`'s
@@ -251,7 +251,6 @@ mod tests {
             "farcooler-0123456789ab",
             Scope::HostAdmin,
             Grant::Shell,
-            None,
         );
         assert_eq!(shell, Err(Rejected::Algorithm));
     }
@@ -263,29 +262,27 @@ mod tests {
         assert_eq!(key_a(RSA), Err(Rejected::Algorithm));
     }
 
-    /// A passkey device that is already enrolled can register a node key,
-    /// as an ed25519 one can; the line keeps its key, id and scope.
+    /// A passkey line written with a node key comes back without it, the same
+    /// key and id (ov-1538).
     #[test]
-    fn a_passkey_line_takes_a_node_key() {
+    fn a_passkey_lines_node_key_comes_off() {
         let line = key_a(&sk(app_host())).expect("render");
-        let entry = entry_from_line(&line);
-        let node = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-        let moved = with_node_key(&entry, node).expect("a passkey line takes a node key");
-        let back = entry_from_line(&moved);
-        assert_eq!(back.fingerprint, entry.fingerprint);
-        assert_eq!(back.client_id, entry.client_id);
-        assert_eq!(back.node_key, node);
+        let (options, rest) = crate::split_options(&line).unwrap();
+        let old = format!("{} --node-key 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" {rest}", options.strip_suffix('"').unwrap());
+        let entry = entry_from_line(&old);
+        assert_eq!(without_node_key(&entry), Ok(Some(line)));
     }
 
     /// A line whose passkey is for another host is not rewritten, even though
-    /// something put it in the fence: `with_node_key` makes the same check.
+    /// something put it in the fence.
     #[test]
-    fn a_line_for_another_host_takes_no_node_key() {
+    fn a_line_for_another_host_is_not_rewritten() {
         let good = key_a(&sk(app_host())).expect("render");
         let (good_blob, bad_blob) = (blob(&sk(app_host())), blob(&sk("farcooler.com")));
-        let entry = entry_from_line(&good.replace(&good_blob, &bad_blob));
-        let node = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-        assert_eq!(with_node_key(&entry, node), Err(Rejected::Algorithm));
+        let (options, rest) = crate::split_options(&good).unwrap();
+        let old = format!("{} --node-key 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\" {rest}", options.strip_suffix('"').unwrap());
+        let entry = entry_from_line(&old.replace(&good_blob, &bad_blob));
+        assert_eq!(without_node_key(&entry), Err(Rejected::Algorithm));
     }
 
     fn blob(line: &str) -> String {

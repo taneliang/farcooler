@@ -25,8 +25,8 @@ export interface Asking {
 export interface LiveRunner {
   grant: Granted
   devices: () => Promise<DeviceRow[]>
-  /// Answers the tunnel token the new browser dials.
-  approve: (code: string) => Promise<string>
+  /// Adds the new browser to this runner; it reaches it through the relay.
+  approve: (code: string) => Promise<void>
   remove: (clientId: string) => Promise<void>
 }
 
@@ -242,8 +242,8 @@ export class DevicesSheet {
       for (const runner of runners) {
         this.say(say({ say: 'adding', runner: runner.grant.label }))
         try {
-          const token = await runner.approve(code)
-          granted.push({ ...runner.grant, token, why: '', cause: '' })
+          await runner.approve(code)
+          granted.push({ ...runner.grant, token: '', why: '', cause: '' })
         } catch (error) {
           failed.push(this.deps.failure(error as Error, runner.grant.label))
         }

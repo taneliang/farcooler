@@ -18,7 +18,6 @@ use farcooler_transport::{Handler as _, Peer};
 
 const KEY_PHONE: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMj phone";
 const KEY_BROWSER: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR browser";
-const NODE_BROWSER: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 #[derive(Clone, Default)]
 struct Sink(Arc<Mutex<Vec<u8>>>);
@@ -53,7 +52,7 @@ async fn call(factory: &RpcFactory, req: Request) -> Result<pb::result::Value, S
     }
 }
 
-fn enroll(key: &str, client_id: &str, scope: Scope, node_key: &str) -> Request {
+fn enroll(key: &str, client_id: &str, scope: Scope) -> Request {
     let p = pb::ClientEnroll {
         model: String::new(),
         public_key: key.into(),
@@ -61,7 +60,6 @@ fn enroll(key: &str, client_id: &str, scope: Scope, node_key: &str) -> Request {
         client_id: client_id.into(),
         scope: scope as i32,
         shell_access: false,
-        node_key: node_key.into(),
         for_teammate: false,
         step_up_key: None,
         teammate: None,
@@ -89,17 +87,17 @@ async fn every_enrollment_is_logged_asked_and_answered() {
     std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let svc = Arc::new(Service::open_in(state).await.unwrap().enrolling_into(ssh.join("authorized_keys")));
     let local = factory(&svc, None, Scope::HostAdmin);
-    call(&local, enroll(KEY_PHONE, "phone-o", Scope::Control, "")).await.expect("the owner's phone");
+    call(&local, enroll(KEY_PHONE, "phone-o", Scope::Control)).await.expect("the owner's phone");
 
     let phone = factory(&svc, Some("phone-o"), Scope::Control);
-    call(&phone, enroll(KEY_BROWSER, "browser-1", Scope::Control, NODE_BROWSER)).await.expect("enrolled");
-    call(&phone, enroll(KEY_BROWSER, "browser-1", Scope::Control, NODE_BROWSER)).await.expect("again");
+    call(&phone, enroll(KEY_BROWSER, "browser-1", Scope::Control)).await.expect("enrolled");
+    call(&phone, enroll(KEY_BROWSER, "browser-1", Scope::Control)).await.expect("again");
     let read = factory(&svc, Some("phone-r"), Scope::Read);
-    call(&read, enroll(KEY_BROWSER, "browser-2", Scope::Read, "")).await.expect_err("refused at the gate");
+    call(&read, enroll(KEY_BROWSER, "browser-2", Scope::Read)).await.expect_err("refused at the gate");
     // The caller's text, before anything judged it: never logged as it came.
-    call(&read, enroll(KEY_BROWSER, "evil\nINFO forged=1", Scope::Read, "")).await.expect_err("refused at the gate");
+    call(&read, enroll(KEY_BROWSER, "evil\nINFO forged=1", Scope::Read)).await.expect_err("refused at the gate");
     // Another method carrying the payload is no enrollment.
-    let mut other = enroll(KEY_BROWSER, "browser-3", Scope::Control, "");
+    let mut other = enroll(KEY_BROWSER, "browser-3", Scope::Control);
     other.method = "client.list".into();
     call(&phone, other).await.expect("a list");
 
@@ -122,7 +120,5 @@ async fn every_enrollment_is_logged_asked_and_answered() {
     assert!(answered("phone-o", "browser-1", "enrolled"), "{logged}");
     assert!(answered("phone-o", "browser-1", "already_enrolled"), "{logged}");
     assert!(answered("phone-r", "browser-2", "scope-denied"), "{logged}");
-    for secret in ["AAAAC3Nza", NODE_BROWSER] {
-        assert!(!logged.contains(secret), "{secret} reached the log: {logged}");
-    }
+    assert!(!logged.contains("AAAAC3Nza"), "a key reached the log: {logged}");
 }

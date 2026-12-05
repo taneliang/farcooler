@@ -11,9 +11,8 @@ fn key(n: u8) -> String {
     ssh_key::PublicKey::new(KeyData::Ed25519(Ed25519PublicKey([n; 32])), "x").to_openssh().unwrap()
 }
 
-const NODE: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-async fn enroll(svc: &Service, n: u8, id: &str, scope: Scope, shell: bool, node: &str) {
+async fn enroll(svc: &Service, n: u8, id: &str, scope: Scope, shell: bool) {
     let request = pb::ClientEnroll {
         model: String::new(),
         public_key: key(n),
@@ -21,7 +20,6 @@ async fn enroll(svc: &Service, n: u8, id: &str, scope: Scope, shell: bool, node:
         client_id: id.into(),
         scope: scope as i32,
         shell_access: shell,
-        node_key: node.into(),
         for_teammate: false,
         step_up_key: None,
         teammate: None,
@@ -31,7 +29,7 @@ async fn enroll(svc: &Service, n: u8, id: &str, scope: Scope, shell: bool, node:
 
 /// A runner shaped like the real ones:
 ///
-/// - the owner has control phones and a browser, a node key on one, a
+/// - the owner has control phones and a browser, a
 ///   read-only iPad, a Mac whose line is `host_admin` with its shell line;
 /// - Bob is a member with a control phone, and a read pad;
 /// - Carol has only a read display;
@@ -51,18 +49,18 @@ async fn runner() -> Runner {
     std::fs::create_dir_all(&ssh).unwrap();
     std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let svc = Arc::new(Service::open_in(state).await.unwrap().enrolling_into(ssh.join("authorized_keys")));
-    enroll(&svc, 1, "phone-o", Scope::Control, false, NODE).await;
-    enroll(&svc, 2, "phone-o2", Scope::Control, false, "").await;
-    enroll(&svc, 3, "browser-o", Scope::Control, false, "").await;
-    enroll(&svc, 4, "ipad-o", Scope::Read, false, "").await;
-    enroll(&svc, 5, "mac-o", Scope::HostAdmin, false, "").await;
-    enroll(&svc, 6, "mac-o", Scope::HostAdmin, true, "").await;
-    enroll(&svc, 7, "phone-b", Scope::Control, false, "").await;
-    enroll(&svc, 8, "pad-b", Scope::Read, false, "").await;
-    enroll(&svc, 9, "tv-c", Scope::Read, false, "").await;
-    enroll(&svc, 10, "phone-d", Scope::HostAdmin, false, "").await;
-    enroll(&svc, 11, "phone-e", Scope::Control, false, "").await;
-    enroll(&svc, 12, "legacy-t", Scope::Control, false, "").await;
+    enroll(&svc, 1, "phone-o", Scope::Control, false).await;
+    enroll(&svc, 2, "phone-o2", Scope::Control, false).await;
+    enroll(&svc, 3, "browser-o", Scope::Control, false).await;
+    enroll(&svc, 4, "ipad-o", Scope::Read, false).await;
+    enroll(&svc, 5, "mac-o", Scope::HostAdmin, false).await;
+    enroll(&svc, 6, "mac-o", Scope::HostAdmin, true).await;
+    enroll(&svc, 7, "phone-b", Scope::Control, false).await;
+    enroll(&svc, 8, "pad-b", Scope::Read, false).await;
+    enroll(&svc, 9, "tv-c", Scope::Read, false).await;
+    enroll(&svc, 10, "phone-d", Scope::HostAdmin, false).await;
+    enroll(&svc, 11, "phone-e", Scope::Control, false).await;
+    enroll(&svc, 12, "legacy-t", Scope::Control, false).await;
     let store = &svc.store;
     store.set_member("bob", "Bob", &["phone-b".into(), "pad-b".into()]).unwrap();
     store.set_member("carol", "Carol", &["tv-c".into()]).unwrap();
@@ -136,7 +134,7 @@ async fn the_migration_binds_and_caps_every_device_below_its_person() {
 }
 
 /// B1: after the migration, a rebuild of every line from the store alone
-/// writes exactly today's lines: the same bytes, node key and shell line
+/// writes exactly today's lines: the same bytes, shell line
 /// and all. Nothing is raised, nothing lowered.
 #[tokio::test]
 async fn a_rebuild_after_the_migration_writes_exactly_todays_lines() {
@@ -149,7 +147,7 @@ async fn a_rebuild_after_the_migration_writes_exactly_todays_lines() {
     let rebuilt = rebuild(&before, &view, &BTreeSet::new()).unwrap();
     let today: Vec<String> = before.iter().map(|e| e.line.clone()).collect();
     assert_eq!(rebuilt, today);
-    assert!(before.iter().any(|e| e.shell_access) && before.iter().any(|e| !e.node_key.is_empty()), "the fixture has both");
+    assert!(before.iter().any(|e| e.shell_access), "the fixture has a shell line");
     // And the rebuild is not a copy: with the iPad's cap gone, the view says
     // host_admin for it, and a rebuild told to raise it would write control
     // (never host_admin)...
@@ -216,7 +214,7 @@ async fn the_migration_runs_once_and_later_starts_refresh() {
     assert!(migrate(&r.svc));
     assert!(r.svc.store.access_migrated().unwrap());
     let first = r.svc.store.stored_access().unwrap();
-    enroll(&r.svc, 13, "phone-new", Scope::Control, false, "").await;
+    enroll(&r.svc, 13, "phone-new", Scope::Control, false).await;
     let file = std::fs::read(r.svc.authorized_keys()).unwrap();
     assert!(!migrate(&r.svc), "the second run isn't the first");
     migrate_at_start(&r.svc).await;
@@ -324,7 +322,7 @@ async fn people_rows_carry_each_devices_step_up_key() {
 fn a_rebuild_returns_lines_in_other_shapes_as_they_were() {
     use farcooler_fence::{BEGIN, END, Grant, parse, render};
     let key = |n: u8| self::key(n);
-    let ours = |n: u8, id: &str, scope: Scope| render(&key(n), id, id, scope, Grant::FarCooler, None).unwrap();
+    let ours = |n: u8, id: &str, scope: Scope| render(&key(n), id, id, scope, Grant::FarCooler).unwrap();
     let lines = vec![
         ours(1, "phone-o", Scope::Control),
         ours(2, "mac-legacy", Scope::HostAdmin),

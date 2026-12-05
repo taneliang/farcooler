@@ -40,16 +40,14 @@ pub struct TeammateDevice<'a> {
     pub client_id: &'a str,
     /// `read` or `control`: a teammate is never given more (ruling R-65).
     pub scope: &'a str,
-    pub node_key: &'a str,
 }
 
 /// What became of one runner's half of Add Teammate. The word is what crosses
 /// the FFI as `outcome`; the apps own the sentence.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TeammateOutcome {
-    /// The key is on the runner and bound to the teammate. `tunnel` is the
-    /// runner's token when it admitted the device's node key, else empty.
-    Written { tunnel: String },
+    /// The key is on the runner and bound to the teammate.
+    Written,
     /// This phone isn't a `host_admin` device there. Nothing was written.
     NeedsAdmin,
     /// The runner is too old to keep a member's account, or to enroll at all.
@@ -73,7 +71,7 @@ impl TeammateOutcome {
     /// The FFI's answer: `{"outcome": word, ...}`.
     pub fn json(&self) -> Value {
         match self {
-            Self::Written { tunnel } => json!({ "outcome": "written", "tunnel": tunnel }),
+            Self::Written => json!({ "outcome": "written" }),
             Self::NeedsAdmin => json!({ "outcome": "needs_admin" }),
             Self::TooOld => json!({ "outcome": "too_old" }),
             Self::CouldNotRead => json!({ "outcome": "could_not_read" }),
@@ -112,10 +110,9 @@ impl Session {
             return TeammateOutcome::SomeoneElses;
         }
 
-        let written = match self.write_for_teammate(device).await {
-            Ok(written) => written,
-            Err(_) => return self.take_off(device.client_id, |still_there| TeammateOutcome::NotAdded { still_there }).await,
-        };
+        if self.write_for_teammate(device).await.is_err() {
+            return self.take_off(device.client_id, |still_there| TeammateOutcome::NotAdded { still_there }).await;
+        }
 
         let mut bound = self.bind(device.client_id, member, holder, &people).await;
         // Their devices changed between the read and the bind: another Add
@@ -140,24 +137,21 @@ impl Session {
             }
             return self.take_off(device.client_id, |still_there| TeammateOutcome::NotRecorded { still_there }).await;
         }
-        TeammateOutcome::Written { tunnel: written }
+        TeammateOutcome::Written
     }
 
     /// Key A for the teammate, `for_teammate`, never a shell line. A key that
     /// was already here keeps its lines, which may be wider than what was
     /// chosen and may include a Mac's Key B line under the same id, so it is
     /// taken off, both lines at once, and written again (the Mac's F8/R3).
-    /// Answers the runner's tunnel token, empty when it gave none.
-    async fn write_for_teammate(&self, device: &TeammateDevice<'_>) -> Result<String, SessionError> {
-        let write = || {
-            self.enroll_client_for(device.public_key, device.label, device.client_id, device.scope, false, device.node_key, true)
-        };
-        let mut answer = write().await?;
+    async fn write_for_teammate(&self, device: &TeammateDevice<'_>) -> Result<(), SessionError> {
+        let write = || self.enroll_client_for(device.public_key, device.label, device.client_id, device.scope, false, true);
+        let answer = write().await?;
         if answer["alreadyEnrolled"].as_bool().unwrap_or(false) {
             self.revoke_client_with(device.client_id, false).await?;
-            answer = write().await?;
+            write().await?;
         }
-        Ok(answer["connBlob"].as_str().unwrap_or_default().to_string())
+        Ok(())
     }
 
     /// `member.set` binding `client_id` to the teammate. A teammate already

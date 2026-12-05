@@ -3,10 +3,7 @@
 /// A device registers its Key A, and on a Mac its Key B, each with a signature
 /// made by that key, so nobody can claim a key they don't hold. A fingerprint
 /// belongs to one device in either slot, for good: a revoked key can't come
-/// back as anyone's Key A or Key B. The node key is a Curve25519 key that
-/// can't sign, so it can't be proven: it is stored as the device's word, and
-/// never unique, because a uniqueness rule on an unproven key would let anyone
-/// who saw yours block your registration (review S5).
+/// back as anyone's Key A or Key B.
 ///
 /// Signing in is the whole of a device's standing on the account (the owner's
 /// model, Dec 2, ov-1601): WorkOS's two-step sign-in or the team's enterprise
@@ -33,7 +30,11 @@ import { deviceNotice, tellAccount } from './notices'
 /// (phase 4) use `farcooler-grant-v1`.
 export const REGISTER_NAMESPACE = 'farcooler-device-v1'
 
-const NODE_KEY = /^nodekey:[0-9a-f]{64}$/
+/// Older clients put a `nodeKey` in the statement they sign. It is read only to
+/// rebuild that statement for the signature check, then dropped; the relay
+/// stores and returns none (the `device_keys.node_key` column stays, unused,
+/// because migrations only add).
+const LEGACY_NODE_KEY = /^nodekey:[0-9a-f]{64}$/
 
 /// A challenge, as the relay mints it and as a device must sign it: 32 random
 /// bytes in lowercase hex. The client refuses any other shape before signing
@@ -52,6 +53,9 @@ export const CHALLENGES_PER_ACCOUNT = 8
 ///
 /// It also names a challenge the relay chose and spends on use (ov-549), so
 /// a proof registers once: a copy of it, from a log or a proxy, is refused.
+///
+/// The `node` line is a fixed part of the signed text that every client
+/// already produces (`node none`); it carries nothing the relay keeps.
 export function registerStatement(
   account: string,
   challenge: string,
@@ -102,7 +106,7 @@ export async function deviceChallenge(request: Request, env: Env): Promise<Respo
 ///
 /// Body: `label`, `challenge` (from `deviceChallenge`, unspent and unexpired),
 /// `keyA`, `proofA` (an SSH signature by Key A over `registerStatement`), and
-/// optionally `keyB` with `proofB`, and `nodeKey`. Registering the same keys
+/// optionally `keyB` with `proofB`. Registering the same keys
 /// again, with a new challenge, answers with the same device, under the label
 /// it first registered with; a key another profile holds, or one that was
 /// revoked, is refused.
@@ -124,15 +128,13 @@ export async function registerDeviceKeys(request: Request, env: Env): Promise<Re
     if (!keyB) return json({ error: 'keyB' }, 400)
     if (keyB.fingerprint === keyA.fingerprint) return json({ error: 'keyB' }, 400)
   }
-  let node: string | null = null
-  if (body.nodeKey !== undefined && body.nodeKey !== null) {
-    if (typeof body.nodeKey !== 'string' || !NODE_KEY.test(body.nodeKey)) return json({ error: 'nodeKey' }, 400)
-    node = body.nodeKey
-  }
+  // Only what an older client signed over; never stored. A malformed one is
+  // ignored, and the proof then fails against `node none` as it should.
+  const signedNode = typeof body.nodeKey === 'string' && LEGACY_NODE_KEY.test(body.nodeKey) ? body.nodeKey : null
 
   if (typeof body.challenge !== 'string' || !CHALLENGE.test(body.challenge)) return json({ error: 'challenge' }, 400)
   const challenge = body.challenge
-  const statement = registerStatement(account, challenge, keyA.fingerprint, keyB?.fingerprint ?? null, node)
+  const statement = registerStatement(account, challenge, keyA.fingerprint, keyB?.fingerprint ?? null, signedNode)
   const signerA = await verifyDeviceSignature(body.proofA, REGISTER_NAMESPACE, statement, env.PASSKEY_RP_ID)
   if (signerA?.fingerprint !== keyA.fingerprint) return json({ error: 'proofA' }, 403)
   if (keyB) {
@@ -152,7 +154,7 @@ export async function registerDeviceKeys(request: Request, env: Env): Promise<Re
   // Every device either key already belongs to, in either slot, revoked or not.
   const fingerprints = [keyA.fingerprint, ...(keyB ? [keyB.fingerprint] : [])]
   const holders = await env.DB.prepare(
-    `SELECT DISTINCT d.id, d.account_id, d.state, d.node_key, d.key_a_fingerprint, d.key_b_fingerprint
+    `SELECT DISTINCT d.id, d.account_id, d.state, d.key_a_fingerprint, d.key_b_fingerprint
      FROM device_fingerprints f JOIN device_keys d ON d.id = f.device_id
      WHERE f.fingerprint IN (?, ?)`,
   )
@@ -161,7 +163,6 @@ export async function registerDeviceKeys(request: Request, env: Env): Promise<Re
       id: string
       account_id: string
       state: string
-      node_key: string | null
       key_a_fingerprint: string
       key_b_fingerprint: string | null
     }>()
@@ -180,20 +181,16 @@ export async function registerDeviceKeys(request: Request, env: Env): Promise<Re
     }
     // The label stays the one the device first registered with (ov-560 R2):
     // a rename would let a device the person already dismissed take the name
-    // of one of theirs, with nothing announced. The node key is the device's
-    // word, signed over just now by its own keys. A row from before ov-1601
+    // of one of theirs, with nothing announced. A row from before ov-1601
     // that still says `pending` or `certified` is written back as `trusted`.
     // Guarded on not being revoked, so a removal that lands between the read
     // above and this write is never undone.
     const now = Date.now()
     await env.DB.batch([
       env.DB.prepare(
-        `UPDATE device_keys SET node_key = ?1, state = 'trusted', trusted_at = COALESCE(trusted_at, ?2)
-         WHERE id = ?3 AND account_id = ?4 AND state != 'revoked'`,
-      ).bind(node, now, same.id, account),
-      ...(same.node_key === node
-        ? []
-        : [audit(env, { team: null, actor: account, action: 'device.node_changed', subject: same.id, detail: { node } })]),
+        `UPDATE device_keys SET state = 'trusted', trusted_at = COALESCE(trusted_at, ?1)
+         WHERE id = ?2 AND account_id = ?3 AND state != 'revoked'`,
+      ).bind(now, same.id, account),
     ])
     const row = await env.DB.prepare(`SELECT state FROM device_keys WHERE id = ?`).bind(same.id).first<{ state: string }>()
     if (row?.state === 'revoked') return json({ error: 'revoked' }, 409)
@@ -205,10 +202,10 @@ export async function registerDeviceKeys(request: Request, env: Env): Promise<Re
   try {
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO device_keys (id, account_id, label, key_a, key_a_fingerprint, key_b, key_b_fingerprint, node_key,
+        `INSERT INTO device_keys (id, account_id, label, key_a, key_a_fingerprint, key_b, key_b_fingerprint,
                                   state, created_at, trusted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'trusted', ?9, ?9)`,
-      ).bind(id, account, label, keyA.text, keyA.fingerprint, keyB?.text ?? null, keyB?.fingerprint ?? null, node, now),
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'trusted', ?8, ?8)`,
+      ).bind(id, account, label, keyA.text, keyA.fingerprint, keyB?.text ?? null, keyB?.fingerprint ?? null, now),
       // One column for both slots: the schema itself refuses a key twice.
       ...fingerprints.map(fingerprint =>
         env.DB.prepare(`INSERT INTO device_fingerprints (fingerprint, device_id) VALUES (?, ?)`).bind(fingerprint, id),

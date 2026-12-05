@@ -12,7 +12,7 @@ import Testing
 /// them go red.
 struct HostKeyQuestionTests {
     /// A runner named the way `Runner.named` names one, which is what the two
-    /// sentences below take. A tunneled runner has no address at all — see
+    /// sentences below take. A runner may have no address to name — see
     /// `RunnerTrouble.Said` — so a `String` was the wrong parameter and the
     /// bug it let through was invisible here.
     private func named(_ name: String, port: Int? = 22) -> RunnerTrouble.Words {
@@ -103,37 +103,32 @@ struct HostKeyQuestionTests {
     /// whole table exists to prevent, and it is invisible in a build.
     @Test func everyMoveHasSomethingToDo() {
         let moves: [RunnerTrouble.NextMove] = [
-            .authorizeThisDevice, .reviewTheNewKey, .showTheKeyAgain, .addThisDeviceAgain,
-            .tryAgain,
+            .authorizeThisDevice, .reviewTheNewKey, .showTheKeyAgain, .tryAgain,
         ]
         for move in moves {
             #expect(!move.acts.isEmpty, "\(move.label) is a button that does nothing")
         }
     }
 
-    /// The two key offers go to the same screen, because this device asking to
-    /// be added again shows an offer carrying a node key a runner can admit.
-    @Test func bothKeyOffersShowThisDevicesKey() {
+    /// Authorizing this device shows this device's key.
+    @Test func theKeyOfferShowsThisDevicesKey() {
         #expect(RunnerTrouble.NextMove.authorizeThisDevice.acts == [.offerThisDevicesKey])
-        #expect(RunnerTrouble.NextMove.addThisDeviceAgain.acts == [.offerThisDevicesKey])
     }
 
     /// A move that offers this device's key never also dials: the dial would
     /// use the key that has not been installed yet, so it could only fail.
     @Test func offeringAKeyNeverAlsoDials() {
-        for move in [RunnerTrouble.NextMove.authorizeThisDevice, .addThisDeviceAgain] {
-            #expect(!move.acts.contains(.dialAgain))
-        }
+        #expect(!RunnerTrouble.NextMove.authorizeThisDevice.acts.contains(.dialAgain))
     }
 
     // MARK: - The sentences the app writes
 
-    /// The four kinds this app raises itself are never a reading of the core's
+    /// The three kinds this app raises itself are never a reading of the core's
     /// words. They are set beside their sentence in `Connection`; a core word
     /// that mapped onto one would let a runner's failure put "Not Now"'s
     /// landing, or "Stopped waiting", on a screen nobody chose.
     @Test func noCoreWordIsAKindTheAppRaises() {
-        let raised: [RunnerTrouble] = [.keyNotTrusted, .stopped, .noIdentity, .noNodeKey]
+        let raised: [RunnerTrouble] = [.keyNotTrusted, .stopped, .noIdentity]
         #expect(!RunnerTroubleTests.everyCoreWord.isEmpty, "the shared fixture did not load")
         for word in RunnerTroubleTests.everyCoreWord {
             #expect(!raised.contains(RunnerTrouble(trouble: word)), "\(word)")
@@ -142,20 +137,20 @@ struct HostKeyQuestionTests {
 
     /// **The two sentences that name a runner name the runner.**
     ///
-    /// A tunneled runner is named by the label somebody ticked, not by an
-    /// address it does not have, and both of these were built out of
-    /// `Runner.address` — empty for a tunnel — so they read "Stopped waiting
+    /// A runner is named by the label somebody ticked, not by an address it
+    /// may not have, and both of these were built out of `Runner.address` —
+    /// which could be empty — so they read "Stopped waiting
     /// for ." and "The key  presented has not been trusted on this device."
     ///
     /// The parameter is a `Words` now, which is what stops the address being
     /// passed at all. This is the other half: that what lands in the sentence
     /// is `name` and not one of the two fields beside it.
     @Test func theSentencesNameTheRunnerTheWayASentenceDoes() {
-        let tunneled = RunnerTrouble.Words(
-            name: "the spare room", reachDetail: "e, through the tunnel", port: nil)
-        let stopped = RunnerTrouble.Said.stoppedWaiting(for: tunneled)
+        let unaddressed = RunnerTrouble.Words(
+            name: "the spare room", reachDetail: "e, in the spare room", port: nil)
+        let stopped = RunnerTrouble.Said.stoppedWaiting(for: unaddressed)
         #expect(stopped == "Stopped waiting for the spare room. It may be asleep or off the network.")
-        let declined = RunnerTrouble.Said.declined(runner: tunneled)
+        let declined = RunnerTrouble.Said.declined(runner: unaddressed)
         #expect(declined.hasPrefix("The key the spare room presented has not been trusted"))
         // The hole the address left, named so a regression is recognizable
         // rather than merely unequal.

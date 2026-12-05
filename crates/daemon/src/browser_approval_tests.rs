@@ -33,7 +33,7 @@ fn passkey(device: &Device) -> String {
 /// `id`'s line made `device`'s passkey line at `control`, as an enrollment of
 /// that browser writes it.
 fn browser_line(r: &Runner, id: &str, device: &Device) {
-    let line = farcooler_fence::render(&passkey(device), "Browser", id, Scope::Control, farcooler_fence::Grant::FarCooler, None).unwrap();
+    let line = farcooler_fence::render(&passkey(device), "Browser", id, Scope::Control, farcooler_fence::Grant::FarCooler).unwrap();
     let path = r.svc.authorized_keys();
     let kept: Vec<String> = farcooler_fence::read(path, farcooler_fence::AUTHORIZED_KEYS).unwrap().into_iter().map(|e| if e.client_id == id { line.clone() } else { e.line }).collect();
     farcooler_fence::write(path, farcooler_fence::AUTHORIZED_KEYS, &kept, &[], farcooler_fence::Placement::Last).unwrap();

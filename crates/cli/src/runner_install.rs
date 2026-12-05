@@ -41,11 +41,6 @@ pub(crate) fn cli_name() -> &'static str {
     farcooler_protocol::CHANNEL.cli_binary_name()
 }
 
-/// This build's tunnel helper. See `Channel::tunnel_binary_name`.
-pub(crate) fn tunnel_name() -> &'static str {
-    farcooler_protocol::CHANNEL.tunnel_binary_name()
-}
-
 /// The daemon's Git LFS filter, installed beside it.
 const LFS_FILTER: &str = "farcooler-lfs-filter";
 
@@ -106,16 +101,6 @@ const LAUNCH_AGENT_TEMPLATE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
        server and every agent inside it. The systemd unit's KillMode=process
        says the same thing for the same reason. -->
   <key>AbandonProcessGroup</key><true/>
-  <!-- Which rendezvous this runner meets tunneled devices at. Leave it out
-       and the tunnel uses its own default, which is what almost every runner
-       should do forever. It is written here, commented, because the day the
-       default stops answering is the day somebody has to find out WHERE to
-       put this, on a host they may only be able to reach through the very
-       tunnel that has stopped working:
-
-  <key>EnvironmentVariables</key>
-  <dict><key>FARCOOLER_DERP_MAP</key><string>https://example.com/derpmap.json</string></dict>
-  -->
 </dict>
 </plist>
 "#;
@@ -162,12 +147,6 @@ KillMode=process
 # leaves out ~/.local/bin, where claude's own installer puts it, and the daemon
 # starts agents, git, gh and tmux by name.
 Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# Which rendezvous this runner meets tunneled devices at. Left commented, and
-# almost every runner should leave it that way: unset means the tunnel's own
-# default map. It is written here so that the day that map stops answering,
-# somebody does not have to work out WHERE this goes on a host they may only
-# be able to reach through the tunnel that has stopped working.
-#Environment=FARCOOLER_DERP_MAP=https://example.com/derpmap.json
 
 [Install]
 WantedBy=default.target
@@ -308,30 +287,6 @@ pub async fn install(target: &str, from: Option<&Path>) -> Fallible {
     remote_run(target, "mkdir -p ~/.local/bin").await?;
 
     let mut uploads = vec![(daemon.clone(), daemon_name()), (cli.clone(), cli_name())];
-    // The tunnel helper, on the platforms that have one.
-    //
-    // Linux serves a tunnel from a separate process rather than from a Go
-    // c-archive inside `farcoolerd`, because an archive linked into a musl
-    // binary segfaults in Go's runtime startup —
-    // `crates/tailcat/src/helper.rs` carries the measurement. macOS links the
-    // archive and has no helper to send, which is why this is a lookup rather
-    // than a third required binary: a `dist/<arch>-darwin` legitimately has
-    // two files in it.
-    //
-    // A Linux `dist/` that is missing one is NOT legitimate, and is said out
-    // loud rather than skipped quietly. The runner still installs and still
-    // works by address; what it cannot do is serve a tunnel, and it will
-    // answer `no_tailcat` from a log line nobody reads unless this says so
-    // here.
-    match find_binary(&dir, farcooler_protocol::CHANNEL.tunnel_binary_candidates()) {
-        Some(helper) => uploads.push((helper, tunnel_name())),
-        None if matches!(probe.platform, Platform::Linux | Platform::Wsl) => {
-            println!("    WARNING: no tunnel helper in {}.", dir.display());
-            println!("    This runner will answer `no_tailcat` to every tunnel. Rebuild with");
-            println!("        ./scripts/build-linux.sh {arch}");
-        }
-        None => {}
-    }
 
     // The daemon's Git LFS filter, which it finds beside itself
     // (`crates/daemon/src/git_lfs.rs`). One name on every channel: it speaks

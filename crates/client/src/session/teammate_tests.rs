@@ -18,7 +18,7 @@ use crate::ffi::phone_path_tests::a_runner;
 const BOBS_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1iLbeqDzK4CDeUC3t+ffVPDI9Gk+sBwIZqJZW1NfS5 bob-phone";
 
 fn bobs_phone() -> TeammateDevice<'static> {
-    TeammateDevice { public_key: BOBS_KEY, label: "Bob’s iPhone", client_id: "phone-bob", scope: "control", node_key: "" }
+    TeammateDevice { public_key: BOBS_KEY, label: "Bob’s iPhone", client_id: "phone-bob", scope: "control" }
 }
 
 fn bob() -> TeammateMember<'static> {
@@ -60,7 +60,6 @@ fn enrolled(already: bool) -> response::Outcome {
     ok(result::Value::ClientEnroll(pb::ClientEnrollResult {
         client: Some(pb::EnrolledClient { client_id: "phone-bob".into(), ..Default::default() }),
         already_enrolled: already,
-        conn_blob: "token".into(),
     }))
 }
 
@@ -152,7 +151,7 @@ async fn a_teammate_is_written_for_them_and_then_bound() {
 
     let outcome = session.enroll_teammate(&bobs_phone(), &bob()).await;
 
-    assert_eq!(outcome, TeammateOutcome::Written { tunnel: "token".into() });
+    assert_eq!(outcome, TeammateOutcome::Written);
     assert_eq!(runner.methods(), ["member.list", "client.enroll", "member.set"]);
     let Some(request::Payload::ClientEnroll(write)) = runner.payload("client.enroll") else { panic!("no enroll") };
     assert!(write.for_teammate, "the runner would keep the key the owner's until bound");
@@ -328,7 +327,7 @@ async fn a_key_already_there_is_taken_off_and_written_again() {
 
     let outcome = session.enroll_teammate(&bobs_phone(), &bob()).await;
 
-    assert!(matches!(outcome, TeammateOutcome::Written { .. }));
+    assert!(matches!(outcome, TeammateOutcome::Written));
     assert_eq!(runner.methods(), ["member.list", "client.enroll", "client.revoke", "client.enroll", "member.set"]);
 }
 
@@ -357,7 +356,7 @@ async fn a_bind_over_a_stale_read_is_read_again_and_retried() {
 
     let outcome = session.enroll_teammate(&bobs_phone(), &bob()).await;
 
-    assert!(matches!(outcome, TeammateOutcome::Written { .. }));
+    assert!(matches!(outcome, TeammateOutcome::Written));
     assert_eq!(runner.methods(), ["member.list", "client.enroll", "member.set", "member.list", "member.set"]);
 }
 
@@ -372,7 +371,7 @@ async fn the_bound_device_is_the_members_and_removing_them_removes_it() {
     let session = Session::connect_local(&runner.socket).await.expect("connect");
 
     let outcome = session.enroll_teammate(&bobs_phone(), &bob()).await;
-    assert!(matches!(outcome, TeammateOutcome::Written { .. }), "{outcome:?}");
+    assert!(matches!(outcome, TeammateOutcome::Written), "{outcome:?}");
 
     let store = &runner.service.store;
     assert_eq!(store.member_of_device("phone-bob").unwrap().as_deref(), Some("bob"), "bound to the member");
@@ -416,7 +415,7 @@ async fn a_control_phone_leaves_the_real_runner_untouched() {
 
 #[test]
 fn the_outcomes_cross_the_ffi_as_words() {
-    assert_eq!(TeammateOutcome::Written { tunnel: "t".into() }.json(), json!({ "outcome": "written", "tunnel": "t" }));
+    assert_eq!(TeammateOutcome::Written.json(), json!({ "outcome": "written" }));
     assert_eq!(TeammateOutcome::NotAdded { still_there: true }.json(), json!({ "outcome": "not_added", "stillThere": true }));
     assert_eq!(TeammateOutcome::NeedsAdmin.json(), json!({ "outcome": "needs_admin" }));
 }

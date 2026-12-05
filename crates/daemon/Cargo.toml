@@ -20,34 +20,6 @@ path = "src/main.rs"
 name = "farcooler-lfs-filter"
 path = "src/bin/farcooler-lfs-filter.rs"
 
-# The default build has no Go archive linked into `farcooler-tailcat`, and
-# that is fine: `allowlist::start_tunnel` exists in this crate's code either
-# way, it just always fails with `no_tailcat` until a platform script supplies
-# the archive with `--features farcooler-tailcat/linked`. `tailcat` here is a
-# thin mirror of that flag, the same one `crates/client/Cargo.toml` carries.
-# Not used by any `cfg` inside this crate's own `src/` — the daemon's tunnel
-# logic (`allowlist::tunnel_plan`/`start_tunnel`) needs no compile-time branch
-# on it, unlike the client's dialing path. It stays load-bearing for
-# `scripts/build-linux.sh`, which passes `--features tailcat` to make
-# `cfg(feature = "linked")` true two crates down at the point it links the
-# real archive, and for `crates/daemon/tests/an_empty_allowlist_starts_no_tunnel.rs`'s
-# `#[cfg(not(feature = "tailcat"))]` test, the daemon-side counterpart to
-# `crates/client/src/ssh.rs`'s `a_tunnel_destination_without_an_archive_says_so`.
-[features]
-default = []
-tailcat = ["farcooler-tailcat/linked"]
-# The Linux serving backend: `farcoolerd` spawns a standalone, cgo-free Go
-# program instead of linking a c-archive, because an archive linked into a musl
-# binary segfaults in Go's runtime startup (`crates/tailcat/src/helper.rs`).
-# `scripts/build-linux.sh` passes this; it is the reason that script needs no
-# `cargo rustc`, no `-L`, and no musl cross-compiler for cgo.
-#
-# Also the flag `an_empty_allowlist_starts_no_tunnel.rs`'s helper-process test
-# is gated on, which is why CI runs that file under it: the test asserts that a
-# runner admitting nobody starts no helper, and it needs no Go toolchain to do
-# it — only a build where the helper backend is the one compiled.
-tailcat-helper = ["farcooler-tailcat/helper"]
-
 [dependencies]
 farcooler-daemon-contracts.workspace = true
 farcooler-agent-core.workspace = true
@@ -59,11 +31,6 @@ farcooler-core.workspace = true
 farcooler-ceremony.workspace = true
 farcooler-fence.workspace = true
 farcooler-review.workspace = true
-# The tunnel. Stubbed by default — see the `tailcat` feature above — so a
-# plain checkout with no Go toolchain still produces a `farcoolerd` that
-# serves nothing but fails with one named error rather than silently opening
-# an empty allowlist to the world. See `allowlist::start_tunnel`.
-farcooler-tailcat.workspace = true
 # Web sessions over WebRTC (ov-1535): the browser's data channel, spliced to
 # sshd on loopback. `async-trait` is for its `Enrollment` hook, and is already
 # in the lock through webrtc-rs.

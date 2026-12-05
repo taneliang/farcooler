@@ -471,10 +471,10 @@ const SENTENCES: &[(&str, &str)] = &[
 ///
 /// **The runner sends a stable machine word; the app owns the sentence.** The
 /// same rule `Terminal.agent_failure` follows with `not-authenticated` and
-/// friends, and `TunnelError::code` follows for the tunnel — spelled the same
-/// way, in kebab-case, rather than in the proto's `ERROR_CODE_SCOPE_DENIED`
-/// shouting form, because these are read in Swift and Kotlin beside those
-/// other words and one vocabulary is easier to hold than three.
+/// friends — spelled the same way, in kebab-case, rather than in the proto's
+/// `ERROR_CODE_SCOPE_DENIED` shouting form, because these are read in Swift
+/// and Kotlin beside those other words and one vocabulary is easier to hold
+/// than three.
 ///
 /// Deliberately NOT `DomainError`'s `Display`. That text is written for
 /// whoever is reading a daemon log — "resource version is stale", "invalid

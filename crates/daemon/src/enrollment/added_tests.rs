@@ -1,5 +1,5 @@
 //! Who added each device (ov-838): the record, the one-step revoke of what
-//! a device added, the daily limit, and who may start the tunnel.
+//! a device added, and the daily limit.
 
 use std::sync::Arc;
 
@@ -8,15 +8,12 @@ use farcooler_protocol::v1::{ClientEnroll, ClientRevoke, Scope};
 
 use super::Caller;
 use crate::service::Service;
-use crate::tunnel_gate::recording::Recording;
 
 /// A distinct ed25519 key for each `n`.
 fn key(n: u8) -> String {
     let key = ssh_key::PublicKey::from(ssh_key::public::Ed25519PublicKey([n; 32]));
     key.to_openssh().unwrap()
 }
-
-const NODE: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 async fn runner() -> (tempfile::TempDir, Arc<Service>) {
     let dir = tempfile::tempdir().unwrap();
@@ -146,25 +143,6 @@ async fn a_control_device_cant_reenroll_an_existing_id() {
     let taken = add(&svc, &as_device(&svc, "phone", Scope::Control), 3, "owners-mac").await;
     assert!(matches!(taken, Err(DomainError::Conflict { what: "device_taken" })), "{taken:?}");
     assert_eq!(lines(&svc).await, before, "the owner's line or its added_by changed");
-}
-
-/// The ruling on N5 (ov-828): a device below `host_admin` is admitted to a
-/// tunnel that runs, and never starts one. `host_admin` does.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_control_device_never_starts_the_tunnel() {
-    let (_dir, svc) = runner().await;
-    let tunnel = Arc::new(Recording::default());
-    svc.tunnel.use_backend(tunnel.clone());
-    super::super::enroll(&svc, &asking(1, "phone", Scope::Control)).await.unwrap();
-    let browser = ClientEnroll { node_key: NODE.into(), ..asking(3, "browser", Scope::Control) };
-    let paired = super::super::enroll_as(&svc, &browser, None, Some(as_device(&svc, "phone", Scope::Control))).await.unwrap();
-    assert_eq!(paired.conn_blob, "", "a control device was handed a tunnel");
-    assert_eq!(tunnel.admits(), None, "a control device started the tunnel");
-    assert!(!svc.tailcat_key().exists(), "a control device minted a tunnel identity");
-
-    let laptop = ClientEnroll { node_key: "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE".into(), ..asking(4, "laptop", Scope::Control) };
-    let paired = super::super::enroll_as(&svc, &laptop, None, Some(as_device(&svc, "mac", Scope::HostAdmin))).await.unwrap();
-    assert_eq!(paired.conn_blob, "token", "host_admin didn't start the tunnel");
 }
 
 /// R4 (the ov-828 re-review): a revoked teammate's pending row goes with

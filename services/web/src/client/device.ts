@@ -10,12 +10,9 @@
 ///   browser never sees or uses the passkey or the runners: they are deleted,
 ///   and Sign Out deletes them too (ov-764 review). The passkey itself stays
 ///   in the authenticator, where only its owner can delete it.
-/// - **The node key** is 32 raw bytes (crates/web `nodekey.rs`). The offer
-///   still carries it and the runner still writes it on this browser's line;
-///   the page no longer dials with it (ov-1536). It never granted a login.
-///   Where the passkey has PRF it is derived from it, and the rest of this is
-///   kept sealed at the relay too, so clearing this storage costs a touch
-///   rather than an enrollment (vault.ts, ov-779).
+/// - **A sealed copy** of the rest is kept at the relay where the passkey has
+///   PRF, so clearing this storage costs a touch rather than an enrollment
+///   (vault.ts, ov-779).
 /// - **The open offer** survives a reload, so a phone that already scanned the
 ///   code can still be answered.
 /// - **The granted runners**, each with the host key every connection pins.
@@ -28,6 +25,8 @@ export interface Granted {
   label: string
   user: string
   host_key: string
+  /// Always empty: kept because stored and sealed grants carry it and the
+  /// vault's runner hashes cover it (vault.ts `runnerHashes`).
   token: string
   /// Empty when this browser can dial it; `pending` or `address_only` if not.
   why: string
@@ -48,12 +47,6 @@ export interface Device {
   account: string
   /// Absent until the person makes one, which needs a click (Safari).
   passkey?: Passkey
-  nodePriv: string
-  nodePub: string
-  /// Whether the node key came from the passkey's PRF output (vault.ts,
-  /// ov-779), so the passkey can make it again. False or absent for one minted
-  /// at random, which the sealed copy carries instead.
-  nodeDerived?: boolean
   /// Whether the passkey's PRF output this device uses came with the person
   /// verified. An output with the other flag may differ, so it isn't used.
   prfUv?: boolean
@@ -120,7 +113,7 @@ export const forgetDevice = () => transact('readwrite', store => store.delete(KE
 /// A record that can't be read back at all (a slice-1 CryptoKey a newer
 /// browser won't restore, say) is deleted too, rather than leaving the page
 /// stuck on it: what it held can't be used anyway.
-export async function loadDevice(account: string, mintNodeKey: () => { priv: string; pub: string }): Promise<{ device: Device; migrated: boolean }> {
+export async function loadDevice(account: string): Promise<{ device: Device; migrated: boolean }> {
   let kept: (Device & { ssh?: unknown }) | undefined
   try {
     kept = (await readDevice()) as (Device & { ssh?: unknown }) | undefined
@@ -130,8 +123,7 @@ export async function loadDevice(account: string, mintNodeKey: () => { priv: str
   }
   if (kept && kept.account === account && !kept.ssh) return { device: kept, migrated: false }
   if (kept) await forgetDevice()
-  const node = mintNodeKey()
-  const device: Device = { account, nodePriv: node.priv, nodePub: node.pub }
+  const device: Device = { account }
   await saveDevice(device)
   return { device, migrated: kept?.account === account && !!kept.ssh }
 }

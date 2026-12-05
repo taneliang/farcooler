@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -121,16 +121,6 @@ function status(title: string, detail = '', action?: { label: string; run: () =>
   show('status')
 }
 
-/// The node key a 32-byte seed makes (crates/web `nodekey.rs`), or null for a
-/// seed that isn't 32 bytes. The offer still carries one (vault.ts).
-function nodeKey(seed: Uint8Array): { priv: string; pub: string } | null {
-  const made = nodeKeyFromSeed(seed)
-  return made ? JSON.parse(made) : null
-}
-
-/// A fresh one, for a browser whose passkey gives no seed.
-const mintNodeKey = () => nodeKey(crypto.getRandomValues(new Uint8Array(32)))!
-
 /// The page's one `pagehide` listener for its links and their connections.
 let leavingPage: PageLeave | null = null
 const pageLeaving = () => (leavingPage ??= pageLeave(window))
@@ -159,32 +149,23 @@ function runnerDialer(account: string, keyLine: () => string): RunnerDialer {
 // MARK: The sealed copy
 
 /// Sign with the passkey, and take the PRF output the same touch gave
-/// (vault.ts) before the signature goes on: the node key a first offer names
-/// must be the derived one.
+/// (vault.ts) before the signature goes on, so the sealed copy's key is ready
+/// for whatever the signature leads to.
 async function signed(session: Session, signing: Promise<Signed>): Promise<Signed> {
   const answer = await signing
   await notePrf(session, answer).catch(e => console.error('Far Cooler couldn’t use the passkey’s PRF output', e))
   return answer
 }
 
-/// What one assertion's PRF output gives this tab: the sealed copy's key, and
-/// for a browser that hasn't yet named a node key in an offer, a node key
-/// derived from the passkey. An output whose verification flag differs from
-/// the one this device uses may be another output, so it is ignored.
+/// What one assertion's PRF output gives this tab: the sealed copy's key. An
+/// output whose verification flag differs from the one this device uses may
+/// be another output, so it is ignored.
 async function notePrf(session: Session, answer: Signed): Promise<void> {
   const prf = answer.prf
   const { device } = session
   const use = prfUse(device, prf ?? null)
   if (!prf || !use.use) return
   const keys = await deriveKeys(prf.output)
-  if (use.deriveNode) {
-    const node = nodeKey(keys.nodeSeed)
-    if (node) {
-      device.nodePriv = node.priv
-      device.nodePub = node.pub
-      device.nodeDerived = true
-    }
-  }
   device.prfUv = prf.uv
   session.vault = { key: keys.vaultKey, uv: prf.uv }
   await saveDevice(device)
@@ -247,7 +228,7 @@ function restoreScreen(session: Session, migrated: boolean, notice = ''): void {
 /// PRF, or from the pins it signed without (vault.ts `restore`).
 async function restoreWith(session: Session, migrated: boolean): Promise<void> {
   const done = await restore(
-    { ask: (ids, uv) => askForCopy(rpId(), ids, uv), nodeKey, mint: mintNodeKey },
+    { ask: (ids, uv) => askForCopy(rpId(), ids, uv) },
     session.device.account,
     session.user,
     session.vaults,
@@ -1430,7 +1411,7 @@ async function start(watch: StartWatch): Promise<void> {
   watch.at('settings')
   let kept: { device: Device; migrated: boolean }
   try {
-    kept = await loadDevice(account, mintNodeKey)
+    kept = await loadDevice(account)
   } catch {
     return fail('This browser can’t keep Far Cooler’s settings', 'Far Cooler keeps this browser’s runners in this site’s storage. Allow site data for this site, then reload.')
   }

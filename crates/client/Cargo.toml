@@ -18,7 +18,7 @@ crate-type = ["staticlib", "rlib"]
 #
 # `native`, the default, is every client that runs as a process: the phones'
 # FFI, the CLI and the Mac. russh on aws-lc, tokio's sockets and processes,
-# the tunnel (`farcooler-tailcat`) and the fenced `~/.ssh/config` writer.
+# and the fenced `~/.ssh/config` writer.
 #
 # `web` is the browser's (crates/web): russh on ring, an SSH connection the
 # page already authenticated over a stream it dialed, and the page's task
@@ -29,17 +29,9 @@ crate-type = ["staticlib", "rlib"]
 # The two can be built together, which is what `--workspace` lints with
 # `--all-features` would do, but nothing ships that way.
 #
-# The default build has no Go archive linked into `farcooler-tailcat`, and
-# that is fine: the tunnel path exists in this crate's code either way, it
-# just always fails with `no_tailcat` until a platform script supplies the
-# archive with `--features farcooler-tailcat/linked`. `tailcat` here is a
-# thin mirror of that flag, for the one place inside this crate that needs to
-# know at compile time whether the archive is really linked: the test that
-# proves a build without one fails the tunnel by name.
 [features]
 default = ["native"]
 native = [
-    "dep:farcooler-tailcat",
     "dep:farcooler-fence",
     "dep:farcooler-ffi-guard",
     "dep:rand",
@@ -56,7 +48,6 @@ native = [
     "tokio/fs",
 ]
 web = ["russh/ring", "uuid/js"]
-tailcat = ["native", "farcooler-tailcat/linked"]
 
 [dependencies]
 farcooler-workflow.workspace = true
@@ -67,7 +58,6 @@ farcooler-protocol.workspace = true
 # build must not have `native`.
 farcooler-transport = { path = "../transport", default-features = false }
 farcooler-ffi-guard = { workspace = true, optional = true }
-farcooler-tailcat = { workspace = true, optional = true }
 # The ceremony's codes and rules, re-exported as `ceremony` so every caller is
 # unchanged. Their own crate so the browser builds the same rules (ov-764).
 farcooler-ceremony.workspace = true

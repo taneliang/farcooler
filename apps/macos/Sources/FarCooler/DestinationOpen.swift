@@ -299,7 +299,7 @@ final class DestinationOpener: ObservableObject {
     /// Whether a relaunch is still waiting for its window's runner (ov-279):
     /// the runner is configured here and hasn't connected. Its window keeps
     /// the place it had, showing that it's connecting, however long the
-    /// runner takes, after sleep or over a slow tunnel; the ten seconds start
+    /// runner takes, after sleep or over a slow network; the ten seconds start
     /// once it's up. A runner gone from the configuration has no seat, and
     /// the restore falls back as before.
     nonisolated static func waitsForRunner(_ open: DestinationOpen, in world: DestinationResolver.World) -> Bool {

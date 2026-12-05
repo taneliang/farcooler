@@ -75,13 +75,13 @@ struct TeammateAccessTests {
     func newPerson() throws {
         let facts = TeammateRunnerFacts(caller: .owner, taken: ["eve-jones"])
         let args = TeammateAccessRules.arguments(
-            publicKey: "KEY", label: "Eve’s iPhone", clientId: "phone-e", nodeKey: "N", teammate: choice(access: .viewer), facts: facts)
+            publicKey: "KEY", label: "Eve’s iPhone", clientId: "phone-e", teammate: choice(access: .viewer), facts: facts)
         let person = try #require(args["teammate"] as? [String: Any])
         #expect(person["handle"] as? String == "eve-jones-2")
         #expect(person["access"] as? String == "viewer" && person["account"] as? String == "user_eve")
         #expect(args["scope"] as? String == "read" && args["forTeammate"] as? Bool == true)
         let admin = TeammateAccessRules.arguments(
-            publicKey: "KEY", label: "x", clientId: "p", nodeKey: "", teammate: choice(access: .admin), facts: facts)
+            publicKey: "KEY", label: "x", clientId: "p", teammate: choice(access: .admin), facts: facts)
         #expect(admin["scope"] as? String == "control", "an Admin's line is control, never host_admin")
         #expect((admin["teammate"] as? [String: Any])?["access"] as? String == "admin")
         #expect(args["shellAccess"] == nil)
@@ -91,7 +91,7 @@ struct TeammateAccessTests {
     func existingPerson() throws {
         let facts = try Self.facts(you: "", device: "phone-o", account: "user_bob")
         let args = TeammateAccessRules.arguments(
-            publicKey: "K", label: "x", clientId: "p", nodeKey: "", teammate: choice(access: .admin, person: "bob"), facts: facts)
+            publicKey: "K", label: "x", clientId: "p", teammate: choice(access: .admin, person: "bob"), facts: facts)
         let person = try #require(args["teammate"] as? [String: Any])
         #expect(person["handle"] as? String == "bob" && person["name"] as? String == "Bob")
         #expect(person["access"] as? String == "member", "they keep what they have, whatever the menu said")

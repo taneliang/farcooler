@@ -57,7 +57,6 @@ pub(crate) async fn with_bobs_phone_enrolled() -> (tempfile::TempDir, Arc<Servic
         client_id: "phone-b".into(),
         scope: Scope::Control as i32,
         shell_access: false,
-        node_key: String::new(),
         for_teammate: false,
         step_up_key: None,
         teammate: None,
@@ -123,7 +122,7 @@ async fn removing_a_teammate_revokes_their_phone() {
     svc.store.set_member_in("bob", "Bob", &[], farcooler_store::people::Directory { account: "user_bob", email: "" }).unwrap();
 }
 
-/// Enroll `key` as `client_id`, at Control, with no tunnel.
+/// Enroll `key` as `client_id`, at Control.
 pub(crate) async fn enroll(svc: &Service, key: &str, client_id: &str) {
     let enroll = pb::ClientEnroll {
         model: String::new(),
@@ -132,7 +131,6 @@ pub(crate) async fn enroll(svc: &Service, key: &str, client_id: &str) {
         client_id: client_id.into(),
         scope: Scope::Control as i32,
         shell_access: false,
-        node_key: String::new(),
         for_teammate: false,
         step_up_key: None,
         teammate: None,

@@ -70,8 +70,7 @@
       "the_daemon_log_holds_stderr": "Daemon startup, paths and log redirection.",
       "a_cutover_survives_every_crash": "Kernel ownership and crash/restart recovery on Darwin.",
       "the_owners_orchestrator_runs_a_cutover": "Kernel ownership and crash/restart recovery on Darwin.",
-      "a_tab_waits_out_an_update": "Ends the on-demand runner by its peer pid (LOCAL_PEERPID) on Darwin.",
-      "a_real_tunnel_carries_the_scope": "Mac-only linked tunnel; ignored/default-feature gating remains in force; tunnel-e2e.yml runs it."
+      "a_tab_waits_out_an_update": "Ends the on-demand runner by its peer pid (LOCAL_PEERPID) on Darwin."
     }
   }
 }

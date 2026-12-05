@@ -24,8 +24,8 @@ import Foundation
 /// useful next move and they are not the same move.
 ///
 /// **Read off the core's word, never its message** (ov-127). A failed connect
-/// crosses the FFI as `{"error": <prose>, "trouble": <word>}`, plus `tunnel`
-/// for a tunnel failure — `SshError::word` and `SessionError::word` in
+/// crosses the FFI as `{"error": <prose>, "trouble": <word>}` —
+/// `SshError::word` and `SessionError::word` in
 /// `crates/client`, whose tests hold each failure to a word of its own. This
 /// used to match phrases out of the middle of Rust's `Display` strings —
 /// "rejected this key", "cannot reach" — so a reword there changed which button
@@ -34,8 +34,8 @@ import Foundation
 /// text carries the two fingerprints being compared, and the undiagnosed
 /// failure, where the core's account is the only account there is.
 ///
-/// The kinds this APP raises — ``noIdentity``, ``noNodeKey``,
-/// ``keyNotTrusted``, ``stopped`` — are named by the code that raises them,
+/// The kinds this APP raises — ``noIdentity``, ``keyNotTrusted``,
+/// ``stopped`` — are named by the code that raises them,
 /// beside the sentence in ``Said``, and never recovered from that sentence.
 enum RunnerTrouble: Equatable {
     /// The host answered but does not know this device's key.
@@ -53,13 +53,6 @@ enum RunnerTrouble: Equatable {
     case daemonMissing
     /// This device has no usable key, so no host will ever accept it.
     case noIdentity
-    /// This runner is reached through the tunnel and this device holds no
-    /// node key. Its own kind rather than ``noIdentity``, because the
-    /// remedy is different: an SSH key this app can generate for itself,
-    /// and a node key it cannot — the public half is a line in a runner's
-    /// allowlist, written by the device that granted the runner, so the
-    /// way to a working one is the ceremony again.
-    case noNodeKey
     /// The user was shown a fingerprint and did not say yes. Not a fault at
     /// all — a decision that has been deferred — and the way back is the
     /// same screen again, not a retry that pretends something broke.
@@ -67,17 +60,10 @@ enum RunnerTrouble: Equatable {
     /// The user stopped waiting. Also not a fault, and it must not be
     /// headlined as one.
     case stopped
-    /// The tunnel never opened, named by the stable word the core sent.
-    /// `SshError::Tunnel` — see ``TunnelWord``.
-    ///
-    /// Its own kind rather than ``other``, and this is the bug that made it
-    /// one: `tunnel_error` renders everything but a refused port as
-    /// `cannot open the tunnel: <word>`, which matches no phrase below, so a
-    /// revoked device fell through to ``other`` and read
-    /// `cannot open the tunnel: no_answer` off its own screen — a raw machine
-    /// word in front of a person, in the one situation where a clear sentence
-    /// matters most.
-    case tunnelFailed(TunnelWord)
+    /// The core's pipe to the runner never opened: `SshError::Tunnel`, whose
+    /// word is `tunnel`. Its own kind rather than ``other`` so the core's log
+    /// line never reaches a screen.
+    case pipeFailed
     /// A runner that let this device in before refused its key, fewer than
     /// ``KeyRefusals/settlesAfter`` dials in a row (ov-818). Possibly
     /// passing, so it's dialed again on the backoff. Never raised by the
@@ -90,46 +76,6 @@ enum RunnerTrouble: Equatable {
     case accessRemoved
     case other
 
-    /// The four stable words `farcooler_tailcat::TunnelError::code` sends, and
-    /// nothing else.
-    ///
-    /// These are not English and they are not a message: they are the machine
-    /// words the tunnel crate documents as "the stable word that crosses the
-    /// FFI. The apps own the sentence a person reads." This type is this app
-    /// owning them. `crates/cli/src/runner_pipe.rs`'s `sentence` is the same
-    /// table for the CLI, and the two say the same things in the two registers
-    /// their readers are in — one dialect, two readers.
-    ///
-    /// A word this build has never seen becomes ``unspecified`` rather than
-    /// nothing, so a fifth word added in Rust reaches a screen as a sentence
-    /// somebody wrote instead of as itself. That is the same rule
-    /// `farcooler_core::error::word_for` follows for a code it has not seen.
-    enum TunnelWord: String, Sendable, Equatable, Hashable, CaseIterable {
-        /// Tailcat ignores a client it does not recognize SILENTLY, so a
-        /// device removed from a runner's allowlist gets no refusal — it gets
-        /// a timeout. This is that timeout, and it is also what a runner that
-        /// is simply asleep looks like. The sentence has to say both.
-        case noAnswer = "no_answer"
-        /// The rendezvous service that introduces this device to the runner
-        /// could not be reached. That is this device's own network, not the
-        /// runner's.
-        case rendezvous = "derp"
-        /// This build links no tunnel.
-        case notInThisBuild = "no_tailcat"
-        /// Deliberately generic upstream — a malformed token, a dead sshd
-        /// whose errno differs by platform, and `EMFILE` all wear it — so the
-        /// sentence claims nothing about which. Also where an unrecognized
-        /// word lands.
-        case unspecified = "io"
-
-        /// The core's `tunnel` word, or ``unspecified`` for one this build
-        /// has never seen — or none at all: an unknown word is a sentence
-        /// this app wrote, never the word itself on a screen.
-        init(word: String?) {
-            self = word.flatMap(TunnelWord.init(rawValue:)) ?? .unspecified
-        }
-    }
-
     /// The sentences the APP writes, as opposed to the ones the core sends.
     ///
     /// Each is raised beside the kind it belongs to — `Connection` sets
@@ -139,9 +85,9 @@ enum RunnerTrouble: Equatable {
     /// into "Can't Connect" (ov-127).
     ///
     /// **The two that name a runner take ``Words``, not a `String`.** Both call
-    /// sites in `Connection` passed `Runner.address`, which returns the empty
-    /// string for a tunneled runner, so a stalled tunneled runner read "Stopped
-    /// waiting for ." — an address is a `String` and a ``Words`` is not, and the
+    /// sites in `Connection` passed `Runner.address`, which could return the
+    /// empty string, so a stalled runner read "Stopped waiting for ." — an
+    /// address is a `String` and a ``Words`` is not, and the
     /// only `Words` in the app is `Runner.words`, built out of `Runner.named`.
     enum Said {
         /// The user was shown a fingerprint and backed out of the question.
@@ -158,34 +104,22 @@ enum RunnerTrouble: Equatable {
 
         /// No SSH key, and none could be made. ``RunnerTrouble/noIdentity``.
         static let noIdentity = "This device has no SSH key and Far Cooler couldn’t make one."
-
-        /// A tunneled runner and no node key. ``RunnerTrouble/noNodeKey``.
-        ///
-        /// **The dial does not mint one.** A tunneled runner was granted against
-        /// ONE public half, which is now a line in that runner's allowlist;
-        /// minting a fresh pair would produce a key nobody has authorized, and
-        /// tailcat ignores a client it does not recognize without answering — so
-        /// the symptom would be a spinner, then a timeout, and nothing anywhere
-        /// saying why.
-        static let noNodeKey =
-            "This runner is reached through Tailcat, and this device has no Tailcat key. "
-            + "Add this device again to get one."
     }
 
     /// What the core's word for a failed connect means.
     ///
-    /// `trouble` is the connect line's `trouble` and `tunnel` its `tunnel`; see
-    /// the header. A word this build has no case for — `handshake_failed`,
+    /// `trouble` is the connect line's `trouble`; see the header. A word this
+    /// build has no case for — `handshake_failed`,
     /// `bad_key`, a word added in Rust next year, or none at all — is
     /// ``other``, the one kind that shows the core's own words, which is the
     /// right reading of a failure this app cannot explain.
-    init(trouble: String?, tunnel: String? = nil) {
+    init(trouble: String?) {
         switch trouble {
         case "key_rejected": self = .keyRejected
         case "host_key_changed": self = .hostKeyChanged
         case "unreachable": self = .unreachable
         case "daemon_missing": self = .daemonMissing
-        case "tunnel": self = .tunnelFailed(TunnelWord(word: tunnel))
+        case "tunnel": self = .pipeFailed
         default: self = .other
         }
     }
@@ -200,10 +134,9 @@ enum RunnerTrouble: Equatable {
     ///
     /// A runner that said it released this device (``KeyRefusals/released``,
     /// ov-820) has taken its access away, so any failure to reach it is
-    /// ``accessRemoved`` until a dial gets in: a Tailcat-only device only
-    /// ever meets `no_answer` after its revoke. Not this device's own
-    /// trouble (no key, no node key, a person who stopped waiting or didn't
-    /// trust a key), and not a changed host key, which says something else.
+    /// ``accessRemoved`` until a dial gets in. Not this device's own trouble
+    /// (no key, a person who stopped waiting or didn't trust a key), and not
+    /// a changed host key, which says something else.
     func reading(_ refusals: inout KeyRefusals, at now: Date = Date()) -> RunnerTrouble {
         if refusals.released, meansTheRunnerIsGone { return .accessRemoved }
         guard self == .keyRejected else { return self }
@@ -218,8 +151,8 @@ enum RunnerTrouble: Equatable {
     /// device reads as the release (ov-820).
     var meansTheRunnerIsGone: Bool {
         switch self {
-        case .keyRejected, .unreachable, .tunnelFailed, .refusedThisTime, .accessRemoved, .other: return true
-        case .hostKeyChanged, .daemonMissing, .noIdentity, .noNodeKey, .keyNotTrusted, .stopped: return false
+        case .keyRejected, .unreachable, .pipeFailed, .refusedThisTime, .accessRemoved, .other: return true
+        case .hostKeyChanged, .daemonMissing, .noIdentity, .keyNotTrusted, .stopped: return false
         }
     }
 
@@ -251,10 +184,6 @@ enum RunnerTrouble: Equatable {
         /// Straight back to the fingerprint. Deliberately not "Try Again":
         /// nothing failed, the question is simply still open.
         case showTheKeyAgain
-        /// The same road `authorizeThisDevice` takes, because this device asks
-        /// to be added again and the offer it shows carries a node key a runner
-        /// can admit.
-        case addThisDeviceAgain
         case tryAgain
         /// A dial, worded for a runner that took this device's access away
         /// (ov-818): the removed screen's button, and what it does.
@@ -266,7 +195,6 @@ enum RunnerTrouble: Equatable {
             case .authorizeThisDevice: return "Authorize This Device"
             case .reviewTheNewKey: return "Review the New Key"
             case .showTheKeyAgain: return "Show the Key Again"
-            case .addThisDeviceAgain: return "Add This Device Again"
             case .tryAgain: return "Try Again"
             case .checkAgain: return "Check Again"
             }
@@ -297,7 +225,7 @@ enum RunnerTrouble: Equatable {
         ///   `nextMove`'s own doc says a failure screen must never offer.
         var acts: [Act] {
             switch self {
-            case .authorizeThisDevice, .addThisDeviceAgain: return [.offerThisDevicesKey]
+            case .authorizeThisDevice: return [.offerThisDevicesKey]
             case .reviewTheNewKey: return [.forgetThePinnedKey]
             case .showTheKeyAgain: return [.forgetThePinnedKey, .dialAgain]
             case .tryAgain, .checkAgain: return [.dialAgain]
@@ -324,21 +252,13 @@ enum RunnerTrouble: Equatable {
         case .keyRejected: return .authorizeThisDevice
         case .hostKeyChanged: return .reviewTheNewKey
         case .keyNotTrusted: return .showTheKeyAgain
-        // Deliberately not "Try Again": the dial would use the key that is
-        // missing, so the button could only fail, every time, forever.
-        case .noNodeKey: return .addThisDeviceAgain
         // The person to act is the runner's owner, so there's nothing for
         // this device to authorize. Checking is what notices being added back
         // before the slow schedule would.
         case .accessRemoved: return .checkAgain
-        // Including every tunnel word. A tunnel that did not open is the
-        // tunnel's version of a runner nobody could reach, and dialing again
-        // is what fixes a runner that was asleep. `notInThisBuild` is the
-        // exception on paper — no dial changes which archive a build links —
-        // but it is the Simulator's answer and never a shipped device's, so
-        // the alternative would be a button nobody will ever tap either way.
-        // What it must not do is retry on a SCHEDULE; see `retry`.
-        case .unreachable, .daemonMissing, .noIdentity, .stopped, .other, .tunnelFailed, .refusedThisTime:
+        // Including a pipe that did not open: the pipe's version of a runner
+        // nobody could reach, and dialing again is what fixes one asleep.
+        case .unreachable, .daemonMissing, .noIdentity, .stopped, .other, .pipeFailed, .refusedThisTime:
             return .tryAgain
         }
     }
@@ -346,14 +266,13 @@ enum RunnerTrouble: Equatable {
     /// Whether to dial again without being asked, and how soon.
     ///
     /// Here rather than in `Connection`'s reconnect for this file's own reason,
-    /// and it took a tunnel failure to make the reason bite: the schedule is a
+    /// and the reason bites here: the schedule is a
     /// decision about what a failure MEANS, the iOS UI suite is compiled by CI
     /// and never executed, and a `switch` in the app target is a decision
     /// nothing reads back. `RunnerTroubleTests` reads this one.
     enum Retry: Sendable, Equatable, Hashable {
         /// Nothing is scheduled. The failure needs a person — a key to
-        /// authorize, a fingerprint to answer, a build that has a tunnel in it
-        /// — and a spinner returning every thirty seconds says the opposite.
+        /// authorize, a fingerprint to answer — and a spinner returning every thirty seconds says the opposite.
         case never
         /// Five minutes, at the same rung. No amount of retrying installs a
         /// daemon or wakes a build.
@@ -365,12 +284,7 @@ enum RunnerTrouble: Equatable {
 
     var retry: Retry {
         switch self {
-        case .keyRejected, .hostKeyChanged, .noIdentity, .noNodeKey, .keyNotTrusted:
-            return .never
-        // A dial cannot put the Go archive into a build that was linked
-        // without one, so the schedule would be a timeout every thirty
-        // seconds, forever, for an answer that cannot change.
-        case .tunnelFailed(.notInThisBuild):
+        case .keyRejected, .hostKeyChanged, .noIdentity, .keyNotTrusted:
             return .never
         // Slowly, not never: being added back has nobody to tap anything on
         // this device, and fast, a revoked key is a refused login on the
@@ -379,7 +293,7 @@ enum RunnerTrouble: Equatable {
             return .afterAWhile
         // A runner that let this device in before: a refusal can pass, so it
         // isn't ``keyRejected``'s `never` until it has held (ov-818).
-        case .unreachable, .stopped, .other, .tunnelFailed, .refusedThisTime:
+        case .unreachable, .stopped, .other, .pipeFailed, .refusedThisTime:
             return .onTheBackoff
         }
     }
@@ -391,8 +305,8 @@ enum RunnerTrouble: Equatable {
         switch self {
         case .keyRejected: return true
         case .hostKeyChanged, .keyNotTrusted: return false
-        case .unreachable, .daemonMissing, .noIdentity, .noNodeKey, .stopped, .other,
-            .tunnelFailed, .refusedThisTime, .accessRemoved:
+        case .unreachable, .daemonMissing, .noIdentity, .stopped, .other,
+            .pipeFailed, .refusedThisTime, .accessRemoved:
             return false
         }
     }
@@ -420,22 +334,6 @@ enum RunnerTrouble: Equatable {
     /// where output goes rather than where prose does.
     var showsTheRunnersOwnWords: Bool { self == .other }
 
-    /// Whether nothing on the runner answered: the failures after which a
-    /// tunneled runner's address is worth offering (ov-485, ``TunnelRoute``).
-    ///
-    /// Not the ones where sshd answered. A key it refused, a host key that
-    /// changed, a daemon that isn't installed: each is the same runner saying
-    /// the same thing at its address, so offering the address would be a road
-    /// to the same refusal. `other` is not knowable, so it offers nothing.
-    var failedBeforeTheRunner: Bool {
-        switch self {
-        case .tunnelFailed, .unreachable, .noNodeKey, .stopped: return true
-        case .keyRejected, .hostKeyChanged, .daemonMissing, .noIdentity, .keyNotTrusted, .other,
-            .refusedThisTime, .accessRemoved:
-            return false
-        }
-    }
-
     /// Whether this is the one failure that is genuinely alarming.
     ///
     /// Every kind used to be red, `daemonMissing` included — which is not a
@@ -448,7 +346,7 @@ enum RunnerTrouble: Equatable {
 
     var symbol: String {
         switch self {
-        case .keyRejected, .noIdentity, .noNodeKey, .refusedThisTime: return "key.slash"
+        case .keyRejected, .noIdentity, .refusedThisTime: return "key.slash"
         // The removed screen's mark, since it's the removed screen's sibling.
         case .accessRemoved: return "person.crop.circle.badge.xmark"
         case .hostKeyChanged: return "exclamationmark.shield"
@@ -456,11 +354,7 @@ enum RunnerTrouble: Equatable {
         case .unreachable: return "network.slash"
         case .daemonMissing: return "square.and.arrow.down"
         case .stopped: return "clock"
-        // A build with no tunnel in it is not a network problem and must not
-        // wear the network's mark: nothing about this device's connection
-        // changes the answer.
-        case .tunnelFailed(.notInThisBuild): return "exclamationmark.triangle"
-        case .tunnelFailed: return "network.slash"
+        case .pipeFailed: return "network.slash"
         case .other: return "exclamationmark.triangle"
         }
     }
@@ -469,16 +363,13 @@ enum RunnerTrouble: Equatable {
     ///
     /// Three strings rather than the runner itself, because `Runner` and
     /// `Reach` are declared in the iOS target and this package cannot see
-    /// them. `port` nil means the tunnel, which is the whole of the
-    /// distinction the copy below draws: a tunnel is reached by token, so
-    /// there is no port to name and no address to have got wrong.
+    /// them. `port` nil means a runner with no port to name.
     struct Words {
-        /// `Runner.named` — an address for a direct runner, the label for a
-        /// tunneled one.
+        /// `Runner.named` — an address, or the runner's label.
         var name: String
         /// `Reach.detail(user:)` — the second line under a runner's name.
         var reachDetail: String
-        /// The port a direct runner answers on. Nil for a tunneled runner.
+        /// The port the runner answers on, or nil when there is none to name.
         var port: Int?
 
         init(name: String, reachDetail: String, port: Int?) {
@@ -495,20 +386,11 @@ enum RunnerTrouble: Equatable {
         case .unreachable: return "Can’t Reach \(words.name)"
         case .daemonMissing: return "Far Cooler Isn’t Installed"
         case .noIdentity: return "This Device Has No Key"
-        case .noNodeKey: return "This Device Has No Tailcat Key"
         case .keyNotTrusted: return "Key Not Trusted"
         case .stopped: return "Stopped Waiting"
         // Named the same way ``unreachable`` names it, because it is the same
-        // fact about the same runner: nothing answered. `Runner.named` is
-        // what makes that a label rather than the empty address a tunneled
-        // runner has.
-        case .tunnelFailed(.noAnswer): return "Can’t Reach \(words.name)"
-        // Not the runner's name: what could not be reached is the rendezvous,
-        // and blaming the runner would send somebody to go and wake a machine
-        // that was awake the whole time.
-        case .tunnelFailed(.rendezvous): return "Can’t Reach Tailcat"
-        case .tunnelFailed(.notInThisBuild): return "No Tailcat in This Build"
-        case .tunnelFailed(.unspecified): return "Tailcat Didn’t Connect"
+        // fact about the same runner: nothing answered.
+        case .pipeFailed: return "Can’t Reach \(words.name)"
         case .refusedThisTime: return "Key Not Accepted"
         case .accessRemoved: return RunnerPeople.noAccessTitle
         case .other: return "Can’t Connect"
@@ -535,42 +417,17 @@ enum RunnerTrouble: Equatable {
             return "\(words.reachDetail) hasn’t been given this device’s key."
         case .unreachable:
             guard let port = words.port else {
-                // No port to name and no address to have got wrong: a tunnel is
-                // reached by token, so the two things a person could check are
-                // whether the runner is awake and whether it is on the tunnel.
-                return "Tailcat didn’t reach it. The runner may be asleep, or off Tailcat."
+                return "Nothing answered. The runner may be asleep or off the network."
             }
             return
                 "Nothing answered on port \(port). The runner may be asleep, "
                 + "or the address may be wrong."
         case .daemonMissing:
             return "SSH connected, but the Far Cooler daemon didn’t answer. Install it there."
-        // The app's own sentences for the tunnel's four stable words. Never
-        // `message`: `message` is the core's log line around the word, and
-        // the word is the thing this table exists to keep off a screen.
-        //
-        // `crates/cli/src/runner_pipe.rs`'s `sentence` says the same four
-        // things to whoever is reading a terminal. Reword one and the other
-        // is where to look.
-        case .tunnelFailed(.noAnswer):
-            // Both causes, because from here they are indistinguishable — a
-            // revoked device is ignored silently and times out exactly as a
-            // sleeping runner does — and naming only one would send half the
-            // people who read this to the wrong place.
-            return
-                "It didn’t answer. The runner may be asleep, or this device’s access "
-                + "to it may have been revoked."
-        case .tunnelFailed(.rendezvous):
-            return
-                "The service that introduces this device to the runner didn’t answer. "
-                + "Check this device’s own network."
-        case .tunnelFailed(.notInThisBuild):
-            return "This build of Far Cooler can’t connect through Tailcat."
-        // No cause named, for ``other``'s reason: `io` is deliberately generic
-        // upstream, so a guess here would send somebody to fix something that
-        // was never the problem.
-        case .tunnelFailed(.unspecified):
-            return "Tailcat couldn’t connect."
+        // Never `message`: that is the core's log line, and this kind exists
+        // to keep it off a screen. No cause named, for ``other``'s reason.
+        case .pipeFailed:
+            return "The connection to it didn’t open."
         case .refusedThisTime:
             return "\(words.reachDetail) refused this device’s key, though it let it in before."
         case .accessRemoved:
@@ -579,7 +436,7 @@ enum RunnerTrouble: Equatable {
         // do about it — three of them in `Connection`, `hostKeyChanged` in
         // `crates/client/src/ssh.rs`. They are the core's words only in the
         // sense that the core is where they are stored.
-        case .hostKeyChanged, .noIdentity, .noNodeKey, .keyNotTrusted, .stopped:
+        case .hostKeyChanged, .noIdentity, .keyNotTrusted, .stopped:
             return message
         // The undiagnosed arm, and the only one where `message` is whatever
         // came back rather than something written to be read. Those words go

@@ -104,12 +104,12 @@ from heavy_lock import LOCK_POLL, machine_lock  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Order is the order they run in: cheap and fast to fail first.
-JOBS = ["wire", "doc-comments", "relay", "site", "tunnel", "rust", "swift-tests", "swift", "web"]
-HEAVY = {"tunnel", "rust", "swift-tests", "swift", "web"}
-APP_JOBS = {"rust", "swift-tests", "swift", "tunnel"}
+JOBS = ["wire", "doc-comments", "relay", "site", "rust", "swift-tests", "swift", "web"]
+HEAVY = {"rust", "swift-tests", "swift", "web"}
+APP_JOBS = {"rust", "swift-tests", "swift"}
 # ci.yml jobs this script covers under another name, or on purpose does not.
 CI_JOB_ALIASES = {
-    "wire": "wire", "tunnel": "tunnel", "tunnel-helper": "tunnel", "rust": "rust", "swift": "swift", "swift-tests": "swift-tests",
+    "wire": "wire", "rust": "rust", "swift": "swift", "swift-tests": "swift-tests",
     "rust-build": "rust", "rust-tests": "rust", "rust-macos-tests": "rust", "rust-macos-build": "rust",
     "relay": "relay", "site": "site", "web-tests": "web", "web-bundles": "web",
     "web-browser-checks": "web", "web-walks": "web", "web-workday": "web",
@@ -320,8 +320,6 @@ def steps_for(job, workflows, ctx):
             Step(job, "this lane's commits", f"./scripts/doc-comment-check.py --base {base} --head HEAD\n"),
         ]
     ids = [job]
-    if job == "tunnel":
-        ids = ["tunnel", "tunnel-helper"]
     if job == "web":
         # CI runs these in parallel (ov-1654); here they run in this order, the
         # bundles before the checks that read them, in one tree.
@@ -486,7 +484,7 @@ def jobs_for(files, commands, families):
         if all(flags[k] for k in FAMILY_JOBS):
             add(set(JOBS), f)
         if flags["non_docs"]:
-            add({"site", "tunnel"}, f)
+            add({"site"}, f)
     return reach
 
 
@@ -556,7 +554,6 @@ COUNTS = [
     (re.compile(r"Test run with (\d+) tests?"), "swift-testing", 1),
     (re.compile(r"Tests\s+(\d+) passed"), "vitest", 1),
     (re.compile(r"UI tests that ran: (\d+) in"), "ui", 1),
-    (re.compile(r"^ok\s+\S+\s+[\d.]+s", re.M), "go pkgs", 0),
 ]
 
 
@@ -645,7 +642,7 @@ def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candi
 # same shell block. Builds and tests use only the inactivity check.
 NETWORK_LIMITS = (
     (re.compile(r"git fetch\b"), 120),
-    (re.compile(r"(?:npm (?:ci|install)|npx playwright-core install|cargo fetch|go mod download|swift package resolve|rustup target add)\b"), 300),
+    (re.compile(r"(?:npm (?:ci|install)|npx playwright-core install|cargo fetch|swift package resolve|rustup target add)\b"), 300),
     (re.compile(r"(?:curl|wget)\s"), 300),
     # Installing the pinned generator also compiles it on a cold machine.
     (re.compile(r"cargo install typeshare-cli\b"), 1800),
@@ -680,10 +677,6 @@ def plan_dependency_downloads(plans, chosen):
                 cargo += "cargo fetch --locked --manifest-path crates/web/Cargo.toml\n"
             cargo += 'echo "CARGO_NET_OFFLINE=true" >> "$GITHUB_ENV"\n'
             downloads.append(Step(job, "Fetch Cargo dependencies", cargo))
-        if job in {"rust", "tunnel"}:
-            downloads.append(Step(job, "Download tunnel Go modules", "go mod download\n", "crates/tailcat/go"))
-        if job == "web" and any(not step.skip and "cd test/turnsrv && go build" in step.run for step in steps):
-            downloads.append(Step(job, "Download browser test Go modules", "go mod download\n", "services/web/test/turnsrv"))
         if job == "swift-tests":
             # Match the compiler used by the test step, including on hosts
             # whose default Xcode cannot read this package's manifest.
@@ -772,7 +765,7 @@ def blocker(step, repo, env):
         return f"working directory {step.cwd or cwd} does not exist (an earlier step should have made it)"
     if re.search(r"\bcargo nextest\b", step.run) and not shutil.which("cargo-nextest", path=path):
         return f"cargo-nextest is not installed; install it with: {NEXTEST_HINT}"
-    for tool, hint in (("go", "brew install go"), ("npm", "install Node"), ("swift", "install Xcode"), ("xcodebuild", "install Xcode"), ("cargo", "install Rust with rustup")):
+    for tool, hint in (("npm", "install Node"), ("swift", "install Xcode"), ("xcodebuild", "install Xcode"), ("cargo", "install Rust with rustup")):
         if re.search(rf"(^|&&|\|\||[;|(])[ \t]*(?:\./)?{tool}[ \t]", step.run, re.M) and not shutil.which(tool, path=path):
             return f"{tool} is not installed; {hint}"
     return ""
@@ -1541,11 +1534,9 @@ def _self_test():
         ("swift-tests", "./scripts/macos-test-wrapper-test.sh"),
         ("swift-tests", "./apps/macos/test.sh"),
         ("swift", "apps/macos/build-app.sh"),
-        ("swift", "python3 scripts/macos-bundle-native-test.py"),
         ("relay", "npm test"),
         ("site", "npm test"),
         ("web", "npm test"),
-        ("tunnel", "go test -count=1 ./..."),
         ("doc-comments", "--base origin/main --head HEAD"),
     ]:
         expect(f"{job} runs {needle}", has(job, needle), True)
@@ -1624,11 +1615,6 @@ def _self_test():
                       {"./apps/macos/test.sh", "apps/macos/build-app.sh"})
         expect(f"{job} refreshes the watched git index before Cargo", refresh < native and
                "git status --porcelain --untracked-files=no" in plans[job][refresh].run, True)
-    for cgo in (0, 1):
-        for command in ("vet ./...", "test -count=1 ./..."):
-            expect(f"tunnel gates cgo={cgo} {command}",
-                   has("tunnel", f"CGO_ENABLED={cgo} go {command}"), True)
-    expect("the tunnel steps run in crates/tailcat/go", {s.cwd for s in plans["tunnel"]}, {"crates/tailcat/go"})
     expect("a ${{ }} is filled in", any("${{" in s.run for s in plans["web"]), False)
     expect("the web job leaves the Linux downloads to CI", any(s.skip and "gh-download.sh" in s.run for s in plans["web"]), True)
 
@@ -1937,7 +1923,7 @@ def _self_test():
         return set(jobs_for(list(paths), commands, changes.families))
 
     always = {"wire", "doc-comments"}
-    non_docs = always | {"site", "tunnel"}
+    non_docs = always | {"site"}
     expect("docs only: the lints alone", reaches("docs/releasing.md", "README.md"), always)
     expect("reviewed site-proof feeds only wire", reaches("scripts/site-proof.py"), always)
     expect("an unknown script: full fallback", reaches("scripts/nonexistent-lane-script.sh"), set(JOBS))
@@ -1949,11 +1935,10 @@ def _self_test():
     expect("web", reaches("services/web/src/a.ts"), non_docs | {"web", "site"})
     expect("macOS retains the Mac jobs", reaches("apps/macos/Sources/x.swift"), non_docs | {"swift", "swift-tests"})
     expect("AgentKit retains the Mac jobs", reaches("apps/shared/AgentKit/Sources/a.swift"), non_docs | {"swift", "swift-tests"})
-    expect("tailcat reaches the tunnel", "tunnel" in reaches("crates/tailcat/go/a.go"), True)
     expect("a daemon change reaches every family (ci-changes.py)",
            reaches("crates/daemon/src/git.rs"), set(JOBS))
     expect("the CLI crate reaches the Mac and Rust", reaches("crates/cli/src/main.rs"), non_docs | {"rust", "swift", "swift-tests"})
-    expect("the lockfile reaches every app job", reaches("Cargo.lock") >= non_docs | APP_JOBS - {"tunnel"}, True)
+    expect("the lockfile reaches every app job", reaches("Cargo.lock") >= non_docs | APP_JOBS, True)
     expect("ci.yml reaches every job", reaches(".github/workflows/ci.yml"), set(JOBS))
     expect("another workflow: full fallback", reaches(".github/workflows/canary.yml"), set(JOBS))
     expect("an action: full fallback", reaches(".github/actions/example/action.yml"), set(JOBS))
@@ -1985,7 +1970,6 @@ def _self_test():
 
     expect("a nextest summary is counted", count_tests("     Summary [  12.3s] 1234 tests run: 1230 passed, 4 skipped"), "1230 nextest")
     expect("an XCTest total is counted", count_tests("Executed 17 tests, with 0 failures (0 unexpected) in 1.0 (1.1) seconds"), "17 xctest")
-    expect("go packages are counted, a bare 'ok' line is not", count_tests("ok  \tpkg/a\t0.3s\nok  \tpkg/b\t(cached)\nok  \tpkg/c\t1.2s\nok something\n"), "2 go pkgs")
     expect("vitest is counted", count_tests(" Tests  42 passed (42)"), "42 vitest")
 
     # A host missing a tool, or a directory is a named FAIL row, not a crash (ov-802).
@@ -2027,9 +2011,9 @@ def _self_test():
         expect("nextest missing is named, with the install command",
                "cargo-nextest is not installed" in blocker(nextest, t, {"PATH": empty}) and "cargo install cargo-nextest --locked --version" in blocker(nextest, t, {"PATH": empty}), True)
         expect("nextest present: nothing blocks", blocker(nextest, t, {"PATH": str(bindir)}), "")
-        goes = Step("tunnel", "go", "go test -count=1 ./...\n")
-        expect("go missing is named", "go is not installed" in blocker(goes, t, {"PATH": empty}), True)
-        expect("go in prose is not a command", blocker(Step("x", "y", "echo to go on\n"), t, {"PATH": empty}), "")
+        npms = Step("web", "npm", "npm test\n")
+        expect("npm missing is named", "npm is not installed" in blocker(npms, t, {"PATH": empty}), True)
+        expect("a word in prose is not a command", blocker(Step("x", "y", "echo to go on\n"), t, {"PATH": empty}), "")
 
         logs = t / "logs"
         logs.mkdir()

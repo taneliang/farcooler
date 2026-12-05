@@ -401,10 +401,8 @@ impl Handler for FarewellHandler {
 /// A connection closed from above says its farewell before it ends, and
 /// only then says it has (ov-820).
 ///
-/// A device that reaches its runner only through Tailcat learns it was
-/// revoked from this frame or not at all, so it has to be the last thing on
-/// the wire, ahead of the close, and `farewell_said` is what the daemon waits
-/// on before it tears down that device's route.
+/// A device whose access was taken away learns why from this frame or not
+/// at all, so it has to be the last thing on the wire, ahead of the close.
 #[tokio::test]
 async fn a_closed_connection_says_its_farewell_first() {
     let dir = tempdir().unwrap();

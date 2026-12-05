@@ -247,13 +247,12 @@ fn scan(contents: &str, markers: Option<Markers<'_>>, file: &'static str, found:
             // else's, whatever its flags say (`no-pty,command="$SSH_ORIGINAL_COMMAND
             // --client c --scope read"` runs whatever the caller asks).
             let entry = entry_from_line(line);
-            let node = (!entry.node_key.is_empty()).then_some(entry.node_key.as_str());
             if entry.fingerprint != parsed.fingerprint || entry.client_id.is_empty() {
                 "other"
             } else if entry.shell_access {
                 if parsed.options.is_empty() { "shell" } else { "other" }
             } else if entry.scope == Scope::Unspecified
-                || parsed.options != super::key_a_options(&entry.client_id, entry.scope, node)
+                || parsed.options != super::key_a_options(&entry.client_id, entry.scope)
             {
                 "other"
             } else {

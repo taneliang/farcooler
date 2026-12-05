@@ -1,37 +1,36 @@
 //! Fitting a reply into its code by giving things up in order, never by
 //! refusing first (ov-485 H1).
 //!
-//! A reply that grants every runner through the tunnel with its address beside
-//! it costs about 450 bytes a runner, so [`super::BUDGET`] holds three. A
-//! fleet of seven that paired fine at its addresses must still pair, so a reply
-//! that doesn't fit degrades:
+//! A reply that grants every runner through the relay with its address beside
+//! it costs about 255 bytes a runner, so [`super::BUDGET`] holds six. A fleet
+//! that doesn't fit that way degrades:
 //!
-//! 1. Alternatives go first, in the order the runners are listed, which on
-//!    every app is the order they were added: the oldest-paired runner loses
-//!    its address beside the tunnel first. It still has the tunnel.
-//! 2. Then a tunneled runner with an address goes as that address alone. It is
-//!    granted exactly as it would have been before the tunnel existed. Runners
-//!    whose address reaches furthest go first ([`reaches`]: public, then
-//!    tailnet, then LAN-only), because they lose least, each group in list
-//!    order. Which runners
-//!    went this way is reported ([`Fitted::address_only`]), so no app grants
-//!    one silently (ov-485 N1).
-//! 3. Only a reply that still doesn't fit, which is the address-only reply, is
-//!    refused.
+//! 1. Why a runner is pending goes first (ov-828).
+//! 2. Then alternatives, in the order the runners are listed, which on every
+//!    app is the order they were added: the oldest-paired runner loses its
+//!    address beside the relay first. It still has the relay.
+//! 3. Then a relayed runner with an address goes as that address alone,
+//!    furthest-reaching first ([`reaches`]: public, then tailnet, then
+//!    LAN-only), each group in list order, and is reported
+//!    ([`Fitted::address_only`]) so no app grants one silently (ov-485 N1).
+//!    An address's record is larger than the relay's, so this step never
+//!    makes a reply fit that step 2 left too large; it is the last resort a
+//!    smaller route would need.
+//! 4. A reply that still doesn't fit is refused.
 //!
-//! Step 3's reply is the smallest these runners can become, and it doesn't
-//! depend on any token a runner answers with. So an app calls the reply ONCE
+//! A reply of addresses alone, as the runners were picked, is what a native
+//! device is granted after the writes too. So an app calls the reply ONCE
 //! BEFORE it writes anything, with the runners as picked: a refusal there is
 //! the only refusal the reply after the writes can give, and it comes before
-//! a key reaches any `authorized_keys` and before any runner starts a tunnel.
+//! a key reaches any `authorized_keys`.
 
 use super::{CeremonyError, Manifest, Offer, Reach, RunnerEntry, manifest, manifest_fits};
 
-/// A reply that fits, and the runners it had to give the tunnel up for.
+/// A reply that fits, and the runners it had to give the relay up for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fitted {
     pub manifest: Manifest,
-    /// The ids of runners granted through the tunnel that go as their address
+    /// The ids of runners granted through the relay that go as their address
     /// alone. Every app names these to the person (ov-485 N1).
     pub address_only: Vec<String>,
 }
@@ -84,7 +83,7 @@ pub fn fit_manifest_from(
         .iter()
         .enumerate()
         .filter_map(|(i, runner)| match (&runner.reach, &runner.alternative) {
-            (Reach::Tailcat { .. }, Some(Reach::Direct { host, .. })) => Some((i, host.as_str())),
+            (Reach::Relay, Some(Reach::Direct { host, .. })) => Some((i, host.as_str())),
             _ => None,
         })
         .collect();
@@ -103,7 +102,7 @@ pub fn fit_manifest_from(
 
 /// How far an address is likely to answer, judged from its shape alone: what
 /// a device away from home can still reach. Ordered best first, so the
-/// runners whose address reaches furthest give up the tunnel first (ov-530
+/// runners whose address reaches furthest give up the relay first (ov-530
 /// R2-2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reaches {
@@ -174,16 +173,13 @@ mod tests {
     use super::super::{BUDGET, accept_manifest, encode_manifest, offer};
     use super::*;
 
-    fn build_offer(name: &str, account: &str, key_a: &str, key_b: Option<&str>, node_key: &str) -> Offer {
-        Offer { node_key: node_key.to_string(), ..offer(name, account, key_a, key_b) }
-    }
-
     const KEY_A: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1iLbeqDzK4CDeUC3t+ffVPDI9Gk+sBwIZqJZW1NfS5 device-a";
-    const NODE_KEY: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    /// A production token's length, 184 bytes (`BUDGET`'s table).
-    fn token() -> String {
-        "t".repeat(184)
+    /// A browser's passkey: only a browser may be granted the relay.
+    const PASSKEY: &str = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t farcooler-web";
+
+    fn a_browser() -> Offer {
+        offer("Chrome on Mac", "acct_1", PASSKEY, None)
     }
 
     fn runner(i: usize, reach: Reach, alternative: Option<Reach>) -> RunnerEntry {
@@ -204,66 +200,55 @@ mod tests {
         Reach::Direct { host: format!("r{i}.tail-1234.ts.net"), port: 22 }
     }
 
-    fn tunneled(i: usize) -> RunnerEntry {
-        runner(i, Reach::Tailcat { token: token(), client_key: String::new() }, Some(address(i)))
+    fn relayed(i: usize) -> RunnerEntry {
+        runner(i, Reach::Relay, Some(address(i)))
     }
 
-    /// Seven runners, every one granted the tunnel with its address beside
-    /// it: the fleet that paired at its addresses before ov-485 still pairs,
-    /// and the reply the device takes keeps every runner.
+    /// The size of the reply for `runners` with nothing given up.
+    fn size(device: &Offer, runners: Vec<RunnerEntry>) -> usize {
+        encode_manifest(&manifest(device, runners)).len()
+    }
+
+    /// Seven runners, every one granted the relay with its address beside
+    /// it: the reply the device takes keeps every runner.
     #[test]
-    fn a_fleet_of_seven_tunneled_runners_still_pairs() {
-        let device = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let reply = fit_manifest(&device, (0..7).map(tunneled).collect(), BUDGET).expect("fits").manifest;
+    fn a_fleet_of_seven_relayed_runners_still_pairs() {
+        let device = a_browser();
+        let reply = fit_manifest(&device, (0..7).map(relayed).collect(), BUDGET).expect("fits").manifest;
         assert_eq!(reply.runners.len(), 7, "a runner was dropped");
         assert!(manifest_fits(&reply, BUDGET));
         accept_manifest(&encode_manifest(&reply), &device, false).expect("the device takes it");
     }
 
-    /// Alternatives go before tunnels, oldest first, and a fleet that fits
-    /// keeps everything.
+    /// Alternatives go before anything else, oldest first, and a reply that
+    /// fits keeps everything. The budget is the whole reply less one byte, so
+    /// giving up the first alternative is enough.
     #[test]
     fn alternatives_go_first_oldest_first() {
-        let device = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let whole = fit_manifest(&device, (0..3).map(tunneled).collect(), BUDGET).unwrap().manifest;
-        assert!(whole.runners.iter().all(|r| r.alternative.is_some()), "dropped what fitted");
+        let device = a_browser();
+        let whole = size(&device, (0..4).map(relayed).collect());
+        let kept = fit_manifest(&device, (0..4).map(relayed).collect(), whole).unwrap().manifest;
+        assert!(kept.runners.iter().all(|r| r.alternative.is_some()), "dropped what fitted");
 
-        let four = fit_manifest(&device, (0..4).map(tunneled).collect(), BUDGET).unwrap().manifest;
-        assert!(four.runners.iter().all(|r| matches!(r.reach, Reach::Tailcat { .. })));
-        assert!(four.runners[0].alternative.is_none(), "the oldest kept its address beside");
-        assert!(four.runners[3].alternative.is_some(), "the newest lost its address first");
+        let four = fit_manifest(&device, (0..4).map(relayed).collect(), whole - 1).unwrap();
+        assert!(four.manifest.runners.iter().all(|r| r.reach == Reach::Relay), "a runner lost the relay");
+        assert!(four.manifest.runners[0].alternative.is_none(), "the oldest kept its address beside");
+        assert!(four.manifest.runners[1..].iter().all(|r| r.alternative.is_some()), "gave up more than it had to");
+        assert!(four.address_only.is_empty());
     }
 
-    /// Beyond what alternatives can buy, a tunneled runner goes as its
-    /// address alone, and is reported: a runner given up the tunnel for is
-    /// never granted silently (N1).
+    /// A relayed runner is never traded for its address to make room: the
+    /// relay's record is the smaller of the two, so once every alternative is
+    /// gone a reply that still doesn't fit is refused, with nothing
+    /// downgraded on the way.
     #[test]
-    fn then_tunnels_fall_back_to_their_addresses_and_are_named() {
-        let device = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let fitted = fit_manifest(&device, (0..7).map(tunneled).collect(), BUDGET).unwrap();
-        let downgraded: Vec<_> = fitted
-            .manifest
-            .runners
-            .iter()
-            .filter(|r| matches!(r.reach, Reach::Direct { .. }))
-            .map(|r| r.id.clone())
-            .collect();
-        assert!(!downgraded.is_empty(), "nothing fell back, so this tests nothing");
-        assert_eq!(fitted.address_only, downgraded, "a runner went address-only unreported");
-    }
-
-    /// A runner whose address works anywhere gives up the tunnel before one
-    /// stranded on a LAN, whatever the list order (N1).
-    #[test]
-    fn an_address_that_works_anywhere_falls_back_before_a_lan_one() {
-        let device = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let mut runners: Vec<_> = (0..5).map(tunneled).collect();
-        for runner in &mut runners[..4] {
-            runner.alternative = Some(Reach::Direct { host: format!("{}.local", runner.label), port: 22 });
-        }
-        runners[4].alternative = Some(Reach::Direct { host: "box.example.com".into(), port: 22 });
-        let fitted = fit_manifest(&device, runners.clone(), BUDGET).unwrap();
-        assert_eq!(fitted.address_only.first(), Some(&runners[4].id), "a LAN runner lost the tunnel first");
+    fn a_reply_with_every_alternative_gone_that_still_doesnt_fit_is_refused() {
+        let device = a_browser();
+        let bare = size(&device, (0..4).map(|i| runner(i, Reach::Relay, None)).collect());
+        let fitted = fit_manifest(&device, (0..4).map(relayed).collect(), bare).unwrap();
+        assert!(fitted.manifest.runners.iter().all(|r| r.reach == Reach::Relay && r.alternative.is_none()));
+        assert!(fitted.address_only.is_empty());
+        assert_eq!(fit_manifest(&device, (0..4).map(relayed).collect(), bare - 1), Err(CeremonyError::TooLarge));
     }
 
     /// The table (ov-530 R2-2): public, tailnet, LAN, and IPv4-mapped IPv6
@@ -310,32 +295,15 @@ mod tests {
         assert!(Anywhere < Tailnet && Tailnet < Lan, "the order is the fallback order");
     }
 
-    /// Public addresses give up the tunnel first, then tailnet ones, then LAN
-    /// ones, whatever the list order (ov-530 R2-2).
-    #[test]
-    fn tunnels_fall_back_public_then_tailnet_then_lan() {
-        let device = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
-        let mut runners: Vec<_> = (0..7).map(tunneled).collect();
-        let hosts = ["a.local", "b.local", "100.101.102.103", "c.local", "d.tail-1.ts.net", "box.example.com", "::ffff:192.168.1.5"];
-        for (runner, host) in runners.iter_mut().zip(hosts) {
-            runner.alternative = Some(Reach::Direct { host: host.into(), port: 22 });
-        }
-        let fitted = fit_manifest(&device, runners.clone(), BUDGET).unwrap();
-        let fell: Vec<_> = fitted.address_only.iter().take(3).cloned().collect();
-        assert_eq!(fell, vec![runners[5].id.clone(), runners[2].id.clone(), runners[4].id.clone()]);
-    }
-
     /// The reply with the runners as picked, before any writes, refuses only
-    /// what the reply after them would refuse: what the module calls the
-    /// smallest reply. Eight addresses don't fit; seven do.
+    /// what the reply after them would refuse. Eight addresses don't fit;
+    /// seven do.
     #[test]
     fn the_check_before_the_writes_is_the_address_only_reply() {
-        let device = build_offer("iPhone", "acct_1", KEY_A, None, NODE_KEY);
+        let device = offer("iPhone", "acct_1", KEY_A, None);
         let picked = |n: usize| (0..n).map(|i| runner(i, address(i), None)).collect::<Vec<_>>();
         assert!(fit_manifest(&device, picked(7), BUDGET).is_ok());
         assert!(matches!(fit_manifest(&device, picked(8), BUDGET), Err(CeremonyError::TooLarge)));
-        // What fits before the writes fits after them, whatever the tokens.
-        assert!(fit_manifest(&device, (0..7).map(tunneled).collect(), BUDGET).is_ok());
     }
 
     /// Why a runner is pending travels when it fits, and is given up first
@@ -343,14 +311,14 @@ mod tests {
     /// before the writes, with no reasons, still fits after them.
     #[test]
     fn a_pending_reason_travels_and_is_given_up_first() {
-        let device = build_offer("Chrome on Mac", "acct_1", KEY_A, None, NODE_KEY);
-        let pending = |i: usize| RunnerEntry { pending: true, pending_why: Some("not_allowed".into()), ..tunneled(i) };
+        let device = a_browser();
+        let pending = |i: usize| RunnerEntry { pending: true, pending_why: Some("not_allowed".into()), ..relayed(i) };
         let one = fit_manifest(&device, vec![pending(0)], BUDGET).unwrap().manifest;
         assert!(encode_manifest(&one).contains(r#""pending_why":"not_allowed""#));
         let taken = accept_manifest(&encode_manifest(&one), &device, false).unwrap();
         assert_eq!(taken.runners[0].pending_why.as_deref(), Some("not_allowed"));
 
-        let measured = fit_manifest(&device, (0..3).map(tunneled).collect(), BUDGET).unwrap().manifest;
+        let measured = fit_manifest(&device, (0..3).map(relayed).collect(), BUDGET).unwrap().manifest;
         let room = encode_manifest(&measured).len();
         let written = fit_manifest(&device, (0..3).map(pending).collect(), room).unwrap();
         assert!(written.manifest.runners.iter().all(|r| r.pending_why.is_none()), "kept a reason over budget");

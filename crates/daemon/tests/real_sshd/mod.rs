@@ -110,7 +110,7 @@ pub async fn start_with(received: Option<&str>, client_id: &str, scope: Scope) -
     // The line, from the shipped renderer. Not a string in this file: what is on
     // trial is whether OpenSSH accepts what `render` writes.
     let line =
-        fence::render(received.trim(), "Test Device", client_id, scope, Grant::FarCooler, None)
+        fence::render(received.trim(), "Test Device", client_id, scope, Grant::FarCooler)
             .expect("render a Key A line");
     // Under the runtime root, which is where an explicit FARCOOLER_HOME keeps it (ov-937).
     let authorized_keys = runtime.join("ssh").join("authorized_keys");

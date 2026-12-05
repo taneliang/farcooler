@@ -7,12 +7,11 @@
 //! when one of them is on an `authorized_keys` line of ours (a non-empty
 //! `client_id`), read fresh from the file every time, so a revoke reaches the
 //! next offer and, through the door's re-check, a session already up. A
-//! foreign line, one without a `client_id`, never admits anyone here, which is
-//! the same rule `allowlist::from_entries` applies to the tunnel.
+//! foreign line, one without a `client_id`, never admits anyone here.
 //!
-//! **Where.** sshd on loopback, at `Service::ssh_port`, exactly where the
-//! Tailcat tunnel delivers today. SSH runs inside unchanged: sshd still checks
-//! the device's key, and the browser still checks the pinned host key.
+//! **Where.** sshd on loopback, at `Service::ssh_port`. SSH runs inside
+//! unchanged: sshd still checks the device's key, and the browser still
+//! checks the pinned host key.
 //!
 //! **As whom.** The daemon token in `push.json`, the one `farcooler join`
 //! saves, read again before every dial. A runner with no pairing dials
@@ -143,7 +142,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ours = keygen(dir.path(), "ours");
         let foreign = keygen(dir.path(), "foreign");
-        let line = farcooler_fence::render(ours.trim(), "Laptop", "dev-ours", Scope::Read, Grant::FarCooler, None).unwrap();
+        let line = farcooler_fence::render(ours.trim(), "Laptop", "dev-ours", Scope::Read, Grant::FarCooler).unwrap();
         let path = dir.path().join("authorized_keys");
         std::fs::write(&path, foreign.trim()).unwrap();
         farcooler_fence::write(&path, farcooler_fence::AUTHORIZED_KEYS, std::slice::from_ref(&line), &[], Placement::Last).unwrap();

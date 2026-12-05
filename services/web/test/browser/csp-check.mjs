@@ -23,7 +23,7 @@
 // different fake camera (the passkey is carried across by the DevTools
 // WebAuthn domain, as a person's would stay in their authenticator):
 //
-// - boot (the wasm module, a node key), Make Passkey, the
+// - boot (the wasm module), Make Passkey, the
 //   enrollment screen with the passkey's sk-ecdsa line in the code, and no
 //   unsigned camera fallback;
 // - a stored code past the ceremony's window is replaced, another account's
@@ -45,10 +45,9 @@
 //   decision is answered and a note is added; an agent's pane switches between
 //   its conversation and its terminal; images attached, pasted and dropped
 //   reach the agent as one compose, and one past the limit is refused;
-// - on an authenticator with PRF (ov-779): the node key is derived from the
-//   passkey and a sealed copy reaches the relay; after the site's storage is
-//   cleared, Use Passkey brings the runners back at one touch and no
-//   ceremony, with the enrolled node key. Every step before it runs on an
+// - on an authenticator with PRF (ov-779): a sealed copy reaches the relay;
+//   after the site's storage is cleared, Use Passkey brings the runners back
+//   at one touch and no ceremony. Every step before it runs on an
 //   authenticator without PRF, which is the browser that keeps working as
 //   before;
 // - the passkey can't be used from the parent domain's other child
@@ -285,18 +284,6 @@ async function startRunner(name) {
   const runtime = join(alias ?? scratch, name === 'studio' ? 'sshd' : `sshd-${name}`, 'state')
   let core
   if (workdayRunner) {
-    const helper = join(dir, 'tunnel-helper')
-    const token = name === 'studio' ? 'test' : 'test2'
-    writeFileSync(helper, `#!/bin/sh
-key=${'\${1#--key=}'}
-while IFS= read -r line; do
-  case "$line" in
-    identity) : > "$key"; chmod 600 "$key"; echo ok ;;
-    blob) echo "ok ${token}" ;;
-    *) echo ok ;;
-  esac
-done
-`, { mode: 0o700 })
     const tmux = execFileSync('/bin/sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim()
     const inventoryUnavailable = join(dir, 'tmux-inventory-unavailable')
     // Fail only inventory reads on this disposable runner, leaving its panes
@@ -318,7 +305,7 @@ exec "$WORKDAY_REAL_TMUX" "$@"
       symlinkSync(join(dirname(workdayCli), 'farcoolerd'), join(dir, '.local', 'bin', built === 'stable' ? 'farcoolerd' : `farcoolerd-${built}`))
     }
     core = spawn(workdayRunner, [dir, runtime, keys], {
-      env: { ...process.env, FARCOOLER_TUNNEL_HELPER: helper, PATH: `${dir}:${process.env.PATH}`, ...(joining ? { FARCOOLER_FIXTURE_SSH_HOST_DIR: hostDir } : {}),
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...(joining ? { FARCOOLER_FIXTURE_SSH_HOST_DIR: hostDir } : {}),
         WORKDAY_REAL_TMUX: tmux, WORKDAY_TMUX_INVENTORY_UNAVAILABLE: inventoryUnavailable },
       stdio: ['ignore', 'pipe', 'inherit'],
     })
@@ -502,11 +489,10 @@ async function clearSite(context, page) {
   // NotSupportedError), and those hold the passkey.
 }
 
-/// ov-779: the node key survives storage eviction. On an authenticator with
-/// PRF, a fresh browser derives its node key from the passkey and the sealed
-/// copy reaches the relay; once the site's storage is cleared, Use Passkey is
-/// one touch and Connect the usual one, with no new passkey and no code, and
-/// the node key is the enrolled one.
+/// ov-779: the grants survive storage eviction. On an authenticator with
+/// PRF, the sealed copy reaches the relay; once the site's storage is
+/// cleared, Use Passkey is one touch and Connect the usual one, with no new
+/// passkey and no code.
 ///
 /// All on one launch and one authenticator. Chromium's virtual authenticator
 /// keeps a credential's PRF secret to itself: one carried to another
@@ -515,7 +501,7 @@ async function clearSite(context, page) {
 /// enrollment's runners are written into the device as a taken reply would
 /// write them, rather than relaunching for the camera, and a second browser
 /// sharing a synced passkey can't be played here: that the same PRF output
-/// derives the same node key is test/vault.test.ts's, and that a synced
+/// opens the same copy is test/vault.test.ts's, and that a synced
 /// passkey gives the same output on two devices is the passkey provider's,
 /// checked on real devices.
 /// The eviction walk's passkey, as the relay keys its copy: Sign Out must
@@ -537,12 +523,10 @@ async function evictionWalk() {
   await makePasskey(page)
   const fresh = await device(page)
   const offer = JSON.parse(fresh.offer)
-  if (!fresh.nodeDerived) failures.push('a passkey with PRF did not derive the node key')
-  if (offer.node_key !== fresh.nodePub) failures.push('the offer names a node key other than the derived one')
   // The phone's reply, taken: the runner admits the offer's key, and the
   // device keeps the runner and no offer.
   runner.enroll(offer.key_a)
-  await edit(page, { offer: null, offerShownAt: null, runners: [{ id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: 'test', why: '' }] })
+  await edit(page, { offer: null, offerShownAt: null, runners: [{ id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: '', why: '' }] })
   const before = (await device(page)).vaulted
   await page.reload()
   await connect(page)
@@ -557,9 +541,9 @@ async function evictionWalk() {
   if (!copy) failures.push('no sealed copy reached the relay')
   else {
     const clear = Buffer.from(copy.sealed, 'base64url').toString('latin1')
-    if (['studio', runner.hostKey, '"runners"', enrolled.nodePriv].some(s => clear.includes(s))) failures.push('the sealed copy holds a runner, host key or node key in the clear')
+    if (['studio', runner.hostKey, '"runners"'].some(s => clear.includes(s))) failures.push('the sealed copy holds a runner or host key in the clear')
   }
-  console.log(`csp-check: a passkey with PRF derived the node key the offer named, and its sealed copy reached the relay (${reports.vaultSaves} saves)`)
+  console.log(`csp-check: a passkey with PRF sealed its copy, which reached the relay (${reports.vaultSaves} saves)`)
 
   // A full account refuses the copy: the page says so, and the next touch
   // after there's room saves it again (ov-779 review M1, L2).
@@ -594,12 +578,11 @@ async function evictionWalk() {
   const restored = await device(page)
   if (restoring !== 1) failures.push(`restoring cost ${restoring} touches, not 1`)
   if (restored.offer || reports.registered !== registrations || !(await page.isHidden('#enroll'))) failures.push('restoring went through a ceremony')
-  if (restored.nodePriv !== enrolled.nodePriv || restored.nodePub !== enrolled.nodePub || !restored.nodeDerived) failures.push('the restored node key is not the enrolled one')
   if (restored.passkey?.id !== enrolled.passkey.id || !restored.registered) failures.push('the restored device has another passkey, or is not registered')
   await connect(page)
   // The sibling-domain step after this asks for this passkey.
   await session.passkeys.held(enrolled.passkey.id)
-  console.log(`csp-check: after the site's storage was cleared, Use Passkey cost ${restoring} touch and no ceremony, the node key was the enrolled one, and Connect opened the terminal at ${touches - at - restoring} more`)
+  console.log(`csp-check: after the site's storage was cleared, Use Passkey cost ${restoring} touch and no ceremony, and Connect opened the terminal at ${touches - at - restoring} more`)
 }
 
 /// The stored device, or an edit to it, through the page's own IndexedDB.
@@ -928,7 +911,7 @@ async function panes(page) {
 async function everyRunner(page) {
   second = await startRunner('build-box')
   second.enroll(runner.keyA())
-  const studio = { id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: 'test', why: '' }
+  const studio = { id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: '', why: '' }
   await edit(page, { runners: [studio] })
   // The previous walk may have used a different granted runner ID.
   await page.goto(origin)
@@ -938,7 +921,7 @@ async function everyRunner(page) {
   await edit(page, {
     runners: [
       studio,
-      { id: 'r2', label: 'build-box', user: me, host_key: second.hostKey, token: 'test2', why: '' },
+      { id: 'r2', label: 'build-box', user: me, host_key: second.hostKey, token: '', why: '' },
     ],
   })
   const before = touches
@@ -1002,7 +985,7 @@ async function everyRunner(page) {
 /// its builder on that card. Sandbox has no terminals. The page uses the real sshd.
 async function workspaceWalk(page) {
   writeFileSync(join(runner.dir, 'billing'), '')
-  await edit(page, { runners: [{ id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: 'test', why: '' }] })
+  await edit(page, { runners: [{ id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: '', why: '' }] })
   await page.evaluate(() => localStorage.clear())
   await page.goto(origin)
   await statusSays(page, 'Connect to studio')
@@ -1642,7 +1625,7 @@ try {
     if (made.length !== 1 || made[0].rpId !== HOST || !made[0].isResidentCredential) failures.push(`the authenticator holds ${JSON.stringify(made.map(c => [c.rpId, c.isResidentCredential]))}`)
     if (!kept.passkey || kept.ssh) failures.push('the device keeps something other than a passkey')
     if (kept.account !== 'acct-test') failures.push(`the device is kept for ${kept.account}, not the signed-in account`)
-    if (offer.channel !== built || offer.account !== 'acct-test' || offer.node_key.length !== 43) failures.push(`the offer is wrong: ${JSON.stringify(offer)}`)
+    if (offer.channel !== built || offer.account !== 'acct-test' || Object.keys(offer).some(k => k.startsWith('node'))) failures.push(`the offer is wrong: ${JSON.stringify(offer)}`)
     // Exactly one: the registration with the directory (ov-771), which proves the
     // browser holds the key. Making the passkey itself, and showing the code, cost none.
     if (touches !== 1) failures.push(`making the passkey cost ${touches} sign-ins, not the one registration`)
@@ -1670,7 +1653,7 @@ try {
     else console.log('csp-check: a stored code past its window was replaced')
 
     // Another account's device is never used: its passkey and runners go.
-    await edit(page, { account: 'acct-someone-else', runners: [{ id: 'x', label: 'theirs', user: 'u', host_key: 'SHA256:x', token: 't', why: '' }] })
+    await edit(page, { account: 'acct-someone-else', runners: [{ id: 'x', label: 'theirs', user: 'u', host_key: 'SHA256:x', token: '', why: '' }] })
     await page.reload()
     await statusSays(page, 'Make a passkey')
     kept = await device(page)
@@ -1679,7 +1662,7 @@ try {
 
     // A slice-1 device, whose key was WebCrypto Ed25519, is asked for a
     // passkey and a new enrollment, and says why.
-    await edit(page, { ssh: { slice: 1 }, runners: [{ id: 'old', label: 'old', user: 'u', host_key: 'SHA256:x', token: 't', why: '' }] })
+    await edit(page, { ssh: { slice: 1 }, runners: [{ id: 'old', label: 'old', user: 'u', host_key: 'SHA256:x', token: '', why: '' }] })
     await page.reload()
     await statusSays(page, 'now signs in to your runners with a passkey')
     kept = await device(page)
@@ -1700,7 +1683,7 @@ try {
     // it is on and counts, and at ten seconds offers a way forward, rather
     // than "Starting Far Cooler…" alone; the start then finishes behind it.
     const registered = (await device(page)).registered
-    await edit(page, { registered: null, offer: null, offerShownAt: null, runners: [{ id: 'cosmo', label: 'Cosmo', user: 'u', host_key: 'SHA256:x', token: 't', why: '' }] })
+    await edit(page, { registered: null, offer: null, offerShownAt: null, runners: [{ id: 'cosmo', label: 'Cosmo', user: 'u', host_key: 'SHA256:x', token: '', why: '' }] })
     meDelay = 13_000
     // The wasm module downloads while the account is checked, not after it
     // (ov-869). The stub relay holds the account for 13 s and serves the wasm

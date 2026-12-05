@@ -24,7 +24,7 @@ LOG = f"""\
 2026-12-03T15:21:00.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
 2026-12-03T15:40:00.0Z  INFO farcooler_transport::listener: a device session ended client={C} reason=closed cause=socket-close idle_ms=40
 2026-12-03T17:00:00.0Z  INFO farcooler_transport::listener: a device session began client={C} scope=control
-2026/12/03 14:00:00 tailcat: noise that has no ISO stamp client=nope
+2026/12/03 14:00:00 helper: noise that has no ISO stamp client=nope
 """
 
 

@@ -35,23 +35,21 @@ pub fn asking(code: &str, account: &str, own_key_line: &str) -> Result<(Offer, A
     Ok((offer, asking))
 }
 
-/// What `client.enroll` is asked for `offer`: another browser, at Control,
-/// admitted to the tunnel by its node key.
+/// What `client.enroll` is asked for `offer`: another browser, at Control.
 pub fn enroll_args(offer: &Offer) -> Value {
     json!({
         "publicKey": offer.key_a,
         "label": offer.name,
         "clientId": ceremony::client_id(&offer.key_a).unwrap_or_default(),
         "scope": "control",
-        "nodeKey": offer.node_key,
     })
 }
 
 /// The sealed reply that grants `runners` to the browser `offer` names, and
-/// the code both screens show. A runner with no tunnel token is refused: the
-/// new browser could never open it.
+/// the code both screens show. A reply granting nothing is refused: it would
+/// enroll the new browser on no runner at all.
 pub fn seal(offer: &Offer, runners: Vec<RunnerEntry>) -> Result<(String, String), CeremonyError> {
-    if runners.is_empty() || runners.iter().any(|r| matches!(&r.reach, ceremony::Reach::Tailcat { token, .. } if token.is_empty())) {
+    if runners.is_empty() {
         return Err(CeremonyError::NoTunnel);
     }
     ceremony::seal_reply(offer, &ceremony::manifest(offer, runners))

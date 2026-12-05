@@ -9,6 +9,9 @@
 //        [--dist dist] [--engines chromium,webkit,firefox]
 //        [--relayed-direct firefox] [--screenshots DIR] [--json FILE]
 //
+// --turnsrv is crates/turnsrv's binary, the local TURN server
+// (`cargo build -p farcooler-turnsrv`).
+//
 // In each engine, signed in with a passkey, a terminal and an agent's chat
 // are opened, typed into and answered, on:
 //

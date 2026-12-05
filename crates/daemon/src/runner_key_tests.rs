@@ -136,7 +136,7 @@ fn debug_names_the_fingerprint_and_nothing_secret() {
 #[test]
 fn only_a_host_admin_peer_may_have_the_box_sign() {
     let key = fixture_key();
-    // A phone with `control` asking over the tunnel is a peer with a device id.
+    // A phone with `control` asking over ssh is a peer with a device id.
     let phone = Peer { client_id: Some("phone".into()), scope: Scope::Control };
     for peer in [phone, self::peer(Scope::Read), self::peer(Scope::Control)] {
         assert!(

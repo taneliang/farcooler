@@ -105,13 +105,13 @@ public enum TeammateAccessRules {
     /// The signed `client.enroll` for one runner: the line at the access's
     /// scope, `for_teammate`, with the person and access in the same request.
     public static func arguments(
-        publicKey: String, label: String, clientId: String, nodeKey: String, teammate: TeammateChoice,
+        publicKey: String, label: String, clientId: String, teammate: TeammateChoice,
         facts: TeammateRunnerFacts?
     ) -> [String: Any] {
         let bound = bind(teammate, facts: facts)
         let viewer = (bound["access"] as? String) == PersonAccess.viewer.rawValue
         return [
-            "publicKey": publicKey, "label": label, "clientId": clientId, "nodeKey": nodeKey,
+            "publicKey": publicKey, "label": label, "clientId": clientId,
             "scope": viewer ? "read" : "control", "forTeammate": true, "teammate": bound,
         ]
     }

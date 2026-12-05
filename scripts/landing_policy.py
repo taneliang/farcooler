@@ -41,17 +41,13 @@ SCRIPT_USERS = {
     '.github/workflows/release.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/site-analytics.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/site.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
-    '.github/workflows/tunnel-e2e.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/web.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/actionlint.sh': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
     'scripts/actionlint/queue.patch': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
     'scripts/appcast-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/appcast.py': {'wire'},  # wire appcast-test.sh executes feed generation; shipping feed generation is outside gate families.
-    'scripts/build-derper.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/build-linux.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/build-mac-runner.sh': None,  # Full: release build wrapper run by canary.yml; no gate job executes it, so retain conservative fallback.
-    'scripts/build-tailcat.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/build-tunnel-helper.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/canary-baseline-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/canary-baseline.sh': {'wire'},  # wire canary-baseline-test.sh invokes it, loading proto-lint; live stamping is release automation.
     'scripts/canary-gate.py': {'wire'},  # ci.yml wire runs its self-test; the live gate is release automation reading CI status, not a platform build.
@@ -171,7 +167,6 @@ SCRIPT_USERS = {
     'scripts/mac-runner-panes.sh': {'wire'},  # Manual only, no CI caller; read-only tmux pane listing for the ov-1606 move record. Wire lints scripts.
     'scripts/mac-runner-package-test.py': None,  # Full: signed-package verifier run by ci.yml and canary.yml; retain conservative fallback.
     'scripts/mac-runner-public-keys.txt': None,  # Full: runner manifest trust anchor; retain conservative fallback.
-    'scripts/macos-bundle-native-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-entitlements-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-rust-soak-test.py': {'wire'},  # ci.yml wire invokes the controller regression tests.
     'scripts/macos-rust-soak.py': {'wire'},  # The wire regression tests import the controller; live polling runs only in Actions.
@@ -209,7 +204,7 @@ SCRIPT_USERS = {
     'scripts/release.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/rtc-cloudflare.sh': {'rust'},  # Manual only, no CI caller; signs and runs farcooler-rtc's ignored cloudflare_turn tests, which rust compiles.
     'scripts/rtc-direct.sh': {'rust'},  # Manual only, no CI caller; builds and runs farcooler-rtc's ignored direct_paths test, which rust compiles.
-    'scripts/rtc-paths.sh': {'rust'},  # Manual only, no CI caller; builds turnsrv and runs farcooler-rtc's ignored relayed_paths tests, which rust compiles.
+    'scripts/rtc-paths.sh': {'rust'},  # Manual only, no CI caller; builds farcooler-turnsrv and runs farcooler-rtc's ignored relayed_paths tests, which rust compiles.
     'scripts/rtc-runner-firewall.sh': {'rust'},  # Manual only, no CI caller; signs and runs farcooler-rtc's ignored a_signed_runner_binary test against a given farcoolerd, which rust compiles.
     'scripts/runloop-spin-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/runner-upgrade-e2e.py': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -246,8 +241,6 @@ SCRIPT_USERS = {
     'scripts/test-window-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/tmux-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-stale-sockets.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/tunnel-e2e.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/tunnel-smoke.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/version-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/version.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/visual-tokens-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
@@ -383,8 +376,7 @@ def split_quick(plans, chosen, base, step_type, *, typeshare_ready, review):
             elif job == "wire" and (first in DEFERRED_WIRE or step.name.startswith("Install typeshare")
                                     or step.name == "The generated wire types are current"):
                 later.append(step)
-            elif job in {"wire", "doc-comments"} or first in QUICK_COMMANDS.get(job, ()) or (
-                    job == "tunnel" and step.name == "Check gofmt"):
+            elif job in {"wire", "doc-comments"} or first in QUICK_COMMANDS.get(job, ()):
                 early.append(step)
             elif first == "python3 scripts/swift-build-cache.py self-test":
                 early.append(with_run(first + "\n"))

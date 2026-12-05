@@ -53,7 +53,9 @@ AAAEBLeLqOORq2dTB1vinZsxe+KfIbU+DxcQVei6HTcvIEt38sLKgjooev9gXwy3PThjIb
 h7DDD8nev+bIjsSCAucjAAAABW90aGVy
 -----END OPENSSH PRIVATE KEY-----
 ";
-pub const NODE_KEY: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+/// A browser's passkey line, as an offer names it: only a browser's offer may
+/// be granted a runner through the relay. The ceremony never signs with it.
+pub const PASSKEY_LINE: &str = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t farcooler-web";
 pub const WORKSPACE: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a1);
 pub const TERMINAL: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0001);
 

@@ -35,10 +35,9 @@ DERIVED_ENV = {
 JOB_TOOLS = {
     "wire": ["python3"], "doc-comments": ["python3"],
     "relay": ["node", "npm"], "site": ["node", "npm"],
-    "tunnel": ["go", "gofmt"],
-    "rust": ["cargo", "rustc", "cargo-nextest", "go", "git"],
+    "rust": ["cargo", "rustc", "cargo-nextest", "git"],
     "swift-tests": ["swift", "xcodebuild", "cargo", "rustc", "git"],
-    "swift": ["swift", "xcodebuild", "cargo", "rustc", "go", "git"],
+    "swift": ["swift", "xcodebuild", "cargo", "rustc", "git"],
     "web": ["node", "npm", "cargo", "rustc"],
 }
 

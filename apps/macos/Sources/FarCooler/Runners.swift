@@ -69,16 +69,11 @@ final class Runners: ObservableObject {
         all.removeAll { $0.target == trimmed(target) }
         // The `~/.ssh/config` alias goes with it, or an editor opened on some
         // future runner with the same target string is handed a name Far Cooler
-        // no longer maintains a block for. A direct runner's entry in the block is
-        // left (removing it from this list is not removing this Mac's shell
-        // access to it); a tunneled runner's is taken out below.
+        // no longer maintains a block for. The runner's entry in the block is
+        // left: removing it from this list is not removing this Mac's shell
+        // access to it.
         SshConfigAliases.forget(trimmed(target))
         save()
-        // A tunneled runner's entry in the block, and its token and host key,
-        // go with it: removing a runner in Far Cooler removes what Far Cooler
-        // wrote for it. A direct runner's entry is left, as it always was.
-        let name = trimmed(target)
-        Task { _ = await TunnelForget().forget(target: name) }
     }
 
     func record(_ probe: RunnerProbe, for target: String) {

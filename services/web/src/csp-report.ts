@@ -1,8 +1,7 @@
 /// CSP violation reports, from `report-to csp` and Firefox's `report-uri`.
 ///
 /// They are how we hear that the policy is wrong: xterm.js wanting an inline
-/// style, or a runner on a DERP map of its own whose relay the policy doesn't
-/// list. A report can carry the page's URL and a sample of the blocked code,
+/// style, or a TURN or signaling origin the policy doesn't list. A report can carry the page's URL and a sample of the blocked code,
 /// so only two things are logged: the directive, and the blocked resource's
 /// host (or the keyword the browser gave instead of a URL). Nothing else from
 /// the body, and nothing from the request.

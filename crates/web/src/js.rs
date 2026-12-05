@@ -146,8 +146,9 @@ impl Authenticate for JsAuthenticator {
     }
 }
 
-/// The SSH stream over a dialed tunnel connection the Go module handed the
-/// page: `{read() → Promise<Uint8Array | null>, write(bytes), close()}`.
+/// The SSH stream over a connection the page dialed (a WebRTC data channel to
+/// a runner, or a WebSocket to the local bridge):
+/// `{read() → Promise<Uint8Array | null>, write(bytes), close()}`.
 ///
 /// Two local tasks copy between it and one end of an in-memory pipe; russh
 /// reads and writes the other end. Either side ending ends both.
@@ -203,8 +204,8 @@ pub fn new_reply_secret() -> String {
 /// The offer this browser shows, as the JSON its QR code carries. It names the
 /// public half of `reply_secret`, so a phone can post a sealed reply.
 #[wasm_bindgen(js_name = makeOffer)]
-pub fn make_offer(name: &str, account: &str, key_a: &str, node_key: &str, reply_secret: &str) -> Result<String, JsValue> {
-    let offer = enroll::offer(name, account, key_a, node_key, reply_secret).map_err(|e| failure(e.code(), &e.to_string()))?;
+pub fn make_offer(name: &str, account: &str, key_a: &str, reply_secret: &str) -> Result<String, JsValue> {
+    let offer = enroll::offer(name, account, key_a, reply_secret).map_err(|e| failure(e.code(), &e.to_string()))?;
     Ok(farcooler_ceremony::encode_offer(&offer))
 }
 
@@ -329,13 +330,13 @@ pub fn approval_asking(code: &str, account: &str, own_key_line: &str) -> Result<
 }
 
 /// The sealed reply granting `runners` (a JSON list of `{id, label, user,
-/// host_key, token}`) to the browser `code` names, as `{sealed, compare,
-/// ceremony}`.
+/// host_key}`) to the browser `code` names, as `{sealed, compare,
+/// ceremony}`. Each is granted through the relay.
 #[wasm_bindgen(js_name = sealApproval)]
 pub fn seal_approval(code: &str, account: &str, own_key_line: &str, runners: &str) -> Result<String, JsValue> {
     let (offer, _) = crate::approve::asking(code, account, own_key_line).map_err(|e| failure(e.code(), &e.to_string()))?;
     let granted: Vec<enroll::Granted> = serde_json::from_str(runners).map_err(|e| failure("protocol", &e.to_string()))?;
-    let entries = granted.iter().map(|g| farcooler_ceremony::tunneled_runner(&g.id, &g.label, &g.user, &g.host_key, &g.token)).collect();
+    let entries = granted.iter().map(|g| farcooler_ceremony::relayed_runner(&g.id, &g.label, &g.user, &g.host_key)).collect();
     let (sealed, compare) = crate::approve::seal(&offer, entries).map_err(|e| failure(e.code(), &e.to_string()))?;
     Ok(serde_json::json!({ "sealed": sealed, "compare": compare, "ceremony": offer.ceremony }).to_string())
 }
@@ -367,19 +368,6 @@ pub fn freshness_ms() -> f64 {
 #[wasm_bindgen(js_name = offerIsStale)]
 pub fn offer_is_stale(shown_at_ms: f64) -> bool {
     enroll::offer_is_stale(shown_at_ms, js_sys::Date::now())
-}
-
-/// `nodeKeyFromSeed(seed) → {priv, pub}` as JSON, or the empty string for a
-/// seed that isn't 32 bytes: never a key from fewer bytes (`nodekey.rs`).
-#[wasm_bindgen(js_name = nodeKeyFromSeed)]
-pub fn node_key_from_seed(seed: &[u8]) -> String {
-    <[u8; 32]>::try_from(seed).map_or_else(
-        |_| String::new(),
-        |seed| {
-            let key = crate::nodekey::from_seed(seed);
-            serde_json::json!({ "priv": key.private, "pub": key.public }).to_string()
-        },
-    )
 }
 
 /// This build's CLI, as a person types it on a runner (`farcooler`, or the
@@ -418,18 +406,18 @@ pub struct WebRunner(std::rc::Rc<Runner>);
 #[wasm_bindgen]
 pub struct WebPane(std::rc::Rc<std::cell::RefCell<Pane>>);
 
-/// Keep the tab’s writer identity when its tunnel is replaced.
+/// Keep the tab’s writer identity when its connection is replaced.
 #[wasm_bindgen(js_name = newWriterKey)]
 pub fn new_writer_key() -> String {
     Uuid::new_v4().to_string()
 }
 
-/// SSH to a runner over a dialed tunnel connection, refusing any host key but
+/// SSH to a runner over a dialed data channel, refusing any host key but
 /// `host_key`, signing in with the passkey `key_a` through `assert` (one
 /// touch), and start its control session.
 ///
 /// The connection is watched from the moment it is up (ov-772):
-/// `on_lost(cause, idle_ms)` is called once if the tunnel goes quiet for
+/// `on_lost(cause, idle_ms)` is called once if the channel goes quiet for
 /// `Liveness::TUNNEL`'s allowance (nine seconds), the connection closes, or a
 /// `check` finds it dead. `cause` is `farcooler_protocol::link_ending`'s word
 /// and `idle_ms` how long nothing had arrived. Dropping the runner stops the
@@ -461,7 +449,7 @@ pub async fn connect(
 
 /// Start the control session on this computer's own core, served by
 /// `farcooler web` (ov-1471): `conn` is a WebSocket the page dialed to the
-/// bridge, shaped as a tunnel connection is, and `open()` answers a promise
+/// bridge, shaped as a data channel is, and `open()` answers a promise
 /// of another for each channel the session opens next (a pane's stream).
 /// There is no SSH and no passkey: the bridge admitted the page's session
 /// token at each WebSocket's upgrade. `on_lost` is `connect`'s.
@@ -501,10 +489,9 @@ impl WebRunner {
     }
 
     /// Add the browser `code` names to this runner: one passkey prompt that
-    /// verifies the person (`assert`, as `connect` takes it). Answers the
-    /// tunnel token the new browser dials.
+    /// verifies the person (`assert`, as `connect` takes it).
     #[wasm_bindgen(js_name = approveBrowser)]
-    pub async fn approve_browser(&self, code: String, account: String, key_a: String, host_key: String, assert: Function) -> Result<String, JsValue> {
+    pub async fn approve_browser(&self, code: String, account: String, key_a: String, host_key: String, assert: Function) -> Result<(), JsValue> {
         let runner = self.0.clone();
         let (offer, _) = crate::approve::asking(&code, &account, &key_a).map_err(|e| failure(e.code(), &e.to_string()))?;
         let mut signer = JsAuthenticator(assert);

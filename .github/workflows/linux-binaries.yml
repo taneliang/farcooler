@@ -94,8 +94,7 @@ jobs:
       # was `local`, silently, and a `local` daemon on a host writes the Local
       # channel's runtime directory. The Build step no longer uses `cross`, so
       # `$GITHUB_ENV` is now the whole mechanism. Cross.toml stays for the
-      # tunnel-less `cross` invocation `scripts/build-linux.sh` still suggests
-      # by hand.
+      # a by-hand `cross` build.
       #
       # One residual sharp edge, unchanged: version.sh answers `local` for a
       # dirty tree BEFORE it looks at FARCOOLER_CHANNEL, so anything that
@@ -120,27 +119,6 @@ jobs:
           }
           echo "channel: $channel"
           echo "FARCOOLER_CHANNEL=$channel" >> "$GITHUB_ENV"
-
-      # Go, for the tunnel helper this ships beside the daemon. Without it
-      # `scripts/build-linux.sh` refuses outright, which is the point: every
-      # Linux release before this one shipped a `farcoolerd` on the stub, so
-      # every tunnel it was asked to serve failed with `no_tailcat`.
-      #
-      # No C compiler is needed for it. The helper is built `CGO_ENABLED=0`,
-      # which is the whole reason it exists — a Go c-archive linked into a musl
-      # binary segfaults in Go's runtime startup, and a cgo-free program links
-      # no C library at all. `scripts/build-tunnel-helper.sh` carries the
-      # measurement.
-      #
-      # Pinned by `go-version-file` rather than trusted to the image, for the
-      # reason release.yml gives at its own copy of this step: an
-      # image bump that drops Go fails with an error that never mentions Go.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          # setup-go looks for go.sum at the root unless told; without this
-          # it restored nothing and built the tunnel cold every run (ov-301).
-          cache-dependency-path: crates/tailcat/go/go.sum
 
       # The musl cross-compiler, under the exact name `.cargo/config.toml`
       # already spells as the Rust linker for this target.
@@ -176,24 +154,10 @@ jobs:
           sudo ln -sf "/opt/musl-cross/$TRIPLE/bin/$TRIPLE-gcc" "/usr/local/bin/$CC_NAME"
           "$CC_NAME" --version | head -1
 
-      # The script, CALLED — not restated.
-      #
-      # This step used to be an inline `cross build`, under a comment claiming
-      # it was "the same invocation `scripts/build-linux.sh` makes". Somebody
-      # wrote that comment precisely because they foresaw the divergence, and
-      # it silently became false anyway: the script grew a tunnel, this step
-      # did not, and every Linux release shipped a daemon that answered every
-      # tunnel with `no_tailcat`. A comment cannot hold two implementations
-      # together. One implementation can, and this is now a fact rather than a
-      # claim.
-      #
-      # `cross` went with it, and that is not a regression. The script says at
-      # length why it needs a native target: it produces a THREE-binary layout
-      # and a container can produce two of them, so a `cross` build would tar
-      # up a runner that cannot serve a tunnel. The rustup target above and the
-      # musl cross-compiler are what replace it — the same two things a laptop
-      # needs, which is what makes this job's output and a laptop's the same
-      # binaries.
+      # The script, CALLED — not restated, so this job's output and a
+      # laptop's are the same binaries. The rustup target above and the musl
+      # cross-compiler are what replace `cross`: the same two things a laptop
+      # needs.
       #
       # musl, statically linked, for the reason the script explains: a glibc
       # build made on one distribution refuses to start on an older one, and
@@ -202,54 +166,11 @@ jobs:
       - name: Build
         run: scripts/build-linux.sh ${{ matrix.arch }}
 
-      # Before packaging, so a daemon that serves no tunnel never becomes an
-      # artifact somebody installs.
-      #
-      # Two checks, because only one of them is possible on both arms. This
-      # runner is x86_64 Linux, so the x86_64 pair can simply be RUN, and
-      # running them is the only check here that is not a proxy —
-      # `scripts/tunnel-smoke.sh` explains what it sets up and why. It covers
-      # the helper too: a `farcoolerd` that cannot find or start
-      # `farcooler-tunnel` answers `no_tailcat`, which is what that script
-      # fails on.
-      #
-      # The aarch64 pair cannot be executed on this host at all, so it gets the
-      # strongest proxy available: the helper must be present, and it must be
-      # an aarch64 binary rather than a copy of the host's. Said plainly rather
-      # than skipped — aarch64 is the arch whose toolchain Ubuntu does not
-      # provide and therefore the one most likely to quietly fall back.
-      - name: Check the tunnel is there
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          out="dist/$ARCH-linux"
-          test -x "$out/farcooler-tunnel" || {
-            echo "no farcooler-tunnel in $out: this daemon can serve no tunnel" >&2
-            exit 1
-          }
-          file "$out/farcooler-tunnel"
-          case "$ARCH" in
-            x86_64)  want='x86-64' ;;
-            aarch64) want='ARM aarch64' ;;
-          esac
-          # Not `file ... | grep -q`: under pipefail, grep -q can exit before
-          # `file` finishes writing, and the SIGPIPE fails the pipe (SC2337).
-          grep -q "$want" <<<"$(file "$out/farcooler-tunnel")" || {
-            echo "farcooler-tunnel is not $ARCH; the cross-compile did not take" >&2
-            exit 1
-          }
-          if [ "$ARCH" = x86_64 ]; then
-            scripts/tunnel-smoke.sh "$out/farcoolerd"
-          else
-            echo "aarch64 cannot be executed on an x86_64 runner; the architecture check above is the proof available here"
-          fi
-
       # The same layout `farcooler host install` looks for, so a downloaded
       # tarball unpacks straight into the path the installer already reads.
       #
-      # No copying out of `target/` any more: `build-linux.sh` already wrote
-      # all three binaries into `dist/<arch>-linux`, which IS that layout. This
+      # No copying out of `target/`: `build-linux.sh` already wrote
+      # the binaries into `dist/<arch>-linux`, which IS that layout. This
       # step only has to tar it.
       - name: Package
         run: tar -czf "farcooler-$(scripts/version.sh)-${{ matrix.arch }}-linux.tar.gz" -C dist "${{ matrix.arch }}-linux"

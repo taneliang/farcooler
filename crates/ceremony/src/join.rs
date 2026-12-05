@@ -16,30 +16,34 @@ use super::{CeremonyError, Offer, Reach, RunnerEntry, VERSION, accept_offer, cli
 
 /// A browser's offer: the only kind a runner's `join` command and a browser's
 /// approval act on. A passkey as Key A and no Key B (a browser never gets a
-/// shell), a node key to reach the runner through the tunnel, and a key the
-/// reply is sealed to.
+/// shell), and a key the reply is sealed to.
 pub fn accept_browser_offer(encoded: &str, expecting_account: &str) -> Result<Offer, CeremonyError> {
     browser(accept_offer(encoded.trim(), expecting_account)?)
 }
 
 fn browser(offer: Offer) -> Result<Offer, CeremonyError> {
-    let passkey = offer.key_a.starts_with("sk-ecdsa-sha2-nistp256@openssh.com ");
-    if !passkey || offer.key_b.is_some() || offer.node_key.is_empty() || offer.reply_key.is_none() || client_id(&offer.key_a).is_none() {
+    if !is_a_browser(&offer) || offer.key_b.is_some() || offer.reply_key.is_none() || client_id(&offer.key_a).is_none() {
         return Err(CeremonyError::NotABrowser);
     }
     Ok(offer)
 }
 
-/// A runner as a browser's reply grants it: reached through the tunnel at
-/// `token`, and held to `host_key`.
-pub fn tunneled_runner(id: &str, label: &str, user: &str, host_key: &str, token: &str) -> RunnerEntry {
+/// Whether an offer's Key A is a passkey, which only a browser shows: the one
+/// kind of device that reaches a runner through the relay.
+pub(crate) fn is_a_browser(offer: &Offer) -> bool {
+    offer.key_a.starts_with("sk-ecdsa-sha2-nistp256@openssh.com ")
+}
+
+/// A runner as a browser's reply grants it: reached through the relay, and
+/// held to `host_key`.
+pub fn relayed_runner(id: &str, label: &str, user: &str, host_key: &str) -> RunnerEntry {
     RunnerEntry {
         id: id.to_string(),
         label: label.to_string(),
         alias: label.to_string(),
         user: user.to_string(),
         host_key: host_key.to_string(),
-        reach: Reach::Tailcat { token: token.to_string(), client_key: String::new() },
+        reach: Reach::Relay,
         alternative: None,
         pending: false,
         pending_why: None,
@@ -106,12 +110,10 @@ mod tests {
 
     const PASSKEY: &str = "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t farcooler-web";
     const ED25519: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR phone";
-    const NODE: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     const TICKET: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
     fn offer(key: &str) -> Offer {
         Offer {
-            node_key: NODE.into(),
             reply_key: Some(ReplyKey::generate().public().to_string()),
             ..crate::offer("Chrome on Mac", "acct", key, None)
         }
@@ -139,7 +141,6 @@ mod tests {
         for (what, bad) in [
             ("a phone's key", offer(ED25519)),
             ("a Mac's second key", Offer { key_b: Some(ED25519.into()), ..offer(PASSKEY) }),
-            ("no node key", Offer { node_key: String::new(), ..offer(PASSKEY) }),
             ("no reply key", Offer { reply_key: None, ..offer(PASSKEY) }),
         ] {
             assert_eq!(accept_browser_offer(&encode_offer(&bad), "acct"), Err(CeremonyError::NotABrowser), "{what}");

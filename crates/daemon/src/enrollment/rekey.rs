@@ -3,8 +3,8 @@
 //! This is the runner half of a phone's "Make a New Key". The phone made a new
 //! Key A, and it reaches this runner with the old one. It asks here for its
 //! line to carry the new key instead. Nothing else about the line changes:
-//! scope, label, node key, the restricted shape and the client id all come
-//! back as they were.
+//! scope, label, the restricted shape and the client id all come back as
+//! they were.
 //!
 //! **The client id stays** (fix round 1, H1). This runner knows who a device
 //! is by that id: a member's (`member_devices`), a removed member's
@@ -17,9 +17,9 @@
 //! ## Who may be lying, and what this doesn't depend on
 //!
 //! - **The request.** The line rewritten is the one the CONNECTION
-//!   authenticated as (`peer.client_id`), never one the request names, the
-//!   same rule `set_node_key` follows. So a device can't touch another
-//!   device's line, widen its own scope, or give itself a shell.
+//!   authenticated as (`peer.client_id`), never one the request names. So a
+//!   device can't touch another device's line, widen its own scope, or give
+//!   itself a shell.
 //! - **Whoever holds the old key.** They could already use the line, and moving
 //!   it to a key they hold grants nothing more. The new key must sign
 //!   `fence::rekey_statement` over the old line's fingerprint, as this runner
@@ -117,7 +117,7 @@ pub(super) fn rewrite(
         return Err(Refusal(DomainError::InvalidArgument { what: "client_id" }));
     }
     // A scope this build can't read would render as host_admin, so a rewrite
-    // would promote it. Leave such a line alone, as `with_node_key` does.
+    // would promote it. Leave such a line alone, as `without_node_key` does.
     if matches!(old.scope, Scope::Unspecified) {
         return Err(Refusal(DomainError::InvalidArgument { what: "scope" }));
     }
@@ -157,9 +157,8 @@ pub(super) fn rewrite(
     // so nothing is spliced. The name is the one the old line's comment
     // carries, unwrapped, so Settings shows the same device.
     let name = fence::device_name(&old.label).unwrap_or("device");
-    let node = (!old.node_key.is_empty()).then_some(old.node_key.as_str());
     // The caller's own id, never the request's (H1).
-    let line = fence::render(&request.public_key, name, old_id, old.scope, fence::Grant::FarCooler, node)
+    let line = fence::render(&request.public_key, name, old_id, old.scope, fence::Grant::FarCooler)
         .map_err(|r| Refusal(refused(r)))?;
     let entry = read_back(&line).ok_or(Refusal(DomainError::OperationFailed))?;
     Ok((rebuilt(entries, old_id, Some(line)), Entry { account: old.account.clone(), ..entry }))

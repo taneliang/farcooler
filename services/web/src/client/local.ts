@@ -164,7 +164,7 @@ export function localSessionFor(label: string, open: () => Promise<RunnerConn>):
     connected() {},
   } as unknown as RunnerDialer
   return {
-    device: { account: 'local', nodePriv: '', nodePub: '', runners: [runner] },
+    device: { account: 'local', runners: [runner] },
     keyLine: '',
     email: '',
     user: new Uint8Array(),

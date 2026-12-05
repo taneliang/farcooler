@@ -56,10 +56,10 @@ async fn runtime_selection_private_fence_migration_caps_allowlist_and_revoke() {
     let (_dir, root) = private_root();
     let selected = paths::RuntimeSelection::from_override(farcooler_protocol::CHANNEL, Some(root.clone().into_os_string())).unwrap();
     let service = Arc::new(Service::open_selected(&selected).await.unwrap());
-    // Synthetic public keys, no enrollment/tunnel/provider entry point.
+    // Synthetic public keys, no enrollment/provider entry point.
     let lines = [(1, "reader", Scope::Read), (2, "control", Scope::Control)].map(|(n, id, scope)| {
         let key = ssh_key::PublicKey::new(KeyData::Ed25519(Ed25519PublicKey([n; 32])), "fixture").to_openssh().unwrap();
-        fence::render(&key, "fixture", id, scope, fence::Grant::FarCooler, None).unwrap()
+        fence::render(&key, "fixture", id, scope, fence::Grant::FarCooler).unwrap()
     });
     fence::write(service.authorized_keys(), fence::AUTHORIZED_KEYS, &lines, &[], fence::Placement::Last).unwrap();
     crate::access_migration::migrate_at_start(&service).await;
@@ -68,13 +68,11 @@ async fn runtime_selection_private_fence_migration_caps_allowlist_and_revoke() {
     assert_eq!(entries.iter().map(|e| e.scope).collect::<Vec<_>>(), vec![Scope::Read, Scope::Control]);
     let access = service.store.stored_access().unwrap();
     assert_eq!(access.caps.iter().find(|(id, _)| id == "reader").map(|(_, cap)| *cap), Some(farcooler_store::access::Cap::Viewer));
-    assert!(crate::allowlist::from_entries(&entries).is_none(), "no node keys must admit nobody");
     let session = service.sessions().open(Some("reader".into()));
-    assert_eq!(crate::enrollment::revoke_many(&service, vec!["reader".into()], |_| true, false).await.unwrap(), vec!["reader"]);
+    assert_eq!(crate::enrollment::revoke_many(&service, vec!["reader".into()], |_| true).await.unwrap(), vec!["reader"]);
     assert!(session.is_closed());
     let entries = fence::read(service.authorized_keys(), fence::AUTHORIZED_KEYS).unwrap();
     assert_eq!(entries.iter().map(|e| e.client_id.as_str()).collect::<Vec<_>>(), vec!["control"]);
-    assert!(!service.tailcat_key().exists(), "no tunnel identity generated");
     drop(service);
     std::fs::remove_dir_all(root).unwrap();
 }

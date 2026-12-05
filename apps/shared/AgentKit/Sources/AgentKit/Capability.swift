@@ -18,7 +18,6 @@ public enum Capability: String, CaseIterable, Sendable {
     case enrollment = "enrollment"
     case watching = "watching"
     case terminalStream = "terminal_stream"
-    case tunnel = "tunnel"
     case worktreeOrder = "workspace_order"
     case tasks = "tasks"
     case launchPrompt = "launch_prompt"

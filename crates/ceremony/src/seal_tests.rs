@@ -361,5 +361,5 @@ fn the_relays_fixture_has_a_known_code() {
     let key = ReplyKey::from_secret(&f.secret).unwrap();
     let (opened, code) = open_reply(&f.sealed, &key, &f.offer).unwrap();
     assert_eq!(opened, f.manifest);
-    assert_eq!(code, "ZQ3YER");
+    assert_eq!(code, "A5P72A");
 }

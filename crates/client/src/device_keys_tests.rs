@@ -39,7 +39,7 @@ fn a_registration_matches_the_relays_fixture() {
     assert_eq!(made.proof_a, f["proof"].as_str().unwrap());
     let fingerprint = crate::ceremony::fingerprint(&made.key_a).unwrap();
     assert_eq!(
-        register_statement(f["account"].as_str().unwrap(), f["challenge"].as_str().unwrap(), &fingerprint, None, None),
+        register_statement(f["account"].as_str().unwrap(), f["challenge"].as_str().unwrap(), &fingerprint, None),
         f["statement"].as_str().unwrap()
     );
 }
@@ -53,10 +53,10 @@ fn a_registration_is_signed_by_key_a_over_the_statement() {
     let public = PublicKey::from_openssh(&made.key_a).unwrap();
     let signature = SshSig::from_pem(&made.proof_a).unwrap();
     let fingerprint = public.fingerprint(HashAlg::Sha256).to_string();
-    let statement = register_statement("user_01ALICE", CHALLENGE, &fingerprint, None, None);
+    let statement = register_statement("user_01ALICE", CHALLENGE, &fingerprint, None);
     public.verify(REGISTER_NAMESPACE, statement.as_bytes(), &signature).expect("verifies");
     assert!(public.verify(CERTIFY_NAMESPACE, statement.as_bytes(), &signature).is_err());
-    let other = register_statement("user_01BOB", CHALLENGE, &fingerprint, None, None);
+    let other = register_statement("user_01BOB", CHALLENGE, &fingerprint, None);
     assert!(public.verify(REGISTER_NAMESPACE, other.as_bytes(), &signature).is_err());
 }
 
@@ -104,31 +104,14 @@ fn only_an_ed25519_private_key_signs() {
     );
 }
 
-/// A certificate is what the relay's tests verify, and covers the keys it was
-/// handed, by fingerprint.
-#[test]
-fn a_certificate_matches_the_relays_fixture() {
-    let f = &fixture()["certificate"];
-    let made = certificate(
-        &key_from(f["voucherSeedHex"].as_str().unwrap()),
-        f["account"].as_str().unwrap(),
-        f["keyA"].as_str().unwrap(),
-        None,
-        f["node"].as_str(),
-    )
-    .unwrap();
-    assert_eq!(made, f["certificate"].as_str().unwrap());
-}
-
 #[test]
 fn a_certificate_refuses_what_it_cannot_name() {
     let voucher = random_key();
     let other = PrivateKey::from_openssh(random_key()).unwrap().public_key().to_openssh().unwrap();
-    assert_eq!(certificate(&voucher, "user_01ALICE", "junk", None, None), Err(DeviceKeyError::Key));
-    assert_eq!(certificate(&voucher, "user_01ALICE", &other, Some(&other), None), Err(DeviceKeyError::Key));
-    assert_eq!(certificate(&voucher, "user_01ALICE", &other, None, Some("nodekey:XY")), Err(DeviceKeyError::Node));
-    assert_eq!(certificate(&voucher, "bad account", &other, None, None), Err(DeviceKeyError::Account));
-    assert!(certificate(&voucher, "user_01ALICE", &other, None, None).is_ok());
+    assert_eq!(certificate(&voucher, "user_01ALICE", "junk", None), Err(DeviceKeyError::Key));
+    assert_eq!(certificate(&voucher, "user_01ALICE", &other, Some(&other)), Err(DeviceKeyError::Key));
+    assert_eq!(certificate(&voucher, "bad account", &other, None), Err(DeviceKeyError::Account));
+    assert!(certificate(&voucher, "user_01ALICE", &other, None).is_ok());
 }
 
 /// What the ceremony signs for a scanned code (ov-550) is what the relay's
@@ -145,7 +128,7 @@ fn a_scanned_certificate_matches_the_relays_fixture() {
     .unwrap();
     assert_eq!(made, f["certificate"].as_str().unwrap());
     let fingerprint = crate::ceremony::fingerprint(f["keyA"].as_str().unwrap()).unwrap();
-    assert_eq!(certify_statement(f["account"].as_str().unwrap(), &fingerprint, None, None), f["statement"].as_str().unwrap());
+    assert_eq!(certify_statement(f["account"].as_str().unwrap(), &fingerprint, None), f["statement"].as_str().unwrap());
 }
 
 /// A code carrying this device's own key is not another device, with or
@@ -163,7 +146,7 @@ fn a_device_never_certifies_itself() {
     let signature = SshSig::from_pem(&made).unwrap();
     PublicKey::from_openssh(&own)
         .unwrap()
-        .verify(CERTIFY_NAMESPACE, certify_statement("user_01ALICE", &fingerprint, None, None).as_bytes(), &signature)
+        .verify(CERTIFY_NAMESPACE, certify_statement("user_01ALICE", &fingerprint, None).as_bytes(), &signature)
         .expect("signed by the voucher over Key A alone");
 }
 
@@ -224,7 +207,7 @@ fn a_certificate_covers_a_passkey_for_the_app_host_alone() {
     let fingerprint = crate::ceremony::fingerprint(&browser).expect("a passkey has a fingerprint");
     PublicKey::from_openssh(&own)
         .unwrap()
-        .verify(CERTIFY_NAMESPACE, certify_statement("user_01ALICE", &fingerprint, None, None).as_bytes(), &SshSig::from_pem(&made).unwrap())
+        .verify(CERTIFY_NAMESPACE, certify_statement("user_01ALICE", &fingerprint, None).as_bytes(), &SshSig::from_pem(&made).unwrap())
         .expect("signed over the passkey's fingerprint");
 
     assert_eq!(certificate_for_scanned(&voucher, "user_01ALICE", &passkey("farcooler.com")), Err(DeviceKeyError::Key));
@@ -236,7 +219,7 @@ fn a_certificate_covers_a_passkey_for_the_app_host_alone() {
     let plain = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU=";
     assert_eq!(certificate_for_scanned(&voucher, "user_01ALICE", plain), Err(DeviceKeyError::Key));
     let other = PrivateKey::from_openssh(random_key()).unwrap().public_key().to_openssh().unwrap();
-    assert_eq!(certificate(&voucher, "user_01ALICE", &other, Some(&browser), None), Err(DeviceKeyError::Key));
+    assert_eq!(certificate(&voucher, "user_01ALICE", &other, Some(&browser)), Err(DeviceKeyError::Key));
 }
 
 /// The ceremony names a passkey device the way it names any other: one
@@ -248,6 +231,6 @@ fn the_ceremony_names_a_passkey_device() {
     assert!(fingerprint.starts_with("SHA256:"), "{fingerprint}");
     let id = crate::ceremony::client_id(&browser).expect("a client id");
     let scope = farcooler_protocol::v1::Scope::Control;
-    farcooler_fence::render(&browser, "Browser", &id, scope, farcooler_fence::Grant::FarCooler, None)
+    farcooler_fence::render(&browser, "Browser", &id, scope, farcooler_fence::Grant::FarCooler)
         .unwrap_or_else(|r| panic!("{id}: {r:?}"));
 }

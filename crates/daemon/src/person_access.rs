@@ -598,7 +598,7 @@ pub async fn socket_person_only(svc: &Service, peer: &Peer, caller_pid: Option<i
 /// A device named from a pane is no device (ov-1288). Any local process may
 /// write a preamble naming a device this runner knows (`admit_preamble` refuses
 /// only unknown ones), and every device RPC (`client.rekey`,
-/// `client.set_node_key`, `client.set_step_up_key`, `approval.deny`,
+/// `client.set_step_up_key`, `approval.deny`,
 /// `ceremony.authority`) then acts as that device. One check, before dispatch:
 /// a local caller naming a device has to be a person (a phone relayed through
 /// root's `sshd`, the Mac app), by the walk `refuse_admin_from_pane` makes. A

@@ -7,10 +7,9 @@
 //! leave a key that still logs in, with nothing to retry it: the device is
 //! off the list, so the same `member.set` again releases nothing new. The
 //! sweep is that retry. It runs at the end of every `member.set` and
-//! `member.remove`, and once when the daemon starts, before its tunnel, and
-//! needs no record of its own: what it must cut off is what
-//! `Store::released_to_sweep` names. Every device it revokes goes in one
-//! write, with one tunnel rebuild at most.
+//! `member.remove`, and once when the daemon starts, and needs no record of
+//! its own: what it must cut off is what `Store::released_to_sweep` names.
+//! Every device it revokes goes in one write.
 //!
 //! It never touches a device that isn't released, and it leaves alone one a
 //! member's device enrolled that's waiting on its first binding (ov-719):
@@ -35,14 +34,10 @@ pub struct Swept {
 }
 
 /// Revoke every released device that still has a line, all in one write
-/// with one tunnel rebuild at most (`enrollment::revoke_many`), and close the
+/// (`enrollment::revoke_many`), and close the
 /// open sessions of every one that has none. `Err` only when the store or
 /// `authorized_keys` can't be read, so nothing was tried.
 pub async fn sweep(svc: &Service) -> Result<Swept> {
-    sweep_with(svc, true).await
-}
-
-async fn sweep_with(svc: &Service, rebuild_tunnel: bool) -> Result<Swept> {
     let mut swept = Swept::default();
     let candidates = svc.store.released_to_sweep()?;
     if candidates.is_empty() {
@@ -65,7 +60,7 @@ async fn sweep_with(svc: &Service, rebuild_tunnel: bool) -> Result<Swept> {
     // list above was read is someone's, and kept.
     let store = svc.store.clone();
     let still = move |device: &str| store.device_released(device).unwrap_or(false) && store.member_of_device(device).is_ok_and(|m| m.is_none());
-    match crate::enrollment::revoke_many(svc, with_line.clone(), still, rebuild_tunnel).await {
+    match crate::enrollment::revoke_many(svc, with_line.clone(), still).await {
         Ok(revoked) => swept.revoked = revoked,
         Err(err) => {
             tracing::error!(?err, count = with_line.len(), "revoking released devices failed; the next sweep tries again");
@@ -75,17 +70,14 @@ async fn sweep_with(svc: &Service, rebuild_tunnel: bool) -> Result<Swept> {
     Ok(swept)
 }
 
-/// The sweep when the daemon starts, before its tunnel does (`main.rs`):
-/// what a failed revoke left before a restart is taken out of the file the
-/// first tunnel is built from, so that tunnel never admits a swept device's
-/// node key. Nothing to rebuild, so it's one store read and one file write at
-/// most. Each revocation goes to the people log as the runner's own.
+/// The sweep when the daemon starts (`main.rs`): what a failed revoke left
+/// before a restart is taken out of the file before the web door admits
+/// anyone from it. One store read and one file write at most. Each
+/// revocation goes to the people log as the runner's own.
 ///
 /// Waited for [`START_LIMIT`] at most: the write takes the fence's lock,
 /// which has no timeout, and something else holding it must not keep the
-/// daemon from starting. Past that the sweep goes on in the background, and
-/// rebuilds the tunnel once it lands, since the tunnel may have started from
-/// the file before it.
+/// daemon from starting. Past that the sweep goes on in the background.
 pub async fn sweep_at_start(svc: &Arc<Service>) {
     sweep_at_start_within(svc, START_LIMIT).await;
 }
@@ -95,24 +87,23 @@ pub const START_LIMIT: Duration = Duration::from_secs(10);
 
 /// [`sweep_at_start`], waiting `limit` at most.
 pub async fn sweep_at_start_within(svc: &Arc<Service>, limit: Duration) {
-    let sweeping = svc.clone();
-    let mut sweep = Box::pin(async move { sweep_with(&sweeping, false).await });
-    match tokio::time::timeout(limit, &mut sweep).await {
-        Ok(swept) => record_start(svc, swept, false).await,
+    let service = svc.clone();
+    let mut sweeping = Box::pin(async move { sweep(&service).await });
+    match tokio::time::timeout(limit, &mut sweeping).await {
+        Ok(swept) => record_start(svc, swept),
         Err(_) => {
             tracing::warn!(?limit, "the released devices' sweep is waiting on the fence's lock; starting without it");
             let svc = svc.clone();
             tokio::spawn(async move {
-                let swept = sweep.await;
-                record_start(&svc, swept, true).await;
+                let swept = sweeping.await;
+                record_start(&svc, swept);
             });
         }
     }
 }
 
-/// Log what a start sweep did, and rebuild the tunnel when it revoked
-/// something after the tunnel may have started (`late`).
-async fn record_start(svc: &Service, swept: Result<Swept>, late: bool) {
+/// Log what a start sweep did.
+fn record_start(svc: &Service, swept: Result<Swept>) {
     let swept = match swept {
         Ok(swept) => swept,
         Err(err) => {
@@ -126,10 +117,6 @@ async fn record_start(svc: &Service, swept: Result<Swept>, late: bool) {
     }
     for (device, _) in &swept.failed {
         record(svc, RUNNER, device, "revoke_failed");
-    }
-    if late && !swept.revoked.is_empty() {
-        let outcome = crate::allowlist::start_tunnel(svc).await;
-        tracing::info!(?outcome, "made this runner's tunnel match the file a late start sweep wrote");
     }
 }
 

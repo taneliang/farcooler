@@ -93,10 +93,9 @@ public enum LinkRevival {
             // Only a dial that set out before the app went away, and has had
             // the probe's deadline: it may be stuck on a route the suspension
             // broke, and a direct TCP dial has no timeout of its own but the
-            // OS's minute. One begun since, however slow (a first connect over
-            // DERP takes 3 to 8 s), is left to finish: restarting it on every
-            // return would keep a person who keeps switching apps from ever
-            // connecting.
+            // OS's minute. One begun since, however slow, is left to finish:
+            // restarting it on every return would keep a person who keeps
+            // switching apps from ever connecting.
             guard beganBeforeLeaving, age >= probeDeadline else { return .left }
             dialNow(.restartedDial)
             return .restartedDial

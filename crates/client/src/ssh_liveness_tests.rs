@@ -162,7 +162,6 @@ async fn connected(reach: Reach) -> (Session, Arc<Wire>) {
         private_key: random_key().to_openssh(LineEnding::LF).expect("encode").to_string(),
         passphrase: None,
         host_key: HostKeyPolicy::Accept,
-        derp_map: String::new(),
     };
     let valve = Valve { inner: client_end, wire: Arc::clone(&wire) };
     let session = match Session::open_over(&destination, valve).await {
@@ -174,8 +173,10 @@ async fn connected(reach: Reach) -> (Session, Arc<Wire>) {
     (session, wire)
 }
 
+/// A stream inside another transport. `Relay` rather than `Pipe` because the
+/// pipe is macOS-only, and both read `Liveness::TUNNEL`.
 fn tunnel() -> Reach {
-    Reach::Tailcat { token: "tc-x".into(), client_key: String::new() }
+    Reach::Relay
 }
 
 fn direct() -> Reach {

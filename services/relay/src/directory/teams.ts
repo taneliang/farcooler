@@ -22,7 +22,7 @@ export async function me(request: Request, env: Env): Promise<Response> {
        WHERE m.account_id = ? ORDER BY t.personal_of IS NULL, t.name`,
     ).bind(account),
     env.DB.prepare(
-      `SELECT id, label, key_a, key_a_fingerprint, key_b, key_b_fingerprint, node_key, state, created_at, revoked_at, trusted_at
+      `SELECT id, label, key_a, key_a_fingerprint, key_b, key_b_fingerprint, state, created_at, revoked_at, trusted_at
        FROM device_keys WHERE account_id = ? ORDER BY created_at`,
     ).bind(account),
   ])
@@ -42,7 +42,6 @@ export async function me(request: Request, env: Env): Promise<Response> {
       keyAFingerprint: d.key_a_fingerprint,
       keyB: d.key_b,
       keyBFingerprint: d.key_b_fingerprint,
-      nodeKey: d.node_key,
       // `trusted` or `revoked`: signing in is a device's whole standing on
       // the account (ov-1601). A row from before then that still says
       // `pending` or `certified` is on the account like any other.

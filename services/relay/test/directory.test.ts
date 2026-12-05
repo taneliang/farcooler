@@ -1033,11 +1033,22 @@ describe('devices', () => {
     expect((await registerDevice('bob', { keyA: await makeKey(), keyB: shared.keyA })).body).toEqual({ error: 'claimed' })
   })
 
-  /// A node key can't sign, so anyone who has seen yours could claim it: it
-  /// must never stop your device registering (review S5).
-  it("don't let an unproven node key block anyone's device", async () => {
+  /// An older client still sends a `nodeKey` (and signs over it): the relay
+  /// accepts the registration and keeps and returns none of it.
+  it('ignore a nodeKey from an older client, storing and returning none', async () => {
     const node = `nodekey:${'cd'.repeat(32)}`
-    await registerDevice('mallory', { keyA: await makeKey(), node })
+    const laptop = { keyA: await makeKey(), node }
+    const registered = await registerDevice('mallory', laptop)
+    expect(registered.status).toBe(200)
+    expect(registered.body.state).toBe('trusted')
+    expect(await env.DB.prepare(`SELECT node_key FROM device_keys WHERE id = ?`).bind(registered.body.device).first()).toEqual({ node_key: null })
+    const listed = (await as('mallory', 'me')).body.devices
+    expect(listed).toHaveLength(1)
+    expect(listed[0]).not.toHaveProperty('nodeKey')
+    // Signing in again with a different one changes nothing and is no error.
+    const again = await registerDevice('mallory', { ...laptop, node: `nodekey:${'ef'.repeat(32)}` })
+    expect(again.body).toEqual({ device: registered.body.device, state: 'trusted' })
+    // Someone else registering with the same one is not blocked.
     expect((await registerDevice('bob', { keyA: await makeKey(), node })).body.state).toBe('trusted')
   })
 
@@ -1057,21 +1068,6 @@ describe('devices', () => {
     const bom = new Uint8Array([0, 0, 0, 14, 0xef, 0xbb, 0xbf, ...blob.subarray(4)])
     const line = `ssh-ed25519 ${btoa(String.fromCharCode(...bom))}`
     expect((await registerDevice('alice', phone, { keyA: line })).body).toEqual({ error: 'keyA' })
-  })
-
-  it('keep a device on the account when its node key changes, and record the change', async () => {
-    const laptop = { keyA: await makeKey(), node: `nodekey:${'aa'.repeat(32)}` }
-    const id = (await registerDevice('alice', laptop)).body.device
-    const moved = await registerDevice('alice', { ...laptop, node: `nodekey:${'bb'.repeat(32)}` })
-    expect(moved.body).toEqual({ device: id, state: 'trusted' })
-    expect(await env.DB.prepare(`SELECT node_key, state FROM device_keys WHERE id = ?`).bind(id).first()).toEqual({
-      node_key: `nodekey:${'bb'.repeat(32)}`,
-      state: 'trusted',
-    })
-    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit WHERE action = 'device.node_changed'`).first()).toEqual({ n: 1 })
-    // The same node key again changes nothing.
-    await registerDevice('alice', { ...laptop, node: `nodekey:${'bb'.repeat(32)}` })
-    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit WHERE action = 'device.node_changed'`).first()).toEqual({ n: 1 })
   })
 
   it('answer the same device when it registers again', async () => {
@@ -1151,7 +1147,7 @@ describe('devices', () => {
     const phone = { keyA: await makeKey() }
     const id = (await registerDevice('alice', phone)).body.device
     const result = await racing(
-      /SET node_key = \?1, state = 'trusted'/,
+      /SET state = 'trusted'/,
       async () => {
         expect((await as('alice', 'devices/revoke', { device: id })).body).toEqual({ ok: true })
       },

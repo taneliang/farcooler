@@ -370,8 +370,6 @@ fn destination(runner: &Runner, key: &Path) -> Destination {
         // A throwaway host key on a throwaway port. Pinning it would mean
         // reading it back out of a directory this test is about to delete.
         host_key: HostKeyPolicy::Accept,
-        // A direct runner reaches no rendezvous at all.
-        derp_map: String::new(),
     }
 }
 
@@ -557,7 +555,6 @@ async fn start() -> Runner {
         "phone-7",
         Scope::Control,
         Grant::FarCooler,
-        None,
     )
     .expect("render a Key A line");
     let plain = fence::render(
@@ -566,7 +563,6 @@ async fn start() -> Runner {
         "mac-1",
         Scope::HostAdmin,
         Grant::Shell,
-        None,
     )
     .expect("render a Key B line");
 

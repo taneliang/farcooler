@@ -95,9 +95,6 @@ enum Entry {
         // it. See `CLI.warmSearchPath` — it returns immediately and resolves
         // on its own thread, so this costs nothing here.
         CLI.warmSearchPath()
-        // A tunneled runner's `ProxyCommand` names this link; keep it pointing
-        // at the app that is running.
-        StableCLI.refreshIfPresent()
         // The Plan's view is the Rust core's; AgentKit reaches it through this.
         PlanViewBridge.install()
         if let path = ProcessInfo.processInfo.environment["FARCOOLER_RENDER_PROBE"] {

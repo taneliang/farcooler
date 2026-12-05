@@ -23,8 +23,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-#[cfg(feature = "native")]
-use farcooler_tailcat::TunnelError;
 use russh::client::{Handle, Handler, Msg};
 #[cfg(feature = "native")]
 use russh::client::{self, Config};
@@ -59,24 +57,15 @@ pub enum SshError {
     HostKeyUnknown { host: String, fingerprint: String },
     #[error("the remote command could not be started: {0}")]
     Exec(String),
-    /// The tunnel never opened. `code` is the stable word from
-    /// `farcooler_tailcat::TunnelError::code`, which the apps map to a
-    /// sentence — no Rust error string reaches a screen.
+    /// The runner pipe never opened. `code` is a stable word the apps map
+    /// to a sentence — no Rust error string reaches a screen.
     #[error("cannot open the tunnel: {code}")]
     Tunnel { code: &'static str },
-    /// The tunnel itself worked — it reached the runner — but nothing is
-    /// listening on the port `OnTCP` maps onto. Deliberately its own
-    /// sentence rather than `Connect`'s: "cannot reach {host}:{port}" would
-    /// be false here (the tunnel *did* reach it), and interpolating a label
-    /// like "the tunnel" into an address slot reads as an address to a
-    /// person who cannot tell the difference. The underlying OS error is
-    /// kept as `#[source]` for logs, never interpolated into the message
-    /// itself — no raw error string reaches a screen here either.
-    #[error("the tunnel reached the runner, but nothing is listening for SSH there")]
-    TunnelPortClosed {
-        #[source]
-        source: std::io::Error,
-    },
+    /// A runner granted for a browser: only the relay's WebRTC signaling
+    /// reaches it, and a native client has no WebRTC, so this is refused
+    /// before any dial rather than tried and timed out.
+    #[error("this runner is reached through the relay, which only a browser can open")]
+    RelayOnly,
 }
 
 impl SshError {
@@ -89,8 +78,8 @@ impl SshError {
     /// reword here changed which button a person was offered, and every test
     /// on every side stayed green. Stable in the way a proto field name is:
     /// an app in the field matches on these, so a rename is a breaking change
-    /// and not a tidy-up. snake_case, like `TunnelError::code` and
-    /// `CeremonyError::code`, the two vocabularies already crossing this FFI.
+    /// and not a tidy-up. snake_case, like `CeremonyError::code`, the other
+    /// vocabulary crossing this FFI.
     pub fn word(&self) -> &'static str {
         match self {
             SshError::Connect { .. } => "unreachable",
@@ -100,9 +89,9 @@ impl SshError {
             SshError::HostKeyChanged { .. } => "host_key_changed",
             SshError::HostKeyUnknown { .. } => "host_key_unknown",
             SshError::Exec(_) => "exec_failed",
-            // The tunnel's own word travels beside this one, as `tunnel`.
+            // The pipe's own word travels beside this one, as `tunnel`.
             SshError::Tunnel { .. } => "tunnel",
-            SshError::TunnelPortClosed { .. } => "tunnel_port_closed",
+            SshError::RelayOnly => "relay_only",
         }
     }
 }
@@ -183,29 +172,9 @@ pub struct Destination {
     pub private_key: String,
     /// Passphrase, if the key has one.
     pub passphrase: Option<String>,
-    /// Pinned the same way whichever reach is in play: a tunnel carries
-    /// plain SSH end to end, so the host key it presents is the runner's own,
-    /// not the tunnel's.
+    /// Pinned the same way whichever reach is in play: the pipe carries
+    /// plain SSH end to end, so the host key it presents is the runner's own.
     pub host_key: HostKeyPolicy,
-    /// Which DERP map to reach a tunneled runner through, or empty for the
-    /// library's own.
-    ///
-    /// **It is here rather than inside `Reach::Tailcat` on purpose.** `Reach`
-    /// is serialized into a ceremony manifest, and a rendezvous that travelled
-    /// in a manifest would be a rendezvous the granting device chose for the
-    /// receiving one — while this is the receiving device's own setting, read
-    /// from where it keeps the relay URL. Keeping it out of `Reach` also keeps
-    /// the manifest's shape unchanged.
-    ///
-    /// **And it is on the destination rather than a setter an app calls,**
-    /// because every app's connect already passes through here: a setter is a
-    /// call somebody forgets, and the day it is forgotten is the day the
-    /// default map was revoked.
-    ///
-    /// It takes effect PROCESS-WIDE when the connect applies it — the tunnel
-    /// library holds one — so in practice every destination an app builds
-    /// carries the same string. See `Session::connect_ssh`.
-    pub derp_map: String,
 }
 
 #[cfg(feature = "native")]
@@ -255,19 +224,7 @@ impl Session {
                     Err(other) => return Err(translate(other, destination, &verdict)),
                 }
             }
-            Reach::Tailcat { token, client_key } => {
-                // Port 22 is a name, not an address. It is the number the
-                // tunnel is keyed on; where sshd actually listens is a fact
-                // only the runner has, and its OnTCP handler maps it.
-                let stream = match farcooler_tailcat::dial(token, client_key, 22).await {
-                    Ok(stream) => stream,
-                    Err(e) => return Err(tunnel_error(e)),
-                };
-                match client::connect_stream(config, stream, verifier).await {
-                    Ok(handle) => handle,
-                    Err(other) => return Err(translate(other, destination, &verdict)),
-                }
-            }
+            Reach::Relay => return Err(SshError::RelayOnly),
         };
 
         Self::authenticate(handle, destination, key, &verdict).await
@@ -275,7 +232,7 @@ impl Session {
 
     /// `open` over a stream the caller already holds, with the settings
     /// `destination`'s reach picks: how the keepalive tests put a valve
-    /// between this client and an in-process server without a tunnel linked.
+    /// between this client and an in-process server.
     #[cfg(test)]
     async fn open_over<S>(destination: &Destination, stream: S) -> Result<Self, SshError>
     where
@@ -362,8 +319,8 @@ async fn exec_on<H: Handler>(handle: &Handle<H>, command: &str) -> Result<Stream
 /// A phone sleeps and wakes; without keepalives a session that the network
 /// dropped hours ago looks alive until the first write. How soon a quiet far
 /// end counts as gone is the reach's own (`Reach::liveness`, ov-781): two
-/// minutes on an address, as it always was, and nine seconds on the tunnel,
-/// whose TCP never sees a reset when a runner or a relay dies underneath it.
+/// minutes on an address, as it always was, and nine seconds on the pipe,
+/// which never sees a TCP reset when a runner dies underneath it.
 ///
 /// russh sends a probe only after `probe_after` with nothing received and
 /// counts any byte received as an answer, so a session carrying output sends
@@ -381,9 +338,9 @@ fn config_for(reach: &Reach) -> Arc<Config> {
 /// decide about, when the verifier caught one — a changed or unknown host
 /// key — and a generic message otherwise.
 ///
-/// Shared by both transports, direct and tunneled: a host key is pinned the
+/// Shared by both transports, direct and the pipe: a host key is pinned the
 /// same way in either case (see `Destination::host_key`'s doc), because it is
-/// still plain SSH inside the tunnel, so a mismatch or an unknown key reads
+/// still plain SSH inside the pipe, so a mismatch or an unknown key reads
 /// the same regardless of which reach carried the bytes.
 #[cfg(feature = "native")]
 fn translate(other: russh::Error, destination: &Destination, verdict: &KeyVerdict) -> SshError {
@@ -396,36 +353,6 @@ fn translate(other: russh::Error, destination: &Destination, verdict: &KeyVerdic
         return SshError::HostKeyUnknown { host: destination.reach.label(), fingerprint };
     }
     SshError::Handshake(other.to_string())
-}
-
-/// Map a failed `dial` to the specific thing it deserves.
-///
-/// `TunnelError::Io` with `kind() == ConnectionRefused` is special: the
-/// tunnel reached the runner and nothing was listening on the port `OnTCP`
-/// maps onto — a dead or misconfigured sshd, not a rejected handshake. It
-/// gets its own `SshError::TunnelPortClosed`, not `Connect`: `Connect`'s
-/// message is "cannot reach {host}:{port}", which would be false here (the
-/// tunnel DID reach it) and has no real host/port to put in that slot for a
-/// `Tailcat` reach anyway — `destination.reach.label()` there would read as
-/// an address ("the tunnel:22") to someone who cannot tell it is not one.
-///
-/// Everything else — `NoTailcatLinked`, `Derp`, `NoAnswer`, and every other
-/// `Io` — crosses as `SshError::Tunnel`'s stable word. `Io`'s word in
-/// particular, `"io"`, has to stay true of a malformed token, a dead sshd
-/// reached before this special case (should the errno ever differ across
-/// platforms) and `EMFILE` alike, so the word is deliberately generic and the
-/// apps own the sentence.
-///
-/// Public so that "connection refused means the tunnel worked and sshd did
-/// not" is said in one place for every caller that dials.
-#[cfg(feature = "native")]
-pub fn tunnel_error(error: TunnelError) -> SshError {
-    match error {
-        TunnelError::Io(source) if source.kind() == std::io::ErrorKind::ConnectionRefused => {
-            SshError::TunnelPortClosed { source }
-        }
-        other => SshError::Tunnel { code: other.code() },
-    }
 }
 
 /// Decode an OpenSSH private key, with a message that says what to do about it.
@@ -742,7 +669,6 @@ pub(crate) mod tests {
             private_key: test_key(),
             passphrase: None,
             host_key: HostKeyPolicy::RequireApproval,
-            derp_map: String::new(),
         };
         let error = open_err(&destination).await;
         assert!(matches!(error, SshError::Connect { .. }), "{error:?}");
@@ -750,45 +676,21 @@ pub(crate) mod tests {
         assert!(message.contains("127.0.0.1:1"), "lost the address: {message}");
     }
 
-    /// A build with no archive must fail at the tunnel with the one word that
-    /// names what is missing, and must not fall back to anything.
-    #[cfg(not(feature = "tailcat"))]
+    /// A runner granted for a browser is refused by name, before any dial:
+    /// a native client has no WebRTC to reach it with.
     #[tokio::test]
-    async fn a_tunnel_destination_without_an_archive_says_so() {
+    async fn a_relay_destination_is_refused_as_browser_only() {
         let destination = Destination {
-            reach: Reach::Tailcat { token: "tc-x".into(), client_key: "k".into() },
+            reach: Reach::Relay,
             user: "u".into(),
             private_key: test_key(),
             passphrase: None,
             host_key: HostKeyPolicy::RequireApproval,
-            derp_map: String::new(),
         };
         let error = open_err(&destination).await;
-        assert!(matches!(error, SshError::Tunnel { code: "no_tailcat" }), "{error:?}");
-    }
-
-    /// The reason this branch exists at all: `ECONNREFUSED` on the tunnel
-    /// means the tunnel worked and sshd is not listening, not that SSH
-    /// refused a handshake — and not that the tunnel could not be reached
-    /// either, which `Connect`'s "cannot reach ..." would have said. This
-    /// pins the actual meaning, not just that the wrong words are absent: a
-    /// version that dropped the special case (falling through to the
-    /// generic `Tunnel { code: "io" }`) or one that kept the misleading
-    /// "cannot reach the tunnel:22" wording would both have to fail this.
-    #[test]
-    fn a_refused_tunnel_port_reads_like_a_dead_sshd_not_a_rejected_handshake() {
-        let source = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
-        let error = tunnel_error(TunnelError::Io(source));
-
-        assert!(matches!(error, SshError::TunnelPortClosed { .. }), "{error:?}");
-        let message = error.to_string().to_lowercase();
-        assert!(!message.contains("ssh refused"), "wrong story: {message}");
-        assert!(!message.contains("cannot reach"), "says the opposite of what happened: {message}");
-        assert!(
-            message.contains("reached the runner") && message.contains("nothing is listening"),
-            "lost the actual meaning: {message}"
-        );
-        assert!(!message.contains("os error"), "leaked the raw OS error text: {message}");
+        assert!(matches!(error, SshError::RelayOnly), "{error:?}");
+        assert_eq!(error.word(), "relay_only");
+        assert!(error.to_string().contains("browser"), "{error}");
     }
 
     /// One of every failure, for the tests that hold each to its word.
@@ -808,7 +710,7 @@ pub(crate) mod tests {
                 | SshError::HostKeyUnknown { .. }
                 | SshError::Exec(_)
                 | SshError::Tunnel { .. }
-                | SshError::TunnelPortClosed { .. } => {}
+                | SshError::RelayOnly => {}
             }
         }
         let _ = listed;
@@ -825,8 +727,8 @@ pub(crate) mod tests {
             },
             SshError::HostKeyUnknown { host: "box".into(), fingerprint: "SHA256:a".into() },
             SshError::Exec("no".into()),
-            SshError::Tunnel { code: "no_answer" },
-            SshError::TunnelPortClosed { source: io() },
+            SshError::Tunnel { code: "io" },
+            SshError::RelayOnly,
         ]
     }
 
@@ -846,25 +748,5 @@ pub(crate) mod tests {
             );
             assert!(seen.insert(word), "{error:?} reuses the word {word}");
         }
-    }
-
-    /// Every other tunnel failure — including `NoAnswer`, whose entire
-    /// reason for existing is that a revoked device looks like a timeout
-    /// rather than a refusal, and every other `io::Error`, whose kind might
-    /// be `EMFILE` or anything else — crosses as the stable word and nothing
-    /// more specific, because `SshError::Tunnel`'s whole point is that the
-    /// apps own the sentence.
-    #[test]
-    fn every_other_tunnel_error_crosses_as_its_stable_word() {
-        let derp = tunnel_error(TunnelError::Derp);
-        assert!(matches!(derp, SshError::Tunnel { code: "derp" }), "{derp:?}");
-
-        let no_answer = tunnel_error(TunnelError::NoAnswer);
-        assert!(matches!(no_answer, SshError::Tunnel { code: "no_answer" }), "{no_answer:?}");
-
-        let unrelated_io = tunnel_error(TunnelError::Io(std::io::Error::from(
-            std::io::ErrorKind::PermissionDenied,
-        )));
-        assert!(matches!(unrelated_io, SshError::Tunnel { code: "io" }), "{unrelated_io:?}");
     }
 }

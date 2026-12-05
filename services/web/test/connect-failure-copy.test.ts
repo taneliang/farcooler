@@ -31,8 +31,8 @@ describe('connectFailure', () => {
     expect(new Set(words.map(w => connectFailure(w, 'Cosmo'))).size).toBe(words.length)
   })
 
-  it('never names the old transport', () => {
-    for (const word of DIAL_WORDS) expect(connectFailure(word, 'Cosmo'), word).not.toMatch(/tunnel|rendezvous|Tailcat|DERP|WebRTC|ICE|TURN/)
+  it('never names the transport', () => {
+    for (const word of DIAL_WORDS) expect(connectFailure(word, 'Cosmo'), word).not.toMatch(/tunnel|rendezvous|WebRTC|ICE|TURN/)
   })
 
   it('keeps the general sentence for a word it does not know', () => {

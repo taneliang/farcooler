@@ -47,7 +47,7 @@ fn a_generated_key_proves_itself() {
 
     let public = PublicKey::from_openssh(key_a).unwrap();
     let fingerprint = public.fingerprint(HashAlg::Sha256).to_string();
-    let statement = register_statement("user_01ALICE", CHALLENGE, &fingerprint, None, None);
+    let statement = register_statement("user_01ALICE", CHALLENGE, &fingerprint, None);
     let signature = SshSig::from_pem(answer["proofA"].as_str().unwrap()).unwrap();
     public.verify(REGISTER_NAMESPACE, statement.as_bytes(), &signature).expect("the relay's check passes");
 }
@@ -98,7 +98,7 @@ fn a_scanned_key_is_certified_by_the_scanning_device() {
     let fingerprint = PublicKey::from_openssh(&scanned).unwrap().fingerprint(HashAlg::Sha256).to_string();
     let signature = SshSig::from_pem(answer["certificate"].as_str().unwrap()).unwrap();
     let signer = PublicKey::from_openssh(&voucher_public).unwrap();
-    let statement = certify_statement("user_01ALICE", &fingerprint, None, None);
+    let statement = certify_statement("user_01ALICE", &fingerprint, None);
     signer.verify(CERTIFY_NAMESPACE, statement.as_bytes(), &signature).expect("the relay's check passes");
     assert!(signer.verify(REGISTER_NAMESPACE, statement.as_bytes(), &signature).is_err());
 

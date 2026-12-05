@@ -43,8 +43,6 @@ struct RunnersSettings: View {
     @State private var confirmingReinstall: String?
     /// The runner waiting on a yes to Remove.
     @State private var confirmingRemoval: String?
-    /// Bumped when a route moves, so the rows read the file again.
-    @State private var routesMoved = 0
     /// The runner whose team sheet is open, and which job it's doing.
     @State private var teamRequest: RunnerTeamRequest?
 
@@ -256,8 +254,6 @@ struct RunnersSettings: View {
                 }
             }
 
-            routeRow(runner.target)
-
             // What ssh said, behind a disclosure: a sentence in the row, and
             // the raw output for whoever is debugging.
             if let error = runner.lastError {
@@ -299,29 +295,6 @@ struct RunnersSettings: View {
             }
         }
         .padding(.vertical, 2)
-    }
-
-    /// Which route a runner granted through Tailcat takes, with the move to
-    /// the other one (ov-485). One route at a time, so the row names one;
-    /// nothing at all for a runner with no address kept beside its tunnel.
-    @ViewBuilder
-    private func routeRow(_ target: String) -> some View {
-        let _ = routesMoved
-        if let route = RouteSwitch().route(of: target) {
-            RunnerRouteRow(route: route) { move(target, from: route) }
-        }
-    }
-
-    private func move(_ target: String, from route: TunnelRoute.Current) {
-        let routes = RouteSwitch()
-        let moved: Bool
-        switch route {
-        case .tunnel: moved = routes.useAddress(for: target)
-        case .direct: moved = routes.useTunnel(for: target)
-        }
-        guard moved else { return }
-        routesMoved += 1
-        FleetStore.shared.reconnect(target)
     }
 
     @ViewBuilder
@@ -440,29 +413,4 @@ struct RunnerChoice: Identifiable, Hashable {
     let name: String
     let target: String
     var id: String { target }
-}
-
-/// One runner's route in Settings > Runners: the route it takes, and the
-/// button to the other (ov-485). Its own view so a capture draws the real row.
-struct RunnerRouteRow: View {
-    let route: TunnelRoute.Current
-    let onSwitch: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text("\(TunnelRoute.heading): \(TunnelRoute.label(route))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                // Two lines before it truncates: the address is the part a
-                // person reads, and a long IPv6 one is the likeliest to be cut.
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            Button(TunnelRoute.switchLabel(from: route), action: onSwitch)
-                .font(.caption)
-                .buttonStyle(.borderless)
-        }
-        .padding(.leading, 28)
-    }
 }

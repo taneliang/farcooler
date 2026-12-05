@@ -28,7 +28,6 @@ pub(crate) fn asking(n: u8, id: &str, scope: Scope) -> pb::ClientEnroll {
         client_id: id.into(),
         scope: scope as i32,
         shell_access: false,
-        node_key: String::new(),
         for_teammate: false,
         step_up_key: None,
         teammate: None,
@@ -753,7 +752,7 @@ pub(crate) fn make_browser(r: &Runner, id: &str) {
     } else {
         "AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfUAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t"
     };
-    let passkey = farcooler_fence::render(&format!("sk-ecdsa-sha2-nistp256@openssh.com {blob} webauthn@browser"), "Browser", id, Scope::HostAdmin, farcooler_fence::Grant::FarCooler, None).expect("a passkey line");
+    let passkey = farcooler_fence::render(&format!("sk-ecdsa-sha2-nistp256@openssh.com {blob} webauthn@browser"), "Browser", id, Scope::HostAdmin, farcooler_fence::Grant::FarCooler).expect("a passkey line");
     let path = r.svc.authorized_keys();
     let kept: Vec<String> = farcooler_fence::read(path, farcooler_fence::AUTHORIZED_KEYS).unwrap().into_iter().map(|e| if e.client_id == id { passkey.clone() } else { e.line }).collect();
     farcooler_fence::write(path, farcooler_fence::AUTHORIZED_KEYS, &kept, &[], farcooler_fence::Placement::Last).unwrap();

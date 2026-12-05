@@ -1,8 +1,8 @@
-//! How the page notices a tunnel that died without a word (ov-772).
+//! How the page notices a connection that died without a word (ov-772).
 //!
-//! A runner restart, or another device being revoked, drops the tunnel's
-//! relay state and sends this browser nothing: its TCP lives inside the
-//! tunnel, so no reset ever arrives and the terminal just stops. The native
+//! A runner restart, or another device being revoked, can end the runner's
+//! side of the data channel and send this browser nothing: SSH runs inside
+//! the channel, so no TCP reset ever arrives and the terminal just stops. The native
 //! client has russh's keepalive for this, driven by the numbers in
 //! [`farcooler_ceremony::Liveness`] (`Reach::liveness`, ov-781). russh's timer
 //! is tokio's, which a browser does not have, so the page runs the same rule on
@@ -10,7 +10,7 @@
 //! drives it.
 //!
 //! **One definition of the numbers.** `Watch` reads `Liveness::TUNNEL`; it
-//! never spells 3 seconds or 2 probes itself, so changing the tunnel's setting
+//! never spells 3 seconds or 2 probes itself, so changing that setting
 //! moves the phones, the Mac and the browser together. Its counting is
 //! russh's (`client/mod.rs`, the keepalive arm): the timer fires every
 //! `probe_after` of quiet, each firing counts one unanswered probe, and the

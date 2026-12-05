@@ -13,7 +13,7 @@
 //! Each test also measures keystroke echo through the path (100 echoes against
 //! a TCP echo server standing in for sshd and its pty).
 //!
-//! `#[ignore]`d: they need the Go TURN server in `tests/turnsrv`. Run them
+//! `#[ignore]`d: they need the test TURN server, `crates/turnsrv`. Run them
 //! with `scripts/rtc-paths.sh`, which builds it and sets
 //! `FARCOOLER_RTC_TURNSRV`. Run without that variable they fail; they do not
 //! skip.

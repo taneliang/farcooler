@@ -44,7 +44,6 @@ async fn a_runner(label: &str) -> Runner {
             client_id: "phone-1".into(),
             scope: Scope::Control as i32,
             shell_access: false,
-            node_key: String::new(),
             for_teammate: false,
             step_up_key: None,
             teammate: None,

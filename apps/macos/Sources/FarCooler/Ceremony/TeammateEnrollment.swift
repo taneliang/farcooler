@@ -50,7 +50,7 @@ enum TeammateEnrollment {
     /// Enroll Key A at `scope` on each runner (never Key B: a teammate gets
     /// no shell) and bind it to `member`, one runner at a time.
     static func enroll(
-        keyA: String, label: String, clientID: String, scope: TeammateScope, nodeKey: String,
+        keyA: String, label: String, clientID: String, scope: TeammateScope,
         member: Member, on runners: [CeremonyRunner], journal: TeammateJournal = .shared,
         using run: @escaping Enrollment.Writer = {
             let result = await CLI.run($0)
@@ -62,7 +62,7 @@ enum TeammateEnrollment {
         var failures: [String] = []
         for runner in runners {
             let said = await enrollOne(
-                keyA: keyA, label: label, clientID: clientID, scope: scope, nodeKey: nodeKey, member: member,
+                keyA: keyA, label: label, clientID: clientID, scope: scope, member: member,
                 on: runner, journal: journal, outcome: &outcome, using: run)
             if let said { failures.append("\(runner.label): \(said)") }
         }
@@ -73,7 +73,7 @@ enum TeammateEnrollment {
     /// One runner: who's there, the write, the bind. Nil when the key is
     /// there and bound; otherwise what to say about this runner.
     private static func enrollOne(
-        keyA: String, label: String, clientID: String, scope: TeammateScope, nodeKey: String,
+        keyA: String, label: String, clientID: String, scope: TeammateScope,
         member: Member, on runner: CeremonyRunner, journal: TeammateJournal,
         outcome: inout Enrollment.Outcome, using run: Enrollment.Writer
     ) async -> String? {
@@ -99,7 +99,7 @@ enum TeammateEnrollment {
             return Self.journalUnwritable
         }
         let enroll = Enrollment.arguments(
-            key: keyA, label: label, clientID: clientID, scope: scope.rawValue, shell: false, nodeKey: nodeKey,
+            key: keyA, label: label, clientID: clientID, scope: scope.rawValue, shell: false,
             runner: runner.id, forTeammate: true)
         var written = await run(enroll)
         // A key already here keeps its lines, and they may be wider than what
@@ -158,9 +158,6 @@ enum TeammateEnrollment {
         }
         journal.remove(clientID: clientID, runner: runner.id)
         outcome.written.insert(runner.id)
-        if case .tailcat(let token) = Enrollment.reach(granting: runner, token: Enrollment.token(in: written.output)) {
-            outcome.tunneled[runner.id] = token
-        }
         // Admin is the owner's to give, and a new person is a Member until it
         // is: this Mac is the owner's, so it asks the runner's socket. The
         // device is there either way; a failure says what is left to do.
@@ -261,7 +258,7 @@ enum TeammateEnrollment {
     }
 
     /// `farcooler --json [--runner <id>] <rest>`, with no `--runner` for this
-    /// Mac, as ``Enrollment/arguments(key:label:clientID:scope:shell:nodeKey:runner:)``
+    /// Mac, as ``Enrollment/arguments(key:label:clientID:scope:shell:runner:forTeammate:model:)``
     /// spells it.
     static func arguments(_ rest: [String], runner: String) -> [String] {
         ["--json"] + (runner.isEmpty ? [] : ["--runner", runner]) + rest

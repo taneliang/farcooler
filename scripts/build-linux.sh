@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the Linux daemon, CLI and tunnel helper that `farcooler host install`
+# Build the Linux daemon, CLI and LFS filter that `farcooler host install`
 # uploads.
 #
 # Linux hosts get static musl binaries. A glibc build made on one distribution
@@ -25,28 +25,16 @@ esac
 
 OUT="dist/$ARCH-linux"
 
-# `cross` cannot build what this script ships, so its presence does not
-# satisfy this check on its own — a NATIVE `$TARGET` is required regardless.
-#
-# The reason changed with the tunnel and is worth restating rather than
-# inheriting. It used to be the absolute `-L` this script handed the daemon's
-# link step, which a container mounting this repo at a path of its own choosing
-# could not resolve. There is no `-L` any more: Linux does not link the Go
-# archive at all, it ships a separate helper (see the Build step below). What
-# remains is simpler and still fatal — this script produces a `dist/` layout
-# with THREE binaries in it, and `cross` can produce two. A tarball missing the
-# helper installs a runner that answers `no_tailcat` to every tunnel, silently,
-# which is exactly the failure this whole path exists to end. So the check
-# stays: one command, one complete layout, and the same binaries a laptop
-# makes.
+# Build with a NATIVE `$TARGET`, not `cross`: CI and a laptop then make the
+# same binaries with the same command, and the musl linker named in
+# `.cargo/config.toml` is the one that gets used.
 HAVE_NATIVE_TARGET=0
 rustup target list --installed 2>/dev/null | grep -q "^$TARGET$" && HAVE_NATIVE_TARGET=1
 
 if [ "$HAVE_NATIVE_TARGET" -ne 1 ]; then
   cat <<EOF
-Cannot build $TARGET with the tunnel linked — this script needs a NATIVE musl
-target on this machine; \`cross\` cannot supply one (see the comment above this
-message in the script for why). Pick one:
+Cannot build $TARGET: this script needs a NATIVE musl target on this machine.
+Pick one:
 
   1. A native toolchain:
          rustup target add $TARGET
@@ -56,52 +44,16 @@ message in the script for why). Pick one:
   2. Build on the host itself:
          ssh HOST 'git clone <repo> && cd farcooler && cargo build --release'
      and install with:  farcooler host install HOST --from <that>/target/release
-
-  3. \`cross\` alone can still build $TARGET WITHOUT the tunnel, outside this
-     script:
-         cargo install cross
-         cross build --release --target $TARGET -p farcooler-cli -p farcooler-daemon
-     The resulting \`farcoolerd\` fails every tunnel with \`no_tailcat\` rather
-     than serving one — it is built without \`tailcat-helper\`, and there is no
-     helper beside it either way.
 EOF
   exit 1
 fi
 
-# This is a shipping build, unlike `cargo build`/`cargo test --workspace` —
-# those stay on the stub in `farcooler-tailcat` and need no Go at all.
-# `build-tunnel-helper.sh` refuses with its own actionable message if Go is
-# missing, so this script does not repeat the check; it just needs the binary
-# it produces.
-#
-# Linux serves its tunnel from this separate process rather than from a Go
-# c-archive linked into `farcoolerd`, and that is not a preference. An archive
-# linked into a musl binary segfaults inside Go's runtime startup before it can
-# log a line — measured, reproduced with a five-line Go program, and not fixed
-# by any thread stack size. `scripts/build-tunnel-helper.sh` carries the
-# numbers. macOS still links the archive; it works there and it ships.
-./scripts/build-tunnel-helper.sh "$ARCH"
-
 echo "==> Building $TARGET"
 
-# Plain `cargo`, never `cross` — see the comment above the toolchain check.
-
-# The CLI builds plain: it has no tunnel code to turn on (ov-1537).
 cargo build --release --target "$TARGET" -p farcooler-cli
 
-# `--features tailcat-helper` is the whole difference between a daemon that
-# serves a tunnel and one that answers `no_tailcat`. It selects
-# `farcooler-tailcat`'s helper backend, which links no Go and needs none at
-# Rust build time at all — so this is a plain `cargo build` again.
-#
-# It used to be a `cargo rustc` carrying `-L`/`-l static=tailcat` scoped to
-# this one invocation, and the scoping mattered: `-l static=` bundles the named
-# archive's objects into whichever crate it is attached to, so a global
-# `RUSTFLAGS` once duplicated a 47.6 MB archive into all 142 rlibs in the
-# dependency graph and produced a 6.4 GB artifact. That trap is gone from
-# Linux with the archive, but it is still relevant to the Mac build in `apps/macos/build-app.sh`.
 cargo build --release --target "$TARGET" -p farcooler-daemon --bin farcoolerd \
-  --bin farcooler-lfs-filter --features tailcat-helper
+  --bin farcooler-lfs-filter
 
 mkdir -p "$OUT"
 cp "target/$TARGET/release/farcoolerd" "$OUT/"
@@ -109,11 +61,6 @@ cp "target/$TARGET/release/farcooler" "$OUT/"
 # The Git LFS filter the daemon's own gits run, found beside `farcoolerd`
 # (`crates/daemon/src/git_lfs.rs`). Without it, LFS files stay pointers.
 cp "target/$TARGET/release/farcooler-lfs-filter" "$OUT/"
-# Beside the daemon, which is where the daemon looks: `helper_path` reads the
-# directory `farcoolerd` itself is in, the same way `farcooler` finds
-# `farcoolerd` next to itself. A `dist/` without this file is a runner that
-# answers `no_tailcat`.
-cp "dist/tunnel/$ARCH-linux/farcooler-tunnel" "$OUT/"
 
 echo
 echo "Built $OUT"

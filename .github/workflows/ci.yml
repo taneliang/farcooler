@@ -42,8 +42,8 @@ jobs:
   # output with `!cancelled()` and `!= 'false'`, so anything else (this job
   # failing, an empty output) runs them, and a skipped job reports as passed,
   # so the run still ends green. Wire always runs; relay and web use their
-  # family flags. Tunnel and site run for every non-doc change (ov-1189);
-  # docs/report-only groups skip both here and in the landing gate.
+  # family flags. Site runs for every non-doc change (ov-1189);
+  # docs/report-only groups skip it here and in the landing gate.
   #
   # Judged against the nearest green CI run on main, not `before`: a code push whose run was cancelled or went red must
   # not be waved through by a site-only push on top of it. The allowlist, and
@@ -348,108 +348,6 @@ jobs:
           git diff --exit-code -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift services/web/src/client/generated
           test -z "$(git status --porcelain -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift services/web/src/client/generated)"
 
-  # The tunnel itself, which is Go, and which nothing in this workflow ran until
-  # now.
-  #
-  # `crates/tailcat/go` has had a test file since the tunnel landed, and every
-  # test in it executed nowhere but the machine that wrote it: the two jobs that
-  # install Go do so to BUILD an archive for an app, and neither ever ran `go
-  # test`. That covers the identity file's 0600 mode, the region pin that keeps
-  # a device's token resolving across a restart, the allowlist that must never
-  # be handed to tailcat empty, and the panic recovery that turns a crash into
-  # an errno — the guards nearest the part of this product that opens a path to
-  # somebody's sshd.
-  #
-  # Its own job because it needs nothing else: no Rust, no Xcode, no NDK, no
-  # tmux. Ubuntu, because none of it is platform-specific and a macOS runner
-  # bills at ten times the minutes for the same answer.
-  tunnel:
-    name: Tunnel (Go)
-    # Yield the initial Linux slot to the two parallel Web jobs.
-    needs: [changes, wire]
-    if: ${{ !cancelled() && needs.changes.outputs.non_docs != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: crates/tailcat/go
-    steps:
-      - uses: actions/checkout@v4
-      # Pinned by `go-version-file` rather than trusted to the image, the same
-      # way the two jobs that build the archive pin it: an image bump that
-      # changes Go under this fails with an error that never mentions Go.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          # The module lives under crates/, and setup-go looks for go.sum at
-          # the root by default: without this every run warned "Dependencies
-          # file is not found", restored nothing and built the tunnel cold
-          # (about a minute in each job that builds it; ov-301).
-          cache-dependency-path: crates/tailcat/go/go.sum
-      # Unlike the Rust tree, which is hand-formatted and skips `fmt --check`
-      # on purpose, this directory is gofmt's. It is one command and it has an
-      # answer everybody agrees with.
-      - name: Check gofmt
-        run: |
-          unformatted="$(gofmt -l .)"
-          [ -z "$unformatted" ] || { echo "gofmt wants: $unformatted"; exit 1; }
-      # Both cgo settings (the helper job below runs 0) are needed for every
-      # file in this package to be type-checked.
-      #
-      # The package has two entry points and they are mutually exclusive by
-      # construction: `exports_cgo.go` imports "C", which Go excludes whenever
-      # cgo is off, and `main_helper.go` carries `//go:build !cgo`, which Go
-      # excludes whenever cgo is on. A runner has a C toolchain, so
-      # `CGO_ENABLED` defaults to 1 and `go list` puts `main_helper.go` in
-      # `IgnoredGoFiles` — an ignored file is not compiled, not vetted and not
-      # tested. That is the file that starts the tunnel helper on Linux, which
-      # is how every Linux runner serves a tunnel at all, and until this line it
-      # was compiled by nothing in CI.
-      #
-      # Measured rather than reasoned: dropping an argument from its one call to
-      # `runHelper` left `gofmt -l .`, `CGO_ENABLED=1 go vet ./...` and
-      # `CGO_ENABLED=1 go test -count=1 ./...` all at exit 0, and
-      # `CGO_ENABLED=0 go vet ./...` at exit 1 naming the line. gofmt is the
-      # exception that proves the rule — it reads every `.go` file regardless of
-      # build tags, so formatting was never the gap; type-checking was.
-      #
-      # Running only at 0 would swap one hole for the other, since that is the
-      # setting that ignores `exports_cgo.go` — the archive the Mac app links. Neither setting alone covers this package.
-      #
-      # `-count=1` so a cached result from a previous run is never mistaken for
-      # this commit passing.
-      - name: Vet and test with cgo, which is what the apps link
-        run: |
-          CGO_ENABLED=1 go vet ./...
-          CGO_ENABLED=1 go test -count=1 ./...
-
-  # Independent of the cgo archive above (ov-1190). A second free standard
-  # Linux runner tests the helper concurrently; no macOS slot is added.
-  tunnel-helper:
-    name: Tunnel helper (Go)
-    # Capacity only (ov-1256): these short Linux checks use the slots after
-    # the Rust tests, reserving four simultaneous shards plus background work.
-    needs: [changes, rust-tests]
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: crates/tailcat/go
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          cache-dependency-path: crates/tailcat/go/go.sum
-      # The Linux helper ships without cgo because a Go c-archive inside a
-      # musl binary segfaults in Go's runtime startup. Keep vet AND uncached
-      # tests here: cgo=1 does not compile the !cgo implementation at all.
-      - name: Vet and test without cgo, which is what Linux ships
-        run: |
-          CGO_ENABLED=0 go vet ./...
-          CGO_ENABLED=0 go test -count=1 ./...
-
   rust:
     name: Rust (${{ matrix.os }})
     permissions:
@@ -489,16 +387,13 @@ jobs:
         run: |
           rustup toolchain install --profile minimal --no-self-update --component clippy "$(cat rust-toolchain)"
           rustc --version
-      # The musl stdlib is used by the farcooler-tailcat cross-target check.
-      - run: rustup target add --toolchain "$(cat "$GITHUB_WORKSPACE/rust-toolchain")" aarch64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
         with:
           # The key names what this job builds, not only where (ov-1165): the
-          # dev/test profile with clippy, in the default and `tailcat` feature
-          # sets. rust-cache already folds in the rustc version and the
+          # dev/test profile with clippy, at default features. rust-cache already folds in the rustc version and the
           # Cargo manifests, but it never re-saves after an exact-key hit, so a
           # job whose build set changes must change its key to rebuild the cache.
-          key: ${{ matrix.os }}-dev-test-clippy-features-default-tailcat
+          key: ${{ matrix.os }}-dev-test-clippy-features-default
 
       # cargo-nextest runs the tests below (ov-540). `cargo test` ran this
       # workspace's ~90 test binaries one after another, so a binary whose
@@ -634,133 +529,6 @@ jobs:
       # Mac keeps its native test build, feature tests and target checks.
       - run: cargo clippy --workspace --all-targets -- -D warnings
         if: runner.os == 'Linux'
-
-      # The line above is `--workspace` at DEFAULT features, and that word is
-      # the whole gap these five lines close: every `tailcat` feature in this
-      # workspace is off by default, so the code behind them had never been
-      # linted by anything. Not "less often" — never, since the features were
-      # added.
-      #
-      # It was not hypothetical. `cargo clippy -p farcooler-daemon --features
-      # tailcat-helper --all-targets` failed with two `await_holding_lock`
-      # errors in `tests/a_pairing_gives_the_runner_a_tunnel.rs` — a
-      # `std::sync::MutexGuard` held across four `.await`s, which is a deadlock
-      # the moment tokio resumes that task on another thread. That file is one
-      # CI already BUILDS: the four `cargo nextest run --features
-      # tailcat-helper` lines below run it. Only the lint was blind.
-      #
-      # `-p` per crate rather than one `--workspace --features …`: clippy lints
-      # only the packages it is asked for, so `-p farcooler-daemon --features
-      # tailcat` says nothing about `farcooler-cli` even though it builds it.
-      # `--all-targets` because all three findings were in test targets, which
-      # is where a feature's `cfg(not(…))` arms live.
-      #
-      # None of these link, so none of them need a Go toolchain — verified with
-      # `go` off PATH, the same standard `cargo check -p farcooler-daemon
-      # --features tailcat` below is held to.
-      #
-      - run: cargo clippy -p farcooler-tailcat --features helper --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-      - run: cargo clippy -p farcooler-tailcat --features linked --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-      - run: cargo clippy -p farcooler-daemon --features tailcat-helper --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-      - run: cargo clippy -p farcooler-daemon --features tailcat --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-      - run: cargo clippy -p farcooler-client --features tailcat --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-
-      # The `linked` backend on the target it actually ships on. The clippy
-      # line above now type-checks it too, but only for THIS job's host arch;
-      # the second invocation here is the one that cannot be dropped, and the
-      # first is kept as the plain-`check` baseline the paragraph below is
-      # about. `--workspace` reaches neither: it builds every crate at DEFAULT
-      # features, and so does `cargo nextest run --workspace` below. `linked` is off
-      # by default on purpose (see that crate's `Cargo.toml`) so a checkout
-      # with no Go toolchain still builds — but that meant the only backend
-      # that will ever run in production, every FFI declaration and every
-      # errno mapping in it, was for a long time checked by nothing here at
-      # all.
-      # `cargo check` doesn't link, so it needs no Go archive; it still
-      # catches a type mismatch in the `extern "C"` block, which is exactly
-      # what shipped once before this step existed — `c_char` is `u8` on ARM
-      # Linux and a hardcoded `i8` compiled cleanly on this job's own host
-      # while failing on `aarch64-unknown-linux-musl`, this crate's own
-      # release target. The
-      # second invocation below is the one that catches that: the host arm
-      # of this matrix is darwin or x86_64 Linux, neither of which disagrees
-      # with `i8`.
-      - run: cargo check -p farcooler-tailcat --features linked
-      - run: cargo check -p farcooler-tailcat --features linked --target aarch64-unknown-linux-musl
-
-      # The same gap, for the backend Linux actually ships. `helper` is off by
-      # default too, so `--workspace` never builds it — and unlike `linked`
-      # this one can be TESTED rather than only type-checked, because it links
-      # no Go and needs no toolchain at all: it spawns a program, and a test
-      # can hand it a shell script.
-      #
-      # The daemon test is the one that matters and it is named for what it
-      # asserts: a runner that admits nobody must start no helper PROCESS, not
-      # merely return a refusal. Tailcat reads an empty allowlist as "admit
-      # everyone", so that guard is the one this design is most likely to lose,
-      # and this is the only place in CI where losing it goes red.
-      - run: cargo nextest run --profile ci -p farcooler-tailcat --features helper
-      - run: cargo nextest run --profile ci -p farcooler-daemon --features tailcat-helper --test an_empty_allowlist_starts_no_tunnel
-      # Revocation's guards live or die by this line. A default `cargo test`
-      # links no tunnel, so `serve` refuses every call for any input and "was
-      # the tunnel rebuilt" is unobservable -- every assertion in that file
-      # would pass vacuously. Under the helper backend the tunnel is a process
-      # a fake helper records commands for, which is the only shape in which
-      # revoking the LAST tunneled device can be seen to stop a running server.
-      - run: cargo nextest run --profile ci -p farcooler-daemon --features tailcat-helper --test revocation_closes_what_it_revoked
-      # The pairing's two halves, and they pull opposite ways: a runner with no
-      # tunnel must GET one, and a runner that has one must keep serving it
-      # rather than have it replaced under every other device. Neither is
-      # observable in a default build — `serve` refuses every call for any
-      # input there, so "was the running server replaced" has the same answer
-      # whatever the code does. Under the helper backend the tunnel is a
-      # process, and a fake helper records the commands it was given tagged
-      # with its own pid, so two servers are two numbers in a file.
-      - run: cargo nextest run --profile ci -p farcooler-daemon --features tailcat-helper --test a_pairing_gives_the_runner_a_tunnel
-      # The released devices' sweep (ov-783): K devices revoked in one tunnel
-      # rebuild, and a daemon's first tunnel built only after its start sweep.
-      # Both are counts of what a fake helper heard, so a default build, which
-      # links no tunnel, can't see either.
-      - run: cargo nextest run --profile ci -p farcooler-daemon --features tailcat-helper --test a_sweep_rebuilds_the_tunnel_once
-      # `FARCOOLER_DERP_MAP` end to end, and it is here for the same reason as
-      # the three lines above: a default build's `serve` refuses every call, so
-      # nothing is spawned and nothing is told anything, and "did the runner's
-      # DERP map reach the thing that serves" would be a vacuous assertion.
-      #
-      # What it buys that `rendezvous`'s own unit tests cannot: those prove the
-      # decision is wired to `set_derp_map_url`, and nothing in this workspace
-      # can prove `main` CALLS it — that line is inside `#[tokio::main] async fn
-      # main()`, which no test links. This file spawns the real `farcoolerd`
-      # with the variable set and reads back what the tunnel helper was told, so
-      # deleting the call from `main` turns it red.
-      - run: cargo nextest run --profile ci -p farcooler-daemon --features tailcat-helper --test a_configured_derp_map_reaches_the_tunnel
-
-      # The end-to-end tunnel test, type-checked here and RUN nightly.
-      #
-      # `crates/daemon/tests/a_real_tunnel_carries_the_scope.rs` carries a byte
-      # end to end through a real tunnel: a DERP relay on loopback, a real
-      # tailcat server and client, a real sshd, and the scope out of a real
-      # `authorized_keys`. It needs a Go archive linked into the test binary, a
-      # built `derper`, `TS_DEBUG_USE_DERP_HTTP=1` and an Apple silicon host, so
-      # `scripts/tunnel-e2e.sh` runs it, and `tunnel-e2e.yml` runs that script
-      # nightly on macOS. Not here: it is minutes of cold builds and a dial that
-      # waits on timeouts, which would make pushes to main flaky.
-      #
-      # So this line buys one thing: the file cannot rot between nightlies.
-      # `--workspace` above builds default features, which `cfg`s that file away
-      # entirely, so a shipped API it calls could be renamed and nothing here
-      # would notice. `cargo check` links nothing, so it needs no archive and no
-      # Go toolchain, and it goes red on exactly that drift: renaming
-      # `allowlist::tunnel_plan` under it gives `error[E0425]: cannot find
-      # function` and exit 101.
-      #
-      # It does NOT prove a tunnel comes up. Only the nightly run does.
-      - run: cargo check -p farcooler-daemon --features tailcat --all-targets
 
       # A `changes` pane runs THIS CHANNEL'S CLI by name — `changes_host_command`
       # asks `shim_binary`, which looks beside the daemon's own executable and
@@ -1290,21 +1058,6 @@ jobs:
           # now, so its own git status cannot invalidate the just-finished build.
           git status --porcelain --untracked-files=no > /dev/null
 
-      # Go, for the tunnel archive `build-app.sh` links into `farcoolerd`.
-      # This job runs the whole bundle assembly, which is the point of it —
-      # so it needs everything that assembly needs. Pinned by `go-version-file`
-      # rather than trusted to the image: the macOS runner happens to ship a
-      # Go, and an image bump that drops it fails with an error that never
-      # mentions Go.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          # The module lives under crates/, and setup-go looks for go.sum at
-          # the root by default: without this every run warned "Dependencies
-          # file is not found", restored nothing and built the tunnel cold
-          # (about a minute in each job that builds it; ov-301).
-          cache-dependency-path: crates/tailcat/go/go.sum
-
       - name: Resolve this channel's app name
         run: |
           set -euo pipefail
@@ -1319,13 +1072,8 @@ jobs:
       # release-only conditional code is compiled). Rust is built fast on this
       # PR path (no ThinLTO, opt-level 0; see the job's `env`); canary, release
       # and nightly keep opt-level 3 + ThinLTO.
-      - name: Check native bundle linkage isolation
-        run: python3 scripts/macos-bundle-native-test.py
       - name: Build Far Cooler.app
         run: apps/macos/build-app.sh
-
-      - name: Check the bundled daemon has the tunnel linked
-        run: scripts/tunnel-smoke.sh "apps/macos/build/$APP_NAME.app/Contents/Resources/farcoolerd"
 
       - name: Check the bundle is stamped with this commit's version
         run: |
@@ -1875,8 +1623,8 @@ jobs:
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.
       - name: Walk the direct and relayed paths in three browsers
         run: |
-          (cd test/turnsrv && go build -o "$RUNNER_TEMP/turnsrv" .)
-          node test/browser/rtc-walk.mjs --turnsrv "$RUNNER_TEMP/turnsrv" \
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-turnsrv
+          node test/browser/rtc-walk.mjs --turnsrv "${CARGO_TARGET_DIR:-../../target}/debug/turnsrv" \
             --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
 
   # The canary dist/ against real Rust runners: joining, the two-runner
@@ -1938,7 +1686,7 @@ jobs:
           FARCOOLER_CHANNEL: canary
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
-          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --features tailcat-helper --bin farcoolerd --example web_workday_runner
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --bin farcoolerd --example web_workday_runner
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-cli --bin farcooler
           # Joining with no app (ov-1490): `farcooler join` at the runner, a second
           # browser approved and removed, and recovery, on the same binaries.

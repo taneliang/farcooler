@@ -9,10 +9,10 @@ use serde_json::Value;
 use crate::session::teammate::{TeammateDevice, TeammateMember};
 use crate::session::{Session, SessionError};
 
-/// `{publicKey, label, clientId, scope, nodeKey, handle, name, account, email}`:
+/// `{publicKey, label, clientId, scope, handle, name, account, email}`:
 /// enroll that device for that teammate. `scope` is `read` or `control` and
 /// nothing else: a teammate is never given a shell or a wider grant (ruling
-/// R-65), so a request for one never leaves the phone. `nodeKey` may be empty.
+/// R-65), so a request for one never leaves the phone.
 ///
 /// Answers `{outcome, ...}` (see `TeammateOutcome::json`): a refusal on this
 /// runner is an outcome, not an error, because the app asks each runner in turn
@@ -33,7 +33,6 @@ pub(super) async fn enroll(session: &Session, args: &Value) -> Result<Value, Ses
         label: field("label"),
         client_id: required("clientId")?,
         scope,
-        node_key: field("nodeKey"),
     };
     let member = TeammateMember { handle: required("handle")?, name: required("name")?, account: required("account")?, email: field("email") };
     Ok(session.enroll_teammate(&device, &member).await.json())

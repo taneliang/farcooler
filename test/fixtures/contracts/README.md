@@ -45,8 +45,6 @@ of the same name must produce no such push: the relay suite asserts that too.
 - **The heartbeat's `beatEvery`**: the relay defaults an absent value to 300,
   which is what the runner sends, so a rename there changes nothing the relay
   stores until the runner's interval changes.
-- **The Go tunnel helper's commands** (`crates/tailcat/go/helper.go`,
-  `crates/tailcat/src/helper.rs`): a line protocol, not JSON.
 - **`test/fixtures/needs-you.json`**: the client core's needs-you JSON, which
   has its own fixture and tests in all three languages.
 

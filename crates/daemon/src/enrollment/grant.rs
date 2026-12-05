@@ -94,7 +94,6 @@ impl Attempt {
             client = ?client,
             scope,
             shell = p.shell_access,
-            tunnel = !p.node_key.is_empty(),
             teammate = p.for_teammate,
             "a device asked to enroll another"
         );
@@ -109,7 +108,6 @@ impl Attempt {
                 by = ?by,
                 client = ?client,
                 outcome = if done.already_enrolled { "already_enrolled" } else { "enrolled" },
-                tunnel = !done.conn_blob.is_empty(),
                 "an enrollment was answered"
             ),
             Ok(_) => tracing::info!(by = ?by, client = ?client, outcome = "unexpected", "an enrollment was answered"),

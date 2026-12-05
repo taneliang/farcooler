@@ -3,7 +3,7 @@
 //! `farcoolerd` writes its warnings to stderr, and nothing that starts it keeps
 //! stderr: `farcooler daemon ensure` hands the child `/dev/null`, and launchd
 //! does the same for a job whose plist names no `StandardErrorPath`. So the
-//! reason a paste was dropped, a tunnel did not start or the database was
+//! reason a paste was dropped, a web session did not start or the database was
 //! refused used to be said once and lost. The daemon is the one place that is
 //! true of both launch paths (and of a Linux runner, which has no app at all),
 //! so it keeps its own log: a few small files, rotated by size, with stderr
@@ -11,8 +11,7 @@
 //! too.
 //!
 //! What goes in is what the daemon already logs: reasons, ids and counts, no
-//! message or prompt text and no credential (the tunnel token is logged as a
-//! length). Some lines carry paths, branch names and a git command's own
+//! message or prompt text and no credential. Some lines carry paths, branch names and a git command's own
 //! stderr. This module only decides where those lines go.
 //!
 //! The bound is on what this module writes. Anything else holding stderr (a

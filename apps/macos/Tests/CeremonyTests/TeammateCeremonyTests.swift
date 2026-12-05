@@ -168,7 +168,7 @@ struct TeammateCeremonyTests {
     final class Runner: @unchecked Sendable {
         var listed = #"{"members":[],"claude_account":"","you":""}"#
         /// What `client enroll` answers.
-        var enrolls: [(ok: Bool, output: String)] = [(true, #"{"client":{"scope":"control"},"alreadyEnrolled":false,"connBlob":""}"#)]
+        var enrolls: [(ok: Bool, output: String)] = [(true, #"{"client":{"scope":"control"},"alreadyEnrolled":false}"#)]
         var addFails = false
         var peopleFails = false
         var revokeFails = false
@@ -221,7 +221,7 @@ struct TeammateCeremonyTests {
         journal: TeammateJournal
     ) async -> Enrollment.Outcome {
         await TeammateEnrollment.enroll(
-            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: scope, nodeKey: "",
+            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: scope,
             member: Self.bob, on: runners, journal: journal, using: { await runner.run($0) })
     }
 
@@ -256,7 +256,7 @@ struct TeammateCeremonyTests {
         var admin = Self.bob
         admin.access = .admin
         let outcome = await TeammateEnrollment.enroll(
-            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control, nodeKey: "",
+            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control,
             member: admin, on: [Self.runner], journal: journal, using: { await runner.run($0) })
         #expect(outcome.written == [Self.runner.id] && outcome.transcript == nil)
         #expect(runner.verbs() == ["list", "enroll", "add", "?"])
@@ -282,7 +282,7 @@ struct TeammateCeremonyTests {
         var admin = Self.bob
         admin.access = .admin
         _ = await TeammateEnrollment.enroll(
-            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control, nodeKey: "",
+            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control,
             member: admin, on: [Self.runner], journal: journal, using: { await runner.run($0) })
         #expect(runner.calls.allSatisfy { !$0.contains("people") }, "changing their access is People's, not Add Teammate's")
     }
@@ -295,7 +295,7 @@ struct TeammateCeremonyTests {
         var admin = Self.bob
         admin.access = .admin
         let outcome = await TeammateEnrollment.enroll(
-            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control, nodeKey: "",
+            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control,
             member: admin, on: [Self.runner], journal: journal, using: { await runner.run($0) })
         #expect(outcome.written == [Self.runner.id], "the device is there as a Member")
         #expect(outcome.transcript?.contains(TeammateEnrollment.adminNotGiven("Bob Smith")) == true)
@@ -312,7 +312,7 @@ struct TeammateCeremonyTests {
         var picked = Self.bob
         picked.person = "cy"
         _ = await TeammateEnrollment.enroll(
-            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control, nodeKey: "",
+            keyA: Self.keyA, label: "Bob’s iPhone", clientID: "farcooler-0a0b", scope: .control,
             member: picked, on: [Self.runner], journal: journal, using: { await runner.run($0) })
         let add = try #require(runner.call("add"))
         #expect(add.contains("cy") && add.contains("Cy") && add.contains("farcooler-cy") && add.contains("farcooler-0a0b"))
@@ -408,8 +408,8 @@ struct TeammateCeremonyTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let runner = Runner()
         runner.enrolls = [
-            (true, #"{"client":{"scope":"control","shellAccess":false},"alreadyEnrolled":true,"connBlob":""}"#),
-            (true, #"{"client":{"scope":"control"},"alreadyEnrolled":false,"connBlob":""}"#),
+            (true, #"{"client":{"scope":"control","shellAccess":false},"alreadyEnrolled":true}"#),
+            (true, #"{"client":{"scope":"control"},"alreadyEnrolled":false}"#),
         ]
         let outcome = await enroll(runner, scope: .control, journal: journal)
         #expect(runner.verbs() == ["list", "enroll", "revoke", "enroll", "add"], "a Key B shell line could survive")

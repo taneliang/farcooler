@@ -67,7 +67,7 @@ describe('/csp', () => {
         {
           type: 'csp-violation',
           url: 'https://app.canary.farcooler.com/?secret=1',
-          body: { documentURL: 'https://app.canary.farcooler.com/?secret=1', effectiveDirective: 'connect-src', blockedURL: 'wss://derp9.example.net/derp?k=SECRET', sample: 'SECRET' },
+          body: { documentURL: 'https://app.canary.farcooler.com/?secret=1', effectiveDirective: 'connect-src', blockedURL: 'wss://signal9.example.net/rtc?k=SECRET', sample: 'SECRET' },
         },
         { type: 'csp-violation', body: { effectiveDirective: 'style-src-elem', blockedURL: 'inline' } },
       ])
@@ -85,7 +85,7 @@ describe('/csp', () => {
         },
       })
       expect((await get('/csp', envWith(), { method: 'POST', body: stream, duplex: 'half' } as RequestInit)).status).toBe(204)
-      expect(log.mock.calls.map(c => c.join(' '))).toEqual(['csp connect-src derp9.example.net', 'csp style-src-elem inline', 'csp script-src-elem eval'])
+      expect(log.mock.calls.map(c => c.join(' '))).toEqual(['csp connect-src signal9.example.net', 'csp style-src-elem inline', 'csp script-src-elem eval'])
     } finally {
       log.mockRestore()
     }

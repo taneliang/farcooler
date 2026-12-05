@@ -543,7 +543,7 @@ class LandingTests(unittest.TestCase):
                    "CANDIDATES": str(candidates)}
             out = subprocess.run(["bash", "scripts/landing-gate", "--dry-run"], cwd=repo, env=env, capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, tunnel, rust, web\n", out.stdout)
+            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, rust, web\n", out.stdout)
             self.assertIn("Rust coverage: nextest runs only consumer, leaf; 1 test binaries skipped", out.stdout)
             self.assertNotIn("nextest runs only consumer, leaf, unrelated", out.stdout)
             # ov-1318: the installed daemon still supplies its startup base.
@@ -566,7 +566,7 @@ class LandingTests(unittest.TestCase):
                                       env={**env, "FARCOOLER_BASE": given}, capture_output=True, text=True)
             corrected = plan(stale)
             self.assertEqual(corrected.returncode, 0, corrected.stdout + corrected.stderr)
-            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, tunnel, rust, web\n",
+            self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, rust, web\n",
                           corrected.stdout)
             self.assertIn("using fold base", corrected.stdout)
             correct = plan(base)

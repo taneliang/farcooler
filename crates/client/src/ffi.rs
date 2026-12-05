@@ -587,70 +587,6 @@ pub unsafe extern "C" fn farcooler_client_generate_key(
     })
 }
 
-/// Mint this device's tailcat node key pair.
-///
-/// `{"private_key":"…","public_key":"…"}`, each half 43 characters of unpadded
-/// base64-URL, or `{"error":"<word>"}` — one of `farcooler_tailcat`'s four
-/// stable words, never a Rust error string. Same buffer contract as
-/// `farcooler_client_generate_key`.
-///
-/// **It takes no path, and that is the decision this entry point exists to
-/// hold.** The Go functions underneath are path-based, because a runner has a
-/// home directory and writes `tailcat.key` at 0600. The caller stores the
-/// private half where its platform keeps secrets and passes the public half to
-/// `farcooler_client_ceremony_offer`.
-///
-/// **Once per DEVICE, not once per runner.** The node key is the device's
-/// identity, held once rather than inside each `Reach::Tailcat`. A second
-/// enrollment offers the same key.
-///
-/// A build with no Go archive answers `{"error":"no_tailcat"}` and never an
-/// empty pair. The caller's answer to it is an
-/// offer carrying NO node key — the `v=1` path, which is tested — and never a
-/// blocked enrolment: a phone whose mint fails still enrols as a direct
-/// runner, which is what it could have done before this existed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn farcooler_client_mint_node_key(out: *mut u8, capacity: usize) -> usize {
-    guarded(0, || spill(&minted(farcooler_tailcat::mint_node_key()), out, capacity))
-}
-
-/// What a mint becomes on the wire, and the check that it is usable.
-///
-/// Its own function so it is testable in a build with no Go archive, which is
-/// every build of this crate's tests and Android's real state today: the `Ok`
-/// arm can be handed a pair by hand.
-///
-/// The predicate is `farcooler_fence`'s own and not a second spelling of it. A
-/// public half the fence refuses is one `fence::render` would refuse to write,
-/// so no runner's allowlist could ever contain it — and an offer carrying it
-/// would look filled in while granting a tunnel that admits nobody. Tailcat
-/// ignores an unrecognized client silently, so the symptom of letting one
-/// through is a connection that times out saying nothing. That is the failure
-/// this whole feature exists to end, so it is refused here rather than
-/// forwarded.
-///
-/// The word for it is `io`, not a fifth one: `no_tailcat` means this build has
-/// no tunnel, which is a different and recoverable thing, and inventing a word
-/// for "the two encoders disagree" would put a dialect in three apps for a bug
-/// that must be fixed rather than displayed.
-pub fn minted(outcome: Result<farcooler_tailcat::NodeKeyPair, farcooler_tailcat::TunnelError>) -> String {
-    let pair = match outcome {
-        Ok(pair) => pair,
-        Err(error) => return json!({ "error": error.code() }).to_string(),
-    };
-    if !farcooler_fence::usable_node_key(&pair.public_key) || pair.private_key.is_empty() {
-        // Logged, not returned: the detail belongs to whoever is debugging and
-        // to nobody reading a screen, the same split `refusal` makes.
-        tracing::error!("a minted node key is not one the fence would write; refusing it");
-        let drift = farcooler_tailcat::TunnelError::Io(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "the minted node key is not one the fence would write",
-        ));
-        return json!({ "error": drift.code() }).to_string();
-    }
-    json!({ "private_key": pair.private_key, "public_key": pair.public_key }).to_string()
-}
-
 /// Start streaming a terminal's output. Chunks arrive through `poll`.
 ///
 /// Each chunk is `{"stream": "<terminal>", "chunk": "<base64>"}` — no ticket,
@@ -830,21 +766,6 @@ pub unsafe extern "C" fn farcooler_client_client_id(
 /// caller's: a device that could be told which channel it is could be told
 /// wrong, and a ceremony id a caller chose is a ceremony id a caller can repeat.
 ///
-/// `node_key` is this device's tailcat node PUBLIC key — the public half of
-/// what `farcooler_client_mint_node_key` returns — and it may be NULL. NULL
-/// and the empty string mean the same thing and are the same offer: a device
-/// that has not minted one, which can be granted direct runners and no
-/// tunneled ones. That is the `v=1` shape, and it is what a build on the stub
-/// must send rather than a key nobody holds.
-///
-/// It is an argument rather than something this crate reaches for because
-/// this crate does not hold it: the private half lives in the Keychain, or in
-/// Android's equivalent, and only the app can get it out. Passed through as
-/// given rather than filtered — a key the fence would refuse produces an
-/// offer that grants no tunnel (`ceremony::can_be_granted_a_tunnel`), which is
-/// a refusal on the side that would act on it, where dropping it here would be
-/// a silent one on the side that cannot.
-///
 /// Writes the offer as JSON. **That string is both what goes in the QR code and
 /// what the device keeps** to pass back as `expecting` when the reply arrives,
 /// so what it shows and what it remembers cannot drift apart.
@@ -854,7 +775,6 @@ pub unsafe extern "C" fn farcooler_client_ceremony_offer(
     account: *const c_char,
     key_a: *const c_char,
     key_b: *const c_char,
-    node_key: *const c_char,
     model: *const c_char,
     out: *mut u8,
     capacity: usize,
@@ -867,14 +787,12 @@ pub unsafe extern "C" fn farcooler_client_ceremony_offer(
             return spill(&refusal(&crate::ceremony::CeremonyError::Malformed("no key".into())), out, capacity);
         };
         let key_b = unsafe { read_str(key_b) };
-        let node_key = unsafe { read_str(node_key) }.unwrap_or_default();
 
         // Set on the record rather than taken by `ceremony::offer`, which
         // says why in as many words: no app should have to pass an empty
         // string to say "none", and most of this crate's own callers have
         // none to pass.
         let offer = crate::ceremony::Offer {
-            node_key,
             model,
             ..crate::ceremony::offer(&name, &account, &key_a, key_b.as_deref())
         };
@@ -934,18 +852,15 @@ pub unsafe extern "C" fn farcooler_client_ceremony_scan(
 ///
 /// `runners_json` is a JSON array of runner records — id, label, alias, user,
 /// host_key, pending, and a `reach` naming how to get there:
-/// `{"kind":"direct","host":"box","port":22}` or
-/// `{"kind":"tailcat","token":"..."}`. One or the other and never both, so
-/// nothing downstream has to pick a winner.
+/// `{"kind":"direct","host":"box","port":22}` or `{"kind":"relay"}`. One or
+/// the other and never both, so nothing downstream has to pick a winner.
 ///
 /// `budget_bytes` is what the app's own QR encoder reports as fitting at the
 /// error-correction level it chose; 0 means the conservative default. Over
 /// budget is `{"error":"too_large"}` for the WHOLE reply — nothing is trimmed,
 /// because a code that silently dropped a runner would look exactly like the
 /// grant somebody made — and the answer is to grant the rest by running the
-/// ceremony again, never a second code to reassemble. A tunnel token is 184
-/// bytes, so the default budget holds four tunneled runners where it holds
-/// seven direct ones — both measured, in `ceremony::BUDGET`'s table.
+/// ceremony again, never a second code to reassemble.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn farcooler_client_ceremony_reply(
     offer_json: *const c_char,
@@ -1603,19 +1518,6 @@ async fn dispatch(
                     // runner, a missing `shellAccess` can only narrow it. A Mac
                     // sends this twice, once each way, with the same `clientId`.
                     args.get("shellAccess").and_then(|v| v.as_bool()).unwrap_or(false),
-                    // Optional, like the label and for a related reason: a
-                    // device with no node key still enrolls, as direct. Absent
-                    // and empty are one thing here — "this device asked for no
-                    // tunnel" — and the daemon refuses an unusable key rather
-                    // than treating it as absence, so a phone whose mint
-                    // produced something malformed hears about it instead of
-                    // silently pairing without a tunnel.
-                    //
-                    // A phone sends its OWN key when it is the new device and
-                    // the offer's key when it is granting. Nothing here can tell
-                    // those apart, and nothing needs to: it is one public value
-                    // going onto one line.
-                    &text("nodeKey"),
                 )
                 .await
         }
@@ -1636,16 +1538,6 @@ async fn dispatch(
             id => {
                 session.revoke_client(&id, revoke_args::with_added(args)).await
             }
-        },
-
-        // This device's OWN node key onto its own line (ov-485), for a runner
-        // it was paired with before the tunnel existed. No client id: the
-        // runner names the line from the connection.
-        "client.set_node_key" => match text("nodeKey") {
-            key if key.is_empty() => {
-                Err(SessionError::Protocol(format!("{method} needs a nodeKey")))
-            }
-            key => session.set_node_key(&key).await,
         },
 
         // This device's own line moved to its new key (ov-569).
@@ -2129,20 +2021,18 @@ fn parse_destination(config: &str) -> Result<Destination, String> {
         None => HostKeyPolicy::RequireApproval,
     };
 
-    // A token or a host, and the token decides: a runner granted through the
-    // ceremony's tunnel reach has no address to name, and a config carrying
-    // both would leave two paths to one runner with nothing choosing between
-    // them. `node_key` is this DEVICE's own tailcat node private key, which is
-    // per device rather than per runner and never travelled in the manifest —
-    // whoever dials supplies the key it already holds.
-    //
-    // `pipe` is the third reach, for a client with no tunnel linked: the argv
-    // of `<cli> runner pipe <id>`, which the core spawns and speaks SSH over.
-    // It decides before the token does, and only that one shape is accepted.
-    let pipe = value.get("pipe");
-    if pipe.is_some() && text("token").is_some() {
-        return Err("a config names a pipe or a token, never both".to_string());
+    // A `token` named a runner through the tunnel this build no longer has.
+    // Refused rather than ignored: falling through to `host` would quietly
+    // dial a different path than the one the config was written for, and
+    // the answer to a stale config is to pair the runner again.
+    if value.get("token").is_some_and(|v| !v.is_null()) {
+        return Err("a tunnel token no longer reaches a runner; pair it again".to_string());
     }
+
+    // `pipe` is the Mac's reach to a runner with no address: the argv of
+    // `<cli> runner pipe <id>`, which the core spawns and speaks SSH over.
+    // It decides before the host does, and only that one shape is accepted.
+    let pipe = value.get("pipe");
     #[cfg(not(target_os = "macos"))]
     if pipe.is_some() {
         return Err("a pipe is the Mac's route, and this build has none".to_string());
@@ -2153,13 +2043,12 @@ fn parse_destination(config: &str) -> Result<Destination, String> {
     });
     #[cfg(not(target_os = "macos"))]
     let pipe: Option<Vec<String>> = None;
-    let reach = match (pipe, text("token")) {
+    let reach = match pipe {
         #[cfg(target_os = "macos")]
-        (Some(argv), _) if crate::pipe::argv_is_a_runner_pipe(&argv) => Reach::Pipe { argv },
-        (Some(_), _) => return Err("pipe is not a runner pipe command".to_string()),
-        (None, Some(token)) => Reach::Tailcat { token, client_key: text("node_key").unwrap_or_default() },
-        (None, None) => Reach::Direct {
-            host: text("host").ok_or("config needs a host or a token")?,
+        Some(argv) if crate::pipe::argv_is_a_runner_pipe(&argv) => Reach::Pipe { argv },
+        Some(_) => return Err("pipe is not a runner pipe command".to_string()),
+        None => Reach::Direct {
+            host: text("host").ok_or("config needs a host")?,
             port: value.get("port").and_then(|v| v.as_u64()).unwrap_or(22) as u16,
         },
     };
@@ -2170,13 +2059,6 @@ fn parse_destination(config: &str) -> Result<Destination, String> {
         private_key: text("private_key").ok_or("config needs a private_key")?,
         passphrase: text("passphrase"),
         host_key,
-        // Absent and empty are the same answer, and the answer is the empty
-        // string: empty means the tunnel library's own default map, which is
-        // what every app ships with and what every app must keep using until
-        // somebody deliberately types a different one. A config that omits
-        // the field must land on exactly the same rendezvous as one that
-        // sends it blank.
-        derp_map: text("derp_map").unwrap_or_default(),
     })
 }
 
@@ -2189,7 +2071,7 @@ fn push_line(queue: &Arc<Mutex<VecDeque<String>>>, line: String) {
 ///
 /// ```text
 /// {"error": "<the core's prose>", "trouble": "key_rejected"}
-/// {"error": "...", "trouble": "tunnel", "tunnel": "no_answer"}
+/// {"error": "...", "trouble": "tunnel", "tunnel": "io"}
 /// {"error": "...", "trouble": "host_key_unknown", "fingerprint": "SHA256:..."}
 /// ```
 ///
@@ -2329,9 +2211,9 @@ mod tests {
         assert!(rejected["error"].as_str().is_some_and(|e| !e.is_empty()), "{rejected}");
         assert!(rejected.get("tunnel").is_none() && rejected.get("fingerprint").is_none());
 
-        let tunnel = line(SessionError::Ssh(SshError::Tunnel { code: "derp" }));
+        let tunnel = line(SessionError::Ssh(SshError::Tunnel { code: "io" }));
         assert_eq!(tunnel["trouble"], "tunnel");
-        assert_eq!(tunnel["tunnel"], "derp");
+        assert_eq!(tunnel["tunnel"], "io");
 
         let unknown = line(SessionError::Ssh(SshError::HostKeyUnknown {
             host: "box".into(),
@@ -2403,26 +2285,14 @@ mod tests {
              change the fixture, RunnerTrouble(trouble:) and Connection.Failure.of together"
         );
 
-        use farcooler_tailcat::TunnelError;
-        let tunnel: BTreeSet<String> = [
-            TunnelError::NoTailcatLinked,
-            TunnelError::Derp,
-            TunnelError::NoAnswer,
-            TunnelError::Io(std::io::Error::from(std::io::ErrorKind::Other)),
-        ]
-        .iter()
-        .map(|e| {
-            // No wildcard: a fifth variant is a compile error until listed.
-            match e {
-                TunnelError::NoTailcatLinked
-                | TunnelError::Derp
-                | TunnelError::NoAnswer
-                | TunnelError::Io(_) => {}
-            }
-            e.code().to_string()
-        })
-        .collect();
-        assert_eq!(tunnel, keys("tunnel"), "TunnelError::code and the fixture disagree");
+        let tunnel: BTreeSet<String> = crate::ssh::tests::every_ssh_error()
+            .iter()
+            .filter_map(|e| match e {
+                crate::ssh::SshError::Tunnel { code } => Some(code.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tunnel, keys("tunnel"), "the pipe's words and the fixture disagree");
     }
 
     /// See `NOT_CONNECTED`: both phones compare against this exact text.
@@ -2695,58 +2565,6 @@ mod tests {
         assert_eq!(claimed(json!({ "workspace": null }), repository, main).await, Some(main));
     }
 
-    /// A pair whose public half the fence would refuse never reaches an app.
-    ///
-    /// The `Ok` arm cannot be exercised through the entry point in a build
-    /// with no Go archive, which is every build of these tests — so it is
-    /// exercised here, where a pair can be handed in by value. The failure
-    /// this guards against is the quietest one in the feature: two encoders
-    /// spell a node key across the Go boundary, and a public half that drifts
-    /// to 42 characters, or grows a `+`, would produce an offer that looks
-    /// filled in and a runner that admits nobody — silently, because tailcat
-    /// ignores an unrecognized client without a word.
-    #[test]
-    fn a_minted_pair_the_fence_would_refuse_is_refused_here() {
-        use farcooler_tailcat::NodeKeyPair;
-
-        let good = NodeKeyPair {
-            private_key: "b".repeat(43),
-            public_key: "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_string(),
-        };
-        let json: serde_json::Value = serde_json::from_str(&minted(Ok(good.clone()))).unwrap();
-        assert_eq!(json["public_key"], good.public_key);
-        assert_eq!(json["private_key"], good.private_key);
-
-        for bad in [
-            // Too short, too long, and the two base64 characters the fence
-            // forbids because an authorized_keys line cannot carry them.
-            "a".repeat(42),
-            "a".repeat(44),
-            format!("{}+", "a".repeat(42)),
-            format!("{}/", "a".repeat(42)),
-            String::new(),
-        ] {
-            let pair = NodeKeyPair { public_key: bad.clone(), ..good.clone() };
-            let json: serde_json::Value = serde_json::from_str(&minted(Ok(pair))).unwrap();
-            assert_eq!(json["error"], "io", "{bad:?} was handed to an app");
-            assert!(json["public_key"].is_null(), "{bad:?} was handed to an app");
-        }
-
-        // An empty PRIVATE half is refused too. It would pass the fence's
-        // predicate, which has nothing to say about the half it never sees,
-        // and it is a device that could offer a key and then never dial.
-        let no_secret = NodeKeyPair { private_key: String::new(), ..good.clone() };
-        let json: serde_json::Value = serde_json::from_str(&minted(Ok(no_secret))).unwrap();
-        assert_eq!(json["error"], "io", "{json}");
-
-        // And every refusal from below crosses as its own stable word, never
-        // as a Rust error string.
-        let json: serde_json::Value =
-            serde_json::from_str(&minted(Err(farcooler_tailcat::TunnelError::NoTailcatLinked)))
-                .unwrap();
-        assert_eq!(json["error"], "no_tailcat");
-    }
-
     #[test]
     fn a_call_on_a_handle_that_never_connected_reports_a_dropped_link() {
         // The hole this closes: the first call to notice a dead link is
@@ -2843,30 +2661,16 @@ mod tests {
         }
     }
 
-    /// A configured DERP map crosses from an app's settings into the
-    /// destination that will be dialed.
+    /// A config still carrying a tunnel token is refused by name, never
+    /// dialed some other way: not at its host, and not through a pipe.
     #[test]
-    fn a_configured_derp_map_crosses_the_ffi() {
-        let destination = parse_destination(
-            r#"{"token":"tc-x","node_key":"k","user":"me","private_key":"k","derp_map":"https://derp.example/derpmap.json"}"#,
-        )
-        .unwrap();
-        assert_eq!(destination.derp_map, "https://derp.example/derpmap.json");
-    }
-
-    /// Nobody has configured one, and nobody should have to. An absent field
-    /// and a blank one are the same answer, and that answer must be the empty
-    /// string rather than a URL — empty is what the tunnel library reads as
-    /// "use your own default map", and it is what every app in the field
-    /// sends today by simply not knowing about the field at all.
-    #[test]
-    fn an_unset_derp_map_stays_unset_across_the_ffi() {
+    fn a_tunnel_token_is_refused_rather_than_dialed_another_way() {
         for config in [
-            r#"{"token":"tc-x","node_key":"k","user":"me","private_key":"k"}"#,
-            r#"{"token":"tc-x","node_key":"k","user":"me","private_key":"k","derp_map":""}"#,
+            r#"{"token":"tc-x","user":"me","private_key":"k"}"#,
+            r#"{"token":"tc-x","host":"box","user":"me","private_key":"k"}"#,
         ] {
-            let destination = parse_destination(config).unwrap();
-            assert_eq!(destination.derp_map, "", "an unset DERP map became a URL: {config}");
+            let refused = parse_destination(config).unwrap_err();
+            assert!(refused.contains("pair it again"), "{config}: {refused}");
         }
     }
 

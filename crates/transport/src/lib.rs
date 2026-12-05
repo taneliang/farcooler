@@ -1,18 +1,15 @@
 //! Transport adapters over the wire framing in `farcooler-protocol`.
 //!
 //! Rule 1: the daemon accepts no unauthenticated connection, and binds no port
-//! on any interface. There are three entry points and they share one codec: a
-//! mode-0600 Unix socket (`listener.rs`), a process launched by sshd speaking
-//! the identical framing over stdio (`stdio.rs`), and — on a runner where an
-//! enrolled device carries a node key — an OUTBOUND tunnel (`crates/tailcat`)
-//! that carries a dialing device to this runner's own sshd on loopback, which
-//! then launches that same stdio process. So the third entry point is the
-//! second one with a different wire in front of it, and nothing skips sshd.
+//! on any interface. There are two entry points and they share one codec: a
+//! mode-0600 Unix socket (`listener.rs`), and a process launched by sshd
+//! speaking the identical framing over stdio (`stdio.rs`). A browser's WebRTC
+//! data channel (`crates/rtc`) carries it to this runner's own sshd on
+//! loopback, which then launches that same stdio process, so nothing skips
+//! sshd.
 //!
-//! The first two sit on the same `codec.rs` and `connection.rs`, so the wire
-//! behavior cannot drift between them, and the third inherits both by being
-//! the second. See
-//! `docs/superpowers/specs/2026-08-31-tailcat-transport-design.md`.
+//! Both sit on the same `codec.rs` and `connection.rs`, so the wire behavior
+//! cannot drift between them.
 
 pub mod client;
 pub mod codec;
@@ -170,9 +167,9 @@ pub trait Handler: Send + Sync + 'static {
 
     /// The last frame to send when `closed` ends this connection, if any.
     ///
-    /// The daemon says `device_released` here (ov-820): a device that reaches
-    /// its runner only through Tailcat is never refused, just ignored, so this
-    /// frame is the one way it learns its access was taken away. Sent to this
+    /// The daemon says `device_released` here (ov-820): without it a device
+    /// whose access was taken away sees only a dropped link, so this frame is
+    /// the one way it learns why. Sent to this
     /// connection alone, once `closed` resolves, within `FAREWELL_DEADLINE`.
     /// Never sent on any other ending.
     ///
@@ -183,8 +180,7 @@ pub trait Handler: Send + Sync + 'static {
 
     /// The farewell was written, or couldn't be within the deadline.
     ///
-    /// What the daemon waits on before it tears down a revoked device's
-    /// tunnel route, so the frame isn't cut off in flight. Called once, after
-    /// `farewell`, on a `closed` ending only, whether or not there was one.
+    /// Called once, after `farewell`, on a `closed` ending only, whether or
+    /// not there was one.
     fn farewell_said(&self) {}
 }

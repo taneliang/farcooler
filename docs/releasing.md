@@ -224,132 +224,10 @@ machine would quietly share a database.
 ./scripts/build-linux.sh` reaches the build script the same way it does in CI,
 where before it stopped at the container.
 
-## Only a shipping build carries the tunnel, and the two platforms carry it differently
+## What a machine needs to build the release binaries
 
-`farcooler-tailcat` compiles three ways, and exactly one of them is the default.
-
-- **`stub.rs`** — the default. Every tunnel fails with the code `no_tailcat`.
-  That default is what lets `cargo build` and `cargo test --workspace` work on
-  a checkout with no Go toolchain, and it is not meant to ship.
-- **`linked.rs`** — a Go **c-archive** built by `scripts/build-tailcat.sh`,
-  turned on with `--features tailcat` and linked with a `-l static=tailcat`
-  **scoped to a single `cargo rustc --bin` invocation** — never a global
-  `RUSTFLAGS`, which attaches the archive to every crate rustc compiles and
-  once turned a 47.6 MB archive into a 6.4 GB artifact. **macOS.**
-- **`helper.rs`** — a standalone Go **program**, built `CGO_ENABLED=0` by
-  `scripts/build-tunnel-helper.sh` and shipped as `farcooler-tunnel` beside the
-  daemon. The daemon spawns it when a tunnel is configured and talks to it over
-  its stdin and stdout. Turned on with `--features tailcat-helper`, which links
-  no Go and needs no Go toolchain at Rust build time. **Linux.**
-
-Every platform that *serves* a tunnel has to pick one at release time, and for
-a while none of them did: `build-app.sh` built the daemon in the same plain
-`cargo build` as the CLI, and `linux-binaries.yml` restated its build inline
-rather than calling `scripts/build-linux.sh`. Both shipped a stub daemon on
-every channel.
-
-`build-app.sh` now builds `farcoolerd` through its own `cargo rustc` with the
-`darwin-arm64` archive linked, unconditionally, and `ci.yml` runs the bundled
-binary to prove it (`scripts/tunnel-smoke.sh`). Unconditionally is the point: a
-build that quietly fell back to the stub when Go was missing is precisely how
-this went unnoticed for as long as it did, with every job green. It also needs
-`-l framework=Security`, because Go's `crypto/x509` reaches the system roots
-through it on darwin and nothing in the Rust graph links that framework.
-
-### Why Linux runs a separate process instead
-
-Not for want of trying, and not a toolchain problem — that part works. A Linux
-daemon built with the archive linked **segfaults before it logs a line**:
-
-```
-dist/x86_64-linux/farcoolerd: ELF 64-bit LSB pie executable, x86-64,
-  static-pie linked, Go BuildID=6BImF5uB-…
-Segmentation fault (core dumped)
-```
-
-The cause is not this repository's Go code, and not the Rust link. A five-line
-Go program with one exported function, built `-buildmode=c-archive` and linked
-into a C program, crashes identically. Measured on linux/arm64 with a native
-Go, one `main.go` and one `main.c`:
-
-| archive built with | linked with | result |
-| --- | --- | --- |
-| glibc `gcc` | `gcc`, dynamic | works |
-| glibc `gcc` | `gcc -static` | works |
-| `musl-gcc` | `musl-gcc -static` | SIGSEGV |
-| `musl-gcc` | `musl-gcc`, dynamic | SIGSEGV |
-
-So it is musl, not static linking, and not PIE — which is worth stating plainly
-because `file` says `static-pie` right next to the Go build id and that is the
-obvious thing to blame. `strace` puts the fault inside the Go runtime's own
-startup, immediately after it maps its profiler hash buckets, as a null
-dereference:
-
-```
-mmap(NULL, 1439992, …) = …   prctl(… " Go: profiler hash buckets")
---- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=NULL} ---
-```
-
-Go prints nothing, even under `GOTRACEBACK=system`: it dies before the runtime
-can report anything. The same crash reproduces on x86_64 with an archive built
-natively on a Linux runner, so it is neither architecture-specific nor an
-artifact of cross-compiling the archive from a Mac.
-
-**The thread stack was the obvious suspect and it is not the cause.** musl
-gives a new thread roughly 128 KB where glibc gives 8 MB, and musl takes its
-default from the ELF `PT_GNU_STACK` header, so a link flag can raise it. Tried,
-on the same five-line reproducer, on linux/arm64:
-
-| `-Wl,-z,stack-size=` | `PT_GNU_STACK` MemSiz, per `readelf -l` | result |
-| --- | --- | --- |
-| *(none)* | `0x0` | SIGSEGV |
-| 8 MB | `0x800000` | SIGSEGV |
-| 16 MB | `0x1000000` | SIGSEGV |
-| 64 MB | `0x4000000` | SIGSEGV |
-| 256 MB | `0x10000000` | SIGSEGV |
-
-Each size was confirmed to have taken before the binary was run, which matters:
-`-z stacksize=` — the Solaris spelling, and the one that gets suggested — is
-**ignored by GNU ld** with a warning, and produces a binary indistinguishable
-from the unflagged one. `-z stack-size=` is the spelling that works.
-
-**So the fix is not to link anything.** A Go program built `CGO_ENABLED=0`
-links no C library at all: it makes raw syscalls, so there is no musl and no
-glibc in it, and one binary runs on Debian, Alpine and a NAS. That is the
-property musl was chosen for in the first place, arrived at more directly —
-and moving to glibc, the other way out, would have reintroduced the NSS
-problem musl exists to end (`getaddrinfo` and `getpwnam` in a static glibc
-binary need the matching `libnss_*` at runtime).
-
-`farcooler-tunnel` is that program. The daemon spawns **one** of them when a
-tunnel is configured — not one per connection — and the data path is unchanged:
-bytes go from the helper's netstack straight to sshd on loopback, exactly as
-they did from inside the daemon, which was never in the data path either way.
-On runtime cost it is arguably better than the linked build, since the Go
-runtime is resident only on a runner that actually serves a tunnel.
-
-Two things it deliberately does not do:
-
-- **It is the serving half only.** Dialing hands its caller a file descriptor,
-  and a descriptor cannot cross the helper's pipe as a word, so Linux dialing
-  remains a later task with the fd-passing question still open. Nothing on
-  Linux dials today: `farcooler-cli` does not link tailcat at all.
-- **The Mac still links the c-archive.** It
-  works there and it ships.
-
-A missing helper is reported as `no_tailcat`, the same word as a stub — which
-is what makes `tunnel-smoke.sh` cover a tarball that forgot to pack one.
-
-### What a machine needs to build each of them
-
-- **Go**, for both. Every workflow that runs `build-app.sh` or
-  `scripts/build-linux.sh` installs it with `actions/setup-go` pinned by
-  `go-version-file: crates/tailcat/go/go.mod` rather than trusting the runner
-  image — an image that drops Go fails with an error that never mentions Go.
-- **The Mac's daemon: nothing else.** `darwin-arm64` is host-native: no
-  cross-compiler, no `-isysroot`.
-- **The Linux helper: nothing else either.** `CGO_ENABLED=0` means `GOOS` and
-  `GOARCH` alone cross-compile it to anywhere from anywhere.
+- **The Mac's daemon and CLI:** the pinned Rust toolchain and nothing else.
+  `darwin-arm64` is host-native: no cross-compiler, no `-isysroot`.
 - **The Linux daemon and CLI:** `x86_64-linux-musl-gcc` or
   `aarch64-linux-musl-gcc`, as Rust's linker for the musl target
   (`.cargo/config.toml` names them), from `brew install
@@ -357,11 +235,9 @@ is what makes `tunnel-smoke.sh` cover a tarball that forgot to pack one.
   release in CI. Ubuntu packages neither name, and packages nothing at all for
   aarch64.
 
-The check that matters is behavioural, and `scripts/tunnel-smoke.sh` is it:
-start the packaged `farcoolerd` against a scratch `FARCOOLER_HOME` and
-`authorized_keys`, and confirm the tunnel it tries to serve comes back as
-anything other than `no_tailcat`. A size or `file` check is only a proxy — and
-the crash above is exactly why: that binary passes every proxy there is.
+No release build needs Go. The tunnel that did, a Go library linked into the
+Mac's daemon and run as a helper process on Linux, was deleted in ov-1538 once
+browsers reached runners over WebRTC (`reports/ov-1502/report.md`).
 
 ## Updating a Mac that already has one
 
@@ -578,7 +454,7 @@ longer has, rather than check the baseline alone.
 | --- | --- |
 | `wire` | that a client already in the field can still talk to this — the proto lint, its own self-tests, what `version.sh` answers, that the four channels stay four WorkOS projects, and that `appcast.py` emits a feed Sparkle can actually read |
 | `rust` (Linux + macOS) | clippy at -D warnings and tests, against a real tmux — a fake one would agree with whatever this code believed |
-| `swift` | the full `build-app.sh`, a check that the bundle's stamp matches the workspace, a run of the bundled `farcoolerd` to prove the tunnel is linked into it, and that each channel's icon renders (byte-identical for stable) |
+| `swift` | the full `build-app.sh`, a check that the bundle's stamp matches the workspace, and that each channel's icon renders (byte-identical for stable) |
 | `relay` | typecheck, `vitest` inside workerd against a real D1, and a `wrangler deploy --dry-run` |
 
 GitHub Actions specifically because this repo is public: public repos get

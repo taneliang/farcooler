@@ -68,7 +68,7 @@ fn sk(dir: &Path) -> Real {
 fn ours(key: &Real, client: &str, scope: Scope) -> String {
     let mut parts = key.line.splitn(3, ' ');
     let (kind, blob) = (parts.next().unwrap(), parts.next().unwrap());
-    fence::render(&format!("{kind} {blob} x"), "iPhone", client, scope, fence::Grant::FarCooler, None).expect("render")
+    fence::render(&format!("{kind} {blob} x"), "iPhone", client, scope, fence::Grant::FarCooler).expect("render")
 }
 
 fn by_comment<'a>(found: &'a [Listed], comment: &str) -> &'a Listed {
@@ -299,8 +299,4 @@ fn only_the_options_render_writes_earn_a_scope_inside_the_fence() {
         assert_eq!(e.scope, "other", "{e:?}");
         assert!(e.inside);
     }
-    // A node key in the genuine spelling still counts.
-    let with_node = fence::with_node_key(&fence::parse(&format!("{}\n{genuine}\n{}\n", fence::BEGIN, fence::END)).unwrap()[0], &"a".repeat(43)).unwrap();
-    let found = fence::inventory_of(&format!("{}\n{with_node}\n{}\n", fence::BEGIN, fence::END), AUTHORIZED_KEYS);
-    assert_eq!(found.entries[0].scope, "read", "{with_node}");
 }

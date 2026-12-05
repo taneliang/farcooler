@@ -73,9 +73,9 @@ void farcooler_client_free(void *handle);
  * An app on the runner's own machine names its daemon's socket instead,
  * `{"socket": "<runtime dir>/farcoolerd.sock"}`: no ssh, no key (ov-372).
  *
- * A runner reached through the tunnel names `"token"` and this device's own
- * `"node_key"` in place of `"host"` and `"port"`. A token or an address, never
- * both: two paths to one runner would leave nothing choosing between them.
+ * A config naming a `"token"` is refused as a bad config: it named a runner
+ * through a tunnel this library no longer has, and the answer is to pair the
+ * runner again, never to dial its host instead.
  *
  * `host_fingerprint` decides how the host's identity is treated:
  *
@@ -94,7 +94,7 @@ void farcooler_client_free(void *handle);
  *
  *     {"ticket": 4, "ok": false, "error": "...", "trouble": "key_rejected"}
  *     {"ticket": 4, "ok": false, "error": "...", "trouble": "tunnel",
- *      "tunnel": "no_answer"}
+ *      "tunnel": "io"}
  *
  * `trouble` is `SessionError::word` (crates/client/src/session.rs and
  * `SshError::word` in ssh.rs). Classify by it, never by `error`.
@@ -376,39 +376,6 @@ bool farcooler_client_connected(void *handle);
 size_t farcooler_client_generate_key(const char *comment, uint8_t *out, size_t capacity);
 
 /**
- * Mint this device's tailcat node key pair — the identity a tunneled runner
- * admits, and the one thing that lets a phone be granted one at all.
- *
- * Writes JSON:
- *
- *     {"private_key": "<43 chars>", "public_key": "<43 chars>"}
- *
- * Both halves are unpadded base64-URL. The public half is what goes into
- * farcooler_client_ceremony_offer's `node_key`; the private half is what
- * `Reach.tailcat`'s client key needs when this device dials.
- *
- * IT TAKES NO PATH, AND THAT IS DELIBERATE. The pair comes back by value so
- * the caller can put the private half where its platform keeps secrets — the
- * Keychain on iOS, "not in UserDefaults and not in a file", because that is
- * the only iOS store that survives a backup restore. A path argument would
- * have put a private key on disk and reversed that decision quietly.
- *
- * ONCE PER DEVICE, not once per runner. The node key is this device's
- * identity; enrolling a second runner offers the same key. Mint on first need,
- * keep it, and read it back afterwards.
- *
- * A build with no tunnel linked answers {"error":"no_tailcat"} and never an
- * empty pair. Android is that build today. The answer to it is an offer
- * carrying NO node key — pass NULL — and never a blocked enrolment: a device
- * that cannot mint still enrols as a direct runner, exactly as it did before
- * this existed.
- *
- * Buffer contract as farcooler_client_generate_key: bytes needed returned,
- * nothing written when short, NULL asks the size. 256 is ample.
- */
-size_t farcooler_client_mint_node_key(uint8_t *out, size_t capacity);
-
-/**
  * The public key belonging to a private key, as one OpenSSH line.
  *
  * Derived rather than stored: a device has one identity, and keeping the public
@@ -466,7 +433,7 @@ size_t farcooler_client_client_id(const char *public_key, uint8_t *out, size_t c
  *     already_taken   this ceremony has answered once already
  *     too_large       more runners than one code can carry
  *     no_tunnel       the reply grants a runner reachable only through the
- *                     tunnel, to a device that named no node key
+ *                     relay, to a device that isn't a browser
  *
  * And from the teammate door (farcooler_client_ceremony_scan_teammate):
  *
@@ -494,22 +461,12 @@ size_t farcooler_client_client_id(const char *public_key, uint8_t *out, size_t c
  * phone. The channel and the ceremony id are the library's to set: a device
  * that could be told which channel it is could be told wrong.
  *
- * `node_key` is this device's tailcat node PUBLIC key — the `public_key` half
- * of what farcooler_client_mint_node_key returns — and may be NULL. NULL and
- * "" are the same offer: a device that has not minted one, which can be
- * granted direct runners and no tunneled ones. That is the v=1 shape, and it
- * is what to send when minting failed. Never send a placeholder: a node key
- * nobody holds produces an offer that looks filled in and a tunnel that admits
- * nobody, and tailcat ignores an unrecognized client silently, so the symptom
- * is a connection that times out saying nothing.
- *
  * The returned string is BOTH what goes in the QR code and what the device
  * keeps, to pass back as `expecting_json` when the reply arrives.
  */
 size_t farcooler_client_ceremony_offer(const char *name, const char *account,
                                        const char *key_a, const char *key_b,
-                                       const char *node_key, const char *model,
-                                       uint8_t *out, size_t capacity);
+                                       const char *model, uint8_t *out, size_t capacity);
 
 /*
  * Leg one, the scanning side: read a scanned offer.
@@ -546,12 +503,12 @@ size_t farcooler_client_ceremony_scan(const char *encoded, const char *expecting
  *
  * `reach` is how the runner is reached, and it is one of two shapes:
  *
- *     {"kind": "direct",  "host": "box.tail-1234.ts.net", "port": 22}
- *     {"kind": "tailcat", "token": "..."}
+ *     {"kind": "direct", "host": "box.tail-1234.ts.net", "port": 22}
+ *     {"kind": "relay"}
  *
- * One or the other and never both, so nothing downstream picks a winner. A
- * tailcat token names a runner's rendezvous point; the device's own node key is
- * NOT part of it and never travels in a code.
+ * One or the other and never both, so nothing downstream picks a winner.
+ * `relay` is a browser's: a native device that connects to one is refused
+ * with `"trouble": "relay_only"`.
  *
  * `budget_bytes` is what YOUR QR encoder reports as fitting at the
  * error-correction level you chose; 0 takes the library's conservative default.
@@ -559,8 +516,7 @@ size_t farcooler_client_ceremony_scan(const char *encoded, const char *expecting
  * answers {"error":"too_large"} for the WHOLE reply — nothing is trimmed, so a
  * code never quietly grants fewer runners than you picked — and the remedy is to
  * grant the rest by running the ceremony again. There is no second code to
- * reassemble. A token is 184 bytes, so the default budget holds four tunneled
- * runners where it holds seven direct ones.
+ * reassemble.
  */
 size_t farcooler_client_ceremony_reply(const char *offer_json, const char *runners_json,
                                        size_t budget_bytes, uint8_t *out, size_t capacity);

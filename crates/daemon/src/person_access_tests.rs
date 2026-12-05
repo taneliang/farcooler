@@ -20,10 +20,7 @@ fn key(n: u8) -> String {
     ssh_key::PublicKey::new(KeyData::Ed25519(Ed25519PublicKey([n; 32])), "x").to_openssh().unwrap()
 }
 
-const NODE_A: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-const NODE_E: &str = "3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE";
-
-fn asking(n: u8, id: &str, scope: Scope, node: &str) -> pb::ClientEnroll {
+fn asking(n: u8, id: &str, scope: Scope) -> pb::ClientEnroll {
     pb::ClientEnroll {
         model: String::new(),
         public_key: key(n),
@@ -31,7 +28,6 @@ fn asking(n: u8, id: &str, scope: Scope, node: &str) -> pb::ClientEnroll {
         client_id: id.into(),
         scope: scope as i32,
         shell_access: false,
-        node_key: node.into(),
         for_teammate: false,
         step_up_key: None,
         teammate: None,
@@ -40,7 +36,7 @@ fn asking(n: u8, id: &str, scope: Scope, node: &str) -> pb::ClientEnroll {
 
 /// The runner's own socket enrolls `id`.
 async fn enroll(svc: &Service, n: u8, id: &str, scope: Scope) {
-    crate::enrollment::enroll(svc, &asking(n, id, scope, "")).await.unwrap_or_else(|e| panic!("{id}: {e:?}"));
+    crate::enrollment::enroll(svc, &asking(n, id, scope)).await.unwrap_or_else(|e| panic!("{id}: {e:?}"));
 }
 
 struct Runner {
@@ -135,7 +131,7 @@ fn revoke_req(device: &str, with_added: bool) -> Request {
 }
 
 fn enroll_req(n: u8, id: &str, scope: Scope) -> Request {
-    Request { method: "client.enroll".into(), payload: Some(request::Payload::ClientEnroll(asking(n, id, scope, ""))), ..Default::default() }
+    Request { method: "client.enroll".into(), payload: Some(request::Payload::ClientEnroll(asking(n, id, scope))), ..Default::default() }
 }
 
 use Access::{Admin, Member, Viewer};
@@ -173,11 +169,11 @@ async fn a_new_line_under_an_id_with_a_row_left_is_refused_even_from_the_socket(
     store.set_member("zed", "Zed", &["left-bound".into()]).unwrap();
     for (n, id, clears) in [(20, "left-cap", true), (21, "left-pending", false), (22, "left-owner", true), (23, "left-bound", false)] {
         let before = r.file();
-        let refused = crate::enrollment::enroll(&r.svc, &asking(n, id, Scope::Control, "")).await;
+        let refused = crate::enrollment::enroll(&r.svc, &asking(n, id, Scope::Control)).await;
         assert!(matches!(refused, Err(DomainError::Conflict { what: "device_taken" })), "{id}: {refused:?}");
         assert_eq!(r.file(), before, "{id}: a line was written");
         store.clear_device_rows(id).unwrap();
-        let again = crate::enrollment::enroll(&r.svc, &asking(n, id, Scope::Control, "")).await;
+        let again = crate::enrollment::enroll(&r.svc, &asking(n, id, Scope::Control)).await;
         assert_eq!(again.is_ok(), clears, "{id} after a revoke's rows were cleared: {again:?}");
     }
 }
@@ -431,7 +427,7 @@ async fn an_enroll_decided_before_a_demotion_is_refused_under_the_lock() {
     let (reached_rx, go, enrolling) = parked(|held| {
         let svc = r.svc.clone();
         tokio::spawn(async move {
-            let asked = asking(30, "browser-b", Scope::Control, "");
+            let asked = asking(30, "browser-b", Scope::Control);
             crate::enrollment::enroll_held_for_tests(&svc, &asked, caller, held).await
         })
     });
@@ -612,39 +608,6 @@ async fn an_admin_manages_members_viewers_and_themselves() {
     assert!(r.svc.store.member("bob").is_err());
 }
 
-// MARK: - A rebuild keeps the tunnel
-
-const KEY_ONE: u8 = 60;
-
-/// S8: an access change lands while an enroll is parked on its way to the
-/// tunnel. The rebuild changes the scope word and nothing else, so the node
-/// key stays on the line and the tunnel's allowlist is what it was.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_cap_rebuild_keeps_the_node_key_and_the_tunnels_allowlist() {
-    let r = runner().await;
-    let tunnel = Arc::new(crate::tunnel_gate::recording::Recording::default());
-    r.svc.tunnel.use_backend(tunnel.clone());
-    let laptop = asking(KEY_ONE, "laptop", Scope::Control, NODE_A);
-    crate::enrollment::enroll(&r.svc, &laptop).await.unwrap();
-    assert_eq!(tunnel.admits(), Some(vec![NODE_A.to_string()]));
-
-    let (reached_rx, go, enrolling) = parked(|pause| {
-        let svc = r.svc.clone();
-        tokio::spawn(async move {
-            let asked = asking(KEY_ONE + 1, "tablet", Scope::Control, NODE_E);
-            crate::enrollment::enroll_at_tunnel_for_tests(&svc, &asked, pause).await
-        })
-    });
-    reached(reached_rx).await;
-    set_cap(&r.svc, "laptop", Some(Cap::Viewer), || ()).await.unwrap();
-    go.send(()).unwrap();
-    assert_eq!(enrolling.await.unwrap().unwrap().conn_blob, "token");
-
-    let laptop_line = entries(&r.svc).into_iter().find(|e| e.client_id == "laptop").unwrap();
-    assert_eq!((laptop_line.scope, laptop_line.node_key.as_str()), (Scope::Read, NODE_A), "the line lost its node key or kept its scope");
-    assert_eq!(tunnel.admits(), Some(vec![NODE_A.to_string(), NODE_E.to_string()]), "the allowlist changed");
-}
-
 // MARK: - The start-up refresh
 
 /// SF1: a later start adds the rows a member added or a device an older
@@ -676,7 +639,7 @@ async fn a_later_start_refreshes_the_tables_and_only_ever_lowers_a_line() {
 
 /// A line written without going through `client.enroll`, so with no rows.
 fn enroll_without_rows(r: &Runner, n: u8, id: &str, scope: Scope) {
-    let line = farcooler_fence::render(&key(n), id, id, scope, farcooler_fence::Grant::FarCooler, None).unwrap();
+    let line = farcooler_fence::render(&key(n), id, id, scope, farcooler_fence::Grant::FarCooler).unwrap();
     let mut keep: Vec<String> = entries(&r.svc).into_iter().map(|e| e.line).collect();
     keep.push(line);
     farcooler_fence::write(r.svc.authorized_keys(), farcooler_fence::AUTHORIZED_KEYS, &keep, &[], farcooler_fence::Placement::Last).unwrap();

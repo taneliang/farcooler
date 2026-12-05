@@ -61,7 +61,6 @@ pub(super) fn build(method: &str, args: &serde_json::Value) -> Result<farcooler_
             &need("clientId")?,
             &need("scope")?,
             flag("shellAccess"),
-            &text("nodeKey"),
             flag("forTeammate"),
             teammate_bind(args),
             &text("model"),

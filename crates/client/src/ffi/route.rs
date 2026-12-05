@@ -62,8 +62,6 @@ pub(super) fn route(method: Method) -> Option<&'static str> {
         | Method::ClientList
         | Method::ClientEnroll
         | Method::ClientRevoke
-        // A phone paired before the tunnel adds its own node key (ov-485).
-        | Method::ClientSetNodeKey
         // A phone's "Make a New Key" (ov-569).
         | Method::ClientRekey
         // A lane's pull request marked ready, and a review thread replied to,

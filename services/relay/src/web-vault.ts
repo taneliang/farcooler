@@ -1,8 +1,7 @@
 /// A browser's sealed copy of what it keeps about itself (ov-779).
 ///
-/// A browser's runner list, and the node key of one enrolled before ov-779,
-/// live in its site storage, which Safari wipes after seven days without a
-/// visit and anyone can clear. So the page also keeps a copy here, sealed
+/// A browser's runner list lives in its site storage, which Safari wipes after
+/// seven days without a visit and anyone can clear. So the page also keeps a copy here, sealed
 /// (AES-GCM) under a key it derives from its passkey's PRF output. After a
 /// wipe, one touch of the passkey gets the key back, and the copy restores the
 /// browser with no new enrollment.

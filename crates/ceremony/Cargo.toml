@@ -11,9 +11,9 @@ license.workspace = true
 # every native caller is unchanged.
 #
 # Nothing here may reach for a socket, a file or a thread: `crates/web` builds
-# it for wasm32-unknown-unknown. That is why the node-key predicate comes from
-# `farcooler-protocol` rather than from `farcooler-fence`, whose file writer
-# is unix syscalls.
+# it for wasm32-unknown-unknown, which is why it depends on `farcooler-protocol`
+# (for the channel) and never on `farcooler-fence`, whose file writer is unix
+# syscalls.
 [lib]
 name = "farcooler_ceremony"
 

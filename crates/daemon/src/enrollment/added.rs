@@ -10,8 +10,6 @@
 //!   ([`may_add`]), and never under an id a revoke marked: that id's live
 //!   ssh master, if one is still open, would be served again as the new
 //!   device.
-//! - **A device below `host_admin` never starts this runner's tunnel**
-//!   ([`Caller::may_start_tunnel`]).
 
 use std::sync::Arc;
 
@@ -93,18 +91,6 @@ impl Caller {
             Some(authority) => authority.recheck(store, self.session.client_id()),
             None => Ok(()),
         }
-    }
-
-    /// Whether this caller's enroll may start this runner's tunnel when none
-    /// is running: `host_admin` only (the ruling on the ov-828 review's N5).
-    /// Below it, a device is admitted to a tunnel that is already running and
-    /// pairs as direct otherwise. Starting one mints a tunnel identity that
-    /// persists, joins the relay network, and makes this host's sshd
-    /// reachable from it for good; that's the runner's shape, which
-    /// `host_admin` decides, and not a side effect a phone's grant should
-    /// have. This runner's own socket (no caller) may.
-    pub fn may_start_tunnel(&self) -> bool {
-        self.scope == Scope::HostAdmin
     }
 
     fn below_host_admin(&self) -> bool {

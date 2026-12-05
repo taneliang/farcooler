@@ -1,6 +1,5 @@
-//! Which devices may log in to this runner, and how they reach it:
-//! `client.list`, `client.enroll`, `client.revoke`, `client.set_node_key`,
-//! and `client.rekey` (in `enrollment/rekey.rs`).
+//! Which devices may log in to this runner: `client.list`, `client.enroll`,
+//! `client.revoke`, and `client.rekey` (in `enrollment/rekey.rs`).
 //!
 //! The policy layer above `fence`, which owns the bytes. Free functions taking
 //! the service rather than methods on it, the shape `review_ops` already uses:
@@ -21,11 +20,7 @@
 //! belongs on a runtime worker.
 
 use farcooler_core::{DomainError, Result};
-use farcooler_protocol::v1::{
-    ClientEnroll, ClientEnrollResult, ClientList, ClientRevoke, ClientSetNodeKey,
-    ClientSetNodeKeyResult, Scope,
-};
-use farcooler_transport::Peer;
+use farcooler_protocol::v1::{ClientEnroll, ClientEnrollResult, ClientList, ClientRevoke, Scope};
 
 use farcooler_fence::{self as fence, Entry, FenceError, Rejected};
 use crate::service::Service;
@@ -33,10 +28,12 @@ use crate::wire;
 
 mod added;
 mod grant;
+mod node_keys;
 mod rekey;
 pub use added::{ADD_LIMIT, Caller, revoke_as, revoke_keeping};
 pub(crate) use added::{Guard, revoke_guarded};
 pub use grant::{Attempt, may_grant};
+pub use node_keys::strip_node_keys;
 pub use rekey::rekey;
 
 /// Every line in this runner's fence, ours and otherwise.
@@ -83,16 +80,6 @@ pub async fn label_for(svc: &Service, client_id: &str) -> Option<String> {
 /// can rebuild the block from a snapshot that predates the other. It used to be
 /// the caller's job not to overlap them — a rule stated in a comment here and
 /// obeyed in a comment in `apps/macos`, which is not a rule that is enforced.
-///
-/// **A request carrying a node key also asks this runner to join the tunnel
-/// network**, and that is what the answer's `conn_blob` is. Being handed a
-/// device's node key is what "somebody asked this runner to be reachable
-/// through a tunnel" looks like — there is no other signal, and a separate
-/// opt-in command was considered and declined. So this runner mints its own
-/// identity if it has none and serves, which the first pairing pays for in
-/// seconds (see `tunnel_route`). A device that offers no key changes none of
-/// that: no identity is created, and a runner nobody asked to join does not
-/// join.
 pub async fn enroll(svc: &Service, request: &ClientEnroll) -> Result<ClientEnrollResult> {
     enroll_as(svc, request, None, None).await
 }
@@ -124,15 +111,14 @@ pub type MemberEnrolled = Box<dyn FnOnce(&str) -> Result<()> + Send>;
 ///
 /// Every line written records its enroller (ov-838): the caller's device,
 /// or none for this runner's own socket. A caller below `host_admin` adds
-/// at most [`ADD_LIMIT`] devices a day, may not take an id a revoke marked,
-/// and may not start this runner's tunnel (`Caller::may_start_tunnel`).
+/// at most [`ADD_LIMIT`] devices a day, and may not take an id a revoke marked.
 pub async fn enroll_as(
     svc: &Service,
     request: &ClientEnroll,
     by_member: Option<MemberEnrolled>,
     caller: Option<Caller>,
 ) -> Result<ClientEnrollResult> {
-    enroll_held(svc, request, by_member, caller, || (), None).await
+    enroll_held(svc, request, by_member, caller, || ()).await
 }
 
 /// [`enroll_as`] for Add Teammate in one write (ov-856): `by_member` marks the
@@ -152,7 +138,7 @@ pub(crate) async fn enroll_bound(
         by_member(id)?;
         bind(id)
     });
-    enroll_held(svc, request, Some(marks), caller, || (), None).await
+    enroll_held(svc, request, Some(marks), caller, || ()).await
 }
 
 /// [`enroll_held`] for another module's race tests (ov-856): `caller` on its
@@ -164,51 +150,23 @@ pub(crate) async fn enroll_held_for_tests(
     caller: Caller,
     held: impl FnOnce() + Send + 'static,
 ) -> Result<ClientEnrollResult> {
-    enroll_held(svc, request, None, Some(caller), held, None).await
-}
-
-/// [`enroll_held`] for the socket, parked at `before_tunnel` after its write.
-#[cfg(test)]
-pub(crate) async fn enroll_at_tunnel_for_tests(
-    svc: &Service,
-    request: &ClientEnroll,
-    before_tunnel: Box<dyn FnOnce() + Send>,
-) -> Result<ClientEnrollResult> {
-    enroll_held(svc, request, None, None, || (), Some(before_tunnel)).await
+    enroll_held(svc, request, None, Some(caller), held).await
 }
 
 /// [`enroll_as`], running `held` on the blocking thread just before it takes
-/// the fence lock, and `before_tunnel` there after its write and before it
-/// waits on the tunnel: where a test parks an enroll while a revoke runs.
+/// the fence lock: where a test parks an enroll while a revoke runs.
 async fn enroll_held(
     svc: &Service,
     request: &ClientEnroll,
     by_member: Option<MemberEnrolled>,
     caller: Option<Caller>,
     held: impl FnOnce() + Send + 'static,
-    before_tunnel: Option<Box<dyn FnOnce() + Send>>,
 ) -> Result<ClientEnrollResult> {
     let path = svc.authorized_keys().to_path_buf();
     // Which SHAPE, and nothing else about the bytes: `fence::render` builds both
     // from the same decoded key material, so this chooses between two lines this
     // daemon writes rather than between writing and being written to.
     let grant = if request.shell_access { fence::Grant::Shell } else { fence::Grant::FarCooler };
-    // The key the device offered, carried onto the line it is being given.
-    //
-    // `None` rather than `Some("")` for a device with none: `render` refuses
-    // any node key `usable_node_key` would refuse, and the empty string is one
-    // of those — so a v=1 device, or a phone whose own mint failed, would be
-    // refused an enrollment it is entitled to. Absent means "this device asked
-    // for no tunnel", which is a different thing from an unusable key and is
-    // the ordinary case.
-    //
-    // A node key beside `shell_access` is REFUSED by `render` rather than
-    // dropped here, and that refusal is worth keeping where it is: a plain line
-    // has no forced command, so there is nowhere on it to write one, and a
-    // caller told "written" about a key that went nowhere would wait forever
-    // for a tunnel that admits it. A Mac sends its node key on the Key A call
-    // and not on the Key B call.
-    let offered = (!request.node_key.is_empty()).then_some(request.node_key.as_str());
     // Rendered before the file is opened, so a request that could never produce
     // a line does not create a `.ssh` directory or a backup on its way to being
     // refused.
@@ -218,7 +176,6 @@ async fn enroll_held(
         &request.client_id,
         Scope::try_from(request.scope).unwrap_or(Scope::Unspecified),
         grant,
-        offered,
     )
     .map_err(refused)?;
     // A passkey on a runner whose sshd can't verify a browser's signatures
@@ -236,17 +193,8 @@ async fn enroll_held(
     mine.account = local_account();
 
     let now = now_millis();
-    // The key this runner will admit once the write lands, or none.
-    //
-    // Kept beside the request rather than read back off the file afterwards:
-    // what the fence holds is what decides, and the closure below is the only
-    // place that knows whether the write happened or the line was already
-    // there.
-    let admitting = request.node_key.clone();
     let said_model = farcooler_store::device_added_by::clean_model(&request.model);
     let sessions = svc.sessions().clone();
-    let asking = caller.clone();
-    let device = mine.client_id.clone();
     let store = svc.store.clone();
     // A line this call writes for the runner's owner is bound to them, and an
     // owner's device is one that no member's device and no Add Teammate made
@@ -269,7 +217,7 @@ async fn enroll_held(
     let vouched_by = caller.as_ref().and_then(|c| c.stepped_up.as_ref())
         .filter(|s| owner_binds && s.method == "client.enroll" && !s.browser && crate::cutover_grant::owners_vouched_device(&store, &s.device))
         .map(|s| s.device.clone());
-    let (mut result, admitted) = blocking(move || {
+    blocking(move || {
         held();
         let bind = std::cell::Cell::new(None);
         // Read and write under ONE lock hold. Two enrollments landing in the same
@@ -330,23 +278,7 @@ async fn enroll_held(
                 // device's access.
                 return Ok((
                     fence::Change::Leave,
-                    (
-                        ClientEnrollResult {
-                            client: Some(wire::enrolled_client(existing, 0)),
-                            already_enrolled: true,
-                            conn_blob: String::new(),
-                        },
-                        // Nothing was written, so the file admits this key only
-                        // if the line ALREADY carried it — which is the ordinary
-                        // shape of pairing a phone a second time against a runner
-                        // it is already on. A line that carries a different key,
-                        // or none, must not lead to an `allow_add`: that would
-                        // admit to the live server a key the fence does not hold,
-                        // and the next restart — which rebuilds the allowlist
-                        // from the file — would drop it again with nothing to
-                        // say why.
-                        !admitting.is_empty() && existing.node_key == admitting,
-                    ),
+                    ClientEnrollResult { client: Some(wire::enrolled_client(existing, 0)), already_enrolled: true },
                 ));
             }
 
@@ -387,21 +319,15 @@ async fn enroll_held(
             ours.push(line);
             Ok((
                 fence::Change::Write { entries: ours, foreign },
-                (
-                    ClientEnrollResult {
-                        // The only moment this runner can honestly stamp a time: the
-                        // file records none, so every later read of this entry
-                        // reports 0.
-                        client: Some(wire::enrolled_client(&mine, now)),
-                        already_enrolled: false,
-                        conn_blob: String::new(),
-                    },
-                    // The line just written is the one `render` built from
-                    // `offered`, so a non-empty key here IS in the file.
-                    !admitting.is_empty(),
-                ),
+                ClientEnrollResult {
+                    // The only moment this runner can honestly stamp a time: the
+                    // file records none, so every later read of this entry
+                    // reports 0.
+                    client: Some(wire::enrolled_client(&mine, now)),
+                    already_enrolled: false,
+                },
             ))
-        }, |(done, _)| {
+        }, |done| {
             // The owner's positive binding, once the line has landed: a line
             // with no row reads as the owner's anyway, while a row with no
             // line would keep the id taken.
@@ -427,433 +353,32 @@ async fn enroll_held(
         // A real enrollment of this id: a device revoked earlier is served
         // again (ov-820 review S4). Only once the write has landed, so a
         // write that failed leaves the revoke's mark where it was.
-        if !out.0.already_enrolled {
+        if !out.already_enrolled {
             sessions.readmit(&mine.client_id).map_err(Refusal)?;
         }
         Ok(out)
     })
-    .await?;
-
-    // The file first, the tunnel second, and the answer only after both.
-    //
-    // In that order because the fence is the authority: `allowlist::from_entries`
-    // is a projection of the file, so admitting a key the write had not landed
-    // would be a route that disappears at the next restart. And after the write
-    // rather than never, because the token does not exist until a server is up,
-    // and the token is the whole of what the paired device needs.
-    if admitted {
-        if let Some(pause) = before_tunnel {
-            let _ = tokio::task::spawn_blocking(pause).await;
-        }
-        result.conn_blob = tunnel_route(svc, &request.node_key, &device, asking.as_ref()).await;
-    }
-    Ok(result)
-}
-
-/// Admit one node key to this runner's tunnel, and answer with the token a
-/// device dials — starting the tunnel if this runner is not serving one.
-///
-/// **The branch is the whole function, and getting it wrong is the mistake
-/// most available here.** `farcooler_tailcat::serve` REPLACES the running
-/// server, and tailcat copies the allowlist at `Start`, so calling it for every
-/// pairing would drop every other device's live tunnel each time somebody pairs
-/// a phone. `allow_add` mutates the running server instead and disturbs nobody,
-/// which is exactly what `set_node_key` already does and why the half they
-/// share is factored into [`admit_to_a_running_tunnel`] rather than written
-/// twice: two copies of "admit this key and tell me the token" are two things
-/// that can disagree about who a runner admits.
-///
-/// **The identity is created BEFORE `start_tunnel`, never inside it.**
-/// `allowlist::tunnel_plan` answers `NoIdentity` on a missing `tailcat.key`,
-/// and that guard stays exactly as it is — it is the only admission check a
-/// `cargo test` build can prove anything about, because the default build has
-/// no archive and `serve` refuses unconditionally, so an assertion on
-/// `start_tunnel`'s end-to-end result could not tell a guard that ran from a
-/// guard that was deleted. So the runner is given a real identity first and the
-/// guard then passes honestly, on a runner that genuinely has one.
-///
-/// **The first pairing on a fresh runner is slow, and that is accepted.**
-/// Creating the identity is a keygen and a file write. `serve` is the cost: it
-/// picks a DERP region the first time by measuring latency to each — 170-450 ms
-/// for an ordinary start, 6.05 s in one measured bad run, with a ceiling near
-/// 25 s (`crates/tailcat/go/tailcat.go`'s own figures). The pairing waits for
-/// it because the token does not exist until the server is up. No timeout and
-/// no async path: this was raised and accepted deliberately, and a pairing that
-/// answered before the token existed would answer with no token at all.
-///
-/// **A tunnel that will not come up must not fail the pairing.** Every failure
-/// here becomes an empty token, and the device pairs as direct — exactly as a
-/// phone whose own mint failed already does. Somebody who paired a phone and
-/// got a working direct runner has lost nothing; somebody whose pairing failed
-/// outright has lost the device.
-///
-/// **Under the tunnel's hold, and only for a key the fence still holds**
-/// (ov-832, the ov-826 review's S1). The fence lock is released by the time
-/// this runs, so a revoke may have written and rebuilt the tunnel since this
-/// enroll's write. Asked under the hold that every rebuild takes, with the
-/// file read again: the revoke's write comes before its rebuild, so either
-/// this sees the line gone and admits nothing, or it admits first and the
-/// rebuild drops it. A session whose device was revoked since it opened is
-/// admitted nothing either.
-///
-/// **A caller below `host_admin` is admitted to a running tunnel and never
-/// starts one** (ov-838, the ruling on the ov-828 review's N5): see
-/// [`Caller::may_start_tunnel`].
-async fn tunnel_route(svc: &Service, node_key: &str, client_id: &str, caller: Option<&Caller>) -> String {
-    let held = svc.tunnel.hold().await;
-    if !still_admitted(svc, client_id, node_key, caller.map(|c| &*c.session)).await {
-        return String::new();
-    }
-    if let Some(blob) = admit_to_a_running_tunnel(&held, node_key).await {
-        return blob;
-    }
-    if !caller.is_none_or(Caller::may_start_tunnel) {
-        tracing::info!(client = %client_id, "this runner serves no tunnel, and a device below host_admin may not start one; the device pairs as direct");
-        return String::new();
-    }
-
-    // Nothing is serving, so this runner needs an identity of its own before
-    // `tunnel_plan` will let `start_tunnel` past. Failing to create one is not
-    // fatal: `start_tunnel` will answer `NoIdentity` immediately afterwards and
-    // the pairing goes on as direct.
-    match held.ensure_identity(svc.tailcat_key()).await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
-            tracing::warn!(
-                code = error.code(),
-                "this runner could not create a tunnel identity; the device pairs as direct"
-            );
-        }
-        Err(error) => {
-            tracing::warn!(%error, "the tunnel identity task did not finish");
-        }
-    }
-
-    let outcome = crate::allowlist::start_tunnel_held(svc, &held).await;
-    tracing::info!(?outcome, "started this runner's tunnel for a newly paired device");
-    outcome.blob().unwrap_or_default()
-}
-
-/// Whether `client_id`'s Far Cooler line carries `node_key` now, and the
-/// session that asked (if any) wasn't revoked since it opened: what an
-/// admission asks under the tunnel's hold (ov-832). A file that can't be
-/// read admits nothing.
-async fn still_admitted(svc: &Service, client_id: &str, node_key: &str, caller: Option<&crate::sessions::Session>) -> bool {
-    if caller.is_some_and(|session| session.revoked_since_open()) {
-        tracing::warn!(client = %client_id, "admitted nothing to the tunnel for a session whose device was revoked while it ran");
-        return false;
-    }
-    let path = svc.authorized_keys().to_path_buf();
-    let (id, key) = (client_id.to_string(), node_key.to_string());
-    let holds = blocking(move || {
-        Ok(read(&path)?.iter().any(|e| e.client_id == id && !e.shell_access && !key.is_empty() && e.node_key == key))
-    })
     .await
-    .unwrap_or(false);
-    if !holds {
-        tracing::info!(client = %client_id, "admitted nothing to the tunnel: the line carrying that node key is gone");
-    }
-    holds
 }
-
-/// Admit one node key to the tunnel this runner is ALREADY serving, and read
-/// the token back.
-///
-/// `None` when nothing is serving one — which is what tells [`tunnel_route`] to
-/// start a tunnel, and what leaves `set_node_key` answering with no token, the
-/// answer it has always given a runner that serves none.
-///
-/// The half `enroll` and `set_node_key` share, in one place rather than two.
-/// Both are "admit this key and tell me the token", and two spellings of that
-/// are two things that can disagree about who a runner admits.
-///
-/// Both calls are synchronous and hold the Go side's package-wide mutex —
-/// `serve` on the same runner can hold it for 30-50 seconds — so neither may
-/// run on a runtime worker.
-async fn admit_to_a_running_tunnel(held: &crate::tunnel_gate::Held<'_>, node_key: &str) -> Option<String> {
-    let outcome: std::result::Result<Option<String>, tokio::task::JoinError> = async {
-        // A runner serving no tunnel answers `ENOTCONN` here, which is not a
-        // failure worth logging as one: it is the ordinary state of a runner
-        // nobody has paired against yet, and of every build carrying no tunnel
-        // at all.
-        if let Err(error) = held.allow_add(node_key.to_string()).await? {
-            tracing::debug!(
-                code = error.code(),
-                "no running tunnel admitted this node key"
-            );
-            return Ok(None);
-        }
-        Ok(match held.conn_blob().await? {
-            Ok(blob) => Some(blob),
-            Err(error) => {
-                // The tunnel IS live — `allow_add` only succeeds against a
-                // running server — and only the token is missing. An empty
-                // string rather than `None`, because `None` here would send
-                // `enroll` on to REPLACE a server that is serving other
-                // devices perfectly well.
-                tracing::warn!(
-                    code = error.code(),
-                    "the tunnel admitted a device but would not report its token"
-                );
-                Some(String::new())
-            }
-        })
-    }
-    .await;
-    match outcome {
-        Ok(blob) => blob,
-        Err(error) => {
-            tracing::warn!(%error, "the tunnel task did not finish");
-            None
-        }
-    }
-}
-
-/// Admit a device's node key to the tunnel, on the line it already holds.
-///
-/// **The safety argument for skipping the ceremony, and where it stops.** The
-/// line written is the one this runner's own `authorized_keys` gave the
-/// CONNECTION — never the device the request names, which is ignored and kept
-/// only so a log shows what the caller believed. A device therefore cannot put a
-/// key on another device's line, cannot widen its own scope, and cannot touch
-/// the forced command or the `restrict` that gate it. Registering its own key
-/// grants it nothing either: that adds a route to access it is demonstrably
-/// already holding, because it is using that access to make this call. That is
-/// why this sits at `read` rather than `host_admin` — see
-/// `rpc::required_scope`.
-///
-/// **What is NOT checked is that the caller holds the private half of the key
-/// it sends.** `allowlist::from_entries` is a union over lines and tailcat
-/// admits by node key rather than by line, so an enrolled device may send a key
-/// belonging to a machine that is not enrolled at all: this function writes it,
-/// `allow_add` below admits it to the live server, and that third machine can
-/// then dial the tunnel and open a TCP connection to this host's sshd on
-/// loopback. sshd still authenticates it, so what an enrolled device can extend
-/// is network reachability rather than a login — but network reachability is
-/// what the tunnel exists to gate, and this is the one thing here that a reader
-/// of the paragraph above would otherwise assume was covered.
-///
-/// A proof of possession would not close it and must not be built as though it
-/// would: the risk is delegation, not impersonation — a device that wants to
-/// admit a machine controls that machine and can produce any proof asked for —
-/// and a node key is a clamped X25519 ECDH key, which nothing can sign with.
-/// Revocation is what bounds it, taking the line and its node key out of the
-/// allowlist in one write.
-///
-/// **What it is for.** A fleet enrolled before the tunnel existed has lines
-/// with no node key at all, which `allowlist::from_entries` reads as a runner
-/// that admits nobody — the only safe reading, since tailcat treats an empty
-/// allowlist as "admit everyone". Without this call every one of those devices
-/// would have to be re-enrolled by hand.
-///
-/// **Adding is not revoking, and the two use different mechanisms on purpose.**
-/// This admits the key to the LIVE server through `allow_add`, which mutates
-/// the running server's allowed set. Withdrawing a key cannot work that way:
-/// there is no `allow_remove` at tailcat v0.4.0, and tailcat copies the
-/// allowlist at `Start` and consults it only when a client first registers, so
-/// a revoked device that is already peered keeps its route regardless. The only
-/// withdrawal is a fresh `serve`, which REPLACES the server and so drops every
-/// live tunnel, not only the revoked device's. `revoke` pays that price on
-/// purpose — it calls `allowlist::start_tunnel` after its write, so the running
-/// server is replaced by one built without the revoked key, and every other
-/// device redials. Adding must not pay it: the caller is holding a session on
-/// this runner right now, and every other device is holding one too.
-///
-/// Nothing here touches `allowlist::tunnel_plan` or `start_tunnel`. Those
-/// decide whether a booting runner may serve at all, and their refusal to serve
-/// an empty allowlist is the guard that keeps sshd from being opened to
-/// everyone. This function only ever makes an allowlist longer.
-pub async fn set_node_key(
-    svc: &Service,
-    peer: &Peer,
-    request: &ClientSetNodeKey,
-) -> Result<ClientSetNodeKeyResult> {
-    set_node_key_on(svc, peer, request, None).await
-}
-
-/// [`set_node_key`], from `caller`'s session when it came over a connection.
-/// Refused under the fence lock when that device was revoked since the
-/// session opened, as an enroll is (ov-832, the ov-826 review's N4): a
-/// revoke and a re-enroll both landing while this was parked would
-/// otherwise put a node key on the new line.
-pub async fn set_node_key_on(
-    svc: &Service,
-    peer: &Peer,
-    request: &ClientSetNodeKey,
-    caller: Option<std::sync::Arc<crate::sessions::Session>>,
-) -> Result<ClientSetNodeKeyResult> {
-    // A caller that named no device has no line here. That is every local
-    // socket client — the owner's own Mac app talking to its own daemon — and
-    // it is not an error worth guessing around: there is nothing to write onto,
-    // and picking a line for such a caller is precisely the thing this call
-    // must never do. Named as `client_id` because that is the field of the
-    // request a caller would think supplied it, and the answer is that nothing
-    // in the request ever can.
-    let Some(client_id) = peer.client_id.as_deref() else {
-        return Err(DomainError::InvalidArgument { what: "client_id" });
-    };
-    let client_id = client_id.to_string();
-    let node_key = request.node_key.clone();
-    let path = svc.authorized_keys().to_path_buf();
-
-    // Read and write under ONE lock hold, the same as `enroll` and `revoke`:
-    // this rebuilds the whole block from what it read, so a snapshot taken
-    // before a concurrent enrollment would put the file back without that
-    // device's key. See `fence::update`.
-    let rewriting = node_key.clone();
-    let (writing, asking) = (client_id.clone(), caller.clone());
-    blocking(move || {
-        fence::update(&path, fence::AUTHORIZED_KEYS, fence::Placement::Last, |entries| {
-            if asking.as_ref().is_some_and(|session| session.revoked_since_open()) {
-                return Err(Refusal(DomainError::AuthRequired));
-            }
-            Ok((rerender_with_node_key(entries, &writing, &rewriting)?, ()))
-        })
-    })
-    .await?;
-
-    // The allowlist is a projection of that file, so it is now one entry
-    // longer. The same half `enroll` uses — see `admit_to_a_running_tunnel` —
-    // and deliberately only that half: a runner serving no tunnel yet answers
-    // nothing here, and what the caller has done is write the line that lets
-    // the next boot start a server at all. Starting one HERE would be
-    // `start_tunnel` on a call that reaches this runner over the very access
-    // it is registering a route for; enrollment is the call that has a reason
-    // to pay for it, because the device it grants cannot reach this runner any
-    // other way.
-    //
-    // Under the tunnel's hold, and only for a key the line still carries
-    // (ov-832), as `tunnel_route` says.
-    let conn_blob = {
-        let held = svc.tunnel.hold().await;
-        if still_admitted(svc, &client_id, &node_key, caller.as_deref()).await {
-            admit_to_a_running_tunnel(&held, &node_key).await.unwrap_or_default()
-        } else {
-            String::new()
-        }
-    };
-
-    tracing::info!(client = %peer.client_id.as_deref().unwrap_or("-"), "registered a node key");
-    Ok(ClientSetNodeKeyResult { conn_blob })
-}
-
-/// The block as it should read once the caller's own line carries a node key.
-///
-/// Exactly one line changes. Every other line in the block goes back byte for
-/// byte, including this device's OWN plain line — a Mac's Key B has no forced
-/// command to hold the flag — every other device's lines, and every foreign
-/// line, which is somebody's hand-added key that this daemon must never rewrite.
-///
-/// A caller with no Key A line is `NotFound` rather than a cheerful success. It
-/// cannot happen over SSH, where the client id came from the very line being
-/// looked for, but answering "registered" to a caller whose key was revoked a
-/// microsecond ago would be telling a device it has a route it does not have.
-///
-/// **A line that is already right is `Change::Leave`, the same answer `enroll`
-/// gives a device that is already enrolled — and for the same reason.**
-/// `fence::update`'s backup is ONE copy of the file from before the last real
-/// change, so a rewrite that changes no byte spends it on nothing and leaves a
-/// person with a copy of a file identical to the one they have. It also costs
-/// two `fsync`s and a rename on a file that needed none. Registering the same
-/// key twice is not a rarity: it is what a device does when it re-runs the
-/// migration, and it became ordinary the day `enroll` started writing node keys
-/// of its own.
-///
-/// The comparison is on the rendered LINE and not on `entry.node_key`, because
-/// the question is exactly "would this write change anything" and only the line
-/// can answer it: a build whose `key_a_line` spells the options field
-/// differently from the one that wrote the file would produce a line worth
-/// writing while the node key field matched.
-fn rerender_with_node_key(
-    entries: &[Entry],
-    client_id: &str,
-    node_key: &str,
-) -> std::result::Result<fence::Change, Refusal> {
-    // `!shell_access`, because a plain line carries no forced command; a
-    // non-empty client id, because a foreign line has none and must never be
-    // matched by one.
-    let at = entries
-        .iter()
-        .position(|e| !e.shell_access && !e.client_id.is_empty() && e.client_id == client_id)
-        .ok_or(Refusal(DomainError::NotFound))?;
-    // `Rejected::NodeKey` is carried out to the caller as a refusal rather than
-    // swallowed: a device told its key was registered when it was not would
-    // wait forever for a tunnel that never admits it.
-    let rewritten = fence::with_node_key(&entries[at], node_key).map_err(|r| Refusal(refused(r)))?;
-    // Byte for byte, so this is "nothing to do" rather than "close enough".
-    // The caller still hears success and still gets the token: the route it
-    // asked for is open, which is what it asked about.
-    if rewritten == entries[at].line {
-        return Ok(fence::Change::Leave);
-    }
-
-    let mut ours: Vec<String> = Vec::new();
-    let mut foreign: Vec<String> = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        let line = if index == at { rewritten.clone() } else { entry.line.clone() };
-        if entry.client_id.is_empty() {
-            foreign.push(line);
-        } else {
-            ours.push(line);
-        }
-    }
-    Ok(fence::Change::Write { entries: ours, foreign })
-}
-
-/// Before a revoked device's tunnel route is torn down, let the farewell its
-/// connections are saying (`device_released`, ov-820) reach it.
-///
-/// A device that reaches this runner only through Tailcat learns of its
-/// revocation from that frame or never: once the tunnel is rebuilt without
-/// its node key, Tailcat ignores it in silence. So this waits, up to
-/// [`FAREWELL_WAIT`], for each closed connection to have written its frame
-/// (or ended), then [`FAREWELL_IN_FLIGHT`] more, for the bytes to cross the
-/// `--stdio` relay, sshd and the tunnel before the route goes. Nothing at all
-/// when no connection was closed: a device that wasn't connected has nobody
-/// to tell.
-async fn let_the_farewells_through(closing: crate::sessions::Closing) {
-    if closing.count() == 0 {
-        return;
-    }
-    if !closing.said_within(FAREWELL_WAIT).await {
-        tracing::warn!("a revoked device's farewell wasn't written in time; rebuilding the tunnel anyway");
-    }
-    tokio::time::sleep(FAREWELL_IN_FLIGHT).await;
-}
-
-/// How long a revocation waits for its closed connections' farewells.
-/// `FAREWELL_DEADLINE` in transport bounds each one at a second; this is
-/// that, and room.
-pub const FAREWELL_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// How long a written farewell is given to leave the host before the tunnel
-/// under it is rebuilt.
-pub const FAREWELL_IN_FLIGHT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// [`revoke`] for many devices at once (ov-783, the released devices'
 /// sweep): every line of each of `client_ids` that `still` admits, decided
 /// and taken out under one lock hold in ONE write, then each one's sessions
-/// closed, then the tunnel rebuilt once, when any removed line carried a
-/// node key and `rebuild_tunnel` asks for it. A device per write would rebuild
-/// the tunnel once per device, dropping every other device's tunnel each time.
+/// closed.
 ///
 /// `still` is asked inside the lock, so a device it no longer admits (bound
 /// to a member since the caller listed it) keeps its line. A device with no
 /// line is skipped, not refused. Answers with the devices whose lines went;
 /// on a failure, no line went and no session was closed.
-///
-/// `rebuild_tunnel` false is for the daemon's start, before any tunnel runs:
-/// the first `start_tunnel` reads the file this wrote.
 pub async fn revoke_many(
     svc: &Service,
     client_ids: Vec<String>,
     still: impl Fn(&str) -> bool + Send + 'static,
-    rebuild_tunnel: bool,
 ) -> Result<Vec<String>> {
     let path = svc.authorized_keys().to_path_buf();
     let sessions = svc.sessions().clone();
     let store = svc.store.clone();
-    let (revoked, was_tunneled) = blocking(move || {
+    let revoked = blocking(move || {
         fence::update_then(&path, fence::AUTHORIZED_KEYS, fence::Placement::Last, |entries| {
             let entries = attributed(entries);
             // Never an empty id: a foreign line has none (see `revoke`).
@@ -862,31 +387,23 @@ pub async fn revoke_many(
                 .filter(|id| !id.is_empty() && entries.iter().any(|e| e.client_id == *id) && still(id))
                 .collect();
             if revoked.is_empty() {
-                return Ok((fence::Change::Leave, (revoked, false)));
+                return Ok((fence::Change::Leave, revoked));
             }
             // Marked under the fence lock, ordered against a re-enrollment's
             // `readmit` (ov-820 review S4).
             for id in &revoked {
                 sessions.mark_revoked(id);
             }
-            let was_tunneled = entries.iter().any(|e| revoked.contains(&e.client_id) && !e.node_key.is_empty());
             let remaining: Vec<Entry> = entries.into_iter().filter(|e| !revoked.contains(&e.client_id)).collect();
             let (ours, foreign) = sorted(&remaining);
-            Ok::<_, Refusal>((fence::Change::Write { entries: ours, foreign }, (revoked, was_tunneled)))
-        }, |(revoked, _)| revoked.iter().try_for_each(|id| store.clear_device_rows(id)).map_err(Refusal))
+            Ok::<_, Refusal>((fence::Change::Write { entries: ours, foreign }, revoked))
+        }, |revoked| revoked.iter().try_for_each(|id| store.clear_device_rows(id)).map_err(Refusal))
     })
     .await?;
     // After the write, for `revoke`'s reason: the file is the authority.
-    let mut closing = crate::sessions::Closing::none();
     for device in &revoked {
-        let closed = svc.sessions().closing(device);
-        tracing::info!(client = %device, closed = closed.count(), "revoked a released device and closed its live sessions");
-        closing = closing.and(closed);
-    }
-    if rebuild_tunnel && was_tunneled {
-        let_the_farewells_through(closing).await;
-        let outcome = crate::allowlist::start_tunnel(svc).await;
-        tracing::info!(?outcome, count = revoked.len(), "made this runner's tunnel match the file a sweep just wrote");
+        let closed = svc.sessions().close(device);
+        tracing::info!(client = %device, closed, "revoked a released device and closed its live sessions");
     }
     Ok(revoked)
 }
@@ -918,26 +435,6 @@ pub async fn revoke_many(
 /// any other. When the daemon closes one, the relay's copy loop reaches EOF and
 /// the `farcoolerd --stdio` process that sshd launched exits with it, which ends
 /// the ssh session too.
-///
-/// **And the tunnel route, for a device that had one.** The allowlist is a
-/// projection of the file, so the key is gone from it the moment this write
-/// lands — but the RUNNING tunnel holds the copy it was handed at `Start` and
-/// consults it only when a client first REGISTERS, so a device that already
-/// peered is never rechecked and keeps its path to this host's sshd. An
-/// `allow_remove` would not close that: withdrawing a key from the live set
-/// blocks a future registration and leaves the established connection up, which
-/// is precisely the compromised-phone case this call exists for. Replacing the
-/// server is the only thing that drops a peering, so that is what this does —
-/// `allowlist::start_tunnel`, which rebuilds the tunnel from the file just
-/// written — and it takes every OTHER device's live tunnel down with it. See
-/// `set_node_key` for why a subtraction was never on the table.
-///
-/// Only for a device that carried a node key. One enrolled without one was
-/// never admitted, so bouncing the tunnel for it would cost every other device
-/// its connection and contain nothing, and most revocations are of those.
-/// Revoking the LAST device that had one leaves this runner serving no tunnel
-/// at all, which is the correct end state rather than a gap: an empty allowlist
-/// is one tailcat reads as "admit everyone".
 ///
 /// **What it does not:** anything this daemon is not serving. A daemon in
 /// another `FARCOOLER_HOME` has its own registry, and a multiplexed ssh master
@@ -971,12 +468,12 @@ async fn revoke_targets(
     let closing_id = client_id.clone();
     let sessions = svc.sessions().clone();
     let store = svc.store.clone();
-    let (remaining, was_tunneled) = blocking(move || {
+    let (remaining, gone) = blocking(move || {
         held();
         // Read and write under one lock hold, so that a revocation cannot rebuild
         // the block from a snapshot taken before a concurrent enrollment landed
         // and put the enrolled key back. See `fence::update`.
-        let was_tunneled = fence::update_then(
+        let gone = fence::update_then(
             &path,
             fence::AUTHORIZED_KEYS,
             fence::Placement::Last,
@@ -995,14 +492,6 @@ async fn revoke_targets(
                 // The device, and what it added when asked (ov-838): each
                 // with a line, decided under this lock.
                 let gone = targets(&entries)?;
-                // Whether this device was in the tunnel's allowlist, read off the
-                // lines being REMOVED rather than inferred afterwards from a file
-                // it is no longer in. `allowlist::from_entries` admits a line only
-                // when it carries a node key, so a device without one was never
-                // served and rebuilding the tunnel for it would take every other
-                // device's live tunnel down for nothing.
-                let was_tunneled =
-                    entries.iter().any(|e| gone.contains(&e.client_id) && !e.node_key.is_empty());
                 // Marked under the fence lock (ov-820 review S4), as in `revoke_many`.
                 for id in &gone {
                     sessions.mark_revoked(id);
@@ -1010,12 +499,12 @@ async fn revoke_targets(
                 let remaining: Vec<Entry> =
                     entries.into_iter().filter(|e| !gone.contains(&e.client_id)).collect();
                 let (ours, foreign) = sorted(&remaining);
-                Ok((fence::Change::Write { entries: ours, foreign }, (was_tunneled, gone)))
+                Ok((fence::Change::Write { entries: ours, foreign }, gone))
             },
             // Every row about each device goes with its line, in the same hold
             // and only once the line is gone (ov-856, S5): a later enroll of
             // the id inherits no person, cap or key.
-            |(_, gone)| gone.iter().try_for_each(|id| store.clear_device_rows(id)).map_err(Refusal),
+            |gone| gone.iter().try_for_each(|id| store.clear_device_rows(id)).map_err(Refusal),
         )?;
         // Read back rather than answering with what was just computed, the same
         // way a settings write does: what the file now says is the only claim
@@ -1025,10 +514,9 @@ async fn revoke_targets(
         // this is a report, not a decision. Nothing is rebuilt from it, so an
         // enrollment that lands between the write and this read shows up in the
         // answer — which is the file being the authority, not a lost update.
-        Ok((listing(&read(&path)?), was_tunneled))
+        Ok((listing(&read(&path)?), gone))
     })
     .await?;
-    let (was_tunneled, gone) = was_tunneled;
     let remaining = added::with_added_by(svc, remaining);
 
     // Then the sessions, and only then the answer.
@@ -1040,49 +528,9 @@ async fn revoke_targets(
     // Synchronous and complete when it returns: closing a session is a flag the
     // connection's next poll reads, not a request to something that might get
     // round to it.
-    let mut closed = crate::sessions::Closing::none();
     for device in &gone {
-        let closing = svc.sessions().closing(device);
-        tracing::info!(client = %device, asked = %closing_id, closed = closing.count(), "revoked a device and closed its live sessions");
-        closed = closed.and(closing);
-    }
-
-    // Then the tunnel route, and still before the answer.
-    //
-    // `start_tunnel` rebuilds the running server from the file this just wrote,
-    // which is the only thing that severs a path a device has already peered
-    // on — and it drops every OTHER device's live tunnel to do it. That cost is
-    // why it is guarded: a device that carried no node key was never in the
-    // allowlist, and most revocations are of those.
-    //
-    // The answer waits for it, and it can wait tens of seconds: `serve` holds
-    // tailcat's package-wide mutex across up to two region picks and two
-    // `Start` attempts. That is the price of this call meaning what it says.
-    // Answering first and rebuilding after would report a containment that had
-    // not happened yet — the same mistake as closing the sessions afterwards,
-    // and this is the half of it a person is most likely to be acting on.
-    //
-    // The outcome is not checked here, and that is deliberate rather than an
-    // omission: there is no outcome that means the route survived. Every path
-    // through `start_tunnel` reaches `serve`, and `serve` tears the running
-    // server down before it validates anything — so `NoIdentity`,
-    // `FenceUnreadable` and `NobodyAdmitted` all end with this runner serving
-    // nothing, which contains the revoked device by the only means available.
-    // A check here would be the wrong place for it anyway: the containment has
-    // to happen, not be reported on, and `start_tunnel` is where it happens.
-    // See its doc comment for the invariant, and `allowlist::withdraw` for why
-    // an empty `serve` is safe on a runner with no identity file.
-    if was_tunneled {
-        let_the_farewells_through(closed).await;
-        let outcome = crate::allowlist::start_tunnel(svc).await;
-        // "Rebuilt" is only true of `Serving`; the rest withdrew the tunnel
-        // rather than rebuilding one, and a log line that says the wrong one is
-        // how a person reading it afterwards reconstructs the wrong story.
-        tracing::info!(
-            client = %closing_id,
-            ?outcome,
-            "made this runner's tunnel match the file the revocation just wrote"
-        );
+        let closed = svc.sessions().close(device);
+        tracing::info!(client = %device, asked = %closing_id, closed, "revoked a device and closed its live sessions");
     }
 
     Ok(remaining)
@@ -1182,7 +630,6 @@ fn refused(rejected: Rejected) -> DomainError {
             // For `ShellScope` the field that disagrees with `shell_access` is
             // `scope`, and naming it is what says which of the two to change.
             Rejected::Unscoped | Rejected::ShellScope => "scope",
-            Rejected::NodeKey => "node_key",
         },
     }
 }
@@ -1265,7 +712,6 @@ mod tests {
             client_id: client_id.into(),
             scope: Scope::Read,
             label: "farcooler-phone-aaaaaaaa".into(),
-            node_key: String::new(),
             account: None,
             line: line.into(),
             shell_access: false,
@@ -1284,13 +730,12 @@ mod tests {
             Rejected::ClientId,
             Rejected::Unscoped,
             Rejected::ShellScope,
-            Rejected::NodeKey,
         ] {
             let DomainError::InvalidArgument { what } = refused(rejected) else {
                 panic!("{rejected:?} did not map to an invalid argument");
             };
             assert!(
-                ["public_key", "public_key algorithm", "client_id", "scope", "node_key"]
+                ["public_key", "public_key algorithm", "client_id", "scope"]
                     .contains(&what),
                 "{rejected:?} named {what}, which is not a field of the request"
             );
@@ -1304,7 +749,7 @@ mod tests {
         // find again.
         let key = "ssh-ed25519 \
                    AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA x";
-        let line = fence::render(key, "iPhone", "c1", Scope::Control, fence::Grant::FarCooler, None)
+        let line = fence::render(key, "iPhone", "c1", Scope::Control, fence::Grant::FarCooler)
             .expect("render");
         let entry = read_back(&line).expect("read back");
         assert_eq!(entry.client_id, "c1");
@@ -1325,7 +770,7 @@ mod tests {
         let key = "ssh-ed25519 \
                    AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA x";
         let line =
-            fence::render(key, "MacBook Air", "mac-1", Scope::HostAdmin, fence::Grant::Shell, None)
+            fence::render(key, "MacBook Air", "mac-1", Scope::HostAdmin, fence::Grant::Shell)
                 .expect("render");
         let entry = read_back(&line).expect("read back");
         assert_eq!(entry.client_id, "mac-1");

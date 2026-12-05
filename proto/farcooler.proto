@@ -177,7 +177,6 @@ message Request {
     ClientEnroll client_enroll = 66;
     ClientRevoke client_revoke = 67;
     TerminalsWatched terminals_watched = 68;
-    ClientSetNodeKey client_set_node_key = 69;
     WorktreeReorder worktree_reorder = 70;
     // The board. Reads first, then the writes; see the section at the foot of
     // this file for why there is no payload here that edits a note.
@@ -417,6 +416,9 @@ message Request {
   reserved 671 to 679;
   // The rest of `link.opening`'s block (ov-1623).
   reserved 681 to 689;
+  // `client.set_node_key`, deleted with the tunnel (ov-1538).
+  reserved 69;
+  reserved "client_set_node_key";
 }
 
 // Closed JSON v1 contract: crates/protocol/src/workflow_commands.rs.
@@ -492,7 +494,6 @@ message Result {
     ChangesInbox changes_inbox = 33;
     ClientList client_list = 34;
     ClientEnrollResult client_enroll = 35;
-    ClientSetNodeKeyResult client_set_node_key = 36;
     // The board. `task.note` answers with the note it appended rather than
     // with the task, because the note carries the id a later `supersedes` has
     // to name.
@@ -608,6 +609,9 @@ message Result {
   }
   reserved 170 to 179;
   reserved "board_page_list", "board_page", "page_set_result", "page_stats_list";
+  // `client.set_node_key`'s answer, deleted with the tunnel (ov-1538).
+  reserved 36;
+  reserved "client_set_node_key";
   // `adapter.*`'s results (ov-377).
   reserved 21, 22;
   reserved "adapter_list", "adapter_test_result";
@@ -1141,11 +1145,8 @@ message Event {
     // This runner has taken this device's access away (ov-820): it was
     // revoked, or released from its member. The last frame on a connection
     // the runner is closing for that reason, sent to that connection alone,
-    // never on the broadcast, and before a tunneled device's route is torn
-    // down. A device that reaches the runner only through Tailcat can learn it
-    // no other way: the rebuilt tunnel ignores it in silence, which looks the
-    // same as a runner that is asleep. A device offline at the time never gets
-    // it. A client keeps it for this runner until a dial gets in again.
+    // never on the broadcast. A device offline at the time never gets it. A
+    // client keeps it for this runner until a dial gets in again.
     Empty device_released = 29;
     TerminalWriterLost terminal_writer_lost = 30;
     // A lease changed on a terminal this connection opted into with WATCH.
@@ -3325,21 +3326,9 @@ message ClientEnroll {
   // Default false, which is the restricted line — so a client built before this
   // field existed asks for exactly what it always asked for.
   bool shell_access = 5;
-  // The device's tailcat node PUBLIC key: 43 characters of unpadded base64-URL,
-  // exactly as the ceremony offer carried it. Empty for a device that has none,
-  // which is a device that enrolls as direct and asks this runner for nothing.
-  //
-  // This is the one field here that is a key rather than a shape, and it is
-  // still not bytes that reach the file as they arrived: `fence::render` decodes
-  // it, refuses anything `usable_node_key` would refuse, and writes it into the
-  // forced command it built. A restricted line is the only place it can go —
-  // a plain line has no options field — so a request carrying one beside
-  // `shell_access` is refused rather than quietly dropped. A Mac therefore sends
-  // it on its Key A call and not on its Key B call.
-  //
-  // Default empty, which is what a client built before this field existed
-  // sends, and what every device that cannot join a tunnel sends today.
-  string node_key = 6;
+  // A tunnel node key, deleted with the tunnel (ov-1538).
+  reserved 6;
+  reserved "node_key";
   // The device is a teammate's, to be bound to them by the `member.set` that
   // follows (the Mac's Add Teammate). Until that bind it is nobody's: refused
   // every call, and never the owner's, which an unbound device otherwise is
@@ -3402,24 +3391,9 @@ message ClientEnrollResult {
   // this device get a shell" a question about line order in a text file. A Mac's
   // two keys are two different keys, which is why it has two.
   bool already_enrolled = 2;
-  // This runner's tunnel token, for a device that was just admitted to it.
-  //
-  // Empty unless the request carried a node key this runner's fence now holds
-  // for that device AND this runner has a tunnel to hand back — so empty is the
-  // ordinary answer for a directly reachable runner, for a device that offered
-  // no key, and for a runner whose tunnel would not start. The same value
-  // `ClientSetNodeKeyResult.conn_blob` carries, produced by the same code.
-  //
-  // Not a secret in the sense a private key is: the token names a relay and a
-  // node, and dialing it gets nowhere without a node key this runner admits.
-  // The granting device puts it in the ceremony reply as `Reach::Tailcat`,
-  // which is the one path by which a paired device learns it.
-  //
-  // A pairing that could not be given a tunnel still succeeds and still answers
-  // with `client`: a person who paired a phone against a runner they can reach
-  // directly has lost nothing, and one whose pairing failed outright has lost
-  // the device.
-  string conn_blob = 3;
+  // A tunnel token, deleted with the tunnel (ov-1538).
+  reserved 3;
+  reserved "conn_blob";
 }
 
 // Remove a device's lines from this runner's fence.
@@ -3447,63 +3421,24 @@ message ClientRevoke {
   bool with_added = 2;
 }
 
-// A device tells its runner which node key to admit to the tunnel.
-//
-// The runner writes onto the CALLER's line, identified by the connection's own
-// client id, and ignores any device named here. That is what makes this safe
-// without a ceremony as far as LINES go: a device cannot put a key on another
-// device's line, cannot widen its own scope, and cannot alter the forced
-// command or the `restrict` that gate it.
-//
-// **What the runner cannot check is that the caller holds the private half of
-// the key it sends.** The allowlist is a union over lines and tailcat admits by
-// node key rather than by line, so an enrolled device may send a key belonging
-// to a machine that is not enrolled at all: the runner writes it, `allow_add`
-// admits it to the live server, and that third machine can then dial the tunnel
-// and open a TCP connection to `127.0.0.1:<sshPort>`. sshd still authenticates
-// it, so what is extended is network reachability rather than a login — but
-// network reachability is exactly what the tunnel exists to gate.
-//
-// A proof of possession is not the fix, and should not be proposed as one. The
-// risk is delegation rather than impersonation: a device that wants to admit a
-// machine controls that machine, and can produce whatever proof is asked for.
-// There is a mechanical block as well — a node key is a Tailscale
-// `key.NodePublic`, a clamped X25519 ECDH key, which nothing can sign with.
-// What bounds this is revocation, which takes the line and its node key out of
-// the allowlist in one write.
-//
-// This is the migration path. A fleet enrolled before the tunnel existed has
-// lines with no node key, and `crates/daemon/src/allowlist.rs` reads such a
-// runner as admitting nobody — which is the only safe reading, since tailcat
-// treats an empty allowlist as "admit everyone". Without this call, every one
-// of those devices would have to be re-enrolled by hand to gain a route it is
-// already entitled to.
+// `client.set_node_key`'s request and answer, deleted with the tunnel
+// (ov-1538). Kept empty so their numbers stay reserved.
 message ClientSetNodeKey {
-  // Ignored. Present so a log of the request shows what the caller believed;
-  // the line written is always the connection's own.
-  string client_id = 1;
-  // 43 characters of unpadded base64: one X25519 public key. Refused if it
-  // could not survive being written into a forced command.
-  string node_key = 2;
+  reserved 1, 2;
+  reserved "client_id", "node_key";
 }
 
 message ClientSetNodeKeyResult {
-  // This runner's tailcat token, so the caller can reach it through the tunnel
-  // from now on. Empty when this runner serves no tunnel.
-  //
-  // Empty is ordinary rather than a failure: the first device to register a
-  // key on a migrating runner writes the line that makes an allowlist possible,
-  // and the runner starts serving on its next boot. The line is written either
-  // way — this field only says whether there is a token to dial yet.
-  string conn_blob = 1;
+  reserved 1;
+  reserved "conn_blob";
 }
 
 // A device moves its own line to a new key it holds (ov-569, a phone's
 // "Make a New Key").
 //
-// Like `ClientSetNodeKey`, the line rewritten is the CALLER's, found by the
-// connection's own client id, never one named here. One line in, one line out:
-// the same scope, label, node key, restricted shape and client id, with the
+// The line rewritten is the CALLER's, found by the connection's own client
+// id, never one named here. One line in, one line out: the same scope, label,
+// restricted shape and client id, with the
 // new key. The id stays because it is who the device is on this runner (a
 // member's, a removed member's, or the owner's). A removed member's device is
 // refused, and so is one that also holds a plain (shell) line under its id: a

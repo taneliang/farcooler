@@ -358,8 +358,6 @@ class DiskTests(unittest.TestCase):
             def builds(jobs, steps, *other):
                 self.assertEqual(jobs, chosen)
                 self.assertFalse(any(step.run.startswith(lane.RUST_TARGET_ADD) for job in jobs for step in steps[job]))
-                self.assertTrue(any("cargo check -p farcooler-tailcat --features linked --target aarch64-unknown-linux-musl"
-                                    == step.run.strip() and not step.skip for step in steps["rust"]))
                 events.append("builds")
                 return False
 
@@ -368,7 +366,6 @@ class DiskTests(unittest.TestCase):
                 self.assertFalse(lane.run_jobs(chosen, plans, [], ROOT, tmp, ctx, tmp, args))
             prefix = 'rustup target add --toolchain "$(cat "$GITHUB_WORKSPACE/rust-toolchain")" '
             self.assertEqual(events, [
-                ("rust", prefix + "aarch64-unknown-linux-musl"),
                 ("web", prefix + "wasm32-unknown-unknown"),
                 "builds",
             ])
@@ -710,7 +707,7 @@ class LandingTests(unittest.TestCase):
                 self.assertLessEqual(required, selected([path]))
 
     def test_reviewed_script_users_override_the_ci_non_docs_floor(self):
-        # ov-1326: the wire self-test consumes the generator; site/tunnel do not.
+        # ov-1326: the wire self-test consumes the generator; site does not.
         self.assertEqual(selected(["scripts/site-proof.py"]), {"wire", "doc-comments"})
 
     def test_cross_cutting_paths_select_every_suite(self):
@@ -722,7 +719,7 @@ class LandingTests(unittest.TestCase):
 
     def test_mixed_group_unions_families(self):
         self.assertEqual(selected(["services/relay/a.ts", "apps/macos/a.swift", "docs/spike.md"]),
-                         {"wire", "doc-comments", "site", "tunnel", "relay", "swift", "swift-tests"})
+                         {"wire", "doc-comments", "site", "relay", "swift", "swift-tests"})
         for path in ["docs/spike.md", "docs/second.md", ".claude/agent/reports/ov-1189/result.md", "reports/ov-1189/run.txt"]:
             self.assertEqual(selected([path]), {"wire", "doc-comments"})
 
@@ -779,8 +776,7 @@ class LandingTests(unittest.TestCase):
             write("Cargo.toml", '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n')
             for crate in ("daemon", "untouched"):
                 write(f"crates/{crate}/Cargo.toml",
-                      f'[package]\nname = "farcooler-{crate}"\nversion = "0.1.0"\nedition = "2021"\n'
-                      '[features]\ntailcat = []\ntailcat-helper = []\n')
+                      f'[package]\nname = "farcooler-{crate}"\nversion = "0.1.0"\nedition = "2021"\n')
             write(source, good)
             write("crates/untouched/src/lib.rs", bad)
             commit("base", ".github", "Cargo.toml", "crates", "rust-toolchain")
@@ -802,13 +798,12 @@ class LandingTests(unittest.TestCase):
             self.assertIn("no Rust files changed", skipped.stdout)
             self.assertFalse((repo / "build").exists())
 
-            for lint in (bad, '#[cfg(feature = "tailcat")]\n' + bad):
-                write(source, lint)
-                commit("introduce Clippy lint", source)
-                rejected = check()
-                self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
-                self.assertIn("clippy::manual_filter", rejected.stderr)
-                self.assertIn("crates/daemon/src/lib.rs", rejected.stderr)
+            write(source, bad)
+            commit("introduce Clippy lint", source)
+            rejected = check()
+            self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
+            self.assertIn("clippy::manual_filter", rejected.stderr)
+            self.assertIn("crates/daemon/src/lib.rs", rejected.stderr)
 
             write(source, good + "// Repair the candidate.\n")
             commit("repair Clippy lint", source)
@@ -816,7 +811,6 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
             self.assertIn(f"lane-gate: rustc {(ROOT / 'rust-toolchain').read_text().strip()} ", repaired.stdout)
             self.assertIn("cargo clippy -p farcooler-daemon --all-targets -- -D warnings", repaired.stdout)
-            self.assertIn("cargo clippy -p farcooler-daemon --features tailcat --all-targets -- -D warnings", repaired.stdout)
             self.assertNotIn("farcooler-untouched", repaired.stdout + repaired.stderr)
 
     def test_real_wrapper_uses_pinned_combined_diff_and_never_builds_reports(self):
@@ -844,7 +838,7 @@ class LandingTests(unittest.TestCase):
                 f"  {job}:\n    steps:\n      - run: {'true' if job == 'wire' else 'exit 92'}\n"
                 for job in lane.JOBS if job != "doc-comments") + "".join(
                 f"  {j}:\n    steps:\n      - run: exit 92\n"
-                for j in ("tunnel-helper", *lane.WEB_CI_JOBS)
+                for j in lane.WEB_CI_JOBS
             ) + "  rust-build:\n    steps:\n      - name: Build the runtime binaries and test archive\n        run: ./scripts/rust-archive.sh x.tar.zst\n  rust-tests:\n    steps:\n      - name: Full Rust workspace shard\n        run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file x.tar.zst --partition hash:${{ matrix.shard }}/4\n")
             git("add", ".")
             git("commit", "-qm", "base")
@@ -934,7 +928,7 @@ class LandingTests(unittest.TestCase):
                                   "--base", "HEAD", "--dry-run"], env=env,
                                  capture_output=True, text=True)
             self.assertEqual(dry.returncode, 0, dry.stderr)
-            self.assertIn("1 changed file(s) against HEAD; jobs: wire, doc-comments, site, tunnel, swift-tests, swift", dry.stdout)
+            self.assertIn("1 changed file(s) against HEAD; jobs: wire, doc-comments, site, swift-tests, swift", dry.stdout)
             git("add", ".")
             git("commit", "-qm", "fourth ticket")
             git("mv", "services/relay/a.ts", "docs/moved.ts")

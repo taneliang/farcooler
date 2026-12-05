@@ -65,8 +65,7 @@ pub const CONNECTORS_FILE_MAX: u64 = 64 * 1024;
 /// `stamp_rep`). An allow-list, so a method added later is refused a rep
 /// until it's named here.
 ///
-/// The reads are the ones a `read`-scoped device gets, less
-/// `client.set_node_key`, which writes. Screens, files and diffs sit at
+/// The reads are the ones a `read`-scoped device gets. Screens, files and diffs sit at
 /// `control` (`terminal.screen`,
 /// `worktree.read_file`, `changes.file_diff` and the like): a rep carries
 /// words, and reads code with Claude Code's Read and Grep, inside its

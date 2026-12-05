@@ -1975,8 +1975,6 @@ pub struct Service {
     /// sessions are runtime truth, never stored; its revoked marks are kept
     /// in the store, so a restart doesn't forget them (ov-832).
     sessions: Arc<crate::sessions::Sessions>,
-    /// The tunnel, behind one lock for rebuilds and admissions alike (ov-832).
-    pub(crate) tunnel: crate::tunnel_gate::Gate,
     /// Which agents are recognized, and how.
     ///
     /// Held rather than re-read per call, for the same reason `root` is: the
@@ -2172,7 +2170,6 @@ impl Service {
             rep_cli: Some(root.join("bin").join(farcooler_protocol::CHANNEL.cli_binary_name())),
             root,
             sessions: crate::sessions::Sessions::persisted(store.clone())?,
-            tunnel: Default::default(),
             registry,
             read_only_folders: Vec::new(),
             agents: agent_supervisor::AgentSupervisor::new(),
@@ -2316,51 +2313,12 @@ impl Service {
         crate::people::account_in(&self.claude_config)
     }
 
-    /// This runner's persistent tailcat identity, mode 0600, under
-    /// `FARCOOLER_HOME`.
+    /// Where this runner's own sshd listens, on loopback: where a web
+    /// session's data channel is spliced (`web_door`).
     ///
-    /// Its existence IS the feature flag. No file, no server, no DERP
-    /// connection, and "binds no port" is the whole of rule 1 for that runner.
-    ///
-    /// A ceremony creates it. `enrollment::enroll` calls
-    /// `farcooler_tailcat::ensure_identity` when a pairing carries a node key,
-    /// because being handed a device's node key is what "somebody asked this
-    /// runner to be reachable through a tunnel" looks like. It happens BEFORE
-    /// `allowlist::start_tunnel`, so `tunnel_plan`'s `NoIdentity` guard is
-    /// passed by a runner that genuinely has one rather than bypassed — see
-    /// `enrollment::tunnel_route`.
-    ///
-    /// A pairing carrying NO node key creates nothing, and nothing else in the
-    /// product does either: a runner nobody asked to join does not join.
-    /// `scripts/tunnel-smoke.sh` writes one too, for a check that needs a
-    /// runner without a ceremony. Deleting the file undoes all of it.
-    pub fn tailcat_key(&self) -> PathBuf {
-        self.root.join("tailcat.key")
-    }
-
-    /// Where this runner's own sshd actually listens, on loopback.
-    ///
-    /// Always 22 today. That is real, not a placeholder pretending to be
-    /// configurable: nothing in this daemon reads `sshd_config`, and no
-    /// manifest field carries a different answer yet — a deliberate omission,
-    /// not an oversight, per "The port number is virtual" in
-    /// `docs/superpowers/specs/2026-08-31-tailcat-transport-design.md`. A
-    /// client's own dial always asks for port 22 too, as a name rather than a
-    /// claim about where sshd listens, so a Direct destination and a Tailcat
-    /// one agree on the wire until this method starts telling the truth for
-    /// runners it does not yet.
-    ///
-    /// A runner whose sshd is genuinely not on 22 already exists in this
-    /// product's own model — `Destination::Direct` reads a configurable
-    /// `port` off a config (`crates/client/src/ffi.rs`, `"port"`, default
-    /// 22) — and this method has no way to learn that value yet for a
-    /// tunneled one. For such a runner, Go dials loopback `:22`, finds
-    /// nothing listening, and the client renders `ECONNREFUSED` as
-    /// `SshError::TunnelPortClosed` (`crates/client/src/ssh.rs:287-303`).
-    /// That fails closed and is not silently wrong, but it names a plausible
-    /// cause — a closed tunnel — that is not the true one. Fixing it needs
-    /// this method to actually vary, which is the same later work the doc
-    /// above already defers.
+    /// Always 22. Nothing in this daemon reads `sshd_config`, so a runner
+    /// whose sshd listens elsewhere fails closed: the splice finds nothing
+    /// listening and the session never opens.
     pub fn ssh_port(&self) -> u16 {
         22
     }

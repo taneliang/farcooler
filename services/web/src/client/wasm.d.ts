@@ -23,7 +23,7 @@ declare module 'fc-web' {
   export function newReplySecret(): string
   /// The offer this browser shows, as the JSON its code carries. It names the
   /// public half of `replySecret`, so a phone can post a sealed reply.
-  export function makeOffer(name: string, account: string, keyA: string, nodeKey: string, replySecret: string): string
+  export function makeOffer(name: string, account: string, keyA: string, replySecret: string): string
   /// Opens the EARLIEST reply in the relay's answer (`{replies:[…]}` as JSON)
   /// and answers `{code, granted_by, runners}` as JSON, or throws an Error
   /// whose message is the ceremony's word (`unopened`, `stale`, …).
@@ -76,8 +76,6 @@ declare module 'fc-web' {
   /// A passkey's SPKI (`getPublicKey()`) as an `sk-ecdsa` OpenSSH line.
   export function passkeyKeyLine(spki: Uint8Array, comment: string): string
   export function fingerprint(publicKey: string): string | undefined
-  /// `{priv, pub}` as JSON, or '' for a seed that isn't 32 bytes.
-  export function nodeKeyFromSeed(seed: Uint8Array): string
   /// This computer's own core through `farcooler web` (local.ts, ov-1471):
   /// `conn` is the first WebSocket to the bridge, `open` another for each
   /// channel after it. No SSH and no passkey; `onLost` is `connect`'s.
@@ -122,7 +120,7 @@ declare module 'fc-web' {
   export function workFailure(word: string, code: string, what: string): string
   export class WebRunner {
     devices(keyA: string): Promise<string>
-    approveBrowser(code: string, account: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<string>
+    approveBrowser(code: string, account: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<void>
     removeDevice(device: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<void>
     /// Tell the runner this is a sign-out; how long nothing had arrived, ms.
     signing_out(): number

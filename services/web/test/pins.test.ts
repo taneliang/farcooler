@@ -71,7 +71,7 @@ const bytesOf = (signed: Signed) => ({
 })
 
 function deviceWith(passkey: SoftPasskey, runners: Granted[], pinnedAt: Record<string, number> = {}): Device {
-  return { account: ACCOUNT, passkey: { id: passkey.id, spki: passkey.spki }, nodePriv: 'np', nodePub: 'nP', runners, pinnedAt }
+  return { account: ACCOUNT, passkey: { id: passkey.id, spki: passkey.spki }, runners, pinnedAt }
 }
 
 /// The relay's record of a statement the passkey signed at enrollment.
@@ -275,20 +275,16 @@ function askedOf(passkey: SoftPasskey, prf: Uint8Array | null): RestoreDeps['ask
   }
 }
 
-const nodeKey = (seed: Uint8Array) => ({ priv: `priv-${b64url(seed)}`, pub: `pub-${b64url(seed)}` })
-const mint = () => ({ priv: 'minted', pub: 'mintedPub' })
-
 describe('a second browser with the same passkey', () => {
   it('without PRF sync, gets its runners and pins from the statements alone', async () => {
     const passkey = await softPasskey()
     const pins = [await vouched(passkey, [STUDIO], { [pinKey('r1', STUDIO.host_key)]: 400 })]
-    const done = await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, [], pins, RP)
+    const done = await restore({ ask: askedOf(passkey, null) }, ACCOUNT, HANDLE, [], pins, RP)
     expect(done.ok).toBe(true)
     if (!done.ok) return
     expect(b64url(done.device.passkey!.spki)).toBe(b64url(passkey.spki))
     expect(done.device.runners).toEqual([{ ...STUDIO, token: '' }])
     expect(done.device.pinnedAt).toEqual({ [pinKey('r1', STUDIO.host_key)]: 400 })
-    expect(done.device.nodePub).toBe('mintedPub')
     expect(done.vaultKey).toBeNull()
   })
 
@@ -296,10 +292,10 @@ describe('a second browser with the same passkey', () => {
     const passkey = await softPasskey()
     const pins = [await vouched(passkey, [STUDIO])]
     const vaults: Vault[] = [{ credential: b64url(passkey.id), uv: false, sealed: 'AAAA' }]
-    const done = await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, vaults, pins, RP)
+    const done = await restore({ ask: askedOf(passkey, null) }, ACCOUNT, HANDLE, vaults, pins, RP)
     expect(done.ok && done.device.runners?.map(r => r.host_key)).toEqual([STUDIO.host_key])
     // With no statements it is the old answer.
-    expect(await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, vaults, [], RP)).toEqual({ ok: false, word: 'no_prf' })
+    expect(await restore({ ask: askedOf(passkey, null) }, ACCOUNT, HANDLE, vaults, [], RP)).toEqual({ ok: false, word: 'no_prf' })
   })
 
   it('with PRF sync, opens the sealed copy and adds a runner only a statement holds', async () => {
@@ -310,23 +306,23 @@ describe('a second browser with the same passkey', () => {
     // The copy is older for studio; a statement holds build-box, which a
     // browser without PRF enrolled, and a stale studio pin that must not win.
     const pins = [await vouched(passkey, [{ ...STUDIO, host_key: 'SHA256:stale' }, BUILD], { [pinKey('r1', 'SHA256:stale')]: 50, [pinKey('r2', BUILD.host_key)]: 60 })]
-    const done = await restore({ ask: askedOf(passkey, prf), nodeKey, mint }, ACCOUNT, HANDLE, [{ credential: b64url(passkey.id), uv: false, sealed }], pins, RP)
+    const done = await restore({ ask: askedOf(passkey, prf) }, ACCOUNT, HANDLE, [{ credential: b64url(passkey.id), uv: false, sealed }], pins, RP)
     expect(done.ok).toBe(true)
     if (!done.ok) return
     expect(done.device.runners).toEqual([STUDIO, { ...BUILD, token: '' }])
     expect(done.device.registered).toBe(true)
-    expect(done.device.nodeDerived).toBe(true)
+    expect(done.device.prfUv).toBe(false)
     expect(done.vaultKey).not.toBeNull()
   })
 
   it('with PRF sync and no copy yet, gets the statements and the key to make one', async () => {
     const passkey = await softPasskey()
     const prf = new Uint8Array(32).fill(5)
-    const done = await restore({ ask: askedOf(passkey, prf), nodeKey, mint }, ACCOUNT, HANDLE, [], [await vouched(passkey, [STUDIO])], RP)
+    const done = await restore({ ask: askedOf(passkey, prf) }, ACCOUNT, HANDLE, [], [await vouched(passkey, [STUDIO])], RP)
     expect(done.ok).toBe(true)
     if (!done.ok) return
     expect(done.device.runners?.map(r => r.id)).toEqual(['r1'])
-    expect(done.device.nodePub).toBe(nodeKey((await deriveKeys(prf)).nodeSeed).pub)
+    expect(done.device.prfUv).toBe(false)
     expect(done.vaultKey).not.toBeNull()
   })
 
@@ -335,19 +331,19 @@ describe('a second browser with the same passkey', () => {
     const relay = await softPasskey()
     const record = await vouched(passkey, [STUDIO])
     const forged = { ...record, statement: record.statement.replace(STUDIO.host_key, 'SHA256:attackerhostkey') }
-    expect(await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, [], [forged], RP)).toEqual({ ok: false, word: 'unverified' })
+    expect(await restore({ ask: askedOf(passkey, null) }, ACCOUNT, HANDLE, [], [forged], RP)).toEqual({ ok: false, word: 'unverified' })
     // A whole statement under the relay's own key, naming the real credential.
     const prepared = (await preparePins({ ...deviceWith(passkey, [STUDIO]), passkey: { id: passkey.id, spki: relay.spki } }, RP, 1))!
     const swapped = await recordOf(prepared.text, await relay.sign(prepared.challenge), b64url(passkey.id))
-    expect(await restore({ ask: askedOf(passkey, null), nodeKey, mint }, ACCOUNT, HANDLE, [], [swapped], RP)).toEqual({ ok: false, word: 'unverified' })
+    expect(await restore({ ask: askedOf(passkey, null) }, ACCOUNT, HANDLE, [], [swapped], RP)).toEqual({ ok: false, word: 'unverified' })
   })
 
   it('refuses another account’s passkey, and says when it has nothing for the one touched', async () => {
     const passkey = await softPasskey()
     const pins = [await vouched(passkey, [STUDIO])]
     const otherHandle: RestoreDeps['ask'] = async (ids, uv) => ({ ...(await askedOf(passkey, null)(ids, uv)), userHandle: new Uint8Array(32).fill(1) })
-    expect(await restore({ ask: otherHandle, nodeKey, mint }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'other_account' })
+    expect(await restore({ ask: otherHandle }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'other_account' })
     const stranger = await softPasskey(8)
-    expect(await restore({ ask: askedOf(stranger, null), nodeKey, mint }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'not_found' })
+    expect(await restore({ ask: askedOf(stranger, null) }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'not_found' })
   })
 })

@@ -143,9 +143,8 @@ public struct TeammateAccepted: Decodable, Sendable {
 /// answer on a phone (ov-854), which `crates/client/src/session/teammate.rs`
 /// words and this decodes.
 public enum TeammateAddOutcome: Equatable, Sendable {
-    /// Key A is on the runner and bound to the teammate. `tunnel` is the
-    /// runner's token when it admitted the device's node key, else empty.
-    case written(tunnel: String)
+    /// Key A is on the runner and bound to the teammate.
+    case written
     /// This phone isn't a `host_admin` device there; nothing was written.
     case needsAdmin
     /// The runner's Far Cooler is too old to keep a member's account.
@@ -176,7 +175,7 @@ public enum TeammateAddOutcome: Equatable, Sendable {
         else { return .notReached }
         let stillThere = object["stillThere"] as? Bool ?? false
         switch word {
-        case "written": return .written(tunnel: object["tunnel"] as? String ?? "")
+        case "written": return .written
         case "needs_admin": return .needsAdmin
         case "too_old": return .tooOld
         case "could_not_read": return .couldNotRead
@@ -291,7 +290,7 @@ public enum TeammateAddRequest {
     public static let method = "teammate.enroll"
 
     public static func arguments(
-        publicKey: String, label: String, clientId: String, nodeKey: String, teammate: TeammateChoice
+        publicKey: String, label: String, clientId: String, teammate: TeammateChoice
     ) -> [String: Any] {
         [
             "publicKey": publicKey,
@@ -299,7 +298,6 @@ public enum TeammateAddRequest {
             "clientId": clientId,
             // Control or Read; the core refuses anything wider.
             "scope": teammate.scope.rawValue,
-            "nodeKey": nodeKey,
             "handle": teammate.handle,
             "name": teammate.name.trimmingCharacters(in: .whitespaces),
             // The directory's, never the code's.
