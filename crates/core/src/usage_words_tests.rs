@@ -1,5 +1,5 @@
-//! `test/fixtures/task-usage.json`, the wording AgentKit and Android are
-//! pinned to as well.
+//! `test/fixtures/task-usage.json`, the wording the client's usage JSON and
+//! the CLI are pinned to as well.
 
 use super::*;
 

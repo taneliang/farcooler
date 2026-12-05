@@ -42,6 +42,8 @@ That's about **20.5 macOS minutes per app-touching push, 29.3 per Canary ship an
 
 Release now publishes only the Linux runner archives on a `v*` tag. The Mac runner ships from Canary alone (D4).
 
+**Canary's Run workflow button (review round 1).** `canary-plan.py` decided two things: `build` (did the app change?) and `runner` (is this the newest green commit?). With the app gone, `build` only ever started a Linux build that published nothing, and a hand dispatch set `build=true, runner=false`, so the button spent Linux minutes and shipped nothing. The `build` decision is removed: the plan emits `sha` and `runner`, `linux` runs and cancels on `runner`, and a dispatch publishes the runner when the dispatched commit is on main (a dispatch from a branch publishes nothing). The self-test proves both dispatch cases and fails when a dispatch on main publishes nothing; `proto-lint.py`'s gate checks follow the new condition.
+
 ## Acceptance
 
 ### 1. `apps/` and everything that only served it are gone
@@ -50,12 +52,21 @@ Release now publishes only the Linux runner archives on a `v*` tag. The Mac runn
 
 - **`.gitignore`**: the `apps/` build and output rules stay. Older checkouts still hold those folders, and the engine's fold writes `.metadata_never_index` markers into them (`spotlight::exclude_builds`). ov-1497 showed that dropping an ignore rule turns those markers into untracked files, and the fold then fails with "fold left the tree dirty". The comment above them says why they stay.
 - **The engine's cleanup lists** (`crates/daemon/src/workflow_runtime/{build_cleanup,spotlight}.rs`, `crates/workflow/src/cleanup.rs`) and their tests: they clean build folders out of worktrees made at older commits, which still exist.
-- **Test inputs that use `apps/...` as example paths**: the PR risk and capture classifiers (`crates/cli/src/plan_pr_*_tests.rs`), reviewer globs (`crates/core/src/reviewers_tests.rs`, `crates/daemon/src/review_agent.rs`), gate and fold fixtures (`gate_tests.rs`, `fold_trees_tests.rs`, `owned_directories/tests.rs`, `builder_resources/tests.rs`, `coding_verbs_tests.rs`, `coding_native.rs`), `scripts/canary-plan.py` and `scripts/file-size-budget.py` self-tests, `crates/client/src/testdata/workflow-change-question.txt`, and `test/fixtures/pr-body/review-first.md`. None reads the path; each is a string a test feeds in.
-- **Recorded output**: `test/fixtures/landing-gate/nov14-group1781.output` and `scripts/fixtures/landing-timing/*` are replays of real gate runs from November.
+- **Test inputs that use `apps/...` as example paths**: the PR risk and capture classifiers (`crates/cli/src/plan_pr_*_tests.rs`), reviewer globs (`crates/core/src/reviewers_tests.rs`, `crates/daemon/src/review_agent.rs`), gate and fold fixtures (`gate_tests.rs`, `fold_trees_tests.rs`, `owned_directories/tests.rs`, `builder_resources/tests.rs`, `coding_verbs_tests.rs`, `coding_native.rs`), the `scripts/file-size-budget.py` and `scripts/heavy_lock.py` self-tests, a command list in `crates/daemon/src/workflow_summary.rs`'s tests, `crates/client/src/testdata/workflow-change-question.txt`, and `test/fixtures/pr-body/review-first.md`. None reads the path; each is a string a test feeds in.
+- **Recorded output**: `test/fixtures/landing-gate/nov14-group1781.output` and `scripts/fixtures/landing-timing/*` are replays of real gate runs from November, `crates/daemon/src/workflow_runtime/fixtures/codex-usage-limit.bin` is a recorded Codex session, and `scripts/ov-1324-report.md` is a finished ticket's report.
 - **The full-review glob `apps/**`** (`crates/daemon/src/review_agent.rs`, `docs/light-review.md`): a security rule. Keeping it costs nothing and means a native tree that comes back gets full review.
 - **`proto/baseline/canary.proto`**: the frozen canary baseline, which only `canary-baseline.yml` rewrites. `proto/farcooler.proto`'s copy of the comment is reworded.
 
 Every comment that pointed a reader at a deleted Swift file now says what that file did instead.
+
+**Shared fixtures (review round 1).** Fixtures the apps shared with the runner, relay and web now name their remaining readers:
+
+- `test/fixtures/contracts/README.md`: the `pulse/` and `live-activity/` consumers are installed phones only; `activity/` and `registration/` lost their producer and are kept by hand; the AgentKit regeneration command and the macOS-only exclusion are gone.
+- `fleet-composition.json`, `device-labels.json`, `task-usage.json`, `plan-sections-cases.json` and `plan-android-long.json`: each `_about`/`_doc` names its Rust, relay or web readers. `plan-sections-cases.json`'s `expect` is now edited by hand, since its regenerator was the Android test.
+- The matching comments in `crates/core/src/usage_words{,_tests}.rs` and `services/relay/src/index.ts` (`composeFleet`).
+- `test/fixtures/crash-report/metrickit-crash.json` is deleted: only `CrashSignatureTests.swift` read it. `signature.json` stays, read by `crash_report.rs` and the daemon's `crash_reports_tests.rs`, whose comments no longer point at the Swift test.
+
+Comments that name an AgentKit or Android type without a path (for example "the phones read this with AgentKit's `X`") remain in the Rust core. They name no file, so a reader is not sent anywhere; they go with the C interface ticket below.
 
 **Kept for a later ticket, as both plans say:** the C interface in `crates/client` (`ffi*`, `include/farcooler_client.h`) and its `staticlib` output, `crates/vt`, `crates/review`'s static library, and `crates/ffi-guard`. With the app gone they only serve their own tests, and some daemon tests. Their comments still mention the Mac app. That ticket should be filed ("Core: drop the app-only C interface").
 

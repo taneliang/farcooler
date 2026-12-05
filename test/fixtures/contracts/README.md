@@ -17,10 +17,10 @@ either side fails a test. The list below is the whole of what's covered.
 | --- | --- | --- | --- |
 | `notify/` | `POST /v1/notify` body, one per kind: agent `working`, `blocked` (with its ask), `blocked` with `alert: false`, failed `done`, `ask`, `count`, `decision-old-runner` (a decision with no `event`, as a runner older than ov-94 sends it), `task` for a decision and a review, and `count-plan`, a count carrying the plan's glance (ov-310) | Daemon `wire_body`, `crates/daemon/src/push.rs`. Test: `push::contracts` | Relay `notify`, `services/relay/src/index.ts`. Test: "the shared contract fixtures" in `services/relay/test/relay.test.ts` posts each one |
 | `runner/` | `POST /v1/heartbeat` (a beat, and the withdrawal on unpairing) and `POST /v1/notify/retire` bodies | Daemon `beat_body`, `withdraw_body`, `Retirement`. Test: `push::contracts` | Relay `heartbeat` and `retireActivities`. Test: "the runner's and the card's shared contract fixtures" |
-| `pulse/` | The `/v1/pulse` answer: `response.json`, a minute and a half after `runner/heartbeat.json`, `turns.json`, how finished agents' turns ended (ov-239), and `plan.json`, the board the glance draws after `notify/count-plan.json` (ov-310) | Relay `pulse`. Test: the relay suite, from the heartbeat fixture; `turns.json` from `test/pulse-turns.test.ts`; `plan.json` from `test/plan-glance.test.ts` | AgentKit `RunnerPulse.decode`, which the phone widget and watch used, and `RunnerPulse.decodePlan` for `plan.json`. Test: `PulseContractTests` in `apps/shared/AgentKit/Tests/AgentKitTests/ContractTests.swift`, and `PlanGlanceTests` |
-| `live-activity/` | The Live Activity `start` push the relay sends for the notify fixture of the same name | Relay `sendLiveActivity` and `withFleet`. Test: the relay suite | AgentKit `AgentCardState` (the activity's `ContentState`) and `AgentCardRow`. Test: `LiveActivityContractTests` |
-| `live-activity/running/` | A running card's `update` (for `notify/agent-working.json`), its `end` (for `runner/retire.json`, with `dismissal-date`), and `plan`, the update `notify/count-plan.json` moves it with (ov-310) | Relay, as above. Test: the relay suite, after filing `activity/running.json`; `plan` from `test/plan-glance.test.ts` | As above; `plan` also by `PlanGlanceTests` |
-| `activity/` | `POST /v1/devices/activity` body: a card's token, a card a person swiped away, and one that ended | AgentKit `Account.activityRegistration`, which `registerActivityToken` sends. Test: `ActivityRegistrationContractTests` | Relay `registerActivity`. Test: the relay suite |
+| `pulse/` | The `/v1/pulse` answer: `response.json`, a minute and a half after `runner/heartbeat.json`, `turns.json`, how finished agents' turns ended (ov-239), and `plan.json`, the board the glance draws after `notify/count-plan.json` (ov-310) | Relay `pulse`. Test: the relay suite, from the heartbeat fixture; `turns.json` from `test/pulse-turns.test.ts`; `plan.json` from `test/plan-glance.test.ts` | None in this repository since the phone apps were deleted (ov-1547); phones already installed still read it, so the relay's answer stays exact |
+| `live-activity/` | The Live Activity `start` push the relay sends for the notify fixture of the same name | Relay `sendLiveActivity` and `withFleet`. Test: the relay suite | None in this repository since ov-1547; installed phones still decode it |
+| `live-activity/running/` | A running card's `update` (for `notify/agent-working.json`), its `end` (for `runner/retire.json`, with `dismissal-date`), and `plan`, the update `notify/count-plan.json` moves it with (ov-310) | Relay, as above. Test: the relay suite, after filing `activity/running.json`; `plan` from `test/plan-glance.test.ts` | As above |
+| `activity/` | `POST /v1/devices/activity` body: a card's token, a card a person swiped away, and one that ended | Installed phones only: the app that wrote it was deleted (ov-1547), so the fixture is now kept by hand as the last app sent it | Relay `registerActivity`. Test: the relay suite |
 
 A notify fixture with no `push/apns/`, `push/fcm/` or `live-activity/` fixture
 of the same name must produce no such push: the relay suite asserts that too.
@@ -39,9 +39,6 @@ of the same name must produce no such push: the relay suite asserts that too.
 - **The relay's answers to `/v1/notify`, `/v1/heartbeat`, `/v1/notify/retire`,
   `/v1/devices` and `/v1/devices/activity`**: the daemon and the apps read
   only the status code.
-- **The macOS app's `Notifications.terminalID(userInfo:thread:)`**: it's in
-  the macOS app target, outside AgentKit, and runs only on a full macOS build.
-  It reads `terminal` and `kind`, the keys `PushTap` is tested with.
 - **The heartbeat's `beatEvery`**: the relay defaults an absent value to 300,
   which is what the runner sends, so a rename there changes nothing the relay
   stores until the runner's interval changes.
@@ -72,7 +69,9 @@ producer checks they're its own, then compares them as the fixture's values.
 Change the producer, then regenerate its fixtures and read the diff:
 
 - Daemon: `FARCOOLER_WRITE_CONTRACTS=1 cargo test -p farcooler-daemon --lib push::contracts`
-- AgentKit: `FARCOOLER_WRITE_CONTRACTS=1 swift test --filter "RegistrationContractTests|ActivityRegistrationContractTests"`
+- `activity/` and `registration/`: their producer, the native apps, was
+  deleted in ov-1547. Edit them by hand only to match what installed phones
+  really send.
 - Relay: the suite runs inside workerd and can't write files. A missing
   fixture fails with the JSON the relay wrote; copy it in.
 

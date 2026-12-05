@@ -99,9 +99,9 @@ mod tests {
         assert_eq!(p.frames, vec![pb::CrashFrame { binary: "FarCooler".into(), offset: 7982, symbol: String::new(), depth: 0, own: true }]);
     }
 
-    /// What the phone reads out of MetricKit's JSON (`test/fixtures/crash-report/`,
-    /// which `CrashSignatureTests` writes the same bytes against) is a
-    /// signature this end takes whole.
+    /// A real crash's signature, as the deleted phone app read it out of
+    /// MetricKit (`test/fixtures/crash-report/signature.json`), is one this
+    /// end takes whole.
     #[test]
     fn the_phones_signature_is_taken() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/crash-report/signature.json");

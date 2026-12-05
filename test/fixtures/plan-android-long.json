@@ -1,5 +1,5 @@
 {
-  "_doc": "A rich plan for the Android captures (ov-503): board-new-runner of plan-sections-cases.json with long real titles, a train waiting for CI, ranked Next Up lanes, and a CI read. Read by PlanSectionsViewTest and the polish captures.",
+  "_doc": "A rich plan for the polish captures (ov-503): board-new-runner of plan-sections-cases.json with long real titles, a train waiting for CI, ranked Next Up lanes, and a CI read. Read by the web's plan harness and captures (services/web/test/browser/plan-harness.ts, plan-capture.mjs).",
   "needs_you": 2,
   "statuses": {
     "t-ov-300": "needs_decision"

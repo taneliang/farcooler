@@ -1,10 +1,9 @@
 //! What agents spent, in words: the one wording `farcooler report`, the CLI's
 //! `task usage` and the apps' Usage section share (ov-195).
 //!
-//! AgentKit's `TaskUsageFormat` (the Mac and iOS) and Android's `TaskUsage`
-//! say the same things the same way, and all three are pinned by one fixture,
-//! `test/fixtures/task-usage.json`. This side is en_US only, as the CLI is;
-//! the apps format numbers for the reader's locale.
+//! The client core's usage JSON (what the web shows) says the same things the
+//! same way, and both are pinned by one fixture,
+//! `test/fixtures/task-usage.json`. This side is en_US only, as the CLI is.
 //!
 //! **Every dollar is API-equivalent.** A cost the agent reported (Claude's
 //! `costUSD`) and one estimated from the price table are both API list

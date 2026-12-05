@@ -1,5 +1,5 @@
 {
-  "_doc": "The Plan's sections, glance band, themes grid and two-list sidebar (ov-503, ov-872): inputs are plan --json shapes as the runner sends them (plan.json's keys), and `expect` is what AgentKit's PlanSectionsCasesTests and Android's PlanSectionsCasesTest must both produce, lowercased since iOS says titles in title case and Android in sentence case. Regenerate `expect` with FARCOOLER_REGENERATE_CASES=<path> on Android's test, read it, then copy it in. now_ms is 1800000000000.",
+  "_doc": "The Plan's sections, glance band, themes grid and two-list sidebar (ov-503, ov-872): inputs are plan --json shapes as the runner sends them (plan.json's keys), and `expect` is what farcooler-client's plan_view tests (crates/client/src/plan_view/tests.rs) must produce, lowercased so title and sentence case compare alike. Edit `expect` by hand, then read the test's diff. now_ms is 1800000000000.",
   "cases": [
     {
       "name": "board-no-phases",

@@ -2483,10 +2483,10 @@ function numeric(value: unknown): number | null {
 /// hide every other runner's blocked agents. With no count at all it is NULL,
 /// and the card falls back to `blocked` exactly as before.
 ///
-/// **Held to the app by a table.** `test/fixtures/fleet-composition.json` gives
-/// fleets and what each side must make of them, and the app's widgets
-/// (`FleetPublication` and `FleetSnapshot` in AgentKit) are tested against the
-/// same file, so the card and a widget can't count one fleet two ways. Exported,
+/// **Held to the runner by a table.** `test/fixtures/fleet-composition.json`
+/// gives fleets and what each side must make of them; the daemon's `rank` is
+/// tested against the same file, and so were the deleted phone widgets
+/// (ov-1547), whose installed copies still count the same way. Exported,
 /// with `countsOf` and `quietOf`, for that test.
 export function composeFleet(
   rows: AgentRow[],

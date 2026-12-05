@@ -1,9 +1,8 @@
 //! `crash.report` (ov-797): a crash or hang the owner's own phone recorded,
 //! kept once per signature and filed on Far Cooler's own board.
 //!
-//! The phone's MetricKit hands it each diagnostic on the launch after, and
-//! the phone sends the signature and nothing else (`AgentKit`'s
-//! `CrashSignature`). This end refuses anything that could carry more, and
+//! The phone app (deleted in ov-1547) sent the signature MetricKit handed it
+//! and nothing else. This end refuses anything that could carry more, and
 //! anything that could read as more than a name once it is on a card the
 //! coordinator reads (the ov-797 review): each text field has a strict
 //! character set (`checked`), so no backtick, newline, Markdown or bidi

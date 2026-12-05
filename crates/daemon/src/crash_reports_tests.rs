@@ -33,8 +33,8 @@ async fn runner(remote: &str) -> Runner {
     Runner { _dir: dir, svc, repo }
 }
 
-/// The signature the phone's test reads out of MetricKit's JSON
-/// (`CrashSignatureTests`), as it would reach the wire.
+/// A real crash's signature, as the deleted phone app read it out of
+/// MetricKit, as it would reach the wire.
 fn fixture() -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/crash-report/signature.json");
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
