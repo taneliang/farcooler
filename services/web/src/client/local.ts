@@ -11,6 +11,7 @@
 /// Everything past the connection is the hosted page's own code: the
 /// reconnector, the panes and their replay, the writer lease.
 
+import { THIS_COMPUTER } from './copy'
 import type { Granted } from './device'
 import type { RunnerDialer } from './runner-dial'
 import type { Session } from './session'
@@ -25,7 +26,7 @@ export const PROTOCOL = 'farcooler.v1'
 /// The runner label the bridge put in the page, or null for a hosted page.
 export function localLabel(doc: Pick<Document, 'querySelector'>): string | null {
   const meta = doc.querySelector<HTMLMetaElement>('meta[name="farcooler-local"]')
-  return meta ? meta.content || 'This Computer' : null
+  return meta ? meta.content || THIS_COMPUTER : null
 }
 
 export interface SessionDeps {

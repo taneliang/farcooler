@@ -407,7 +407,7 @@
  "exempt": {
   "apps/shared/AgentKit/Sources/AgentKit/NeedsYouAggregate.swift": 1,
   "services/web/src/client/app.ts": 9,
-  "services/web/src/client/copy.ts": 11,
+  "services/web/src/client/copy.ts": 13,
   "services/web/src/client/device-name.ts": 1,
   "services/web/src/client/needs-present.ts": 1,
   "services/web/src/client/reconnect.ts": 2,

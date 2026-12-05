@@ -26,7 +26,7 @@ import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, nodeKeyFromSeed, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
-import { approvalFailure, connectFailure, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
+import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
 import { type BoardView, buttonsFor, countLabel, countOf, isCounted, pageTitle } from './needs'
@@ -1452,7 +1452,10 @@ async function startLocal(watch: StartWatch, label: string, loading: Promise<unk
     return status('Far Cooler couldn’t start in this browser', 'Reload the page to try again.', reload)
   }
   watch.done()
-  if (!token) return status('Open Far Cooler from your terminal', `Run farcooler web on ${label}. It opens Far Cooler in your browser.`)
+  if (!token) {
+    const words = localSignedOut(label)
+    return status(words.title, words.detail)
+  }
   const wire = `ws://${location.host}/wire`
   const session = localSessionFor(label, () => openWire(wire, token, (url, protocols) => new WebSocket(url, protocols) as unknown as Socket))
   signedIn = session

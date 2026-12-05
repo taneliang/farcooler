@@ -330,3 +330,11 @@ export function restoreFailure(word: string): string {
       return 'Far Cooler couldn’t use your passkey. Try again, or select Make a New Passkey.'
   }
 }
+
+/// A local core's name when the bridge gave none (local.ts, ov-1471).
+export const THIS_COMPUTER = 'This Computer'  // platform copy: how this browser page reaches its own computer's core, `farcooler web` (ov-1471)
+
+/// A local page opened with no launch link and no kept session.
+export function localSignedOut(runner: string): { title: string; detail: string } {
+  return { title: 'Open Far Cooler from your terminal', detail: `Run farcooler web on ${runner}. It opens Far Cooler in your browser.` }  // platform copy: how this browser page reaches its own computer's core, `farcooler web` (ov-1471)
+}
