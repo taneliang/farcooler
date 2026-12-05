@@ -13,7 +13,7 @@
 
 /// Which price table an estimate was made from: the date its rates were
 /// read. Bump it whenever a rate changes or a model is added.
-pub const PRICE_TABLE: &str = "2026-11-18";
+pub const PRICE_TABLE: &str = "2026-12-04";
 
 /// One turn's tokens for one model, in the store's four buckets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -149,7 +149,7 @@ const TABLE: &[(&str, Rates)] = &[
 ];
 
 /// OpenAI's API list prices for the models Codex runs, from
-/// developers.openai.com/api/docs/pricing (read 2026-11-18), Standard tier,
+/// developers.openai.com/api/docs/pricing (read 2026-12-04), Standard tier,
 /// short context (up to 272,000 input tokens). Rates are per million tokens:
 /// input, cached input, output. OpenAI has no cache-write charge.
 ///
@@ -163,16 +163,15 @@ const TABLE: &[(&str, Rates)] = &[
 /// every turn is priced short-context, standard. A model the page does not
 /// list is not modeled, so it is unpriced.
 ///
-/// GPT-5.6 Sol's rates are promotional on the page until 2026-11-30; after
-/// that the row will need the page's new rate. `scripts/openai-prices.py` compares
-/// these rows with the page daily (openai-prices.yml); `--write` rewrites them.
+/// `scripts/openai-prices.py` compares these rows with the page daily
+/// (openai-prices.yml); `--write` rewrites them.
 const OPENAI: &[(&str, Rates)] = &[
     ("gpt-6.2-sol", openai(2.0, 0.1, 10.0)),
     ("gpt-6.1-sol", openai(2.0, 0.1, 10.0)),
     ("gpt-6.1-terra", openai(1.0, 0.05, 5.0)),
     ("gpt-6-sol", openai(2.0, 0.2, 10.0)),
     ("gpt-6-luna", openai(0.1, 0.01, 0.5)),
-    ("gpt-5.6-sol", openai(4.0, 0.4, 20.0)),
+    ("gpt-5.6-sol", openai(5.0, 0.5, 30.0)),
     ("gpt-5.6-terra", openai(2.0, 0.2, 12.0)),
     ("gpt-5.6-luna", openai(0.2, 0.02, 1.2)),
 ];
@@ -369,7 +368,7 @@ mod tests {
         assert_eq!(estimate(Some("gpt-6.2-sol"), &sol), Some(12_100_000));
         assert_eq!(estimate(Some("gpt-6.1-sol"), &sol), Some(12_100_000));
         assert_eq!(estimate(Some("gpt-6.1-terra"), &sol), Some(6_050_000));
-        assert_eq!(estimate(Some("gpt-5.6-sol"), &sol), Some(24_400_000));
+        assert_eq!(estimate(Some("gpt-5.6-sol"), &sol), Some(35_500_000));
         assert_eq!(estimate(Some("gpt-5.6-terra"), &sol), Some(14_200_000));
         assert_eq!(estimate(Some("gpt-5.6-luna"), &sol), Some(1_420_000));
         assert_eq!(estimate(Some("gpt-6-sol"), &sol), Some(12_200_000));
