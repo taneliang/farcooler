@@ -276,7 +276,7 @@ fn standalone_dry_run_reports_the_first_move_and_says_to_quit_an_open_app() {
     let report = dry_run_report(&DryRun {
         build: 42, installed: None, current: &current, links: &links, before: &before,
         agents: [&background, &login], first_move: true, quit_first: true, job: &install.job(),
-        recovery: Some("the command"),
+        recovery: Some("the command"), engine_agents: Some(&[]),
     });
     let (cli, daemon, config) = (&links[0].0, &links[1].0, &links[2].0);
     assert_eq!(report, format!("\
@@ -291,6 +291,7 @@ LaunchAgents:
   {} removed
 It would stop the app's runner, unregister the app's LaunchAgent, and start gui/999/{LABEL}. Terminals \
 stay in tmux with the same pane IDs.
+No engine agents are running now, so the move ends none.
 Quit Far Cooler Canary before the move. The move won't start while it's open.
 If the new runner fails, the installer turns the app's runner back on by itself. If the runner still \
 doesn't answer, run this on this Mac:
@@ -307,8 +308,22 @@ doesn't answer, run this on this Mac:
     let report = dry_run_report(&DryRun {
         build: 42, installed: None, current: &current, links: &links, before: &before,
         agents: [&background, &absent], first_move: false, quit_first: false, job: &install.job(), recovery: None,
+        engine_agents: None,
     });
     assert!(!report.contains("none.plist"), "{report}");
+    assert!(!report.contains("engine agent"), "only a move from the app names the app runner's agents: {report}");
+}
+
+/// The dry run names the engine agents the move would end (ov-1665). The Dec 5 move ended six builds unannounced.
+#[test]
+fn ov_1665_the_dry_run_lists_the_engine_agents_the_move_ends() {
+    let agent = |item: &str, step| farcooler_store::engine_agents::RunningAgent { workspace: "w".into(), item: item.into(), step };
+    let two = [agent("ov-1538", "build"), agent("ov-1653", "review")];
+    assert_eq!(engine_agents_line(&two), "2 engine agents are running now: ov-1538 (build), ov-1653 (review). The \
+move ends them, because the standalone runner can't take over the app runner's agents. Retry their steps after the \
+move.");
+    assert_eq!(engine_agents_line(&two[..1]), "1 engine agent is running now: ov-1538 (build). The move ends it, \
+because the standalone runner can't take over the app runner's agents. Retry its step after the move.");
 }
 
 /// A move keeps the agent the app's runner pushes with, or is refused before anything changes (ov-1633).

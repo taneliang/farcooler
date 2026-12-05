@@ -402,6 +402,7 @@ def rehearse(source, profile, temp, home, feed):
         for line in ("Dry run: the move's checks passed and nothing was changed.",
                      "It would install standalone canary runner build 900002.",
                      f"It would stop the app's runner, unregister the app's LaunchAgent, and start {job}.",
+                     "No engine agents are running now, so the move ends none.",
                      "Quit Far Cooler Canary before the move.",
                      "If the new runner fails, the installer turns the app's runner back on by itself."):
             assert line in output, (line, output)

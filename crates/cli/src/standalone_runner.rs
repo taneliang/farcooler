@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use farcooler_daemon_contracts::standalone_macos::{INSTALL_LOCK, LABEL, install_root};
 use farcooler_daemon::landing_update;
+use farcooler_store::engine_agents::{self, RunningAgent};
 use farcooler_protocol::{BUILD, CHANNEL, Channel, build_identity::same_build};
 use farcooler_transport::ClientError;
 use rustix::fs::{FlockOperation, flock};
@@ -213,10 +214,14 @@ pub(crate) async fn activate(
     let before = snapshot_links(&current, &links);
     let recovery = first_move.as_deref().map(|app| recovery_command(&install, app, &before));
     if dry_run {
+        let engine_agents = match first_move {
+            Some(_) => Some(read_running_agents(&database).await?),
+            None => None,
+        };
         println!("{}", dry_run_report(&DryRun {
             build, installed, current: &current, links: &links, before: &before,
             agents: [&background, &login], first_move: first_move.is_some(), quit_first,
-            job: &install.job(), recovery: recovery.as_deref(),
+            job: &install.job(), recovery: recovery.as_deref(), engine_agents: engine_agents.as_deref(),
         }));
         return Ok(());
     }
@@ -326,6 +331,8 @@ struct DryRun<'a> {
     quit_first: bool,
     job: &'a str,
     recovery: Option<&'a str>,
+    /// On a first move, the engine agents running now.
+    engine_agents: Option<&'a [RunningAgent]>,
 }
 
 /// What the move would do, after its checks passed. Every check the move makes
@@ -364,6 +371,9 @@ fn dry_run_report(run: &DryRun) -> String {
              stay in tmux with the same pane IDs.", run.job
         ));
     }
+    if let Some(running) = run.engine_agents {
+        lines.push(engine_agents_line(running));
+    }
     if run.quit_first {
         lines.push("Quit Far Cooler Canary before the move. The move won't start while it's open.".to_owned());
     }
@@ -374,6 +384,36 @@ fn dry_run_report(run: &DryRun) -> String {
         ));
     }
     lines.join("\n")
+}
+
+/// What the dry run says of the engine agents the move would end (ov-1665). A runner can't take over another
+/// runner's agents, so each build or review running when the app's runner stops fails, and is retried afterwards.
+fn engine_agents_line(running: &[RunningAgent]) -> String {
+    if running.is_empty() {
+        return "No engine agents are running now, so the move ends none.".to_owned();
+    }
+    let (them, their) = if running.len() == 1 { ("it", "its step") } else { ("them", "their steps") };
+    format!("{} running now: {}. The move ends {them}, because the standalone runner can't take over the app \
+        runner's agents. Retry {their} after the move.", count_agents(running.len()), list_agents(running))
+}
+
+fn count_agents(n: usize) -> String {
+    if n == 1 { "1 engine agent is".to_owned() } else { format!("{n} engine agents are") }
+}
+
+fn list_agents(running: &[RunningAgent]) -> String {
+    running.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+}
+
+/// The engine agents running in `database`, retried while the runner is mid-write.
+async fn read_running_agents(database: &Path) -> Result<Vec<RunningAgent>, Box<dyn std::error::Error>> {
+    for _ in 0..20 {
+        if let Some(running) = engine_agents::running_agents(database)? {
+            return Ok(running);
+        }
+        tokio::time::sleep(POLL).await;
+    }
+    Err("Couldn't read which engine agents are running: the runner kept its database busy. Run this again.".into())
 }
 
 /// Why a failed first move couldn't be undone, if it couldn't. The database
