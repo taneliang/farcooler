@@ -6,7 +6,7 @@
     "build": "./build.sh",
     "dev": "wrangler dev",
     "test": "vitest run && npm run test:needs",
-    "pretest:needs": "cargo build --manifest-path ../../Cargo.toml -p farcooler-client --example plan_view_bin -j 2",
+    "pretest:needs": "cargo build --manifest-path ../../Cargo.toml -p farcooler-client --example plan_view_bin",
     "test:needs": "vitest run --config vitest.needs.config.ts",
     "test:workflow": "node scripts/workflow-test.mjs",
     "pretest:engine": "cd ../.. && FARCOOLER_ENGINE_FIXTURE=\"$PWD/services/web/engine-fixture.json\" cargo test -p farcooler-daemon --lib ov1486_a_board -j 6",
