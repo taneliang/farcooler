@@ -1,7 +1,6 @@
 """Local landing policy (ov-1185); CI and plain lane-gate retain full proof.
 
-Families have private GitHub environment files. Apple jobs share SwiftPM output
-and run serially. Cargo arbitrates its shared target directory with its own
+Families have private GitHub environment files. Cargo arbitrates its shared target directory with its own
 lock; do not give each worker a cold target. Admission still uses scripts/heavy.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -44,8 +43,6 @@ SCRIPT_USERS = {
     '.github/workflows/web.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/actionlint.sh': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
     'scripts/actionlint/queue.patch': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
-    'scripts/appcast-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
-    'scripts/appcast.py': {'wire'},  # wire appcast-test.sh executes feed generation; shipping feed generation is outside gate families.
     'scripts/build-linux.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/build-mac-runner.sh': None,  # Full: release build wrapper run by canary.yml; no gate job executes it, so retain conservative fallback.
     'scripts/canary-baseline-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
@@ -53,14 +50,6 @@ SCRIPT_USERS = {
     'scripts/canary-gate.py': {'wire'},  # ci.yml wire runs its self-test; the live gate is release automation reading CI status, not a platform build.
     'scripts/canary-plan.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/canary-shipped.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
-    'scripts/capability-names.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/capture-contrast-check.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/capture-duplicates-allow.txt': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/capture-duplicates-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
-    'scripts/capture-duplicates.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/capture-window-allow.txt': {'wire'},  # wire capture-window-lint reads its allowed capture counts.
-    'scripts/capture-window-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
-    'scripts/charter-intercept-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/ci-changes.py': None,  # Full: family classifier is imported by gate planning and canary-plan.
     'scripts/ci-concurrency-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/ci-web-bundle-and-browsers-test.sh': {'wire'},  # ci.yml wire invokes this shell test; its downloads and builds use stand-in tools.
@@ -125,7 +114,6 @@ SCRIPT_USERS = {
     'scripts/fixtures/landing-timing/wf1:e285fca49b073c72050695692118c53bd67d5d5238ed67bbea17e61bcb7085ba.json': {'wire'},  # wire landing-timing --self-test reads this receipt/mtime/output fixture.
     'scripts/fold-baselines.py': None,  # Full: bundled into the daemon's landing fold and exercised by its Rust tests.
     'scripts/fold-check.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/fresh-script-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/gate-evidence-mutation-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gate-evidence-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/gate-flaky.py': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -137,13 +125,11 @@ SCRIPT_USERS = {
     'scripts/gate_evidence.py': None,  # Full: canonical evidence planner and execution attest every family.
     'scripts/gen-wire-types.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gh-api-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/gh-download-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/gh-download-test.sh': {'wire'},  # ci.yml wire invokes this shell test against a fake gh on PATH.
     'scripts/gh-download.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/git-hooks/commit-msg': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/heavy': None,  # Full: landing-gate and platform wrappers enter shared machine admission.
     'scripts/heavy_lock.py': None,  # Full: admission and process locks shared by every gate job.
-    'scripts/icon-label.swift': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/icon-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/install-git-hooks.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/install-linux-runner.sh': None,  # Full: shipped installer and updater trust root, include_str!'d by standalone_linux.rs so a Rust build input; retain conservative fallback.
     'scripts/install-mac-runner.sh': None,  # Full: shipped installer and updater trust root; retain conservative fallback.
@@ -160,20 +146,15 @@ SCRIPT_USERS = {
     'scripts/local-web.sh': None,  # Full: one-command local core install (ov-1471); no gate job executes it, so retain conservative fallback.
     'scripts/linux-runner-package-test.py': None,  # Full: Linux runner feed verifier run by ci.yml and canary.yml; retain conservative fallback.
     'scripts/linux-runner-systemd-test.sh': None,  # Full: run only by ci.yml linux-runner (real systemd, sudo), which no gate job runs; retain conservative fallback.
-    'scripts/mac-capture-stop-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
-    'scripts/mac-capture.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/mac-runner-first-move-rehearsal.py': None,  # Full: manual real-launchd rehearsal of the installer; no gate job executes it, so retain conservative fallback.
     'scripts/mac-runner-handoff-test.py': None,  # Full: manual real-launchd fixture; no gate job executes it, so retain conservative fallback.
     'scripts/mac-runner-panes.sh': {'wire'},  # Manual only, no CI caller; read-only tmux pane listing for the ov-1606 move record. Wire lints scripts.
     'scripts/mac-runner-package-test.py': None,  # Full: signed-package verifier run by ci.yml and canary.yml; retain conservative fallback.
     'scripts/mac-runner-public-keys.txt': None,  # Full: runner manifest trust anchor; retain conservative fallback.
-    'scripts/macos-entitlements-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-rust-soak-test.py': {'wire'},  # ci.yml wire invokes the controller regression tests.
     'scripts/macos-rust-soak.py': {'wire'},  # The wire regression tests import the controller; live polling runs only in Actions.
     'scripts/macos-rust-tests.json': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/macos-rust-tests.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/macos-test-partitions.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/macos-test-wrapper-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
     'scripts/manager-skill-pressure/fake-farcooler.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/fake-gh.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/new-scratch-repo.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -192,7 +173,6 @@ SCRIPT_USERS = {
     'scripts/ov-1328-report.md': None,  # Full: ticket evidence; retain conservative fallback.
     'scripts/package-linux-runner.sh': None,  # Full: Linux runner feed signing and packaging run by canary.yml; retain conservative fallback.
     'scripts/package-mac-runner.sh': None,  # Full: release signing and packaging run by canary.yml; retain conservative fallback.
-    'scripts/pixel-scale-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/plan-layer-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/process_guard.py': None,  # Full: lane-gate imports process control for every step.
     'scripts/process_guard_test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
@@ -206,8 +186,6 @@ SCRIPT_USERS = {
     'scripts/rtc-direct.sh': {'rust'},  # Manual only, no CI caller; builds and runs farcooler-rtc's ignored direct_paths test, which rust compiles.
     'scripts/rtc-paths.sh': {'rust'},  # Manual only, no CI caller; builds farcooler-turnsrv and runs farcooler-rtc's ignored relayed_paths tests, which rust compiles.
     'scripts/rtc-runner-firewall.sh': {'rust'},  # Manual only, no CI caller; signs and runs farcooler-rtc's ignored a_signed_runner_binary test against a given farcoolerd, which rust compiles.
-    'scripts/runloop-spin-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
-    'scripts/runner-upgrade-e2e.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/rust-archive.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/rust-select-landings.json': {'wire'},  # wire rust-select-test reads this historical selection fixture.
     'scripts/rust-select-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
@@ -227,33 +205,17 @@ SCRIPT_USERS = {
     'scripts/site-proof-refresh.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/site-proof-tokens.json': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/site-proof.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
-    'scripts/sparkle-key-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/sparkle-public-key.swift': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/stage-demo-transcript.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/stage-demo.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/swallow-lint-allow.txt': {'wire'},  # wire swallow-lint reads its exception list.
-    'scripts/swallow-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
-    'scripts/swift-build-cache.py': {'swift', 'swift-tests'},  # ci.yml swift and swift-tests run self-test/restore/save; cache helper has no other gate caller.
-    'scripts/swift-test-guard-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
-    'scripts/swift-test-guard.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/test-floor-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/test-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/test-window-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/tmux-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-stale-sockets.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/version-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/version.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/visual-tokens-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
-    'scripts/wait-for-unlock': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/wait-for-unlock-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
     'scripts/web-client-tree-check.py': {'web'},  # ci.yml web runs self-test and dependency check; no other gate caller.
     'scripts/web-gate-inputs.py': {'wire'},  # ci.yml wire runs self-test and scan; it imports lane-gate's planner and runs no build.
     'scripts/web-link-soak-test.py': {'wire'},  # ci.yml wire invokes the soak report regression tests.
     'scripts/web-link-soak.py': {'wire'},  # The wire regression tests import the report; live reading runs only by hand on the owner's Mac.
     'scripts/workflow-review-timing-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/workflow-review-timing.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/workos-client-id.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/workos-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
 }
 
 def script_users(path, commands):
@@ -286,6 +248,11 @@ def web_walks(steps, files):
                 step.skip = NO_WALK
             elif not step.skip and "wrangler deploy --dry-run --env canary" in step.run:
                 step.skip = "canary web asset build skipped (a browser walk step); dry-run left to CI"
+        return
+    # A plan with no walk in it has nothing to bundle for (a gate fixture's
+    # stand-in web job); CI's real one always has walks, so the lookups below
+    # still fail loudly if its module build ever goes missing.
+    if not any(step.walk for step in steps):
         return
     # The walks load the whole canary build, so the one module build makes all
     # of it, before CI's own services/web/build.sh turns it into dist/.
@@ -331,11 +298,6 @@ DEFERRED_WIRE = {
 QUICK_COMMANDS = {
     "rust": {"./scripts/tmux-leak-check.py --self-test",
              "./scripts/tmux-stale-sockets.py --self-test", "./scripts/test-leak-check.py --self-test"},
-    "swift-tests": {"./scripts/macos-test-wrapper-test.sh"},
-    "swift": {"./scripts/gh-download-test.sh", "./scripts/macos-entitlements-test.sh",
-              "./scripts/wait-for-unlock-test.sh", "./scripts/swift-test-guard-test.sh",
-              "./scripts/test-leak-check.py --self-test",
-              "./scripts/mac-capture-stop-test.sh", "./scripts/capture-duplicates-test.sh"},
     "web": {"./scripts/web-client-tree-check.py --self-test", "./scripts/web-client-tree-check.py",
             "node scripts/size-gate.mjs --self-test"},
 }
@@ -378,9 +340,6 @@ def split_quick(plans, chosen, base, step_type, *, typeshare_ready, review):
                 later.append(step)
             elif job in {"wire", "doc-comments"} or first in QUICK_COMMANDS.get(job, ()):
                 early.append(step)
-            elif first == "python3 scripts/swift-build-cache.py self-test":
-                early.append(with_run(first + "\n"))
-                later.append(with_run(step.run.replace(first + "\n", "", 1)))
             else:
                 later.append(step)
         # Scan the tree first so a source violation returns in seconds.
@@ -454,8 +413,8 @@ def budget_worker(env, workers):
     share = max(1, (os.cpu_count() or 1) // workers)
     # Cargo serializes writers to a shared profile. A per-family fraction
     # leaves that single active compiler underfed while other families test.
-    # Cap it at the machine's build jobs (four on the 10-core Mac, ov-1662), retaining room for Swift and
-    # explicit user limits.
+    # Cap it at the machine's build jobs (four on the 10-core Mac, ov-1662), retaining room for other
+    # families and explicit user limits.
     env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(machine_limits.build_jobs(env), os.cpu_count() or 1))))
     env.setdefault("GOMAXPROCS", str(share))
     # Most integration tests wait on I/O. Dividing this pool between compiler
@@ -545,24 +504,8 @@ def forced_full(repo, load_module, reason):
         return proposal
 
 
-def apply_local(plans):
-    """Apply local platform setup and retain the release-only skips."""
-    for job, steps in plans.items():
-        for step in steps:
-            if step.skip:
-                continue
-            if job == "swift" and (step.name == "Build Far Cooler.app"
-                                   or "apps/macos/build/$APP_NAME.app" in step.run
-                                   or step.name == "Resolve this channel's app name"):
-                if "macos-entitlements-test.sh" in step.run:
-                    step.run = "./scripts/macos-entitlements-test.sh\n"
-                else:
-                    step.skip = "local landing: release bundle and its consumers run in CI"
-
-
 def apply(plans, proposal):
     """Keep features/lints/docs full and narrow only the default-host nextest."""
-    apply_local(plans)
     for step in plans.get("rust", ()):
         if not step.skip:
             apply_rust("rust", step, proposal)
@@ -600,12 +543,10 @@ def apply_rust(job, step, proposal):
 def families(chosen):
     groups = {}
     for job in chosen:
-        # swift build and tests mutate the same .build.
-        family = "apple" if job in {"swift-tests", "swift"} else job
-        groups.setdefault(family, []).append(job)
+        groups.setdefault(job, []).append(job)
     # Start the long critical paths first; light checks use the first freed
     # worker instead of delaying every heavy family by the wire suite.
-    priority = {"rust": 0, "apple": 1, "rust-lints": 2}
+    priority = {"rust": 0, "rust-lints": 2}
     return [jobs for family, jobs in sorted(groups.items(), key=lambda item: priority.get(item[0], 4))]
 
 

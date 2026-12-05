@@ -1,4 +1,4 @@
-"""Resolve supported baseline conflicts and identical Swift floor bumps.
+"""Resolve supported baseline conflicts: the daemon layer table and its counts.
 
 The daemon runs this bundled source with isolated Python and a private fold
 worktree. Output is a JSON object of replacement texts. An empty object
@@ -6,11 +6,9 @@ means there are no automatic replacements.
 """
 import json
 import pathlib
-import re
 import subprocess
 import sys
 
-FLOORS = {"apps/macos/test-floor.txt", "apps/shared/AgentKit/test-floor.txt"}
 LAYERS = "scripts/daemon-layers.json"
 COUNTS = "scripts/daemon-layers-counts.txt"
 
@@ -92,46 +90,6 @@ def merge_layers(versions):
             "allowed": allowed, "composition": composition, "modules": modules}
 
 
-def floor(versions):
-    if not all(re.fullmatch("[0-9]+", value.strip()) for value in versions):
-        raise UnsupportedConflict("test floor is not a number")
-    base, ours, theirs = map(int, versions)
-    if min(ours, theirs) < base:
-        raise UnsupportedConflict("conflicting test floor decrease")
-    # A cherry-pick's base is the picked commit's parent. Add the incoming
-    # reviewed increase to the current floor, preserving parameterized cases.
-    return f"{ours + (theirs - base)}\n"
-
-
-def regular_blob(revision, path):
-    entry = git("ls-tree", revision, "--", path).partition("\t")[0].split()
-    if len(entry) == 3 and entry[:2] == ["100644", "blob"]:
-        return entry[2]
-    return None
-
-
-def restore_floor_increases(commit, paths, skipped):
-    result = {}
-    for path in FLOORS.intersection(paths):
-        base = regular_blob(f"{commit}^", path)
-        ours = regular_blob("HEAD" if skipped else "HEAD^", path)
-        theirs = regular_blob(commit, path)
-        if None in (base, ours, theirs) or base == theirs:
-            continue
-        # An applied commit needs repair only if Git collapsed the floor edit.
-        # A skipped commit left HEAD untouched.
-        if not skipped and (ours != theirs or regular_blob("HEAD", path) != ours):
-            continue
-        try:
-            before, current, incoming = (git("cat-file", "blob", blob) for blob in (base, ours, theirs))
-            replacement = floor((before, current, incoming))
-        except ValueError:
-            continue
-        if int(replacement) > int(current):
-            result[path] = replacement
-    return result
-
-
 def resolve(paths, scanner):
     versions = {path: stages(path) for path in paths}
     result = {}
@@ -161,13 +119,11 @@ def resolve(paths, scanner):
             pair: min(limit, theirs.get(pair, 0), actual.get(pair, 0))
             for pair, limit in ours.items()
         })
-    for path in FLOORS.intersection(paths):
-        result[path] = floor(versions[path])
     return result
 
 
 def main(scanner_source, paths):
-    if not set(paths) <= FLOORS | {LAYERS, COUNTS}:
+    if not set(paths) <= {LAYERS, COUNTS}:
         return {}
     scanner = {"__file__": "scripts/daemon-layers.py", "__name__": "daemon_layers"}
     exec(scanner_source, scanner)
@@ -178,10 +134,5 @@ def main(scanner_source, paths):
 
 
 if __name__ == "__main__":
-    scanner_source, *args = sys.argv[1:]
-    if args and args[0] in ("--after-pick", "--skipped-pick"):
-        mode, commit, *paths = args
-        replacements = restore_floor_increases(commit, paths, skipped=mode == "--skipped-pick")
-    else:
-        replacements = main(scanner_source, args)
-    print(json.dumps(replacements))
+    scanner_source, *paths = sys.argv[1:]
+    print(json.dumps(main(scanner_source, paths)))

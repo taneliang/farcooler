@@ -31,10 +31,7 @@ immutable cache inputs and native dependencies, selected by a reviewed input
 manifest. Missing prerequisites fail before the heavy queue. Fingerprinted
 prerequisites must remain unchanged; mutable cache directories are unsuitable.
 Primary tools are mandatory per job, including resolved rustup/Apple compiler
-binaries. Android pins its effective NDK to the package parsed from CI, refuses
-a conflicting override, and fingerprints the discovered wrapper/compiler/archiver,
-CI SDK files and selected JDK executables/modules. Toolchain version metadata
-alone is not a complete dependency inventory.
+binaries. Toolchain version metadata alone is not a complete dependency inventory.
 
 Every attempted step has its canonical index, full shell command, working
 directory, effective public environment, numeric exit (or unknown), and log

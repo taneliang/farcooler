@@ -66,8 +66,8 @@ impl Install {
     }
 }
 
-/// `runner update`: run the installed build's own installer, as the Mac's does.
-pub(crate) fn update(runner: Option<&str>, wait: bool, json: bool) -> Fallible {
+/// The installed build's own installer, as the Mac's runs it.
+fn installer(runner: Option<&str>, json: bool) -> Result<Command, Box<dyn std::error::Error>> {
     let install = Install::local(runner)?;
     let script = install.root.join("current").join(INSTALLER);
     if !script.is_file() {
@@ -78,6 +78,17 @@ pub(crate) fn update(runner: Option<&str>, wait: bool, json: bool) -> Fallible {
     if json {
         command.arg("--report-json");
     }
+    Ok(command)
+}
+
+/// `runner version`: the installed build and the newest one the feed offers, as the Mac's.
+pub(crate) fn version(json: bool) -> Fallible {
+    Err(installer(None, json)?.arg("--version").exec().into())
+}
+
+/// `runner update`: run the installed build's own installer, as the Mac's does.
+pub(crate) fn update(runner: Option<&str>, wait: bool, json: bool) -> Fallible {
+    let mut command = installer(runner, json)?;
     if wait {
         command.arg("--wait");
     }

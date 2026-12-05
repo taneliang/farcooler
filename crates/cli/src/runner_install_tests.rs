@@ -174,8 +174,8 @@ fn wsl_is_its_own_platform_because_persistence_differs() {
 
 /// The asymmetry that broke `runner install` on every channel but stable:
 /// what gets uploaded is named for the channel, but what gets READ never
-/// is. `scripts/build-linux.sh`, `release.yml` and `apps/macos/build-app.sh`
-/// all copy cargo's `farcooler`/`farcoolerd` straight out of `target/`, so
+/// is. `scripts/build-linux.sh`, `release.yml` and the Mac app's build script
+/// all copied cargo's `farcooler`/`farcoolerd` straight out of `target/`, so
 /// a canary build looking for `dist/x86_64-linux/farcoolerd-canary` found
 /// an empty directory and reported "No Linux binary" against a tree that
 /// had just built one.

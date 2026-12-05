@@ -39,9 +39,15 @@ Revised again during `/plan-eng-review` on 2026-07-26. The load-bearing changes:
 > `workspace.remove_worktree` is now `worktree.remove`. The protobuf field
 > numbers did not change, so the rename never reached the bytes.
 
-> **Phone apps removed, 2026-11-27 (ov-1497).** The native iOS, watchOS and
-> Android apps are gone. What this document and the notes below say about them
-> is history. The web client and Web Push reach a person away from the Mac.
+> **Native clients removed (ov-1497, ov-1547).** The native iOS, watchOS and
+> Android apps went on 2026-11-27, and the native Mac app and its shared Swift
+> package followed. The web client (`services/web`, served by the relay) is the
+> only client now, and Web Push reaches a person away from their desk. Every
+> section below that designs a native client (the React Native and SwiftUI
+> apps, `AgentKit`, the Mac packaging and Sparkle updates, TestFlight and Play
+> distribution, and the Swift and iOS test and release plans) is history, left
+> as written. What is still true is the runner: the daemon, the CLI, the
+> protocol and the rule that runtime state is derived from tmux.
 
 > **Scope note, 2026-08-21.** Four constraints below are now contradicted by the
 > shipped product, and the contradiction is deliberate in every case:
@@ -60,9 +66,7 @@ Revised again during `/plan-eng-review` on 2026-07-26. The load-bearing changes:
 >   `/plan-eng-review` revision above — same reversal as the first item.
 >
 > The prose is left as it was written, for the reason the vocabulary note gives.
-> What each surface is *for* now lives in
-> [`jobs-to-be-done.md`](jobs-to-be-done.md); this document says what the
-> product is for, and that has not changed.
+> This document says what the product is for, and that has not changed.
 
 ## Problem Statement
 
@@ -1348,7 +1352,7 @@ CODE PATHS                                          USER FLOWS
   ├── [GAP] runner install verifies checksum          [+] Terminal quality (conformance corpus)
   └── [GAP] protocol inspect redacts by default       ├── [GAP] [→CONF] UTF-8, ANSI, alt-screen, color
                                                       ├── [GAP] [→CONF] Key encoding, control chords
-[+] apps/macos                                        ├── [GAP] [→CONF] 10,000-line scrollback
+[+] Mac app (removed)                                 ├── [GAP] [→CONF] 10,000-line scrollback
   ├── [GAP] renders derived state, never re-derives   ├── [GAP] [→CONF] 1 MiB/s sustained output
   └── [GAP] worktree removal: blocked / typed / clean └── [GAP] [→CONF] Same corpus passes on Android
 
@@ -1544,7 +1548,7 @@ For each new codepath, one realistic production failure, whether a test covers i
 | S7 CLI | `crates/cli` | S1, S5 |
 | S8 Terminal core FFI | `native/terminal` | — |
 | S9 SSH core FFI | `native/ssh` | — |
-| S10 Mac app | `apps/macos` | S1, S8 |
+| S10 Mac app (removed) | the native Mac app | S1, S8 |
 | S11 Test infrastructure | `test/rigs` | — |
 
 ```text
@@ -1606,17 +1610,17 @@ P1 blocks ship, P2 lands on the same branch, P3 is a follow-up.
   - Surfaced by: D20 — Reviewer Concern 2, referenced without any method behind it
   - Files: `proto/admin.proto`, `crates/core/src/roots.rs`
   - Verify: root removal refused while non-hidden workspaces exist; scope lowering closes live connections
-- [ ] **T11 (P2, human: ~1 day / CC: ~20min)** — `apps/macos` — Worktree removal with its specified confirmation path
+- [ ] **T11 (P2, human: ~1 day / CC: ~20min)** — the native Mac app — Worktree removal with its specified confirmation path
   - Surfaced by: D29 — the Mac section contradicted itself on whether this shipped
-  - Files: `apps/macos/Sources/WorkspaceRemoval/`
+  - Files: the native Mac app's `WorkspaceRemoval` sources
   - Verify: blocked while terminals run and names them; dirty state demands the exact workspace name; branch never offered for deletion
 - [ ] **T12 (P2, human: ~1.5 weeks / CC: ~2-3 days)** — `native/ssh` — Shared Rust SSH client behind the C ABI
   - Surfaced by: D33 — host-key verification is now the whole of transport authentication
   - Files: `native/ssh/`, platform signer bindings
   - Verify: crate meets the written acceptance criteria; hardware-backed signing never exposes the private key; bastion hop works on all clients
-- [ ] **T13 (P2, human: ~1 day / CC: ~20min)** — `apps/macos` — Unattended-mode registration and its limits
+- [ ] **T13 (P2, human: ~1 day / CC: ~20min)** — the native Mac app — Unattended-mode registration and its limits
   - Surfaced by: D27 — logout, reboot, FileVault, and keychain behavior were untested and unstated
-  - Files: `apps/macos/Sources/ServiceRegistration/`
+  - Files: the native Mac app's `ServiceRegistration` sources
   - Verify: service-lifetime matrix passes; daemon runs as the enrolling user, never root; keychain-locked state is a named condition
 - [ ] **T14 (P3, human: ~2h / CC: ~10min)** — `crates/daemon` — Report replay memory in host self-health
   - Surfaced by: Performance P2 — the ~160 MiB cost was accepted on condition it stays observable

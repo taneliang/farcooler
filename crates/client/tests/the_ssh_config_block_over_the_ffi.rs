@@ -81,7 +81,7 @@ fn write_block(path: &Path, lines: &[&str]) -> Value {
     write_entries_json(path, &serde_json::to_string(&lines).expect("json"))
 }
 
-/// One runner's block, exactly as `apps/macos/.../SshConfig.swift` composes it:
+/// One runner's block, exactly as the Mac app composed it before ov-1547:
 /// one line per entry, no blank lines, no markers.
 fn a_runner_block() -> Vec<&'static str> {
     vec![

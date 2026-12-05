@@ -1,7 +1,8 @@
 //! ov-974: the owner's grant for one cutover by their orchestrator.
 //!
 //! The orchestrator asks on a card, with the option [`ALLOW`]; the owner
-//! answers it from the Mac app or their phone. A live Prepare by the owner's
+//! answers it from an app of theirs (the apps went in ov-1547, so today no
+//! answer grants and the owner runs a cutover from a terminal). A live Prepare by the owner's
 //! orchestrator is admitted only on such an answer, under [`MAX_AGE_MS`] old,
 //! and spends it: the runner writes a note naming the answer and the attempt,
 //! so the next Prepare needs a new one. The recovery steps after it ride the
@@ -104,7 +105,7 @@ static SPENDING: Mutex<()> = Mutex::new(());
 /// The refusal when the owner hasn't allowed it.
 fn not_allowed() -> DomainError {
     DomainError::refused(format!(
-        "The owner hasn't allowed this cutover. Ask them on a card, with the option “{ALLOW}”, and they answer it from the Far Cooler app or their phone."
+        "The owner hasn't allowed this cutover. Only an “{ALLOW}” signed by an app of theirs grants one, and the apps are gone, so the owner runs this cutover themselves, from a terminal of their own."
     ))
 }
 

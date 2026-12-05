@@ -1,5 +1,5 @@
 {
-  "_comment": "Which words in task text and transcripts become task links (ov-196). Read by AgentKit's TaskKeyLinksTests and Android's TaskKeyLinksTest. A key is <prefix>-<number> with a word boundary on each side, where the prefix is one of the runner's workspaces' task prefixes AND the key is a task on a board the app has read. A boundary is anything but a letter, a digit, '_' or '-'. A key followed by '.' and a digit (a version) isn't one, nor is a key in a whitespace-delimited word holding '://' (a bare URL's path). Offsets are UTF-16 code units, the unit both languages index strings by.",
+  "_comment": "Which words in task text and transcripts become task links (ov-196). Read by crates/client's ticket_keys_tests (ov-1613); first written for the native apps' task links. A key is <prefix>-<number> with a word boundary on each side, where the prefix is one of the runner's workspaces' task prefixes AND the key is a task on a board the app has read. A boundary is anything but a letter, a digit, '_' or '-'. A key followed by '.' and a digit (a version) isn't one, nor is a key in a whitespace-delimited word holding '://' (a bare URL's path). Offsets are UTF-16 code units, the unit the browser indexes strings by.",
   "prefixes": ["ov", "lo"],
   "known": ["ov-190", "ov-7", "ov-1900", "lo-3"],
   "cases": [

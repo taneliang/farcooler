@@ -1,18 +1,18 @@
 # Far Cooler
 
 **Run a fleet of coding agents on machines you own, and keep it moving from
-wherever you are.**
+any browser.**
 
 Far Cooler runs Claude Code, Codex, Cursor and opencode in real terminals on a
 *runner*: your Mac, or a Linux box you can SSH to. Each piece of work gets its
 own git worktree. An orchestrator agent keeps the task board, dispatches the
 agents and asks you when it needs a decision, and everything waiting on you
-shows up in Needs You.
+shows up in Needs You. You work with all of it in the web client.
 
-![Far Cooler on the Mac: a workspace's plan, with the questions waiting on you, the work being built and the work in review, beside the orchestrator's terminal](docs/images/hero.png)
+![Far Cooler's workspace: the plan, with the questions waiting on you, the work being built and the work in review, beside the orchestrator's terminal](docs/images/hero.png)
 
-> **Early software.** There's no stable release yet. The Mac app ships as a
-> canary build from every push to `main`, and it breaks sometimes.
+> **Early software.** There's no stable release yet. Runners ship as canary
+> builds from every push to `main`, and they break sometimes.
 
 ## Who it's for
 
@@ -32,7 +32,7 @@ It runs on machines you own. It isn't a hosted service.
   colors and its cursor. When you'd rather read it as a conversation, flip the
   pane into the conversation view.
 - **Your agents keep working when you leave.** The terminals belong to the
-  runner, not the app. Close the laptop, lose signal, restart the app: the
+  runner, not the browser. Close the laptop, lose signal, close the tab: the
   agents are still there when you come back.
 - **It doesn't guess what's alive.** Far Cooler never stores "running." It asks
   tmux every time, and a terminal that died says **Lost** rather than showing a
@@ -40,15 +40,16 @@ It runs on machines you own. It isn't a hosted service.
 - **One list of what needs you.** Needs You collects, from every runner, the
   agents asking permission (answer with **Allow** or **Deny**), agents blocked
   at their terminal, decisions the orchestrator asked you for, and work ready
-  for review. It's the same count on the Mac, the lock screen, the widget and
-  the watch, and tapping a notification opens the task or agent it's about.
+  for review. You can turn on notifications in the browser, so a decision reaches you
+  when the tab is closed.
 - **You manage the orchestrator, not the tasks.** Tell the orchestrator what
   you want in plain words. It writes a charter for how work gets done with you,
   puts the work on the board, starts agents in fresh worktrees, and reports
   back from the board.
-- **Your machines, over plain SSH.** The apps reach a runner the way you do:
-  over SSH, with a key each device generates and keeps. There's no port to open
-  on the runner and no second set of credentials.
+- **Your machines, with a passkey.** The web client reaches a runner over a
+  direct, encrypted connection, signed in with a passkey, and each browser is
+  approved before it can connect. There's no port to open on the runner and no password to
+  keep.
 
 ## For a team
 
@@ -76,13 +77,12 @@ people with `farcooler member add`; see `farcooler member --help`.
 
 | | |
 | --- | --- |
-| **Mac** | The full workspace: the orchestrator's conversation, the board with its Unread section, every worktree's terminals, each branch's changes a commit at a time, and a read-only file viewer (Files) beside them. Terminals can be named, and a terminal that's listening on a port offers Open in Browser. Back and Forward in the toolbar retrace where you've been, Go to Anything (⌘P) finds the rest, and the Needs You tray stays in reach. It runs this Mac's own runner for you. |
-| **Command line** | `farcooler` does everything the apps do and more, on this machine or on any runner with `--runner you@box`. |
+| **Web client** | The full workspace, in any modern browser: the orchestrator's conversation, the board, every worktree's terminals, each branch's changes a commit at a time, the Engine view, and Needs You. Open it at [app.farcooler.com](https://app.farcooler.com) (canary builds use app.canary.farcooler.com). |
+| **Runners** | `farcoolerd` on a Mac or a Linux box. It owns the terminals, worktrees and the board, and keeps working when no browser is open. |
+| **Command line** | `farcooler` does setup and administration, and most of what the web client does, on this machine or on any runner with `--runner you@box`. |
 
 Every task card says which agent is on it and when it starts, and an
-orchestrator's subagents show up as agents of their own. **Ask the
-Orchestrator** (a button on a task's screen on the Mac) drafts a
-message about the task you're looking at.
+orchestrator's subagents show up as agents of their own.
 
 A few words carry the whole product. A **workspace** is one line of work in a
 repository, with its own **board** of tasks, its own charter and its own
@@ -92,40 +92,45 @@ A **runner** is one `farcoolerd` daemon, for one Unix user on one host.
 
 ## Requirements
 
-- **Mac app:** macOS 26 or later. The canary build is for Apple silicon.
+- **A browser** with passkey support. That's the only thing you need on the
+  device you work from.
+- **A Mac runner:** macOS 26 or later on Apple silicon, with `tmux`. The
+  canary build is the only channel for now.
 - **A Linux runner:** x86_64 or aarch64, with `tmux`, `git` and systemd user
   sessions, reachable over SSH. Everything installs into your home directory;
   no root needed. See [`docs/runners.md`](docs/runners.md).
 - **The agents themselves:** install and sign in to `claude`, `codex`,
   `cursor-agent` or `opencode` on the runner. Far Cooler runs them; it doesn't
   replace them.
-- **A Far Cooler account** is needed for push notifications and for pairing a
-  device by scanning a code. Adding a runner by its address works without one.
+- **A Far Cooler account**, to sign in to the web client and to get
+  notifications.
 
 ## Get started
 
-1. **Install the Mac app.** Download the newest canary from the
-   [canary update feed](https://updates.farcooler.com/canary/appcast.xml) (the
-   `enclosure` link), or [build it from source](CONTRIBUTING.md#the-mac-app).
-   It's signed and notarized, checks for updates once a day, and asks before
-   installing one.
-2. **Open it.** Far Cooler starts a runner on this Mac, and offers to install
-   the command-line tools.
-3. **Add a repository** with File ▸ Add Repository… (⇧⌘R). It starts with one
-   workspace, called Main.
+1. **Install a runner.** On a Mac, run `scripts/install-mac-runner.sh` from a
+   checkout. It downloads the newest canary runner, checks its signature, and
+   starts it at login. On a Linux box, `farcooler runner install you@box` from
+   a machine that has the `farcooler` command installs it over SSH. Later,
+   `farcooler runner update` brings a runner up to date.
+2. **Connect your browser.** Open the web client, sign in, and choose Add
+   Runner. It shows a `farcooler join` command with a code in it. Run that in a
+   terminal on the runner, and compare the codes the two sides show. After
+   that, approve each new browser from the Devices page of one that's already
+   connected.
+3. **Add a repository** with `farcooler repo register`. It
+   starts with one workspace, called Main.
 4. **Start the orchestrator** from the workspace's navigator. The first time,
    it interviews you for the charter: how work gets from idea to landed, what
    done means, who reviews, and what it may decide alone. Then tell it what you
    want done.
-5. **Add a Linux runner** (optional) with Add Device or Runner… ▸ Add a Runner
-   by Address…, then **Install** under Settings ▸ Runners. The Mac app carries
-   the Linux binaries and installs them over SSH. From a terminal,
-   `farcooler runner install you@box` does the same.
 
-Canary, preview and stable builds install side by side, each with its own app,
-daemon, database and command (`farcooler-canary` for the canary), so trying a
-canary never touches the fleet you depend on.
-[`docs/releasing.md`](docs/releasing.md) explains the channels.
+Members and people are managed in a terminal on the runner, with
+`farcooler member` and `farcooler people`.
+
+Canary, preview and stable are separate channels, each with its own daemon,
+database and command (`farcooler-canary` for the canary), so trying a canary
+never touches a fleet you depend on. Only canary has a runner release path
+today. [`docs/releasing.md`](docs/releasing.md) explains the channels.
 
 ## From the command line
 
@@ -142,9 +147,9 @@ enrollment.
 ## Learn more
 
 - [`docs/workspaces.md`](docs/workspaces.md): workspaces, the orchestrator,
-  the board and Needs You, on every surface.
-- [`docs/runners.md`](docs/runners.md): installing and troubleshooting a Linux
-  runner, and its security posture.
+  the board and Needs You.
+- [`docs/runners.md`](docs/runners.md): installing and troubleshooting a Mac or
+  Linux runner, and its security posture.
 - [`docs/adapters.md`](docs/adapters.md): how a runner recognizes an agent,
   and adding one of your own.
 - [`docs/farcooler-design.md`](docs/farcooler-design.md): the design, and why

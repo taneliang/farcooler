@@ -79,7 +79,7 @@ pub async fn label_for(svc: &Service, client_id: &str) -> Option<String> {
 /// whole read-modify-write happens inside `fence::update`'s lock hold, so neither
 /// can rebuild the block from a snapshot that predates the other. It used to be
 /// the caller's job not to overlap them — a rule stated in a comment here and
-/// obeyed in a comment in `apps/macos`, which is not a rule that is enforced.
+/// obeyed in a comment in the Mac app, which is not a rule that is enforced.
 pub async fn enroll(svc: &Service, request: &ClientEnroll) -> Result<ClientEnrollResult> {
     enroll_as(svc, request, None, None).await
 }

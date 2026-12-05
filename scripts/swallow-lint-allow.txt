@@ -1,8 +1,0 @@
-# Swallowed client calls that are allowed to stay swallowed (ov-167).
-# Read by scripts/swallow-lint.py; see its docstring for the format:
-#   path :: function :: statement :: reason
-# A reason starting TODO(ov-N) is a known bug carded as ov-N, kept here so CI
-# passes today. Fix the call and delete its line; the scan fails on a stale one.
-
-apps/shared/AgentKit/Sources/AgentKit/Account.swift :: signOut :: _ = try? await post("/v1/auth/logout", body) :: local sign-out proceeds regardless; the server token expires on its own (ov-121 is editing Account.swift)
-apps/macos/Sources/FarCooler/NativeAgent/NativeAgents.swift :: settle :: try? await core.call("host", [:]) :: handshake read for the workflow host; nil leaves the workflow card without a host, and the next connect asks again

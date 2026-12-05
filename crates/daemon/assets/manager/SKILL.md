@@ -274,9 +274,8 @@ wins. When the owner overrules one in chat, ask to put it in the charter.
   Spike for a question, Review for an audit. A feature says what will be true, a bug what goes wrong, one idea each; keys, quotes and identifiers go in the intent.
 - **Notes.** A one-sentence lead, short paragraphs, `-` lists, SHAs and paths in backticks, under ~120 words, a report linked, not pasted; `--body "$(cat f)"`.
 - **Asks.** One sentence naming one decision; detail goes in the intent or a note. Each `--option` of an ask is a short name (30 characters max), recommended first.
-- **Cutover.** Only the owner's orchestrator runs `workflow-cutover`, on their `Allow cutover once`:
-  the first answer to your latest ask, from the Mac app or a phone their Mac approved. Good 24 hours,
-  one Prepare; past that mid-recovery, only the owner finishes it. Never answer it; Commit can't be undone.
+- **Cutover.** Only the owner runs `workflow-cutover`, from a terminal of their own: no answer on a card
+  grants it now the apps are gone. Ask them on a card to run it; never answer one yourself. Commit can't be undone.
 - **Landings.** Ready work never waits for a ticket still building or in a
   fix: a ticket that would conflict rebases onto the landing and rides the next.
   Tickets already gated alone push folded without a combined gate when they can't

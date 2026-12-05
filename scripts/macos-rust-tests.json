@@ -1,6 +1,6 @@
 {
   "packages": {
-    "farcooler-cli": "The CLI the Mac app invokes: launchd links, app updates, shell/PTY and subprocess behavior.",
+    "farcooler-cli": "The CLI on the standalone Mac runner: launchd links, runner updates, shell/PTY and subprocess behavior.",
     "farcooler-client": "Native SSH, pipe/SIGPIPE, FFI and Keychain paths used by the Mac client.",
     "farcooler-daemon-contracts": "Mac standalone LaunchAgent startup shared by the CLI and runner.",
     "farcooler-tmux": "Real tmux and Darwin PTY/socket behavior.",

@@ -103,7 +103,7 @@ pub(crate) enum MemberCmd {
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
-    /// Give a member a role (ov-757). Only the runner's owner, from the app
+    /// Give a member a role (ov-757). Only the runner's owner, from the browser
     /// or their own terminal, not from a pane on the runner.
     ///
     /// A Maintainer edits every workspace's charter, as the owner and each
@@ -479,7 +479,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "connectors" => "a rep can use up to 32 connectors",
         "not_yours" => "only the member themself, from their own device, or the runner's owner can do that",
         "person_only" => "only a person can change that, not an agent",
-        "in_pane" => "change that from the app or your own terminal, not from a pane on the runner",
+        "in_pane" => "change that from far cooler in your browser or your own terminal, not from a pane on the runner",
         "presence_needed" => "approve it with Touch ID in Far Cooler on the runner's Mac, or from a phone that already allows admin actions. the CLI can't show anyone is there",
         _ => return None,
     })

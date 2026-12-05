@@ -6,9 +6,8 @@ the product is, start with the [README](README.md).
 
 ## Reporting a bug
 
-Open an issue on GitHub. Say which build you're on (Far Cooler ▸ About Far
-Cooler shows it, and `farcooler --version` prints it), which
-platform, and what you expected to happen. A runner's state is often the
+Open an issue on GitHub. Say which build you're on (`farcooler --version`
+prints it), which platform and browser, and what you expected to happen. A runner's state is often the
 answer, so include `farcooler status` (or `farcooler runner status you@box`
 for a Linux runner) when it's relevant.
 
@@ -23,23 +22,21 @@ crates/
 ├── transport    Unix socket and SSH stdio adapters, backpressure
 ├── daemon       farcoolerd: git worktree transactions, the board, domain services
 ├── cli          the farcooler command
-├── vt           the terminal emulator every client renders from, behind a C ABI
-├── client       "talk to a runner": SSH, the protocol, and a C ABI over both
+├── vt           the terminal emulator the runner's tests render from, behind a C ABI
+├── client       "talk to a runner": SSH, the protocol, and the web client's view models
 ├── agent-core   the event vocabulary agents' hooks are read into
 ├── agent-hooks  parsing agents' lifecycle hooks
 ├── review       diff parsing, and anchoring review comments to a moving diff
 ├── fence        the fenced block Far Cooler owns in authorized_keys and ssh config
-└── ffi-guard    the panic guard every function the apps call goes through
-apps/macos       the Mac app, SwiftUI
-apps/shared      AgentKit: logic the Apple apps must agree on, bit for bit
-services/relay   the push notification relay, a Cloudflare Worker
+└── ffi-guard    the panic guard every C ABI function goes through
+services/relay   sign-in, device approval, Web Push and WebRTC signaling, a Cloudflare Worker
+services/web     the web client, a Cloudflare Worker
 proto/           the wire protocol's source of truth
 scripts/         builds, releases and the CI checks
 docs/            design notes; start with farcooler-design.md
 ```
 
-The parts that must not differ between clients live in Rust, once, and each
-platform writes its renderer.
+The logic lives in Rust, once, and the web client renders it.
 
 ## Prerequisites
 
@@ -53,7 +50,6 @@ platform writes its renderer.
 - **tmux 3.x** and **git**, for the daemon and its tests. A few daemon tests
   also want `git-lfs` and `fish`; with `CI` set they fail rather than skip when
   one is missing.
-- **Xcode 27** with the macOS SDK, for the Mac app.
 - **musl cross-compilers**, only to build Linux runner binaries on a Mac:
   `brew install FiloSottile/musl-cross/musl-cross`.
 
@@ -76,20 +72,7 @@ FARCOOLER_HOME=/tmp/fc-scratch ./target/release/farcoolerd
 ```
 
 A local build is the `local` channel, so it never shares a database, a tmux
-server or a binary name with an installed canary or stable app.
-
-### The Mac app
-
-```sh
-apps/macos/build-app.sh
-open "apps/macos/build/Far Cooler Local.app"
-```
-
-`swift build` alone produces a bare executable that can't take keyboard focus;
-the script assembles a real bundle, with the CLI and the daemon it ships
-inside. A build on your own machine is the `local` channel, so it's
-`Far Cooler Local.app`, and it installs beside a canary or stable app rather
-than over it.
+server or a binary name with an installed canary runner.
 
 ### Engine builders
 
@@ -147,6 +130,16 @@ test build takes 17.5 GiB instead of 26. To inspect variables in a debugger,
 build with `CARGO_PROFILE_DEV_DEBUG=true`. CI and the landing gate build with
 `debug=0`, as before.
 
+### A Mac runner
+
+```sh
+scripts/build-mac-runner.sh
+```
+
+To install the published canary runner instead, run
+`scripts/install-mac-runner.sh`. [`docs/releasing.md`](docs/releasing.md)
+explains how the runner is packaged and signed.
+
 ### A Linux runner
 
 ```sh
@@ -163,8 +156,7 @@ how to build on the runner itself instead.
 | --- | --- |
 | Rust | `cargo nextest run --workspace --no-fail-fast` (CI wraps it in `./scripts/tmux-leak-check.py --`, which fails a test that leaves a tmux server running). Install it once with `cargo install cargo-nextest --locked`; its settings are in `.config/nextest.toml`. Plain `cargo test --workspace --no-fail-fast` still works, but runs the test binaries one after another and is roughly 1.5 to 2 times slower |
 | Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` |
-| AgentKit | `swift test --package-path apps/shared/AgentKit` |
-| Mac app | `apps/macos/test.sh` (builds the Rust cores the app links, then runs `swift test`; takes `swift test`'s arguments) |
+| Web client | `cd services/web && npm ci && npm test` |
 | Relay | `cd services/relay && npm ci && npm test` |
 
 Per-push Rust CI runs the full workspace suite on Linux and builds every
@@ -224,13 +216,11 @@ push:
 | --- | --- |
 | `./scripts/file-size-budget.py` | A source file growing past 1,500 lines. Files already over it are listed in `scripts/file-size-budget.txt` and may only shrink, within a small margin. |
 | `./scripts/doc-comment-check.py --base origin/main --head HEAD` | A doc comment left sitting on the wrong item after an insertion. |
-| `./scripts/swallow-lint.py` | A client call whose failure is silently dropped. Justified exceptions live in `scripts/swallow-lint-allow.txt`. |
 | `./scripts/proto-lint.py` | A wire change that would break a client already in the field. See [`docs/releasing.md`](docs/releasing.md#the-wire-has-the-same-rule). |
-| `./scripts/copy-lint.py` | A count in parentheses in any app's copy. |
-| `./scripts/visual-tokens-lint.py` | A hand-drawn radius, rule, shadow, material or fill in a Mac or AgentKit view, where a design token exists. |
+| `./scripts/copy-lint.py` | A count in parentheses, or a label not in title case, in the copy the Rust client produces. |
 
 To run the CI jobs your change reaches, in one pass, with the same wrappers
-(`test-leak-check`, `tmux-leak-check`, `swift-test-guard`, `nextest --profile
+(`test-leak-check`, `tmux-leak-check`, `nextest --profile
 ci`), use `./scripts/lane-gate.py`. It reads the commands out of
 `.github/workflows/ci.yml`, picks the jobs from the paths you changed against
 `origin/main`, and prints a table (job, command, result, seconds, test counts)
@@ -279,7 +269,7 @@ doc comment check on every commit. A doc comment you moved on purpose takes a
 - [`docs/farcooler-design.md`](docs/farcooler-design.md): the design, and the
   rule that runtime state is derived from tmux and never stored.
 - [`docs/workspaces.md`](docs/workspaces.md): workspaces, the orchestrator and
-  the board, as every surface draws them.
+  the board, as the web client draws them.
 - [`docs/runners.md`](docs/runners.md): runners, SSH and WebRTC.
 - [`docs/releasing.md`](docs/releasing.md): versions, channels, CI and
   updates.

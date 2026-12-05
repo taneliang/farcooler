@@ -1,9 +1,8 @@
 /// An agent's rows, held the way the apps hold them (ov-776): the runner's
 /// projector folds a transcript into rows with ids that never change, and a
 /// client pages the newest and then follows what changed after a revision.
-/// This is `AgentRowLedger` and `AgentRowStore.run` (apps/shared/AgentKit)
-/// without the main-thread machinery a page has no use for, so the browser and
-/// the Mac read one stream the same way.
+/// It began as the Mac app's `AgentRowLedger` and `AgentRowStore.run` (removed
+/// in ov-1547), without the main-thread machinery a page has no use for.
 ///
 /// No DOM and no wasm in this file: a test plays the runner.
 

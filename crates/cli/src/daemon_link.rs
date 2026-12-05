@@ -366,21 +366,6 @@ pub(crate) fn has_landing_update_lock(link: &Link) -> bool {
     link.daemon_capabilities().iter().any(|cap| cap == farcooler_protocol::capability::LANDING_UPDATE_LOCK)
 }
 
-/// Preflight the app update against an older runner, without starting it or
-/// keeping its database locked while Sparkle downloads. Ensure fences the
-/// old runner separately at the actual handoff.
-pub(crate) async fn legacy_landing_active(home: &Path) -> Result<bool, Box<dyn std::error::Error>> {
-    let socket = home.join("farcoolerd.sock");
-    match dial(&socket).await {
-        Ok(link) if !has_landing_update_lock(&link) =>
-            Ok(farcooler_store::workflow_effects::legacy_landing_active(&home.join("farcooler.db"))?),
-        Ok(_) | Err(ClientError::Daemon { .. }) => Ok(false),
-        Err(ClientError::Connect(err)) if matches!(err.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) =>
-            Ok(false),
-        Err(err) => Err(Box::new(err)),
-    }
-}
-
 /// An engine cutover is in flight in `database`: an attempt's baseline is on
 /// disk and the authority has left `legacy`. While it is, nothing may replace
 /// the build on this runner, because only this one can finish or recover it

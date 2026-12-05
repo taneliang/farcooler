@@ -489,8 +489,8 @@ export interface ActivityAttributes {
   /// still renders correctly under a v3 build — `rows` is simply absent — so the
   /// version decides only which one to keep, never whether to draw.
   ///
-  /// Must equal `AgentActivityAttributes.rowsVersion` in
-  /// `apps/shared/AgentKit/Sources/AgentKit/AgentActivityAttributes.swift`.
+  /// Matched `AgentActivityAttributes.rowsVersion` in the iOS app, removed in
+  /// ov-1547; phones that still run it keep reading this.
   version: number
 }
 

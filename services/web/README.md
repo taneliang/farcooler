@@ -6,6 +6,9 @@ Content-Security-Policy names the build's exact files from `version.json`
 
 ## The signed-in app
 
+This is the only client: the native Mac and phone apps are gone (ov-1547). People
+reach their runners from here.
+
 `scripts/build.mjs` bundles `src/client/app.ts` with Vite into one script and
 one stylesheet, both served from `/a/` under the strict CSP.
 

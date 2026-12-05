@@ -3,12 +3,12 @@
 
 The code review (ov-102, root cause 5) found the hardest code to change living
 in a handful of god files: the daemon's service.rs at 12.5k lines, watch.rs at
-8.9k, the Mac's ContentView.swift at 4.7k. Nothing stopped any of them growing,
+8.9k, the Mac's ContentView.swift at 4.7k (since deleted). Nothing stopped any of them growing,
 so every feature added another screen to the one file it touched.
 
 The rule:
 
-  - a Rust, Swift, Kotlin or TypeScript source file is at most 1,500 lines;
+  - a Rust or TypeScript source file is at most 1,500 lines;
   - a file already over that on the day this landed is grandfathered in
     scripts/file-size-budget.txt with a ceiling: its size then plus a
     headroom of max(2%, 50 lines). A bug fix may add a few lines; a feature
@@ -20,8 +20,8 @@ The rule:
 
 What counts: every tracked or untracked-but-not-ignored source file, except
 
-  - tests: a file under a tests/test/Tests/directory, or
-    named *Tests.swift, *Test.kt, *.test.ts. A test file is a flat list of
+  - tests: a file under a tests/test directory, or
+    named *.test.ts, *.test.tsx, *.spec.ts. A test file is a flat list of
     independent cases that nobody reads top to bottom, and its length tracks
     coverage, which this check shouldn't push against. A Rust file's inline
     `#[cfg(test)] mod tests` does count: it's in the file you open to change
@@ -46,9 +46,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "scripts" / "file-size-budget.txt"
 BUDGET = 1500
 
-SOURCE_SUFFIXES = {".rs", ".swift", ".kt", ".kts", ".ts", ".tsx", ".mts", ".cts"}
-TEST_DIRS = {"tests", "test", "Tests"}
-TEST_SUFFIXES = ("Tests.swift", "Test.kt", ".test.ts", ".test.tsx", ".spec.ts")
+SOURCE_SUFFIXES = {".rs", ".ts", ".tsx", ".mts", ".cts"}
+TEST_DIRS = {"tests", "test"}
+TEST_SUFFIXES = (".test.ts", ".test.tsx", ".spec.ts")
 VENDOR_DIR = "vendor"
 
 HEADER = """\
@@ -77,7 +77,7 @@ def counted(path: str) -> bool:
     parts = p.parts[:-1]
     if VENDOR_DIR in parts:
         return False
-    if any(part in TEST_DIRS or part.endswith("UITests") for part in parts):
+    if any(part in TEST_DIRS for part in parts):
         return False
     if p.name.endswith(TEST_SUFFIXES):
         return False
@@ -207,12 +207,17 @@ def self_test() -> int:
     # What's counted.
     for path, want in [
         ("crates/daemon/src/service.rs", True),
-        ("apps/macos/Sources/FarCooler/ContentView.swift", True),
+        ("services/web/src/client/app.ts", True),
+        ("crates/client/src/ffi.rs", True),
         ("services/relay/src/index.ts", True),
         ("crates/daemon/tests/rpc_over_socket.rs", False),
         ("services/relay/test/relay.test.ts", False),
-        ("apps/macos/Tests/CeremonyTests/BoardSidebarTests.swift", False),
-        ("apps/shared/AgentKit/Sources/AgentKit/FooTests.swift", False),
+        ("services/web/src/client/app.test.ts", False),
+        ("services/web/test/app.spec.ts", False),
+        ("services/web/src/client/widget.spec.ts", False),
+        ("crates/core/src/foo_tests.rs", True),
+        ("apps/macos/Sources/FarCooler/ContentView.swift", False),
+        ("apps/android/app/src/Main.kt", False),
         ("vendor/claude-sdk.d.ts", False),
         ("crates/rtc/vendor/webrtc-0.21.1/src/peer_connection/mod.rs", False),
         ("crates/rtc/src/vendored.rs", True),

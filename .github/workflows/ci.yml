@@ -2,7 +2,7 @@
 #
 # GitHub Actions, and specifically because this repo is public: public repos get
 # unlimited minutes on standard runners, macOS ones included, which is the whole
-# question for a project that builds a Mac app. A private repo would burn its
+# question for a project that builds and tests on macOS. A private repo would burn its
 # monthly allowance on macOS runners in a couple of days (they bill at 10× Linux).
 #
 # Rust builds one archive per platform: four full Linux shards and two native
@@ -37,8 +37,8 @@ jobs:
   # Does this push change anything but the website and docs? (ov-507)
   #
   # A push that touches only services/site/, services/web/, services/common/,
-  # docs/, a root-level .md or the site-proof files runs none of the app jobs
-  # below. Swift and Rust jobs depend on this job and test its
+  # docs/, a root-level .md or the site-proof files runs none of the code jobs
+  # below. Rust jobs depend on this job and test its
   # output with `!cancelled()` and `!= 'false'`, so anything else (this job
   # failing, an empty output) runs them, and a skipped job reports as passed,
   # so the run still ends green. Wire always runs; relay and web use their
@@ -58,7 +58,6 @@ jobs:
     outputs:
       non_docs: ${{ steps.changes.outputs.non_docs }}
       rust: ${{ steps.changes.outputs.rust }}
-      apple: ${{ steps.changes.outputs.apple }}
       web: ${{ steps.changes.outputs.web }}
       relay: ${{ steps.changes.outputs.relay }}
       # Main's push of a commit that already passed CI on its landing branch
@@ -96,7 +95,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$AFTER&event=push&status=success&per_page=100" \
             --jq '.workflow_runs[] | {head_sha, head_branch}' > "$RUNNER_TEMP/proven.ndjson" 2> "$RUNNER_TEMP/proven.err" \
             || { echo "could not list this commit's green runs: $(head -c 200 "$RUNNER_TEMP/proven.err" | tr '\n' ' ')"; : > "$RUNNER_TEMP/proven.ndjson"; }
-      - name: Decide whether the app jobs run
+      - name: Decide whether the code jobs run
         id: changes
         env:
           EVENT: ${{ github.event_name }}
@@ -111,9 +110,9 @@ jobs:
   # Can a client already in the field still talk to this?
   #
   # Its own job rather than a step inside `rust`, because it answers a different
-  # question than "does this compile and pass". An App Store review takes days
-  # and a daemon update takes one command, so there is always an app in the
-  # field older than the machine it is talking to — and it decodes by tag
+  # question than "does this compile and pass". A web page left open, an
+  # installed app that hasn't been revoked yet, or a runner not yet updated is
+  # always older than the machine it is talking to — and it decodes by tag
   # number, with no way to learn that a meaning changed.
   #
   # Needs no toolchain. Full history lets the Canary check cover fields
@@ -162,7 +161,7 @@ jobs:
       # fixture equals the golden file, and nothing outside its markers moves
       # (ov-499).
       - run: ./scripts/site-proof.py --self-test
-      # Which paths let a push skip the app jobs (ov-507): the allowlist against
+      # Which paths let a push skip the code jobs (ov-507): the allowlist against
       # the code paths it must never swallow, and the green-base rule against a
       # scratch repository.
       - run: ./scripts/landing-timing.py --self-test
@@ -200,14 +199,9 @@ jobs:
       # directory, database, tmux server and binary name — so a wrong channel is
       # not a cosmetic version string.
       - run: ./scripts/version-test.sh
-      # The same answer decides which WorkOS project an app signs in against,
-      # and there the partition is invisible when it breaks: a preview build
-      # holding the stable client id looks entirely correct and is signing
-      # people into the stable environment's accounts.
-      - run: ./scripts/workos-test.sh
-      # Pure Python and needs no Mac, unlike icon-test.sh — which is why that
-      # one lives in the `swift` job below and this one lives here instead.
-      - run: ./scripts/appcast-test.sh
+      # The download helper the web and Linux builds fetch their tools with
+      # (ov-1030): retried, checksum-checked, cut off when it hangs.
+      - run: ./scripts/gh-download-test.sh
       # The flake tally reads the log formats CI really prints (ov-697): each
       # parser pinned to the test name it must find in a saved real failure,
       # since a parser that stops matching just finds nothing.
@@ -216,13 +210,11 @@ jobs:
       # named, a stalled download is retried once, and a stopped part's
       # children go with it.
       - run: ./scripts/ci-web-bundle-and-browsers-test.sh
-      # No count in parentheses in the Mac's or the shared
-      # package's copy (ov-101): its own patterns first, against cases it
-      # must catch and cases it must pass, then the tree.
+      # The labels Rust writes for the web pass the title-case rule (ov-204,
+      # ov-1017): its own patterns first, against cases it must catch and
+      # cases it must pass, then the tree.
       - run: ./scripts/copy-lint.py --self-test
-      # No Swift test makes its own defaults suite (ov-541): `ScratchDefaults`
-      # removes the plist at exit, `UserDefaults(suiteName:)` leaves it. No Rust
-      # test names `temp_dir()` either (ov-552): `scratch::dir` removes itself.
+      # No Rust test names `temp_dir()` (ov-552): `scratch::dir` removes itself.
       - run: ./scripts/test-leak-check.py --lint
       - run: ./scripts/copy-lint.py
       # Feature logic that reads runner data lives in crates/client (R-112, ov-1018):
@@ -253,14 +245,6 @@ jobs:
           ./scripts/daemon-layers.py
           git fetch --no-tags origin main
           ./scripts/daemon-layers.py --counts-not-grown FETCH_HEAD
-      # The capability names the apps ask a runner for are generated from
-      # `farcooler_protocol::capability` (ov-154), and `can` takes the
-      # generated type, so a misspelling does not compile. A generated file
-      # that is out of date fails here, naming the command that rewrites it.
-      - name: Capability names
-        run: |
-          ./scripts/capability-names.py --self-test
-          ./scripts/capability-names.py --check
       # The price script's parser, on a page written in the test (no network).
       # The page itself is checked daily by claude-prices.yml, which no push
       # waits on.
@@ -283,45 +267,10 @@ jobs:
         run: |
           ./scripts/plan-layer-lint.py --self-test
           ./scripts/plan-layer-lint.py
-      # No new swallowed call to the host (ov-167): a `try?` on core.call or
-      # runCLI. Existing ones are listed, each with its reason,
-      # in scripts/swallow-lint-allow.txt.
-      - run: ./scripts/swallow-lint.py --self-test
-      - run: ./scripts/swallow-lint.py
-      # No new hand-drawn corner radius, material, glass, rule, stroke, shadow or
-      # gray in a Mac or AgentKit view (ov-216): the tokens in DesignTokens.swift
-      # draw them. There is no baseline: any site fails.
-      - run: ./scripts/visual-tokens-lint.py --self-test
-      - run: ./scripts/visual-tokens-lint.py
-      # Mac pixel tests hold at 1x (ov-280): CI renders at 1x and every local Mac
-      # at 2x, so a hard-coded 2 in a bitmap sample is red only on CI.
-      - run: ./scripts/pixel-scale-lint.py --self-test
-      - run: ./scripts/pixel-scale-lint.py
-      # Mac tests show a window only through TestWindow.show (ov-473): behind
-      # every app's windows, in a process that can never come to the front.
-      # A test that orders a window front or activates the app fails here.
-      - run: ./scripts/test-window-lint.py --self-test
-      - run: ./scripts/test-window-lint.py
-      # Mac tests never spin a run loop (ov-606): a synchronous main-actor test
-      # that does never gives the main actor back, and every other test waits.
-      - run: ./scripts/runloop-spin-lint.py --self-test
-      - run: ./scripts/runloop-spin-lint.py
-      # A Mac capture names its state before the shot (ov-642).
-      - run: ./scripts/capture-window-lint.py --self-test
-      - run: ./scripts/capture-window-lint.py
-      # Mac tests run a stand-in script as `/bin/sh script`, never as a program
-      # of its own (ov-566): a file written a moment ago waits on the system's
-      # first-run check, which stalls under load (ov-551).
-      - run: ./scripts/fresh-script-lint.py --self-test
-      - run: ./scripts/fresh-script-lint.py
       # A web check the local gate can't feed fails before review, not at
       # landing (ov-1625): every wire step is one of the pre-review checks.
       - run: ./scripts/web-gate-inputs.py --self-test
       - run: ./scripts/web-gate-inputs.py
-      # Every Start Orchestrator on the Mac goes through the charter's screens
-      # (ov-519): only the start and the screens call startOrchestratorNow.
-      - run: ./scripts/charter-intercept-lint.py --self-test
-      - run: ./scripts/charter-intercept-lint.py
       # Two lanes can't both take a migration number or a rate-limit namespace id
       # (ov-553): relay `NNNN_*.sql` run without a gap or a repeat, the store's
       # `migration_NNNN_` labels never repeat or go backwards, and the relay's
@@ -329,9 +278,9 @@ jobs:
       # unique across both files.
       - run: ./scripts/migration-lint.py --self-test
       - run: ./scripts/migration-lint.py
-      # The app decoders are generated from the Rust view models (ov-1035): the CLI is pinned and
+      # The web client's decoders are generated from the Rust view models (ov-1035): the CLI is pinned and
       # cached by version (the cargo install is skipped when it is already there), the script
-      # rewrites the Swift and TypeScript wire types, and a difference from what is
+      # rewrites the TypeScript wire types, and a difference from what is
       # checked in (or a generated file that is not checked in at all) fails the run.
       - uses: actions/cache@v4
         with:
@@ -345,8 +294,8 @@ jobs:
       - name: The generated wire types are current
         run: |
           ./scripts/gen-wire-types.sh
-          git diff --exit-code -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift services/web/src/client/generated
-          test -z "$(git status --porcelain -- apps/shared/AgentKit/Sources/AgentKit/WireTypes.swift services/web/src/client/generated)"
+          git diff --exit-code -- services/web/src/client/generated
+          test -z "$(git status --porcelain -- services/web/src/client/generated)"
 
   rust:
     name: Rust (${{ matrix.os }})
@@ -416,8 +365,7 @@ jobs:
       # that hangs holds a runner until the six-hour ceiling.
       #
       # And a KNOWN tmux, one per runner (ov-554): see the header of
-      # `scripts/ci-install-tmux.sh` for which, why, and how to move one. The
-      # Swift job's Mac tests use the same script and the same build.
+      # `scripts/ci-install-tmux.sh` for which, why, and how to move one.
       - name: Cache the pinned tmux build
         if: runner.os == 'macOS'
         uses: actions/cache@v4
@@ -790,7 +738,6 @@ jobs:
   # Build every Mac test target once, then shard the maintained native set.
   rust-macos-build:
     name: Rust native test archive (macOS)
-    # Start with Swift; the platform-check matrix yields this first slot.
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: macos-latest
@@ -830,10 +777,8 @@ jobs:
 
   rust-macos-tests:
     name: Rust native tests (macOS ${{ matrix.shard }}/2)
-    # The archive is the only artifact dependency. Waiting for both Swift jobs
-    # reserves two Mac slots together, even if Rust checks are still busy.
-    # Failure/skipping of Swift must not suppress these independent tests.
-    needs: [changes, rust-macos-build, swift, swift-tests]
+    # The archive is the only artifact dependency.
+    needs: [changes, rust-macos-build]
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result == 'success' }}
     runs-on: macos-latest
     # 35, not 20 (ov-1617): green shards took 16-18 min and the artifact download alone 0.5-4 min, so run 47149828884
@@ -944,325 +889,6 @@ jobs:
           name: rust-native-inventory-${{ matrix.shard }}
           overwrite: true
           path: target/native-inventories
-
-  # TWO JOBS, NOT ONE (ov-301). This was one job, "Swift (shared + macOS)", 27 minutes
-  # at the median: the bundle build and its checks (about 13) and then the AgentKit
-  # and Mac tests (about 13), one after the other. They share nothing but the
-  # checkout, so they are `swift` and `swift-tests`, which start together and
-  # each hold one macOS runner for about half the time. Every step runs exactly
-  # once, in one of the two; the other jobs `needs:` neither.
-  #
-  # This one: build the whole bundle, then everything that inspects it.
-  swift:
-    name: Swift (app build + bundle checks)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' }}
-    # Xcode 27 on macOS 27. `macos-latest` is still macOS 26 with Xcode 26.6;
-    # Xcode 27 is only on this label, which GitHub calls a public preview.
-    # To go back, put `macos-latest` here again and drop the check step.
-    runs-on: xcode-27
-    timeout-minutes: 35
-    # The PR path builds the bundle's Rust binaries without ThinLTO and at
-    # opt-level 0 (ov-1270). Optimised Rust was about 8 of this job's 10 warm
-    # minutes and 14 of its 17 cold ones (the daemon crate alone took 4 minutes
-    # at opt-level 1), and nothing below depends on it: the checks read
-    # versions, linkage and entitlements, and run the binaries once.
-    # Swift still builds `-c release`, so release-only Swift code is compiled
-    # here. canary.yml, release.yml and nightly.yml do not set these and keep
-    # the shipping profile.
-    env:
-      CARGO_PROFILE_RELEASE_LTO: "false"
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
-    steps:
-      - name: Check the runner has Xcode 27
-        id: toolchain
-        run: |
-          # Selected explicitly, not left to the runner's default: some xcode-27
-          # runners resolve xcrun to the Command Line Tools SDK (ov-1304). An Xcode is
-          # taken only when its own xcrun finds the platform, newest declared path first.
-          picked=""
-          xcrun --kill-cache || true
-          for dir in "${XCODE_27_DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null)" /Applications/Xcode*.app/Contents/Developer; do
-            [[ -d "$dir" ]] || continue
-            [[ "$(DEVELOPER_DIR="$dir" xcodebuild -version 2>/dev/null | head -1)" == "Xcode 27."* ]] || continue
-            if env -u SDKROOT DEVELOPER_DIR="$dir" xcrun --show-sdk-platform-path >/dev/null; then
-              picked="$dir"; unset SDKROOT; export DEVELOPER_DIR="$dir"
-              echo "DEVELOPER_DIR=$dir" >> "$GITHUB_ENV"
-              break
-            fi
-            echo "Skipping $dir: its xcrun finds no Apple platform"
-          done
-          [[ -n "${picked:-}" ]] || { echo "No usable Xcode 27 on this runner; set DEVELOPER_DIR."; env | grep -iE 'sdk|developer|xcode'; xcrun -v --show-sdk-platform-path; exit 1; }
-          xcode="$(xcodebuild -version)"
-          swift_version="$(swift --version)"
-          sdk_version="$(xcrun --show-sdk-version)"
-          sdk_build="$(xcrun --sdk macosx --show-sdk-build-version)"
-          # SwiftPM takes the deployment target from the package manifest.
-          # The default Target line in --version is independent of that build.
-          # Keep the compiler, architecture, Xcode and actual Mac SDK scoped.
-          compiler="$(printf '%s\n' "$swift_version" | sed '/^Target: /d')"
-          key="$(printf '%s\n' "$xcode" "$compiler" "$sdk_build" | shasum -a 256 | cut -d ' ' -f 1)"
-          legacy_key="$(printf '%s\n' "$xcode" "$swift_version" "$sdk_version" | shasum -a 256 | cut -d ' ' -f 1)"
-          printf '%s\n' "$xcode" "$swift_version" "macOS SDK build $sdk_build"
-          printf 'cache-key=%s\nlegacy-cache-key=%s\n' "$key" "$legacy_key" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          # The build number is `git rev-list --count HEAD`, and the default
-          # depth-1 checkout would make it 1 — silently, since the command
-          # succeeds. scripts/version.sh now refuses a shallow clone outright,
-          # so without this the bundle step fails rather than lying.
-          fetch-depth: 0
-      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # Release build of the whole bundle (daemon, CLI, client, vt) (ov-1165).
-          key: release-bundle-fast
-      # SwiftPM's downloads (ov-1030): Sparkle's release zip is a binary target
-      # fetched from github.com, and an anonymous download of it 504ed in
-      # GitHub's Nov 9 incident. Keyed by Package.resolved, so a warm run
-      # resolves from disk and makes no network request for it.
-      - name: Cache SwiftPM downloads
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            ~/Library/org.swift.swiftpm
-            apps/macos/.build/artifacts
-            apps/macos/.build/checkouts
-            apps/macos/.build/repositories
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/macos/Package.resolved') }}
-
-      # Key compilation on the tracked package and header trees. Landing and
-      # docs commits with identical Swift inputs can share one cache entry.
-      # The timestamp manifest still validates every file before restoring it,
-      # and final links always use this tree's Rust.
-      - name: Fingerprint Swift compilation inputs
-        id: swift-inputs
-        run: echo "tree=$(git ls-tree HEAD -- apps/macos apps/shared/AgentKit crates/vt/include crates/client/include | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: |
-            apps/macos/.build
-            apps/shared/AgentKit/.build
-            target/swift-build-cache.json
-          key: swift-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-${{ steps.swift-inputs.outputs.tree }}
-          restore-keys: |
-            swift-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-
-            swift-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.legacy-cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-
-            swift-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.legacy-cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-
-      - name: Restore unchanged Swift input timestamps and force fresh links
-        run: |
-          python3 scripts/swift-build-cache.py self-test
-          python3 scripts/swift-build-cache.py restore
-          # The protocol build watches .git/index. Refresh restored file stats
-          # now, so its own git status cannot invalidate the just-finished build.
-          git status --porcelain --untracked-files=no > /dev/null
-
-      - name: Resolve this channel's app name
-        run: |
-          set -euo pipefail
-          name="$(scripts/version.sh app-name)"
-          [ -n "$name" ] || { echo "version.sh app-name returned nothing; refusing to continue"; exit 1; }
-          echo "APP_NAME=$name" >> "$GITHUB_ENV"
-
-      # The full bundle, not `swift build`. `build-app.sh` is the thing that has
-      # gone wrong before — it once copied a stale Rust binary instead of
-      # building one — so the assembly step is what CI should exercise.
-      # Swift keeps the shipping configuration (`-c release`, so the
-      # release-only conditional code is compiled). Rust is built fast on this
-      # PR path (no ThinLTO, opt-level 0; see the job's `env`); canary, release
-      # and nightly keep opt-level 3 + ThinLTO.
-      - name: Build Far Cooler.app
-        run: apps/macos/build-app.sh
-
-      - name: Check the bundle is stamped with this commit's version
-        run: |
-          app="apps/macos/build/$APP_NAME.app"
-          expected="$(scripts/version.sh)"
-          actual="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
-            "$app/Contents/Info.plist")"
-          [ "$expected" = "$actual" ] || {
-            echo "bundle says $actual, the workspace says $expected"; exit 1; }
-
-      - name: Check the CLI and daemon agree
-        run: |
-          app="apps/macos/build/$APP_NAME.app"
-          resources="$app/Contents/Resources"
-          cli="$("$resources/farcooler" --version | awk '{print $2}')"
-          daemon="$("$resources/farcoolerd" --version | awk '{print $2}')"
-          echo "cli $cli / daemon $daemon"
-          [ "$cli" = "$daemon" ] || {
-            echo "the bundled pair disagree — they must be built together"; exit 1; }
-          case "$cli" in
-            "$(scripts/version.sh)"+*) ;;
-            *) echo "neither matches the workspace version $(scripts/version.sh)"; exit 1 ;;
-          esac
-
-      - run: ./scripts/icon-test.sh
-
-      - run: ./scripts/sparkle-key-test.sh
-      - run: ./scripts/gh-download-test.sh
-
-      - run: ./scripts/macos-entitlements-test.sh "apps/macos/build/$APP_NAME.app"
-
-      # Exercise the test infrastructure on the bundle runner while the
-      # other Mac runs the guarded suites.
-      - run: ./scripts/wait-for-unlock-test.sh
-      - run: ./scripts/swift-test-guard-test.sh
-      - run: ./scripts/macos-test-partitions.py --self-test
-      - run: ./scripts/test-leak-check.py --self-test
-      - run: ./scripts/mac-capture-stop-test.sh
-      - run: ./scripts/capture-duplicates-test.sh
-      - name: Record Swift input timestamps for the compilation cache
-        run: python3 scripts/swift-build-cache.py save
-
-  # The AgentKit and Mac tests, beside `swift` (see the note above it). The Mac
-  # tests need only the Rust cores, which `apps/macos/test.sh` builds for itself,
-  # so nothing here waits for the bundle.
-  swift-tests:
-    name: Swift (AgentKit + Mac tests)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.apple != 'false' }}
-    # Xcode 27 on macOS 27. `macos-latest` is still macOS 26 with Xcode 26.6;
-    # Xcode 27 is only on this label, which GitHub calls a public preview.
-    # To go back, put `macos-latest` here again and drop the check step.
-    runs-on: xcode-27
-    # 45: measured 32.7 min (green run 42613759545) and 34.9 min (run
-    # 42662865971, cancelled at 35 two seconds after all 1970 Mac tests passed;
-    # ov-1052). 45 leaves at least 25% over the slower of the two.
-    timeout-minutes: 45
-    # Libraries and CLI binaries share one dev build (ov-1183). Keep debug
-    # assertions, overflow checks and test hooks; optimize code, omit symbols.
-    # Shipping continues to use the separate, unchanged release profile.
-    env:
-      CARGO_PROFILE_RELEASE_LTO: "false"
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - name: Check the runner has Xcode 27
-        id: toolchain
-        run: |
-          # Selected explicitly, not left to the runner's default: some xcode-27
-          # runners resolve xcrun to the Command Line Tools SDK (ov-1304). An Xcode is
-          # taken only when its own xcrun finds the platform, newest declared path first.
-          picked=""
-          xcrun --kill-cache || true
-          for dir in "${XCODE_27_DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null)" /Applications/Xcode*.app/Contents/Developer; do
-            [[ -d "$dir" ]] || continue
-            [[ "$(DEVELOPER_DIR="$dir" xcodebuild -version 2>/dev/null | head -1)" == "Xcode 27."* ]] || continue
-            if env -u SDKROOT DEVELOPER_DIR="$dir" xcrun --show-sdk-platform-path >/dev/null; then
-              picked="$dir"; unset SDKROOT; export DEVELOPER_DIR="$dir"
-              echo "DEVELOPER_DIR=$dir" >> "$GITHUB_ENV"
-              break
-            fi
-            echo "Skipping $dir: its xcrun finds no Apple platform"
-          done
-          [[ -n "${picked:-}" ]] || { echo "No usable Xcode 27 on this runner; set DEVELOPER_DIR."; env | grep -iE 'sdk|developer|xcode'; xcrun -v --show-sdk-platform-path; exit 1; }
-          xcode="$(xcodebuild -version)"
-          swift_version="$(swift --version)"
-          sdk_version="$(xcrun --show-sdk-version)"
-          sdk_build="$(xcrun --sdk macosx --show-sdk-build-version)"
-          # SwiftPM takes the deployment target from the package manifest.
-          # The default Target line in --version is independent of that build.
-          # Keep the compiler, architecture, Xcode and actual Mac SDK scoped.
-          compiler="$(printf '%s\n' "$swift_version" | sed '/^Target: /d')"
-          key="$(printf '%s\n' "$xcode" "$compiler" "$sdk_build" | shasum -a 256 | cut -d ' ' -f 1)"
-          legacy_key="$(printf '%s\n' "$xcode" "$swift_version" "$sdk_version" | shasum -a 256 | cut -d ' ' -f 1)"
-          printf '%s\n' "$xcode" "$swift_version" "macOS SDK build $sdk_build"
-          printf 'cache-key=%s\nlegacy-cache-key=%s\n' "$key" "$legacy_key" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          # Whole history, as `swift` has it. Nothing in this job asks
-          # `version.sh` for the build number, so this is only for parity.
-          fetch-depth: 0
-      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      # Cache both FFI libraries and the CLI/daemon/filter in the dev-profile
-      # feature graph build-test-native.sh and the Mac wrapper share (ov-1183).
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # Release `-p farcooler-vt -p farcooler-client` plus the Mac tests' dev
-          # build. Its cache restored on every one of the last 10 main
-          # runs and still recompiled aws-lc-sys, aws-lc-rs and russh each time, and an exact-key hit never re-saves
-          # (ov-1165). A key naming the build set makes the first run save them.
-          key: release-vt-client-features-with-ssh-plus-mac-tests
-      # SwiftPM's downloads (ov-1030): Sparkle's release zip is a binary target
-      # fetched from github.com, and an anonymous download of it 504ed in
-      # GitHub's Nov 9 incident. Keyed by Package.resolved, so a warm run
-      # resolves from disk and makes no network request for it.
-      - name: Cache SwiftPM downloads
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            ~/Library/org.swift.swiftpm
-            apps/macos/.build/artifacts
-            apps/macos/.build/checkouts
-            apps/macos/.build/repositories
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/macos/Package.resolved') }}
-
-      # Key compilation on the tracked package and header trees. Landing and
-      # docs commits with identical Swift inputs can share one cache entry.
-      # The timestamp manifest still validates every file before restoring it,
-      # and final links always use this tree's Rust.
-      - name: Fingerprint Swift compilation inputs
-        id: swift-inputs
-        run: echo "tree=$(git ls-tree HEAD -- apps/macos apps/shared/AgentKit crates/vt/include crates/client/include | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: |
-            apps/macos/.build
-            apps/shared/AgentKit/.build
-            target/swift-build-cache.json
-          key: swift-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-${{ steps.swift-inputs.outputs.tree }}
-          restore-keys: |
-            swift-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-
-            swift-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.legacy-cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-
-            swift-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.legacy-cache-key }}-${{ github.job }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/shared/AgentKit/Package.swift') }}-
-      - name: Restore unchanged Swift input timestamps and force fresh links
-        run: |
-          python3 scripts/swift-build-cache.py self-test
-          python3 scripts/swift-build-cache.py restore
-          # The protocol build watches .git/index. Refresh restored file stats
-          # now, so its own git status cannot invalidate the just-finished build.
-          git status --porcelain --untracked-files=no > /dev/null
-
-      # `apps/macos/test.sh` builds the Rust cores before the Mac tests (ov-134).
-      - run: ./scripts/macos-test-wrapper-test.sh
-
-      # Prepare tmux before the shared native build. The Swift suites need
-      # the same FFI libraries and the Mac tests need a real CLI and daemon.
-      # test.sh builds those targets once, then runs both guarded suites.
-      #
-      # tmux, so `RealCLIConfirmationTests` runs here rather than reporting a
-      # skip: it starts the bundle's real daemon, which needs tmux, and feeds
-      # the Mac's parser what the real CLI prints (ov-160). The image has no
-      # tmux of its own. The same pinned tmux as the Rust job, from the same
-      # script (ov-554): the daemon behaves differently on 3.7 and 3.8.
-      # Outside the work tree, so the channel stays clean.
-      - name: Cache the pinned tmux build
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/tmux
-          key: tmux-swift-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-install-tmux.sh') }}
-      - name: Install tmux
-        timeout-minutes: 10
-        run: ./scripts/ci-install-tmux.sh
-      - name: Test AgentKit and the Mac app
-        env:
-          FARCOOLER_MAC_TEST_AGENTKIT: "1"
-          FARCOOLER_MAC_TEST_PROCESSES: "2"
-          FARCOOLER_MAC_TEST_UNIFIED_RUST: "1"
-        run: ./apps/macos/test.sh
-      - name: Record Swift input timestamps for the compilation cache
-        run: python3 scripts/swift-build-cache.py save
-      - name: Keep Mac test inventory and timing evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mac-test-partitions-${{ github.run_attempt }}
-          path: target/macos-test-partitions-*
-          if-no-files-found: ignore
-          retention-days: 14
 
   relay:
     name: Relay

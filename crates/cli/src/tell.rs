@@ -64,7 +64,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "paste_left" => "the message never showed in the box as typed, so it was left there, not sent",
         "left_at_shell" => "the agent quit while the message was typed. it's at a shell prompt, not run",
         "dialog" => "the orchestrator raised a question as the message was typed, so it's left in the box, not sent",
-        "in_pane" => "couldn't tell whether a person or an agent ran this in its pane, so nothing was sent. run it from outside Far Cooler's panes, or from the app",
+        "in_pane" => "couldn't tell whether a person or an agent ran this in its pane, so nothing was sent. run it from outside Far Cooler's panes, or from far cooler in your browser",
         "typing_off" => "this board doesn't let Far Cooler type into panes. turn on waking agents in its settings",
         "no_task" => "from inside a pane a message is filed on a card, and neither this pane nor the one it's for works one",
         "flood" => "too many messages are waiting for the orchestrator. wait for an answer",

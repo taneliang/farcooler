@@ -1,13 +1,16 @@
 /target
 **/*.rs.bk
 .DS_Store
+
+# Output left by the native apps, which are gone (the phone apps in ov-1497,
+# the Mac app in ov-1547). Checkouts that built
+# them still hold these files, and one is a Firebase configuration. Keep them
+# ignored. The engine also marks the build folders in a tree made at an
+# older commit, and refuses to land from it if the markers become untracked.
 apps/macos/.build
 apps/macos/build
-
-# Output left by the phone apps, which are gone (ov-1497). Checkouts that built
-# them still hold these files, and one is a Firebase configuration. Keep them
-# ignored. The engine also marks the three build folders in a tree made at an
-# older commit, and refuses to land from it if the markers become untracked.
+apps/shared/AgentKit/.build/
+apps/macos/Sources/CFarCoolerVT/farcooler_vt.h
 apps/ios/Frameworks/
 apps/ios/build/
 apps/ios/FarCooler.xcodeproj/project.pbxproj
@@ -19,12 +22,7 @@ apps/android/build/
 apps/android/app/build/
 apps/android/local.properties
 
-# Staged by apps/macos/build-vt.sh from crates/vt/include, which is the single
-# source of truth for the ABI. Committing a copy would let the two drift.
-apps/macos/Sources/CFarCoolerVT/farcooler_vt.h
-
 dist/
-apps/shared/AgentKit/.build/
 
 # Agent-session scratch, not source. `worktrees/` holds whole checkouts — 18 GB
 # of them at the time of writing — and `settings.local.json` is one machine's

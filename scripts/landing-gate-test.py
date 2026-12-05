@@ -61,15 +61,6 @@ if [ "$1" = build ]; then [ "$GOPROXY" = off ] && touch "$3"; fi
             self.assertIn("git fetch exited 1, retrying once", output)
             self.assertEqual(calls.read_text().splitlines(), ["fetch", "fetch", "mod", "build"])
 
-    def test_swift_dependency_resolution_uses_the_selected_xcode(self):
-        selection = lane.Step("swift-tests", "Check the runner has Xcode 27", "echo selection\n")
-        tests = lane.Step("swift-tests", "Test AgentKit and the Mac app", "./apps/macos/test.sh\n")
-        steps = [selection, tests]
-        lane.plan_dependency_downloads({"swift-tests": steps}, ["swift-tests"])
-        self.assertEqual([step.run.splitlines()[0] for step in steps], [
-            "cargo fetch --locked", selection.run.strip(), "swift package resolve", tests.run.strip(),
-        ])
-
     def test_hung_fetch_is_attempted_twice_and_fails_the_step(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -120,22 +111,6 @@ exec sleep 30
 
 
 class FoldBaselineTests(unittest.TestCase):
-    def test_floor_conflict_preserves_parameterized_cases(self):
-        resolver = load("fold-baselines")
-        path = "apps/macos/test-floor.txt"
-        for ours, theirs in [("101\n", "110\n"), ("110\n", "101\n")]:
-            with self.subTest(ours=ours, theirs=theirs), \
-                 patch.object(resolver, "stages", return_value=["100\n", ours, theirs]):
-                self.assertEqual(resolver.main("", [path]), {path: "111\n"})
-
-    def test_floor_conflict_refuses_decreases(self):
-        resolver = load("fold-baselines")
-        path = "apps/shared/AgentKit/test-floor.txt"
-        for ours, theirs in [("99\n", "110\n"), ("110\n", "99\n")]:
-            with self.subTest(ours=ours, theirs=theirs), \
-                 patch.object(resolver, "stages", return_value=["100\n", ours, theirs]):
-                self.assertEqual(resolver.main("", [path]), {})
-
     def layer_config(self, modules):
         return json.dumps({"about": "fixture", "allowed": {"engine": [], "service": []},
                            "composition": [], "modules": modules})
@@ -658,13 +633,11 @@ class LandingTests(unittest.TestCase):
 
     def test_ci_families_are_the_minimum_for_every_path_rule(self):
         # Independent mapping: dropping any family-to-job edge must go red.
-        jobs = {"rust": {"rust"}, "apple": {"swift", "swift-tests"},
-                "web": {"web"}, "relay": {"relay"}}
-        paths = ["apps/macos/a.swift", "apps/shared/a.swift",
-                 "services/relay/a.ts", "services/relay/test/fixtures/a.json",
+        jobs = {"rust": {"rust"}, "web": {"web"}, "relay": {"relay"}}
+        paths = ["services/relay/a.ts", "services/relay/test/fixtures/a.json",
                  "services/common/a.ts", "services/web/a.ts", "services/site/a.ts",
                  "crates/cli/src/main.rs", "crates/web/src/lib.rs",
-                 ".config/nextest.toml", "test/live_agents.rs", "scripts/swift-test-guard.sh",
+                 ".config/nextest.toml", "test/live_agents.rs", "scripts/tmux-leak-check.py",
                  ".github/actions/example/action.yml", "unknown"]
         for path in paths:
             with self.subTest(path=path):
@@ -675,7 +648,7 @@ class LandingTests(unittest.TestCase):
     def test_gate_covers_ci_job_conditions_including_unconditional_jobs(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("      non_docs: ${{ steps.changes.outputs.non_docs }}", workflow.splitlines())
-        for path in ["services/relay/a.ts", "apps/macos/a.swift", "services/site/a.ts",
+        for path in ["services/relay/a.ts", "crates/cli/src/a.rs", "services/site/a.ts",
                      "services/common/a.ts", "services/relay/a.ts", "scripts/unreviewed.py",
                      "Cargo.lock", "docs/spike.md",
                      "reports/result.txt", ".claude/agent/reports/result.md"]:
@@ -718,8 +691,8 @@ class LandingTests(unittest.TestCase):
                 self.assertEqual(selected([path]), set(lane.JOBS))
 
     def test_mixed_group_unions_families(self):
-        self.assertEqual(selected(["services/relay/a.ts", "apps/macos/a.swift", "docs/spike.md"]),
-                         {"wire", "doc-comments", "site", "relay", "swift", "swift-tests"})
+        self.assertEqual(selected(["services/relay/a.ts", "crates/cli/src/a.rs", "docs/spike.md"]),
+                         {"wire", "doc-comments", "site", "relay", "rust"})
         for path in ["docs/spike.md", "docs/second.md", ".claude/agent/reports/ov-1189/result.md", "reports/ov-1189/run.txt"]:
             self.assertEqual(selected([path]), {"wire", "doc-comments"})
 
@@ -828,8 +801,8 @@ class LandingTests(unittest.TestCase):
                 target = repo / "scripts" / name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, target)
-            # Any accidental heavy/unlock invocation or build fails this real gate.
-            for name in ["heavy", "wait-for-unlock"]:
+            # Any accidental heavy invocation or build fails this real gate.
+            for name in ["heavy"]:
                 write("scripts/" + name, "#!/bin/sh\necho unexpected-build >&2\nexit 91\n")
                 (repo / "scripts" / name).chmod(0o755)
             write("scripts/doc-comment-check.py", "#!/bin/sh\nexit 0\n")
@@ -919,16 +892,16 @@ class LandingTests(unittest.TestCase):
             write("services/relay/a.ts", "code\n")
             git("add", ".")
             git("commit", "-qm", "third ticket")
-            write("apps/macos/a.swift", "code\n")  # dirty fourth ticket also counts
+            write("services/site/a.ts", "code\n")  # dirty fourth ticket also counts
             self.assertEqual(set(lane.changed_files(repo, base)), {
                 "docs/spike.md", "docs/second.md", ".claude/agent/reports/ov-1189/result.md",
-                "services/relay/a.ts", "apps/macos/a.swift"})
+                "services/relay/a.ts", "services/site/a.ts"})
             # --base still overrides the engine default, including in dry runs.
             dry = subprocess.run(["bash", str(repo / "scripts/landing-gate"), "--worktree", tmp,
                                   "--base", "HEAD", "--dry-run"], env=env,
                                  capture_output=True, text=True)
             self.assertEqual(dry.returncode, 0, dry.stderr)
-            self.assertIn("1 changed file(s) against HEAD; jobs: wire, doc-comments, site, swift-tests, swift", dry.stdout)
+            self.assertIn("1 changed file(s) against HEAD; jobs: wire, doc-comments, site\n", dry.stdout)
             git("add", ".")
             git("commit", "-qm", "fourth ticket")
             git("mv", "services/relay/a.ts", "docs/moved.ts")
@@ -958,8 +931,8 @@ class LandingTests(unittest.TestCase):
             git("commit", "-qm", "install lint in fixture")
             base = git("rev-parse", "HEAD")
             candidate_env = {**engine, **command["environment"], "FARCOOLER_BASE": base}
-            path = "apps/macos/Sources/FarCooler/Planted.swift"
-            write(path, 'let title = "Something went wrong here"\n')
+            path = "services/web/src/client/planted.ts"
+            write(path, 'const title = "Something went wrong here"\n')
             git("add", "--", path)
             git("commit", "-qm", "build introduces a shared-core violation")
             check = subprocess.run(command["argv"], cwd=repo, env=candidate_env, capture_output=True, text=True)
@@ -971,7 +944,7 @@ class LandingTests(unittest.TestCase):
                 self.assertNotIn("unexpected-build", result.stdout + result.stderr)
                 self.assertNotIn("local landing Rust selection", result.stdout)
 
-            write(path, 'let title = "Ready"\n')
+            write(path, 'const title = "Ready"\n')
             git("add", "--", path)
             git("commit", "-qm", "builder repairs the violation")
             check = subprocess.run(command["argv"], cwd=repo, env=candidate_env, capture_output=True, text=True)

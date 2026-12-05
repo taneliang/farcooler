@@ -1,6 +1,8 @@
 # Versions and releases
 
-Far Cooler is five things that have to agree, and one that deliberately does not.
+Far Cooler is a few things that have to agree, and one that deliberately does not. The runner (the CLI and the daemon), the web client and the relay are the parts people use. The runner ships as a canary build from every push to `main`. The web client and the relay deploy from the same repository.
+
+There is no native app. The Mac app, the iPhone and Android apps, their updates (Sparkle), disk images, TestFlight and Play are gone. People work in the web client and install runners.
 
 ## One number
 
@@ -10,63 +12,67 @@ system. Nothing else holds a literal:
 | Component | Where the version comes from |
 | --- | --- |
 | CLI, daemon | `CARGO_PKG_VERSION`, stamped with the commit sha into `FARCOOLER_BUILD` by `crates/protocol/build.rs` |
-| Mac app | `build-app.sh` stamps the **bundled** `Info.plist` from `scripts/version.sh` |
-| Relay | Not versioned with the rest — see below |
+| Runner archives | The same stamp, plus the build number in the archive's name |
+| Relay, web client | Not versioned with the rest. See below |
 
 `scripts/version.sh` is the only implementation of "what version is this":
 
     ./scripts/version.sh          0.2.0
-    ./scripts/version.sh build    1284             # commit count, for the stores
+    ./scripts/version.sh build    1284             # commit count
     ./scripts/version.sh channel  local|canary|preview|stable
     ./scripts/version.sh display  0.2.0 (preview 3)  # what a person is shown
     farcooler --version           0.2.0+a1b2c3     # what components report to each other
 
 The last one is not this script. The stamp components check against each other
-is computed once, in `crates/protocol/build.rs`, and both binaries report it —
+is computed once, in `crates/protocol/build.rs`, and both binaries report it:
 a second implementation would be the drift the script exists to prevent.
 
-The build number is `git rev-list --count HEAD`. App Store build numbers must
-increase forever, and the commit count is the one monotonic integer this repo
-already has — no counter file, no state, no coordination between a laptop and
-CI, and it names the commit it came from.
+The build number is `git rev-list --count HEAD`. It's the one monotonic
+integer this repository already has: no counter file, no state, no
+coordination between a laptop and CI, and it names the commit it came from. The
+runner feed uses it to name each archive.
 
 ### Why not per-component versions
 
-Because the failure they produce is not a build error. A Mac app talking to a
-daemon built from different source does not fail to launch; it behaves like a
-bug you already fixed is still happening. This project has hit that twice —
-once when `build-app.sh` copied a stale binary instead of building one, and once
-when a Mac drove a Linux host over ssh running older source. `HostProbe`'s build
-comparison and the app's version handshake exist because of it.
+Because the failure they produce is not a build error. A client talking to a
+daemon built from different source doesn't fail to launch; it behaves like a
+bug you already fixed is still happening. This project has hit that more than
+once, when a build copied a stale binary instead of building one, and when a
+Mac drove a Linux host over SSH running older source.
 
-So there is no such thing as an app-only patch release. A change anywhere is a
-change to the system.
+So there's no such thing as a client-only patch release. A change anywhere is
+a change to the system.
 
-- **MAJOR** — the ssh protocol between an app and a daemon breaks. The only
-  break a user has to do anything about.
-- **MINOR** — features.
-- **PATCH** — fixes.
+- **MAJOR**: the protocol between a client and a daemon breaks. The only break
+  a user has to do anything about.
+- **MINOR**: features.
+- **PATCH**: fixes.
 
 ## Channels: local, canary, preview, stable
 
-A preview of `0.2.0` **is** `0.2.0` — same marketing version, different build.
-What differs is which one someone has, and that is what the channel answers.
-Without it a bug report says "0.2.0" and there is no way to know which.
+A preview of `0.2.0` **is** `0.2.0`: same marketing version, different build.
+What differs is which one someone has, and that's what the channel answers.
+Without it a bug report says "0.2.0" and there's no way to know which.
 
 The names are the ones a developer-tool audience already knows: Rust ships
 `nightly`/`beta`/`stable`, Chrome ships a `canary`, Zed ships `preview`.
 
-| Channel | Who has it | How it is built |
+| Channel | Who has it | How it's built |
 | --- | --- | --- |
 | `local` | you, on your own machine | `cargo build`, no CI |
-| `canary` | Mac canary users | every push to `main`, automatically |
-| `preview` | Mac preview users | Promote → `preview`, tagged `v0.2.0-preview.N` |
-| `stable` | everyone | Promote → `stable`, tagged `v0.2.0` |
+| `canary` | runners on the canary feed | every push to `main`, automatically |
+| `preview` | nobody yet | Promote ▸ `preview`, tagged `v0.2.0-preview.N` |
+| `stable` | nobody yet | Promote ▸ `stable`, tagged `v0.2.0` |
 
-All four install side by side: separate bundle identifier, runtime directory,
-database, tmux server, binary name and relay. A canary cannot see a stable
-install's fleet, which is what makes it safe to run one on the computer your real
-work lives on.
+**Canary is the only channel with a runner release path for now.** Preview and
+stable have no installer, feed or update path, so there's no way for a person to
+receive one. Promote still tags a commit, and the relay and web client for that
+channel deploy from it.
+
+The channels install side by side: separate runtime directory, database, tmux
+server, binary name and relay. A canary runner can't see another channel's
+fleet, which is what makes it safe to run one on the computer your real work
+lives on.
 
 The channel is derived from a tag, never from a flag someone remembers to pass:
 
@@ -77,65 +83,31 @@ The channel is derived from a tag, never from a flag someone remembers to pass:
 | `FARCOOLER_CHANNEL=canary`, set by CI | `canary` | `0.2.0 (canary a1b2c3)` |
 | untagged, or a dirty tree | `local` | `0.2.0 (local a1b2c3)` |
 
-Canary is the one that cannot be derived: a commit on `main` carries no tag, so
+Canary is the one that can't be derived: a commit on `main` carries no tag, so
 CI states it outright. Forgetting to yields `local`, which is the safe
-direction — a build that cannot prove what it is stays isolated from every other
+direction: a build that can't prove what it is stays isolated from every other
 channel's data.
 
-**Which tag, though.** Promotion puts two on one commit — preview and stable have
-different bundle identifiers, so a stable release is a *rebuild* of the
-preview's source rather than a re-upload of its binary. `git tag --points-at
-HEAD` then returns both, sorted, and `v0.2.0` comes before `v0.2.0-preview.3`.
-So `version.sh channel` takes an optional tag, and the promotion workflow passes
-what it just created via `FARCOOLER_TAG`. Without it a promoted commit would
-report `stable` forever, and anyone rebuilding the preview from it would get a
-binary that installs at the stable path and writes the stable runtime directory.
+**Which tag, though.** Promotion can put two tags on one commit, a preview and
+a stable. `git tag --points-at HEAD` then returns both, sorted, and `v0.2.0`
+comes before `v0.2.0-preview.3`. So `version.sh channel` takes an optional tag,
+and the promotion workflow passes what it just created via `FARCOOLER_TAG`.
+Without it a promoted commit would report `stable` forever.
 
-**A channel is a separate installation**, not a label: its own bundle
-identifier, runtime directory, database, tmux server, binary name, service unit
-and relay, so all four coexist on one host and none can see another's state.
-See `docs/superpowers/specs/2026-08-11-release-channels-design.md`.
+**A channel is a separate installation**, not a label: its own runtime
+directory, database, tmux server, binary name, service unit and relay, so
+channels coexist on one host and none can see another's state. See
+`docs/superpowers/specs/2026-08-11-release-channels-design.md` (written when
+the apps still existed).
 
-Both apps stamp it into their `Info.plist` at build time (`FarCoolerChannel`,
-`FarCoolerDisplayVersion`), `AgentKit.AppVersion` reads it back, Settings shows
-it under the account row, and it is what each device reports to its relay. A tag
-containing `-preview.` is published as a GitHub prerelease, so it never becomes
-the download someone lands on.
-
-An unstamped bundle reports `local`, deliberately: defaulting the other way
+An unstamped build reports `local`, deliberately: defaulting the other way
 would let a hand-made build pass itself off as a release.
-
-## A channel's app is its own app
-
-| | stable | canary |
-| --- | --- | --- |
-| macOS bundle id | `com.farcooler.FarCooler` | `com.farcooler.FarCooler.canary` |
-| macOS app | `Far Cooler.app` | `Far Cooler Canary.app` |
-| login agent | `com.farcooler.daemon` | `com.farcooler.daemon.canary` |
-| icon | the bear | the bear, amber CANARY banner |
-
-All of it derives from `scripts/version.sh` — `app-suffix` and `app-name` — for the reason the CLI's name and the URL scheme do: a rule
-written once cannot disagree with itself. Stable keeps every bare name, because
-that is what existing installs answer to.
-
-The icons are drawn at build time by `scripts/icon-label.swift` from the one
-source asset, into `build/` directories only. A generated icon written into the
-repository would dirty the tree, and a dirty tree makes `version.sh channel`
-answer `local` — so the act of labeling a canary would make every later step
-build local instead, silently.
-
-**One-time migration.** A canary Mac app installed before this change carries
-the STABLE bundle identifier and is called `Far Cooler.app`. The next canary
-installs beside it as `Far Cooler Canary.app`, leaving the old one looking
-exactly like your stable app. Delete the old one — and if it ever registered the
-daemon, switch that off first, or a launchd job under the shared label outlives
-the app that created it.
 
 ## Cutting one
 
-Local and canary are automatic. Preview and stable are buttons — the **Promote**
-workflow, run from the Actions tab, choosing a channel and typing the version you
-believe you are shipping.
+Local and canary are automatic. Preview and stable are buttons: the **Promote**
+workflow, run from the Actions tab, choosing a channel and typing the version
+you believe you're shipping.
 
 There are no channel branches. Everything happens on `main`, and a tag names
 what a build is.
@@ -143,77 +115,58 @@ what a build is.
 | | What runs it | What it tags |
 | --- | --- | --- |
 | local | a build on your machine | nothing |
-| canary | every push to `main` | nothing — canary has no compatibility promise to record |
-| preview | Promote → `preview` | `v<version>-preview.<highest + 1>` |
-| stable | Promote → `stable` | `v<version>` on the preview's commit |
+| canary | every push to `main` | nothing: canary has no compatibility promise to record |
+| preview | Promote ▸ `preview` | `v<version>-preview.<highest + 1>` |
+| stable | Promote ▸ `stable` | `v<version>` on the preview's commit |
 
 **A stable release carries the draft notes.** `docs/release-notes/next.md` holds
-what people should know before updating, added to as each change lands. When you
-cut stable, paste it into the release's notes, then reset the file to its header
-in the next pull request.
+what people should know before updating, added to as each change lands. When
+you cut stable, paste it into the release's notes, then reset the file to its
+header in the next pull request.
 
 **The version is confirmed, never chosen.** The button reads
 `[workspace.package] version` from `Cargo.toml` and refuses unless what you
 typed matches. Moving the version is an ordinary pull request, because
-`crates/protocol/build.rs` stamps `FARCOOLER_BUILD` from that literal — a tag
-naming a version `Cargo.toml` disagreed with would have the binary and the plist
+`crates/protocol/build.rs` stamps `FARCOOLER_BUILD` from that literal. A tag
+naming a version `Cargo.toml` disagreed with would have two components
 reporting different releases to each other, which is the exact failure the one
 number rule exists to prevent.
 
-Nothing else needs incrementing. `build-app.sh` stamps the bundled plist from
-`version.sh` at build time.
-
 **Renaming a version in flight** costs one pull request and the next preview
 press: bump `Cargo.toml`, promote, and the counter restarts at `preview.1`
-because that build genuinely is the first preview of the new version. The abandoned tags stay
-where they are. The promotion workflow requires versions to move forward.
+because that build genuinely is the first preview of the new version. The
+abandoned tags stay where they are. The promotion workflow requires versions to
+move forward.
 
-One workflow does both the tagging and the build, and that is load-bearing: a
+One workflow does both the tagging and the build, and that's load-bearing: a
 tag pushed with the default `GITHUB_TOKEN` does **not** trigger another
 workflow. GitHub suppresses those events to prevent recursion, so a button that
 tagged and stopped would silently never build anything.
 
-`.github/workflows/release.yml` builds every component **from the single commit
-the tag points at** and attaches the results to a GitHub release:
+`.github/workflows/release.yml` builds the Linux `x86_64` and `aarch64`
+binaries, static musl, in the `dist/<arch>-linux/` layout `farcooler runner
+install --from` reads, **from the single commit the tag points at**, and
+attaches them to a GitHub release. A tag containing `-preview.` is published as
+a GitHub prerelease, so it never becomes the download someone lands on.
 
-- Linux `x86_64` and `aarch64`, static musl, in the `dist/<arch>-linux/` layout
-  `farcooler host install` already reads
-- `Far Cooler.app`, signed and notarised if the secrets are present
+## Where the Linux binaries come from
 
-Signing is conditional throughout. Without a Developer ID the Mac job still
-produces a working ad-hoc-signed app, which is what a contributor gets and what
-must keep working for them.
+A runner's installer needs the Linux daemon built for the host. Someone
+installing Far Cooler onto a machine they SSH to has the `farcooler` command
+and nothing else: no checkout, no Rust, no `scripts/build-linux.sh`. So the
+published canary feed carries both Linux archives, and
+`farcooler runner install you@box` downloads and verifies the one that fits.
+See [Download the canary Linux runners](runners.md#download-the-canary-linux-runners).
 
-## The Linux binaries every shipped app carries
-
-The Mac app is the distribution unit for the Linux daemon too. Someone
-installing Far Cooler onto a machine they ssh to has the app and nothing else —
-no checkout, no Rust, no `scripts/build-linux.sh` — so `host_install.rs` looks
-for `Resources/dist/<arch>-linux` inside the bundle before it looks anywhere
-else, and there is no download fallback behind it. If the bundle has none, the
-Install button cannot work at all, and the only way out is `--from <dir>` with
-binaries built by hand.
-
-So `.github/workflows/linux-binaries.yml` builds them once and **every workflow
-that ships an installable app calls it**: `release.yml` for preview and stable,
-`canary.yml` for canary. It is a file of its own precisely because it was
-inline in `release.yml`, and canary — added later — therefore shipped without
-it, dmg after dmg, with nothing failing:
-`build-app.sh` only warns when `dist/` is empty, by design, so that a laptop
-without musl can still build the app, and a warning in a job that passes is a
-warning nobody reads. Both callers assert the binaries are present after
-unpacking rather than trusting that warning.
-
-`ci.yml` deliberately does not call it. That job builds the app to prove it
-compiles and throws the bundle away; nothing installable comes out of it, and
-paying for two musl builds on every pull request to check a `cp` loop is not
-the trade.
+`.github/workflows/linux-binaries.yml` builds them once, and every workflow
+that ships them calls it: `release.yml` for tags, `canary.yml` for canary. It's
+a file of its own so no caller can ship without them.
 
 The channel is stamped into those binaries like any other build, and for a
 canary it has to be **said** rather than derived: a commit on `main` carries no
 tag. `linux-binaries.yml` resolves the channel on the runner and passes it in
 as `FARCOOLER_CHANNEL`, and `Cross.toml` is what carries it across the
-container boundary — `cross` forwards `CARGO_*`, `CROSS_*` and `RUSTFLAGS` and
+container boundary: `cross` forwards `CARGO_*`, `CROSS_*` and `RUSTFLAGS` and
 nothing else, so a variable not named there never reaches the build script.
 Both halves are needed and the failure is silent in the usual direction: an
 unstamped binary calls itself `local` and writes the Local channel's runtime
@@ -237,156 +190,103 @@ where before it stopped at the container.
 
 No release build needs Go.
 
-## Updating a Mac that already has one
+## The runner feed
 
-Cutting a release gets a build onto GitHub. It does nothing for the Mac that
-installed last month — that Mac has to find out on its own, which is Sparkle,
-wired in per channel.
+Cutting a release gets a build onto GitHub. A runner that installed last month
+has to find out about a newer one on its own, and that's the signed runner feed.
+`farcooler runner update` reads it, and `farcooler runner version` compares
+the installed build with it. (They replace `farcooler app update` and `app
+version`, which went with the app.)
 
-The standalone Mac job builds, Developer ID-signs, and notarizes the CLI,
-daemon, and LFS filter from green main, and publishes them with the two Linux
-archives from `linux-binaries.yml`. It publishes green commits skipped by the
-app build filter too, so the Linux job builds for those as well. CI uploads
-each SHA-256-addressed archive under `canary/runner/<platform>/` (`arm64`,
-`x86_64-linux`, `aarch64-linux`) before replacing the one
-`canary/runner/arm64/latest` object, which holds the manifest (one line per
-archive) and its detached OpenSSH signature. The Mac and Linux archives
-publish from separate jobs (`mac-runner`, `linux-runner`), so a failing Mac
-job does not stop Linux. Each job reads the live object, verifies it against
-the pinned key, replaces only its own platform's lines, re-signs the whole and
-publishes it; a shared concurrency group orders the two writes, and a missing
-or unverifiable live object fails the job. The manifest uses the existing
-`CANARY_SPARKLE_KEY` in the `runner@farcooler.com` signature namespace. Its
-public half is committed at `scripts/mac-runner-public-keys.txt`, and the
-bootstrap pins it. The standalone feed uses the existing R2 credentials and
-publishes independently of the `SPARKLE_PUBLISH` appcast switch. CI runs
-`scripts/mac-runner-package-test.py` on macOS and `scripts/linux-runner-package-test.py`. See [the Mac runner install instructions](runners.md#standalone-mac-runner-canary).
+The `mac-runner` job in `canary.yml` builds, Developer ID-signs, and
+notarizes the CLI, daemon, and LFS filter for each commit pushed to `main`,
+while CI tests it, and `linux` builds the two Linux archives from
+`linux-binaries.yml`. Nothing is published until `gate` sees CI pass on that
+same commit (`scripts/canary-gate.py`). Then `publish-linux` and `publish-mac`
+each publish their own platform, so a failing Mac job does not stop Linux.
 
-**What a person sees.** Every shipping channel — stable, preview, canary —
-checks once a day (`SUScheduledCheckInterval` is `86400`) and asks before
-installing (`SUAutomaticallyUpdate` is false everywhere, canary included: Far
-Cooler is a tool people work inside, and a build that replaced itself unasked
-mid-session would be a worse failure than an update noticed a day late).
-"Check for Updates…" sits in the app menu right after "About Far Cooler," for
-checking on demand — greyed out rather than absent on a build with no feed, so
-its presence never implies an update channel that isn't there.
+**What's published.** CI uploads each SHA-256-addressed archive under
+`canary/runner/<platform>/` (`arm64`, `x86_64-linux`, `aarch64-linux`) at
+`https://updates.farcooler.com`, before replacing the one
+`canary/runner/arm64/latest` object. That object holds the manifest (one line
+per archive) and its detached OpenSSH signature. Publishing uses the R2
+credentials listed under [Secrets](#secrets).
 
-**`local` never checks.** `version.sh feed-url` returns nothing for `local`,
-so `build-app.sh` stamps no `SUFeedURL`, and `Updates.swift` never constructs
-an `SPUStandardUpdaterController` without one — not merely disabled, never
-created. A local build is somebody's working tree; an updater offering to
-replace it with a build from CI would be losing work, not updating it.
+**How it's assembled.** `scripts/package-mac-runner.sh` takes the signed Mac
+binaries, copies in `scripts/install-mac-runner.sh`, and checks each binary
+against the Developer ID requirement with `codesign --verify`.
+`scripts/package-linux-runner.sh` takes the two Linux tarballs and refuses one
+that lacks `farcooler`, `farcoolerd`, `farcooler-lfs-filter` or
+`farcooler-tunnel`. Each reads the live manifest, verifies it against the pinned
+key and replaces only its own platform's lines (`scripts/merge-runner-manifest.sh`;
+a missing or unverifiable live object fails the job), signs the whole with
+`scripts/sign-mac-runner-manifest.swift`, and then verifies its own output with
+`ssh-keygen -Y verify` against the key `install-mac-runner.sh` pins, so a feed
+no client could read never gets published. A shared concurrency group orders
+the two writes. CI runs `scripts/mac-runner-package-test.py` on macOS and
+`scripts/linux-runner-package-test.py`. Apple notarization goes through
+`scripts/notarytool-retry.sh`, which retries a dropped network connection but
+never a verdict from Apple.
 
-**Where the feed is.** `https://updates.farcooler.com/<channel>/appcast.xml`,
-from `version.sh feed-url`. `scripts/appcast.py` writes the XML Sparkle reads
-there; `scripts/appcast-test.sh` checks that its `sparkle:` attributes resolve
-to Sparkle's own namespace, not merely that the file parses; CI signs the
-enclosure with Sparkle's own `sign_update`.
+**How it's signed.** The manifest is signed with the key stored in
+`CANARY_SPARKLE_KEY`. The name is left over from the app's updater, which no
+longer exists; the secret still holds the base64 Ed25519 private key. The
+signature uses the `runner@farcooler.com` namespace, so it can't be mistaken
+for any other use of the key. The public half is committed at
+`scripts/mac-runner-public-keys.txt`, and `install-mac-runner.sh` pins the same
+key. It's committed on purpose: changing whose code a runner installs should
+show up as a line in a commit somebody reviews. The signing script refuses to
+sign with a key that doesn't match the committed public half.
 
-**Where the dmg is** differs by channel:
+**What a person sees.** On a Mac, `scripts/install-mac-runner.sh` installs the
+newest canary runner. After that, `farcooler-canary runner update` checks the
+feed and installs a newer build; `--wait` lets the runner's landing checks
+finish first. On Linux, `farcooler runner install you@box` installs again from
+a downloaded archive. See
+[the Mac runner install instructions](runners.md#standalone-mac-runner-canary).
 
-| Channel | The enclosure points at |
-| --- | --- |
-| stable, preview | the GitHub release asset itself — its `browser_download_url`, read back from `action-gh-release`'s own output rather than reconstructed |
-| canary | an R2 object, keyed per build: `canary/Far Cooler-<build>.dmg` |
+**Only canary.** The feed is `canary/` alone. Intel Mac artifacts, preview and
+stable have no feed.
 
-Stable and preview need no second copy: a GitHub release asset is immutable
-once attached, and `sign_update` signs the dmg's *bytes*, not a URL, so the
-signature stays valid pointed straight at it.
+## The relay and the web client: one per channel
 
-Canary has no release to point at — it ships from every push to `main` — so
-its dmg lives in the R2 bucket instead, and **keyed per build rather than
-overwritten at one fixed path**, which is the design a reader will otherwise
-"simplify" away. Overwriting `canary/Far Cooler.dmg` means a stale appcast — an
-edge cache, a client that polled an hour ago — still names the old version
-while the object underneath it now holds the new build's bytes, so the
-signature the appcast carries stops matching what Sparkle just downloaded.
-Sparkle reports that as a signature verification failure, indistinguishable
-from tampering — the one error nobody should be trained to click past. A key
-that carries the build number turns the same situation into a plain 404
-instead: try again later, which is what it actually is.
-
-Nothing prunes those objects from a workflow: `wrangler r2 object` can put,
-get and delete by key but cannot enumerate a bucket, so pruning from CI would
-mean guessing at old keys. Retention is a bucket rule instead — an R2 object
-lifecycle rule deletes everything under the `canary/Far Cooler-` prefix after
-14 days, no workflow code involved. That prefix must not reach
-`canary/appcast.xml`: the feed lives under `canary/` too, and deleting it
-would take down every canary install's update check with a silent 404 until
-the next push, rather than pruning an old dmg. At roughly twenty builds a day
-the dmgs bound storage around 3 GB, comfortably inside R2's free tier, and a
-stale appcast still inside that window resolves to a real, correctly signed,
-slightly older build rather than failing outright.
-
-**The keys are committed on one side only.** `apps/macos/sparkle-public-keys.txt`
-carries one EdDSA public key per shipping channel — `local` gets none, for the
-same reason it gets no feed — and `build-app.sh` stamps it into `SUPublicEDKey`
-straight from that file. It is committed on purpose, unlike the WorkOS client
-id: kept in a repository variable, a swapped key would be silent, with no diff
-anywhere; committed, changing whose code can replace someone else's Mac is a
-line in a commit somebody reviews. The private half of each pair never leaves
-the secret it was generated into (see `CANARY_SPARKLE_KEY`,
-`PREVIEW_SPARKLE_KEY`, `STABLE_SPARKLE_KEY` above), so a canary key
-structurally cannot sign a stable update, even pointed at the wrong feed by
-mistake.
-
-**A known gap, recorded rather than hidden.** `version.sh channel` has no
-`beta` case: its pattern match only carves `-preview.` out of everything else
-starting with `v`, so a hand-pushed `v0.2.0-beta.1` tag falls through to the
-plain `v*` case and resolves to `stable` — signed with `STABLE_SPARKLE_KEY`
-and published to the stable appcast. `promote.yml` only ever creates
-`-preview.` tags, so nothing reaches this today; it would only bite someone
-pushing a version tag by hand.
-
-**Setting one up**, beyond what Secrets and Variables above already cover
-(the `*_SPARKLE_KEY` secrets, `SPARKLE_PUBLISH`, the `farcooler-updates`
-bucket and its custom domain, the token's R2 permission): add a lifecycle rule
-on that bucket expiring objects under the `canary/Far Cooler-` prefix — the
-dmgs, not `canary/appcast.xml` — after 14 days. It is a bucket setting with no
-`wrangler` equivalent — there is nothing to script, only a dashboard toggle to
-remember.
-
-## The relay: one per channel
-
-There are three, and each gets its code the way its channel does
+There are three relays, and each gets its code the way its channel does
 (`.github/workflows/relay.yml`):
 
 | Trigger | Target |
 | --- | --- |
 | push to `main` touching `services/relay/**` | canary, continuously |
-| Promote → `preview` | preview, at the tagged commit |
-| Promote → `stable` | stable, at the tagged commit |
-| Actions → Relay → Run workflow | any of them, from any ref |
+| Promote ▸ `preview` | preview, at the tagged commit |
+| Promote ▸ `stable` | stable, at the tagged commit |
+| Actions ▸ Relay ▸ Run workflow | any of them, from any ref |
 
-Four deployments rather than one channel-aware relay, because a preview lives in
-its own WorkOS environment: `accounts.id` **is** the WorkOS user id, so the
-accounts do not carry across anyway, and one relay serving two environments
-would have to choose which credentials to verify a token against before it knows
-who the caller is. Every per-channel value was already a var or a secret, so
-`services/relay/src` needs no idea any of this exists.
+The web client (`services/web`) is served by the relay's origin and deploys
+with it (`.github/workflows/web.yml`, and `site.yml` for the promoted
+channels).
 
-`APNS_TOPIC` is the one that must differ by more than value: it has to equal the
-**receiving app's bundle id**, and each channel has its own. A preview relay holding
-the stable topic means APNS rejects every push and nothing says so.
+Separate deployments rather than one channel-aware relay, because a preview
+lives in its own WorkOS environment: `accounts.id` **is** the WorkOS user id,
+so the accounts don't carry across anyway, and one relay serving two
+environments would have to choose which credentials to verify a token against
+before it knows who the caller is. Every per-channel value was already a var or
+a secret, so `services/relay/src` needs no idea any of this exists.
 
 **Additive only.** New routes and new optional fields; never a removed route,
 never a changed meaning, never a new required field on an existing request. A
 route that genuinely must change shape becomes `/v2/…`, and `/v1/…` keeps
 working until the analytics say nobody is calling it.
 
-That rule is what lets a months-old app keep working — not the deploy cadence.
-Production used to deploy on every push to `main` for that reason, which
-confused the two: additivity is what serves old apps, and shipping every commit
-straight to the people running them is a separate decision. Canary is the
-continuous one now, and `workflow_dispatch` still puts any commit on the release
-relay in one press when something is actually broken.
+That rule is what lets an older browser tab, and a runner that hasn't updated
+yet, keep working, not the deploy cadence. Canary is the continuous one, and
+`workflow_dispatch` still puts any commit on the release relay in one press
+when something is actually broken.
 
 ## The wire has the same rule
 
-The relay is not the only thing that must serve something older than itself. An
-app updates when its user lets it and `farcooler host install` takes one command,
-so an app weeks behind talking to a daemon updated this morning is the ordinary
-case.
+The relay is not the only thing that must serve something older than itself. A
+runner updates when someone runs `farcooler runner update`, and the web client
+updates when the page reloads, so a browser tab left open for days talking to a
+daemon updated this morning is the ordinary case.
 
 **Additive only, same as the relay.** Tags are never reused, fields are reserved
 rather than removed, meanings never change, and no existing message gains a
@@ -414,7 +314,7 @@ once it ships in a stable release, **one preview** in preview — that is where 
 protocol's shape is still being discovered, and carrying every exploratory field
 to 1.0 is worse than a tester having to update. In canary a field is frozen
 **from the moment a Canary build carrying it ships**, because that build is on
-the owner's Mac within the hour and the next push's daemon has to decode it.
+the owner's runner within the hour and the next push's daemon has to decode it.
 Local freezes nothing.
 
 Removing a field means reserving its number (`reserved 4;`, and its name if you
@@ -450,10 +350,10 @@ longer has, rather than check the baseline alone.
 
 | Job | What it protects |
 | --- | --- |
-| `wire` | that a client already in the field can still talk to this — the proto lint, its own self-tests, what `version.sh` answers, that the four channels stay four WorkOS projects, and that `appcast.py` emits a feed Sparkle can actually read |
+| `wire` | that a client already in the field can still talk to this: the proto lint, its own self-tests, what `version.sh` answers, and that the four channels stay four WorkOS projects |
 | `rust` (Linux + macOS) | clippy at -D warnings and tests, against a real tmux — a fake one would agree with whatever this code believed |
-| `swift` | the full `build-app.sh`, a check that the bundle's stamp matches the workspace, and that each channel's icon renders (byte-identical for stable) |
 | `relay` | typecheck, `vitest` inside workerd against a real D1, and a `wrangler deploy --dry-run` |
+| `web-tests`, `web-bundles`, `web` | the web client's unit tests, its bundles and browser checks, and its deploy |
 
 GitHub Actions specifically because this repo is public: public repos get
 unlimited minutes on standard runners, macOS included. A private repo would burn
@@ -470,54 +370,52 @@ Cloudflare.
 
 | Secret | Used by | Notes |
 | --- | --- | --- |
-| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` | Mac release | Developer ID, base64 `.p12` |
-| `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | Mac notarisation | app-specific password |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | relay deploy, and the Sparkle appcast publish | Four permissions for the relay, plus **R2 Object Read & Write** for the appcast — the last two relay permissions are the ones nobody expects, see below |
-| `CANARY_SPARKLE_KEY`, `PREVIEW_SPARKLE_KEY`, `STABLE_SPARKLE_KEY` | `sign_update`, in canary.yml and release.yml's `macos` job | base64 EdDSA private key, one per channel, from Sparkle's `generate_keys -x`. The matching public half is committed at `apps/macos/sparkle-public-keys.txt` — a fork can only sign its own updates, never impersonate another channel's |
+| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` | the standalone Mac runner job | Developer ID, base64 `.p12` |
+| `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | the same job's notarization | app-specific password |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | relay and web deploy, and the runner feed publish | Four permissions for the relay, plus **R2 Object Read & Write** for the feed. The last two relay permissions are the ones nobody expects, see below |
+| `CANARY_SPARKLE_KEY` | `scripts/package-mac-runner.sh` | The base64 Ed25519 private key that signs the runner manifest. The matching public half is committed at `scripts/mac-runner-public-keys.txt`, so a fork can only sign its own feed. The name comes from the app updater that used the same key; it signs nothing else now |
+
+`PREVIEW_SPARKLE_KEY` and `STABLE_SPARKLE_KEY` were for the app's updates, and
+nothing reads them now.
 
 ### Credentials that need more than the obvious setup
 
 **The Cloudflare token needs zone permissions as well as account ones.** Account
-→ Workers Scripts → Edit and Account → D1 → Edit get the script uploaded and the
+▸ Workers Scripts ▸ Edit and Account ▸ D1 ▸ Edit get the script uploaded and the
 migrations applied, which is far enough to look like it works. Every relay
 declares `custom_domain = true`, and attaching that route is a ZONE call:
-without Zone → Workers Routes → Edit and Zone → Zone → Read, scoped to
+without Zone ▸ Workers Routes ▸ Edit and Zone ▸ Zone ▸ Read, scoped to
 `farcooler.com`, the deploy fails on its last API call with
 `Authentication error [code: 10000]`. Unlike the Apple key, a Cloudflare token
 can be edited in place, so no secret has to change.
 
 **Analytics Engine has to be switched on for the account** before any relay can
-deploy, because every environment binds a dataset. It is not a wrangler setting
+deploy, because every environment binds a dataset. It isn't a wrangler setting
 and the error names no fix beyond a dashboard link: `You need to enable
 Analytics Engine ... [code: 10089]`. Creating one dataset in the dashboard
 provisions it; the datasets themselves are still created implicitly on first
 write, so there is nothing to keep in step with `wrangler.toml`.
 
-**The R2 bucket for the appcast must be named `farcooler-updates`.** Neither
-workflow reads that name from anywhere — it is a literal in the `wrangler r2
-object put` call in both canary.yml and release.yml — so a bucket created
-under any other name fails every upload with `The specified bucket does not
-exist`, which says nothing about the name being wrong. Give it
-`updates.farcooler.com` as a custom domain: that is the URL `SUFeedURL` and
-`scripts/appcast.py`'s `--url` both expect, and it is a property of the
+**The R2 bucket for the runner feed must be named `farcooler-updates`.** The
+publish step doesn't read that name from anywhere: it's a literal in the
+`wrangler r2 object put` call in canary.yml, so a bucket created under any
+other name fails every upload with `The specified bucket does not exist`,
+which says nothing about the name being wrong. Give it `updates.farcooler.com`
+as a custom domain: that's the URL `scripts/install-mac-runner.sh` and
+`farcooler runner update` read the feed from, and it's a property of the
 bucket, not of the token.
 
 ### Variables, which are the on switches
 
-Repository **variables**, not secrets, for the reason two sections down. Neither
-is set by default, so a fresh fork builds everything and ships nothing.
+Repository **variables**, not secrets, for the reason two sections down. This
+one isn't set by default, so a fresh fork builds everything and ships nothing.
 
 | Variable | Set to | Without it |
 | --- | --- | --- |
 | `RELAY_DEPLOY` | `true` | the relay job skips, and every channel's relay stays where it is |
-| `SPARKLE_PUBLISH` | `true` | the signing and appcast-publish steps skip in both canary.yml and release.yml — a dmg still builds and (for stable/preview) still reaches the GitHub release, but no channel's app is ever told a newer build exists |
-| `LOCAL_`/`CANARY_`/`PREVIEW_`/`STABLE_WORKOS_CLIENT_ID` | that channel's `client_…` | the app for that channel builds without a sign-in button, and warns |
 
-The client ids are variables rather than secrets deliberately. One NAMES the app
-rather than authenticating as it — the same value is committed in
-`services/relay/wrangler.toml`, because the relay needs it too. Made a secret it
-would be masked in the log, so a wrong one would print as `***` and read exactly
-like a right one, on the axis whose failures are already the hardest to see.
+The standalone runner feed publishes whenever its signing secrets are present,
+with no switch of its own.
 
 ### The `promote` environment
 
@@ -528,41 +426,31 @@ Published tags identify the builds already distributed.
 
 ### Four WorkOS projects, one per channel
 
-The same partition as the bundle identifiers, the runtime directories and the
-relays, and it has to be, because `accounts.id` in the relay **is** the WorkOS
-user id. Two channels sharing a project are not two environments that look
-alike — they are the same accounts, and a preview build would be signing people
-into the stable environment's identities.
+The same partition as the runtime directories and the relays, and it has to be,
+because `accounts.id` in the relay **is** the WorkOS user id. Two channels
+sharing a project are not two environments that look alike: they're the same
+accounts, and a preview would be signing people into the stable environment's
+identities.
 
-Both halves have to agree per channel: the app's client id comes from the secret
-above, and the relay it talks to holds the same value as `WORKOS_CLIENT_ID` in
-its `[env.*]` block in `services/relay/wrangler.toml`.
-
-No build ever names one of those secrets directly. `scripts/workos-client-id.sh`
-derives which to read from `version.sh channel` — the same answer the bundle
-identifier comes from — so a build's identity and the project it authenticates
-against cannot disagree. **There is no fallback.** A repository holding only
-`STABLE_WORKOS_CLIENT_ID` builds a preview with no client id at all rather than
-with the stable one, and `scripts/workos-test.sh` exists to keep it that way.
-
-A missing id is a warning, not a failure: the app still builds and works, minus
-the sign-in button, which is what a fork gets. For a channel people install, the
-warning says so in the run summary — sign-in is what buys notifications.
+Both halves have to agree per channel: the relay holds its channel's client id
+as `WORKOS_CLIENT_ID` in its `[env.*]` block in `services/relay/wrangler.toml`,
+and the web client's Worker holds the same value as `APP_WORKOS_CLIENT_ID` in
+`services/web/wrangler.toml`. These are committed, not secrets: the id names
+the client rather than authenticating as it.
 
 ### Why the gates use `vars` and `env`, never `secrets`
 
 `if: ${{ secrets.X != '' }}` looks like it gates a job on having a credential.
 It does not. The `secrets` context is not available to `if` at job or step
-level, so the expression compares `''` against `''` and is **always false** —
+level, so the expression compares `''` against `''` and is **always false**:
 silently, and failing closed, which is why it looks like it works. The relay
-job simply never deploys, and a release publishes an unsigned, un-notarised app
-with no failure signal.
+job simply never deploys, and a release publishes an unsigned, un-notarized
+runner with no failure signal.
 
 So: the relay job gates on the repository variable `RELAY_DEPLOY`, and the
 signing steps gate on job-level `env` that maps the secret to a boolean, which
 `if` can read.
 
-The relay's own secrets — the APNs key, the WorkOS API key, the FCM service
-account — are set with `wrangler secret put` and are never visible to a
-workflow. A deploy does not need them, and a workflow that could print a secret
-is a workflow that eventually does.
+The relay's own secrets, such as the WorkOS API key, are set with `wrangler
+secret put` and are never visible to a workflow. A deploy does not need them,
+and a workflow that could print a secret is a workflow that eventually does.

@@ -403,7 +403,7 @@ impl std::fmt::Display for Rejected {
 /// command is what makes a device's identity server-asserted — the id was
 /// written here by whoever enrolled the key, and the connecting device never
 /// sends it and cannot change it — but it also means sshd runs that program and
-/// only that program, so `apps/macos/Sources/FarCooler/Editors.swift` opening a
+/// only that program, so the Mac app's editor launcher (ov-1547 removed it) opening a
 /// worktree as `ssh://{host}{path}` gets the daemon where Zed wanted a shell.
 /// Remove the forced command and there is nowhere left to put the client id.
 /// Both keys, or neither works.
@@ -763,10 +763,9 @@ pub enum Change {
 /// is a device that Settings says is enrolled and that cannot connect. Onboarding
 /// a Mac is two enrollments of one client id, which made it the easiest way in
 /// the product to hit. `enrollment.rs` carried the hazard as a doc comment and
-/// `apps/macos/Sources/FarCooler/Ceremony/Enrollment.swift` carried it as a rule
-/// about call order — and a rule enforced by a comment is not enforced, which is
-/// why the fix is here and not there. That Swift comment is stale now: those two
-/// calls may overlap.
+/// the Mac app's enrollment carried it as a rule about call order — and a rule
+/// enforced by a comment is not enforced, which is why the fix is here and not
+/// there. Those two calls may overlap.
 ///
 /// The closure is called exactly once, with the block as the file reads it right
 /// now, and whatever it answers is written before the lock is released. Its own

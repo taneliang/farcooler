@@ -20,7 +20,6 @@
 mod agent_follow;
 mod agent_rows;
 mod conversation_check;
-mod app_update;
 mod browser;
 mod local_web;
 mod local_web_store;
@@ -157,11 +156,6 @@ struct Cli {
 enum Command {
     /// Show runner and daemon facts.
     Status,
-    /// Check or update this Mac's Far Cooler app or standalone runner.
-    ///
-    /// Local only: the app answers this Mac's own user, never --runner.
-    #[command(subcommand)]
-    App(app_update::AppCmd),
     /// Start, stop, or replace this runner's daemon.
     ///
     /// Local only. `--runner` reaches another runner's daemon through ssh, and
@@ -1176,7 +1170,6 @@ async fn run() -> Fallible {
     rep_pane::refuse_routing(runner, std::env::var(farcooler_core::pane_env::REP).ok().as_deref())?;
     match cli.command {
         Command::Status => status(runner, cli.json).await,
-        Command::App(c) => app_update::app(runner, c, cli.json).await,
         Command::Daemon(c) => daemon(runner, c, cli.json).await,
         Command::Root(c) => root(runner, c, cli.json).await,
         Command::Repo(c) => repo(runner, c, cli.json).await,
@@ -1218,6 +1211,18 @@ async fn run() -> Fallible {
         Command::RunnerCmd(RunnerCmd::Update { wait }) => standalone_linux::update(runner, wait, cli.json),
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         Command::RunnerCmd(RunnerCmd::Update { wait: _ }) => Err(runner_cmd::UPDATE_MAC_ONLY.into()),
+        #[cfg(target_os = "macos")]
+        Command::RunnerCmd(RunnerCmd::Version) => match runner {
+            Some(_) => Err("runner version reads this Mac's standalone runner; drop --runner".into()),
+            None => standalone_runner::version(cli.json),
+        },
+        #[cfg(target_os = "linux")]
+        Command::RunnerCmd(RunnerCmd::Version) => match runner {
+            Some(_) => Err("runner version reads this computer's standalone runner; drop --runner".into()),
+            None => standalone_linux::version(cli.json),
+        },
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        Command::RunnerCmd(RunnerCmd::Version) => Err(runner_cmd::UPDATE_MAC_ONLY.into()),
         #[cfg(target_os = "macos")]
         Command::RunnerCmd(RunnerCmd::StandaloneActivate { build, payload, migrate_app, wait, dry_run }) => {
             standalone_runner::activate(runner, build, &payload, migrate_app.as_deref(), wait, dry_run).await

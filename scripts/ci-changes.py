@@ -95,11 +95,11 @@ DOCS = pattern(DOCS_ONLY)
 
 
 # Which job families a path reaches (ov-1021). `app` stays what it was: any file off the
-# allowlist above. The families narrow it: a Swift-only change has no business in the
-# Rust or relay jobs. Anything not named here, and every shared input (the
-# wire in proto/, Cargo.*, every crate the apps link, the toolchain, scripts, the
+# allowlist above. The families narrow it: a relay-only change has no business in the
+# Rust or web jobs. Anything not named here, and every shared input (the
+# wire in proto/, Cargo.*, every crate the web client links, the toolchain, scripts, the
 # workflows and actions), reaches ALL of them: a job a change can break never skips.
-FAMILIES = ["rust", "apple", "web", "relay"]
+FAMILIES = ["rust", "web", "relay"]
 FLAGS = [*FAMILIES, "app", "non_docs", "proven"]
 NARROW = [
     # Cross-reads, found by grep (ov-1021): Rust and wasm tests include the relay's fixtures;
@@ -108,9 +108,7 @@ NARROW = [
     (r"services/relay/.+", {"relay"}),
     (r"services/common/.+", {"web", "relay"}),
     (r"services/web/.+|\.github/workflows/web\.yml", {"web"}),
-    (r"apps/shared/.+", {"apple"}),
-    (r"apps/macos/.+", {"apple"}),
-    (r"crates/cli/.+", {"rust", "apple"}),
+    (r"crates/cli/.+", {"rust"}),
     (r"crates/web/.+", {"rust", "web"}),
     (r"test/live_agents\.rs|\.config/.+", {"rust"}),
 ]
@@ -281,8 +279,8 @@ def self_test():
 
     # Code and build input must never be classed site-only.
     for path in [
-        "apps/macos/Sources/x.swift",
-        "apps/shared/AgentKit/README.md",
+        "crates/cli/src/main.rs",
+        "crates/client/README.md",
         "crates/core/src/lib.rs", "crates/core/fixtures/session-logs/README.md",
         "crates/daemon/assets/manager/SKILL.md", "crates/daemon/src/git.rs",
         "Cargo.toml", "Cargo.lock", "proto/farcooler.proto", "test/fixtures/a.json",
@@ -301,16 +299,14 @@ def self_test():
 
 
     # Which job families a change reaches (ov-1021). A shared input runs all of them.
-    ALL = {"rust", "apple", "web", "relay"}
+    ALL = {"rust", "web", "relay"}
     for what, files, want in [
         ("a Rust-only crate change", ["crates/web/src/lib.rs"], {"rust", "web"}),
-        ("a Swift-only change", ["apps/macos/Sources/x.swift"], {"apple"}),
-        ("the CLI crate, which the Mac bundles", ["crates/cli/src/main.rs"], {"rust", "apple"}),
+        ("the CLI crate, which only Rust jobs build", ["crates/cli/src/main.rs"], {"rust"}),
         ("the Rust live-agent test", ["test/live_agents.rs"], {"rust"}),
         ("nextest config", [".config/nextest.toml"], {"rust"}),
         ("a shared contract fixture, which every platform's tests read", ["test/fixtures/plan.json"], ALL),
         ("a relay fixture, which Rust and the wasm tests include", ["services/relay/test/fixtures/device-proof.json"], {"relay", "rust", "web"}),
-        ("AgentKit", ["apps/shared/AgentKit/Sources/AgentKit/RunnerRefusal.swift"], {"apple"}),
         ("session code relay imports", ["services/common/visitor.ts"], {"web", "relay"}),
         ("a relay change", ["services/relay/src/lib.rs"], {"relay"}),
         ("a web worker change", ["services/web/src/index.ts"], {"web"}),
@@ -323,7 +319,7 @@ def self_test():
         ("a script", ["scripts/copy-lint.py"], ALL),
         ("ci.yml", [".github/workflows/ci.yml"], ALL),
         ("a path nobody classified", ["Makefile"], ALL),
-        ("Swift and a wire change", ["apps/macos/a.swift", "proto/farcooler.proto"], ALL),
+        ("a relay and a wire change", ["services/relay/src/a.ts", "proto/farcooler.proto"], ALL),
         ("a renamed-into-docs crate file is still code", ["crates/daemon/src/a.rs", "docs/a.md"], ALL),
     ]:
         got = {k for k, v in families(files).items() if v and k in ALL}
@@ -334,7 +330,7 @@ def self_test():
                {**{k: False for k in ALL}, "app": False, "non_docs": False, "proven": False})
     for files, want in [
         (["docs/a.md", "README.md", "reports/run.txt", ".claude/agent/reports/a.md"], False),
-        (["docs/a.md", "apps/macos/a.swift"], True),
+        (["docs/a.md", "crates/cli/src/a.rs"], True),
         (["services/site/a.ts"], True),
         (["scripts/site-proof.py"], True),
         (["reportsx/a.md"], True),
@@ -406,13 +402,13 @@ def self_test():
         done = subprocess.run([sys.executable, __file__], cwd=repo, env=env, capture_output=True, text=True)
         expect("the script exits 0", done.returncode, 0)
         expect("site files keep non-doc suites on", outputs.read_text() if outputs.exists() else None,
-               "rust=false\napple=false\nweb=false\nrelay=false\nnon_docs=true\nproven=false\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=true\nproven=false\n")
         outputs.unlink()
         env.update(EVENT="pull_request", BASE=b, HEAD=c)
         done = subprocess.run([sys.executable, __file__], cwd=repo, env=env, capture_output=True, text=True)
         expect("a docs-only PR exits 0", done.returncode, 0)
         expect("docs-only writes non-doc suites off", outputs.read_text() if outputs.exists() else None,
-               "rust=false\napple=false\nweb=false\nrelay=false\nnon_docs=false\nproven=false\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=false\n")
         outputs.unlink()
         env.update(EVENT="push", AFTER=c)
         env["CANDIDATES_ERROR"] = "gh: Server Error (HTTP 502)"
@@ -420,7 +416,7 @@ def self_test():
         expect("a failed listing exits 0", done.returncode, 0)
         expect("with a notice", done.stdout.startswith("::notice::could not list the green CI runs"), True)
         expect("and writes every flag on", outputs.read_text() if outputs.exists() else None,
-               "rust=true\napple=true\nweb=true\nrelay=true\nnon_docs=true\nproven=false\n")
+               "rust=true\nweb=true\nrelay=true\nnon_docs=true\nproven=false\n")
 
     # ov-1269: main's push of a commit CI already passed on a landing branch runs nothing again; nothing else does.
     sha = "a" * 40
@@ -449,7 +445,7 @@ def self_test():
         expect("a proven push exits 0", done.returncode, 0)
         expect("and says which branch proved it", "landing/0123456789abcdef" in done.stdout, True)
         expect("and turns every job off but itself", outputs.read_text() if outputs.exists() else None,
-               "rust=false\napple=false\nweb=false\nrelay=false\nnon_docs=false\nproven=true\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=true\n")
         outputs.unlink()
         env["REF"] = "refs/heads/landing/0123456789abcdef"
         done = subprocess.run([sys.executable, __file__], cwd=tmp, env=env, capture_output=True, text=True)

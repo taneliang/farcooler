@@ -1,10 +1,19 @@
 # Far Cooler relay
 
-The only server Far Cooler has, and it exists for one reason: a phone that is
-asleep cannot be reached over ssh. Everything else in this product is
-daemon-to-device over a connection the user already owns; push is the exception,
-because Apple and Google will only deliver a notification that came from a
-service holding their credentials.
+The only server Far Cooler has, and it exists for one reason: a browser or a
+phone that is asleep or closed cannot be reached over SSH. Everything else in
+this product is daemon-to-device over a connection the user already owns. The
+relay holds the account, confirms which devices belong to it, signals the
+browser's connection to a runner, and sends Web Push notices, because a push
+service will only deliver a notification that came from a service holding its
+credentials. The web client (`services/web`) is served from the same origin.
+
+> **The native apps are gone** (ov-1497, ov-1547). The phone apps and the Mac
+> app no longer exist, so no new install registers a push token, a Live
+> Activity or a pulse. The routes and tables below that were written for them
+> (APNs, FCM, Live Activities, `devices/certify`, per-install push) remain only
+> so a months-old install keeps working until its row is revoked (ov-1573).
+> Text about "the phone" or "the app" describes those installs.
 
 ## What it is not
 
@@ -17,8 +26,8 @@ that gets used.
 
 **A daemon never names the destination.** It says "notify my user"; the relay
 resolves which devices that means. A daemon token is therefore worth exactly one
-thing to a thief: the ability to notify its own owner's phone. Annoying,
-revocable from the app, and useless as a spam vector.
+thing to a thief: the ability to notify its own owner's devices. Annoying,
+revocable from the web client's Devices page, and useless as a spam vector.
 
 Contrast with the obvious design — accept `(device_token, payload)` — which is
 one leaked credential away from being an open gateway to anyone whose token you

@@ -31,12 +31,10 @@ check() {  # check <name> <command...>
 }
 
 check "file size budget"   ./scripts/file-size-budget.py
-check "test floors"        ./scripts/test-floor-check.py --base "$base"
 check "proto lint preview" ./scripts/proto-lint.py --channel preview
 check "proto lint stable"  ./scripts/proto-lint.py --channel stable
 check "proto lint canary"  ./scripts/proto-lint.py --channel canary
 check "migration lint"     ./scripts/migration-lint.py
-check "capability names"   ./scripts/capability-names.py --check
 check "copy lint"          ./scripts/copy-lint.py
 check "shared core lint"   ./scripts/shared-core-lint.py
 check "doc comments"       ./scripts/doc-comment-check.py --base "$base"

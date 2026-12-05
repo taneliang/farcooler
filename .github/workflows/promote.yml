@@ -14,7 +14,7 @@
 # The version itself is never an input. `[workspace.package] version` in
 # Cargo.toml is the only literal in the repository, and crates/protocol/build.rs
 # stamps FARCOOLER_BUILD from it — so a tag naming a version Cargo.toml
-# disagreed with would have the binary and the plist reporting different
+# disagreed with would have the binary and its release tag reporting different
 # releases to each other. Moving the version is an ordinary pull request.
 name: Promote
 
@@ -127,18 +127,18 @@ jobs:
     with:
       # The tag being built, so version.sh answers for THIS channel rather than
       # for whichever tag sorts first on the commit. Promotion puts two tags on
-      # one commit — preview and stable have different bundle identifiers and
-      # are therefore different artifacts — and without this a promoted commit
+      # one commit — preview and stable are different channels and therefore
+      # different artifacts — and without this a promoted commit
       # reports `stable` forever, including to anyone rebuilding the preview.
       tag: ${{ needs.tag.outputs.tag }}
     secrets: inherit
 
   # This channel's relay moves with this channel.
   #
-  # `needs: tag` only, deliberately — not the app build. The relay is
-  # additive-only, so a newer one serves an older app by construction; making a
-  # relay deploy wait on a Swift compile would couple two things that have no
-  # reason to fail together, and a signing failure would strand the relay.
+  # `needs: tag` only, deliberately — not the runner build. The relay is
+  # additive-only, so a newer one serves an older client by construction;
+  # making a relay deploy wait on a build would couple two things that have no
+  # reason to fail together.
   #
   # Called rather than triggered by the tag: a tag pushed with the default
   # GITHUB_TOKEN raises no event, so `on: push: tags` in relay.yml would look

@@ -157,19 +157,6 @@ fn a_new_terminal_offers_the_macs_agents_and_each_agents_models() {
     assert_eq!(presets[3]["unavailable"], false, "cursor's program is cursor-agent");
 }
 
-/// The Mac's list is `Agents.all` in Swift. Until the Mac reads this one,
-/// the two must name the same agents and models.
-#[test]
-fn the_agents_and_models_are_the_mac_apps() {
-    let swift = include_str!("../../../../apps/macos/Sources/FarCooler/Composer.swift");
-    let listed: Vec<_> = swift.lines().filter_map(|l| l.trim().strip_prefix("Agent(id: ")).collect();
-    let ours: Vec<_> = [Preset::Claude, Preset::Codex, Preset::Cursor].map(|p| {
-        let models = p.models().iter().map(|m| format!("\"{m}\"")).collect::<Vec<_>>().join(", ");
-        format!("\"{}\", name: \"{}\", models: [{models}]),", p.command(), p.label())
-    }).to_vec();
-    assert_eq!(listed, ours);
-}
-
 #[test]
 fn a_model_is_part_of_the_preset_and_only_a_listed_one() {
     assert_eq!(Preset::Claude.launch("sonnet").as_deref(), Some("claude:sonnet"));

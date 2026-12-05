@@ -719,8 +719,8 @@ fn every_resource_a_client_reads_gets_a_line_rather_than_being_swept_up() {
 }
 
 /// **A task notice's line carries what the Mac posts it from** (ov-94):
-/// `NoticeEvent` in apps/macos/Sources/FarCooler/EventStream.swift reads
-/// these keys, and a key renamed here is a notice the Mac never posts.
+/// the Mac app read these keys (until ov-1547), and a client reading the
+/// event stream still does: a key renamed here is a notice it never posts.
 #[test]
 fn a_notice_line_carries_what_the_mac_posts() {
     let line = event_lines::notice_json(&farcooler_protocol::v1::Notice {

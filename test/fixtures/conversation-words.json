@@ -181,7 +181,7 @@
         },
         "in_pane": {
           "kind": "said",
-          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from the app."
+          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from your own terminal, outside Far Cooler’s panes."
         },
         "left_at_shell": {
           "kind": "said",
@@ -538,7 +538,7 @@
         },
         "in_pane": {
           "kind": "said",
-          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from the app."
+          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from your own terminal, outside Far Cooler’s panes."
         },
         "left_at_shell": {
           "kind": "said",
@@ -895,7 +895,7 @@
         },
         "in_pane": {
           "kind": "said",
-          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from the app."
+          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from your own terminal, outside Far Cooler’s panes."
         },
         "left_at_shell": {
           "kind": "said",
@@ -1252,7 +1252,7 @@
         },
         "in_pane": {
           "kind": "said",
-          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from the app."
+          "text": "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from your own terminal, outside Far Cooler’s panes."
         },
         "left_at_shell": {
           "kind": "said",

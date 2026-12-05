@@ -1,13 +1,9 @@
 # The static Linux CLI and daemon, built once and reused by everything that
 # ships something carrying them.
 #
-# Its own file because two workflows need the SAME binaries and the cost of one
-# of them not having any is invisible. `release.yml` had this job inline;
-# `canary.yml` never had it at all, so every canary disk image shipped with an
-# empty `Resources/dist/` and the Install button could not reach a Linux host.
-# `build-app.sh` said so in its log — "(none found …)" — and a green job is not
-# where anyone reads that. One copy, called twice, is what stops the next
-# workflow that builds the Mac app from being added without it.
+# Its own file because two workflows need the SAME binaries: `release.yml`
+# attaches them to a GitHub release, and `canary.yml` publishes them beside the
+# standalone Mac runner under one signed manifest. One copy, called twice.
 name: Linux binaries
 
 on:

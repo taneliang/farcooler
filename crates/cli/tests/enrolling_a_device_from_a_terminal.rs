@@ -1,4 +1,4 @@
-//! `farcooler client` — the command lines the Mac app builds.
+//! `farcooler client` — the command lines a client builds to enroll a device.
 //!
 //! ARGUMENT PARSING, and deliberately nothing else. What the three methods do is
 //! covered where the rules live: `crates/daemon/src/enrollment.rs` for the file,
@@ -9,11 +9,11 @@
 //! whoever ran the suite. That is the one file in this product worth refusing to
 //! touch from a test.
 //!
-//! Which leaves the half that was actually broken. `apps/macos/.../Enrollment.swift`
-//! has been written against these command lines since before they existed, and
+//! Which leaves the half that was actually broken. The Mac app's enrollment (gone
+//! since ov-1547) had been written against these command lines since before they existed, and
 //! every one of them was a clap usage error: the `Command` enum had no `client`,
 //! so a Mac could not enroll anything on any runner. These tests are the contract
-//! between that file and this binary.
+//! for any caller of these command lines.
 
 /// A runner that cannot exist, so nothing here reaches a daemon.
 ///

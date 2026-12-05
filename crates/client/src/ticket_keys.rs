@@ -2,8 +2,8 @@
 //! browser's card for the key under the pointer, and its list of the keys on
 //! screen.
 //!
-//! The rule for what reads as a key is AgentKit's and Android's (ov-196), held
-//! to the same cases in `test/fixtures/task-key-links.json`, with one thing
+//! The rule for what reads as a key is the one the native apps used (ov-196),
+//! held to the same cases in `test/fixtures/task-key-links.json`, with one thing
 //! looser: the prefix may start with a digit or be any length, because a word
 //! is only ever a key when a board holds a ticket under exactly that word, and
 //! a runner can hold prefixes derived before today's rule (`3a`).

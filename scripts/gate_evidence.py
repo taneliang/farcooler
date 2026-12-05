@@ -36,8 +36,6 @@ JOB_TOOLS = {
     "wire": ["python3"], "doc-comments": ["python3"],
     "relay": ["node", "npm"], "site": ["node", "npm"],
     "rust": ["cargo", "rustc", "cargo-nextest", "git"],
-    "swift-tests": ["swift", "xcodebuild", "cargo", "rustc", "git"],
-    "swift": ["swift", "xcodebuild", "cargo", "rustc", "git"],
     "web": ["node", "npm", "cargo", "rustc"],
 }
 
@@ -171,11 +169,6 @@ def prerequisites(lane, repo, chosen, plans, environments, declaration):
             for tool in ("rustc", "cargo"):
                 output = subprocess.check_output(["rustup", "which", tool], cwd=repo, env=env, text=True).strip()
                 result[job]["tools"].append(public_file(output))
-        if "xcodebuild" in JOB_TOOLS[job]:
-            for tool in ("swift", "clang"):
-                output = subprocess.check_output(["xcrun", "--find", tool], cwd=repo, env=env, text=True).strip()
-                result[job]["tools"].append(public_file(output))
-            result[job]["xcode_version"] = subprocess.check_output(["xcodebuild", "-version"], env=env, text=True)
         for step in plans[job]:
             if step.skip:
                 continue

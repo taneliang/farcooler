@@ -1752,7 +1752,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "adopt_protected" => "that's the landing branch or a remote's default branch, which a run must never build on. adopt a branch made for the work",
         "adopt_remote_name" => "that names a remote's branch. make a local branch from it with `git branch <name> <remote>/<name>`, then adopt that",
         "adopt_engine" => "that branch or worktree belongs to another run. send that run back with `farcooler workflow send-back` instead, or adopt a branch made for the work",
-        "adopt_unlisted" => "the app doesn't list that branch's worktree. add it to the app, then adopt the branch",
+        "adopt_unlisted" => "far cooler doesn't list that branch's worktree. add it to its workspace, then adopt the branch",
         "adopt_other_board" => "that branch's worktree belongs to another board. give it to this board with `farcooler worktree assign`, then adopt the branch",
         "adopt_busy" => "a terminal is still running in that branch's worktree. close it, then adopt the branch",
         "actor" => "that is not an actor. use user, manager, or agent:<terminal id>",

@@ -18,7 +18,7 @@ docs/ci/quarantine.md); CI sets no such scope and fails on every expired entry.
 
 A lane that says "gated alone" has to have run every full suite CI will run for
 the paths it touched, under the same wrappers (test-leak-check, tmux-leak-check,
-swift-test-guard, nextest --profile ci). That used to be recalled by hand from
+nextest --profile ci). That used to be recalled by hand from
 .github/workflows/ci.yml, and a lane would run a filtered suite or skip a lint.
 
     scripts/lane-gate.py                      # this worktree against origin/main
@@ -104,12 +104,12 @@ from heavy_lock import LOCK_POLL, machine_lock  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Order is the order they run in: cheap and fast to fail first.
-JOBS = ["wire", "doc-comments", "relay", "site", "rust", "swift-tests", "swift", "web"]
-HEAVY = {"rust", "swift-tests", "swift", "web"}
-APP_JOBS = {"rust", "swift-tests", "swift"}
+JOBS = ["wire", "doc-comments", "relay", "site", "rust", "web"]
+HEAVY = {"rust", "web"}
+APP_JOBS = {"rust"}
 # ci.yml jobs this script covers under another name, or on purpose does not.
 CI_JOB_ALIASES = {
-    "wire": "wire", "rust": "rust", "swift": "swift", "swift-tests": "swift-tests",
+    "wire": "wire", "rust": "rust",
     "rust-build": "rust", "rust-tests": "rust", "rust-macos-tests": "rust", "rust-macos-build": "rust",
     "relay": "relay", "site": "site", "web-tests": "web", "web-bundles": "web",
     "web-browser-checks": "web", "web-walks": "web", "web-workday": "web",
@@ -453,8 +453,7 @@ def changed_files(repo, base):
     return sorted({f for _, f in changed_inputs(repo, base)})
 
 
-FAMILY_JOBS = {"rust": {"rust"}, "apple": {"swift", "swift-tests"},
-               "web": {"web"}, "relay": {"relay"}}
+FAMILY_JOBS = {"rust": {"rust"}, "web": {"web"}, "relay": {"relay"}}
 
 
 def jobs_for(files, commands, families):
@@ -642,7 +641,7 @@ def toolchain_preflight(chosen, repo, env, system=None, machine=None, node_candi
 # same shell block. Builds and tests use only the inactivity check.
 NETWORK_LIMITS = (
     (re.compile(r"git fetch\b"), 120),
-    (re.compile(r"(?:npm (?:ci|install)|npx playwright-core install|cargo fetch|swift package resolve|rustup target add)\b"), 300),
+    (re.compile(r"(?:npm (?:ci|install)|npx playwright-core install|cargo fetch|rustup target add)\b"), 300),
     (re.compile(r"(?:curl|wget)\s"), 300),
     # Installing the pinned generator also compiles it on a cold machine.
     (re.compile(r"cargo install typeshare-cli\b"), 1800),
@@ -671,19 +670,12 @@ def plan_dependency_downloads(plans, chosen):
         if not any(not step.skip for step in steps):
             continue
         downloads = []
-        if job in {"rust", "swift-tests", "web"}:
+        if job in {"rust", "web"}:
             cargo = "cargo fetch --locked\n"
             if job == "web":
                 cargo += "cargo fetch --locked --manifest-path crates/web/Cargo.toml\n"
             cargo += 'echo "CARGO_NET_OFFLINE=true" >> "$GITHUB_ENV"\n'
             downloads.append(Step(job, "Fetch Cargo dependencies", cargo))
-        if job == "swift-tests":
-            # Match the compiler used by the test step, including on hosts
-            # whose default Xcode cannot read this package's manifest.
-            ready = next((i + 1 for i, step in enumerate(steps)
-                          if step.name == "Check the runner has Xcode 27" and not step.skip), 0)
-            steps.insert(ready, Step(job, "Resolve Swift package dependencies",
-                                     "swift package resolve\n", "apps/macos"))
         steps[:0] = downloads
 
 
@@ -765,7 +757,7 @@ def blocker(step, repo, env):
         return f"working directory {step.cwd or cwd} does not exist (an earlier step should have made it)"
     if re.search(r"\bcargo nextest\b", step.run) and not shutil.which("cargo-nextest", path=path):
         return f"cargo-nextest is not installed; install it with: {NEXTEST_HINT}"
-    for tool, hint in (("npm", "install Node"), ("swift", "install Xcode"), ("xcodebuild", "install Xcode"), ("cargo", "install Rust with rustup")):
+    for tool, hint in (("npm", "install Node"), ("cargo", "install Rust with rustup")):
         if re.search(rf"(^|&&|\|\||[;|(])[ \t]*(?:\./)?{tool}[ \t]", step.run, re.M) and not shutil.which(tool, path=path):
             return f"{tool} is not installed; {hint}"
     return ""
@@ -866,7 +858,7 @@ LEAK_NOTE = re.compile(r"test-leak-check: note: (\d+) new (entries|plists) appea
 def leak_notes(output):
     """What test-leak-check let pass because this Mac is shared, for the Result column.
 
-    It cannot say whose they are: a sibling lane's Swift tests leave the same
+    It cannot say whose they are: a sibling lane's tests leave the same
     UUID-named folders. So the count is shown rather than dropped, and
     --strict-leaks (on a quiet Mac) turns it back into a failure."""
     found = LEAK_NOTE.findall(output)
@@ -1013,7 +1005,7 @@ def main(argv):
     review = ap.add_mutually_exclusive_group()
     review.add_argument("--quick-only", action="store_true", help="run just the build-free landing checks before review")
     review.add_argument("--clippy-only", action="store_true", help="run landing Clippy commands on changed workspace crates before review")
-    ap.add_argument("--wait-for-unlock", action="store_true", help="wait for an unlocked screen before Mac builds")
+    ap.add_argument("--wait-for-load", action="store_true", help="wait for the machine's load to drop before heavy jobs")
     ap.add_argument("--disk-preflight", action="store_true", help="landing disk admission only; no builds or lock wait")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)
@@ -1088,7 +1080,6 @@ def gate(args):
 
     quick = {}
     if args.landing:
-        landing_policy.apply_local(plans)
         # Review is read-only and expects the runner's pinned typeshare to be
         # installed. Landing can still install it on a cold runner as before.
         typeshare = shutil.which("typeshare", path=os.path.expanduser("~/.cargo/bin") + os.pathsep + os.environ.get("PATH", ""))
@@ -1100,10 +1091,6 @@ def gate(args):
             plans, chosen, args.base, Step, typeshare_ready=ready or args.quick_only or args.dry_run,
             review=args.quick_only)
 
-        if not args.quick_only and "swift-tests" in chosen and any(
-                path in {"apps/macos/test-floor.txt", "apps/shared/AgentKit/test-floor.txt"} for path in files):
-            quick["swift-tests"].insert(0, Step("swift-tests", "Swift test floors",
-                f"./scripts/test-floor-check.py --no-drop --base {shlex.quote(args.base)}\n"))
         if not args.quick_only and "wire" in chosen and "scripts/daemon-layers-counts.txt" in files:
             quick["wire"].append(Step("wire", "Daemon counts against fold base",
                 f"./scripts/daemon-layers.py --counts-not-grown {shlex.quote(args.base)}\n"))
@@ -1303,12 +1290,7 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
     failed = False
     heavy = [j for j in chosen if j in HEAVY] and hl.lock_wanted(getattr(args, "no_lock", False))
     between = getattr(args, "release_between_jobs", False)
-    if getattr(args, "wait_for_unlock", False):
-        if {"swift-tests", "swift"} & set(chosen):
-            result = process_guard.run([str(repo / "scripts/wait-for-unlock")], cwd=repo)
-            if result.returncode:
-                rows.append(("landing", "wait-for-unlock", "FAIL: the screen stayed locked", "", ""))
-                return True
+    if getattr(args, "wait_for_load", False):
         if heavy and not args.no_load_wait and not os.environ.get(hl.HELD_ENV):
             hl.wait_for_load(machine_limits.load_limit(), load=hl.load5)
     cache_session = contextlib.nullcontext()
@@ -1380,7 +1362,7 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
     if getattr(args, "landing", False):
         env["GATE_DISK_REPO"] = str(repo)
         landing_policy.budget_worker(env, args.workers)
-        # Swift jobs also build host Rust binaries in this target. Mixing
+        # Every family builds host Rust binaries in this target. Mixing
         # debug-info levels replaces shared outputs and defeats the handoff.
         env.update(hl.lean_cargo_env(repo))
     elif j in {"rust", "rust-lints"}:
@@ -1401,9 +1383,8 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             continue
         if not getattr(args, "quick_only", False):
             print(f"  run  {s.label()}", flush=True)
-        # `env` itself, not a copy: what a step writes to $GITHUB_ENV (the
-        # swift job's APP_NAME) is read back into it for the steps after
-        # (ov-812). The step's own `env:` is laid over it inside run_step.
+        # `env` itself, not a copy: what a step writes to $GITHUB_ENV is read
+        # back into it for the steps after (ov-812). The step's own `env:` is laid over it inside run_step.
         result, secs, counts, ok, log, output = run_step_safely(
             at_job_temp(s, ctx.get("runner.temp"), tmp), repo, env, logdir, tmp,
             getattr(args, "fail_fast", False), quick=quick, landing=getattr(args, "landing", False))
@@ -1531,9 +1512,6 @@ def _self_test():
         ("rust", "./scripts/rust-archive.sh target/rust-tests.tar.zst"),
         ("rust", "cargo clippy --workspace --all-targets -- -D warnings"),
         ("rust", "cargo test --workspace --doc"),
-        ("swift-tests", "./scripts/macos-test-wrapper-test.sh"),
-        ("swift-tests", "./apps/macos/test.sh"),
-        ("swift", "apps/macos/build-app.sh"),
         ("relay", "npm test"),
         ("site", "npm test"),
         ("web", "npm test"),
@@ -1592,29 +1570,10 @@ def _self_test():
                 for word in ("apt-get", "brew install", "sdkmanager", "ci-install-tmux", "sshd -V"):
                     expect(f"{j}: {s.label()} does not run {word}", word in s.run, False)
     expect("the tmux install is skipped, not dropped", any(s.skip and "ci-install-tmux" in s.run for s in plans["rust"]), True)
-    expect("the unfiltered Mac test is not skipped", any(s.run.strip() == "./apps/macos/test.sh" and not s.skip for s in plans["swift-tests"]), True)
-    mac_test = next(s for s in plans["swift-tests"] if s.run.strip() == "./apps/macos/test.sh")
-    expect("Mac tests use the complete two-process inventory", mac_test.env.get("FARCOOLER_MAC_TEST_PROCESSES"), "2")
-    expect("both Swift suites use the unified native graph", mac_test.env.get("FARCOOLER_MAC_TEST_UNIFIED_RUST"), "1")
-    expect("the Mac wrapper also runs the guarded AgentKit suite", mac_test.env.get("FARCOOLER_MAC_TEST_AGENTKIT"), "1")
-    bundle = next(s for s in plans["swift"] if "build-app.sh" in s.run)
-    expect("bundle uses the shipping Swift release configuration", bundle.run.strip(), "apps/macos/build-app.sh")
-    # The PR path builds the bundle's Rust fast (ov-1270); shipping optimization
-    # is proved by canary, release and nightly, which must never set these.
-    expect("PR bundle builds Rust without LTO", bundle.env.get("CARGO_PROFILE_RELEASE_LTO"), "false")
-    expect("PR bundle builds Rust at opt-level 0", bundle.env.get("CARGO_PROFILE_RELEASE_OPT_LEVEL"), "0")
-    for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
-        expect(f"bundle does not override codegen through {key}", key in bundle.env, False)
     for name in ("canary", "release", "nightly"):
         shipping_yml = (ROOT / f".github/workflows/{name}.yml").read_text()
         for key in ("CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL"):
             expect(f"{name}.yml keeps shipping optimization (no {key})", key in shipping_yml, False)
-    for job in ("swift", "swift-tests"):
-        refresh = next(i for i, step in enumerate(plans[job]) if "swift-build-cache.py restore" in step.run)
-        native = next(i for i, step in enumerate(plans[job]) if step.run.strip() in
-                      {"./apps/macos/test.sh", "apps/macos/build-app.sh"})
-        expect(f"{job} refreshes the watched git index before Cargo", refresh < native and
-               "git status --porcelain --untracked-files=no" in plans[job][refresh].run, True)
     expect("a ${{ }} is filled in", any("${{" in s.run for s in plans["web"]), False)
     expect("the web job leaves the Linux downloads to CI", any(s.skip and "gh-download.sh" in s.run for s in plans["web"]), True)
 
@@ -1750,7 +1709,7 @@ def _self_test():
 
 
     # What a step writes to $GITHUB_ENV reaches the steps after it, through run_jobs
-    # as well as run_step: the swift job's APP_NAME was lost between them (ov-812).
+    # as well as run_step: a job's APP_NAME was once lost between them (ov-812).
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
         chain = [Step("x", "set", 'echo "APP_NAME=Far Cooler Test" >> "$GITHUB_ENV"\n'),
@@ -1787,10 +1746,6 @@ def _self_test():
             failed = run_jobs(["first", "second"], fixtures, rows, d, d, ctx, d, ns)
         expect("a lane reports all failures by default", failed and len(rows) == 3 and all(r[2].startswith("FAIL") for r in rows), True)
         expect("a lane starts later jobs", marker.exists(), True)
-    swift_run = [s for s in plans["swift"] if not s.skip]
-    names = [i for i, s in enumerate(swift_run) if 'GITHUB_ENV' in s.run and "APP_NAME=" in s.run]
-    users = [i for i, s in enumerate(swift_run) if "$APP_NAME" in s.run]
-    expect("the swift job sets APP_NAME before any step uses it", bool(names and users and names[0] < users[0]), True)
 
     # One heavy job at a time on the machine (ov-831); the lock itself is tested in scripts/heavy_lock.py (ov-836).
     import threading
@@ -1927,17 +1882,15 @@ def _self_test():
     expect("docs only: the lints alone", reaches("docs/releasing.md", "README.md"), always)
     expect("reviewed site-proof feeds only wire", reaches("scripts/site-proof.py"), always)
     expect("an unknown script: full fallback", reaches("scripts/nonexistent-lane-script.sh"), set(JOBS))
-    expect("a script a job names reaches that job", "swift-tests" in reaches("scripts/swift-test-guard.sh"), True)
+    expect("a script a job names reaches that job", "web" in reaches("scripts/web-client-tree-check.py"), True)
     expect("the nextest wrapper reaches rust", "rust" in reaches("scripts/tmux-leak-check.py"), True)
     expect("relay", reaches("services/relay/src/index.ts"), non_docs | {"relay"})
     expect("site", reaches("services/site/src/index.ts"), non_docs | {"site"})
     expect("common reaches web, site and relay", reaches("services/common/session.ts"), non_docs | {"web", "site", "relay"})
     expect("web", reaches("services/web/src/a.ts"), non_docs | {"web", "site"})
-    expect("macOS retains the Mac jobs", reaches("apps/macos/Sources/x.swift"), non_docs | {"swift", "swift-tests"})
-    expect("AgentKit retains the Mac jobs", reaches("apps/shared/AgentKit/Sources/a.swift"), non_docs | {"swift", "swift-tests"})
     expect("a daemon change reaches every family (ci-changes.py)",
            reaches("crates/daemon/src/git.rs"), set(JOBS))
-    expect("the CLI crate reaches the Mac and Rust", reaches("crates/cli/src/main.rs"), non_docs | {"rust", "swift", "swift-tests"})
+    expect("the CLI crate reaches Rust alone", reaches("crates/cli/src/main.rs"), non_docs | {"rust"})
     expect("the lockfile reaches every app job", reaches("Cargo.lock") >= non_docs | APP_JOBS, True)
     expect("ci.yml reaches every job", reaches(".github/workflows/ci.yml"), set(JOBS))
     expect("another workflow: full fallback", reaches(".github/workflows/canary.yml"), set(JOBS))
@@ -2017,7 +1970,7 @@ def _self_test():
 
         logs = t / "logs"
         logs.mkdir()
-        gone = Step("swift", "r", "true\n", cwd="missing")
+        gone = Step("rust", "r", "true\n", cwd="missing")
         row = run_step_safely(gone, t, {"PATH": "/usr/bin:/bin"}, logs, t)
         expect("a missing working directory is a FAIL row, not a FileNotFoundError", (row[0].startswith("FAIL: working directory"), row[3]), (True, False))
         row = run_step_safely(Step("x", "ok", "true\n"), t, {"PATH": "/usr/bin:/bin"}, logs, t)

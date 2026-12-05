@@ -5,7 +5,7 @@
 # full Rust suites and release bundle checks.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-gate=("$here/lane-gate.py" --fail-fast --landing --keep-target --wait-for-unlock)
+gate=("$here/lane-gate.py" --fail-fast --landing --keep-target --wait-for-load)
 for a in "$@"; do
   case "$a" in --dry-run|--quick-only|--self-test|-h|--help) exec python3 "${gate[@]}" "$@" ;; esac
 done

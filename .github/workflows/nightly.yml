@@ -1,4 +1,4 @@
-# Nightly Rust, macOS performance and daemon checks on main.
+# Nightly Rust and daemon checks on main.
 #
 # 11:23 UTC is 4:23 am Pacific in summer (PDT) and 3:23 am in winter (PST);
 # cron has no time zone, so the hour drifts by one when the clocks change. An
@@ -11,10 +11,10 @@
 # (scripts/nightly-report.py). An issue, not a board card: the board is a local
 # tool on the owner's Mac and a runner cannot reach it.
 #
-# Nightly yields to main: a Linux gate before each Apple phase waits while a
+# Nightly yields to main: a Linux gate before its Mac job waits while a
 # main CI run is queued or running (scripts/ci-yield-to-main.py, ov-1226).
 #
-# Reserve four macOS slots for landing CI (ov-1190). Each Apple job takes
+# Reserve four macOS slots for landing CI (ov-1190). The Mac job takes
 # background-macos, shared with shipping, deployments and maintenance.
 # Linux jobs use it too, reserving total-job headroom. queue: max
 # preserves pending shards instead of replacing them. Other workflows can
@@ -107,23 +107,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # Linux, outside background-macos: waiting here holds no Mac (ov-1226).
-  yield-perf:
-    name: Yield to main CI (perf)
-    needs: [rust-macos]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 100
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./scripts/ci-yield-to-main.py --self-test
-      - run: ./scripts/ci-yield-to-main.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-
   # Whether the latest claude still has the hook fields mailbox delivery sets
   # (ov-571): asyncRewake, rewakeMessage and rewakeSummary, which Claude Code
   # marks @internal. An update that drops one makes messages read as 'Stop hook
@@ -145,103 +128,6 @@ jobs:
       - run: ./scripts/claude-rewake-check.py --self-test
       - run: npm install -g @anthropic-ai/claude-code
       - run: ./scripts/claude-rewake-check.py
-
-  # The opt-in timing gates (FARCOOLER_PERF=1), which can't run per push: with
-  # every other suite drawing on the same main thread they starve the display
-  # link and fail on nothing of their own (ov-691). Alone here, one a night:
-  #
-  # - `ConversationScrollTests/flingKeepsUp` and `noRowJumps` (rows jump only
-  #   by the scroll): four trackpad flings up a
-  #   400-row session while a reply streams; the median main-thread hitch
-  #   must stay within 40 ms/s on an M-series Mac (47 to 72 before ov-691, 12
-  #   to 17 after) and 75 here, where it measured 31 to 50 on Oct 22
-  #   (`PerfBudget`, ov-703); this runner's numbers are in the job's log,
-  #   `ov-691 fling:`, to tighten it by;
-  # - `TranscriptJumpTests` (ov-699): the same flings with late frames, the
-  #   rows on screen moving by what each scrolled, a check shown to catch an
-  #   injected jump, and the scroller's knob holding still, every fifth
-  #   frame 120 ms late as well, where the stack resizes its content
-  #   (ov-701, ov-734);
-  # - `NativeStreamingStallTests`: a 25.6K-character reply streaming into a
-  #   5,000-row session, no main-thread stall over 50 ms (100 here, until
-  #   this runner's numbers, `PERF[native] longest stall`, set it); and that
-  #   session's first page laid out lazily, at its tail, within the same
-  #   budget (ov-750), `PERF[native] first page: main thread`;
-  # - AgentKit's `AgentRowBudgetTests`, whose main-thread share and disk read
-  #   are held only under FARCOOLER_PERF.
-  #
-  # The floor of each run is the tests it names, so a filter that matches
-  # nothing fails rather than passing empty. A red job files the nightly issue
-  # through `report`, which names it.
-  mac-perf:
-    name: Mac perf gates
-    needs: [yield-perf]
-    if: ${{ !cancelled() }}
-    runs-on: xcode-27
-    concurrency:
-      group: background-macos
-      cancel-in-progress: false
-      queue: max
-    timeout-minutes: 40
-    env:
-      FARCOOLER_PERF: "1"
-    steps:
-      - name: Check the runner has Xcode 27
-        run: |
-          # Selected explicitly, not left to the runner's default: some xcode-27
-          # runners resolve xcrun to the Command Line Tools SDK (ov-1304). An Xcode is
-          # taken only when its own xcrun finds the platform, newest declared path first.
-          picked=""
-          xcrun --kill-cache || true
-          for dir in "${XCODE_27_DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null)" /Applications/Xcode*.app/Contents/Developer; do
-            [[ -d "$dir" ]] || continue
-            [[ "$(DEVELOPER_DIR="$dir" xcodebuild -version 2>/dev/null | head -1)" == "Xcode 27."* ]] || continue
-            if env -u SDKROOT DEVELOPER_DIR="$dir" xcrun --show-sdk-platform-path >/dev/null; then
-              picked="$dir"; unset SDKROOT; export DEVELOPER_DIR="$dir"
-              echo "DEVELOPER_DIR=$dir" >> "$GITHUB_ENV"
-              break
-            fi
-            echo "Skipping $dir: its xcrun finds no Apple platform"
-          done
-          [[ -n "${picked:-}" ]] || { echo "No usable Xcode 27 on this runner; set DEVELOPER_DIR."; env | grep -iE 'sdk|developer|xcode'; xcrun -v --show-sdk-platform-path; exit 1; }
-          xcodebuild -version
-      - uses: actions/checkout@v4
-      # The last of the setup that must pass: it is skipped when the Xcode
-      # check or the checkout failed, so its outcome stands for all three.
-      - id: toolchain
-        run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: Swatinem/rust-cache@v2
-      # AgentKit's tests link the Rust client library for the Plan's view
-      # (ov-1016), which nothing else in this job builds first.
-      - name: Build the Rust client library for AgentKit's tests
-        run: cargo build --release -p farcooler-client
-      # A cold process proves the ledger prepares the phrase table before
-      # layout (ov-1098), independently of runner timing noise.
-      - name: Conversation words ready before layout
-        run: ./scripts/swift-test-guard.sh <(echo 1) -- ./scripts/test-leak-check.py -- swift test --package-path apps/shared/AgentKit --filter ConversationWordsCacheTests
-      - name: AgentKit row budgets
-        run: ./scripts/swift-test-guard.sh <(echo 2) -- ./scripts/test-leak-check.py -- swift test --package-path apps/shared/AgentKit --filter AgentRowBudgetTests
-      # One `swift test` each: in one run the two suites go at once on the one
-      # main thread, which doubled the fling's hitch time (12 to 14 ms/s alone,
-      # 35 to 46 beside the stall test, on an M-series Mac at load 2).
-      # Each runs whether or not a gate before it passed, so one red gate
-      # doesn't hide the others' numbers (ov-734), but not after the setup
-      # failed; a failed step still fails the job.
-      - name: Mac scrolling
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
-        working-directory: apps/macos
-        run: |
-          ./build-vt.sh
-          ../../scripts/swift-test-guard.sh <(echo 2) -- ../../scripts/test-leak-check.py -- swift test --filter 'ConversationScrollTests/(flingKeepsUp|noRowJumps)'
-      # Its own run, as the two above: suites in one run fling at once.
-      - name: Mac scroll jumps
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
-        working-directory: apps/macos
-        run: ../../scripts/swift-test-guard.sh <(echo 3) -- ../../scripts/test-leak-check.py -- swift test --filter 'TranscriptJumpTests'
-      - name: Mac streaming
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
-        working-directory: apps/macos
-        run: ../../scripts/swift-test-guard.sh <(echo 2) -- ../../scripts/test-leak-check.py -- swift test --filter 'NativeStreamingStallTests'
 
   # One daemon test runs at the daemon's own timing, five minutes
   # long (ov-816, ov-823): a message sent to a claude no hook is heard from,
@@ -318,7 +204,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     name: Report
-    needs: [claude-rewake, mac-perf, daemon-production-timing, rust-macos, yield-rust, yield-perf]
+    needs: [claude-rewake, daemon-production-timing, rust-macos, yield-rust]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

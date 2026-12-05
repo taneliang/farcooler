@@ -230,12 +230,12 @@ def preserved_state(home, app, feed, profile):
             print("Migration fixture: workspace, worktree, tmux pane PID, install ID and enrollment survived.", flush=True)
 
             publish(feed, 900001, profile)
-            version = run(new, "app", "version", "--launch", env=env)
+            version = run(new, "runner", "version", env=env)
             assert version.stdout.splitlines() == [
                 "Installed standalone canary runner build: 900000",
                 "Latest standalone canary runner build: 900001",
             ], version
-            version_json = json.loads(run(new, "--json", "app", "version", env=env).stdout)
+            version_json = json.loads(run(new, "--json", "runner", "version", env=env).stdout)
             assert version_json["installed"]["build"] == "900000", version_json
             assert version_json["latest"]["build"] == "900001", version_json
             assert version_json["updateWaiting"], version_json
@@ -252,7 +252,7 @@ def preserved_state(home, app, feed, profile):
                 refused = run(new, "runner", "update", env=env, check=False)
                 assert refused.returncode and "--wait" in refused.stderr, refused
                 assert_state(existing_panes)
-                with subprocess.Popen([new, "app", "update", "--wait"], env=env, text=True, start_new_session=True,
+                with subprocess.Popen([new, "runner", "update", "--wait"], env=env, text=True, start_new_session=True,
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE) as update:
                     try:
                         assert select.select([update.stderr], [], [], 20)[0], "update did not announce the wait"
@@ -274,10 +274,10 @@ def preserved_state(home, app, feed, profile):
             current = home / ".local/share/farcooler-runner-canary/current"
             previous = current.readlink()
             assert previous.name.startswith("900001-")
-            current_version = json.loads(run(new, "--json", "app", "version", env=env).stdout)
+            current_version = json.loads(run(new, "--json", "runner", "version", env=env).stdout)
             assert current_version["installed"]["build"] == "900001", current_version
             assert not current_version["updateWaiting"], current_version
-            print("Update fixture: app update waited for the landing, reloaded the LaunchAgent template and preserved state.", flush=True)
+            print("Update fixture: runner update waited for the landing, reloaded the LaunchAgent template and preserved state.", flush=True)
 
             # A correctly signed payload whose daemon exits before it can
             # answer must leave the previous release serving the same state.

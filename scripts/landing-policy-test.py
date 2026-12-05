@@ -65,7 +65,6 @@ class LandingTests(unittest.TestCase):
         expected = {
             "scripts/copy-lint.py": always,
             "scripts/proto-lint.py": always,
-            "scripts/fresh-script-lint.py": always,
             "scripts/shared-core-baseline.json": always,
             "scripts/ci-macos-capacity.py": always,
             ".github/workflows/macos-rust-soak-round.yml": always,
@@ -77,7 +76,7 @@ class LandingTests(unittest.TestCase):
             "scripts/landing-timing.py": always,
             "scripts/doc-comment-check.py": always,
             "scripts/web-client-tree-check.py": always | {"web"},
-            "scripts/swift-build-cache.py": always | {"swift", "swift-tests"},
+            "scripts/gh-download-test.sh": always,
             "scripts/quarantine-test.py": always | {"rust"},
             "scripts/lane-gate.py": set(lane.JOBS),
             "scripts/landing_policy.py": set(lane.JOBS),
@@ -131,7 +130,6 @@ class LandingTests(unittest.TestCase):
 
     def test_gate_script_consumers_and_unknowns_stay_covered(self):
         for path, required in (("scripts/lane-gate.py", set(lane.JOBS)),
-                               ("apps/macos/test.sh", {"swift-tests"}),
                                ("scripts/macos-rust-tests.py", {"rust"}),
                                ("scripts/new-unknown.py", set(lane.JOBS)),
                                (".github/workflows/new-unknown.yml", set(lane.JOBS))):
@@ -161,12 +159,12 @@ class LandingTests(unittest.TestCase):
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, code, done.stdout + done.stderr)
                 calls = events.read_text().splitlines()
-                args = ["--fail-fast", "--landing", "--keep-target", "--wait-for-unlock",
+                args = ["--fail-fast", "--landing", "--keep-target", "--wait-for-load",
                         "--base", "main", "--log-dir", "logs"]
                 self.assertEqual([json.loads(call) for call in calls], [args])
                 self.assertIn("landing-gate: PASS" if code == 0 else "landing-gate: FAIL", done.stdout)
 
-    def test_mac_build_admission_waits_for_screen_and_takes_the_heavy_lock(self):
+    def test_build_admission_waits_for_load_and_takes_the_heavy_lock(self):
         import gate_disk
         events = []
 
@@ -176,19 +174,15 @@ class LandingTests(unittest.TestCase):
             yield
             events.append("release")
 
-        def unlock(command, **_):
-            self.assertEqual(command, [str(ROOT / "scripts/wait-for-unlock")])
-            events.append("unlock")
-            return subprocess.CompletedProcess(command, 0)
-
-        args = argparse.Namespace(landing=True, wait_for_unlock=True, no_load_wait=True)
+        args = argparse.Namespace(landing=True, wait_for_load=True, no_load_wait=False)
         with patch.dict(os.environ, {}, clear=True), \
-                patch.object(lane.process_guard, "run", side_effect=unlock), \
+                patch.object(lane.hl, "wait_for_load", side_effect=lambda *_a, **_k: events.append("load")), \
                 patch.object(lane, "machine_lock", side_effect=lock), \
                 patch.object(gate_disk, "admit", side_effect=lambda *_: events.append("disk")), \
                 patch.object(policy, "run", side_effect=lambda *_: events.append("build") or False):
-            self.assertFalse(lane.run_jobs(["swift-tests"], {}, [], ROOT, ROOT, {}, ROOT, args))
-        self.assertEqual(events, ["unlock", "lock", "disk", "build", "release"])
+            self.assertFalse(lane.run_jobs(["rust"], {}, [], ROOT, ROOT, {}, ROOT, args))
+        # Once on the five-minute average before the lock, once more inside it.
+        self.assertEqual(events, ["load", "lock", "disk", "load", "build", "release"])
 
     def test_fixture_hooks_do_not_inherit_the_agents_private_route(self):
         with tempfile.TemporaryDirectory() as temporary, \
@@ -306,22 +300,14 @@ class LandingTests(unittest.TestCase):
         original = next(s.run for s in plans["rust"] if s.name == "Full Rust workspace (local)")
         self.assertIn("--no-fail-fast --archive-file target/rust-tests.tar.zst", original)
         self.assertNotIn("--partition", original)
-        self.assertIn("apps/macos/test.sh", wf["ci"])
         policy.apply(plans, {"full": False, "packages": ["farcooler-fence"]})
         nextest = next(s.run for s in plans["rust"] if "--no-fail-fast --archive-file" in s.run)
         self.assertIn("test-leak-check.py -- ./scripts/tmux-leak-check.py -- python3 scripts/gate-flaky.py run -- python3 scripts/quarantine.py run -- cargo nextest", nextest)
         self.assertIn("-E 'package(=farcooler-fence)'", nextest)
         self.assertNotIn("rust-select.py", nextest)
-        for s in plans["swift"]:
-            if "apps/macos/build/$APP_NAME.app" in s.run or "build-app.sh" in s.run:
-                self.assertIsNotNone(s.skip)
-        entitlements = next(s for s in plans["swift"] if "macos-entitlements-test.sh" in s.run)
-        self.assertIsNone(entitlements.skip)
-        self.assertEqual(entitlements.run.strip(), "./scripts/macos-entitlements-test.sh")
-        # Never filter feature-specific tests, clippy, doctests, or Apple tests.
+        # Never filter feature-specific tests, clippy or doctests.
         self.assertTrue(any("cargo clippy --workspace" in s.run and not s.skip for s in plans["rust"]))
         self.assertTrue(any("cargo test --workspace --doc" in s.run and not s.skip for s in plans["rust"]))
-        self.assertTrue(any("apps/macos/test.sh" in s.run and not s.skip for s in plans["swift-tests"]))
 
     def test_real_workspace_leaf_narrows_and_shared_inputs_select_everything(self):
         """ov-1268: the lane gate skips Rust tests a change cannot affect, using this repo's real crate graph."""
@@ -407,9 +393,9 @@ class LandingTests(unittest.TestCase):
         self.assertEqual(saved["selected_binaries"], narrow["selected_binaries"])
         self.assertEqual(saved["skipped_binaries"], narrow["skipped_binaries"])
 
-    def test_parallelism_is_bounded_and_apple_is_serial(self):
-        self.assertEqual(policy.families(["rust", "swift-tests", "swift", "web"]),
-                         [["rust"], ["swift-tests", "swift"], ["web"]])
+    def test_parallelism_is_bounded_and_families_are_ordered(self):
+        self.assertEqual(policy.families(["web", "rust", "relay"]),
+                         [["rust"], ["web"], ["relay"]])
         barrier = threading.Barrier(2, timeout=5)
         active = set()
         lock = threading.Lock()
@@ -442,20 +428,20 @@ class LandingTests(unittest.TestCase):
         self.assertIn("planted runner failure", rows[0][2])
         self.assertEqual(rows[1][2], "pass")
 
-    def test_landing_fail_fast_stops_queued_families_and_apple_jobs(self):
-        jobs = ["swift-tests", "swift", "wire"]
+    def test_landing_fail_fast_stops_queued_families_and_jobs(self):
+        jobs = ["relay", "web", "wire"]
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()), \
                 patch("gate_disk.admit"):  # scheduler fixtures do not consume a gate disk budget
             t = Path(t)
             marker = t / "later"
             plans = {j: [lane.Step(j, "later", f'echo {j} >> "{marker}"\n')] for j in jobs}
-            plans["swift-tests"].insert(0, lane.Step("swift-tests", "failure", "exit 1\n"))
+            plans["relay"].insert(0, lane.Step("relay", "failure", "exit 1\n"))
             args = argparse.Namespace(workers=1, strict_leaks=False, no_load_wait=True,
                                       no_lock=True, landing=True, fail_fast=True)
             rows = []
             self.assertTrue(lane.run_jobs(jobs, plans, rows, ROOT, t, lane.make_ctx(ROOT, t, "HEAD"), t, args))
             self.assertFalse(marker.exists())
-            self.assertEqual([r[0] for r in rows if r[2].startswith("FAIL")], ["swift-tests", "landing"])
+            self.assertEqual([r[0] for r in rows if r[2].startswith("FAIL")], ["relay", "landing"])
 
             args.fail_fast = False
             rows = []

@@ -3312,7 +3312,7 @@ message ClientEnroll {
   //
   // A forced command is what makes a device's identity server-asserted, and it
   // is also what leaves sshd with no shell to offer — so
-  // `apps/macos/Sources/FarCooler/Editors.swift` opening a worktree as
+  // an editor opening a worktree as
   // `ssh://{host}{path}` gets the daemon where Zed wanted a shell. A Mac
   // therefore enrolls twice, once with this false and once with it true. A phone
   // enrolls once, with it false: there is no Zed on a phone.

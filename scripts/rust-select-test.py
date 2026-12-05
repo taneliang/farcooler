@@ -66,10 +66,10 @@ class SelectTests(unittest.TestCase):
         self.assertNotEqual(full_rc, 0)
         mac = subprocess.run(["sh", "-c", "grep -q '// good' farcooler-cli/src/lib.rs"], cwd=self.repo)
         self.assertNotEqual(mac.returncode, 0)
-        # The shipping workflow must retain its Mac suite and doctests.
+        # The shipping workflow must retain its native Mac shards and doctests.
         workflow = (shadow.ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("cargo test --workspace --doc", workflow)
-        self.assertIn("apps/macos/test.sh", workflow)
+        self.assertIn("macOS native Rust tests", workflow)
 
     def test_cross_crate_include(self):
         self.write("unrelated/src/lib.rs", 'const INPUT: &str = include_str!("../../leaf/src/lib.rs");')
@@ -159,14 +159,14 @@ class DocsAndWorkflowTests(unittest.TestCase):
         self.assertTrue(full)
         self.assertEqual(reasons, ["full: M Cargo.lock", "full: M rust-toolchain", "full: D crates/cli/src/lib.rs"])
 
-    WORKFLOW = "name: CI\non:\n  push:\nenv:\n  A: 1\njobs:\n  rust:\n    steps:\n      - run: cargo test\n  swift:\n    steps:\n      - run: swift test\n  relay:\n    steps:\n      - run: vitest\n"
+    WORKFLOW = "name: CI\non:\n  push:\nenv:\n  A: 1\njobs:\n  rust:\n    steps:\n      - run: cargo test\n  web:\n    steps:\n      - run: npm test\n  relay:\n    steps:\n      - run: vitest\n"
 
     def workflow(self, old, new):
         return self.choose(("M", shadow.CI_WORKFLOW), texts=lambda path: (old, new))
 
     def test_workflow_by_what_changed(self):
         base = self.WORKFLOW
-        self.assertEqual(self.workflow(base, base.replace("swift test", "swift test --parallel"))[::2], ([], False))
+        self.assertEqual(self.workflow(base, base.replace("npm test", "npm test -- --run"))[::2], ([], False))
         self.assertEqual(self.workflow(base, base.replace("vitest", "vitest run"))[::2], ([], False))
         for old, new in [("cargo test", "cargo nextest run"), ("A: 1", "A: 2"), ("push:", "push:\n    branches: [main]")]:
             with self.subTest(change=new):

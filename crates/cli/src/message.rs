@@ -142,7 +142,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "self" => "that's you. message the agent on a ticket by its key",
         "nobody" => "no agent is working that ticket. dispatch one with `farcooler agent dispatch`",
         "to" => "there's no ticket with that key on this board",
-        "in_pane" => "couldn't tell whether a person or an agent ran this in its pane, so nothing was sent. run it from outside Far Cooler's panes, or from the app",
+        "in_pane" => "couldn't tell whether a person or an agent ran this in its pane, so nothing was sent. run it from outside Far Cooler's panes, or from far cooler in your browser",
         "no_task" => "this pane works no card, so there's nowhere to file the message. name one with --task",
         "too_long" => "that message is over 400 characters. put the detail in a note or a report, and send its path",
         "flood" => "too many messages are waiting for them, or you've sent them 30 in the last hour. wait for an answer",

@@ -415,7 +415,7 @@ const SENTENCES: &[(&str, &str)] = &[
     ),
     ("adopt_remote_name", "That names a remote's branch. Make a local branch from it, then adopt that."),
     ("adopt_engine", "That branch or worktree belongs to another run. Send that run back instead, or adopt a branch made for the work."),
-    ("adopt_unlisted", "The app doesn't list that branch's worktree. Add the worktree to the app, then adopt the branch."),
+    ("adopt_unlisted", "Far Cooler doesn't list that branch's worktree. Add the worktree to its workspace, then adopt the branch."),
     ("adopt_other_board", "That branch's worktree belongs to another board. Move it to this board, then adopt the branch."),
     ("adopt_busy", "A terminal is still running in that branch's worktree. Close it, then adopt the branch."),
     // A landing write after the board moved to the workflow engine (ov-987): the old landings are frozen history.
@@ -440,7 +440,7 @@ const SENTENCES: &[(&str, &str)] = &[
     // A caller the runner can't tell is a person or an agent, in no pane it
     // knows: a command an agent left behind, its words never the person's
     // (ov-620, ov-649).
-    ("in_pane", "Couldn't tell whether a person or an agent ran this, so nothing was done. Run it from the app or your own terminal."),
+    ("in_pane", "Couldn't tell whether a person or an agent ran this, so nothing was done. Run it from Far Cooler in your browser or your own terminal."),
     // A member's pane runs on their own Claude login (ov-583): never on a
     // claude that can't keep it apart from the owner's, and never on the
     // owner's in place of a removed member's.

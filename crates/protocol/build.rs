@@ -60,7 +60,7 @@ fn main() -> Result<()> {
     // `CARGO_PKG_VERSION` alone is useless for this: it is "0.1.0" in every
     // build ever made, so a client talking to a daemon compiled from different
     // source could not tell, and did not. Locally that is solved by building
-    // rather than copying (see `apps/macos/build-app.sh`), but a phone talking
+    // rather than copying, but a phone talking
     // to a Mac, or a Mac driving a Linux host over ssh, has no such guarantee —
     // there the two really are built separately and the only honest answer is
     // to say which source each came from.

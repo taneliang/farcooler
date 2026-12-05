@@ -104,7 +104,7 @@ pub fn words(style: Style, agent: &str) -> Words {
         ("files_too_large", said("These files are too large to send together. Send fewer or smaller ones.")),
         // An agent's words (ov-620): the runner read this send as an agent's.
         ("typing_off", said("This workspace doesn’t let Far Cooler type into its agents’ panes. Turn on waking agents in its settings.")),
-        ("in_pane", said("Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from the app.")),
+        ("in_pane", said("Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from your own terminal, outside Far Cooler’s panes.")),
         ("writer_busy", said(farcooler_core::error::sentence("writer_busy").unwrap_or_default())),
         ("writer_taken_over", said(farcooler_core::error::sentence("writer_taken_over").unwrap_or_default())),
         ("word:scope-denied", said("This device can’t send messages to this runner.")),

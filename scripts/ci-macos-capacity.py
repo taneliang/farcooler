@@ -158,7 +158,7 @@ def check(texts):
             if name == "ci.yml":
                 waits_for = {
                     "rust": {"rust-macos-build"},
-                    "rust-macos-tests": {"swift", "swift-tests"},
+                    "rust-macos-tests": {"rust-macos-build"},
                     "site": {"rust-tests"},
                     "relay": {"rust-tests"},
                 }
@@ -204,7 +204,7 @@ def check(texts):
                 if mac[job] and not any(n.startswith("yield-") for n in proto.needs_of(keys.get("needs"))):
                     problems.append(f"Nightly {job} must wait on a yield-* gate for main CI")
         if name == "nightly.yml" and counts[name][1] > 1:
-            problems.append("Nightly's Apple phases must remain sequential")
+            problems.append("Nightly's Mac jobs must remain sequential")
     landing = counts["ci.yml"]
     canary_linux = 0
     canary_mac = 0
@@ -249,7 +249,6 @@ def main():
             ("Nightly pending run replacement", "nightly.yml", "  queue: max\n", ""),
             ("Nightly pending shard replacement", "nightly.yml", "      queue: max\n", ""),
             ("Nightly cancels shipping", "nightly.yml", "      cancel-in-progress: false", "      cancel-in-progress: true"),
-            ("Nightly perf ignores main CI", "nightly.yml", "needs: [yield-perf]", "needs: []"),
             ("publish-mac off the manifest queue", "canary.yml", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed"),
             ("a second Nightly Mac", "nightly.yml", "    runs-on: ubuntu-latest", "    runs-on: xcode-27"),
         ]
@@ -257,8 +256,7 @@ def main():
             ("research workflow escapes", "ov1186-cache.yml", "group: background-macos", "group: research"),
             ("Nightly Rust Mac ignores main CI", "nightly.yml", "needs: [yield-rust]", "needs: []"),
             ("platform checks overlap native archive", "ci.yml", "needs: [changes, rust-macos-build]", "needs: changes"),
-            ("native shards overlap Swift build", "ci.yml", "needs: [changes, rust-macos-build, swift, swift-tests]", "needs: [changes, rust-macos-build, swift-tests]"),
-            ("native shards overlap Swift tests", "ci.yml", "needs: [changes, rust-macos-build, swift, swift-tests]", "needs: [changes, rust-macos-build, swift]"),
+            ("native shards overlap their archive", "ci.yml", "    needs: [changes, rust-macos-build]\n    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result", "    needs: [changes]\n    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result"),
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),

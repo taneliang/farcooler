@@ -1,8 +1,8 @@
 # The wire Canary now owes compatibility to, as proto/baseline/canary.proto,
 # which ci.yml and canary.yml's `wire` job lint every commit against. Canary is
-# on the owner's phones and Macs within the hour, so a field renumbered on main
-# is a Canary phone and a newer Canary daemon silently decoding the same bytes
-# as different things — unless this file is current.
+# on the owner's runners within the hour, so a field renumbered on main is a
+# Canary runner and an open web page or older client silently decoding the same
+# bytes as different things — unless this file is current.
 #
 # A WORKFLOW OF ITS OWN, run when a Canary run ends, rather than jobs inside
 # canary.yml. A run there can be cancelled by hand, or by a re-run, AFTER a

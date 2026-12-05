@@ -56,7 +56,7 @@ The installer verifies the canary-signed manifest and archive checksum, then
 checks the executables' macOS code signatures. It puts the CLI and daemon in
 `~/.local/bin` as `farcooler-canary` and `farcoolerd-canary`. Add that
 directory to your shell's `PATH`, or use the full command path below. The
-installer needs neither sudo nor the Mac app.
+installer needs neither sudo nor any app.
 
 The runner's job runs in your login session, the launchd `gui` domain, as
 the app's runner did. launchd starts it at graphical login, including the
@@ -82,9 +82,9 @@ launchctl print "gui/$(id -u)/com.farcooler.daemon.canary.standalone"
 ```
 
 `runner update` is the whole check-and-install step: it reads the signed
-feed and says when the build is already current. On a standalone Mac,
-`app version` displays the installed build and the newest build in the
-signed runner feed. `app update` runs the same updater as `runner update`.
+feed and says when the build is already current. `runner version` shows the
+installed build and the newest one without installing anything. (They replace
+the Mac app's `app update` and `app version`.)
 
 An update waits for the runner's existing landing checks and pushes only
 when you pass `--wait`. The new build starts with the same database,
@@ -104,6 +104,10 @@ and other channels are outside this rollout. The same feed carries the
 [Linux runners](#download-the-canary-linux-runners).
 
 ### Move the Mac app's canary runner to standalone
+
+The Mac app is no longer built, and its last canary can't be updated. If your
+Mac still runs the app's canary runner, this moves it to the standalone runner.
+The section goes away once everyone has moved.
 
 To see what the move would do first, add `--dry-run`. It downloads and
 verifies the build and runs every check the move runs. Then it prints the
@@ -406,7 +410,7 @@ file is, is in `reports/ov-1661.md`.
 - **OpenSSH 8.4 or newer, for a browser to connect.** A browser's SSH key is a
   passkey, and sshd accepts passkey signatures from 8.4 on. On an older sshd
   (Ubuntu 20.04 has 8.2, RHEL 8 has 8.0) the runner doesn't offer passkeys
-  (`passkey_keys`) and won't enroll one. The apps work with any version.
+  (`passkey_keys`) and won't enroll one.
 
 ```bash
 ssh you@box 'sudo apt-get install -y tmux git'    # Debian, Ubuntu
@@ -506,14 +510,14 @@ into a new folder and run `runner install` again.
 ### The first-key code
 
 At its end, `runner install` prints a **first-key code**: 25 characters, made on
-the computer the installer ran on. Changes to who has access ask a phone for Face
-ID or a fingerprint, and the runner only trusts a phone's admin key when someone
-it can believe is present approves it: Far Cooler on the runner's own Mac, with
-Touch ID, or another of your devices it already trusts. A Linux runner has
-neither, so the code is for a device with no other device to approve it. Only the
-native phone apps could enter it, and they've been removed. No app can enter the
-code now, although the installer still prints it. The code works once, and only until a device of yours
-allows admin actions there; from then on, that device approves the next.
+the computer the installer ran on. It's for a device with no other device to
+approve it. The code works once, and only until a device of yours is allowed
+admin actions there.
+
+No browser can enter the code. To connect the first browser to a runner, choose
+Add Runner in the web client and run the `farcooler join` command it shows, in
+a terminal on the runner, as the runner's Unix user. After that, approve each
+new browser from the Devices page of one that's already connected.
 
 The runner keeps only the code's hash, and never a second one. So the installer
 makes no code when the runner is the machine it runs on, since an agent there
@@ -625,8 +629,8 @@ farcooler --runner you@box terminal stream <terminal>
 farcooler --runner you@box terminal send <terminal> 'ls -la\n'
 ```
 
-`terminal stream` prints the pane's raw output. With `--sizes`, which the Mac
-app passes to a runner that advertises the `stream_size_markers` capability, it
+`terminal stream` prints the pane's raw output. With `--sizes`, which a client
+can pass to a runner that advertises the `stream_size_markers` capability, it
 also carries the pane's size: `ESC P > farcooler-size;<columns>;<rows> ESC \`
 (a private DCS), written ahead of the first bytes the program writes at each
 new size and once when the stream starts. An emulator that resizes there draws
@@ -639,7 +643,7 @@ no use for them.
 Connections are multiplexed (`ControlMaster`), so a burst of commands does not
 mean a burst of key exchanges. `BatchMode=yes` is always set: a host that wants
 a password, or whose key has changed, fails immediately with SSH's own message
-instead of hanging forever waiting for input a GUI client will never provide.
+instead of hanging forever waiting for input a script will never provide.
 
 ## Checking a runner
 
@@ -666,8 +670,7 @@ log out of it.
 **Where the runner's log is** — `farcoolerd` keeps its own log: `farcoolerd.log`
 and up to two older files beside it (`.1`, `.2`), roughly 2 MB each. On a Mac it is
 in `~/Library/Logs/com.farcooler.FarCooler` (the channel's name replaces
-`FarCooler` on preview and canary), and Help > Show Runner Log in Finder opens
-it. On a Linux runner it is the `logs` folder inside the data folder that holds
+`FarCooler` on preview and canary), and `open` on that folder shows it in Finder. On a Linux runner it is the `logs` folder inside the data folder that holds
 `farcooler.db`. It holds the daemon's warnings and the reasons it refused
 something, never message or prompt text or a credential. Some lines name paths,
 branch names or a git command's own error.

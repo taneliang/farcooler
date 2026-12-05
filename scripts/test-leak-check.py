@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-"""Fail if a test run leaves files behind in TMPDIR or ~/Library/Preferences (ov-541).
+"""Fail if a test run leaves files behind in TMPDIR (ov-541).
 
-On 14 Oct the owner's machine held 99,566 UUID-named test-suite plists in
-~/Library/Preferences and about 685,000 `farcooler-*` entries in $TMPDIR. A
-test that makes a defaults suite and never removes it, or a scratch directory
-and never deletes it, passes every time, so nothing in a run noticed. This
-notices.
+On 14 Oct the owner's machine held about 685,000 `farcooler-*` entries in
+$TMPDIR. A test that makes a scratch directory and never deletes it passes every
+time, so nothing in a run noticed. This notices.
 
   TMPDIR       The command runs with a private TMPDIR that this script makes, so
-               every temp file the tests create (Rust `std::env::temp_dir()`,
-               Swift `NSTemporaryDirectory()`) lands there and nowhere else.
-               Anything of ours left in it afterwards is a leak, and another
-               process (the owner's app, another lane) cannot cause a false one.
-               Anything but a build tool's own scratch (`TemporaryDirectory.*`,
-               `*.lock`, `swift-*`, `clang*`) is a test's.
+               every temp file the tests create (Rust `std::env::temp_dir()`)
+               lands there and nowhere else. Anything of ours left in it
+               afterwards is a leak, and another process (the owner's app,
+               another lane) cannot cause a false one. Anything but a build
+               tool's own scratch (`*.lock`, `clang*`, macOS's own files) is a
+               test's.
   Whose it is  A leftover is a bare name like `.tmpFm8MJh`, which says nothing, so
                each Rust test gets a TMPDIR of its own inside the run's, and the
                report names the test (ov-1529). Cargo and nextest start every
@@ -23,46 +21,21 @@ notices.
                make, however late, lands in the same folder. Under `cargo test`
                one binary is one process, so the report names the binary. A
                runner the caller set is left alone, and then nothing is named.
-  Preferences  A defaults domain named "x" lives in the real
-               ~/Library/Preferences/x.plist, which cannot be redirected, and
-               cfprefsd keeps writing it after the suite is "removed". Swift
-               tests therefore make suites with `ScratchDefaults`, which keeps
-               them in a folder under TMPDIR (a suite named by a full path lives
-               at that path), so a test run writes no plist at all. This compares
-               the folder before and after and flags a new plist with a UUID in
-               its name (every test suite appends one). On CI, where nothing else
-               runs, that is a failure. On a Mac that other runs share it is only
-               a note, since a new plist is as likely another run's; set
-               FC_LEAK_STRICT=1 to fail there too. cfprefsd writes a moment
-               late, so it waits a few seconds before it decides.
-
-  System temp  Foundation on macOS ignores $TMPDIR: `NSTemporaryDirectory()` and
-               `FileManager.temporaryDirectory` ask the system for the user's
-               temporary folder (`confstr(_CS_DARWIN_USER_TEMP_DIR)`, under
-               /var/folders), whatever TMPDIR says. So a Swift test that leaves a
-               folder leaves it there and the private TMPDIR above stays empty:
-               the check passed every Swift run (ov-724; 186,000 entries by 23
-               Oct). For a `swift` command this also compares that folder before
-               and after and flags a new entry that is not a build tool's. Like
-               the plists, on a Mac that other runs share a new entry may be
-               another run's, so it is a note there and a failure on CI or with
-               FC_LEAK_STRICT=1.
 
 It only reports. It never deletes anything, and it never looks at a file that
 was there before the run.
 
   ./scripts/test-leak-check.py -- cargo test -p farcooler-core
-  ./scripts/test-leak-check.py -- swift test --package-path apps/shared/AgentKit
   ./scripts/test-leak-check.py --lint
   ./scripts/test-leak-check.py --self-test
 
-`--lint` is the bypass rule read from the source, which holds on a busy Mac too:
-a Swift test that calls `UserDefaults(suiteName:)` itself, instead of
-`ScratchDefaults.suite`, fails, and so does a Rust test that names
-`std::env::temp_dir()` (ov-552), since a directory made there is one more thing
-a test must remember to remove: `farcooler_core::scratch::dir(_)` removes the
-whole root when the process ends. A deliberate use carries a
-`// leak-exempt: <reason>` comment on its line or the one above.
+`--lint` is the bypass rule read from the source, which holds on a busy machine
+too: a Rust test that names `std::env::temp_dir()` fails (ov-552), since a
+directory made there is one more thing a test must remember to remove:
+`farcooler_core::scratch::dir(_)` removes the whole root when the process ends.
+A deliberate use carries a `// leak-exempt: <reason>` comment on its line or the
+one above. `--lint` also checks that the Rust workspace test in CI still runs
+under this script.
 """
 
 import contextlib
@@ -70,7 +43,6 @@ import io
 import os
 import platform
 import re
-import uuid as _uuid
 import shutil
 import process_guard
 import sys
@@ -78,39 +50,19 @@ import tempfile
 import time
 
 GRACE_SECONDS = 8
-UUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
 # What a tool leaves in a TMPDIR of its own: not a test's. Each entry, and why:
-#   TemporaryDirectory.*   SwiftPM's scratch folders, left by `swift test`/`swift build`.
-#   swift-, clang          the Swift and clang drivers' scratch files.
+#   clang                  the clang driver's scratch files.
 #   com.apple.*, .com.apple.*, xcrun_   Apple tools' (xcrun, system services).
 #   .DS_Store              Finder.
 #   cryptex.personalize.*, cryptex_personalized_manifest.*   macOS's own
 #                          daemons personalizing a simulator runtime's cryptex
 #                          while the run is going: the system's, seen on CI's
 #                          runner in the first run that watched this folder (ov-724).
-#   *.lock                 SwiftPM's package and workspace locks, named by path.
+#   *.lock                 package and workspace locks, named by path.
 #   .psub.*                fish's `psub` (process substitution) files, from the
-#                          login shell the tests' panes run when a pane is killed
-#                          before its shell cleans up (observed in the Rust run).
-#                          The Rust tests' panes run /bin/sh now (ov-547), so this
-#                          is a Swift test's pane.
-NOISE = re.compile(r"^(TemporaryDirectory\.|swift-|clang|com\.apple\.|xcrun_|\.DS_Store$|\.com\.apple\.|\.psub\.|cryptex[._]personali[sz]e)|\.lock$")
-
-
-def preferences_dir():
-    return os.environ.get("FC_LEAK_PREFERENCES") or os.path.expanduser("~/Library/Preferences")
-
-
-def plists():
-    """Every plist in the preferences folder (a folder that is not there holds none)."""
-    try:
-        return {n for n in os.listdir(preferences_dir()) if n.endswith(".plist")}
-    except OSError:
-        return set()
-
-
-def new_plists(before):
-    return sorted(n for n in plists() - before if UUID.search(n))
+#                          login shell a test's pane runs when the pane is killed
+#                          before its shell cleans up.
+NOISE = re.compile(r"^(clang|com\.apple\.|xcrun_|\.DS_Store$|\.com\.apple\.|\.psub\.|cryptex[._]personali[sz]e)|\.lock$")
 
 
 def runner_variable():
@@ -223,137 +175,32 @@ def describe(entry, attributing):
     return lines
 
 
-def system_temp():
-    """The user's real temporary folder on macOS, which Foundation uses whatever TMPDIR says; None elsewhere.
-
-    FC_LEAK_SYSTEM_TEMP names a folder to use instead; the self-test points it
-    at a private scratch folder so a sibling lane's entries in the real one
-    cannot reach its cases (ov-824)."""
-    override = os.environ.get("FC_LEAK_SYSTEM_TEMP")
-    if override:
-        return os.path.realpath(override)
-    if sys.platform != "darwin":
-        return None
-    try:
-        import ctypes
-        import ctypes.util
-
-        libc = ctypes.CDLL(ctypes.util.find_library("c"))
-        buffer = ctypes.create_string_buffer(1024)
-        # _CS_DARWIN_USER_TEMP_DIR, which Python's os.confstr does not name.
-        if not libc.confstr(65537, buffer, len(buffer)):
-            return None
-        return os.path.realpath(buffer.value.decode())
-    except (OSError, AttributeError, UnicodeDecodeError):
-        return None
-
-
-def entries(folder):
-    try:
-        return set(os.listdir(folder))
-    except (OSError, TypeError):
-        return set()
-
-
-def new_system_entries(folder, before):
-    """Entries a test left in the system temp folder during the run: only UUID-named ones.
-
-    macOS's own daemons write there too while a run goes (cryptex
-    personalization, duetexpertd, more each OS release), so a deny-list never
-    converges (ov-724). Every scratch helper a test uses names its folder with a
-    UUID (`ScratchDirectory.make`, `ScratchDefaults.suite`), as the plist arm
-    already relies on, so that is what marks a test's leftover here."""
-    return sorted(n for n in entries(folder) - before if UUID.search(n) and not NOISE.search(n))
-
-
-def is_swift(command):
-    # The partition experiment launches Swift in child processes; snapshot
-    # system temp once around their union, not once per overlapping child.
-    return any(os.path.basename(word) in ("swift", "macos-test-partitions.py") for word in command)
-
-
-def is_strict():
-    """Whether a new system temp entry or plist fails the run, not just a note.
-
-    CI and FC_LEAK_STRICT=1 make it so. FC_LEAK_SHARED=1 says the Mac is shared
-    even though CI is set (scripts/lane-gate.py sets CI=true for the tests'
-    sake, and runs on a Mac where sibling lanes run Swift tests at the same
-    time, so their UUID-named leftovers land in the same folder, ov-802). An
-    explicit FC_LEAK_STRICT=1 still wins. The private TMPDIR arm is not
-    affected: nothing but this run can write there.
-    """
-    if os.environ.get("FC_LEAK_STRICT"):
-        return True
-    return bool(os.environ.get("CI")) and not os.environ.get("FC_LEAK_SHARED")
-
-
-def leaks(base, before, grace=GRACE_SECONDS, system=None, owners=None):
-    """(temp entries, new plists, whether the plists fail the run, new system temp entries) after `grace` seconds.
-
-    `system` is (folder, names before) for a Swift run on macOS, else None.
-    """
+def leaks(base, grace=GRACE_SECONDS, owners=None):
+    """What is left in `base` after `grace` seconds."""
     deadline = time.time() + grace
-    strict = is_strict()
     while True:
-        temp, prefs = left_in(base, owners), new_plists(before)
-        sys_new = new_system_entries(*system) if system else []
-        if not (temp or prefs or sys_new) or time.time() >= deadline:
-            return temp, prefs, strict, sys_new
+        temp = left_in(base, owners)
+        if not temp or time.time() >= deadline:
+            return temp
         time.sleep(0.25)
 
 
-def report(temp, prefs, sys_new=(), sys_folder="", attributing=False):
-    for title, names, where in (
-        ("temp entries", temp, "TMPDIR"),
-        ("temp entries", list(sys_new), f"{sys_folder} (the system temporary folder, which Swift uses instead of TMPDIR)"),
-        ("preference plists", prefs, preferences_dir()),
-    ):
-        if not names:
-            continue
-        print(f"test-leak-check: the run left {len(names)} {title} in {where}:", file=sys.stderr)
-        for name in names[:40]:
-            for line in describe(name, attributing) if isinstance(name, tuple) else [name]:
-                print(f"  {line}", file=sys.stderr)
-        if len(names) > 40:
-            print(f"  ... and {len(names) - 40} more", file=sys.stderr)
+def report(temp, attributing=False):
+    print(f"test-leak-check: the run left {len(temp)} temp entries in TMPDIR:", file=sys.stderr)
+    for name in temp[:40]:
+        for line in describe(name, attributing) if isinstance(name, tuple) else [name]:
+            print(f"  {line}", file=sys.stderr)
+    if len(temp) > 40:
+        print(f"  ... and {len(temp) - 40} more", file=sys.stderr)
     print(
-        "test-leak-check: a test must remove what it makes. Swift: a defaults suite from "
-        "`ScratchDefaults.suite(_:)`, a directory from `ScratchDirectory.make(_:)`. "
+        "test-leak-check: a test must remove what it makes. "
         "Rust: a directory from `farcooler_core::scratch::dir(_:)`.",
         file=sys.stderr,
     )
 
 
-SUITE = re.compile(r"\b(NS)?UserDefaults\s*(\.\s*init)?\s*\(\s*suiteName\b")
-
-
-def lint(root):
-    """Swift test files under `root` that make a defaults suite without ScratchDefaults.
-
-    The whole file is read, so a call broken over lines or written `.init(` is
-    seen; comments are blanked first, so a mention in one is not. `.claude` (other
-    lanes' worktrees) and build folders are skipped.
-    """
-    bad = []
-    for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in (".build", ".git", ".claude", "target", "node_modules", "DerivedData")]
-        if not any(p == "Tests" or p.endswith("Tests") for p in folder.split(os.sep)):
-            continue
-        for name in files:
-            if not name.endswith(".swift") or name == "ScratchDefaults.swift":
-                continue
-            path = os.path.join(folder, name)
-            with open(path, encoding="utf-8", errors="replace") as f:
-                text = f.read()
-            text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
-            text = re.sub(r"//[^\n]*", "", text)
-            for m in SUITE.finditer(text):
-                bad.append(f"{os.path.relpath(path, root)}:{text.count(chr(10), 0, m.start()) + 1}")
-    return bad
-
-
 TEMP_DIR = re.compile(r"\btemp_dir\s*\(\s*\)")
-RUST_SKIP = (".build", ".git", ".claude", "target", "node_modules", "DerivedData", "examples")
+RUST_SKIP = (".git", ".claude", "target", "node_modules", "examples")
 EXEMPT = "leak-exempt:"
 
 
@@ -403,13 +250,7 @@ def lint_rust(root):
 
 WIRING = (
     (".github/workflows/ci.yml", re.compile(r"test-leak-check\.py -- .*cargo (test|nextest run( --profile \S+)?) (?:--workspace|--no-fail-fast --archive-file)"), "the Rust workspace test"),
-    ("apps/macos/test.sh", re.compile(r"test-leak-check\.py -- swift test --package-path apps/shared/AgentKit"), "the AgentKit test"),
-    ("apps/macos/test.sh", re.compile(r'test-leak-check\.py -- .*swift test "\$@"'), "the Mac tests"),
-    # The nightly perf runs are `swift test` too (ov-724), each its own run.
-    (".github/workflows/nightly.yml", re.compile(r"test-leak-check\.py -- swift test --package-path apps/shared/AgentKit --filter AgentRowBudgetTests"), "the nightly AgentKit row budgets"),
-    (".github/workflows/nightly.yml", re.compile(r"test-leak-check\.py -- swift test --filter 'ConversationScrollTests"), "the nightly Mac scrolling test"),
-    (".github/workflows/nightly.yml", re.compile(r"test-leak-check\.py -- swift test --filter 'TranscriptJumpTests'"), "the nightly Mac scroll jumps test"),
-    (".github/workflows/nightly.yml", re.compile(r"test-leak-check\.py -- swift test --filter 'NativeStreamingStallTests'"), "the nightly Mac streaming test"),
+
 )
 
 
@@ -433,20 +274,14 @@ def wiring(root):
 def run_lint(root, check_wiring=False):
     for line in wiring(root) if check_wiring else []:
         print(line + " (ov-541)", file=sys.stderr)
-    bad = lint(root)
-    for place in bad:
-        print(f"{place}: `UserDefaults(suiteName:)` in a test; use `ScratchDefaults.suite(_:)`, which keeps it out of ~/Library/Preferences (ov-541)", file=sys.stderr)
     rust = lint_rust(root)
     for place in rust:
         print(f"{place}: `temp_dir()` in a Rust test; use `farcooler_core::scratch::dir(_)`, which is removed when the process ends, or say why with `// leak-exempt: <reason>` (ov-552)", file=sys.stderr)
-    return 1 if bad or rust or (check_wiring and wiring(root)) else 0
+    return 1 if rust or (check_wiring and wiring(root)) else 0
 
 
 def run(command, grace=GRACE_SECONDS):
     base = tempfile.mkdtemp(prefix="fcl-", dir="/tmp")
-    before = plists()
-    folder = system_temp() if is_swift(command) else None
-    system = (folder, entries(folder)) if folder and folder != os.path.realpath(base) else None
     # A trailing slash, as the system's own temporary directory has: code that
     # joins with `NSTemporaryDirectory() + "name"` relies on it.
     env = dict(os.environ, TMPDIR=base + os.sep)
@@ -467,30 +302,15 @@ def run(command, grace=GRACE_SECONDS):
         # CI nests the tmux checker here. Its lifetime pipe alone cannot
         # notice this outer wrapper dying while that checker is still alive.
         rc = process_guard.run(command, env=env, check_leaks=True).returncode
-        temp, prefs, strict, sys_new = leaks(base, before, grace, system, owners)
-        if sys_new and not strict:
-            print(
-                f"test-leak-check: note: {len(sys_new)} new entries appeared in {folder}, which another run on this Mac "
-                f"may have made (CI and FC_LEAK_STRICT=1 fail on them): {', '.join(sys_new[:3])}{' ...' if len(sys_new) > 3 else ''}",
-                file=sys.stderr,
-            )
-            sys_new = []
-        if prefs and not strict:
-            print(
-                f"test-leak-check: note: {len(prefs)} new plists appeared in {preferences_dir()}, "
-                f"which another run on this Mac may have made (CI and FC_LEAK_STRICT=1 fail on them): "
-                f"{', '.join(prefs[:3])}{' ...' if len(prefs) > 3 else ''}",
-                file=sys.stderr,
-            )
-            prefs = []
+        temp = leaks(base, grace, owners)
         # What it let pass as a tool's own scratch, so the next CI log shows
         # which of the NOISE patterns match anything and the broad ones
-        # (`swift-`, `clang`, `*.lock`) can be tightened to what they match.
+        # (`clang`, `*.lock`) can be tightened to what they match.
         passed = tool_scratch(base, owners)
         if passed:
             print(f"test-leak-check: note: ignored {len(passed)} entries as a build tool's scratch: {', '.join(passed[:40])}{' ...' if len(passed) > 40 else ''}")
-        if temp or prefs or sys_new:
-            report(temp, prefs, sys_new, folder, attributing=bool(own_folders(owners)))
+        if temp:
+            report(temp, attributing=bool(own_folders(owners)))
             if rc == 0:
                 # Last, so it is what a reader of a failed step sees: a FLAKY line above reads as the cause (ov-1517).
                 print(
@@ -499,7 +319,7 @@ def run(command, grace=GRACE_SECONDS):
                     file=sys.stderr,
                 )
             return rc or 1
-        print("test-leak-check: the run left nothing in TMPDIR or the preferences folder.")
+        print("test-leak-check: the run left nothing in TMPDIR.")
         return rc
     finally:
         shutil.rmtree(base, ignore_errors=True)
@@ -507,19 +327,9 @@ def run(command, grace=GRACE_SECONDS):
 
 
 def self_test():
-    """Show it red for each kind of leak and green for none, on a scratch preferences folder."""
+    """Show it red for each kind of leak and green for none."""
     scratch = tempfile.mkdtemp(prefix="fc-leak-selftest-")
-    prefs = os.path.join(scratch, "prefs")
-    os.mkdir(prefs)
-    os.environ["FC_LEAK_PREFERENCES"] = prefs
-    system_dir = os.path.join(scratch, "systemtmp")
-    os.mkdir(system_dir)
-    os.environ["FC_LEAK_SYSTEM_TEMP"] = system_dir
-    uuid = "0A1B2C3D-0000-4000-8000-000000000001"
     failures = []
-    if not is_swift([sys.executable, "/repo/scripts/macos-test-partitions.py", "--out", "/tmp/result"]):
-        failures.append("the partition runner must snapshot Swift's system temp folder")
-
     def case(name, script, expect_rc):
         rc = run([sys.executable, "-c", script], grace=0.5)
         if (rc != 0) != (expect_rc != 0):
@@ -592,33 +402,6 @@ def self_test():
          "import os; os.mkdir(os.path.join(os.environ['TMPDIR'],'farcooler-route-1'))", 1)
     case("a run that leaves a file of its own",
          "import os; open(os.path.join(os.environ['TMPDIR'],'ov519-1'),'w').close()", 1)
-    plist = os.path.join(prefs, "ov113-" + uuid + ".plist")
-    leave = f"open({plist!r},'w').close()"
-    ci = os.environ.pop("CI", None)
-    strict = os.environ.pop("FC_LEAK_STRICT", None)
-    shared = os.environ.pop("FC_LEAK_SHARED", None)
-    case("a new UUID plist, on a Mac others share", leave, 0)
-    os.remove(plist)
-    os.environ["FC_LEAK_STRICT"] = "1"
-    case("a new UUID plist, strict", leave, 1)
-    case("a run that makes a UUID plist and removes it", "import os; " + leave + f"; os.remove({plist!r})", 0)
-    case("a run that touches a plist with no UUID",
-         f"open({os.path.join(prefs, 'com.example.app.plist')!r},'w').close()", 0)
-    del os.environ["FC_LEAK_STRICT"]
-    os.environ["CI"] = "1"
-    case("a new UUID plist, on CI", leave, 1)
-    os.remove(plist)
-    os.environ["FC_LEAK_SHARED"] = "1"
-    case("a new UUID plist, on CI but a shared Mac", leave, 0)
-    os.remove(plist)
-    os.environ["FC_LEAK_STRICT"] = "1"
-    case("a new UUID plist, shared Mac but strict asked for", leave, 1)
-    os.remove(plist)
-    del os.environ["FC_LEAK_STRICT"], os.environ["FC_LEAK_SHARED"]
-    del os.environ["CI"]
-    for key, value in (("CI", ci), ("FC_LEAK_STRICT", strict), ("FC_LEAK_SHARED", shared)):
-        if value is not None:
-            os.environ[key] = value
     # gh's device id no longer gets a pass (ov-552): a test daemon's gh is inert
     # (`gh_inert.rs`), so a `.tmp` directory holding it is a leak like any other.
     case("gh's state in a recreated .tmp directory",
@@ -637,8 +420,7 @@ def self_test():
         failures.append(f"a leftover's contents and times are reported: {shown!r}")
     # A runner's own tmux config (ov-1091). The runner and its engine agents
     # write `farcooler-<install>.tmux.conf` into the TMPDIR they were started
-    # with, which is never the private one a run gets: the Swift arm below
-    # shows one appearing in the system temp folder mid-run is not counted.
+    # with, which is never the private one a run gets.
     # The same file left in the run's TMPDIR, by a test or by a CLI a test
     # started, still fails it.
     conf = "farcooler-01a00995fd2f7f238b65ac553bd23298.tmux.conf"
@@ -650,98 +432,14 @@ def self_test():
     if run([sys.executable, "-c", "raise SystemExit(3)"], grace=0.5) != 3:
         failures.append("a failing command's exit status was lost")
 
-    # Foundation's temporary folder is not TMPDIR on macOS (ov-724): a `swift`
-    # command that leaves an entry there fails, and one that removes it does not.
-    folder = system_temp()
-    if sys.platform == "darwin" and not folder:
-        failures.append("the system temporary folder could not be found on macOS, so the Swift arm is untested")
-    if folder:
-        fake = os.path.join(scratch, "bin")
-        os.makedirs(fake)
-        leftover = os.path.join(folder, f"fc-leak-selftest-{_uuid.uuid4()}")
-        daemon = os.path.join(folder, f"fc-leak-daemon-{os.getpid()}")
-        runner_conf = os.path.join(folder, conf)
-        for name, body, want in (
-            ("a Swift run that leaves a folder in the system temp folder", f"mkdir {leftover}", 1),
-            ("a Swift run that removes what it made there", f"mkdir {leftover} && rmdir {leftover}", 0),
-            ("a system daemon's entry with no UUID in the system temp folder", f"mkdir {daemon}", 0),
-            ("a runner's tmux config appearing in the system temp folder mid-run, strict", f"touch {runner_conf}", 0),
-        ):
-            with open(os.path.join(fake, "swift"), "w") as f:
-                f.write("#!/bin/sh\n" + body + "\n")
-            os.chmod(os.path.join(fake, "swift"), 0o755)
-            os.environ["FC_LEAK_STRICT"] = "1"
-            rc = run([os.path.join(fake, "swift"), "test"], grace=0.5)
-            del os.environ["FC_LEAK_STRICT"]
-            if (rc != 0) != bool(want):
-                failures.append(f"{name}: exit {rc}, wanted {'non-zero' if want else 'zero'}")
-            shutil.rmtree(leftover, ignore_errors=True)
-            shutil.rmtree(daemon, ignore_errors=True)
-            if os.path.exists(runner_conf):
-                os.remove(runner_conf)
-        # Off CI and not strict, a shared Mac only gets a note.
-        with open(os.path.join(fake, "swift"), "w") as f:
-            f.write(f"#!/bin/sh\nmkdir {leftover}\n")
-        saved = {k: os.environ.pop(k, None) for k in ("CI", "FC_LEAK_STRICT")}
-        rc = run([os.path.join(fake, "swift"), "test"], grace=0.5)
-        for k, v in saved.items():
-            if v is not None:
-                os.environ[k] = v
-        shutil.rmtree(leftover, ignore_errors=True)
-        if rc != 0:
-            failures.append("a Swift run's new system temp entry failed a shared Mac's run")
-        # CI=true with FC_LEAK_SHARED=1 (lane-gate on a busy Mac) is also a note,
-        # and FC_LEAK_STRICT=1 on top of it fails again.
-        for strict_on, want in ((False, 0), (True, 1)):
-            env_set = {"CI": "true", "FC_LEAK_SHARED": "1", **({"FC_LEAK_STRICT": "1"} if strict_on else {})}
-            os.environ.update(env_set)
-            rc = run([os.path.join(fake, "swift"), "test"], grace=0.5)
-            for k in env_set:
-                del os.environ[k]
-            shutil.rmtree(leftover, ignore_errors=True)
-            if (rc != 0) != bool(want):
-                failures.append(f"CI with FC_LEAK_SHARED{' and FC_LEAK_STRICT' if strict_on else ''}: exit {rc}, wanted {'non-zero' if want else 'zero'}")
-        for k, v in saved.items():
-            if v is not None:
-                os.environ[k] = v
-
-    tree = os.path.join(scratch, "tree", "Tests", "XTests")
-    os.makedirs(tree)
-    with open(os.path.join(tree, "A.swift"), "w") as f:
-        f.write('let d = ScratchDefaults.suite("a")\n')
-    if run_lint(os.path.join(scratch, "tree")) != 0:
-        failures.append("the lint flagged a test that uses ScratchDefaults")
-    with open(os.path.join(tree, "B.swift"), "w") as f:
-        f.write('let d = UserDefaults(suiteName: "b")\n')
-    if run_lint(os.path.join(scratch, "tree")) == 0:
-        failures.append("the lint missed a test that makes its own suite")
-
-    for bypass in ('let d = UserDefaults.init(suiteName: "b")', 'let d = UserDefaults (\n    suiteName: "b")',
-                   'let d = NSUserDefaults(suiteName: "b")'):
-        with open(os.path.join(tree, "B.swift"), "w") as f:
-            f.write(bypass + "\n")
-        if run_lint(os.path.join(scratch, "tree")) == 0:
-            failures.append(f"the lint missed {bypass!r}")
-    with open(os.path.join(tree, "B.swift"), "w") as f:
-        f.write('// never UserDefaults(suiteName: "x") here\nlet d = 1\n')
-    if run_lint(os.path.join(scratch, "tree")) != 0:
-        failures.append("the lint flagged a comment")
     # The wiring: a tree with none of the wrapped runs is red, and so is a tree
     # where one line lost the wrapper.
+    os.makedirs(os.path.join(scratch, "tree"))
     if not wiring(os.path.join(scratch, "tree")):
         failures.append("the wiring check passed a tree with no wrapped runs")
     # A wrapped run that is only a comment is no run, and a profile is fine.
     wired = os.path.join(scratch, "wired")
     os.makedirs(os.path.join(wired, ".github", "workflows"))
-    os.makedirs(os.path.join(wired, "apps", "macos"))
-    with open(os.path.join(wired, "apps", "macos", "test.sh"), "w") as f:
-        f.write("./scripts/test-leak-check.py -- swift test --package-path apps/shared/AgentKit\n"
-                './scripts/test-leak-check.py -- swift test "$@"\n')
-    with open(os.path.join(wired, ".github", "workflows", "nightly.yml"), "w") as f:
-        f.write("test-leak-check.py -- swift test --package-path apps/shared/AgentKit --filter AgentRowBudgetTests\n"
-                "test-leak-check.py -- swift test --filter 'ConversationScrollTests/(a|b)'\n"
-                "test-leak-check.py -- swift test --filter 'TranscriptJumpTests'\n"
-                "test-leak-check.py -- swift test --filter 'NativeStreamingStallTests'\n")
     for body, red in (
         ("      # - run: ./scripts/test-leak-check.py -- cargo nextest run --workspace\n", True),
         ("      - run: ./scripts/test-leak-check.py -- cargo nextest run --profile ci --workspace\n", False),
