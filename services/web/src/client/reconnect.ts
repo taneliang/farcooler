@@ -236,6 +236,11 @@ export class Reconnector<R extends Linked, C> {
   private left = false
   /// An ICE restart under way.
   private resuming = false
+  /// Until when restarts refused for want of a path are tried again; a page
+  /// that comes back (`recheck` with `moved`) moves it on.
+  private restartUntil = 0
+  /// Ends the wait before the next restart early.
+  private nudge: (() => void) | null = null
   /// Each run of tries by itself has a number; a click or a stop ends one.
   private tries = 0
 
@@ -355,6 +360,7 @@ export class Reconnector<R extends Linked, C> {
     if (generation !== this.generation || this.resuming || this.stopped || this.signedOut || !runner || !conn) return
     this.resuming = true
     const at = this.deps.now()
+    this.restartUntil = at + RESTART_FOR_MS
     runner.hold(true)
     this.set({ kind: 'resuming' })
     let word: string | null = null
@@ -368,9 +374,14 @@ export class Reconnector<R extends Linked, C> {
       if (generation !== this.generation) return void (this.resuming = false)
       if (word === null && !(await this.heard(generation, conn))) word = 'silence'
       if (generation !== this.generation) return void (this.resuming = false)
-      if (word === null || UNMOVABLE.has(word) || FINAL.has(word) || this.deps.now() - at >= RESTART_FOR_MS) break
+      if (word === null || UNMOVABLE.has(word) || FINAL.has(word) || this.deps.now() >= this.restartUntil) break
       this.deps.log(restartLine(this.deps.now() - at, word))
-      await this.deps.wait(RESTART_GAPS_MS[Math.min(n, RESTART_GAPS_MS.length - 1)]!)
+      const gap = RESTART_GAPS_MS[Math.min(n, RESTART_GAPS_MS.length - 1)]!
+      await new Promise<void>(go => {
+        this.nudge = go
+        void this.deps.wait(gap).then(go)
+      })
+      this.nudge = null
       if (generation !== this.generation) return void (this.resuming = false)
     }
     this.resuming = false
@@ -384,13 +395,14 @@ export class Reconnector<R extends Linked, C> {
   /// Whether anything arrives over `conn` within `HEARD_WAIT_MS` of now: the
   /// wasm client's probes, still sent while held, or their answers. Not
   /// `check`, which ends the link itself on a runner slower than its
-  /// allowance.
+  /// allowance. The wait is counted in looks, not read off the clock: a page
+  /// frozen while it waits (the phone locked again) comes back to a clock
+  /// that jumped, and is still owed its looks.
   private async heard(generation: number, conn: C): Promise<boolean> {
     const back = this.deps.now()
-    while (generation === this.generation) {
-      const since = this.deps.now() - back
-      if (this.deps.quiet(conn) <= since) return true
-      if (since >= HEARD_WAIT_MS) return false
+    for (let looked = 0; generation === this.generation; looked += HEARD_LOOK_MS) {
+      if (this.deps.quiet(conn) <= this.deps.now() - back) return true
+      if (looked >= HEARD_WAIT_MS) return false
       await this.deps.wait(HEARD_LOOK_MS)
     }
     return false
@@ -484,6 +496,12 @@ export class Reconnector<R extends Linked, C> {
   /// is moved at once rather than asked.
   async recheck(moved = false): Promise<void> {
     if (this.stopped) return
+    // Back while restarts wait for a path: the network may be back too, so
+    // try now, and give the tries their whole time again from here.
+    if (this.resuming && moved) {
+      this.restartUntil = this.deps.now() + RESTART_FOR_MS
+      return void this.nudge?.()
+    }
     const view = this.view
     // Back from leaving, or from tries that gave up: try again by itself.
     // Tries that stopped for the passkey would only stop there again.

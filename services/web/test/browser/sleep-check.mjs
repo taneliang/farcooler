@@ -39,7 +39,10 @@
 //   the lock-* cases, which need --turnsrv): the session is relayed, the TURN
 //   server under it is stopped and another started, and the sleep is waited
 //   out for real (LOCK_REAL_MS) so the runner's ICE fails, while the page's
-//   clock jumps the case's time. The stand-in runner holds a connection whose
+//   clock jumps the case's time. The page is offline meanwhile, as a locked
+//   phone between networks is: a headless engine runs a frozen page's
+//   network callbacks, and without this the page would move the connection
+//   in its sleep. The stand-in runner holds a connection whose
 //   ICE failed for STAND_IN_GRACE_MS, as crates/rtc's door holds one for
 //   `GRACE`. The page must move the same connection with an ICE restart: no
 //   new session, no passkey.
@@ -220,8 +223,8 @@ const CASES = [
   { name: 'bg-10min-alive', ms: T10, dead: false },
   { name: 'bg-10min-dead', ms: T10, dead: true },
   { name: 'lid-10min', ms: T10, dead: true, offline: true },
-  { name: 'lock-40s-new-network', ms: LOCK_REAL_MS, lock: true },
-  { name: 'lock-10min-new-network', ms: T10, lock: true },
+  { name: 'lock-40s-new-network', ms: LOCK_REAL_MS, lock: true, offline: true },
+  { name: 'lock-10min-new-network', ms: T10, lock: true, offline: true },
 ]
 
 const setVisible = (page, visible) =>
@@ -360,7 +363,7 @@ async function runCase(engine, s, c, n) {
 /// keystroke the runner gets.
 async function lockResult(page, c, n, out, woke, seen, touches, said) {
   const fail = detail => ({ ...out, result: 'lost the pane', detail })
-  if (!out.runnerHeld) return fail('the runner end never gave up on the page, so nothing was held: the case tested nothing')
+  if (!out.runnerHeld) return fail(`the runner end never gave up on the page, so nothing was held: the case tested nothing (the stand-in saw ${JSON.stringify(rtc.seen)})`)
   const until = Date.now() + SELF_WITHIN_MS
   let after = await state(page)
   let noticed = null

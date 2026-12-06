@@ -64,6 +64,13 @@ interface Options {
   restartFails?: () => string | null
   /// Nothing arrives over a connection once it is restarted.
   silentAfterRestart?: boolean
+  /// Waits are left pending for the test to end (`t.release`), as a frozen
+  /// page's timers are.
+  heldWaits?: boolean
+  /// The first wait moves the clock this far, as a page frozen through it.
+  frozenFor?: number
+  /// Something arrives over a restarted connection only after this many waits.
+  heardAfterWaits?: number
 }
 
 function rig(options: Options = {}) {
@@ -78,6 +85,7 @@ function rig(options: Options = {}) {
   /// Tunnels whose ICE has no path now.
   const pathless = new Set<string>()
   const waits: number[] = []
+  const pending: (() => void)[] = []
   const deps: Deps<Runner, string> = {
     dial: async () => {
       const n = ++dials
@@ -103,11 +111,18 @@ function rig(options: Options = {}) {
     },
     watch: (conn, trouble) => void troubles.set(conn, trouble),
     connected: conn => !pathless.has(conn),
-    quiet: conn => (options.silentAfterRestart && t.log.includes(`restart ${conn}`) ? Infinity : 0),
-    // Time moves by the wait, and nothing waits for it.
-    wait: async ms => {
+    quiet: conn => {
+      if (options.silentAfterRestart && t.log.includes(`restart ${conn}`)) return Infinity
+      if (options.heardAfterWaits !== undefined && waits.length < options.heardAfterWaits) return Infinity
+      return 0
+    },
+    // Time moves by the wait, and nothing waits for it, unless the test
+    // holds it.
+    wait: ms => {
       waits.push(ms)
-      clock += ms
+      clock += waits.length === 1 && options.frozenFor ? options.frozenFor : ms
+      if (!options.heldWaits) return Promise.resolve()
+      return new Promise<void>(go => pending.push(go))
     },
     resume: async r => void log.push(`resume on ${r.conn}`),
     show: v => void views.push(v),
@@ -123,6 +138,8 @@ function rig(options: Options = {}) {
     runners,
     waits,
     pathless,
+    /// End every wait held so far.
+    release: () => pending.splice(0).forEach(go => go()),
     /// ICE lost its path under `conn`.
     trouble: (conn: string) => troubles.get(conn)!(),
     at: (ms: number) => void (clock = ms),
@@ -212,6 +229,41 @@ describe('a network change (ov-1653)', () => {
     expect(tried * 1200 + t.waits.slice(0, tried - 1).reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(RESTART_FOR_MS)
     expect(t.ended()).toEqual(['far cooler: link ended cause=restart-failed idle_ms=3100'])
     expect(t.link.current?.conn).toBe('tunnel 1')
+  })
+
+  it('still gives a restarted connection its looks when the page froze while it waited', async () => {
+    // The phone locked again during the check: its first wait came back ten
+    // minutes on. Read off the clock, the check would already be over.
+    const t = rig({ frozenFor: 600_000, heardAfterWaits: 3 })
+    const first = await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    expect(t.lines.at(-1)).toMatch(/^far cooler: link restarted ms=/)
+    expect(t.link.current).toBe(first)
+    expect(t.ended()).toEqual([])
+  })
+
+  it('tries again at once, with its whole time again, when the page comes back while restarts wait for a path', async () => {
+    let word: string | null = 'no_path'
+    const t = rig({ restartFails: () => word, heldWaits: true })
+    const first = await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    expect(t.log.filter(l => l.startsWith('restart'))).toHaveLength(1)
+    // Locked past the tries' time, then woken: still no path at first.
+    t.at(10 * 60_000)
+    await t.link.recheck(true)
+    await t.settle()
+    expect(t.log.filter(l => l.startsWith('restart'))).toHaveLength(2)
+    expect(t.link.current).toBe(first)
+    // The network comes: the next try moves it, with no new connection.
+    word = null
+    t.release()
+    await t.settle()
+    expect(t.log.filter(l => l.startsWith('restart'))).toHaveLength(3)
+    expect(t.lines.at(-1)).toMatch(/^far cooler: link restarted ms=/)
+    expect(t.link.current).toBe(first)
+    expect(t.log.filter(l => l.startsWith('dial'))).toEqual([])
   })
 
   it('moves a connection the tab comes back to after a sleep, even one whose ICE still says connected', async () => {

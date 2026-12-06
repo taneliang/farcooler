@@ -115,6 +115,7 @@ function standInPage() {
       let held = null
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState
+        globalThis.standInSaw(`state ${state}`)
         if (state === 'connected' && held) {
           clearTimeout(held)
           held = null
@@ -177,7 +178,8 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
   /// Every signaling call and offer, for a walk to count; `restarts` are the
   /// offers that name an earlier session (ov-1653).
   /// `held` and `unheld` count the stand-in's connections whose ICE failed,
-  /// and those a restart brought back.
+  /// and those a restart brought back; `state <name>` each connection state
+  /// it saw.
   const seen = { opens: 0, offers: 0, restarts: 0, held: 0, unheld: 0 }
 
   const server = createServer((_, response) => response.writeHead(404).end())
@@ -237,7 +239,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
         const ws = runners.get(name)?.client
         if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
       })
-      await page.exposeFunction('standInSaw', what => void (seen[what] += 1))
+      await page.exposeFunction('standInSaw', what => void (seen[what] = (seen[what] ?? 0) + 1))
       await page.evaluate(standInPage)
       return { browser, page }
     })()
