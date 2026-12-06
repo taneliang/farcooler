@@ -151,10 +151,12 @@ class WebTab:
         self.done.set()
         self.thread.join()
 
-    def open_since(self, t, seconds=2):
-        """Whether a session that began after `t` has been open `seconds`."""
+    def connected(self, since):
+        """Whether a session is connected now, and has been since `since`. A relay waits at most 10 s for a runner
+        and then exits, so one open longer than that is connected; and one connected to a runner that has since
+        exited would have ended with it."""
         now = time.monotonic()
-        return any(began > t and (ended or now) - began >= seconds for began, ended, _, _ in self.sessions)
+        return any(ended is None and now - began >= 11 and now > since for began, ended, _, _ in self.sessions)
 
     def summary(self):
         refused = [s for s in self.sessions if s[2] not in (None, 0, -signal.SIGTERM)]
@@ -501,7 +503,7 @@ def rehearse(source, profile, temp, home, feed, app_runs_this_build=False):
 
         log("PHASE 5: the same Mac then moves with a good build, with a web tab open on the runner")
         tab = WebTab(new_cli.with_name("farcoolerd-canary"), env).__enter__()
-        wait("the web tab to reach the old runner", lambda: tab.open_since(0), 20)
+        wait("the web tab to reach the old runner", lambda: tab.connected(0), 30)
         log(f"Web tab open on the old runner (pid {before})")
         with Watch(endpoint) as watch:
             moving = time.monotonic()
@@ -513,7 +515,7 @@ def rehearse(source, profile, temp, home, feed, app_runs_this_build=False):
         assert new and peer_pid(endpoint) == new and not loaded(app_job)
         log(f"DOWNTIME, successful move: {watch.outage(before):.1f}s; {job} pid {new} answers")
         log(f"The move took {moved - moving:.1f}s with the web tab reconnecting")
-        wait("the web tab to reach the new runner", lambda: tab.open_since(moved), 30)
+        wait("the web tab to reach the new runner", lambda: tab.connected(moved), 30)
         assert job_pid(job) == new and peer_pid(endpoint) == new, "the tab's relay started a runner of its own"
         log(f"WEB TAB back on the new runner (pid {new}): {tab.summary()}")
         assert (runtime / "install-id").read_text().strip() == install_id
@@ -546,7 +548,7 @@ def rehearse(source, profile, temp, home, feed, app_runs_this_build=False):
         assert release_build(release_root / "current") == 900003
         log(f"DOWNTIME, runner update: {watch.outage(new):.1f}s; {job} pid {updated} (was {new}) answers")
         log(f"The update took {updated_at - updating:.1f}s with the web tab reconnecting")
-        wait("the web tab to reach the updated runner", lambda: tab.open_since(updated_at), 30)
+        wait("the web tab to reach the updated runner", lambda: tab.connected(updated_at), 30)
         assert job_pid(job) == updated and peer_pid(endpoint) == updated, "the tab's relay started a runner of its own"
         tab.__exit__()
         log(f"WEB TAB back on the updated runner (pid {updated}): {tab.summary()}")
