@@ -51,7 +51,10 @@ import time
 
 GRACE_SECONDS = 8
 # What a tool leaves in a TMPDIR of its own: not a test's. Each entry, and why:
-#   clang                  the clang driver's scratch files.
+#   TemporaryDirectory.*   SwiftPM's scratch folders. The Mac app is gone, but the
+#                          daemon's build-cleanup test still runs a real
+#                          `swift build` to make the outputs it reclaims.
+#   swift-, clang          the Swift and clang drivers' scratch files.
 #   com.apple.*, .com.apple.*, xcrun_   Apple tools' (xcrun, system services).
 #   .DS_Store              Finder.
 #   cryptex.personalize.*, cryptex_personalized_manifest.*   macOS's own
@@ -62,7 +65,7 @@ GRACE_SECONDS = 8
 #   .psub.*                fish's `psub` (process substitution) files, from the
 #                          login shell a test's pane runs when the pane is killed
 #                          before its shell cleans up.
-NOISE = re.compile(r"^(clang|com\.apple\.|xcrun_|\.DS_Store$|\.com\.apple\.|\.psub\.|cryptex[._]personali[sz]e)|\.lock$")
+NOISE = re.compile(r"^(TemporaryDirectory\.|swift-|clang|com\.apple\.|xcrun_|\.DS_Store$|\.com\.apple\.|\.psub\.|cryptex[._]personali[sz]e)|\.lock$")
 
 
 def runner_variable():
@@ -334,6 +337,14 @@ def self_test():
         rc = run([sys.executable, "-c", script], grace=0.5)
         if (rc != 0) != (expect_rc != 0):
             failures.append(f"{name}: exit {rc}, wanted {'non-zero' if expect_rc else 'zero'}")
+
+    # SwiftPM's scratch is a build tool's, not a test's: the daemon's cleanup
+    # test runs a real `swift build` (ov-1547 dropped this and the gate went red).
+    for name in ("TemporaryDirectory.Pq6Z5A", "swift-frontend-1", "clang-module-cache"):
+        if not NOISE.search(name):
+            failures.append(f"{name} must count as a build tool's scratch")
+    if NOISE.search("TemporaryDirectoryish") or NOISE.search("my-swift-test"):
+        failures.append("the SwiftPM noise patterns must not swallow a test's own names")
 
     # The failure says when the leftovers are its only cause, and never when the command failed too (ov-1517).
     leave_file = "import os; open(os.path.join(os.environ['TMPDIR'],'ov1517'),'w').close()"
