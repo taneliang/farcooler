@@ -149,6 +149,7 @@ SCRIPT_USERS = {
     'scripts/icon-label.swift': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/icon-test.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/install-git-hooks.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/install-linux-runner.sh': None,  # Full: shipped installer and updater trust root, include_str!'d by standalone_linux.rs so a Rust build input; retain conservative fallback.
     'scripts/install-mac-runner.sh': None,  # Full: shipped installer and updater trust root; retain conservative fallback.
     'scripts/landing-benchmark-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
     'scripts/landing-benchmark.py': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -162,6 +163,7 @@ SCRIPT_USERS = {
     'scripts/lint-gate.sh': {'wire'},  # Workflow lint check runs this wrapper; its lint scripts are wire users.
     'scripts/local-web.sh': None,  # Full: one-command local core install (ov-1471); no gate job executes it, so retain conservative fallback.
     'scripts/linux-runner-package-test.py': None,  # Full: Linux runner feed verifier run by ci.yml and canary.yml; retain conservative fallback.
+    'scripts/linux-runner-systemd-test.sh': None,  # Full: run only by ci.yml linux-runner (real systemd, sudo), which no gate job runs; retain conservative fallback.
     'scripts/mac-capture-stop-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
     'scripts/mac-capture.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/mac-runner-first-move-rehearsal.py': None,  # Full: manual real-launchd rehearsal of the installer; no gate job executes it, so retain conservative fallback.
