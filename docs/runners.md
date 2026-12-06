@@ -334,8 +334,8 @@ file is, is in `reports/ov-1661.md`.
    - from `workflow/`: `receipts/`, `landing.git`, every `output-wf1-*` and
      every `base-wf1:*`;
    - the newest `farcooler.db.bak-v*`, as a fallback;
-   - to keep the runner's place in your account, `runner-key`, `push.json` and
-     `tailcat.key` too (see step 7).
+   - to keep the runner's place in your account, `runner-key` and `push.json`
+     too (see step 7).
 
    Don't copy sockets, `*.lock` files, hook settings, `farcooler-plugin/` or
    `tmux.conf`: the new runner writes its own. Copy
@@ -385,8 +385,8 @@ file is, is in `reports/ov-1661.md`.
 7. **Set up what belongs to the machine.** Devices pin the old machine's SSH
    host key, so add the runner again on each one: Add Runner in the browser,
    then `farcooler-canary join` here. For the relay, either keep the copied
-   `runner-key`, `push.json` and `tailcat.key` (the relay sees the same
-   runner; the old one must never start again) or leave them out and run
+   `runner-key` and `push.json` (the relay sees the same runner; the old one
+   must never start again) or leave them out and run
    `farcooler-canary runner connect --claim`. Sign in again where the old
    machine kept credentials in its keychain: run `claude` once, `gh auth
    login`, and have each member with their own Claude login sign in. Start

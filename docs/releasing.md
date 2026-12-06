@@ -235,9 +235,7 @@ where before it stopped at the container.
   release in CI. Ubuntu packages neither name, and packages nothing at all for
   aarch64.
 
-No release build needs Go. The tunnel that did, a Go library linked into the
-Mac's daemon and run as a helper process on Linux, was deleted in ov-1538 once
-browsers reached runners over WebRTC (`reports/ov-1502/report.md`).
+No release build needs Go.
 
 ## Updating a Mac that already has one
 

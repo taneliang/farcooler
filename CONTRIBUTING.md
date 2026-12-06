@@ -87,9 +87,9 @@ open "apps/macos/build/Far Cooler Local.app"
 
 `swift build` alone produces a bare executable that can't take keyboard focus;
 the script assembles a real bundle, with the CLI and the daemon it ships
-inside. It needs Go, for the tunnel the bundled daemon links. A build on your
-own machine is the `local` channel, so it's `Far Cooler Local.app`, and it
-installs beside a canary or stable app rather than over it.
+inside. A build on your own machine is the `local` channel, so it's
+`Far Cooler Local.app`, and it installs beside a canary or stable app rather
+than over it.
 
 ### Engine builders
 
@@ -243,8 +243,8 @@ covers the combined diff of every folded ticket even if `origin/main` moves.
 An explicit `--base` overrides it. CI's path families are the minimum coverage;
 shared inputs and unclassified paths select everything. Docs and reports under
 `docs/`, `reports/` and `.claude/agent/reports/` run only the cheap checks, without
-queuing a build. Tunnel and site run for every non-doc change in both CI and
-the landing gate; CI uses the shared `non_docs` output to skip them only for
+queuing a build. Site runs for every non-doc change in both CI and the landing
+gate; CI uses the shared `non_docs` output to skip it only for
 docs/report-only diffs. Rust changes print the ov-1116 reverse crate closure when
 metadata is available, while retaining CI's full Rust suites, feature checks and
 doctests: the shadow selector's skips remain disabled.
@@ -280,7 +280,7 @@ doc comment check on every commit. A doc comment you moved on purpose takes a
   rule that runtime state is derived from tmux and never stored.
 - [`docs/workspaces.md`](docs/workspaces.md): workspaces, the orchestrator and
   the board, as every surface draws them.
-- [`docs/runners.md`](docs/runners.md): runners, SSH and the tunnel.
+- [`docs/runners.md`](docs/runners.md): runners, SSH and WebRTC.
 - [`docs/releasing.md`](docs/releasing.md): versions, channels, CI and
   updates.
 - [`docs/adapters.md`](docs/adapters.md): how a runner recognizes an agent.
