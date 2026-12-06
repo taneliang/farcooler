@@ -1542,17 +1542,24 @@ async function remoteWorkday({ context, page, passkeys }) {
   }
   console.log('workday: the native input pipe took over and the browser kept its draft read-only')
 
+  // A dropped SSH session comes back by itself (ov-1653): the page dials and
+  // signs in again with no click, so it may say Reconnecting only briefly.
+  // Every word the runner line shows is kept, so a passing Reconnecting is
+  // seen and a Disconnected (Reconnect asked for) fails the walk.
+  await page.evaluate(() => {
+    const health = document.getElementById('runner-health')
+    globalThis.__healthSeen = []
+    new MutationObserver(() => globalThis.__healthSeen.push(health.textContent)).observe(health, { childList: true, characterData: true, subtree: true })
+  })
   for (const socket of second.sockets) socket.destroy()
-  await page.locator('#runner-health').filter({ hasText: /^Disconnected$/ }).waitFor(wait)
-  await writerStatus(page).waitFor({ state: 'hidden', ...wait })
-  await page.locator(LIVE).waitFor({ state: 'detached', ...wait })
-  await page.locator('.chat-host[data-attached]').first().waitFor({ state: 'detached', ...wait })
-  await page.getByRole('button', { name: 'Reconnect', exact: true }).click()
+  await page.waitForFunction(() => globalThis.__healthSeen.some(word => /^Reconnecting|^Disconnected$/.test(word)), null, wait)
   await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+  const seen = await page.evaluate(() => globalThis.__healthSeen)
+  assert(!seen.includes('Disconnected'), `the page asked for Reconnect after a dropped session: ${seen.join(' → ')}`)
   await page.waitForSelector(LIVE, wait)
   assert(page.url() === terminalUrl, 'reconnect retained the selected terminal')
   await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
-  console.log('workday: competing connection was read-only and the selected pane survived reconnect')
+  console.log('workday: competing connection was read-only, and the selected pane came back by itself after its session dropped')
 
   await page.locator('#bar-count').filter({ hasText: /need(s)? your attention/ }).waitFor(wait)
   await page.locator('#bar-count').click()

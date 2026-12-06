@@ -390,6 +390,19 @@ describe('a connection that is lost', () => {
     expect(t.last()).toEqual({ kind: 'up' })
   })
 
+  it('stops at once when the local bridge is gone, with its word (ov-1653)', async () => {
+    // `farcooler web` serves the page from its own port, and a new run takes
+    // a new one: a page whose bridge refuses it can't be mended by a retry.
+    let refuse: string | null = null
+    const t = rig({ connectFails: () => refuse })
+    const first = await t.link.open('tunnel 0')
+    refuse = 'core_offline'
+    first.onLost()
+    await t.settle()
+    expect(t.last()).toEqual({ kind: 'failed', word: 'core_offline' })
+    expect(t.waits).toEqual([])
+  })
+
   it('ignores news from a connection it already replaced', async () => {
     const t = rig()
     const first = await t.link.open('tunnel 0')

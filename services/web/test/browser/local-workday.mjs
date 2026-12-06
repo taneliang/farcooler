@@ -388,7 +388,8 @@ async function workday() {
     const oldPort = bridge.port
     // Killed, so its run never ends: the next run must end it.
     await bridge.stop('SIGKILL')
-    await page.locator('#runner-health').filter({ hasText: /^Disconnected$/ }).waitFor(wait)
+    // No retry can bring this run back (ov-1653): the page stops trying at once.
+    await page.locator('#runner-health').filter({ hasText: /^Unavailable$/ }).waitFor(wait)
     await page.locator(LIVE).waitFor({ state: 'detached', ...wait })
 
     const squatter = await squat(oldPort)

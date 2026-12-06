@@ -145,8 +145,11 @@ const UNMOVABLE = new Set(['no_session', 'closed', 'silence'])
 export const RETRY_GAPS_MS = [0, 2_000, 5_000, 10_000, 15_000]
 
 /// Failure words no try by itself can mend: the runner refused this browser,
-/// or its key changed. Reconnect is offered at once, with the word.
-const FINAL = new Set(['host_key_changed', 'host_key_unknown', 'key_rejected', 'not_enrolled', 'signed_out', 'device_unlisted'])
+/// or its key changed, or (`core_offline`) the `farcooler web` run that
+/// served this page is gone: a new run serves on a port of its own, so this
+/// page's never comes back (local.ts). Reconnect is offered at once, with the
+/// word.
+const FINAL = new Set(['host_key_changed', 'host_key_unknown', 'key_rejected', 'not_enrolled', 'signed_out', 'device_unlisted', 'core_offline'])
 
 /// The one line a restart's outcome is logged as: how long it took and, when
 /// it failed, why.
