@@ -54,6 +54,7 @@ SCRIPT_USERS = {
     'scripts/build-tunnel-helper.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/canary-baseline-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/canary-baseline.sh': {'wire'},  # wire canary-baseline-test.sh invokes it, loading proto-lint; live stamping is release automation.
+    'scripts/canary-gate.py': {'wire'},  # ci.yml wire runs its self-test; the live gate is release automation reading CI status, not a platform build.
     'scripts/canary-plan.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/canary-shipped.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/capability-names.py': None,  # Full: transitive gate users not established; retain conservative fallback.
