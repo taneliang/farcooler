@@ -103,6 +103,7 @@ export function openWire(url: string, token: string, make: (url: string, protoco
     const queue: Uint8Array[] = []
     let waiting: ((bytes: Uint8Array | null) => void) | null = null
     let over = false
+    let heardAt = Date.now()
     const conn: RunnerConn = {
       read() {
         const next = queue.shift()
@@ -115,10 +116,19 @@ export function openWire(url: string, token: string, make: (url: string, protoco
       close() {
         socket.close()
       },
-      // Loopback: there is no other path.
+      // Loopback: there is no other path, so nothing to move. A socket still
+      // open needs no restart; a closed one can't be moved, and `closed` has
+      // the page dial afresh (reconnect.ts's UNMOVABLE).
+      restart: () => (socket.readyState === 1 ? Promise.resolve() : Promise.reject(new Error('closed'))),
+      connected: () => socket.readyState === 1,
+      // A lost loopback socket closes, and the read's null reports it; there
+      // is no ICE to say so sooner.
+      watch: () => {},
+      quietMs: () => Date.now() - heardAt,
       path: async () => 'direct',
     }
     socket.onmessage = e => {
+      heardAt = Date.now()
       const bytes = new Uint8Array(e.data as ArrayBuffer)
       if (!waiting) return void queue.push(bytes)
       const take = waiting

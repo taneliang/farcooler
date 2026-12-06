@@ -105,6 +105,20 @@ describe('a channel', () => {
     expect(socket.closed).toBe(true)
   })
 
+  it('has no path to move: an open socket restarts as is, a closed one is closed (ov-1653)', async () => {
+    let socket!: FakeSocket
+    const opening = openWire('ws://127.0.0.1:4000/wire', SESSION, (url, protocols) => (socket = new FakeSocket(url, protocols)))
+    socket.open()
+    const conn = await opening
+    expect(conn.connected()).toBe(true)
+    await expect(conn.restart()).resolves.toBeUndefined()
+    socket.deliver([1])
+    expect(conn.quietMs()).toBeLessThan(1_000)
+    socket.end()
+    expect(conn.connected()).toBe(false)
+    await expect(conn.restart()).rejects.toThrow('closed')
+  })
+
   it('a bridge that refuses or is gone is the core being offline', async () => {
     let socket!: FakeSocket
     const opening = openWire('ws://127.0.0.1:4000/wire', SESSION, (url, protocols) => (socket = new FakeSocket(url, protocols)))
