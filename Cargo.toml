@@ -105,3 +105,4 @@ opt-level = 2
 # commits; see crates/rtc/vendor/README.md.
 [patch.crates-io]
 webrtc = { path = "crates/rtc/vendor/webrtc-0.21.1" }
+rtc-sctp = { path = "crates/rtc/vendor/rtc-sctp-0.21.1" }
