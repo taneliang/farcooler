@@ -1,144 +1,100 @@
-# Publish a Mac canary after successful main CI.
+# Build the runner beside CI, publish it when CI passes (ov-1663).
 #
-# The channel that breaks first so the others do not. Nobody presses anything:
-# if it is on main, it is on someone's Mac within the hour, which is the only
-# way a bug gets found before it reaches an external tester.
+# Canary's one job is the runner feed every runner updates from: the static
+# Linux archives (x86_64, aarch64) and the signed, notarised Mac runner, under
+# one signed manifest. It starts when a commit is pushed to main, at the same
+# moment as CI, so the builds (8-10 minutes on Linux, about 20 on Mac with
+# notarisation) run while CI's tests do. Only the two publish jobs write to the
+# feed, and both need `gate`, which waits for CI's run on the SAME commit and
+# refuses anything but a pass (scripts/canary-gate.py). The old shape started after CI finished, then
+# waited for CI to go quiet, so a build appeared 30-50 minutes after CI passed.
 #
-# WHY THIS IS NOT A TAG. Preview and stable derive their channel from one —
-# `v0.2.0-preview.3` says what it is — but a commit on main carries no tag, so
-# `scripts/version.sh` cannot derive anything and CI has to say so outright with
-# `FARCOOLER_CHANNEL`. Forgetting to would yield `local`, which is the safe
-# direction: a build that cannot prove what it is stays isolated from every
-# other channel's data.
+# EVERY COMMIT THAT SHIPS HAS PASSED CI (ov-301, owner's decision of Oct 5):
+# a commit with a red CI shipped once (4e444e85, Oct 5) because nothing here
+# looked at CI's verdict. The verdict is looked at now, in `gate`, by name:
+# `publish-linux` and `publish-mac` need its output, there is no `always()` or
+# `continue-on-error` anywhere on that path, and scripts/proto-lint.py's
+# self-test fails if one appears. Building before CI has passed uploads
+# nothing: the Mac job leaves its signed binaries as a workflow artifact.
 #
-# Tagging every commit instead was the alternative, and it is worse — a tag per
-# push is thousands of refs naming builds nobody will ever install again, and
-# `git tag --list` becomes useless for the two channels where tags mean
-# something.
+# ONE SIGNED MANIFEST, TWO WRITERS (ov-1660). The Linux and Mac jobs each merge
+# their own lines into the live manifest at arm64/latest, which they verify
+# against the pinned key first (scripts/merge-runner-manifest.sh), and sign it
+# again with the same key. A Mac notarisation failure never holds back Linux.
+#
+# WHY NOT A TAG. Preview and stable derive their channel from one, but a
+# commit on main carries none, so `scripts/version.sh` cannot derive anything
+# and the workflow says so outright with `FARCOOLER_CHANNEL`. Forgetting to
+# would yield `local`, the safe direction: a build that cannot prove what it is
+# stays isolated from every other channel's data.
+#
+# THE COMMIT IS `github.sha`. On a push it is exactly the commit CI is testing,
+# so every checkout below names it and nothing builds main's moving head. A
+# manual dispatch uses the commit it was started on; `plan` refuses one that is
+# not on main, and the gate then needs CI's run on it to have passed.
+#
+# The Mac app's own disk image and Sparkle appcast are gone from here: the app
+# is not shipped from Canary any more, so neither is the wait for CI to go
+# quiet that existed only to keep its Mac build off CI's runners.
 name: Canary
 
-# The name of every run says which commit it builds. A workflow_run workflow
-# runs with `github.sha` of main's head at the moment it starts, so the run
-# itself carries no trace of the commit CI passed; canary-baseline.yml reads
+# The name of every run says which commit it builds; canary-baseline.yml reads
 # this title to learn which commit shipped (scripts/canary-shipped.py --commit).
-run-name: Canary ${{ github.event.workflow_run.head_sha || github.sha }}
+run-name: Canary ${{ github.sha }}
 
-# EVERY COMMIT THAT SHIPS HAS PASSED CI (ov-301, owner's decision of Oct 5).
-# This used to run on `push`, beside CI, and shipped a commit whose CI was red
-# (4e444e85, Oct 5) because nothing here looked at CI's verdict. It also doubled
-# the macOS runner demand per push: GitHub gives this repository five macOS
-# runners, CI asked for seven and Canary for two, so pushes queued.
-#
-# `workflow_run` fires when CI completes, and a re-run of failed jobs completes
-# again, so a CI run that is fixed by a re-run reaches Canary too. It fires for
-# every conclusion; the `plan` job below lets only a success on main go on. The
-# cost is that Canary ships after CI, about twenty minutes later.
-#
-# WHAT A workflow_run RUN IS. GitHub takes this file from the default branch,
-# and `github.sha` and `github.ref` are main's head, not the commit CI ran. So
-# nothing below may use them: the commit is `needs.plan.outputs.sha`, which is
-# CI's `head_sha`. A workflow_run trigger cannot be tested from a branch; the
-# first push after this lands is the test.
 on:
-  workflow_run:
-    # CI's `name:`. A name that matches nothing simply never runs; the
-    # self-test of scripts/proto-lint.py fails if the two drift apart.
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
+    # The baseline recording is a commit on main made by canary-baseline.yml's
+    # branch landing; it carries no runner change.
+    paths-ignore: ['proto/baseline/canary.proto']
   workflow_dispatch:
-
-# Share one background Mac slot with Nightly, Release and tunnel E2E.
-# A non-cancelling FIFO queue cannot let a red/docs-only CI completion cancel
-# a green build. Keep the per-job supersession groups below as well.
-# Holding this slot for the workflow also prevents different Canary runs from
-# each taking a Mac. The two Apple jobs are ordered below, so CI retains four.
-concurrency:
-  group: background-macos
-  cancel-in-progress: false
-  queue: max
 
 env:
   FARCOOLER_CHANNEL: canary
 
 jobs:
-  # Whether to build, and which commit. See scripts/canary-plan.py.
-  #
-  # Its `if` is the whole gate on CI's verdict. Every other job reaches it
-  # through `needs`, so a red, cancelled or fork CI run ends here with the rest
-  # skipped (and shows as a skipped Canary run in the list).
-  #
-  # Two conditions beyond the conclusion, because Canary holds the signing
-  # secrets and builds what it is pointed at: the CI run must be a push, and
-  # from this repository. A pull request from a fork can have a branch named
-  # `main`, and `branches: [main]` matches its head branch.
+  # Is this commit main's? See scripts/canary-plan.py.
   plan:
     name: Plan
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
-      actions: read
       contents: read
     outputs:
-      build: ${{ steps.plan.outputs.build }}
       sha: ${{ steps.plan.outputs.sha }}
-      runner: ${{ steps.plan.outputs.runner }}
     steps:
-      # Main, whole: the script reads history to find the last green commit.
+      # Main, whole: the script checks the commit is in its history.
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-      # Main's successful CI runs, newest first. The script takes the nearest
-      # one in this commit's history, so the list's order does not matter.
-      # A GitHub 5xx or timeout is retried with backoff; a persistent one
-      # fails the job with an ::error::, never a guess at what to ship
-      # (scripts/gh-api-retry.sh, ov-344).
-      - name: List the green CI runs
-        if: github.event_name == 'workflow_run'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          ./scripts/gh-api-retry.sh "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100" \
-            --jq '.workflow_runs[] | {head_sha, created_at}' > "$RUNNER_TEMP/green.ndjson"
-          echo "$(wc -l < "$RUNNER_TEMP/green.ndjson") green CI runs listed"
       - name: Decide
         id: plan
         env:
           EVENT: ${{ github.event_name }}
-          HEAD: ${{ github.event.workflow_run.head_sha }}
           SHA: ${{ github.sha }}
-          CANDIDATES: ${{ runner.temp }}/green.ndjson
         run: ./scripts/canary-plan.py
       - run: ./scripts/canary-plan.py --self-test
+      - run: ./scripts/canary-gate.py --self-test
       - run: ./scripts/gh-api-retry.sh --self-test
 
-  # The wire lint, here, before anything ships. CI runs it too, but nothing
-  # here waited for CI: a renumbered field went red there and shipped
-  # here in the same push, and then it was recorded as the baseline Canary owes
-  # compatibility to, so every later lint passed against the break.
+  # The wire lint, here, before anything builds. CI runs it too, but nothing
+  # here waits for CI at this point: a renumbered field went red there and
+  # shipped here in the same push, and then it was recorded as the baseline
+  # Canary owes compatibility to, so every later lint passed against the break.
   #
-  # A job of its own, though this workflow now waits for CI: it is the one
-  # check that needs history and the baseline, which CI's own `wire` job
-  # cannot see (CI's runs on a commit before the previous one has shipped).
-  # This takes seconds and needs no toolchain. the build jobs need it, and
-  # `macos` needs `linux`, so no ship job starts until it passes.
-  # proto-lint.py's self-test fails if either `needs` goes.
+  # A job of its own: it is the one check that needs history and the baseline,
+  # which CI's own `wire` job cannot see (CI's runs on a commit before the
+  # previous one has shipped). It takes seconds and needs no toolchain. Every
+  # build job needs it, so nothing builds a runner past a wire break, and
+  # `publish` needs those. proto-lint.py's self-test fails if either `needs` goes.
   #
   # AND EVERY PROTO SINCE THE BASELINE. canary-baseline.yml records the
   # baseline when a run ends, so while the previous push's run is still going
-  # (its Mac build) the baseline lacks what that
-  # push shipped. `--since-baseline` checks this proto against each version on
-  # main after the recorded commit as well, which is strict whatever the
-  # recording's timing. It reads git history, hence the full checkout, and
-  # refuses a shallow one rather than pass.
+  # the baseline lacks what that push shipped. `--since-baseline` checks this
+  # proto against each version on main after the recorded commit as well. It
+  # reads git history, hence the full checkout, and refuses a shallow one.
   wire:
     name: Wire compatibility
     needs: plan
@@ -147,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The commit CI passed, not main's head.
+          # The commit pushed, not main's head.
           ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
       - run: ./scripts/proto-lint.py --self-test
@@ -155,487 +111,40 @@ jobs:
       - run: ./scripts/proto-lint.py --channel preview
       - run: ./scripts/proto-lint.py --channel stable
 
-  # Wait while a push's CI is running (ov-301, owner's ruling of Oct 13).
-  #
-  # Poll from Linux so waiting for main CI holds no Mac slot.
-  quiet:
-    name: Wait for CI to go quiet
-    needs: [wire, plan]
-    if: needs.plan.outputs.build == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 70
-    continue-on-error: true
-    concurrency:
-      group: canary-quiet
-      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}
-    permissions:
-      actions: read
-    steps:
-      - name: Wait
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" = workflow_dispatch ]; then echo "a manual Canary does not wait"; exit 0; fi
-          deadline=$((SECONDS + 3600))
-          while :; do
-            busy=0
-            for status in queued in_progress; do
-              n="$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=$status&per_page=1" --jq .total_count 2>/dev/null)" || n=0
-              case "$n" in ''|*[!0-9]*) n=0 ;; esac
-              busy=$((busy + n))
-            done
-            if [ "$busy" -eq 0 ]; then echo "no CI run on main is queued or running; going ahead"; break; fi
-            if [ "$SECONDS" -ge "$deadline" ]; then echo "::warning::CI on main was still busy after 60 minutes; going ahead"; break; fi
-            echo "$busy CI run(s) on main queued or running; waiting a minute"
-            sleep 60
-          done
-
-  # The static musl CLI and daemon the Mac app CARRIES, from the same file
-  # release.yml calls.
-  #
-  # This job did not exist, and the whole channel was unusable because of it:
-  # `host_install.rs` looks for `Resources/dist/<arch>-linux` inside the bundle
-  # before anywhere else, so a canary with an empty `dist/` cannot install Far
-  # Cooler onto a machine you ssh to — and someone running a canary has the app
-  # and nothing else. The only way to use it was to build the Linux binaries by
-  # hand first, which is not a thing an installed app should ask of anyone.
+  # The static musl CLI and daemon, from the same file release.yml calls.
+  # The standalone runner feed publishes these beside the Mac runner.
   #
   # `channel: canary`, spelled out, for the reason at the top of this file: a
   # commit on main carries no tag, so nothing can derive the channel from one,
   # and the Linux binaries would otherwise be stamped `local` and write the
   # Local channel's runtime directory on every host they reached.
-  # The standalone runner feed publishes these too, so they also build for a
-  # commit that ships only the runner.
+  #
+  # No cancelling group: an older push's build still publishes if its CI is
+  # green and a newer one's is not, and `publish` steps aside for a newer green
+  # commit on its own.
   linux:
     needs: [wire, plan]
-    if: needs.plan.outputs.build == 'true' || needs.plan.outputs.runner == 'true'
-    concurrency:
-      group: canary-linux
-      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}
     uses: ./.github/workflows/linux-binaries.yml
     with:
       channel: canary
       ref: ${{ needs.plan.outputs.sha }}
 
-  # A Developer ID app is distributed directly, and it is
-  # still NOT attached to a GitHub release, because a canary sitting beside the
-  # stable download is the one place it must never appear. A workflow artifact
-  # instead: it hangs off the run rather than the repository's front page,
-  # expires on its own, and is exactly as findable as a canary should be.
-  #
-  # Signed and notarised like a release, and that is the whole point rather than
-  # a nicety. An ad-hoc-signed dmg is refused by Gatekeeper, so an unsigned
-  # canary would mean stripping quarantine attributes by hand on every build —
-  # which is how a channel meant to be installed constantly stops being
-  # installed at all. The cost is a notarisation round trip on every push to
-  # main; if that gets tiresome, `if: github.event_name == 'workflow_dispatch'`
-  # on the signing steps buys back the time and leaves a button for when you
-  # want an installable one.
-  macos:
-    name: macOS (signed disk image)
-    # Xcode 27 on macOS 27. `macos-latest` is still macOS 26 with Xcode 26.6;
-    # Xcode 27 is only on this label, which GitHub calls a public preview.
-    # To go back, put `macos-latest` here again and drop the check step.
-    runs-on: xcode-27
-    timeout-minutes: 45
-    # Serialised behind the Linux build, which is a real cost paid for a real
-    # reason — release.yml pays it too, and says why at length: the app carries
-    # those binaries, so a Mac job that started before they existed would build
-    # an app that silently cannot install to a Linux host.
-    # Explicit wire/Linux success keeps the shipping gates despite !cancelled().
-    needs: [linux, plan, quiet, wire]
-    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.build == 'true' }}
-    concurrency:
-      group: canary-macos
-      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}
-    # Hoisted so the steps can test them in an `if`: the `secrets` context is
-    # not available there, and `secrets.X != ''` is always false — silently, so
-    # the signing steps would skip and an unopenable dmg would ship looking
-    # exactly like a good one. Same trap release.yml documents at length.
-    env:
-      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
-      HAS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY != '' }}
-    steps:
-      # Hoisting makes the `if:`s below honest; it doesn't make a missing
-      # identity fail. Without this the signing steps skipped, the ad-hoc dmg
-      # Gatekeeper refuses was uploaded, the appcast quietly didn't move, and
-      # the job stayed green. An unsigned canary is never the intent (see the
-      # note above this job), so refuse before spending the build on one.
-      - name: Refuse to build a canary without a signing identity
-        run: |
-          if [ "$HAS_SIGN_IDENTITY" != true ]; then
-            echo "::error::MACOS_SIGN_IDENTITY is missing, so this canary would be ad-hoc signed, which Gatekeeper refuses; refusing to build it"
-            exit 1
-          fi
-      # The label promises Xcode 27. This makes the log say which one, and
-      # stops the job if the image ever hands it a different major.
-      - name: Check the runner has Xcode 27
-        run: |
-          # Selected explicitly, not left to the runner's default: some xcode-27
-          # runners resolve xcrun to the Command Line Tools SDK (ov-1304). An Xcode is
-          # taken only when its own xcrun finds the platform, newest declared path first.
-          picked=""
-          xcrun --kill-cache || true
-          for dir in "${XCODE_27_DEVELOPER_DIR:-}" "$(xcode-select -p 2>/dev/null)" /Applications/Xcode*.app/Contents/Developer; do
-            [[ -d "$dir" ]] || continue
-            [[ "$(DEVELOPER_DIR="$dir" xcodebuild -version 2>/dev/null | head -1)" == "Xcode 27."* ]] || continue
-            if env -u SDKROOT DEVELOPER_DIR="$dir" xcrun --show-sdk-platform-path >/dev/null; then
-              picked="$dir"; unset SDKROOT; export DEVELOPER_DIR="$dir"
-              echo "DEVELOPER_DIR=$dir" >> "$GITHUB_ENV"
-              break
-            fi
-            echo "Skipping $dir: its xcrun finds no Apple platform"
-          done
-          [[ -n "${picked:-}" ]] || { echo "No usable Xcode 27 on this runner; set DEVELOPER_DIR."; env | grep -iE 'sdk|developer|xcode'; xcrun -v --show-sdk-platform-path; exit 1; }
-          xcodebuild -version
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          fetch-depth: 0
-      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: Swatinem/rust-cache@v2
-
-      # Go, for the tunnel archive `build-app.sh` links into the bundled
-      # `farcoolerd`. The Mac app is the other half of the release that SERVES
-      # a tunnel, and every Mac build before this one bundled a daemon built
-      # from the stub — every tunnel it was asked to serve failed with
-      # `no_tailcat`.
-      #
-      # Pinned by `go-version-file` for the reason that job's copy gives — the
-      # macOS image happens to ship a Go, and an image bump that drops it fails
-      # with an error that never mentions Go.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: crates/tailcat/go/go.mod
-          # setup-go looks for go.sum at the root unless told; without this
-          # it restored nothing and built the tunnel cold every run (ov-301).
-          cache-dependency-path: crates/tailcat/go/go.sum
-
-      # The Linux binaries this app will carry, from the job that just built
-      # them. `build-app.sh` reads `dist/<arch>-linux/` at the repo root, which
-      # is exactly the layout the tarballs unpack into — they were packed with
-      # `-C dist` for this.
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: linux-*
-          merge-multiple: true
-          path: linux-tarballs
-
-      - name: Unpack the Linux binaries where build-app.sh looks for them
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          for tarball in linux-tarballs/*.tar.gz; do
-            tar -xzf "$tarball" -C dist
-          done
-          # Loudly, because the alternative is exactly the canary this file
-          # used to ship — build-app.sh only warns when dist/ is empty, by
-          # design, so that a laptop without musl can still build the app, and
-          # a warning inside a job that passes is one nobody reads.
-          for slug in x86_64-linux aarch64-linux; do
-            [ -x "dist/$slug/farcoolerd" ] || { echo "missing dist/$slug/farcoolerd" >&2; exit 1; }
-            [ -x "dist/$slug/farcooler" ] || { echo "missing dist/$slug/farcooler" >&2; exit 1; }
-          done
-
-      - name: Import the signing certificate
-        if: env.HAS_CERTIFICATE == 'true'
-        env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-        run: |
-          trap 'rm -f certificate.p12' EXIT
-          keychain=build.keychain
-          security create-keychain -p actions "$keychain"
-          security default-keychain -s "$keychain"
-          security unlock-keychain -p actions "$keychain"
-          # Unlocked STAYS unlocked. The keychain `security create-keychain`
-          # just made carries `timeout=300s` — five minutes after anything
-          # last touched it, it re-locks itself — and a codesign that meets a
-          # locked keychain does not fail. It blocks on the GUI unlock prompt
-          # that a runner has nobody to answer, until the job's six-hour
-          # ceiling or somebody cancels it. Thirty-eight minutes of "Sign and
-          # notarise" with not one line of notarytool output is what that
-          # looks like from the outside, and it reads as Apple being slow.
-          #
-          # Five minutes was longer than this job ever spent between here and
-          # signing, which is why it worked for months and was never true.
-          # Then the canary started carrying the Linux binaries, the build
-          # step crossed five minutes, and every run since has hung. The last
-          # green one had fifteen seconds of headroom.
-          security set-keychain-settings "$keychain"
-          echo "$MACOS_CERTIFICATE" | base64 --decode > certificate.p12
-          security import certificate.p12 -k "$keychain" \
-            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k actions "$keychain"
-
-      - name: The WorkOS client id for this channel
-        env:
-          LOCAL_WORKOS_CLIENT_ID: ${{ vars.LOCAL_WORKOS_CLIENT_ID }}
-          CANARY_WORKOS_CLIENT_ID: ${{ vars.CANARY_WORKOS_CLIENT_ID }}
-          PREVIEW_WORKOS_CLIENT_ID: ${{ vars.PREVIEW_WORKOS_CLIENT_ID }}
-          STABLE_WORKOS_CLIENT_ID: ${{ vars.STABLE_WORKOS_CLIENT_ID }}
-        run: ./scripts/workos-client-id.sh
-
-      # Resolved ONCE, here, before the build step below runs `cargo build
-      # --release`. That build rewrites the tracked `Cargo.lock` whenever it and
-      # `Cargo.toml` have drifted — an ordinary version bump does exactly that —
-      # and `version.sh channel` answers `local` for a dirty tree. A step below
-      # that re-asked `version.sh app-name` after the build would then go looking
-      # for `Far Cooler Local.app` while the bundle on disk is named for the real
-      # channel, and fail on a missing path. Resolving it up front and passing it
-      # through `$GITHUB_ENV` means every step below agrees with the one that
-      # built the bundle.
-      - name: Resolve this channel's app name
-        run: |
-          set -euo pipefail
-          name="$(scripts/version.sh app-name)"
-          [ -n "$name" ] || { echo "version.sh app-name returned nothing; refusing to continue"; exit 1; }
-          echo "APP_NAME=$name" >> "$GITHUB_ENV"
-
-      - name: Build Far Cooler.app
-        run: apps/macos/build-app.sh
-
-      - name: Sign the app and runner binaries
-        if: env.HAS_SIGN_IDENTITY == 'true'
-        env:
-          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-        run: |
-          set -euo pipefail
-          app="apps/macos/build/$APP_NAME.app"
-          # Inside-out, which is what codesign requires and what --deep gets
-          # wrong: every nested executable is signed before the thing containing
-          # it. Sparkle ships an updater app and XPC services inside its
-          # framework, and an unsigned one fails notarization with a message
-          # naming a path most people have never looked inside.
-          sparkle="$app/Contents/Frameworks/Sparkle.framework"
-          if [ -d "$sparkle" ]; then
-            find "$sparkle/Versions/B" \( -name '*.xpc' -o -name '*.app' \) -print0 |
-              while IFS= read -r -d '' nested; do
-                codesign --force --options runtime --timestamp \
-                  --sign "$MACOS_SIGN_IDENTITY" "$nested"
-              done
-            # Autoupdate is a bare Mach-O executable at the version root, not
-            # matched by either pattern above. Signing Versions/B does not
-            # reach it, and codesign refuses to sign a bundle whose nested
-            # code is not already signed.
-            codesign --force --options runtime --timestamp \
-              --sign "$MACOS_SIGN_IDENTITY" "$sparkle/Versions/B/Autoupdate"
-            codesign --force --options runtime --timestamp \
-              --sign "$MACOS_SIGN_IDENTITY" "$sparkle/Versions/B"
-          fi
-
-          # Each nested binary on its own, not `--deep`: the CLI and daemon in
-          # Resources are separate executables and each needs its own signature
-          # and hardened runtime. release.yml says the same at more length.
-          for binary in "$app/Contents/Resources/farcooler" "$app/Contents/Resources/farcoolerd" \
-            "$app/Contents/Resources/farcooler-lfs-filter"; do
-            codesign --force --options runtime --timestamp \
-              --sign "$MACOS_SIGN_IDENTITY" "$binary"
-          done
-          codesign --force --options runtime --timestamp \
-            --entitlements apps/macos/Resources/FarCooler.entitlements \
-            --sign "$MACOS_SIGN_IDENTITY" "$app"
-
-      - name: Notarise the app
-        if: env.HAS_SIGN_IDENTITY == 'true'
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          app="apps/macos/build/$APP_NAME.app"
-          ditto -c -k --keepParent "$app" 'Far Cooler.zip'
-          ./scripts/notarytool-retry.sh submit 'Far Cooler.zip' \
-            --apple-id "$APPLE_ID" \
-            --password "$APPLE_APP_PASSWORD" \
-            --team-id "$APPLE_TEAM_ID" \
-            --wait \
-            --timeout 30m
-          xcrun stapler staple "$app"
-          rm 'Far Cooler.zip'
-
-      - name: Package the disk image
-        run: |
-          set -euo pipefail
-          app="apps/macos/build/$APP_NAME.app"
-          staging="$(mktemp -d)"
-          ditto "$app" "$staging/$(basename "$app")"
-          ln -s /Applications "$staging/Applications"
-          # Named with the build number as well as the version, because every
-          # canary shares one marketing version and the build number is the
-          # commit count — so the filename says which commit you are holding,
-          # which is the whole question a canary bug report has to answer.
-          # Retried because the hosted runner's hdiutil intermittently fails
-          # with "Resource busy" (2026-09-25, run 36151036011); nothing in
-          # the image is at fault, and a second attempt succeeds.
-          dmg="Far Cooler-$(scripts/version.sh)-canary-$(scripts/version.sh build).dmg"
-          for attempt in 1 2 3; do
-            if hdiutil create -volname 'Far Cooler Canary' -srcfolder "$staging" \
-              -ov -format UDZO "$dmg"; then break; fi
-            [ "$attempt" -eq 3 ] && exit 1
-            sleep 20
-          done
-
-      - name: Notarise the disk image
-        if: env.HAS_SIGN_IDENTITY == 'true'
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          # Preserve the existing glob and ls behavior.
-          # shellcheck disable=SC2035
-          dmg="$(ls *.dmg)"
-          ./scripts/notarytool-retry.sh submit "$dmg" \
-            --apple-id "$APPLE_ID" \
-            --password "$APPLE_APP_PASSWORD" \
-            --team-id "$APPLE_TEAM_ID" \
-            --wait \
-            --timeout 30m
-          xcrun stapler staple "$dmg"
-
-      # R2 write needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID — secrets,
-      # invisible to `if:` (see relay.yml: `secrets.X != ''` compares '' to ''
-      # and is silently always false, so a gate written that way never fires
-      # rather than failing loudly). Gated the same way relay.yml gates its
-      # deploy instead: set the repository variable SPARKLE_PUBLISH to `true`
-      # once CANARY_SPARKLE_KEY and the R2-enabled Cloudflare token both exist.
-      - name: Set up Node.js for wrangler
-        if: vars.SPARKLE_PUBLISH == 'true' && env.HAS_SIGN_IDENTITY == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-
-      - name: Fetch Sparkle's signing tool
-        if: vars.SPARKLE_PUBLISH == 'true' && env.HAS_SIGN_IDENTITY == 'true'
-        env:
-          # apps/macos/Package.resolved already pins Package.swift's
-          # `from: "2.6.0"` dependency to this exact version, so sign_update's
-          # EdDSA output is byte-for-byte what the Sparkle build embedded in
-          # the app understands. Any 2.x release would sign compatibly — the
-          # format has not changed within Sparkle 2 — but matching the
-          # resolved version exactly leaves nothing here for a future bump to
-          # quietly drift out of.
-          SPARKLE_VERSION: "2.9.5"
-          # Sparkle-2.9.5.tar.xz: GitHub release metadata and a local download agree.
-          SPARKLE_SHA256: 015336b601493e05c237964954bff6191370003d94edefe663724c88840d73cc
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          "$GITHUB_WORKSPACE/scripts/gh-download.sh" sparkle-project/Sparkle "$SPARKLE_VERSION" "Sparkle-$SPARKLE_VERSION.tar.xz" sparkle.tar.xz "$SPARKLE_SHA256"
-          tar -xJf sparkle.tar.xz ./bin/sign_update
-          chmod +x ./bin/sign_update
-          echo "SIGN_UPDATE=$(pwd)/bin/sign_update" >> "$GITHUB_ENV"
-          rm sparkle.tar.xz
-
-      - name: Sign the dmg, upload it, and publish canary's appcast
-        if: vars.SPARKLE_PUBLISH == 'true' && env.HAS_SIGN_IDENTITY == 'true'
-        env:
-          CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          # Preserve the existing glob and ls behavior.
-          # shellcheck disable=SC2035
-          dmg="$(ls *.dmg)"
-          build="$(scripts/version.sh build)"
-
-          # Refuse to sign with a key the shipped apps do not trust.
-          #
-          # The two halves travel by completely different routes: the public one
-          # is committed and stamped into the bundle at build time, the private
-          # one was exported from a Keychain by hand and reached CI as a secret.
-          # Nothing compared them until here. A mismatched pair fails NOWHERE in
-          # CI — it signs, publishes and serves perfectly — and is refused by
-          # every client, because a signature that does not verify is
-          # indistinguishable from a forged one. The failure would appear only on
-          # other people's machines.
-          expected="$(awk '$1 == "canary" { print $2 }' apps/macos/sparkle-public-keys.txt)"
-          actual="$(printf '%s' "$CANARY_SPARKLE_KEY" | swift scripts/sparkle-public-key.swift)"
-          [ "$expected" = "$actual" ] || {
-            echo "CANARY_SPARKLE_KEY is not the pair of the committed canary public key." >&2
-            echo "  apps ship trusting: $expected" >&2
-            echo "  this key would sign as: $actual" >&2
-            exit 1
-          }
-
-          # sign_update prints ONE line — sparkle:edSignature="…" length="…" —
-          # and the order is not a promise, so both are pulled out by name
-          # rather than by field position.
-          # The key arrives on STDIN, not as `-s`. Sparkle deprecated that flag
-          # and it is "no longer supported for newly generated keys" — ours are
-          # the current 32-byte seed format, so `-s` exits 1 after printing only
-          # a deprecation warning, which reads like a warning rather than the
-          # cause. `--ed-key-file -` is the documented replacement, and it keeps
-          # the key out of the process listing as a side benefit.
-          signed="$(printf '%s' "$CANARY_SPARKLE_KEY" | "$SIGN_UPDATE" --ed-key-file - "$dmg")"
-          signature="$(printf '%s' "$signed" | grep -oE 'edSignature="[^"]*"' | cut -d'"' -f2)"
-          length="$(printf '%s' "$signed" | grep -oE 'length="[^"]*"' | cut -d'"' -f2)"
-          [ -n "$signature" ] && [ -n "$length" ] || {
-            echo "could not parse sign_update's output: $signed" >&2
-            exit 1
-          }
-
-          # The build number, not one fixed name. Overwriting a single
-          # canary/Far Cooler.dmg would let a stale appcast — an edge cache, a
-          # client that polled an hour ago — go on naming the OLD version
-          # while the object underneath it holds the NEW build's bytes, so the
-          # signature that appcast carries stops matching what Sparkle just
-          # downloaded. Sparkle reports that as a signature verification
-          # failure, which is indistinguishable from tampering — exactly the
-          # error nobody should be trained to click past. A key that carries
-          # the build number turns the same situation into a 404 instead:
-          # "try again later," which is what it actually is.
-          key="canary/Far Cooler-$build.dmg"
-          npx --yes wrangler@4 r2 object put "farcooler-updates/$key" \
-            --file "$dmg" --content-type application/octet-stream --remote
-
-          url="https://updates.farcooler.com/canary/Far%20Cooler-$build.dmg"
-          notes="${{ github.server_url }}/${{ github.repository }}/commit/${{ needs.plan.outputs.sha }}"
-
-          ./scripts/appcast.py --channel canary \
-            --version "$(scripts/version.sh)" --build "$build" \
-            --url "$url" --length "$length" --signature "$signature" \
-            --notes "$notes" > appcast.xml
-
-          # Five minutes of caching, not the edge default: Cloudflare would
-          # otherwise keep serving a stale canary feed for hours, and "the
-          # update exists but nobody is offered it" is the hardest failure
-          # here to notice.
-          npx --yes wrangler@4 r2 object put "farcooler-updates/canary/appcast.xml" \
-            --file appcast.xml \
-            --content-type "application/xml; charset=utf-8" \
-            --cache-control 'max-age=300' --remote
-
-      # Named, because scripts/canary-shipped.py counts it as a ship.
-      - name: Upload the disk image
-        uses: actions/upload-artifact@v4
-        with:
-          name: canary-macos
-          path: '*.dmg'
-
-  # No job here records the wire baseline: canary-baseline.yml does, when this
-  # run ends, because the cancel above would take a recording job down with
-  # the run after its build had shipped. See that file.
-
+  # The Mac runner binaries, signed and notarised. Builds only: nothing here
+  # writes to R2 or signs the manifest, so a commit whose CI later fails leaves
+  # an artifact that expires, nothing more. `publish-mac` packages them.
   mac-runner:
     name: Standalone Mac runner
     runs-on: xcode-27
     timeout-minutes: 45
-    # Serialize Mac jobs on the shared slot. A skipped or failed app job
-    # does not withhold a runner build whose source passed CI. The Linux
-    # archives have their own job and manifest (linux-runner), so neither
-    # feed waits on the other.
-    needs: [plan, wire, macos]
-    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.plan.outputs.runner == 'true' }}
-    # Both runner jobs read, merge into and replace the one signed manifest at
-    # arm64/latest. One at a time, or the later write drops the earlier lines.
+    # Independent of the Linux build: each platform publishes its own lines of
+    # the one signed manifest (ov-1660). A failed need skips this job; there is
+    # no status function here.
+    needs: [plan, wire]
+    # One Mac slot shared with Nightly, Release and tunnel E2E, queued rather
+    # than cancelled: a newer push must not cancel the build of one whose CI
+    # is still going green. CI keeps the other four macOS runners.
     concurrency:
-      group: canary-runner-manifest
+      group: background-macos
       cancel-in-progress: false
       queue: max
     steps:
@@ -694,71 +203,70 @@ jobs:
             --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" \
             --wait --timeout 30m
 
-      - name: Set up Node.js for the update feeds
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-
       - name: Test the standalone runner package verifier
         run: python3 scripts/mac-runner-package-test.py
 
-      - name: Fetch the live runner manifest
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          # Read the object itself, not the CDN's copy up to a minute old: a
-          # stale read would publish over the other job's newer lines. The
-          # package script verifies it against the pinned key and merges only
-          # this job's lines into it; if it is missing or fails, nothing ships.
-          npx --yes wrangler@4 r2 object get "farcooler-updates/canary/runner/arm64/latest" \
-            --file "$RUNNER_TEMP/live-index" --remote
-
-      - name: Sign and package the standalone Mac runner
-        env:
-          CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
-        run: |
-          scripts/package-mac-runner.sh "$CARGO_TARGET_DIR/release" \
-            "$RUNNER_TEMP/live-index" "$RUNNER_TEMP/standalone-mac-runner"
-
-      - name: Publish the standalone Mac runner
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/standalone-mac-runner"
-          prefix=farcooler-updates/canary/runner
-          # The Mac archive under its platform. `latest` goes last: it is
-          # what makes it the current build. It is the whole merged manifest,
-          # with the Linux lines as the live one had them.
-          archives=("$out"/*/*.tar.gz)
-          test "${#archives[@]}" -eq 1
-          for archive in "${archives[@]}"; do
-            npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
-              --file "$archive" --content-type application/gzip --remote
-          done
-          npx --yes wrangler@4 r2 object put "$prefix/$(uname -m)/latest" \
-            --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
-
-      - name: Upload the standalone runner
+      - name: Upload the signed binaries
         uses: actions/upload-artifact@v4
         with:
-          name: canary-mac-runner
-          path: ${{ runner.temp }}/standalone-mac-runner/
+          name: canary-mac-binaries
+          path: |
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler
+            ${{ env.CARGO_TARGET_DIR }}/release/farcoolerd
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler-lfs-filter
           if-no-files-found: error
+          retention-days: 3
 
-  # The Linux runner archives, published without the Mac. This job replaces
-  # only the Linux lines of the one signed manifest at arm64/latest and signs
-  # the whole with the same key and namespace, so a Mac signing or
-  # notarisation failure cannot hold back a Linux release. It needs no
-  # mac-runner result; the shared concurrency group only orders the writes.
-  linux-runner:
-    name: Standalone Linux runner
+  # CI's verdict on this commit, and the only thing that waits for it. Everything
+  # that writes to the feed needs this job and runs only on its `publish` output.
+  # It takes no runner time that builds could use: it is a Linux job that polls.
+  #
+  # The gate is a job, not a status function on the jobs after it: a failed or
+  # cancelled gate skips every job that needs it, and no job here names
+  # `always()`, `failure()` or `cancelled()`. A red CI fails the gate; after CI
+  # is fixed, "Re-run failed jobs" runs it again on the same builds.
+  gate:
+    name: Wait for CI
+    # After the Linux builds, which the first publish job needs anyway: it keeps
+    # the poller from being a third hosted runner beside them (ci-macos-capacity).
+    needs: [plan, wire, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+    # In order, one at a time, never cancelled: the gate decides what a later
+    # commit makes of an earlier one, and a cancel would drop a green build.
+    concurrency:
+      group: canary-publish
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - name: Wait for CI to pass on this commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: ./scripts/canary-gate.py
+
+  # The Linux runner archives, published once the gate has passed. This job
+  # replaces only the Linux lines of the one signed manifest at arm64/latest and
+  # signs the whole with the same key and namespace, so a Mac signing or
+  # notarisation failure cannot hold back a Linux release. Its group queues one
+  # commit's write behind the last; `publish-mac` needs this job, so the two
+  # never write the manifest at once for the same commit.
+  publish-linux:
+    name: Publish the Linux runner
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [plan, wire, linux]
-    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}
+    needs: [plan, gate, linux]
+    if: ${{ needs.gate.outputs.publish == 'true' }}
     # Both runner jobs read, merge into and replace the one signed manifest at
     # arm64/latest. One at a time, or the later write drops the earlier lines.
     concurrency:
@@ -823,3 +331,83 @@ jobs:
           name: canary-linux-runner
           path: ${{ runner.temp }}/standalone-linux-runner/
           if-no-files-found: error
+
+  # The Mac runner, packaged and published once the gate has passed. It holds
+  # a Mac for the few minutes that packaging takes, never for the wait on CI.
+  # It replaces only the Mac line of the one signed manifest. Mac packaging
+  # needs codesign and swift, so it cannot move to Linux.
+  publish-mac:
+    name: Publish the Mac runner
+    runs-on: xcode-27
+    timeout-minutes: 30
+    # After the Linux publish, which also writes the one signed manifest: the
+    # two read, merge and replace it, so they must not overlap. A Linux failure
+    # therefore holds the Mac line back; a Mac failure never holds Linux back.
+    needs: [plan, gate, mac-runner, publish-linux]
+    if: ${{ needs.gate.outputs.publish == 'true' }}
+    # The one background Mac slot, like every other Mac job here.
+    concurrency:
+      group: background-macos
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Fetch the signed binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: canary-mac-binaries
+          path: ${{ runner.temp }}/mac-binaries
+      - name: Fetch the live runner manifest
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # The object itself, not the CDN's copy up to a minute old: a stale
+          # read would publish over the other job's newer lines. The package
+          # script verifies it against the pinned key and merges only this
+          # job's line into it; if it is missing or fails, nothing ships.
+          npx --yes wrangler@4 r2 object get "farcooler-updates/canary/runner/arm64/latest" \
+            --file "$RUNNER_TEMP/live-index" --remote
+      - name: Sign and package the standalone Mac runner
+        env:
+          CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
+        run: |
+          # An artifact is a zip: it keeps no execute bit. The package script
+          # verifies each binary's Developer ID signature before it archives it.
+          chmod +x "$RUNNER_TEMP"/mac-binaries/farcooler*
+          scripts/package-mac-runner.sh "$RUNNER_TEMP/mac-binaries" \
+            "$RUNNER_TEMP/live-index" "$RUNNER_TEMP/standalone-mac-runner"
+      - name: Publish the standalone Mac runner
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/standalone-mac-runner"
+          prefix=farcooler-updates/canary/runner
+          # The Mac archive under its platform. `latest` goes last: it is what
+          # makes it the current build. It is the whole merged manifest, with
+          # the Linux lines as the live one had them.
+          archives=("$out"/*/*.tar.gz)
+          test "${#archives[@]}" -eq 1
+          for archive in "${archives[@]}"; do
+            npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
+              --file "$archive" --content-type application/gzip --remote
+          done
+          npx --yes wrangler@4 r2 object put "$prefix/$(uname -m)/latest" \
+            --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
+      - name: Upload the standalone runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-mac-runner
+          path: ${{ runner.temp }}/standalone-mac-runner/
+          if-no-files-found: error
+
+  # No job here records the wire baseline: canary-baseline.yml does, when this
+  # run ends. See that file.

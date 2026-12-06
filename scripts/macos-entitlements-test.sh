@@ -18,7 +18,7 @@ fi
 # continuation lines joined and comments ignored. A grep for the flag anywhere
 # in the file passed with it moved onto the nested-binary loop, or left behind
 # in a comment.
-for signing_path in apps/macos/build-app.sh .github/workflows/canary.yml .github/workflows/release.yml; do
+for signing_path in apps/macos/build-app.sh .github/workflows/release.yml; do
   if ! problem=$(python3 - "$signing_path" 2>&1 <<'PY'
 import re, sys
 commands, pending = [], ""

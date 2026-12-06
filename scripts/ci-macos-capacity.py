@@ -23,6 +23,12 @@ proto = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proto)
 GROUP = "group: background-macos\ncancel-in-progress: false\nqueue: max"
 RECORDER = "canary-baseline.yml"
+# Canary builds beside CI (ov-1663): its one Mac job holds the background lock;
+# its Linux builds run outside it, for the same reason as the LINUX workflows
+# below: a hosted runner that has to wait is shorter than waiting behind a Mac.
+# They stay out of the 20-job total, and may not grow past the two archives.
+CANARY = "canary.yml"
+CANARY_LINUX_MAX = 2
 RETRY_CONTROLLERS = ("ci-runner-retry.yml", "ci-runner-retry-recover.yml")
 RETRY_GROUP = "group: ci-runner-retry\ncancel-in-progress: false\nqueue: max"
 # Ubuntu-only workflows outside the background queue, with the concurrency
@@ -183,6 +189,9 @@ def check(texts):
                     continue
                 if lock:
                     entries.append((f"{name}/{job}", total[job], mac[job]))
+                elif name == CANARY:
+                    if mac[job]:
+                        problems.append(f"{name}/{job} uses a Mac outside background-macos")
                 elif not called_lock and called not in LINUX:
                     problems.append(f"{name}/{job} escapes background-macos")
         if name == "nightly.yml":
@@ -192,6 +201,14 @@ def check(texts):
         if name == "nightly.yml" and counts[name][1] > 1:
             problems.append("Nightly's Apple phases must remain sequential")
     landing = counts["ci.yml"]
+    canary_linux = 0
+    if CANARY in counts:
+        canary_jobs = proto.workflow_jobs(texts[CANARY])
+        locked = {j for j, k in canary_jobs.items() if k.get("concurrency", "").strip() == GROUP}
+        canary_weights = {j: widths(k, texts)[0] for j, k in canary_jobs.items()}
+        canary_linux = peak(canary_jobs, {j: 0 if j in locked else w for j, w in canary_weights.items()})
+        if canary_linux > CANARY_LINUX_MAX:
+            problems.append(f"Canary's Linux builds are {canary_linux} wide; the budget leaves {CANARY_LINUX_MAX} unmodelled")
     background = max((entry[1] for entry in entries), default=0)
     background_mac = max((entry[2] for entry in entries), default=0)
     for name in LINUX:
@@ -246,7 +263,8 @@ def main():
             if changed[name] == texts[name] or not check(changed)[0]:
                 problems.append("self-test did not reject " + label)
         nested = dict(texts)
-        nested["canary.yml"] = nested["canary.yml"].replace("group: canary-macos", "group: background-macos")
+        nested["canary.yml"] = nested["canary.yml"].replace(
+            "\nenv:\n", "\nconcurrency:\n  group: background-macos\n  cancel-in-progress: false\n  queue: max\n\nenv:\n", 1)
         if not any("own workflow's lock" in p for p in check(nested)[0]):
             problems.append("parent/child lock deadlock escaped the model")
         for name, block in LINUX.items():

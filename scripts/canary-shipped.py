@@ -31,12 +31,11 @@ CANARY = ROOT / ".github" / "workflows" / "canary.yml"
 # the steps after which its build is in the field. The self-test checks each
 # against canary.yml, so a rename there fails CI rather than recording nothing.
 SHIP_STEPS = {
-    "macOS (signed disk image)": [
-        "Sign the dmg, upload it, and publish canary's appcast",
-        "Upload the disk image",
-    ],
-    # Its daemons speak the commit's wire too, and it ships when the apps don't.
-    "Standalone Mac runner": ["Publish the standalone Mac runner"],
+    # The runner feed: the Mac runner's daemons and the Linux ones speak the
+    # commit's wire. The build jobs only build; these two write to R2, and only
+    # after the gate job saw CI pass.
+    "Publish the Linux runner": ["Publish the Linux runners"],
+    "Publish the Mac runner": ["Publish the standalone Mac runner"],
 }
 
 
@@ -66,9 +65,9 @@ def shipped(jobs):
 def commit_of(title):
     """The commit a Canary run built, from its title, or None.
 
-    canary.yml is a workflow_run workflow, so the run's own head_sha is main's
-    head when it started, not the commit CI passed. Its `run-name` carries the
-    built commit instead: "Canary <40 hex>".
+    A dispatched run's own head_sha is the ref it was started on, and the
+    baseline recorder is itself a workflow_run workflow, so the commit is read
+    from the run's `run-name` instead: "Canary <40 hex>".
     """
     found = re.fullmatch(r"Canary ([0-9a-f]{40})", (title or "").strip())
     return found.group(1) if found else None
@@ -102,32 +101,33 @@ def self_test():
     def step(n, name, conclusion):
         return {"number": n, "name": name, "conclusion": conclusion}
 
-    def mac(conclusion, build, sparkle, artifact):
-        return {"name": "macOS (signed disk image)", "conclusion": conclusion,
-                "steps": [step(1, "Set up job", "success"), step(2, "Build Far Cooler.app", build),
-                          step(3, "Sign the dmg, upload it, and publish canary's appcast", sparkle),
-                          step(4, "Upload the disk image", artifact)]}
+    def publish(conclusion, fetch, upload, name="Publish the Mac runner",
+                uploading="Publish the standalone Mac runner"):
+        return {"name": name, "conclusion": conclusion,
+                "steps": [step(1, "Set up job", "success"),
+                          step(2, "Fetch the live runner manifest", fetch),
+                          step(3, uploading, upload)]}
 
     linux = {"name": "linux / Linux binaries (x86_64)", "conclusion": "success",
              "steps": [step(1, "Upload to TestFlight", "success")]}
     cases = [
-        ("Sparkle off, cancelled during the disk image upload", [mac("cancelled", "success", "skipped", "cancelled")], True),
-        ("a cancelled build never reached publication", [mac("cancelled", "cancelled", "skipped", "skipped")], False),
-        ("failed upload may have landed", [mac("failure", "success", "skipped", "failure")], True),
-        ("Sparkle off, the disk image uploaded", [mac("success", "success", "skipped", "success")], True),
-        ("Sparkle published, then cancelled in the artifact upload",
-         [mac("cancelled", "success", "success", "cancelled")], True),
+        ("the live manifest would not verify", [publish("failure", "failure", "skipped")], False),
+        ("the Linux feed was published",
+         [publish("success", "success", "success", "Publish the Linux runner", "Publish the Linux runners")], True),
+        ("the Linux upload failed part way",
+         [publish("failure", "success", "failure", "Publish the Linux runner", "Publish the Linux runners")], True),
+        ("the gate skipped the publish job", [{"name": "Publish the Mac runner", "conclusion": "skipped", "steps": []}], False),
+        ("the feed was published", [publish("success", "success", "success")], True),
+        ("cancelled part way through the upload", [publish("cancelled", "success", "cancelled")], True),
+        ("a failed upload may have landed", [publish("failure", "success", "failure")], True),
+        ("cancelled before the upload", [publish("cancelled", "cancelled", "skipped")], False),
         ("a job not in SHIP_STEPS, whatever its steps", [linux], False),
         ("a successful ship job the API listed without steps",
-         [{"name": "macOS (signed disk image)", "conclusion": "success", "steps": []}], True),
-        ("no jobs at all", [], False),
-        ("only the standalone runners published",
+         [{"name": "Publish the Mac runner", "conclusion": "success", "steps": []}], True),
+        ("the Mac build no longer counts as a ship",
          [{"name": "Standalone Mac runner", "conclusion": "success",
-           "steps": [step(1, "Publish the standalone Mac runner", "success")]}], True),
-        ("the runner failed before publishing",
-         [{"name": "Standalone Mac runner", "conclusion": "failure",
-           "steps": [step(1, "Sign and package the standalone Mac runner", "failure"),
-                     step(2, "Publish the standalone Mac runner", "skipped")]}], False),
+           "steps": [step(1, "Upload the standalone runner", "success")]}], False),
+        ("no jobs at all", [], False),
     ]
     failures = []
     for what, jobs, want in cases:
@@ -137,9 +137,9 @@ def self_test():
 
     canary = CANARY.read_text()
     failures += [f"names: {p}" for p in name_problems(canary)]
-    renamed = canary.replace("- name: Upload the disk image\n", "- name: Upload\n", 1)
+    renamed = canary.replace("- name: Publish the standalone Mac runner\n", "- name: Publish\n", 1)
     if renamed == canary or not name_problems(renamed):
-        failures.append("names: renaming the disk image upload step was not caught")
+        failures.append("names: renaming the publish step was not caught")
 
     sha = "0123456789abcdef0123456789abcdef01234567"
     checks = len(cases) + 2
@@ -151,8 +151,8 @@ def self_test():
             failures.append(f"commit_of({title!r}): got {commit_of(title)!r}, want {want!r}")
     run_name = re.search(r"^run-name:\s*(.*)$", canary, re.M)
     checks += 1
-    if not run_name or "workflow_run.head_sha" not in run_name.group(1) or not run_name.group(1).startswith("Canary "):
-        failures.append("canary.yml's run-name no longer reads `Canary <workflow_run.head_sha>`, which commit_of parses")
+    if not run_name or "github.sha" not in run_name.group(1) or not run_name.group(1).startswith("Canary "):
+        failures.append("canary.yml's run-name no longer reads `Canary <github.sha>`, which commit_of parses")
 
     for f in failures:
         print(f"FAIL: {f}", file=sys.stderr)

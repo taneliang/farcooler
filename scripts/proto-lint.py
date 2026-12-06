@@ -338,19 +338,9 @@ def canary_gate_problems(text):
     for job, keys in jobs.items():
         if job == gate:
             continue
-        # Keep the Mac shipment guarded by the wire and Linux results.
-        mac_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.build == 'true' }}"
-        safe_mac = (job == "macos" and keys.get("if") == mac_gate
-                    and {"wire", "linux", "plan"} <= needs_of(keys.get("needs")))
-        # The Mac and Linux runner jobs are independent: each waits on the
-        # wire and its own build, never on the other platform's job.
-        mac_runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.plan.outputs.runner == 'true' }}"
-        safe_runner = (job == "mac-runner" and keys.get("if") == mac_runner_gate
-                       and {"wire", "plan", "macos"} <= needs_of(keys.get("needs")))
-        linux_runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}"
-        safe_runner = safe_runner or (job == "linux-runner" and keys.get("if") == linux_runner_gate
-                                      and {"wire", "plan", "linux"} <= needs_of(keys.get("needs")))
-        if re.search(r"\b(always|cancelled|failure)\(\)", keys.get("if", "")) and not (safe_mac or safe_runner):
+        # No job may run after the lint failed, so no status function at all:
+        # the publishing jobs are held back by `needs`, and by the `gate` job.
+        if re.search(r"\b(always|cancelled|failure)\(\)", keys.get("if", "")):
             problems.append(f"`{job}`'s `if` uses a status function, so it can run after the lint failed")
         seen, todo = set(), [job]
         while todo:
@@ -458,55 +448,44 @@ def recorder_problems(text, canary_text):
         problems.append(f"`{writers[0]}`'s `if` filters on the run's outcome, but a cancelled run can have shipped")
     if "scripts/canary-shipped.py" not in job.get("steps", ""):
         problems.append(f"`{writers[0]}` does not ask scripts/canary-shipped.py what shipped")
-    # Canary runs on workflow_run now, so ITS run's head_sha is main's head
-    # when it started, not what it built; the commit is in the run's title.
+    # The recorder is itself a workflow_run run, so github.sha and the Canary
+    # run's head_sha are main's head when IT started; the commit that shipped
+    # is in the Canary run's title.
     steps = job.get("steps", "")
     if "workflow_run.display_title" not in steps or "canary-shipped.py --commit" not in steps:
         problems.append(f"`{writers[0]}` must record the commit named in the Canary run's title (workflow_run.display_title, through canary-shipped.py --commit)")
     if "github.sha" in steps or "workflow_run.head_sha" in steps:
         problems.append(f"`{writers[0]}` records github.sha or the Canary run's head_sha, which are main's head when Canary started, not what shipped")
-    if not re.search(r"^run-name:.*workflow_run\.head_sha", canary_text, re.M):
-        problems.append("canary.yml's run-name does not carry workflow_run.head_sha, so the recorder cannot tell which commit shipped")
+    if not re.search(r"^run-name: Canary \$\{\{ github\.sha \}\}\s*$", canary_text, re.M):
+        problems.append("canary.yml's run-name is not `Canary ${{ github.sha }}`, so the recorder cannot tell which commit shipped")
     return problems
 
 
-def canary_trigger_problems(text):
-    """How canary.yml could ship a commit CI did not pass, as sentences.
+PUBLISHERS = ("publish-linux", "publish-mac")
+# Each publisher's queue: the Mac one is the shared background Mac slot.
+GROUPS = {"publish-linux": "canary-runner-manifest", "publish-mac": "background-macos"}
 
-    It runs on workflow_run of CI, whose `github.sha` and `github.ref` are
-    main's head rather than the commit CI ran, so neither may be used outside
-    the manual-dispatch fallback, and only a pushed success from this
-    repository may start a build.
+
+def canary_trigger_problems(text):
+    """How canary.yml could publish a commit CI did not pass, as sentences.
+
+    It builds on a push to main, beside CI, so the verdict is read at the end:
+    the jobs that can write to the feed (`publish-linux`, `publish-mac`) both
+    need `gate`, which runs scripts/canary-gate.py, and run only on its output.
+    Everything else builds only, from the pushed commit and never main's
+    moving head.
     """
     top = top_level(text)
     trigger = top.get("on", "")
     problems = []
-    if "workflow_run:" not in trigger or "CI" not in listed(trigger, "workflows"):
-        problems.append("it is not triggered by workflow_run of CI, so it ships commits CI never judged")
-    if listed(trigger, "types") != ["completed"]:
-        problems.append("its workflow_run types must be exactly [completed]")
-    if re.search(r"^  push:", trigger, re.M) or "push:" in trigger.splitlines():
-        problems.append("it still triggers on push, beside CI instead of after it")
-    if top.get("concurrency", "").strip() != "group: background-macos\ncancel-in-progress: false\nqueue: max":
-        problems.append("its workflow concurrency must queue background-macos without cancelling a green build for a red/docs-only run")
+    if "workflow_run:" in trigger or "pull_request" in trigger:
+        problems.append("it is triggered by something but a push to main or a dispatch")
+    if not re.search(r"^push:$", trigger, re.M) or listed(trigger.split("push:", 1)[-1], "branches") != ["main"]:
+        problems.append("it must trigger on `push` with `branches: [main]`")
     jobs = workflow_jobs(text)
     plan = jobs.get("plan", {})
-    gate_if = plan.get("if", "")
-    for want in ("workflow_run.conclusion == 'success'", "workflow_run.event == 'push'",
-                 "workflow_run.head_repository.full_name == github.repository"):
-        if want not in gate_if:
-            problems.append(f"`plan`'s `if` lacks `{want}`")
     if not re.search(r"^run: \./scripts/canary-plan\.py$", plan.get("steps", ""), re.M):
         problems.append("`plan` does not run scripts/canary-plan.py")
-    # The gate, exactly. A substring test let `true || ` open it.
-    expected = ("github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && "
-                "github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && "
-                "github.event.workflow_run.head_repository.full_name == github.repository)")
-    got_if = re.sub(r"\s+", " ", re.sub(r"^>-?|^\|-?", "", gate_if)).strip()
-    if got_if != expected:
-        problems.append(f"`plan`'s `if` is not the expected gate; got: {got_if}")
-    if listed(trigger, "branches") != ["main"]:
-        problems.append("its workflow_run must name `branches: [main]`")
     sha = "${{ needs.plan.outputs.sha }}"
     for job, keys in jobs.items():
         if job == "plan":
@@ -518,21 +497,66 @@ def canary_trigger_problems(text):
         for step in steps:
             if step.startswith("- uses: actions/checkout") and not re.search(rf"^ref: {re.escape(sha)}$", step, re.M):
                 problems.append(f"`{job}` has a checkout without `ref: {sha}`, so it builds main's moving head")
+        # Only the publishing jobs hold the feed's credentials.
+        if job not in PUBLISHERS and re.search(r"CLOUDFLARE_|wrangler", keys.get("steps", "")):
+            problems.append(f"`{job}` can write to the feed, but only {' and '.join(f'`{j}`' for j in PUBLISHERS)} may, after the CI gate")
     plan_steps = re.split(r"(?m)^(?=- )", plan.get("steps", ""))
     for step in plan_steps:
         if step.startswith("- uses: actions/checkout") and not re.search(r"^ref: main$", step, re.M):
             problems.append("`plan`'s checkout must be `ref: main`")
-    # A run that does not build must not cancel one that does.
-    for job in ("linux", "quiet", "macos"):
-        conc = jobs.get(job, {}).get("concurrency", "")
-        if "cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}" not in conc:
-            problems.append(f"`{job}`'s concurrency must cancel only when `needs.plan.outputs.build == 'true'`, so a skipped job cannot cancel a build")
+
+    gate = jobs.get("gate")
+    if gate is None:
+        problems.append("there is no `gate` job")
+    else:
+        if "if" in gate or "continue-on-error" in gate:
+            problems.append("`gate` has an `if` or continue-on-error of its own, which can route around it")
+        if "cancel-in-progress: false" not in gate.get("concurrency", ""):
+            problems.append("`gate` must not cancel in progress: a cancel would drop a green build")
+        if not re.search(r"^publish: \$\{\{ steps\.gate\.outputs\.publish \}\}$", gate.get("outputs", ""), re.M):
+            problems.append("`gate` must output `publish` from its gate step")
+        steps = [st for st in re.split(r"(?m)^(?=- )", gate.get("steps", "")) if st.strip()]
+        runs = [st for st in steps if re.search(r"^run: \./scripts/canary-gate\.py$", st, re.M)]
+        if len(runs) != 1:
+            problems.append("`gate` must run scripts/canary-gate.py exactly once")
+        else:
+            if not re.search(r"^id: gate$", runs[0], re.M):
+                problems.append("`gate`'s step must have `id: gate`")
+            if re.search(r"^(if|continue-on-error):", runs[0], re.M) or re.search(r"\|\|\s*(true|:|exit 0)", runs[0]):
+                problems.append("`gate`'s step has an `if`, continue-on-error or `|| true`, so a red CI can pass it")
+    built = {"publish-linux": "linux", "publish-mac": "mac-runner"}
+    for name in PUBLISHERS:
+        job = jobs.get(name)
+        if job is None:
+            problems.append(f"there is no `{name}` job")
+            continue
+        # The job is skipped, not failed, unless the gate said to publish; and a
+        # skipped need skips it too. Nothing else may be in its `if`.
+        if job.get("if") != "${{ needs.gate.outputs.publish == 'true' }}":
+            problems.append(f"`{name}`'s `if` is not exactly `needs.gate.outputs.publish == 'true'`, so it can run without the gate's say-so")
+        if "continue-on-error" in job or "continue-on-error" in job.get("steps", ""):
+            problems.append(f"`{name}` has continue-on-error")
+        if not {"plan", "gate", built[name]} <= needs_of(job.get("needs")):
+            problems.append(f"`{name}` must need `gate` and `{built[name]}`, so it has a verdict and something built to publish")
+        conc = job.get("concurrency", "")
+        if "cancel-in-progress: false" not in conc or f"group: {GROUPS[name]}" not in conc:
+            problems.append(f"`{name}` must queue in `{GROUPS[name]}` and not cancel in progress: a cancel would drop a green build")
+        if name == "publish-mac" and "publish-linux" not in needs_of(job.get("needs")):
+            problems.append("`publish-mac` must need `publish-linux`: both replace the one signed manifest, so they must not overlap")
+        steps = job.get("steps", "")
+        packaged = re.search(r"scripts/package-(linux|mac)-runner\.sh", steps)
+        if not packaged:
+            problems.append(f"`{name}` does not publish through a package script, which verifies the live manifest and the one it signs")
+        elif (put := re.search(r"r2 object put", steps)) and put.start() < packaged.start():
+            problems.append(f"`{name}` uploads before its package script has verified the manifest")
     body = re.sub(r"(?m)^\s*#.*$", "", text)
     for var in ("github.sha", "github.ref"):
-        # Only `plan` may read it, as the dispatch fallback, and the run-name.
+        # Only `plan` may read it, and the run-name: on a push it is the
+        # commit, but a dispatch's is whatever it was started on, and plan
+        # is where that is checked.
         outside = [l for l in body.splitlines() if var in l and "SHA: ${{ github.sha }}" not in l and not l.startswith("run-name:")]
         if outside:
-            problems.append(f"`{var}` is main's head here, not the commit CI ran: {outside[0].strip()}")
+            problems.append(f"`{var}` read outside `plan`, whose output is the only commit to build: {outside[0].strip()}")
     return problems
 
 
@@ -870,9 +894,9 @@ def self_test():
         if channel not in writers or not writers[channel](text):
             failures.append(f"nothing in {workflow} writes the {channel} baseline")
 
-    # Canary ships every push to main, so its ship jobs must wait for this lint
-    # in their own workflow. CI's `wire` job is no gate: canary.yml never waits
-    # for it, and CI cancels a run when the next push lands.
+    # Canary builds every push to main, so its build jobs must wait for this
+    # lint in their own workflow. CI's `wire` job is no gate: canary.yml's
+    # builds start beside CI, and CI's run can be cancelled or re-run.
     count += 1
     canary = (ROOT / CANARY_SHIP).read_text()
     for problem in canary_gate_problems(canary):
@@ -881,8 +905,11 @@ def self_test():
     # And the gate check itself, against the ways a gate is lost while every
     # `needs` line still reads correctly, plus a valid spelling it must accept.
     gate_cases = [
-        ("macos's needs removed", "    needs: [linux, plan, quiet, wire]\n", "    needs: plan\n", 1),
-        ("!cancelled() on linux", "  linux:\n    needs: [wire, plan]\n    if: needs.plan.outputs.build == 'true' || needs.plan.outputs.runner == 'true'\n", "  linux:\n    needs: [wire, plan]\n    if: ${{ !cancelled() }}\n", 1),
+        ("mac-runner's needs removed", "    needs: [plan, wire]\n    # One Mac slot", "    needs: plan\n    # One Mac slot", 1),
+        ("gate's needs removed", "    needs: [plan, wire, linux]\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", "    needs: [plan, linux]\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", 1),
+        ("linux's needs removed", "  linux:\n    needs: [wire, plan]\n", "  linux:\n    needs: plan\n", 1),
+        ("!cancelled() on mac-runner", "    needs: [plan, wire]\n    # One Mac slot", "    needs: [plan, wire]\n    if: ${{ !cancelled() }}\n    # One Mac slot", 1),
+        ("always() on gate", "    needs: [plan, wire, linux]\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", "    needs: [plan, wire, linux]\n    if: always()\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", 1),
         ("|| true on the lint", "--channel canary --since-baseline\n", "--channel canary --since-baseline || true\n", 1),
         ("continue-on-error on the lint job", "  wire:\n    name: Wire compatibility\n", "  wire:\n    name: Wire compatibility\n    continue-on-error: true\n", 1),
         ("continue-on-error on a lint step", "      - run: ./scripts/proto-lint.py --channel canary --since-baseline\n", "      - run: ./scripts/proto-lint.py --channel canary --since-baseline\n        continue-on-error: true\n", 1),
@@ -890,18 +917,9 @@ def self_test():
         ("--since-baseline dropped", "--channel canary --since-baseline\n", "--channel canary\n", 1),
         ("a shallow checkout", "          fetch-depth: 0\n      - run: ./scripts/proto-lint.py --self-test\n",
          "      - run: ./scripts/proto-lint.py --self-test\n", 1),
-        ("needs as a flow list", "    needs: [linux, plan, quiet, wire]\n", "    needs: [wire, linux, plan, quiet]\n", 0),
+        ("needs as a flow list", "    needs: [plan, wire]\n    # One Mac slot", "    needs: [wire, plan]\n    # One Mac slot", 0),
         ("a new job that skips the lint", "\njobs:\n", "\njobs:\n  extra:\n    needs: plan\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: echo\n", 1),
     ]
-    gate_cases.append(("Mac app ships after failed wire",
-                       "needs.wire.result == 'success' && needs.linux.result",
-                       "needs.linux.result", 1))
-    gate_cases.append(("Mac runner ships after failed wire",
-                       "needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner",
-                       "needs.linux.result == 'success' && needs.plan.outputs.runner", 1))
-    gate_cases.append(("Mac runner ships without the Linux archives",
-                       "needs.linux.result == 'success' && needs.plan.outputs.runner",
-                       "needs.plan.outputs.runner", 1))
     for what, old, new, want in gate_cases:
         count += 1
         if old not in canary:
@@ -911,35 +929,43 @@ def self_test():
         if bool(got) != bool(want):
             failures.append(f"gate case {what!r}: expected {'a problem' if want else 'none'}, got {got}")
 
-    # Canary ships only what CI passed, and builds that commit rather than
-    # main's moving head.
+    # Canary publishes only what CI passed, and builds the pushed commit rather
+    # than main's moving head.
     count += 1
     for problem in canary_trigger_problems(canary):
         failures.append(f"canary.yml: {problem}")
     trigger_cases = [
-        ("a push trigger back", "  workflow_dispatch:\n", "  push:\n    branches: [main]\n  workflow_dispatch:\n", 1),
-        ("another workflow named", "workflows: [CI]", "workflows: [Relay]", 1),
-        ("success dropped", "github.event.workflow_run.conclusion == 'success' &&", "true &&", 1),
-        ("the push check dropped", "      github.event.workflow_run.event == 'push' &&\n", "", 1),
-        ("the repository check dropped", " &&\n      github.event.workflow_run.head_repository.full_name == github.repository)", ")", 1),
-        ("a cancelling workflow group", "  cancel-in-progress: false\n  queue: max", "  cancel-in-progress: true\n  queue: max", 1),
-        ("a replacing workflow queue", "  queue: max\n", "", 1),
-        ("a checkout of main's head", "          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - run: ./scripts/proto-lint.py --self-test",
-         "          fetch-depth: 0\n      - run: ./scripts/proto-lint.py --self-test", 1),
-        ("github.sha in the release notes", "commit/${{ needs.plan.outputs.sha }}", "commit/${{ github.sha }}", 1),
-        ("the macOS checkout's ref deleted",
-         "          xcodebuild -version\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0",
-         "          xcodebuild -version\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0", 1),
-        ("the wire checkout's ref deleted", "          # The commit CI passed, not main's head.\n          ref: ${{ needs.plan.outputs.sha }}\n", "", 1),
-        ("the linux call's ref deleted", "      channel: canary\n      ref: ${{ needs.plan.outputs.sha }}\n", "      channel: canary\n", 1),
-        ("plan's checkout off main", "          ref: main\n          fetch-depth: 0\n      # Main's successful", "          fetch-depth: 0\n      # Main's successful", 1),
-        ("the gate prefixed with true ||", "    if: >-\n      github.event_name", "    if: >-\n      true || github.event_name", 1),
-        ("head_branch dropped from the gate", "      github.event.workflow_run.head_branch == 'main' &&\n", "", 1),
+        ("a workflow_run trigger", "  workflow_dispatch:\n", "  workflow_run:\n    workflows: [CI]\n    types: [completed]\n  workflow_dispatch:\n", 1),
+        ("a pull_request trigger", "  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n", 1),
         ("branches: [main] dropped", "    branches: [main]\n", "", 1),
-        ("linux cancels unconditionally", "      group: canary-linux\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "      group: canary-linux\n      cancel-in-progress: true\n", 1),
-        ("macos cancels unconditionally", "      group: canary-macos\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "      group: canary-macos\n      cancel-in-progress: true\n", 1),
-        ("quiet cancels unconditionally", "      group: canary-quiet\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "      group: canary-quiet\n      cancel-in-progress: true\n", 1),
-        ("quiet loses its own group", "    concurrency:\n      group: canary-quiet\n      cancel-in-progress: ${{ needs.plan.outputs.build == 'true' }}\n", "", 1),
+        ("the gate step replaced", "        run: ./scripts/canary-gate.py\n", "        run: echo\n", 1),
+        ("the gate step with continue-on-error", "        id: gate\n", "        id: gate\n        continue-on-error: true\n", 1),
+        ("the gate step with an if", "        id: gate\n", "        id: gate\n        if: always()\n", 1),
+        ("the gate's id dropped", "        id: gate\n", "", 1),
+        ("a publish job run without the gate's output", "    needs: [plan, gate, mac-runner, publish-linux]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, mac-runner, publish-linux]\n", 1),
+        ("a publish job run under always()", "    needs: [plan, gate, linux]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, linux]\n    if: ${{ always() }}\n", 1),
+        ("a publish job that no longer needs the gate", "    needs: [plan, gate, linux]\n", "    needs: [plan, linux]\n", 1),
+        ("the Mac publish built from nothing", "    needs: [plan, gate, mac-runner, publish-linux]\n", "    needs: [plan, gate, publish-linux]\n", 1),
+        ("the Mac publish overlapping the Linux one", "    needs: [plan, gate, mac-runner, publish-linux]\n", "    needs: [plan, gate, mac-runner]\n", 1),
+        ("the gate job skippable", "    name: Wait for CI\n", "    name: Wait for CI\n    if: always()\n", 1),
+        ("the gate not exporting its verdict", "      publish: ${{ steps.gate.outputs.publish }}\n", "      publish: 'true'\n", 1),
+        ("the gate cancelling a green build", "      group: canary-publish\n      cancel-in-progress: false\n", "      group: canary-publish\n      cancel-in-progress: true\n", 1),
+        ("the Linux writer off the manifest group", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", 1),
+        ("the feed's token in the Mac build", "      - name: Test the standalone runner package verifier\n",
+         "      - name: Test the standalone runner package verifier\n        env:\n          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n", 1),
+        ("a bare wrangler upload in the build job", "      - name: Test the standalone runner package verifier\n",
+         "      - run: npx --yes wrangler@4 r2 object put x --file y\n      - name: Test the standalone runner package verifier\n", 1),
+        ("the Linux publish skipping its package script", "          scripts/package-linux-runner.sh \"$RUNNER_TEMP/linux-runners\" \\\n            \"$RUNNER_TEMP/live-index\" \"$RUNNER_TEMP/standalone-linux-runner\"\n", "          true\n", 1),
+        ("a publish job with continue-on-error", "    needs: [plan, gate, mac-runner, publish-linux]\n", "    needs: [plan, gate, mac-runner, publish-linux]\n    continue-on-error: true\n", 1),
+        ("the wire checkout's ref deleted", "          # The commit pushed, not main's head.\n          ref: ${{ needs.plan.outputs.sha }}\n", "", 1),
+        ("the linux call's ref deleted", "      channel: canary\n      ref: ${{ needs.plan.outputs.sha }}\n", "      channel: canary\n", 1),
+        ("the mac runner's checkout ref deleted", "    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Set standalone build directories",
+         "    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - name: Set standalone build directories", 1),
+        ("the gate checkout's ref deleted", "        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Wait for CI",
+         "        with:\n          fetch-depth: 0\n      - name: Wait for CI", 1),
+        ("main's head built", "          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Wait for CI",
+         "          ref: ${{ github.sha }}\n          fetch-depth: 0\n      - name: Wait for CI", 1),
+        ("plan's checkout off main", "          ref: main\n          fetch-depth: 0\n      - name: Decide", "          fetch-depth: 0\n      - name: Decide", 1),
         ("the plan script dropped", "run: ./scripts/canary-plan.py\n", "run: echo\n", 1),
     ]
     for what, old, new, want in trigger_cases:

@@ -5,12 +5,11 @@
 # as different things — unless this file is current.
 #
 # A WORKFLOW OF ITS OWN, run when a Canary run ends, rather than jobs inside
-# canary.yml. Canary cancels its run when the next push lands, and that cancels
-# every job in it, so recording jobs there were cancelled AFTER a
-# build had already shipped. The baseline then lagged what was
-# in the field, and a later break against the shipped proto linted clean. A
-# job-level concurrency group cannot protect them: the workflow-level cancel
-# takes the whole run. This one is not in Canary's run, so nothing cancels it.
+# canary.yml. A run there can be cancelled by hand, or by a re-run, AFTER a
+# build had already shipped, and that would cancel recording jobs in it. The
+# baseline then lagged what was in the field, and a later break against the
+# shipped proto linted clean. This workflow is not in Canary's run, so nothing
+# that happens to the run cancels it.
 #
 # EVERY CONCLUSION, not only success: a cancelled or failed run can have
 # shipped.
@@ -33,9 +32,10 @@
 # takes a workflow_run workflow from the default branch. The commit only
 # supplies the proto, which is read as data.
 #
-# CANARY RUNS AFTER CI (ov-301), so the Canary run is itself a workflow_run run
-# and its head_sha is main's head when it started. Which commit it built is in
-# its title; canary.yml's run-name puts it there.
+# WHICH COMMIT A RUN BUILT is in its title, not its head_sha: a manual dispatch
+# can be started on a commit other than the one it builds, and a re-run keeps
+# the title. canary.yml's run-name puts "Canary <sha>" there (ov-1663: Canary
+# starts on the push, beside CI, and publishes once CI has passed).
 name: Canary wire baseline
 
 on:
@@ -83,9 +83,9 @@ jobs:
           scripts/canary-shipped.py "$RUNNER_TEMP/jobs.ndjson"
       # The commit that shipped, from the Canary run's title ("Canary <sha>",
       # its run-name). Not github.sha, which is main's head when this workflow
-      # started, and not the Canary run's own head_sha either: Canary is a
-      # workflow_run workflow, so that is main's head when IT started. A title
-      # that names no commit fails the job rather than record a wrong one.
+      # started, and not the Canary run's own head_sha either, which is the ref a
+      # manual dispatch was started on. A title that names no commit fails the
+      # job rather than record a wrong one.
       - name: Record the shipped proto
         if: steps.shipped.outputs.shipped == 'true'
         env:

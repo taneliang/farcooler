@@ -150,9 +150,11 @@ jobs:
       # How the recorder decides a Canary run shipped, from its jobs' steps,
       # and that the job and step names it keys on are still in canary.yml.
       - run: ./scripts/canary-shipped.py --self-test
-      # Whether Canary builds a CI-green commit: its path rule, the range, and
-      # the commit it names, against a scratch repository.
+      # Whether Canary builds a commit that is main's, against a scratch repository.
       - run: ./scripts/canary-plan.py --self-test
+      # Whether Canary may publish: CI's verdict on the same commit, and that a
+      # red, missing or unreadable one never counts as a pass (ov-1663).
+      - run: ./scripts/canary-gate.py --self-test
       # The readiness check before strict device-key matching (ov-573): each gate's
       # verdict on canned wrangler answers, and that its only query is a SELECT.
       - run: ./scripts/device-keys-readiness.py --self-test
