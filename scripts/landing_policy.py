@@ -208,6 +208,7 @@ SCRIPT_USERS = {
     'scripts/test-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-stale-sockets.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/ubuntu-defaults-test.sh': {'rust'},  # ci.yml rust-tests runs it; leaf wrapper around nextest.
     'scripts/version-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/version.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/web-client-tree-check.py': {'web'},  # ci.yml web runs self-test and dependency check; no other gate caller.
