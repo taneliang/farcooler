@@ -96,7 +96,9 @@ function refused(status: number): string {
 
 /// The word for a session ended before it opened: by the runner (crates/rtc's
 /// `reason`), or by the relay when the runner's token was revoked
-/// (signal.ts's `runner_revoked`), which leaves it no runner to reach.
+/// (signal.ts's `runner_revoked`), which leaves it no runner to reach. A
+/// runner that is stopping (`stopping`, ov-1674) is the same runner, back
+/// once it restarts: offline, not a runner to forget.
 function endedWord(reason: unknown): string {
   switch (reason) {
     case 'not_enrolled':
@@ -105,6 +107,7 @@ function endedWord(reason: unknown): string {
     case 'busy':
       return 'busy'
     case 'runner_revoked':
+    case 'stopping':
       return 'runner_offline'
     case 'no_sshd':
       return 'no_sshd'

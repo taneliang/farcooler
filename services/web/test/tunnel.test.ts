@@ -252,6 +252,9 @@ describe('dialing a runner', () => {
     // The relay's own two reasons: this device lost access, or the runner's
     // token did, which leaves the relay with no runner to reach (ov-1541).
     ['runner_revoked', 'runner_offline'],
+    // A runner that is stopping refuses new sessions until it's back (ov-1674):
+    // the same runner, so it's offline, not one to forget.
+    ['stopping', 'runner_offline'],
     ['bad_offer', 'no_path'],
     ['timeout', 'no_path'],
   ])('a runner that ends the session with %s is %s', async (reason, word) => {
