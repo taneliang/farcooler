@@ -342,9 +342,14 @@ def canary_gate_problems(text):
         mac_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.build == 'true' }}"
         safe_mac = (job == "macos" and keys.get("if") == mac_gate
                     and {"wire", "linux", "plan"} <= needs_of(keys.get("needs")))
-        runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}"
-        safe_runner = (job == "mac-runner" and keys.get("if") == runner_gate
-                       and {"wire", "plan", "linux", "macos"} <= needs_of(keys.get("needs")))
+        # The Mac and Linux runner jobs are independent: each waits on the
+        # wire and its own build, never on the other platform's job.
+        mac_runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.plan.outputs.runner == 'true' }}"
+        safe_runner = (job == "mac-runner" and keys.get("if") == mac_runner_gate
+                       and {"wire", "plan", "macos"} <= needs_of(keys.get("needs")))
+        linux_runner_gate = "${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}"
+        safe_runner = safe_runner or (job == "linux-runner" and keys.get("if") == linux_runner_gate
+                                      and {"wire", "plan", "linux"} <= needs_of(keys.get("needs")))
         if re.search(r"\b(always|cancelled|failure)\(\)", keys.get("if", "")) and not (safe_mac or safe_runner):
             problems.append(f"`{job}`'s `if` uses a status function, so it can run after the lint failed")
         seen, todo = set(), [job]
