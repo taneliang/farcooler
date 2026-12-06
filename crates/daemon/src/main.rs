@@ -331,9 +331,9 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // panic reaches the log rather than just stderr.
     //
     // A stop while it's stuck on such a volume removes the socket and gives
-    // up the lock as usual, but the process itself lives until that read
-    // returns: a runtime waits for its blocking tasks when it's dropped.
-    // `start_tunnel` already holds the same pool the same way.
+    // up the lock as usual: `main` exits the process rather than dropping
+    // the runtime, which would wait for that read to return (ov-1674).
+    // `start_tunnel` holds the same pool the same way.
     let homes = service.clone();
     let homes_ticket = homes.admit_writer("delivery").ok();
     tokio::spawn(async move {
