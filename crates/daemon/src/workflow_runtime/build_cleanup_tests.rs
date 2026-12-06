@@ -1266,42 +1266,79 @@ async fn pane_echo_stays_under_100ms_during_cleanup() {
 
     // The owner and input stream share one async worker so blocking cleanup
     // cannot escape detection by running on a different worker.
+    //
+    // An echo crosses far more than that worker: a `tmux send-keys` launch, the
+    // tmux server, a pty, /bin/cat and the pipe-pane cat. On a loaded runner any
+    // of those can be descheduled; one key here took 132ms with the worker held
+    // 3ms (ov-1691). So the bound is on what cleanup can hold: the longest the
+    // shared worker went without running a task, measured by a heartbeat on that
+    // worker. A stall S makes a typical key take its usual time plus S, so S must
+    // fit in 100ms less this runner's median echo: the old bound, applied to a
+    // typical key rather than the unluckiest. The trace says which keys were slow
+    // and whether the worker was held while they were.
     let budget = Duration::from_millis(100);
+    // Microseconds since `origin`: the longest gap between beats, and the last beat.
+    let origin = std::time::Instant::now();
+    let beats = Arc::new([std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)]);
+    let heartbeat = tokio::spawn({
+        let beats = beats.clone();
+        async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                let now = origin.elapsed().as_micros() as u64;
+                let last = beats[1].swap(now, Ordering::Relaxed);
+                beats[0].fetch_max(now - last, Ordering::Relaxed);
+            }
+        }
+    });
+    // A gap still open when a key finishes counts too, whichever task the worker resumed first.
+    let held = || Duration::from_micros(beats[0].load(Ordering::Relaxed)
+        .max((origin.elapsed().as_micros() as u64).saturating_sub(beats[1].load(Ordering::Relaxed))));
     let observed = tokio::time::timeout(Duration::from_secs(30), async {
-        let mut echoes = 0;
-        let mut longest = Duration::ZERO;
-        let mut during_probe = 0;
+        // Per key: echo time, the worker's longest stall meanwhile, and whether
+        // the key was sent during the lsof probe (P) or the folder walk (W).
+        let mut keys: Vec<(Duration, Duration, &str)> = Vec::new();
         for key in (b'a'..=b'z').cycle() {
+            beats[0].store(0, Ordering::Relaxed);
             // Schedule one key after the last echo. That keeps a slow key from charging
             // its time to later keys, while still counting any delay waking this task.
             let scheduled = tokio::time::Instant::now() + Duration::from_millis(20);
             tokio::time::sleep_until(scheduled).await;
             let finished = !output.exists();
             writer.write_all(format!("{key:02x}\n").as_bytes()).await.unwrap();
-            during_probe += usize::from(probe_started.exists() && !probe_finished.exists());
+            let during_probe = probe_started.exists() && !probe_finished.exists();
             let during_walk = walking.load(Ordering::Relaxed);
             let mut echoed = [0];
             let read = received.async_io(Interest::READABLE, |mut file| file.read_exact(&mut echoed));
             let seen = matches!(tokio::time::timeout(Duration::from_secs(2), read).await, Ok(Ok(())))
                 && echoed == [key];
-            echoes += 1;
-            let elapsed = scheduled.elapsed();
-            longest = longest.max(elapsed);
-            if during_walk || finished || !seen || elapsed > budget {
-                return (echoes, longest, during_probe, during_walk, seen);
+            keys.push((scheduled.elapsed(), held(), if during_walk { "W" } else if during_probe { "P" } else { "" }));
+            if during_walk || finished || !seen {
+                return (keys, during_walk, seen);
             }
         }
         unreachable!()
     }).await;
+    heartbeat.abort();
     drop(writer);
     let sent = input.await;
     stop.send_replace(true);
     worker.await.unwrap().unwrap();
     sent.unwrap().unwrap();
     let records = svc.store.workflow_cleanups(&workspace).unwrap();
-    let (echoes, longest, during_probe, during_walk, seen) = observed.unwrap_or_else(|_| panic!("cleanup must finish: {records:?}"));
-    println!("{echoes} pane echoes, longest {longest:?}, {during_probe} during lsof, walk overlapped: {during_walk}");
-    assert!(seen && longest <= budget, "each key must echo within {budget:?}, slowest {longest:?}");
+    let (keys, during_walk, seen) = observed.unwrap_or_else(|_| panic!("cleanup must finish: {records:?}"));
+    let mut echoes: Vec<_> = keys.iter().map(|key| key.0).collect();
+    echoes.sort();
+    let (median, longest) = (echoes[echoes.len() / 2], echoes[echoes.len() - 1]);
+    let held = keys.iter().map(|key| key.1).max().unwrap();
+    let during_probe = keys.iter().filter(|key| key.2 == "P").count();
+    let trace: Vec<_> = keys.iter().map(|(echo, held, at)| format!("{}{at}/{}", echo.as_millis(), held.as_millis())).collect();
+    println!("{} pane echoes, median {median:?}, longest {longest:?}, worker held at most {held:?}, \
+        {during_probe} during lsof, walk overlapped: {during_walk}; echo{{P,W}}/held ms: {}", keys.len(), trace.join(" "));
+    assert!(seen, "every key must echo: {trace:?}");
+    assert!(median < budget, "a typical key must echo within {budget:?}, median {median:?}: {trace:?}");
+    assert!(held <= budget - median,
+        "cleanup held the pane's worker {held:?}, so a typical {median:?} echo would pass {budget:?}: {trace:?}");
     assert!(during_probe > 0 && during_walk, "keys must overlap the open-file probe and the folder walk");
     let result = records[0].result.as_ref().unwrap();
     assert_eq!(result.bytes_freed, files, "{result:?}");
