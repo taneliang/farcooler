@@ -33,6 +33,14 @@ if [[ ! -s "$own" ]]; then
     echo "No manifest lines to publish." >&2
     exit 1
 fi
+# Never move a platform backwards. Two builds can finish out of order; the
+# feed keeps the higher build number, so a late older write is refused.
+if ! awk 'NR == FNR { new[$3] = $4; next }
+         ($3 in new) && $4 ~ /^[0-9]+$/ && new[$3] ~ /^[0-9]+$/ && new[$3] + 0 < $4 + 0 { bad = 1; print $3 " is at build " $4 ", not " new[$3] > "/dev/stderr" }
+         END { exit bad }' "$own" "$work/body"; then
+    echo "Refusing to replace a newer build in the live runner manifest with an older one." >&2
+    exit 1
+fi
 awk 'NR == FNR { mine[$3] = 1; next } !($3 in mine)' "$own" "$work/body" > "$work/kept"
 cat "$work/kept" "$own" > "$work/merged"
 mv "$work/merged" "$output"

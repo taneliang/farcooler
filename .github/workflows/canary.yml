@@ -345,9 +345,12 @@ jobs:
     # therefore holds the Mac line back; a Mac failure never holds Linux back.
     needs: [plan, gate, mac-runner, publish-linux]
     if: ${{ needs.gate.outputs.publish == 'true' }}
-    # The one background Mac slot, like every other Mac job here.
+    # The manifest's own queue, shared with publish-linux, so no two writes of
+    # arm64/latest ever overlap, across commits as well as within one. This
+    # job holds a Mac only for the minutes packaging takes, so it stays out of
+    # background-macos (scripts/ci-macos-capacity.py allows exactly this).
     concurrency:
-      group: background-macos
+      group: canary-runner-manifest
       cancel-in-progress: false
       queue: max
     steps:

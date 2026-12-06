@@ -128,6 +128,15 @@ def package(temp, feed, binary):
     assert count == 1, "the packaging script must name its requirement on one line"
     packaging.script.write_text(text)
 
+    # A live manifest already at a newer build (another commit's job got there
+    # first) is never replaced by this older one: nothing is written.
+    real_live = packaging.live.read_bytes()
+    packaging.live.write_bytes(feed.sign_manifest(f"runner-v1 canary {feed.arch} 99 {'d' * 64}\n" + packaging.linux_lines))
+    newer = packaging.run("newer")
+    assert newer.returncode != 0 and "newer build" in newer.stderr, newer
+    assert not (temp / "newer/latest").exists(), newer
+    packaging.live.write_bytes(real_live)
+
     cmd = packaging.run("out")
     assert cmd.returncode == 0, cmd
     out = temp / "out"

@@ -463,7 +463,7 @@ def recorder_problems(text, canary_text):
 
 PUBLISHERS = ("publish-linux", "publish-mac")
 # Each publisher's queue: the Mac one is the shared background Mac slot.
-GROUPS = {"publish-linux": "canary-runner-manifest", "publish-mac": "background-macos"}
+GROUPS = {"publish-linux": "canary-runner-manifest", "publish-mac": "canary-runner-manifest"}
 
 
 def canary_trigger_problems(text):
@@ -541,6 +541,8 @@ def canary_trigger_problems(text):
         conc = job.get("concurrency", "")
         if "cancel-in-progress: false" not in conc or f"group: {GROUPS[name]}" not in conc:
             problems.append(f"`{name}` must queue in `{GROUPS[name]}` and not cancel in progress: a cancel would drop a green build")
+        if len({GROUPS[n] for n in PUBLISHERS}) != 1:
+            problems.append("the two publish jobs must share one concurrency group: both replace arm64/latest, and two groups let one commit's write race another's")
         if name == "publish-mac" and "publish-linux" not in needs_of(job.get("needs")):
             problems.append("`publish-mac` must need `publish-linux`: both replace the one signed manifest, so they must not overlap")
         steps = job.get("steps", "")
@@ -951,6 +953,7 @@ def self_test():
         ("the gate not exporting its verdict", "      publish: ${{ steps.gate.outputs.publish }}\n", "      publish: 'true'\n", 1),
         ("the gate cancelling a green build", "      group: canary-publish\n      cancel-in-progress: false\n", "      group: canary-publish\n      cancel-in-progress: true\n", 1),
         ("the Linux writer off the manifest group", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", 1),
+        ("the Mac writer off the manifest group", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", 1),
         ("the feed's token in the Mac build", "      - name: Test the standalone runner package verifier\n",
          "      - name: Test the standalone runner package verifier\n        env:\n          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n", 1),
         ("a bare wrangler upload in the build job", "      - name: Test the standalone runner package verifier\n",

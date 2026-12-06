@@ -190,7 +190,13 @@ def check(texts):
                 if lock:
                     entries.append((f"{name}/{job}", total[job], mac[job]))
                 elif name == CANARY:
-                    if mac[job]:
+                    # publish-mac holds a Mac only for the minutes packaging
+                    # takes, in the manifest's queue so no two writes of the
+                    # one signed feed overlap (ov-1663).
+                    if job == "publish-mac":
+                        if "group: canary-runner-manifest" not in keys.get("concurrency", "").splitlines():
+                            problems.append(f"{name}/{job} must queue in canary-runner-manifest, with publish-linux")
+                    elif mac[job]:
                         problems.append(f"{name}/{job} uses a Mac outside background-macos")
                 elif not called_lock and called not in LINUX:
                     problems.append(f"{name}/{job} escapes background-macos")
@@ -241,6 +247,7 @@ def main():
             ("Nightly cancels shipping", "nightly.yml", "      cancel-in-progress: false", "      cancel-in-progress: true"),
             ("Tunnel escapes", "tunnel-e2e.yml", "  group: background-macos", "  group: tunnel"),
             ("Nightly perf ignores main CI", "nightly.yml", "needs: [yield-perf]", "needs: []"),
+            ("publish-mac off the manifest queue", "canary.yml", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed"),
             ("a second Nightly Mac", "nightly.yml", "    runs-on: ubuntu-latest", "    runs-on: xcode-27"),
         ]
         cases += [
