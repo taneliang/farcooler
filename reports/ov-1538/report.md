@@ -3,7 +3,7 @@
 The last ticket of the WebRTC cutover (`reports/ov-1502/report.md`, section 5).
 Browsers reach runners over a WebRTC data channel (ov-1534 to ov-1537), so the
 Go tunnel, its build scripts, its CI jobs and the node keys it admitted by are
-gone. Base: `a9b81ce3d`.
+gone. Base: `a9b81ce3d`, rebased onto `ead2129d2`; counts rerun there, unchanged.
 
 The owner put deletion first on Dec 5. Landing waits for ov-1657 (the runner's
 refusals on the real path), and the orchestrator holds the ticket there.

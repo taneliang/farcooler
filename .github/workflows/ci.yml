@@ -1588,11 +1588,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/web
-      # For the walks' local TURN server (services/web/test/turnsrv, ov-1536).
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: services/web/test/turnsrv/go.mod
-          cache-dependency-path: services/web/test/turnsrv/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
