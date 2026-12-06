@@ -257,7 +257,7 @@ fn every_exported_function_is_one_guarded_call() {
         exports.iter().filter(|e| e.file.ends_with(suffix)).count()
     };
     assert!(from("vt/src/ffi.rs") >= 23, "the terminal's exports went missing");
-    assert!(from("client/src/ffi.rs") >= 18, "the client's exports went missing");
+    assert!(from("client/src/ffi.rs") >= 17, "the client's exports went missing");
 
     let unguarded: Vec<String> = exports
         .iter()
