@@ -236,12 +236,10 @@ async fn a_paired_runner_beats_and_names_itself() {
     // key a person added by hand outside the fence.
     let keys = svc.authorized_keys().to_path_buf();
     assert!(keys.starts_with(_dir.path()), "a test must not read the real ~/.ssh: {}", keys.display());
-    std::fs::create_dir_all(keys.parent().unwrap()).unwrap();
-    std::fs::write(
+    farcooler_core::scratch::private_file(
         &keys,
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA me@laptop\n",
-    )
-    .unwrap();
+    );
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     crate::push::Pairing { relay: format!("http://{}", listener.local_addr().unwrap()), token: "t".into() }

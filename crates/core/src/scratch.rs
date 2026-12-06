@@ -91,7 +91,7 @@ pub fn short(tag: &str) -> Scratch {
     while made.is_none() {
         let dir = base.join(format!("{tag}{pid:x}.{:x}", NEXT.fetch_add(1, Ordering::Relaxed)));
         let mut builder = std::fs::DirBuilder::new();
-        // This user's alone whatever the umask, as `tempfile` makes them.
+        // This user's alone, which a umask of 002 would not give by itself.
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         match builder.create(&dir) {
@@ -123,6 +123,21 @@ fn socket_room(dir: &Path) -> Result<(), String> {
         dir.display(),
         SOCKET_PATH_MAX - SOCKET_ROOM - 16,
     ))
+}
+
+/// Writes `text` to `path` with the modes the key and config writer takes: the
+/// folder at 0700 and the file at 0600. For a test that plants an
+/// `authorized_keys`: left to the umask, Ubuntu's 002 makes both group-writable,
+/// and the runner refuses them before it reads a byte (ov-1693).
+#[cfg(unix)]
+pub fn private_file(path: &Path, text: impl AsRef<[u8]>) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = |path: &Path, bits| std::fs::set_permissions(path, std::fs::Permissions::from_mode(bits)).expect("chmod");
+    let folder = path.parent().expect("a folder");
+    std::fs::create_dir_all(folder).expect("mkdir");
+    mode(folder, 0o700);
+    std::fs::write(path, text).expect("write");
+    mode(path, 0o600);
 }
 
 /// A scratch directory that goes as soon as its owner does. One from [`temp`]

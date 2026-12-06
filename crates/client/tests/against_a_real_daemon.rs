@@ -927,10 +927,7 @@ const A_HAND_WRITTEN_LINE: &str =
 /// planted with a line only this test knows, and `client.list` has to come back
 /// holding it.
 async fn the_scratch_file_is_the_one_being_read(session: &mut Session, path: &std::path::Path) {
-    let ssh = path.parent().expect("a parent directory");
-    std::fs::create_dir_all(ssh).expect("create .ssh");
-    std::fs::write(path, format!("{FENCE_BEGIN}\n{A_HAND_WRITTEN_LINE}\n{FENCE_END}\n"))
-        .expect("plant the marker");
+    farcooler_core::scratch::private_file(path, format!("{FENCE_BEGIN}\n{A_HAND_WRITTEN_LINE}\n{FENCE_END}\n"));
 
     let listed = session.enrolled_clients().await.expect("client.list");
     let clients = listed["clients"].as_array().expect("clients is an array");

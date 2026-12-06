@@ -144,7 +144,7 @@ mod tests {
         let foreign = keygen(dir.path(), "foreign");
         let line = farcooler_fence::render(ours.trim(), "Laptop", "dev-ours", Scope::Read, Grant::FarCooler).unwrap();
         let path = dir.path().join("authorized_keys");
-        std::fs::write(&path, foreign.trim()).unwrap();
+        farcooler_core::scratch::private_file(&path, foreign.trim());
         farcooler_fence::write(&path, farcooler_fence::AUTHORIZED_KEYS, std::slice::from_ref(&line), &[], Placement::Last).unwrap();
 
         let ssh_keygen = std::process::Command::new("ssh-keygen").arg("-lf").arg(dir.path().join("ours.pub")).output().unwrap();

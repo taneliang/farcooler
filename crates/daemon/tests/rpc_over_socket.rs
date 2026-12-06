@@ -2491,16 +2491,14 @@ async fn client_list_reports_a_foreign_line_as_foreign() {
     // carried through and reported — visibly, as not ours.
     let h = start(Scope::HostAdmin).await;
     let mut client = connect(&h).await;
-    std::fs::create_dir_all(h.authorized_keys.parent().unwrap()).unwrap();
-    std::fs::write(
+    farcooler_core::scratch::private_file(
         &h.authorized_keys,
         format!(
             "{}\n{OTHER_KEY}\n{}\n",
             farcooler_fence::BEGIN,
             farcooler_fence::END
         ),
-    )
-    .unwrap();
+    );
 
     let listed = enrolled(&mut client).await;
     assert_eq!(listed.len(), 1);
@@ -2526,8 +2524,7 @@ async fn revoking_removes_the_line_and_leaves_everything_else() {
     let mut client = connect(&h).await;
     // A stranger's key ABOVE the fence: the ordinary case, and the one where a
     // botched rewrite costs somebody their own access.
-    std::fs::create_dir_all(h.authorized_keys.parent().unwrap()).unwrap();
-    std::fs::write(&h.authorized_keys, format!("{OTHER_KEY}\n")).unwrap();
+    farcooler_core::scratch::private_file(&h.authorized_keys, format!("{OTHER_KEY}\n"));
 
     client.call(enrollment(KEY, "iPhone", "c1", Scope::Control)).await.expect("enroll");
     assert_eq!(enrolled(&mut client).await.len(), 1);
@@ -2557,8 +2554,7 @@ async fn revoking_a_mac_removes_both_of_its_keys_and_nothing_else() {
     let mut client = connect(&h).await;
     // A stranger's key above the fence: the ordinary case, and the one where a
     // botched rewrite costs somebody their own access.
-    std::fs::create_dir_all(h.authorized_keys.parent().unwrap()).unwrap();
-    std::fs::write(&h.authorized_keys, format!("{OTHER_KEY}\n")).unwrap();
+    farcooler_core::scratch::private_file(&h.authorized_keys, format!("{OTHER_KEY}\n"));
 
     let mac_a = "ssh-ed25519 \
                  AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi mac-a";

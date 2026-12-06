@@ -67,8 +67,7 @@ mod tests {
         let today = fence::render(KEY, "Bob's iPhone", "phone-b", Scope::Read, fence::Grant::FarCooler).unwrap();
         let foreign = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMz someone";
         let path = svc.authorized_keys().to_path_buf();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, format!("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIERERERERERERERERERERERERERERERERERERERERERERE outside\n{}\n{}\n{foreign}\n{}\n", fence::BEGIN, with_flag(&today), fence::END)).unwrap();
+        farcooler_core::scratch::private_file(&path, format!("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIERERERERERERERERERERERERERERERERERERERERERERE outside\n{}\n{}\n{foreign}\n{}\n", fence::BEGIN, with_flag(&today), fence::END));
 
         assert_eq!(strip_node_keys(&svc).await.unwrap(), 1);
         let text = std::fs::read_to_string(&path).unwrap();
