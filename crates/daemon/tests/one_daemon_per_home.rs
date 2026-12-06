@@ -95,13 +95,20 @@ fn start(home: &std::path::Path) -> std::process::Child {
         .expect("spawn farcoolerd")
 }
 
-/// The hook socket's inode once something answers on it, within twenty seconds.
-fn answering(socket: &std::path::Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
+/// The pid of the process listening on the hook socket, once something answers on it, within twenty seconds.
+///
+/// The kernel's answer for the connection, not anything about the file: ext4 hands a freed inode to the next socket, so
+/// an inode can't tell one daemon's socket from another's (ov-1671).
+fn answering(socket: &std::path::Path) -> Option<u32> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build().expect("runtime");
+    let _entered = runtime.enter();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while std::time::Instant::now() < deadline {
-        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
-            return std::fs::metadata(socket).ok().map(|m| m.ino());
+        if let Ok(stream) = std::os::unix::net::UnixStream::connect(socket) {
+            stream.set_nonblocking(true).expect("nonblocking");
+            let stream = tokio::net::UnixStream::from_std(stream).expect("register the stream");
+            let peer = stream.peer_cred().expect("peer credentials");
+            return Some(peer.pid().expect("a peer pid") as u32);
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
@@ -138,6 +145,7 @@ fn a_second_daemon_leaves_the_first_ones_hook_socket_and_the_next_one_binds_its_
     let first_exited = exited_within(&mut first, std::time::Duration::from_secs(30));
     let mut next = start(home.path());
     let after = answering(&socket);
+    let (first_pid, next_pid) = (first.id(), next.id());
 
     for child in [&mut first, &mut second, &mut next] {
         let _ = child.kill();
@@ -145,9 +153,9 @@ fn a_second_daemon_leaves_the_first_ones_hook_socket_and_the_next_one_binds_its_
     }
     reap_tmux(home.path());
 
-    assert!(owner.is_some(), "the first daemon never answered on {}", socket.display());
+    assert_eq!(owner, Some(first_pid), "the first daemon never answered on {}", socket.display());
     assert!(second_exited, "a daemon started beside a live one must exit");
-    assert_eq!(kept, owner, "the second daemon took the first one's hook socket");
+    assert_eq!(kept, Some(first_pid), "the second daemon took the first one's hook socket");
     assert!(first_exited, "the first daemon did not stop on SIGTERM");
-    assert!(after.is_some() && after != owner, "the next daemon must bind a hook socket of its own: {owner:?} then {after:?}");
+    assert_eq!(after, Some(next_pid), "the next daemon must bind a hook socket of its own, not leave pid {first_pid}'s");
 }
