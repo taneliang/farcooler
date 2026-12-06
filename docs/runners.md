@@ -189,6 +189,136 @@ type its code in your browser, then turn on Remote Login in System Settings,
 choose Add Runner in your browser, and run the `join` command it shows here
 (see [Connecting a runner](#connecting-a-runner)).
 
+## Standalone Linux runner (canary)
+
+A Linux computer can be a runner on its own, with no Mac and no SSH, on Ubuntu
+24.04 or WSL2. The installer is the Mac one's Linux twin. It reads the same
+signed feed and checks it the same way, and `runner update` keeps it current.
+Do these steps in order, as the account that will run Far Cooler, never as
+root.
+
+1. **Install the tools.** Install tmux, which holds every terminal, plus git,
+   and what the installer checks the feed with:
+
+   ```sh
+   sudo apt install -y tmux git curl openssh-client
+   ```
+
+   On WSL2, turn systemd on first. Put this in `/etc/wsl.conf`:
+
+   ```ini
+   [boot]
+   systemd=true
+   ```
+
+   then run `wsl --shutdown` from Windows and open the distribution again.
+
+2. **Install the runner.** From a trusted Far Cooler checkout, run:
+
+   ```sh
+   ./scripts/install-linux-runner.sh
+   ```
+
+   It verifies the canary-signed manifest, then checks the archive's SHA-256
+   before unpacking it. Each build goes into its own folder under
+   `~/.local/share/farcooler-runner-canary/releases/`, and `current` points to
+   the one in use. `farcooler-canary` and `farcoolerd-canary` in `~/.local/bin`
+   link there, so add that folder to your `PATH`. The runner is the systemd user
+   service `~/.config/systemd/user/farcooler-canary.service`. It's the same
+   unit `runner install` writes over SSH, so a runner installed that way is
+   taken over and stays under one service. The installer enables and starts
+   it, then turns on lingering. Lingering is what keeps a user's services
+   running after they sign out, and after a reboot before anyone signs in. If
+   lingering can't be turned on, the installer says so and prints the
+   `sudo loginctl enable-linger` command to run. The installer needs no sudo
+   and no sshd. It does need a systemd user manager, which you have when
+   you're signed in or lingering is on.
+
+3. **Check that it answers.**
+
+   ```sh
+   farcooler-canary status
+   systemctl --user status farcooler-canary
+   journalctl --user -u farcooler-canary
+   ```
+
+   The runner's data, including `farcooler.db` and its `logs` folder, is in
+   `~/.local/share/farcoolercanary`.
+
+4. **Sign in to Claude.** Install Claude Code with its own installer, which
+   puts `claude` in `~/.local/bin`. The runner's service has that folder on its
+   `PATH`. Then sign in once:
+
+   ```sh
+   curl -fsSL https://claude.ai/install.sh | bash
+   claude            # then /login, and open the link it prints in any browser
+   ```
+
+   On Linux, Claude Code keeps its sign-in in `~/.claude/.credentials.json`
+   (only you can read it) and its settings in `~/.claude.json`. The runner runs
+   as you, so the agents it starts read the same files, and no keychain is
+   involved. That's unlike a Mac, where the sign-in is in the login keychain
+   (see [above](#standalone-mac-runner-canary)).
+
+5. **Sign in to GitHub.** Install `gh`, then sign in, keeping the token in a
+   file:
+
+   ```sh
+   sudo apt install -y gh
+   gh auth login --insecure-storage
+   gh auth setup-git
+   ```
+
+   Without `--insecure-storage`, gh keeps its token in the desktop keyring when
+   there is one. The keyring stays locked after a reboot until you sign in to
+   the desktop, so a runner that lingering started first can't read it. The
+   flag keeps the token in `~/.config/gh/hosts.yml` instead, which only you can
+   read. `gh auth setup-git` makes git use gh for HTTPS remotes, so the
+   engine's fetches and pushes over HTTPS sign in as gh does, whatever has
+   been rebooted.
+
+6. **Or push over SSH with your agent.** For an `ssh://` landing remote, the
+   runner signs in with your SSH agent. A user service has no `SSH_AUTH_SOCK` of
+   its own, so the runner asks the systemd user manager for one each time it
+   needs it. Failing that, it looks for these agents' sockets in
+   `$XDG_RUNTIME_DIR`: OpenSSH's (`openssh_agent`, or `ssh-agent.socket`), then
+   GNOME's (`gcr/ssh`, `keyring/ssh`). On Ubuntu Desktop that's the agent you
+   already use. A server has none, so give it one that lingering keeps:
+
+   ```sh
+   mkdir -p ~/.config/systemd/user
+   printf '[Service]\nExecStart=/usr/bin/ssh-agent -D -a %%t/ssh-agent.socket\n\n[Install]\nWantedBy=default.target\n' \
+     > ~/.config/systemd/user/ssh-agent.service
+   systemctl --user daemon-reload && systemctl --user enable --now ssh-agent
+   SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent.socket" ssh-add
+   ```
+
+   An agent forgets its keys at reboot, so after one, run the `ssh-add` line
+   again. HTTPS with gh (step 5) doesn't need that.
+
+7. **Connect it to your account.** Run `farcooler-canary runner connect` and
+   type its code in your browser. A browser reaches a runner over SSH, so to
+   add one install sshd (`sudo apt install -y openssh-server`), then choose Add
+   Runner in your browser and run the `join` command it shows here (see
+   [Connecting a runner](#connecting-a-runner)).
+
+To update, run:
+
+```sh
+farcooler-canary runner update          # or --wait, to let landings finish first
+```
+
+It runs the installer the current build carries, which reads the signed feed
+and says when the build is already current. It works the way the Mac update
+does. It waits for landings only with `--wait`. It stops the service, moves
+`current`, and restarts the service. Then it waits up to 30 seconds for the
+new build to answer as the service's own process. If it doesn't, the update
+puts back the previous release and unit and restarts them. Older releases stay
+on disk because running panes may still use their CLI.
+`scripts/linux-runner-systemd-test.sh` runs all of this in CI on a real Ubuntu
+24.04 with real systemd: install, sign out, update, a refused signature and
+checksum, and a rollback.
+
 ## What a Linux host needs
 
 - **tmux.** Far Cooler keeps every terminal inside one, and that is what keeps
@@ -277,7 +407,9 @@ into a new folder and run `runner install` again.
 ### What `runner install` actually does
 
 1. Checks `uname`. This SSH installer targets Linux. On macOS, use
-   the [standalone Mac installer](#standalone-mac-runner-canary) locally.
+   the [standalone Mac installer](#standalone-mac-runner-canary) locally. On
+   the Linux computer itself, with no SSH, use the
+   [standalone Linux installer](#standalone-linux-runner-canary).
 2. Checks for tmux, and stops with instructions if it is missing.
 3. Copies `farcoolerd` and `farcooler` to `~/.local/bin/`, each as `.new` first.
 4. **Verifies the SHA-256 on the host before anything runs.** The transfer is
@@ -285,7 +417,9 @@ into a new folder and run `runner install` again.
    copy producing a half-written executable that then gets registered as a
    service. A mismatch leaves the bad file with its `.new` suffix, off the path,
    as evidence.
-5. Writes `~/.config/systemd/user/farcooler.service`.
+5. Writes `~/.config/systemd/user/farcooler.service` (`farcooler-canary.service`
+   on canary, and likewise for each channel), with `~/.local/bin` on the
+   service's `PATH`.
 6. Runs `loginctl enable-linger`, so the daemon survives logout and reboot.
    Without lingering, systemd tears down your services the moment you log out —
    which is exactly the situation Far Cooler exists for. If lingering cannot be

@@ -8,8 +8,14 @@
 //! app's runner did. So a runner without the variable reads the session's from launchd, each
 //! time it is asked: the socket changes at every login, and the runner may have started
 //! before one.
+//!
+//! Linux is the same problem in systemd's words (ov-1659). The runner is a user unit, which gets
+//! the user manager's environment and not a login shell's, so it has an `SSH_AUTH_SOCK` only when
+//! something put one there: a desktop session's agent (`gcr-ssh-agent`, GNOME Keyring), or
+//! OpenSSH's own `ssh-agent.service`. A runner without one asks the manager each time, then looks
+//! for those agents' sockets in the user's runtime directory, which lingering keeps after logout.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::path::Path;
 
 /// The agent a git call over ssh signs in with: this process's own `SSH_AUTH_SOCK`, else the
@@ -41,7 +47,8 @@ pub fn own() -> Option<String> {
 }
 
 /// The login session's agent socket, as launchd gives it to the `gui/<uid>` domain's jobs, when
-/// there is a session and its socket is this account's. `None` off macOS.
+/// there is a session and its socket is this account's. On Linux, the systemd user manager's, or
+/// a known agent's in the runtime directory (`linux_session`). `None` elsewhere.
 pub fn session() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
@@ -52,8 +59,40 @@ pub fn session() -> Option<String> {
         if !output.status.success() { return None; }
         from_domain_print(&String::from_utf8_lossy(&output.stdout)).filter(|path| owned_socket(Path::new(path), uid))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_session()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     None
+}
+
+/// Where the agents a Linux user may run keep their socket, under the runtime directory
+/// (`$XDG_RUNTIME_DIR`, `/run/user/<uid>`), most specific first: OpenSSH's `ssh-agent.service`
+/// (Debian and Ubuntu name it `openssh_agent`; the unit many guides write names it
+/// `ssh-agent.socket`), then GNOME's `gcr-ssh-agent` and the older GNOME Keyring one.
+pub const RUNTIME_AGENTS: [&str; 4] = ["openssh_agent", "ssh-agent.socket", "gcr/ssh", "keyring/ssh"];
+
+#[cfg(target_os = "linux")]
+fn linux_session() -> Option<String> {
+    // SAFETY: getuid has no preconditions.
+    let uid = unsafe { libc::getuid() };
+    let manager = std::process::Command::new("systemctl").args(["--user", "show-environment"])
+        .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| from_manager_environment(&String::from_utf8_lossy(&output.stdout)));
+    let runtime = std::env::var("XDG_RUNTIME_DIR").ok().filter(|dir| dir.starts_with('/'))
+        .unwrap_or_else(|| format!("/run/user/{uid}"));
+    manager.into_iter()
+        .chain(RUNTIME_AGENTS.iter().map(|name| format!("{runtime}/{name}")))
+        .find(|path| owned_socket(Path::new(path), uid))
+}
+
+/// `SSH_AUTH_SOCK` from `systemctl --user show-environment`: one `KEY=value` a line, an absolute
+/// path only. A value systemd had to quote (`$'…'`) is not a path a socket is kept at.
+pub fn from_manager_environment(text: &str) -> Option<String> {
+    text.lines().find_map(|line| line.strip_prefix("SSH_AUTH_SOCK="))
+        .filter(|value| value.starts_with('/')).map(str::to_string)
 }
 
 /// `SSH_AUTH_SOCK` from the domain's own `environment` block of `launchctl print gui/<uid>`: the
@@ -74,7 +113,7 @@ pub fn from_print(text: &str, block: &str) -> Option<String> {
 }
 
 /// A Unix socket that `uid` owns: what an agent this account started looks like.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn owned_socket(path: &Path, uid: u32) -> bool {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket() && m.uid() == uid)
@@ -82,7 +121,7 @@ fn owned_socket(path: &Path, uid: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{from_domain_print, from_print};
+    use super::{from_domain_print, from_manager_environment, from_print};
     #[cfg(target_os = "macos")]
     use super::{Path, session};
 
@@ -102,6 +141,33 @@ mod tests {
         let job = "gui/502/x = {\n\tinherited environment = {\n\t\tSSH_AUTH_SOCK => /var/run/a/Listeners\n\t}\n}\n";
         assert_eq!(from_print(job, "inherited environment").as_deref(), Some("/var/run/a/Listeners"));
         assert_eq!(from_domain_print(job), None);
+    }
+
+    #[test]
+    fn the_user_managers_agent_is_read_from_its_environment() {
+        let shown = "HOME=/home/me\nLANG=C.UTF-8\nSSH_AUTH_SOCK=/run/user/1000/openssh_agent\nXDG_RUNTIME_DIR=/run/user/1000\n";
+        assert_eq!(from_manager_environment(shown).as_deref(), Some("/run/user/1000/openssh_agent"));
+        assert_eq!(from_manager_environment("HOME=/home/me\nPATH=/usr/bin\n"), None);
+        assert_eq!(from_manager_environment("SSH_AUTH_SOCK=$'/run/user/1000/a\\nb'\n"), None, "a quoted value is no path");
+        assert_eq!(from_manager_environment("SSH_AUTH_SOCK=relative\n"), None);
+        assert_eq!(from_manager_environment("NOT_SSH_AUTH_SOCK=/x\n"), None);
+    }
+
+    /// On Linux, an agent socket of this account's in the runtime directory is found with nothing in the
+    /// manager's environment; anything that isn't a socket, at the same path, is not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_agent_in_the_runtime_directory_is_found_and_a_plain_file_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keyring/ssh");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "").unwrap();
+        let uid = unsafe { libc::getuid() };
+        assert!(!super::owned_socket(&path, uid), "a file is not an agent");
+        std::fs::remove_file(&path).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert!(super::owned_socket(&path, uid));
+        assert!(!super::owned_socket(&path, uid + 1), "another account's socket is not this one's agent");
     }
 
     /// The live check: on a Mac with a login session that has an agent, a runner whose own

@@ -2,21 +2,26 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::os::unix::{fs::symlink, process::CommandExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 use std::time::Duration;
 
 use farcooler_daemon_contracts::standalone_macos::{INSTALL_LOCK, LABEL, install_root};
+#[cfg(test)]
 use farcooler_daemon::landing_update;
 use farcooler_store::engine_agents::{self, RunningAgent};
 use farcooler_protocol::{BUILD, CHANNEL, Channel, build_identity::same_build};
-use farcooler_transport::ClientError;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 
 use crate::Fallible;
-use crate::daemon_link::{self, Link};
+use crate::daemon_link;
+use crate::standalone_shared::{
+    POLL, atomic_link, drain, publish_links, release_build, reserve, success, version_of, wait_for_runtime_stop,
+};
+#[cfg(test)]
+use crate::standalone_shared::{still_holding, wait_for_runtime_stop_within};
 
 // Rehearsal overrides, as for `LABEL`.
 const LOGIN_LABEL: &str = match option_env!("FARCOOLER_REHEARSAL_LOGIN_LABEL") {
@@ -31,7 +36,6 @@ const APP_ID: &str = "com.farcooler.FarCooler.canary";
 const CLI: &str = "farcooler-canary";
 const DAEMON: &str = "farcoolerd-canary";
 const INSTALLER: &str = "install-mac-runner.sh";
-const POLL: Duration = Duration::from_millis(250);
 /// The launchd session the runner's job runs in: the login session, where the app's runner ran (ov-1641).
 const SESSION: &str = "Aqua";
 
@@ -608,12 +612,6 @@ async fn recover_to_app(
     })
 }
 
-fn release_build(path: &Path) -> Option<u64> {
-    if path.parent()? != Path::new("releases") { return None; }
-    let (build, _) = path.file_name()?.to_str()?.split_once('-')?;
-    build.parse().ok()
-}
-
 fn migration_app(path: &Path, build: u64) -> Result<(PathBuf, u64), Box<dyn std::error::Error>> {
     let path = path.canonicalize()?;
     let info = path.join("Contents/Info.plist");
@@ -894,15 +892,6 @@ fn check_link(link: &Path, target: &Path, app: Option<&Path>) -> Fallible {
     }
 }
 
-fn atomic_link(link: &Path, target: &Path) -> std::io::Result<()> {
-    let dir = link.parent().expect("installation links have a parent");
-    fs::create_dir_all(dir)?;
-    let temp = tempfile::tempdir_in(dir)?;
-    let staged = temp.path().join("link");
-    symlink(target, &staged)?;
-    fs::rename(staged, link)
-}
-
 struct LaunchAgent {
     label: &'static str,
     uid: u32,
@@ -1077,24 +1066,8 @@ fn write_plist(path: &Path, content: &[u8], replace: bool) -> Fallible {
     Ok(())
 }
 
-fn publish_links(links: &[(PathBuf, &str)], current: &Path) -> Fallible {
-    for (link, binary) in links {
-        let target = current.join(binary);
-        if fs::read_link(link).ok().as_ref() != Some(&target) {
-            atomic_link(link, &target)?;
-        }
-    }
-    Ok(())
-}
-
 fn installed_version(current: &Path) -> Result<String, Box<dyn std::error::Error>> {
     version_of(&current.join(CLI))
-}
-
-fn version_of(cli: &Path) -> Result<String, Box<dyn std::error::Error>> {
-    let output = Command::new(cli).arg("--version").output()?;
-    let version = success(output, "read installed CLI version")?;
-    Ok(version.split_whitespace().last().ok_or("Installed CLI returned no version.")?.to_owned())
 }
 
 fn launch_info(job: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
@@ -1104,13 +1077,6 @@ fn launch_info(job: &str) -> Result<Option<String>, Box<dyn std::error::Error>> 
         Some(112 | 113) => Ok(None),
         _ => success(output, &format!("inspect LaunchAgent {job}")).map(Some),
     }
-}
-
-fn success(out: Output, action: &str) -> Result<String, Box<dyn std::error::Error>> {
-    if !out.status.success() {
-        return Err(format!("Could not {action} ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim()).into());
-    }
-    Ok(String::from_utf8(out.stdout)?)
 }
 
 fn job_pid(job: &str) -> Result<Option<i32>, Box<dyn std::error::Error>> {
@@ -1134,129 +1100,6 @@ async fn wait_for_job(install: &Install, socket: &Path, expected: &str) -> Falli
         tokio::time::sleep(POLL).await;
     }
     Err("The selected runner did not answer as the launchd service. Check the runner log and rerun the installer.".into())
-}
-
-struct Reservation {
-    _waiting: File,
-    _landing: File,
-    link: Option<Link>,
-    legacy: bool,
-}
-
-async fn reserve(
-    runtime: &Path, socket: &Path, database: &Path, wait: bool,
-) -> Result<Reservation, Box<dyn std::error::Error>> {
-    let waiting = landing_update::announce_update(runtime)?;
-    let mut reported = false;
-    loop {
-        if let Some(landing) = landing_update::try_update(runtime)? {
-            if daemon_link::cutover_held_here(database) {
-                return Err("Finish the runner's workflow engine cutover before changing the installed build.".into());
-            }
-            if farcooler_store::read_schema(database)?.is_some_and(|schema| schema.newer_than_here()) {
-                return Err("The runner database is from a newer build.".into());
-            }
-            let link = match tokio::time::timeout(Duration::from_secs(5), daemon_link::dial(socket)).await? {
-                Ok(link) => Some(link),
-                Err(ClientError::Connect(err)) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => None,
-                Err(err) => return Err(err.into()),
-            };
-            let legacy = link.as_ref().is_some_and(|link| !daemon_link::has_landing_update_lock(link));
-            if !legacy || farcooler_store::workflow_effects::try_legacy_landing_fence(database)? {
-                return Ok(Reservation { _waiting: waiting, _landing: landing, link, legacy });
-            }
-        }
-        if !wait {
-            return Err("A landing is in progress. Run the update again with --wait.".into());
-        }
-        if !reported {
-            eprintln!("Waiting for in-flight landing checks or pushes to finish.");
-            reported = true;
-        }
-        tokio::time::sleep(POLL).await;
-    }
-}
-
-async fn drain(link: Option<Link>, socket: &Path, database: &Path, legacy: bool) -> Fallible {
-    if let Some(mut link) = link {
-        tokio::time::timeout(Duration::from_secs(5), daemon_link::stop(&mut link)).await??;
-    }
-    wait_for_runtime_stop(socket).await?;
-    if legacy {
-        farcooler_store::workflow_effects::clear_legacy_landing_fence(database)?;
-    }
-    Ok(())
-}
-
-/// How long a replacement waits for the runner before it to let go of the
-/// runtime directory: three times the stop's own limit (ov-1674), which a
-/// runner of this build or later keeps however its web tabs behave, with room
-/// for a Mac that's busy.
-const STOP_WAIT: Duration = Duration::from_secs(farcooler_daemon::shutdown::LIMIT.as_secs() * 3);
-
-async fn wait_for_runtime_stop(socket: &Path) -> Fallible {
-    wait_for_runtime_stop_within(socket, STOP_WAIT).await
-}
-
-/// Wait for the runtime lock to be free. Past `wait`, say who still holds it
-/// and how to stop them, by pid: the Dec 5 move and its recovery each said
-/// only "the previous runner", and nobody could tell which process that was
-/// (ov-1674).
-async fn wait_for_runtime_stop_within(socket: &Path, wait: Duration) -> Fallible {
-    let deadline = tokio::time::Instant::now() + wait;
-    while !landing_update::runner_stopped(socket)? {
-        if tokio::time::Instant::now() >= deadline {
-            let lock = socket.with_extension("lock");
-            let holders = lock_holders(&lock);
-            if holders.is_empty() && landing_update::runner_stopped(socket)? {
-                return Ok(());
-            }
-            return Err(still_holding(wait, &lock, &holders).into());
-        }
-        tokio::time::sleep(POLL).await;
-    }
-    Ok(())
-}
-
-/// What to say about a runtime lock still held after `wait`.
-fn still_holding(wait: Duration, lock: &Path, holders: &[(u32, String)]) -> String {
-    let waited = format!(
-        "The previous runner still owns the runtime directory {} seconds after it was asked to stop, \
-         past the {} seconds a runner has to stop.",
-        wait.as_secs_f64().round() as u64,
-        farcooler_daemon::shutdown::LIMIT.as_secs(),
-    );
-    if holders.is_empty() {
-        return format!("{waited} Nothing has {} open now, so it may have just stopped.", lock.display());
-    }
-    let named: Vec<String> = holders.iter().map(|(pid, program)| format!("pid {pid} ({program})")).collect();
-    let pids: Vec<String> = holders.iter().map(|(pid, _)| pid.to_string()).collect();
-    format!(
-        "{waited} Still holding it: {}. To stop it, run `kill {}` on this Mac.",
-        named.join(", "),
-        pids.join(" "),
-    )
-}
-
-/// The processes with `lock` open, and the program each is running. Read
-/// with `lsof` and `ps`, which see processes of any build, including a runner
-/// from before this one.
-fn lock_holders(lock: &Path) -> Vec<(u32, String)> {
-    let lsof = ["/usr/sbin/lsof", "/usr/bin/lsof"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("lsof");
-    let Ok(out) = Command::new(lsof).arg("-t").arg("--").arg(lock).output() else { return Vec::new() };
-    let mine = std::process::id();
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| line.trim().parse::<u32>().ok())
-        .filter(|pid| *pid != mine)
-        .map(|pid| {
-            let program = Command::new("/bin/ps").args(["-o", "comm=", "-p", &pid.to_string()]).output().ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| "a process that has since exited".into());
-            (pid, program)
-        })
-        .collect()
 }
 
 #[cfg(test)]

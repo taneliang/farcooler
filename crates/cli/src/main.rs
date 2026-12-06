@@ -40,6 +40,10 @@ mod runner_connect;
 mod runner_install;
 #[cfg(target_os = "macos")]
 mod standalone_runner;
+#[cfg(target_os = "linux")]
+mod standalone_linux;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod standalone_shared;
 mod runner_proof;
 #[cfg(test)]
 mod status_build_tests;
@@ -1210,11 +1214,17 @@ async fn run() -> Fallible {
         }
         #[cfg(target_os = "macos")]
         Command::RunnerCmd(RunnerCmd::Update { wait }) => standalone_runner::update(runner, wait, cli.json),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        Command::RunnerCmd(RunnerCmd::Update { wait }) => standalone_linux::update(runner, wait, cli.json),
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         Command::RunnerCmd(RunnerCmd::Update { wait: _ }) => Err(runner_cmd::UPDATE_MAC_ONLY.into()),
         #[cfg(target_os = "macos")]
         Command::RunnerCmd(RunnerCmd::StandaloneActivate { build, payload, migrate_app, wait, dry_run }) => {
             standalone_runner::activate(runner, build, &payload, migrate_app.as_deref(), wait, dry_run).await
+        }
+        #[cfg(target_os = "linux")]
+        Command::RunnerCmd(RunnerCmd::StandaloneActivate { build, payload, migrate_app, wait, dry_run }) => {
+            standalone_linux::activate(runner, build, &payload, migrate_app.as_deref(), wait, dry_run).await
         }
         Command::RunnerCmd(RunnerCmd::Status { target }) => runner_install::status(&target).await,
         Command::RunnerCmd(RunnerCmd::KeepFirstKey { hash }) => runner_install::keep_first_key(&hash),

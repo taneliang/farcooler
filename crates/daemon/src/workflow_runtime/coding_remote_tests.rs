@@ -857,3 +857,42 @@ async fn an_absent_candidate_does_not_settle_an_unacknowledged_network_send() {
     assert_eq!(outbox(&r.runtime, StageKind::Push), 1);
     assert!(!calls(&r).contains("git-receive-pack"), "recovery only reads the target");
 }
+
+/// ov-1659: a Linux runner lands a ticket on a real sshd through the real `ssh`, signing in with a key only an agent
+/// holds, and the agent is the systemd user manager's: a runner that is a user unit has no `SSH_AUTH_SOCK` of its
+/// own and finds it there (`session_agent::session`). CI's Linux runner job (`scripts/linux-runner-systemd-test.sh`)
+/// runs it with `FARCOOLER_REAL_SSH_USER` set, the key's file deleted once the agent has it, and no
+/// `SSH_AUTH_SOCK` in the test's environment; anywhere else it has nothing to reach and passes vacuously.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_linux_runner_pushes_over_real_ssh_with_the_agent_its_user_manager_holds() {
+    let Ok(user) = std::env::var("FARCOOLER_REAL_SSH_USER") else { return };
+    assert_eq!(crate::session_agent::own(), None, "run with no SSH_AUTH_SOCK of its own, as a user unit has none");
+    let agent = crate::session_agent::session().expect("the user manager's agent: systemctl --user set-environment SSH_AUTH_SOCK=…");
+    let Remote { _dir, runtime, bare, calls: calls_file } = remote("pass").await;
+    let root = runtime.root.clone();
+    let home = runtime.user_home.clone().unwrap();
+    // The user's own ssh, not the stand-in. ssh reads the account's ~/.ssh from its passwd entry, not $HOME, so the
+    // host is trusted, and the key file gone, there: the CI job does both.
+    std::fs::write(home.join(".gitconfig"), "").unwrap();
+    let mut config = runtime.coding.clone().unwrap();
+    config.landing.as_mut().unwrap().repository = format!("ssh://{user}@localhost{}", bare.display()).into();
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    drop(runtime);
+    let mut runtime = Runtime::open(&root).unwrap();
+    runtime.user_home = Some(home);
+    let mut r = Remote { _dir, runtime, bare, calls: calls_file };
+
+    let definition = batched_push(&r.runtime, "any", 5000);
+    let first = head(&r.bare).await;
+    at_join(&mut r.runtime, "one", &definition).await;
+    assert!(command(&r.runtime, Command::Queue { item: "one".into() }).result.is_ok());
+    until(&mut r.runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    let pushed = head(&r.bare).await;
+    assert_ne!(pushed, first, "the remote's main moved: {}", push_fact(&r.runtime));
+    assert!(calls(&r).is_empty(), "the stand-in ssh never ran");
+    let push = r.runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.effect.kind == EffectKind::Execute(StageKind::Push)).unwrap();
+    let process: serde_json::Value = serde_json::from_slice(&std::fs::read(r.runtime.root.join("receipts")
+        .join(format!("{}.push-process.json", digest(&push.effect)))).unwrap()).unwrap();
+    assert_eq!(process["environment"]["SSH_AUTH_SOCK"].as_str(), Some(agent.as_str()), "pushed with the manager's agent");
+}

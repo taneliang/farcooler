@@ -1,4 +1,5 @@
-//! Prefer launchd for standalone runner startup when the job is loaded.
+//! Prefer the service manager for standalone runner startup: launchd on a Mac when the job is loaded, the
+//! systemd user manager on Linux (ov-1659).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,31 +31,14 @@ pub fn is_installed() -> bool {
 /// has yet to load, clients can use their ordinary on-demand startup.
 #[cfg(target_os = "macos")]
 pub fn start_if_installed() -> io::Result<bool> {
-    use std::fs::{self, File};
     use std::process::Command;
 
-    use rustix::fs::{FlockOperation, flock};
-    use rustix::io::Errno;
-
-    if farcooler_protocol::CHANNEL != farcooler_protocol::Channel::Canary
-        || std::env::var_os("FARCOOLER_HOME").is_some()
-    {
-        return Ok(false);
-    }
-    let Some(home) = std::env::var_os("HOME") else { return Ok(false) };
-    let root = install_root(Path::new(&home));
-    let Ok(releases) = fs::canonicalize(root.join("releases")) else { return Ok(false) };
-    let exe = fs::canonicalize(std::env::current_exe()?)?;
-    if exe.parent().and_then(Path::parent) != Some(releases.as_path()) {
-        return Ok(false);
-    }
-
-    let lock = File::open(root.join(INSTALL_LOCK))?;
-    match flock(&lock, FlockOperation::NonBlockingLockShared) {
-        Err(err) if err == Errno::WOULDBLOCK => return Ok(true),
-        Err(err) => return Err(err.into()),
-        Ok(()) => {}
-    }
+    // Held shared until the job is started, so no updater begins in between.
+    let _held = match release_lock()? {
+        None => return Ok(false),
+        Some(Lock::Updating) => return Ok(true),
+        Some(Lock::Free(held)) => held,
+    };
     // SAFETY: geteuid has no preconditions.
     let uid = unsafe { libc::geteuid() };
     // The job runs in the login session (ov-1641). One from before that ran in the user domain.
@@ -82,7 +66,67 @@ fn kickstart_result(output: std::process::Output) -> io::Result<bool> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// What the install lock says to a program run from one of the standalone runner's releases.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+enum Lock {
+    /// An updater holds it, and will start the runner itself.
+    Updating,
+    /// Nobody updates; the shared lock is held for as long as this is.
+    Free(std::fs::File),
+}
+
+/// The install lock's state, when this program is one of the standalone runner's releases; `None` when it's
+/// another install, or another channel or runtime.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn release_lock() -> io::Result<Option<Lock>> {
+    use std::fs::{self, File};
+
+    use rustix::fs::{FlockOperation, flock};
+    use rustix::io::Errno;
+
+    if farcooler_protocol::CHANNEL != farcooler_protocol::Channel::Canary
+        || std::env::var_os("FARCOOLER_HOME").is_some()
+    {
+        return Ok(None);
+    }
+    let Some(home) = std::env::var_os("HOME") else { return Ok(None) };
+    let root = install_root(Path::new(&home));
+    let Ok(releases) = fs::canonicalize(root.join("releases")) else { return Ok(None) };
+    let exe = fs::canonicalize(std::env::current_exe()?)?;
+    if exe.parent().and_then(Path::parent) != Some(releases.as_path()) {
+        return Ok(None);
+    }
+
+    let lock = File::open(root.join(INSTALL_LOCK))?;
+    match flock(&lock, FlockOperation::NonBlockingLockShared) {
+        Err(err) if err == Errno::WOULDBLOCK => Ok(Some(Lock::Updating)),
+        Err(err) => Err(err.into()),
+        Ok(()) => Ok(Some(Lock::Free(lock))),
+    }
+}
+
+/// The standalone runner's systemd user unit on Linux (ov-1659). The same file `runner install` writes over ssh
+/// for this channel, so a runner is supervised by one unit however it was installed.
+pub const SYSTEMD_UNIT: &str = "farcooler-canary.service";
+
+/// True when the systemd user manager owns startup: an updater holding the lock starts the unit itself, and
+/// otherwise the unit is started here. A host with no user manager to ask (no lingering, no login session)
+/// leaves clients their ordinary on-demand startup, as a Mac before its first login does.
+#[cfg(target_os = "linux")]
+pub fn start_if_installed() -> io::Result<bool> {
+    use std::process::{Command, Stdio};
+
+    let _held = match release_lock()? {
+        None => return Ok(false),
+        Some(Lock::Updating) => return Ok(true),
+        Some(Lock::Free(held)) => held,
+    };
+    let started = Command::new("systemctl").args(["--user", "start", SYSTEMD_UNIT])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    Ok(started.is_ok_and(|status| status.success()))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn start_if_installed() -> io::Result<bool> {
     Ok(false)
 }

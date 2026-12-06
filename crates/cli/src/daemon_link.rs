@@ -57,7 +57,7 @@ impl Link {
     }
 
     /// The process that owns this local connection, as reported by the kernel.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(crate) fn local_pid(&self) -> Option<i32> {
         self.peer
     }
@@ -474,7 +474,7 @@ async fn wait_until_gone(socket: &Path, legacy_fenced: bool) -> Result<(), Box<d
 }
 
 fn spawn_daemon() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     if farcooler_daemon_contracts::standalone_macos::start_if_installed()? {
         return Ok(());
     }

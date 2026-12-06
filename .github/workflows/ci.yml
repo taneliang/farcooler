@@ -944,6 +944,77 @@ jobs:
           overwrite: true
           path: target/shard-inventories
 
+  # The Linux standalone runner on a real Ubuntu 24.04 with real systemd
+  # (ov-1659): `a_remote_runner_is_reached_over_plain_ssh` stubs systemctl, so
+  # nothing else here shows a user unit starts, outlives a logout through
+  # lingering, updates from a signed feed or rolls back. Then a real push over
+  # real ssh, signing in with a key only an agent holds, found where a user
+  # unit finds it: the systemd user manager's environment.
+  linux-runner:
+    name: Linux runner (systemd)
+    needs: [changes, rust-build]
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-runner-canary
+      - uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-nextest@0.9.148
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-tests
+          path: target
+      # The standalone runner is canary-only, and the test archive's binaries
+      # are the local channel's. Its own target folder, so the archive's stays
+      # as it was built.
+      - name: Build the canary runner
+        env:
+          FARCOOLER_CHANNEL: canary
+          CARGO_TARGET_DIR: target/canary
+        run: |
+          cargo build -p farcooler-cli --bin farcooler
+          cargo build -p farcooler-daemon --bin farcoolerd --bin farcooler-lfs-filter
+      - name: Install, sign out, update and roll back under real systemd
+        timeout-minutes: 10
+        run: scripts/linux-runner-systemd-test.sh target/canary/debug
+      - name: Push over real ssh with the user manager's agent
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo loginctl enable-linger "$USER"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export XDG_RUNTIME_DIR
+          for _ in $(seq 60); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.5; done
+          sudo systemctl start ssh
+          chmod go-w "$HOME"
+          install -d -m 700 "$HOME/.ssh"
+          ssh-keygen -q -t ed25519 -N '' -C push -f "$RUNNER_TEMP/push"
+          cat "$RUNNER_TEMP/push.pub" >> "$HOME/.ssh/authorized_keys"
+          chmod 600 "$HOME/.ssh/authorized_keys"
+          ssh-keyscan -t ed25519 localhost >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          # The key lives only in an agent, at a path no lookup guesses: the
+          # manager's environment is the only way to it.
+          agent="$RUNNER_TEMP/held-agent.sock"
+          ssh-agent -a "$agent" >/dev/null
+          SSH_AUTH_SOCK="$agent" ssh-add -q "$RUNNER_TEMP/push"
+          rm "$RUNNER_TEMP/push" "$RUNNER_TEMP/push.pub"
+          if env -u SSH_AUTH_SOCK ssh -o BatchMode=yes localhost true 2>/dev/null; then
+            echo "ssh signed in without the agent, so the push below would prove nothing" >&2
+            exit 1
+          fi
+          systemctl --user set-environment SSH_AUTH_SOCK="$agent"
+          env -u SSH_AUTH_SOCK FARCOOLER_REAL_SSH_USER="$USER" cargo nextest run --profile ci \
+            --archive-file target/rust-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" \
+            -E 'test(=workflow_runtime::coding_remote_tests::a_linux_runner_pushes_over_real_ssh_with_the_agent_its_user_manager_holds)'
+
   # Build every Mac test target once, then shard the maintained native set.
   rust-macos-build:
     name: Rust native test archive (macOS)
