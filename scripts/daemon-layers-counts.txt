@@ -9,8 +9,8 @@ access -> board: 5
 access -> composition: 15
 access -> delivery: 2
 access -> engine: 1
-access -> service: 34
-access -> unresolved: 32
+access -> service: 33
+access -> unresolved: 29
 access -> watch: 4
 agents -> access: 9
 agents -> board: 9
@@ -19,7 +19,7 @@ agents -> delivery: 1
 agents -> service: 22
 agents -> unresolved: 32
 agents -> watch: 4
-board -> access: 16
+board -> access: 15
 board -> agents: 12
 board -> composition: 22
 board -> delivery: 2
