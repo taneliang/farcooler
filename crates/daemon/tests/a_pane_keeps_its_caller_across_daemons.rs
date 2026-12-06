@@ -58,13 +58,12 @@ fn workflow_get(workspace: uuid::Uuid) -> pb::Request {
 /// A scratch runner under a short, plain path (the stand-in's path must be
 /// letters, digits and `/._-`), with one registered repository.
 /// `other` is another repository's workspace, which the orchestrator doesn't lead.
-struct Runner { _dir: farcooler_core::scratch::Scratch, home: PathBuf, tmux: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid, other: uuid::Uuid }
+struct Runner { _dir: farcooler_core::scratch::Scratch, home: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid, other: uuid::Uuid }
 impl Runner {
     async fn new() -> Self {
-        // In /tmp: tmux's socket, under `TMUX_TMPDIR`, must fit a socket path.
         let dir = farcooler_core::scratch::short("fc1682");
-        let (home, tmux, claude, talk) = (dir.path().join("h"), dir.path().join("t"), dir.path().join("c"), dir.path().join("k"));
-        for path in [&tmux, &claude, &talk] { std::fs::create_dir(path).unwrap(); }
+        let (home, claude, talk) = (dir.path().join("h"), dir.path().join("c"), dir.path().join("k"));
+        for path in [&claude, &talk] { std::fs::create_dir(path).unwrap(); }
         let (repo, other) = (dir.path().join("r").join("demo"), dir.path().join("r").join("other"));
         for repo in [&repo, &other] {
             std::fs::create_dir_all(repo).unwrap();
@@ -104,13 +103,13 @@ impl Runner {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(stand_in.to_str().unwrap().chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)), "{stand_in:?}");
-        Self { _dir: dir, home, tmux, claude, talk, stand_in, workspace, other }
+        Self { _dir: dir, home, claude, talk, stand_in, workspace, other }
     }
     fn socket(&self) -> PathBuf { self.home.join("farcoolerd.sock") }
     fn daemon(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_farcoolerd"));
         command.env("FARCOOLER_HOME", &self.home).env("FARCOOLER_CONFIG", self.home.join("config.toml")).env("CLAUDE_CONFIG_DIR", &self.claude)
-            .env("TMUX_TMPDIR", &self.tmux).env("FARCOOLER_TEST_STUB_AGENTS", "1").env("FARCOOLER_STAND_IN_AGENT", &self.stand_in)
+            .env("FARCOOLER_TEST_STUB_AGENTS", "1").env("FARCOOLER_STAND_IN_AGENT", &self.stand_in)
             .stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
         command
     }
@@ -162,7 +161,7 @@ async fn stop(daemon: &mut tokio::process::Child) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pane_from_the_last_daemon_runs_a_workflow_command_on_the_next() {
     let runner = Runner::new().await;
-    let _reaper = common::TmuxReaper::in_tmux_dir(&runner.home, &runner.tmux);
+    let _reaper = common::TmuxReaper::new(&runner.home);
     let mut first = runner.daemon().spawn().unwrap();
     answering(&runner.socket()).await;
 

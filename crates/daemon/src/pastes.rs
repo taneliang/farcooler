@@ -523,7 +523,7 @@ mod tests {
         assert_eq!(encode_paste(false, "/fixture/a.png "), b"/fixture/a.png ".to_vec());
         assert_eq!(
             encode_paste(true, "/fixture/a.png "),
-            b"\x1b[200~/tmp/a.png \x1b[201~".to_vec()
+            b"\x1b[200~/fixture/a.png \x1b[201~".to_vec()
         );
     }
 

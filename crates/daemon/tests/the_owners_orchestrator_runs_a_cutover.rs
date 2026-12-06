@@ -43,12 +43,12 @@ fn cutover(json: &str) -> pb::Request {
 
 /// A scratch runner under a short, plain path (the stand-in's path must be
 /// letters, digits and `/._-`), with one registered repository.
-struct Runner { _dir: farcooler_core::scratch::Scratch, home: PathBuf, tmux: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid }
+struct Runner { _dir: farcooler_core::scratch::Scratch, home: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid }
 impl Runner {
     async fn new() -> Self {
         let dir = farcooler_core::scratch::short("fc974");
-        let (home, tmux, claude, talk) = (dir.path().join("h"), dir.path().join("t"), dir.path().join("c"), dir.path().join("k"));
-        for path in [&tmux, &claude, &talk] { std::fs::create_dir(path).unwrap(); }
+        let (home, claude, talk) = (dir.path().join("h"), dir.path().join("c"), dir.path().join("k"));
+        for path in [&claude, &talk] { std::fs::create_dir(path).unwrap(); }
         let repo = dir.path().join("r").join("demo");
         std::fs::create_dir_all(&repo).unwrap();
         for args in [vec!["init", "-q", "."], vec!["config", "user.email", "t@example.com"], vec!["config", "user.name", "t"],
@@ -92,7 +92,7 @@ impl Runner {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(stand_in.to_str().unwrap().chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)), "{stand_in:?}");
-        let runner = Self { _dir: dir, home, tmux, claude, talk, stand_in, workspace };
+        let runner = Self { _dir: dir, home, claude, talk, stand_in, workspace };
         released(&runner.db()).await;
         runner
     }
@@ -102,7 +102,7 @@ impl Runner {
     fn daemon(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_farcoolerd"));
         command.env("FARCOOLER_HOME", &self.home).env("FARCOOLER_CONFIG", self.home.join("config.toml")).env("CLAUDE_CONFIG_DIR", &self.claude)
-            .env("TMUX_TMPDIR", &self.tmux).env("FARCOOLER_TEST_STUB_AGENTS", "1").env("FARCOOLER_STAND_IN_AGENT", &self.stand_in)
+            .env("FARCOOLER_TEST_STUB_AGENTS", "1").env("FARCOOLER_STAND_IN_AGENT", &self.stand_in)
             .stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
         command
     }
@@ -145,7 +145,7 @@ async fn answering(socket: &Path) {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owners_orchestrator_takes_a_real_runner_from_prepare_to_finish() {
     let runner = Runner::new().await;
-    let _reaper = common::TmuxReaper::in_tmux_dir(&runner.home, &runner.tmux);
+    let _reaper = common::TmuxReaper::new(&runner.home);
     let mut live = runner.daemon().spawn().unwrap();
     answering(&runner.socket()).await;
 

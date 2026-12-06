@@ -530,7 +530,7 @@ fn claudes_transcript_is_found_from_its_process() {
     std::fs::write(dir.path().join("sessions/42.json"), registry("0a-b1")).unwrap();
     assert_eq!(
         super::mid_turn::transcript_in(dir.path(), 42),
-        Some(("0a-b1".to_string(), dir.path().join("projects/-private-tmp-x-y/0a-b1.jsonl")))
+        Some(("0a-b1".to_string(), dir.path().join("projects/-private-fixture-x-y/0a-b1.jsonl")))
     );
     std::fs::write(dir.path().join("sessions/42.json"), registry("../../etc/passwd")).unwrap();
     assert_eq!(super::mid_turn::transcript_in(dir.path(), 42), None);
