@@ -224,11 +224,10 @@ farcooler runner install you@box --from /path/to/checkout/target/release
 
 ### Download the canary Linux runners
 
-Canary publishes static binaries for x86_64 and aarch64 Linux under their own
-signed manifest, in the same format and under the same key as the
-[Mac runner's](#standalone-mac-runner-canary), so a Mac release problem never
-holds them back. On your Mac,
-from a trusted Far Cooler checkout, run this with `slug` set to the host's
+Canary publishes static binaries for x86_64 and aarch64 Linux in the
+[Mac runner's](#standalone-mac-runner-canary) one signed manifest. A separate
+job writes the Linux lines, so a Mac release problem never holds them back.
+On your Mac, from a trusted Far Cooler checkout, run this with `slug` set to the host's
 architecture. It stops at the first check that fails.
 
 ```sh
@@ -239,7 +238,7 @@ architecture. It stops at the first check that fails.
   checkout="$PWD"
   mkdir "farcooler-$slug"
   cd "farcooler-$slug"
-  curl -fsS -o index "$feed/linux/latest"
+  curl -fsS -o index "$feed/arm64/latest"
   sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' index > manifest
   sed -n '/^-----BEGIN SSH SIGNATURE-----$/,$p' index > manifest.sig
   grep -o "canary ssh-ed25519 [A-Za-z0-9+/=]*" "$checkout/scripts/install-mac-runner.sh" > allowed

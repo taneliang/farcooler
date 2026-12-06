@@ -185,6 +185,7 @@ SCRIPT_USERS = {
     'scripts/manager-skill-pressure/score.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/machine_limits.py': None,  # Full: lane-gate and heavy_lock read build jobs and the load limit from it.
     'scripts/migration-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
+    'scripts/merge-runner-manifest.sh': None,  # Full: runner manifest merge and verify run by canary.yml and both package tests; retain conservative fallback.
     'scripts/nightly-report.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/notarytool-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/openai-prices.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.

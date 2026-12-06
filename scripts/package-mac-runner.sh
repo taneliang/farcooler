@@ -1,16 +1,20 @@
 #!/bin/bash
 # Package the canary Mac runner feed: the Developer ID-signed Mac binaries,
-# under one signed manifest. The Linux archives have their own job and manifest
-# (package-linux-runner.sh), so nothing here waits on them.
-# Usage: CANARY_SPARKLE_KEY=... scripts/package-mac-runner.sh BIN_DIR OUTPUT_DIR
+# merged into the one signed manifest the Linux job also writes. The Linux
+# archives have their own job (package-linux-runner.sh), so nothing here waits
+# on them; their lines in the live manifest are kept as they are.
+# Usage: CANARY_SPARKLE_KEY=... scripts/package-mac-runner.sh BIN_DIR LIVE_INDEX OUTPUT_DIR
 #
+# LIVE_INDEX is the object now published at <mac arch>/latest; it must verify
+# against the pinned key, and only this Mac's line of it is replaced.
 # OUTPUT_DIR mirrors the feed under canary/runner/:
 # <platform>/<build>-<sha256>.tar.gz, and `latest`, which is published at
 # <mac arch>/latest.
 set -euo pipefail
 
 resources="$1"
-out="$2"
+live="$2"
+out="$3"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build="$("$root/scripts/version.sh" build)"
 arch="$(/usr/bin/uname -m)"
@@ -40,15 +44,17 @@ add() {
     checksum="${checksum%% *}"
     mkdir -p "$stage/feed/$platform"
     cp "$archive" "$stage/feed/$platform/$build-$checksum.tar.gz"
-    printf 'runner-v1 canary %s %s %s\n' "$platform" "$build" "$checksum" >> "$stage/manifest"
+    printf 'runner-v1 canary %s %s %s\n' "$platform" "$build" "$checksum" >> "$stage/own"
 }
 add "$arch" "$stage/runner.tar.gz"
+
+awk '/^printf.*canary ssh-ed25519/ {split($0, fields, "\047"); print fields[4]}' \
+    "$root/scripts/install-mac-runner.sh" > "$stage/allowed"
+"$root/scripts/merge-runner-manifest.sh" "$live" "$stage/own" "$stage/allowed" "$stage/manifest"
 
 printf '%s' "${CANARY_SPARKLE_KEY:?CANARY_SPARKLE_KEY is required}" |
     /usr/bin/swift "$root/scripts/sign-mac-runner-manifest.swift" "$stage/manifest" "$expected" > "$stage/latest"
 # Exercise the shipped pin and system verifier on the same index clients get.
-awk '/^printf.*canary ssh-ed25519/ {split($0, fields, "\047"); print fields[4]}' \
-    "$root/scripts/install-mac-runner.sh" > "$stage/allowed"
 sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' "$stage/latest" > "$stage/signed"
 sed -n '/^-----BEGIN SSH SIGNATURE-----$/,$p' "$stage/latest" > "$stage/manifest.sig"
 /usr/bin/ssh-keygen -Y verify -I canary -n runner@farcooler.com \

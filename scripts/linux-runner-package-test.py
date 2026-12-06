@@ -41,7 +41,7 @@ def tarball(directory, slug, names=BINARIES):
 def exercise(temp):
     scripts = temp / "tree/scripts"
     scripts.mkdir(parents=True)
-    for name in ("package-linux-runner.sh", "sign-runner-manifest.mjs"):
+    for name in ("package-linux-runner.sh", "merge-runner-manifest.sh", "sign-runner-manifest.mjs"):
         shutil.copy(ROOT / "scripts" / name, scripts / name)
     bootstrap = (ROOT / "scripts/install-mac-runner.sh").read_text()
     expected = next(line.split()[1] for line in (ROOT / "scripts/mac-runner-public-keys.txt")
@@ -58,8 +58,21 @@ def exercise(temp):
     for slug in LINUX:
         tarball(linux, slug)
 
-    def run(out, key=SEED):
-        return subprocess.run(["/bin/bash", str(scripts / "package-linux-runner.sh"), str(linux), str(temp / out)],
+    def sign(manifest, key=SEED):
+        (temp / "to-sign").write_text(manifest)
+        return subprocess.run(["node", str(scripts / "sign-runner-manifest.mjs"), str(temp / "to-sign"),
+                               base64.b64encode(PUBLIC).decode()],
+                              input=key, capture_output=True, check=True).stdout
+
+    # What the Mac job published last: its line, plus stale Linux lines.
+    mac_line = "runner-v1 canary arm64 40 " + "a" * 64 + "\n"
+    stale = "".join(f"runner-v1 canary {slug} 40 {'b' * 64}\n" for slug in LINUX)
+    live = temp / "live"
+    live.write_bytes(sign(mac_line + stale))
+
+    def run(out, key=SEED, index=live):
+        return subprocess.run(["/bin/bash", str(scripts / "package-linux-runner.sh"), str(linux), str(index),
+                               str(temp / out)],
                               env=dict(os.environ, CANARY_SPARKLE_KEY=key.decode()),
                               capture_output=True, text=True)
 
@@ -82,13 +95,35 @@ def exercise(temp):
     out = temp / "out"
     manifest = (out / "latest").read_bytes().split(SIGNATURE_START)[0].decode()
     rows = [line.split(" ") for line in manifest.splitlines()]
-    assert [row[2] for row in rows] == list(LINUX), manifest
-    for kind, channel, slug, build, digest in rows:
+    # One object: the Mac line survives byte for byte, the Linux lines are new.
+    assert manifest.startswith(mac_line), manifest
+    assert [row[2] for row in rows] == ["arm64", *LINUX], manifest
+    assert stale not in manifest, manifest
+    for kind, channel, slug, build, digest in rows[1:]:
         assert (kind, channel, build) == ("runner-v1", "canary", "41"), manifest
         archive = out / slug / f"{build}-{digest}.tar.gz"
         assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest, archive
         source = linux / f"farcooler-0.0.0-{slug}.tar.gz"
         assert archive.read_bytes() == source.read_bytes(), slug
+
+    # A live object that is missing, unsigned, edited, or signed by another key
+    # is never merged into: nothing is written.
+    tampered = temp / "tampered"
+    tampered.write_bytes(live.read_bytes().replace(b" 40 ", b" 99 ", 1))
+    unsigned = temp / "unsigned"
+    unsigned.write_text(mac_line + stale)
+    # Validly signed, but by a key the installer does not pin.
+    stranger = temp / "stranger"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(stranger)], check=True)
+    (temp / "stranger-body").write_text(mac_line + stale)
+    subprocess.run(["ssh-keygen", "-Y", "sign", "-n", "runner@farcooler.com", "-f", str(stranger),
+                    str(temp / "stranger-body")], check=True, capture_output=True)
+    other = temp / "other"
+    other.write_bytes((temp / "stranger-body").read_bytes() + (temp / "stranger-body.sig").read_bytes())
+    for name, index in (("tampered", tampered), ("unsigned", unsigned), ("absent", temp / "nothing"), ("stranger", other)):
+        cmd = run("refuse-" + name, index=index)
+        assert cmd.returncode != 0 and not (temp / f"refuse-{name}/latest").exists(), (name, cmd)
+        assert "live runner manifest" in cmd.stderr, (name, cmd)
 
     # The system verifier rejects a changed line and accepts the real one.
     allowed = temp / "allowed"

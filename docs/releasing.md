@@ -375,10 +375,13 @@ archives from `linux-binaries.yml`. It publishes green commits skipped by the
 app build filter too, so the Linux job builds for those as well. CI uploads
 each SHA-256-addressed archive under `canary/runner/<platform>/` (`arm64`,
 `x86_64-linux`, `aarch64-linux`) before replacing the one
-`canary/runner/arm64/latest` object, which holds the Mac manifest and its
-detached OpenSSH signature. The Linux archives publish from their own job
-(`linux-runner`, no Mac needed) with their own `canary/runner/linux/latest`
-object: one line per archive, signed with the same key in the same format. The manifest uses the existing
+`canary/runner/arm64/latest` object, which holds the manifest (one line per
+archive) and its detached OpenSSH signature. The Mac and Linux archives
+publish from separate jobs (`mac-runner`, `linux-runner`), so a failing Mac
+job does not stop Linux. Each job reads the live object, verifies it against
+the pinned key, replaces only its own platform's lines, re-signs the whole and
+publishes it; a shared concurrency group orders the two writes, and a missing
+or unverifiable live object fails the job. The manifest uses the existing
 `CANARY_SPARKLE_KEY` in the `runner@farcooler.com` signature namespace. Its
 public half is committed at `scripts/mac-runner-public-keys.txt`, and the
 bootstrap pins it. The standalone feed uses the existing R2 credentials and

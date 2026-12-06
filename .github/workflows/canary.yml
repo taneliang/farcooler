@@ -632,6 +632,12 @@ jobs:
     # feed waits on the other.
     needs: [plan, wire, macos]
     if: ${{ !cancelled() && needs.wire.result == 'success' && needs.plan.outputs.runner == 'true' }}
+    # Both runner jobs read, merge into and replace the one signed manifest at
+    # arm64/latest. One at a time, or the later write drops the earlier lines.
+    concurrency:
+      group: canary-runner-manifest
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@v4
         with:
@@ -696,12 +702,24 @@ jobs:
       - name: Test the standalone runner package verifier
         run: python3 scripts/mac-runner-package-test.py
 
+      - name: Fetch the live runner manifest
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # Read the object itself, not the CDN's copy up to a minute old: a
+          # stale read would publish over the other job's newer lines. The
+          # package script verifies it against the pinned key and merges only
+          # this job's lines into it; if it is missing or fails, nothing ships.
+          npx --yes wrangler@4 r2 object get "farcooler-updates/canary/runner/arm64/latest" \
+            --file "$RUNNER_TEMP/live-index" --remote
+
       - name: Sign and package the standalone Mac runner
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
           scripts/package-mac-runner.sh "$CARGO_TARGET_DIR/release" \
-            "$RUNNER_TEMP/standalone-mac-runner"
+            "$RUNNER_TEMP/live-index" "$RUNNER_TEMP/standalone-mac-runner"
 
       - name: Publish the standalone Mac runner
         env:
@@ -712,7 +730,8 @@ jobs:
           out="$RUNNER_TEMP/standalone-mac-runner"
           prefix=farcooler-updates/canary/runner
           # The Mac archive under its platform. `latest` goes last: it is
-          # what makes it the current build.
+          # what makes it the current build. It is the whole merged manifest,
+          # with the Linux lines as the live one had them.
           archives=("$out"/*/*.tar.gz)
           test "${#archives[@]}" -eq 1
           for archive in "${archives[@]}"; do
@@ -729,16 +748,23 @@ jobs:
           path: ${{ runner.temp }}/standalone-mac-runner/
           if-no-files-found: error
 
-  # The Linux runner archives, published without the Mac. They are signed with
-  # the same key into the same runner-v1 manifest format, as one signed object
-  # of their own at linux/latest, so a Mac signing or notarisation failure
-  # cannot hold back a Linux release.
+  # The Linux runner archives, published without the Mac. This job replaces
+  # only the Linux lines of the one signed manifest at arm64/latest and signs
+  # the whole with the same key and namespace, so a Mac signing or
+  # notarisation failure cannot hold back a Linux release. It needs no
+  # mac-runner result; the shared concurrency group only orders the writes.
   linux-runner:
     name: Standalone Linux runner
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [plan, wire, linux]
     if: ${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}
+    # Both runner jobs read, merge into and replace the one signed manifest at
+    # arm64/latest. One at a time, or the later write drops the earlier lines.
+    concurrency:
+      group: canary-runner-manifest
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@v4
         with:
@@ -755,11 +781,23 @@ jobs:
           pattern: linux-*
           merge-multiple: true
           path: ${{ runner.temp }}/linux-runners
+      - name: Fetch the live runner manifest
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # The object itself, not the CDN's copy. The package script verifies
+          # it against the pinned key and keeps every non-Linux line as it is;
+          # a missing or unverifiable manifest stops the job before anything
+          # is uploaded.
+          npx --yes wrangler@4 r2 object get "farcooler-updates/canary/runner/arm64/latest" \
+            --file "$RUNNER_TEMP/live-index" --remote
       - name: Sign and package the Linux runners
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
-          scripts/package-linux-runner.sh "$RUNNER_TEMP/linux-runners" "$RUNNER_TEMP/standalone-linux-runner"
+          scripts/package-linux-runner.sh "$RUNNER_TEMP/linux-runners" \
+            "$RUNNER_TEMP/live-index" "$RUNNER_TEMP/standalone-linux-runner"
       - name: Publish the Linux runners
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -769,14 +807,15 @@ jobs:
           out="$RUNNER_TEMP/standalone-linux-runner"
           prefix=farcooler-updates/canary/runner
           # Both archives, each under its platform. `latest` goes last: it is
-          # what makes them the current build.
+          # what makes them the current build. It is the whole merged manifest,
+          # with the Mac line as the live one had it.
           archives=("$out"/*/*.tar.gz)
           test "${#archives[@]}" -eq 2
           for archive in "${archives[@]}"; do
             npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
               --file "$archive" --content-type application/gzip --remote
           done
-          npx --yes wrangler@4 r2 object put "$prefix/linux/latest" \
+          npx --yes wrangler@4 r2 object put "$prefix/arm64/latest" \
             --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
       - name: Upload the Linux runners
         uses: actions/upload-artifact@v4

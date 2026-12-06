@@ -85,7 +85,7 @@ class Packaging:
         self.root = temp / "tree"
         scripts = self.root / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("package-mac-runner.sh", "sign-mac-runner-manifest.swift"):
+        for name in ("package-mac-runner.sh", "merge-runner-manifest.sh", "sign-mac-runner-manifest.swift"):
             shutil.copy(ROOT / "scripts" / name, scripts / name)
         shutil.copy(feed.installer, scripts / "install-mac-runner.sh")
         (scripts / "install-mac-runner.sh").chmod(0o755)
@@ -98,9 +98,14 @@ class Packaging:
         for name in ("farcooler", "farcoolerd", "farcooler-lfs-filter"):
             shutil.copy(binary, self.bin / name)
         self.temp = temp
+        # What the Linux job published last: its lines, which must survive.
+        self.linux_lines = "".join(f"runner-v1 canary {slug} 40 {'c' * 64}\n"
+                                   for slug in ("x86_64-linux", "aarch64-linux"))
+        self.live = temp / "live"
+        self.live.write_bytes(feed.sign_manifest(f"runner-v1 canary {feed.arch} 40 {'d' * 64}\n" + self.linux_lines))
 
     def run(self, out):
-        return subprocess.run(["/bin/bash", str(self.script), str(self.bin), str(self.temp / out)],
+        return subprocess.run(["/bin/bash", str(self.script), str(self.bin), str(self.live), str(self.temp / out)],
                               env=dict(os.environ, CANARY_SPARKLE_KEY=SEED.decode()),
                               capture_output=True, text=True)
 
@@ -128,9 +133,11 @@ def package(temp, feed, binary):
     out = temp / "out"
     manifest = (out / "latest").read_bytes().split(SIGNATURE_START)[0].decode()
     rows = [line.split(" ") for line in manifest.splitlines()]
-    assert [row[2] for row in rows] == [feed.arch], manifest
+    # One object: the Mac line is replaced, the Linux lines are kept as they were.
+    assert [row[2] for row in rows] == [*("x86_64-linux", "aarch64-linux"), feed.arch], manifest
+    assert manifest.startswith(packaging.linux_lines), manifest
     digests = {}
-    for kind, channel, platform_name, build, digest in rows:
+    for kind, channel, platform_name, build, digest in rows[2:]:
         assert (kind, channel, build) == ("runner-v1", "canary", "41"), manifest
         archive = out / platform_name / f"{build}-{digest}.tar.gz"
         assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest, archive
