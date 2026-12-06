@@ -58,6 +58,8 @@ const SILENT_FOR: Duration = Duration::from_secs(75);
 const REFUSED_WAIT: Duration = Duration::from_secs(600);
 /// How long a runner with no pairing waits before looking again.
 const UNPAIRED_WAIT: Duration = Duration::from_secs(60);
+/// The most a stopping runner's link waits for its sessions' ends to go out.
+const STOP_FLUSH: Duration = Duration::from_secs(1);
 
 /// Why one connection ended.
 #[derive(Debug, PartialEq, Eq)]
@@ -66,29 +68,36 @@ pub enum Closed {
     Refused(u16),
     /// Anything else: a network drop, a close frame, a replacement.
     Dropped,
+    /// The runner is stopping.
+    Stopping,
 }
 
 /// Keep the socket up for as long as the runner runs. `pairing` is asked
 /// before every dial; `out` is what `door` sends. `refused` holds the status
 /// of the relay's last refusal while there is one (0 otherwise), so the
-/// daemon can say so where a person looks (ov-1582). Never returns.
+/// daemon can say so where a person looks (ov-1582). Returns only once
+/// [`Door::shut`] is called, with the ends it sent by then delivered.
 pub async fn run(pairing: impl Fn() -> Option<Pairing>, door: Door, mut out: mpsc::Receiver<Outbound>, refused: &AtomicU16) {
     let mut backoff = Duration::from_secs(1);
     loop {
+        if door.is_shut() {
+            return;
+        }
         let Some(p) = pairing() else {
             refused.store(0, Ordering::Relaxed);
-            drain_for(&mut out, UNPAIRED_WAIT, || false).await;
+            drain_for(&mut out, UNPAIRED_WAIT, &door, || false).await;
             continue;
         };
         let started = std::time::Instant::now();
         let closed = connect_once(&p, &door, &mut out, refused).await;
         let wait = match closed {
+            Closed::Stopping => return,
             Closed::Refused(status) => {
                 tracing::warn!(status, "the relay refused this runner's token for web sessions");
                 refused.store(status, Ordering::Relaxed);
                 // Over as soon as the runner is paired again (Add Runner
                 // saves a new token), not only at the end of the wait.
-                drain_for(&mut out, REFUSED_WAIT, || pairing().is_none_or(|now| now != p)).await;
+                drain_for(&mut out, REFUSED_WAIT, &door, || pairing().is_none_or(|now| now != p)).await;
                 continue;
             }
             Closed::Dropped => {
@@ -100,19 +109,21 @@ pub async fn run(pairing: impl Fn() -> Option<Pairing>, door: Door, mut out: mps
                 wait
             }
         };
-        drain_for(&mut out, wait, || false).await;
+        drain_for(&mut out, wait, &door, || false).await;
     }
 }
 
 /// Wait, dropping what sessions send meanwhile: with no socket there is
 /// nowhere to send it, and a stale candidate is worse than none. Returns
-/// early once `done` says so, which it is asked every few seconds.
-async fn drain_for(out: &mut mpsc::Receiver<Outbound>, wait: Duration, done: impl Fn() -> bool) {
+/// early once `done` says so, which it is asked every few seconds, and at
+/// once when the door shuts.
+async fn drain_for(out: &mut mpsc::Receiver<Outbound>, wait: Duration, door: &Door, done: impl Fn() -> bool) {
     let until = tokio::time::Instant::now() + wait;
     let mut look = tokio::time::interval(Duration::from_secs(5));
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(until) => return,
+            _ = door.shutting() => return,
             _ = look.tick() => if done() { return },
             m = out.recv() => if m.is_none() { tokio::time::sleep_until(until).await; return },
         }
@@ -153,6 +164,22 @@ pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Out
     let mut heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
+            _ = door.shutting() => {
+                // The sessions `shut` ended say so as they go; give them a
+                // moment to, then hang up, so the relay tells the next tab
+                // the runner is offline rather than routing its offer here.
+                let until = tokio::time::Instant::now() + STOP_FLUSH;
+                while door.live() > 0 && tokio::time::Instant::now() < until {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                while let Ok(msg) = out.try_recv() {
+                    if tx.send(Message::text(msg.to_text())).await.is_err() {
+                        break;
+                    }
+                }
+                let _ = tokio::time::timeout(STOP_FLUSH, tx.send(Message::Close(None))).await;
+                return Closed::Stopping;
+            }
             frame = rx.next() => match frame {
                 Some(Ok(Message::Text(text))) => {
                     heard = tokio::time::Instant::now();

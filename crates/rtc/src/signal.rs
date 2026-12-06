@@ -212,6 +212,9 @@ pub mod reason {
     pub const NO_SSHD: &str = "no_sshd";
     /// The SSH stream ended.
     pub const CLOSED: &str = "closed";
+    /// The runner is stopping: a live session it ends, and an offer that
+    /// arrives once it has begun to (ov-1674). Dial again after it is back.
+    pub const STOPPING: &str = "stopping";
     /// The peer connection was closed: the far end said goodbye (DTLS
     /// close_notify), where `FAILED` is ICE giving up on a far end that just
     /// stopped answering (ov-1623).

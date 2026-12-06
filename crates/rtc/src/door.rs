@@ -150,6 +150,8 @@ enum Cmd {
     Candidate(RTCIceCandidateInit),
     /// The browser ended it; nothing is sent back.
     PeerEnded(String),
+    /// The runner is stopping: end it, and say so to the browser.
+    Stop,
 }
 
 struct Live {
@@ -164,6 +166,8 @@ struct Inner {
     out: mpsc::Sender<Outbound>,
     sessions: Mutex<HashMap<String, Live>>,
     pending: Mutex<HashMap<String, IceServers>>,
+    /// Set once by [`Door::shut`] and never cleared.
+    shut: tokio::sync::watch::Sender<bool>,
 }
 
 /// One per runner. Cheap to clone.
@@ -182,6 +186,7 @@ impl Door {
                 out,
                 sessions: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
+                shut: tokio::sync::watch::channel(false).0,
             }),
         }
     }
@@ -191,12 +196,34 @@ impl Door {
         self.inner.sessions.lock().unwrap().len()
     }
 
-    /// End every session, as the runner stops.
-    pub fn close_all(&self) {
-        let live: Vec<Live> = self.inner.sessions.lock().unwrap().drain().map(|(_, l)| l).collect();
-        for l in live {
-            l.task.abort();
+    /// The runner is stopping (ov-1674): from now on every offer is answered
+    /// `end stopping`, and every live session ends with that word too, its
+    /// sockets closed. For good: a door is never opened again, and the relay
+    /// link closes once it has sent those ends ([`crate::link::run`]).
+    ///
+    /// Before this the door went on answering while the runner wound down,
+    /// and a web tab that reconnects by itself kept a stopping runner serving.
+    pub fn shut(&self) {
+        self.inner.shut.send_replace(true);
+        self.inner.pending.lock().unwrap().clear();
+        for live in self.inner.sessions.lock().unwrap().values() {
+            // A session whose queue is full is busy with candidates; it still
+            // ends, unannounced, as the runner's process does.
+            if live.cmds.try_send(Cmd::Stop).is_err() {
+                live.task.abort();
+            }
         }
+    }
+
+    /// Whether [`Door::shut`] has been called.
+    pub fn is_shut(&self) -> bool {
+        *self.inner.shut.borrow()
+    }
+
+    /// Returns once [`Door::shut`] has been called.
+    pub async fn shutting(&self) {
+        let mut shut = self.inner.shut.subscribe();
+        let _ = shut.wait_for(|s| *s).await;
     }
 
     /// Act on one message from the relay.
@@ -236,6 +263,10 @@ impl Door {
         if inner.sessions.lock().unwrap().contains_key(&session) {
             return;
         }
+        if self.is_shut() {
+            let _ = inner.out.try_send(Outbound::End { session, reason: reason::STOPPING.into() });
+            return;
+        }
         let ice = inner.pending.lock().unwrap().remove(&session);
         let Some(client_id) = inner.enrollment.enrolled(&fingerprints).await else {
             tracing::info!(session = %session, "refused a web session offer from a device not enrolled here");
@@ -249,6 +280,13 @@ impl Door {
         {
             let mut sessions = inner.sessions.lock().unwrap();
             if sessions.contains_key(&session) {
+                return;
+            }
+            // `shut` walks the sessions under this lock: one inserted after
+            // its walk would be missed, so look again here.
+            if self.is_shut() {
+                drop(sessions);
+                let _ = inner.out.try_send(Outbound::End { session, reason: reason::STOPPING.into() });
                 return;
             }
             if sessions.len() >= inner.config.max_sessions {
@@ -328,10 +366,12 @@ impl Session {
                 "web session ended before it connected"
             ),
         }
-        self.inner.sessions.lock().unwrap().remove(&self.id);
+        // The end is queued before the session leaves the map, so a stopping
+        // link that waits for `live` to reach 0 finds it queued (ov-1674).
         if ending.tell_peer {
             let _ = self.inner.out.send(Outbound::End { session: self.id.clone(), reason: ending.reason }).await;
         }
+        self.inner.sessions.lock().unwrap().remove(&self.id);
     }
 
     async fn serve(&self, sdp: String, ice: Option<IceServers>, mut cmds: mpsc::Receiver<Cmd>, path: &mut Option<Path>) -> Ending {
@@ -400,6 +440,7 @@ impl Session {
                     Some(Cmd::PeerEnded(r)) => {
                         return Ending { reason: format!("peer: {}", reason::from_peer(&r)), tell_peer: false };
                     }
+                    Some(Cmd::Stop) => return end(reason::STOPPING),
                     None => return Ending { reason: "runner stopping".into(), tell_peer: false },
                 },
                 event = events.recv() => match event {
