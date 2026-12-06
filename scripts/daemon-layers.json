@@ -54,7 +54,8 @@
   "lib",
   "bin",
   "request_watchdog",
-  "compose_log"
+  "compose_log",
+  "shutdown"
  ],
  "modules": {
   "git": [
