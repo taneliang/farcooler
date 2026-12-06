@@ -210,7 +210,10 @@ class LandingTests(unittest.TestCase):
                    'test "$NEXTEST_TEST_THREADS" = 6 && test "$GOFLAGS" = "-p=2" && '
                    'test "$CARGO_PROFILE_DEV_DEBUG" = 0\n')
         args = argparse.Namespace(workers=4, strict_leaks=False, no_load_wait=True, landing=True)
+        # The 4 build jobs are the 10-core, 24 GiB Mac's default (machine_limits caps jobs at one per 6 GiB), so pin
+        # the whole machine, not only its cores: a 16 GiB runner would otherwise get 2 and fail (ov-1680).
         with tempfile.TemporaryDirectory() as temporary, patch.object(policy.os, "cpu_count", return_value=10), \
+                patch.object(policy.machine_limits, "machine_size", return_value=(10, 24, 926)), \
                 patch.object(lane.hl, "lean_cargo_env", return_value={"CARGO_PROFILE_DEV_DEBUG": "0"}), \
                 patch.dict(os.environ, {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}, clear=True), \
                 contextlib.redirect_stdout(io.StringIO()):
