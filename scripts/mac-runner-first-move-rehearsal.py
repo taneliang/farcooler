@@ -18,6 +18,13 @@ and a target directory of its own, then run:
 The app bundle is only read: its CLI and daemon are copied. The fixture's app
 executable stands in for ServiceManagement by loading and unloading a plist
 like the one in the bundle, so SMAppService itself is not exercised here.
+
+A web tab stays open on the runner through the good move and the update after
+it (ov-1674): a `farcoolerd --stdio` session through the daemon link, which
+is what sshd runs for a tab, reconnecting whenever its session ends.
+`--app-runs-this-build` puts the new build's runner in the scratch app from
+the start, standing for an app that has updated to it: the old runner's stop
+and the tab's relay are then this build's, not the installed app's.
 """
 
 import argparse
@@ -112,6 +119,49 @@ class Watch:
         return next(t for t, pid in self.samples if t > last and pid not in (None, old)) - last
 
 
+class WebTab:
+    """A web tab open on the runner. Each session is what sshd's forced command runs for one, `farcoolerd --stdio`
+    through the link the move repoints, held open until the runner ends it; then the tab dials again at once. On
+    Dec 5 the owner's tab did this every ~20 s. At once here, so a dial lands in every gap the move leaves."""
+
+    def __init__(self, link, env):
+        self.link, self.env, self.done = link, env, threading.Event()
+        self.sessions = []  # [began, ended or None, exit code or None, last stderr line]
+        self.thread = threading.Thread(target=self.dial)
+
+    def dial(self):
+        while not self.done.is_set():
+            relay = subprocess.Popen([str(self.link), "--stdio"], env=self.env, stdin=subprocess.PIPE,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
+            session = [time.monotonic(), None, None, ""]
+            self.sessions.append(session)
+            while relay.poll() is None and not self.done.wait(0.1):
+                pass
+            if relay.poll() is None:
+                relay.terminate()
+            err = relay.communicate(timeout=10)[1].decode(errors="replace").strip().splitlines()
+            session[1:] = [time.monotonic(), relay.returncode, err[-1] if err else ""]
+            self.done.wait(0.2)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.done.set()
+        self.thread.join()
+
+    def open_since(self, t, seconds=2):
+        """Whether a session that began after `t` has been open `seconds`."""
+        now = time.monotonic()
+        return any(began > t and (ended or now) - began >= seconds for began, ended, _, _ in self.sessions)
+
+    def summary(self):
+        refused = [s for s in self.sessions if s[2] not in (None, 0, -signal.SIGTERM)]
+        return (f"{len(self.sessions)} sessions; {len(refused)} ended in an error"
+                + "".join(f"\n    exit {code}: {line}" for _, _, code, line in refused[-5:]))
+
+
 def data_folder(runtime):
     """The data folder as it stands: file count, and the database's identity."""
     files = [p for p in runtime.rglob("*") if stat.S_ISREG(p.lstat().st_mode)]
@@ -188,13 +238,17 @@ esac
     return bundle, plist
 
 
-def rehearse(source, profile, temp, home, feed):
+def rehearse(source, profile, temp, home, feed, app_runs_this_build=False):
     env = environment(home)
     gui = f"gui/{UID}"
     domain = gui if loaded(gui) else f"user/{UID}"
     # The standalone runner's job runs in the login session since ov-1641.
     app_job, job, login_job = f"{domain}/{APP}", f"{gui}/{STANDALONE}", f"{gui}/{BOOTSTRAP}"
     app, app_plist = fixture_app(source, home, domain)
+    if app_runs_this_build:
+        for name in ("farcoolerd", "farcooler"):
+            shutil.copy(profile / name, app / RESOURCES / name)
+            run("/usr/bin/codesign", "-f", "-s", "-", app / RESOURCES / name)
     old_cli = app / RESOURCES / "farcooler"
     new_cli = home / ".local/bin/farcooler-canary"
     new_cli.parent.mkdir(parents=True)
@@ -205,6 +259,7 @@ def rehearse(source, profile, temp, home, feed):
     release_root = home / ".local/share/farcooler-runner-canary"
     plists = [home / f"Library/LaunchAgents/{label}.plist" for label in (STANDALONE, BOOTSTRAP)]
     server = None
+    tab = None
 
     def start_installer(*extra):
         return subprocess.Popen(["/bin/bash", str(feed.installer), "--migrate-app", str(app), *extra], env=env,
@@ -444,14 +499,23 @@ def rehearse(source, profile, temp, home, feed):
         survived("After the dry run")
         log("Dry run printed the plan; old runner, links, plists, releases and data folder untouched")
 
-        log("PHASE 5: the same Mac then moves with a good build")
+        log("PHASE 5: the same Mac then moves with a good build, with a web tab open on the runner")
+        tab = WebTab(new_cli.with_name("farcoolerd-canary"), env).__enter__()
+        wait("the web tab to reach the old runner", lambda: tab.open_since(0), 20)
+        log(f"Web tab open on the old runner (pid {before})")
         with Watch(endpoint) as watch:
+            moving = time.monotonic()
             code, output = installer("good")
             assert code == 0 and "build 900002 is running" in output, output
+            moved = time.monotonic()
             time.sleep(0.2)
         new = job_pid(job)
         assert new and peer_pid(endpoint) == new and not loaded(app_job)
         log(f"DOWNTIME, successful move: {watch.outage(before):.1f}s; {job} pid {new} answers")
+        log(f"The move took {moved - moving:.1f}s with the web tab reconnecting")
+        wait("the web tab to reach the new runner", lambda: tab.open_since(moved), 30)
+        assert job_pid(job) == new and peer_pid(endpoint) == new, "the tab's relay started a runner of its own"
+        log(f"WEB TAB back on the new runner (pid {new}): {tab.summary()}")
         assert (runtime / "install-id").read_text().strip() == install_id
         survived("After the successful move")
         stopped = json.loads((home / "snapshot-unregister.json").read_text())
@@ -471,7 +535,9 @@ def rehearse(source, profile, temp, home, feed):
         log(f"The hooks the app's runner pinned now run the standalone CLI through {new_cli}")
         HANDOFF["publish"](feed, 900003, profile)
         with Watch(endpoint) as watch:
+            updating = time.monotonic()
             update = run(new_cli, "runner", "update", env=env)
+            updated_at = time.monotonic()
             time.sleep(0.2)
         log("  runner update: " + (update.stdout + update.stderr).strip().replace("\n", "\n  runner update: "))
         assert "build 900003 is running" in update.stdout, update.stdout + update.stderr
@@ -479,6 +545,11 @@ def rehearse(source, profile, temp, home, feed):
         assert updated and updated != new and peer_pid(endpoint) == updated
         assert release_build(release_root / "current") == 900003
         log(f"DOWNTIME, runner update: {watch.outage(new):.1f}s; {job} pid {updated} (was {new}) answers")
+        log(f"The update took {updated_at - updating:.1f}s with the web tab reconnecting")
+        wait("the web tab to reach the updated runner", lambda: tab.open_since(updated_at), 30)
+        assert job_pid(job) == updated and peer_pid(endpoint) == updated, "the tab's relay started a runner of its own"
+        tab.__exit__()
+        log(f"WEB TAB back on the updated runner (pid {updated}): {tab.summary()}")
         survived("After runner update")
         again = run(new_cli, "runner", "update", env=env)
         assert "build 900003 is up to date" in again.stdout, again.stdout + again.stderr
@@ -492,6 +563,9 @@ def rehearse(source, profile, temp, home, feed):
         log("The standalone runner ran git: it created worktree git-check")
         log("PASS")
     except BaseException:
+        if tab:
+            tab.__exit__()
+            log(f"web tab: {tab.summary()}")
         runner_log = home / "app-runner.log"
         if runner_log.exists():
             log(f"old runner log tail:\n{runner_log.read_text()[-3000:]}")
@@ -518,6 +592,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=pathlib.Path)
     parser.add_argument("profile", type=pathlib.Path)
+    parser.add_argument("--app-runs-this-build", action="store_true",
+                        help="the scratch app's runner is the new build's, as after the app updates to it")
     args = parser.parse_args()
     profile = args.profile.resolve()
     built = (profile / "farcooler").read_bytes()
@@ -549,7 +625,7 @@ def main():
                        (str(profile), "$BUILD"), (str(pathlib.Path.home()), "~"), (f"/{UID}/", "/$UID/")])
         try:
             feed = runpy.run_path(str(ROOT / "scripts/mac-runner-package-test.py"))["FixtureFeed"](temp)
-            rehearse(args.app.resolve(), profile, temp, short / "m", feed)
+            rehearse(args.app.resolve(), profile, temp, short / "m", feed, args.app_runs_this_build)
         finally:
             short.unlink()
             after = real_account()
