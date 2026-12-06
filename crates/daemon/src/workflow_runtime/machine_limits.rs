@@ -1,6 +1,8 @@
 //! The machine limits a workflow sets, or the runner's defaults for its cores, memory and disk (ov-1662).
 //! `farcooler_workflow::machine` says what each limit is; this reads the machine and applies them.
-use super::*;
+use std::path::Path;
+use farcooler_store::Store;
+use super::{Exec, places};
 use farcooler_workflow::machine::{Machine, MachineSize, Resolved};
 
 const GIB: u64 = 1024 * 1024 * 1024;
