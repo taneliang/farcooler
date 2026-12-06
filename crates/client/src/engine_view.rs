@@ -343,6 +343,8 @@ impl Projection<'_> {
         }).or_else(|| item.reason.as_ref().filter(|_| phase == Phase::Failed).cloned());
         let reason = item.queue_hold.as_ref().map(|hold| hold.reason.clone())
             .or_else(|| item.fold_return_note(state).map(str::to_owned))
+            .or_else(|| item.pass_note().filter(|_| matches!(phase, Phase::WaitingReview | Phase::WaitingJoin | Phase::Joined))
+                .map(str::to_owned))
             .or_else(|| reason(item, step, &phase, state, position, style))
             .filter(|reason| Some(reason) != failure.as_ref() && !(phase == Phase::Failed && failure.is_some()));
         let current_failure = matches!(phase, Phase::Failed | Phase::Uncertain | Phase::Blocked | Phase::WaitingSlot);
@@ -571,6 +573,31 @@ mod tests {
         let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
         assert_eq!(ticket.status, "Waiting to Land Again After a Conflict with Main");
         assert!(ticket.reason.as_deref().unwrap().starts_with("Waiting to land again after a conflict with main."));
+    }
+
+    #[test]
+    fn a_carried_pass_and_its_range_diff_are_on_the_card() {
+        // ov-1687: a rebuilt ticket moved on on the owner's earlier pass; the card says so and shows the range-diff.
+        let mut state = State::empty("w".into(), 1);
+        let definition = Definition::coding();
+        enqueue(&mut state, "ov-1", &definition);
+        let item = state.items.get_mut("ov-1").unwrap();
+        item.phase = Phase::WaitingJoin;
+        let evidence = farcooler_workflow::Evidence { candidate: "b".repeat(40), manifest: "m".into(), receipt: "r".into(),
+            policy_pin: item.policy_pin.clone() };
+        item.passes.insert("approve".into(), farcooler_workflow::PersonPass { principal: "owner".into(), revision: 5, evidence,
+            returned: None, passed: Some("a".repeat(40)), compared: None });
+        let first = "approve: owner passed aaaa at revision 5. The rebuild bbbb makes the same change, so that pass carries over.";
+        item.reason = Some(format!("{first}\n\nRange-diff:\n1:  aaaa = 1:  bbbb ov-1: Work"));
+        let view = project(&state, Some(&definition), &Places::default(), &BTreeMap::new(), None, Style::Apple);
+        let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
+        assert_eq!(ticket.summary.as_deref(), Some(first));
+        assert!(ticket.reason.as_deref().unwrap().ends_with("Range-diff:\n1:  aaaa = 1:  bbbb ov-1: Work"), "{:?}", ticket.reason);
+        // A reason about a step with no kept pass is not this note.
+        state.items.get_mut("ov-1").unwrap().passes.clear();
+        let view = project(&state, Some(&definition), &Places::default(), &BTreeMap::new(), None, Style::Apple);
+        let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
+        assert!(ticket.reason.is_none(), "{:?}", ticket.reason);
     }
 
     #[test]

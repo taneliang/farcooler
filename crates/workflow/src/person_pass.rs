@@ -69,6 +69,15 @@ fn owed(item: &Item) -> Option<(&str, &PersonPass, &str)> {
         && pass.evidence.candidate != candidate && pass.compared.as_deref() != Some(candidate))
         .then_some((stage.id.as_str(), pass, candidate))
 }
+impl Item {
+    /// What the run says about a person's kept pass (ov-1678, ov-1687): that it carried forward or over a rebase, with
+    /// the range-diff, or why the person is asked again. The card shows it while the step it names still keeps a pass.
+    pub fn pass_note(&self) -> Option<&str> {
+        let reason = self.reason.as_deref()?;
+        self.passes.keys().any(|step| reason.strip_prefix(step.as_str()).is_some_and(|rest| rest.starts_with(": ")))
+            .then_some(reason)
+    }
+}
 impl State {
     /// The comparisons the runtime owes (ov-1687). It reads both changes in git and answers with `Command::CarryPass`.
     pub fn pass_checks(&self) -> Vec<PassCheck> {
