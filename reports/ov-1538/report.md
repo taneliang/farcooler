@@ -76,7 +76,7 @@ Every remaining line is deliberate:
 | `crates/tailcat` (Rust and Go) | 5,394 lines |
 | Go, everywhere (`crates/tailcat/go`, two Go TURN test servers, the ov-1502 spike's) | 4,012 lines in 16 files |
 | Whole diff | 282 files, +2,478 / −21,547 (net −19,069) |
-| The client's runner pipe (review round 1) | 17 files, +84 / −432 (net −348): `pipe.rs` alone is 215 |
+| The client's runner pipe (review round 1) | 18 files, +85 / −440 (net −355), `reports/` left out; `pipe.rs` alone is 215 |
 
 By language: Rust +1,729/−9,612, Swift +368/−5,249, Go −3,589 (plus `go.mod` and
 `go.sum`), workflow YAML +15/−437, shell +22/−707, Python +36/−210 and
