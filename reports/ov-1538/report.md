@@ -31,6 +31,7 @@ The Go file count covers the whole tree, `reports/` included.
 | DERP (`derp`, `derper`, `derp_map`, `derp-hosts`) | 314 | 44 | **0** | 0 |
 | `FARCOOLER_DERP_MAP` | 23 | 8 | **0** | 0 |
 | `actions/setup-go` | 15 | 7 | **0** | 0 |
+| `go build` / `go mod` in scripts (`scripts/`, `.github/`) | 17 | 7 | 2 | 1 |
 | `tunnel-e2e`, `tunnel-smoke`, `tunnel-helper` | 58 | 25 | **0** | 0 |
 | `allowlist.rs` | 5 | 4 | **0** | 0 |
 | `conn_blob`, `connBlob` | 125 | 38 | 2 | 1 |
@@ -66,6 +67,16 @@ Every remaining line is deliberate:
   - `a_remote_runner_is_reached_over_plain_ssh.rs`: the module doc saying the
     command is gone. The test beside it asserts that `runner pipe` is no longer
     a subcommand.
+- **`go build` / `go mod`: 2 lines, both in `scripts/actionlint.sh`.** This
+  is the one Go toolchain step left, kept on purpose. It builds third-party
+  actionlint from source with our `queue:` patch
+  (`scripts/actionlint/queue.patch`); a stock release binary rejects the
+  `queue:` key our workflows use, so it can't stand in. It is not our Go, and
+  no CI job runs it. The landing gate does: `landing_policy.py` adds it as the
+  wire step "Workflow lint" for any lane that edits a workflow, so landing such
+  a lane still needs Go on the machine (with `go mod download`, then
+  `GOPROXY=off`). The count is scoped to `scripts/` and `.github/` because
+  elsewhere the words appear as English ("go build the file", "go install it").
 - **The browser's word "tunnel"** (`services/web/src/client/tunnel.ts`) names
   the WebRTC link. It has nothing to do with the deleted tunnel.
 

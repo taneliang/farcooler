@@ -17,3 +17,8 @@ cnt 'runner pipe' -e 'runner pipe'
 cnt 'pipe module (pipe::, PipeStream, argv_is_a_runner_pipe)' -E -e 'pipe::|PipeStream|argv_is_a_runner_pipe'
 cnt 'Reach::Pipe' -E -e 'Reach::Pipe|Pipe \{ argv'
 cnt 'tunnel trouble (SshError::Tunnel, pipeFailed, "tunnel" word)' -E -e 'SshError::Tunnel|Tunnel \{ code|pipeFailed|"tunnel": "(tunnel|io)"'
+# Go toolchain commands in scripts and CI. Scoped to scripts/ and .github/ so
+# English prose ("go build the file", "go install it") elsewhere is not counted.
+gs() { local mode=$1; shift; if [ "$rev" = WORKTREE ]; then git grep -I --untracked $mode "$@" -- scripts .github "${EX[@]}"; else git grep -I $mode "$@" "$rev" -- scripts .github "${EX[@]}"; fi; }
+GO_CMD='(^|[[:space:](;&|])go (build|mod|get|vet|test)( |$)'
+printf '| %s | %s | %s |\n' 'go build / go mod in scripts (scripts/, .github/)' "$(gs -c -E -e "$GO_CMD" | awk -F: '{s+=$NF} END{print s+0}')" "$(gs -l -E -e "$GO_CMD" | wc -l | tr -d ' ')"
