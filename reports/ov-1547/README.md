@@ -18,7 +18,7 @@ This follows the approved plan in [ov-1489](../ov-1489/README.md) and the remova
 | Docs, READMEs, service comments, this report | 1 deleted, 19 edited, 1 added | 1,104 | 621 |
 | **Total** | **1,215 deleted, 84 edited, 1 added** | **240,644** | **1,089** |
 
-Counted with `git diff --numstat 2c7bb1868 HEAD`, the branch's base on main after the Dec 6 rebase. Four of the deleted files are binary (images in `apps/`) and aren't in the line counts. `apps/` includes the 14 Swift test files ov-1538 added on Dec 5, which the rebase first left behind (review round 2); `git ls-tree -r HEAD apps` now prints nothing. The floor files those tests fed (`apps/macos/test-floor.txt`, `apps/shared/AgentKit/test-floor.txt`) were already gone, and nothing else ov-1538 added served only the Mac app. The commit's `git show --shortstat` gives the exact total.
+Counted with `git diff --numstat 7826a6e47 HEAD`, the branch's base on main after the second Dec 6 rebase. Four of the deleted files are binary (images in `apps/`) and aren't in the line counts. `apps/` includes the 14 Swift test files ov-1538 added on Dec 5, which the rebase first left behind (review round 2); `git ls-tree -r HEAD apps` now prints nothing. The floor files those tests fed (`apps/macos/test-floor.txt`, `apps/shared/AgentKit/test-floor.txt`) were already gone, and nothing else ov-1538 added served only the Mac app. The commit's `git show --shortstat` gives the exact total.
 
 ## Deleted scripts
 
@@ -84,7 +84,7 @@ Comments that name an AgentKit or Android type without a path (for example "the 
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean
 - `cargo test -p farcooler-cli --bins`: 617 passed. `farcooler-core --lib`: 779 passed. `farcooler-client --lib`: 453 passed. The daemon's cutover, skill-install and fold tests: 86 passed. That includes `test/fixtures/conversation-words.json`, regenerated for the new `in_pane` wording.
 - Not passing here, and not caused by this change:
-  - Four tests in `crates/cli/tests/a_hook_is_never_in_the_way.rs` fail the same way on an untouched checkout of `HEAD` on this Mac.
+  - The hook tests (`a_hook_is_never_in_the_way`, `a_hook_names_its_panes_launch`, `a_native_hook_follows_its_private_socket`) fail inside an engine pane, on any checkout. The engine sets `FARCOOLER_NATIVE_HOOK_SOCKET` there, and the hooks the tests spawn inherit it and report to the engine's socket instead of the test's. With it unset (`env -u FARCOOLER_NATIVE_HOOK_SOCKET -u FARCOOLER_NATIVE_SESSION -u FARCOOLER_WORKSPACE`), all 16 pass.
   - `ffi::rows_phone_tests` and the daemon's native-build tests need a built `farcoolerd`, which the landing gate builds.
   - The web tests weren't run here, because this Mac's `node` won't execute ("Bad CPU type"). The web change is comments only, plus the regenerated words fixture that its tests read. The Web CI job covers it.
 
@@ -144,6 +144,8 @@ The ticket came back when the workflow changed, with `main` 45 commits ahead. Th
 None of main's 45 commits adds a reference to a deleted path. `scripts/mac-runner-first-move-rehearsal.py` mentions "the app update", but it reads an installed app bundle to rehearse a Mac's move off it, so it serves the runner and stays.
 
 Checks run again on the rebased tree, all passing: `lane-gate.py --self-test` and `landing-gate-test.py` (29 tests), `landing-policy-test.py`, the `proto-lint.py` (112 passed, and `--channel canary`), `canary-shipped.py` (23), `canary-plan.py`, `canary-gate.py`, `ci-macos-capacity.py`, `ci-changes.py`, `nightly-report.py`, `heavy_lock.py`, `ci-job-time-check.py`, `copy-lint.py`, `shared-core-lint.py`, `file-size-budget.py` and `test-leak-check.py` self-tests, `rust-select-test.py`, `ci-concurrency-test.py`, `gate-evidence-test.py`, `gate-evidence-mutation-test.py`, `migration-lint.py`, `doc-comment-check.py`, `macos-rust-tests.py --check` and `actionlint.sh`. `cargo clippy -p farcooler-cli --all-targets -- -D warnings` is clean, `cargo test -p farcooler-cli --bins` passes 655, and `cargo check -p farcooler-cli --target aarch64-unknown-linux-musl` compiles the Linux `runner version`. The only warning there is in `farcooler-daemon`'s `effect_runner.rs` (`libc::time_t`), and it predates this branch.
+
+**Second rebase (Dec 6), onto `7826a6e47`.** Only `CONTRIBUTING.md` conflicted. Main's ov-1692 had edited the Mac app build section that this branch deletes, so that section stays deleted. In the docs list, the `docs/runners.md` line takes main's "runners, SSH and WebRTC" and keeps this branch's "as the web client draws them". Main's 7 new commits add no reference to a deleted path. The Mac app mentions in `docs/releasing.md` and `docs/runners.md` are the move notes this branch wrote. Run again after this rebase, all passing: `copy-lint.py` and `doc-comment-check.py`; `cargo test` for `farcooler-workflow` (every suite), and for `farcooler-cli` (656 unit tests and every integration test) with a built `farcoolerd` and the hook variables unset, as above.
 
 ## Choices made without asking
 
