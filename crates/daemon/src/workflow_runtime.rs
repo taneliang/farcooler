@@ -18,6 +18,7 @@ mod background_task;
 use background_task::{BackgroundTask, Slot, effect_slot, next_finished};
 mod scheduling;
 mod waiting_join;
+mod pass_carry;
 mod adapters;
 mod process_logs;
 mod script_hooks;
@@ -885,6 +886,8 @@ impl Runtime {
         let at = tokio::time::Instant::now();
         let ready_queues = if !self.continuous || self.next_join_refresh.is_none_or(|due| at >= due) {
             self.next_join_refresh = Some(at + Duration::from_secs(30));
+            // A rebuilt candidate waiting on a person who passed the work before it is compared first (ov-1687).
+            self.check_pass_carries(workspaces, now_ms).await?;
             self.check_auto_queues(workspaces, now_ms).await?
         } else {
             BTreeSet::new()
@@ -1434,6 +1437,8 @@ mod coding_pr_tests;
 mod gate_tests;
 #[cfg(test)]
 mod send_back_tests;
+#[cfg(test)]
+mod pass_carry_tests;
 #[cfg(test)]
 mod landed_tests;
 #[cfg(test)]
