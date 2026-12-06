@@ -950,9 +950,13 @@ jobs:
   # lingering, updates from a signed feed or rolls back. Then a real push over
   # real ssh, signing in with a key only an agent holds, found where a user
   # unit finds it: the systemd user manager's environment.
+  #
+  # After rust-tests, not beside it: rust-tests is four shards wide, so this
+  # job then never widens the landing's peak, and the hosted-job total stays
+  # within scripts/ci-macos-capacity.py's 20. It runs even when rust-tests fails.
   linux-runner:
     name: Linux runner (systemd)
-    needs: [changes, rust-build]
+    needs: [changes, rust-build, rust-tests]
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
