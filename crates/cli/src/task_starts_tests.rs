@@ -112,7 +112,7 @@ fn a_worker_is_filled_in_from_the_session_it_runs_in() {
         claude_session: Some("76e86926".into()),
         cwd: Some("/Users/e-liang/Dev/overnight".into()),
         tmux_pane: Some("%0".into()),
-        tmux: Some("/private/tmp/tmux-502/farcooler-01a0,13667,0".into()),
+        tmux: Some("/private/fixture/tmux-502/farcooler-01a0,13667,0".into()),
     };
     let (req, said) = worker_request(&task, &args(false), &env, "manager").unwrap();
     assert_eq!(said, None);

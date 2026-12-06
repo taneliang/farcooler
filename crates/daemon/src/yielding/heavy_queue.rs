@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) const NAME: &str = "lane-gate.lock.queue";
 const REPORT_AFTER: Duration = Duration::from_secs(300);
 
-pub(super) fn machine() -> PathBuf { Path::new("/tmp").join(NAME) }
+pub(super) fn machine() -> PathBuf { Path::new("/tmp").join(NAME) } // tmp-exempt: one queue for the machine, shared with scripts/heavy_lock.py
 
 pub(super) fn group_stopped(group: i32) -> bool {
     snapshot().is_some_and(|raw| crate::foreground::parse(&raw).in_group(group).all(stopped_or_gone))
@@ -47,7 +47,7 @@ impl LegacyLatches {
 
 pub(super) fn legacy_queues(queue: &Path, pids: impl IntoIterator<Item = i32>) -> io::Result<BTreeSet<PathBuf>> {
     let canonical = queue.canonicalize()?;
-    let mut roots = vec![PathBuf::from("/var/tmp"), PathBuf::from("/usr/tmp")];
+    let mut roots = vec![PathBuf::from("/var/tmp"), PathBuf::from("/usr/tmp")]; // tmp-exempt: older queues, wherever their writers put them
     for pid in pids {
         roots.extend(crate::proc_table::python_temp_roots(pid)
             .ok_or_else(|| io::Error::other("could not inspect legacy heavy-job queue owner"))?);

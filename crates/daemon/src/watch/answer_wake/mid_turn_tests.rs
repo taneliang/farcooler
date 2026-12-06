@@ -526,7 +526,7 @@ fn claudes_transcript_is_found_from_its_process() {
 
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("sessions")).unwrap();
-    let registry = |session: &str| format!("{{\"pid\":42,\"sessionId\":{session:?},\"cwd\":\"/private/tmp/x.y\"}}");
+    let registry = |session: &str| format!("{{\"pid\":42,\"sessionId\":{session:?},\"cwd\":\"/private/fixture/x.y\"}}");
     std::fs::write(dir.path().join("sessions/42.json"), registry("0a-b1")).unwrap();
     assert_eq!(
         super::mid_turn::transcript_in(dir.path(), 42),

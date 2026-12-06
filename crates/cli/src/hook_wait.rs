@@ -221,7 +221,7 @@ mod tests {
     /// records each message in the transcript as claude does, and the text of
     /// the last it heard.
     struct Inbox1 {
-        _dir: tempfile::TempDir,
+        _dir: farcooler_core::scratch::Scratch,
         inbox: Inbox,
         connections: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         heard: std::sync::Arc<std::sync::Mutex<String>>,
@@ -230,7 +230,7 @@ mod tests {
     fn inbox(receives: bool) -> Inbox1 {
         use std::io::{BufRead, Write};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let dir = tempfile::Builder::new().prefix("fci").tempdir_in("/tmp").unwrap();
+        let dir = farcooler_core::scratch::short("fci");
         let socket = dir.path().join("s.sock");
         let transcript = dir.path().join("t.jsonl");
         std::fs::write(&transcript, "").unwrap();
@@ -296,7 +296,7 @@ mod tests {
             ("no socket", Inbox { socket: None, ..i.inbox_clone() }),
             ("no token", Inbox { token: None, ..i.inbox_clone() }),
             ("no transcript", Inbox { transcript: None, ..i.inbox_clone() }),
-            ("a socket nobody listens on", Inbox { socket: Some("/tmp/fci-none.sock".into()), ..i.inbox_clone() }),
+            ("a socket nobody listens on", Inbox { socket: Some("/fixture/fci-none.sock".into()), ..i.inbox_clone() }),
         ] {
             inbox.window = Duration::from_secs(30);
             let started = std::time::Instant::now();

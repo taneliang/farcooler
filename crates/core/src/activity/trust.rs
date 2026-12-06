@@ -129,7 +129,7 @@ mod tests {
         assert!(read.yes_selected);
         assert_eq!(
             read.folder.as_deref(),
-            Some("/private/tmp/claude-502/-Users-e-liang-Dev-overnight/9dd767ba-acbf-4124-87b3-c7d8662f60e7/scratchpad/probe")
+            Some("/private/tmp/claude-502/-Users-e-liang-Dev-overnight/9dd767ba-acbf-4124-87b3-c7d8662f60e7/scratchpad/probe") // tmp-exempt: recorded in the capture
         );
         let r = Registry::built_in();
         assert_eq!(r.classify("claude", GATE), AgentActivity::Blocked);
@@ -149,8 +149,8 @@ mod tests {
     /// small change of words in the slots that may move.
     #[test]
     fn small_changes_of_wording_are_the_same_prompt() {
-        let older = "╭──────────────╮\n│ Do you trust the files in this folder? │\n│                │\n│ /tmp/x         │\n│                │\n│ ❯ 1. Yes, proceed │\n│   2. No, exit  │\n╰──────────────╯\n   Enter to confirm · Esc to exit\n";
-        assert_eq!(read(older), Some(Prompt { yes_selected: true, folder: Some("/tmp/x".into()) }));
+        let older = "╭──────────────╮\n│ Do you trust the files in this folder? │\n│                │\n│ /fixture/x         │\n│                │\n│ ❯ 1. Yes, proceed │\n│   2. No, exit  │\n╰──────────────╯\n   Enter to confirm · Esc to exit\n";
+        assert_eq!(read(older), Some(Prompt { yes_selected: true, folder: Some("/fixture/x".into()) }));
         let reworded = GATE.replace("1. Yes, I trust this folder", "1. Yes, trust this folder").replace("Esc to cancel", "Esc to exit");
         assert!(yes_selected(&reworded));
     }

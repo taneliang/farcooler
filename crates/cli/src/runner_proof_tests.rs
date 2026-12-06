@@ -92,8 +92,8 @@ fn the_app_reaches_a_runners_own_signer_over_ssh() {
 
 #[test]
 fn what_the_app_sends_cannot_become_a_second_command_on_the_runner() {
-    let command = remote_command("farcooler", false, &args("a'; touch /tmp/x; echo '", "t", None));
-    assert!(command.contains(r"--account 'a'\''; touch /tmp/x; echo '\'''"), "{command}");
+    let command = remote_command("farcooler", false, &args("a'; touch /fixture/x; echo '", "t", None));
+    assert!(command.contains(r"--account 'a'\''; touch /fixture/x; echo '\'''"), "{command}");
     assert!(!command.contains("--relay"));
 }
 

@@ -302,7 +302,7 @@ async fn an_agent_on_a_task_is_told_about_through_the_task() {
     // The pane's lane is this task's, and it is the only open one there. The
     // lane is not the main checkout, whose hand-opened agents are nobody's.
     let repo = svc.store.get_worktree(checkout).unwrap().repository_id;
-    let checkout = svc.store.create_worktree(repo, "lane", "/tmp/fc-t/ov-112-lane", false).unwrap().id;
+    let checkout = svc.store.create_worktree(repo, "lane", "/fixture/fc-t/ov-112-lane", false).unwrap().id;
     let pane = svc.store.create_terminal_for_test(checkout, workspace);
     let task = svc.store.create_task(workspace, "Wake the agent", Actor::User).unwrap();
     let update = TaskUpdate {
@@ -358,7 +358,7 @@ async fn an_agent_on_a_closed_task_notifies_as_itself() {
     let (_dir, svc, workspace, checkout, _) = a_runner().await;
     let watcher = Watcher::new(svc.clone());
     let repo = svc.store.get_worktree(checkout).unwrap().repository_id;
-    let lane = svc.store.create_worktree(repo, "lane", "/tmp/fc-t/ov-112-lane", false).unwrap().id;
+    let lane = svc.store.create_worktree(repo, "lane", "/fixture/fc-t/ov-112-lane", false).unwrap().id;
     let task = svc.store.create_task(workspace, "Over", Actor::User).unwrap();
     let made = svc
         .store
@@ -511,7 +511,7 @@ async fn a_second_blocker_in_the_same_status_is_news() {
 async fn the_list_and_the_event_agree_on_the_notice_task() {
     let (_dir, svc, workspace, checkout, _) = a_runner().await;
     let repo = svc.store.get_worktree(checkout).unwrap().repository_id;
-    let lane = svc.store.create_worktree(repo, "lane", "/tmp/fc-t/ov-112-lane", false).unwrap().id;
+    let lane = svc.store.create_worktree(repo, "lane", "/fixture/fc-t/ov-112-lane", false).unwrap().id;
     let task = svc.store.create_task(workspace, "On the lane", Actor::User).unwrap();
     let update = TaskUpdate {
         title: task.title.clone(),
@@ -572,7 +572,7 @@ async fn the_list_and_the_event_agree_on_the_notice_task() {
 async fn an_event_for_a_transition_carries_the_notice_that_was_sent() {
     let (_dir, svc, workspace, checkout, _) = a_runner().await;
     let repo = svc.store.get_worktree(checkout).unwrap().repository_id;
-    let lane = svc.store.create_worktree(repo, "lane", "/tmp/fc-t/ov-112-lane", false).unwrap().id;
+    let lane = svc.store.create_worktree(repo, "lane", "/fixture/fc-t/ov-112-lane", false).unwrap().id;
     let task = svc.store.create_task(workspace, "On the lane", Actor::User).unwrap();
     let update = TaskUpdate {
         title: task.title.clone(),

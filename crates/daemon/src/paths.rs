@@ -58,14 +58,14 @@ mod tests {
         let default = RuntimeSelection::from_override(channel, None).unwrap();
         assert!(!default.is_explicit());
         assert_eq!(default.root(), default_runtime_dir_for(channel).unwrap());
-        let fixture = tempfile::Builder::new().prefix("ov937-").tempdir_in("/tmp").unwrap();
+        let fixture = farcooler_core::scratch::short("ov937-");
         let root = fixture.path().canonicalize().unwrap().join("uncreated");
         let selected = RuntimeSelection::from_override(channel, Some(root.clone().into_os_string())).unwrap();
         assert!(selected.is_explicit());
         assert_eq!(selected.root(), root);
         assert_eq!(crate::daemon_log::log_dir_for(&selected), Some(root.join("logs")));
         assert!(!root.exists(), "selection must have no filesystem effects");
-        for value in ["", "relative", "/", "/tmp/../bad", "/tmp/./bad", "/tmp//bad", "/tmp/bad/", "/tmp/bad\0", "/tmp/bad\n"] {
+        for value in ["", "relative", "/", "/fixture/../bad", "/fixture/./bad", "/fixture//bad", "/fixture/bad/", "/fixture/bad\0", "/fixture/bad\n"] {
             assert!(RuntimeSelection::from_override(channel, Some(value.into())).is_err(), "{value:?}");
         }
         assert!(RuntimeSelection::from_override(channel, Some(format!("/{}", "x".repeat(MAX_SOCKET_PATH)).into())).is_err());

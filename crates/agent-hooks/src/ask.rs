@@ -49,7 +49,7 @@ mod tests {
         assert_eq!(id, "hook-ask-1");
         assert_eq!(tool_call, "", "the hook payload has no tool_use_id to give");
         let names: Vec<&str> = options.iter().map(|o: &PermissionOption| o.name.as_str()).collect();
-        assert_eq!(names, ["Allow /tmp/probe/probe-test.txt", "Deny"]);
+        assert_eq!(names, ["Allow /tmp/probe/probe-test.txt", "Deny"]); // tmp-exempt: recorded in the fixture
         let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
         assert_eq!(ids, ["allow", "deny"], "the ids a phone echoes back, the same as ACP's");
     }

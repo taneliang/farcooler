@@ -33,7 +33,7 @@ fn question_input() -> serde_json::Value {
 }
 
 fn plan_input() -> serde_json::Value {
-    serde_json::json!({ "plan": "# Plan\n\n1. Make the button blue.", "planFilePath": "/tmp/plans/p.md" })
+    serde_json::json!({ "plan": "# Plan\n\n1. Make the button blue.", "planFilePath": "/fixture/plans/p.md" })
 }
 
 /// A claude pane whose hook is holding `line`, and its held id.

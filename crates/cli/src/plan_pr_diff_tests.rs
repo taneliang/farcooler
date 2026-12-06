@@ -557,5 +557,8 @@ fn git_failing_is_an_error_with_git_s_first_line_and_not_an_empty_diff() {
     let elsewhere = tempfile::tempdir().unwrap();
     assert!(changes_in(Some(elsewhere.path()), "main", "lane").is_err(), "not a repository");
     assert_eq!(changes_in(Some(repo.path()), "main", "").unwrap_err(), "the ticket has no branch recorded");
-    assert!(changes_in(Some(repo.path()), "--output=/tmp/x", "lane").is_err() && changes_in(Some(repo.path()), "main", "-p").is_err());
+    // A file git could write, so that a ref read as an option would succeed.
+    let option = format!("--output={}", elsewhere.path().join("x").display());
+    assert!(changes_in(Some(repo.path()), &option, "lane").is_err() && changes_in(Some(repo.path()), "main", "-p").is_err());
+    assert!(!elsewhere.path().join("x").exists());
 }

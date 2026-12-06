@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn a_session_without_an_agent_or_only_a_service_with_one_has_none() {
         assert_eq!(from_domain_print("gui/502 = {\n\tenvironment = {\n\t\tPATH => /usr/bin\n\t}\n}\n"), None);
-        let nested = "gui/502 = {\n\tservices = {\n\t\tenvironment = {\n\t\t\tSSH_AUTH_SOCK => /tmp/x\n\t\t}\n\t}\n}\n";
+        let nested = "gui/502 = {\n\tservices = {\n\t\tenvironment = {\n\t\t\tSSH_AUTH_SOCK => /fixture/x\n\t\t}\n\t}\n}\n";
         assert_eq!(from_domain_print(nested), None, "a service's environment is not the session's");
         assert_eq!(from_domain_print("gui/502 = {\n\tenvironment = {\n\t\tSSH_AUTH_SOCK => relative\n\t}\n}\n"), None);
         let job = "gui/502/x = {\n\tinherited environment = {\n\t\tSSH_AUTH_SOCK => /var/run/a/Listeners\n\t}\n}\n";

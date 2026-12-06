@@ -61,7 +61,7 @@ async fn the_runners_incoming_udp_is_admitted() {
     let bin = std::env::var("FARCOOLER_RTC_RUNNER_BIN").expect("FARCOOLER_RTC_RUNNER_BIN names the farcoolerd to check");
     let runs: usize = std::env::var("FARCOOLER_RTC_RUNS").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
     // Short: the daemon binds Unix sockets under FARCOOLER_HOME (104 bytes).
-    let root = tempfile::Builder::new().prefix("fcfw").tempdir_in("/tmp").unwrap();
+    let root = farcooler_core::scratch::short("fcfw");
     let home = root.path().join("h");
     let state = root.path().join("f");
     for d in [&home, &state] {

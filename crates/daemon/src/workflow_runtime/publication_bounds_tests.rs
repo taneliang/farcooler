@@ -88,7 +88,7 @@ async fn ov1201_owner_only_actions_stay_out_of_orchestrator_publications() {
     let ws = svc.store.ensure_main_workspace(repo).unwrap().id;
     let w = ws.to_string();
     let (_pane, pid) = alices_pane(&svc, repo, ws, true).await;
-    let short = tempfile::Builder::new().prefix("p").tempdir_in("/tmp").unwrap();
+    let short = farcooler_core::scratch::short("p");
     let mut runtime = Runtime::open_service(&short.path().join("r"), svc.store.clone()).unwrap();
     let peer = Peer { client_id: None, scope: Scope::Control };
     let agent = factory(&svc, &runtime, peer.clone(), Some(pid));
@@ -156,7 +156,7 @@ async fn ov1201_orchestrator_cannot_unguard_an_owner_published_command() {
     let ws = svc.store.ensure_main_workspace(repo).unwrap().id;
     let w = ws.to_string();
     let (_pane, pid) = alices_pane(&svc, repo, ws, true).await;
-    let short = tempfile::Builder::new().prefix("p").tempdir_in("/tmp").unwrap();
+    let short = farcooler_core::scratch::short("p");
     let mut runtime = Runtime::open_service(&short.path().join("r"), svc.store.clone()).unwrap();
     let peer = Peer { client_id: None, scope: Scope::Control };
     let agent = factory(&svc, &runtime, peer.clone(), Some(pid));
@@ -267,7 +267,7 @@ async fn ov1206_a_model_change_cannot_activate_an_unused_hook() {
     let ws = svc.store.ensure_main_workspace(repo).unwrap().id;
     let w = ws.to_string();
     let (_pane, pid) = alices_pane(&svc, repo, ws, true).await;
-    let short = tempfile::Builder::new().prefix("p").tempdir_in("/tmp").unwrap();
+    let short = farcooler_core::scratch::short("p");
     let mut runtime = Runtime::open_service(&short.path().join("r"), svc.store.clone()).unwrap();
     let peer = Peer { client_id: None, scope: Scope::Control };
     let agent = factory(&svc, &runtime, peer.clone(), Some(pid));
@@ -420,7 +420,7 @@ async fn ov1662_the_orchestrator_publishes_the_machine_limits() {
     let ws = svc.store.ensure_main_workspace(repo).unwrap().id;
     let w = ws.to_string();
     let (_pane, pid) = alices_pane(&svc, repo, ws, true).await;
-    let short = tempfile::Builder::new().prefix("p").tempdir_in("/tmp").unwrap();
+    let short = farcooler_core::scratch::short("p");
     let mut runtime = Runtime::open_service(&short.path().join("r"), svc.store.clone()).unwrap();
     let peer = Peer { client_id: None, scope: Scope::Control };
     let agent = factory(&svc, &runtime, peer.clone(), Some(pid));

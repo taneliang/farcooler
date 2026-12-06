@@ -58,11 +58,11 @@ fn workflow_get(workspace: uuid::Uuid) -> pb::Request {
 /// A scratch runner under a short, plain path (the stand-in's path must be
 /// letters, digits and `/._-`), with one registered repository.
 /// `other` is another repository's workspace, which the orchestrator doesn't lead.
-struct Runner { _dir: tempfile::TempDir, home: PathBuf, tmux: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid, other: uuid::Uuid }
+struct Runner { _dir: farcooler_core::scratch::Scratch, home: PathBuf, tmux: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid, other: uuid::Uuid }
 impl Runner {
     async fn new() -> Self {
         // In /tmp: tmux's socket, under `TMUX_TMPDIR`, must fit a socket path.
-        let dir = tempfile::Builder::new().prefix("fc1682").tempdir_in("/tmp").unwrap();
+        let dir = farcooler_core::scratch::short("fc1682");
         let (home, tmux, claude, talk) = (dir.path().join("h"), dir.path().join("t"), dir.path().join("c"), dir.path().join("k"));
         for path in [&tmux, &claude, &talk] { std::fs::create_dir(path).unwrap(); }
         let (repo, other) = (dir.path().join("r").join("demo"), dir.path().join("r").join("other"));

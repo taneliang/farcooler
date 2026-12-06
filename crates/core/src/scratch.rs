@@ -71,11 +71,62 @@ pub fn dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// A scratch directory that goes as soon as its owner does, and at process exit
-/// if its owner never drops it. It stands in for `tempfile::TempDir` where a test
-/// used to name a fixed folder such as `/tmp/fc-t` for a short socket path: those
-/// folders piled up without bound when a run was cut short (ov-1562). `$TMPDIR` is
-/// `/tmp` here, so the path is as short as the fixed folder's was.
+/// The longest path a Unix socket takes here: `sun_path` less its NUL.
+pub const SOCKET_PATH_MAX: usize = if cfg!(any(target_os = "linux", target_os = "android")) { 107 } else { 103 };
+
+/// What a test may add below a [`short`] directory and still bind a socket there,
+/// such as `/a/root/farcoolerd.sock`.
+const SOCKET_ROOM: usize = 32;
+
+/// A new directory directly under `$TMPDIR` with a short name, for a test that
+/// binds a Unix socket in it or below it, removed when the value is dropped.
+///
+/// Never a fixed folder: Ubuntu 26.04's system temporary folder is a 16 GB
+/// tmpfs, under the engine's build floor, so a runner made there never builds
+/// (ov-1693). A `$TMPDIR` too long for a socket panics and says so, rather than
+/// moving the test somewhere the caller didn't choose.
+pub fn short(tag: &str) -> Scratch {
+    let base = std::env::temp_dir(); // leak-exempt: the directory is removed when dropped
+    let (pid, mut made) = (std::process::id(), None);
+    while made.is_none() {
+        let dir = base.join(format!("{tag}{pid:x}.{:x}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        let mut builder = std::fs::DirBuilder::new();
+        // This user's alone whatever the umask, as `tempfile` makes them.
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        match builder.create(&dir) {
+            Ok(()) => made = Some(Scratch(dir)),
+            // Left by a killed process whose pid has come round again.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => panic!("a short scratch directory at {}: {e}", dir.display()),
+        }
+    }
+    let made = made.expect("made above");
+    // Measured resolved: a test that canonicalizes it binds the longer path.
+    let real = made.0.canonicalize().expect("the directory just made");
+    if let Err(why) = socket_room(&real) {
+        panic!("{why}");
+    }
+    made
+}
+
+/// Whether a socket fits [`SOCKET_ROOM`] below `dir`, and what to do when not.
+fn socket_room(dir: &Path) -> Result<(), String> {
+    let length = dir.as_os_str().len();
+    if length + SOCKET_ROOM <= SOCKET_PATH_MAX {
+        return Ok(());
+    }
+    Err(format!(
+        "TMPDIR is too long for a test's Unix socket: {} is {length} bytes, a socket path holds {SOCKET_PATH_MAX}, \
+         and tests need {SOCKET_ROOM} below this directory. Set TMPDIR to a short folder on disk, at most {} bytes, \
+         such as ~/.t. Not one under /var: the runner refuses a repository there.",
+        dir.display(),
+        SOCKET_PATH_MAX - SOCKET_ROOM - 16,
+    ))
+}
+
+/// A scratch directory that goes as soon as its owner does. One from [`temp`]
+/// also goes at process exit if its owner never drops it.
 pub struct Scratch(PathBuf);
 
 impl Scratch {
@@ -119,6 +170,25 @@ mod tests {
         assert!(path.is_dir() && path.starts_with(root()));
         drop(made);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_short_directory_is_under_tmpdir_private_and_goes_when_dropped() {
+        let made = short("s");
+        let path = made.path().to_path_buf();
+        assert_eq!(path.parent().unwrap(), std::env::temp_dir().as_path()); // leak-exempt: compares a path, makes nothing
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o700);
+        assert_ne!(short("s").path(), path);
+        drop(made);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_directory_too_long_for_a_socket_says_to_shorten_tmpdir() {
+        assert_eq!(socket_room(Path::new(&"d".repeat(SOCKET_PATH_MAX - SOCKET_ROOM))), Ok(()));
+        let why = socket_room(Path::new(&"d".repeat(SOCKET_PATH_MAX - SOCKET_ROOM + 1))).unwrap_err();
+        assert!(why.contains("Set TMPDIR"), "{why}");
     }
 
     #[test]

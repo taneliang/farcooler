@@ -250,7 +250,7 @@ fn a_remote_landing_is_an_ssh_or_https_url_with_no_credentials_and_no_config_dig
         assert!(sound_remote_url(good), "{good}");
     }
     for bad in ["git@github.com:taneliang/farcooler.git", "https://x-access-token:ghp_secret@github.com/o/r", "https://ghp_secret@github.com/o/r",
-        "ssh://git:hunter2@github.com/o/r", "ssh://git%3Atoken@github.com/o/r", "ssh://-oProxyCommand=evil/o/r", "ssh://-x@github.com/o/r", "git://github.com/o/r", "file:///tmp/r.git",
+        "ssh://git:hunter2@github.com/o/r", "ssh://git%3Atoken@github.com/o/r", "ssh://-oProxyCommand=evil/o/r", "ssh://-x@github.com/o/r", "git://github.com/o/r", "file:///fixture/r.git",
         "ext::sh -c evil", "https://github.com", "https://github.com/o/r?x=1", "https://github.com/o/r#x", "https://github.com/o r", "ssh://github.com/o/r\n"] {
         assert!(!sound_remote_url(bad), "{bad}");
     }

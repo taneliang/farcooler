@@ -117,7 +117,9 @@ async fn ov_1604_a_vm_the_engine_cant_stop_is_named_on_the_ticket_with_its_stop_
 #[tokio::test]
 async fn ov_1604_a_scratch_home_leaves_room_for_a_vms_sockets() {
     let (_dir, mut runtime) = crate::workflow_runtime::coding_tests::configured(false, "pass").await;
-    runtime.scratch_base = Some(Path::new("/tmp").canonicalize().unwrap());
+    let short = farcooler_core::scratch::short("v");
+    let base = short.path().canonicalize().unwrap();
+    runtime.scratch_base = Some(base.clone());
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -127,22 +129,24 @@ async fn ov_1604_a_scratch_home_leaves_room_for_a_vms_sockets() {
     std::fs::remove_dir(&command.environment["FARCOOLER_SCRATCH"]).unwrap();
     for socket in [format!("{}/a-sixteen-letter/ssh.sock.1234567890123456", command.environment["LIMA_HOME"]),
         format!("{}/_lima/colima-profile/ssh.sock.1234567890123456", command.environment["COLIMA_HOME"])] {
-        assert!(socket.len() < 104, "{} bytes: {socket}", socket.len());
+        // As long as below the base an installed runner uses on a Mac, whose resolved name is 12 bytes.
+        let installed = socket.strip_prefix(base.to_str().unwrap()).expect("scratch is under its base").len() + 12;
+        assert!(installed < 104, "{installed} bytes: {socket}");
     }
 }
 
 /// Linux has no /private spelling of /tmp, so a mount has to match as Docker reports it too (ov-1605).
 #[test]
 fn ov_1605_a_mount_under_a_root_matches_as_docker_spells_it() {
-    let listed = "aaa\t/tmp/s/data\t\nbbb\t/var/tmp/s\t\nccc\t/tmp/s-not\t";
-    let roots = [Path::new("/tmp/s"), Path::new("/var/tmp/s")];
+    let listed = "aaa\t/tmp/s/data\t\nbbb\t/var/tmp/s\t\nccc\t/tmp/s-not\t"; // tmp-exempt: how Docker spells a mount is the subject
+    let roots = [Path::new("/tmp/s"), Path::new("/var/tmp/s")]; // tmp-exempt: how Docker spells a mount is the subject
     assert_eq!(super::containers_under(listed, &roots), ["aaa", "bbb"]);
 }
 
 #[cfg(target_os = "macos")]
 #[test]
 fn ov_1605_a_mac_mount_reported_without_private_still_matches() {
-    let listed = "aaa\t/tmp/s/data\t\nbbb\t/host_mnt/var/folders/s\t";
-    let roots = [Path::new("/private/tmp/s"), Path::new("/private/var/folders/s")];
+    let listed = "aaa\t/tmp/s/data\t\nbbb\t/host_mnt/var/folders/s\t"; // tmp-exempt: how Docker spells a mount is the subject
+    let roots = [Path::new("/private/tmp/s"), Path::new("/private/var/folders/s")]; // tmp-exempt: how Docker spells a mount is the subject
     assert_eq!(super::containers_under(listed, &roots), ["aaa", "bbb"]);
 }

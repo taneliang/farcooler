@@ -217,7 +217,8 @@ fn engine_cutover_interrupt_reopen_normalization_and_forward_recovery() {
     if let Ok(output)=std::env::var("OV936_OLD_READER_FIXTURE") { if !output.is_empty() {
         drop(store);
         let output=std::path::Path::new(&output);
-        assert!(output.starts_with("/private/tmp") && output.parent().unwrap().file_name().unwrap().to_string_lossy().starts_with("ov936-old-reader-"));
+        // leak-exempt: compares a path prefix; nothing is made there
+        assert!(output.starts_with(std::env::temp_dir()) && output.parent().unwrap().file_name().unwrap().to_string_lossy().starts_with("ov936-old-reader-"));
         std::fs::create_dir(output.parent().unwrap()).unwrap();
         std::fs::copy(&path,output).unwrap();
     }}

@@ -113,7 +113,7 @@ async fn creates_a_tagged_window_and_proves_its_identity() {
     let terminal = Uuid::now_v7();
 
     let win = srv
-        .create_terminal_window(worktree, terminal, "shell", "/tmp", "sleep 30")
+        .create_terminal_window(worktree, terminal, "shell", "/", "sleep 30")
         .await
         .expect("create window");
 
@@ -137,8 +137,8 @@ async fn killing_one_terminal_leaves_the_others_running() {
     let a = Uuid::now_v7();
     let b = Uuid::now_v7();
 
-    srv.create_terminal_window(ws, a, "a", "/tmp", "sleep 30").await.unwrap();
-    srv.create_terminal_window(ws, b, "b", "/tmp", "sleep 30").await.unwrap();
+    srv.create_terminal_window(ws, a, "a", "/", "sleep 30").await.unwrap();
+    srv.create_terminal_window(ws, b, "b", "/", "sleep 30").await.unwrap();
 
     assert_eq!(srv.list_tagged_panes().await.unwrap().len(), 2);
 
@@ -154,7 +154,7 @@ async fn killing_one_terminal_leaves_the_others_running() {
 #[tokio::test]
 async fn killing_an_unknown_terminal_is_a_no_op() {
     let srv = unique_server();
-    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/tmp", "sleep 30")
+    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/", "sleep 30")
         .await
         .unwrap();
 
@@ -172,7 +172,7 @@ async fn an_exited_command_is_observed_as_dead_not_silently_gone() {
     let t = Uuid::now_v7();
 
     // Exits immediately with a distinctive code.
-    srv.create_terminal_window(ws, t, "quick", "/tmp", "sh -c 'exit 42'").await.unwrap();
+    srv.create_terminal_window(ws, t, "quick", "/", "sh -c 'exit 42'").await.unwrap();
 
     // Waited for, not slept through. "Immediately" is the shell's word for it,
     // not the scheduler's: `sh` still has to be exec'd, run and reaped, and how
@@ -212,7 +212,7 @@ async fn a_dead_pane_is_never_read_without_its_exit_code() {
 
     for _ in 0..20 {
         let t = Uuid::now_v7();
-        srv.create_terminal_window(ws, t, "quick", "/tmp", "sh -c 'exit 42'").await.unwrap();
+        srv.create_terminal_window(ws, t, "quick", "/", "sh -c 'exit 42'").await.unwrap();
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
@@ -245,7 +245,7 @@ async fn an_exit_that_settles_slowly_is_still_read_with_its_code() {
 
     // `trap '' HUP` because tmux closing the pty hangs up the session.
     let cmd = "exec sh -c \"trap '' HUP; exec 0<&- 1>&- 2>&-; sleep 1; exit 42\"";
-    srv.create_terminal_window(Uuid::now_v7(), t, "slow", "/tmp", cmd).await.unwrap();
+    srv.create_terminal_window(Uuid::now_v7(), t, "slow", "/", cmd).await.unwrap();
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
@@ -270,7 +270,7 @@ async fn a_command_killed_by_a_signal_is_observed_with_its_signal() {
     // `exec`, so the signal kills the pane's own process: the command runs
     // under `default-shell -c`, which would otherwise outlive `sh` and turn its
     // death into exit status 137.
-    srv.create_terminal_window(Uuid::now_v7(), t, "killed", "/tmp", "exec sh -c 'kill -9 $$'")
+    srv.create_terminal_window(Uuid::now_v7(), t, "killed", "/", "exec sh -c 'kill -9 $$'")
         .await
         .unwrap();
 
@@ -303,8 +303,8 @@ async fn a_killed_window_stops_proving_identity_entirely() {
     let long = Uuid::now_v7();
     let doomed = Uuid::now_v7();
 
-    srv.create_terminal_window(ws, long, "long", "/tmp", "sleep 30").await.unwrap();
-    srv.create_terminal_window(ws, doomed, "doomed", "/tmp", "sleep 30").await.unwrap();
+    srv.create_terminal_window(ws, long, "long", "/", "sleep 30").await.unwrap();
+    srv.create_terminal_window(ws, doomed, "doomed", "/", "sleep 30").await.unwrap();
 
     // Killing the window removes the pane outright, unlike a command exiting.
     assert!(srv.kill_terminal_window(doomed).await.unwrap());
@@ -328,7 +328,7 @@ async fn live_inventory_reflects_reality_after_refresh() {
     assert!(!inv.snapshot().inventory_healthy);
 
     let t = Uuid::now_v7();
-    srv.create_terminal_window(Uuid::now_v7(), t, "shell", "/tmp", "sleep 30").await.unwrap();
+    srv.create_terminal_window(Uuid::now_v7(), t, "shell", "/", "sleep 30").await.unwrap();
 
     let snap = inv.refresh().await;
     assert!(snap.inventory_healthy);
@@ -342,7 +342,7 @@ async fn resize_and_capture_target_the_exact_window() {
     let srv = unique_server();
     let t = Uuid::now_v7();
     let win = srv
-        .create_terminal_window(Uuid::now_v7(), t, "sized", "/tmp", "sleep 30")
+        .create_terminal_window(Uuid::now_v7(), t, "sized", "/", "sleep 30")
         .await
         .unwrap();
 
@@ -369,7 +369,7 @@ async fn a_scrollback_capture_stops_where_the_screen_starts() {
     let Some(srv) = live_server("a_scrollback_capture_stops_where_the_screen_starts").await else { return };
     let t = Uuid::now_v7();
     let win = srv
-        .create_terminal_window(Uuid::now_v7(), t, "scrolled", "/tmp", "seq 1 60; sleep 30")
+        .create_terminal_window(Uuid::now_v7(), t, "scrolled", "/", "seq 1 60; sleep 30")
         .await
         .unwrap();
     srv.resize_window(&win.window_id, 80, 10).await.unwrap();
@@ -402,7 +402,7 @@ async fn respawning_a_pane_keeps_its_id_its_tag_and_its_place() {
     let worktree = Uuid::now_v7();
     let terminal = Uuid::now_v7();
     let window = server
-        .create_terminal_window(worktree, terminal, "respawn", "/tmp", "/bin/sh -c 'sleep 300'")
+        .create_terminal_window(worktree, terminal, "respawn", "/", "/bin/sh -c 'sleep 300'")
         .await
         .expect("window");
 
@@ -411,7 +411,7 @@ async fn respawning_a_pane_keeps_its_id_its_tag_and_its_place() {
     let pane_id = pane.pane_id.clone();
 
     server
-        .respawn_pane(&pane_id, "/tmp", "/bin/sh -c 'sleep 300'")
+        .respawn_pane(&pane_id, "/", "/bin/sh -c 'sleep 300'")
         .await
         .expect("respawn succeeds");
 
@@ -445,7 +445,7 @@ async fn output_lines_are_counted_off_a_real_pane() {
             Uuid::now_v7(),
             Uuid::now_v7(),
             "chatty",
-            "/tmp",
+            "/",
             "sh -c 'i=1; while [ $i -le 2000 ]; do echo \"line $i\"; i=$((i+1)); \
              sleep 0.02; done; sleep 60'",
         )
@@ -531,7 +531,7 @@ async fn a_quiet_real_pane_produces_no_output_lines() {
             Uuid::now_v7(),
             Uuid::now_v7(),
             "quiet",
-            "/tmp",
+            "/",
             "sh -c 'echo settled; sleep 60'",
         )
         .await
@@ -567,14 +567,14 @@ async fn a_narrowed_window_keeps_every_panes_share() {
     use farcooler_tmux::windows::Axis;
     let worktree = Uuid::now_v7();
     let win = srv
-        .create_terminal_window(worktree, Uuid::now_v7(), "agent", "/tmp", "sleep 60")
+        .create_terminal_window(worktree, Uuid::now_v7(), "agent", "/", "sleep 60")
         .await
         .unwrap();
     let right = srv
-        .split_pane(&win.pane_id, Axis::Horizontal, Uuid::now_v7(), "/tmp", "sleep 60", false)
+        .split_pane(&win.pane_id, Axis::Horizontal, Uuid::now_v7(), "/", "sleep 60", false)
         .await
         .unwrap();
-    srv.split_pane(&right, Axis::Vertical, Uuid::now_v7(), "/tmp", "sleep 60", false).await.unwrap();
+    srv.split_pane(&right, Axis::Vertical, Uuid::now_v7(), "/", "sleep 60", false).await.unwrap();
 
     srv.resize_window_keeping_shares(&win.window_id, 105, 36).await.unwrap();
     srv.set_pane_size(&win.pane_id, 78, 36).await.unwrap();
@@ -632,15 +632,15 @@ async fn a_zoomed_window_is_still_zoomed_on_the_same_pane_after_a_resize() {
     };
     use farcooler_tmux::windows::Axis;
     let win = srv
-        .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "agent", "/tmp", "sleep 60")
+        .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "agent", "/", "sleep 60")
         .await
         .unwrap();
     let right = srv
-        .split_pane(&win.pane_id, Axis::Horizontal, Uuid::now_v7(), "/tmp", "sleep 60", false)
+        .split_pane(&win.pane_id, Axis::Horizontal, Uuid::now_v7(), "/", "sleep 60", false)
         .await
         .unwrap();
     let lower = srv
-        .split_pane(&right, Axis::Vertical, Uuid::now_v7(), "/tmp", "sleep 60", false)
+        .split_pane(&right, Axis::Vertical, Uuid::now_v7(), "/", "sleep 60", false)
         .await
         .unwrap();
     srv.resize_window_keeping_shares(&win.window_id, 105, 36).await.unwrap();
@@ -678,7 +678,7 @@ async fn a_long_paste_reaches_the_pane_whole() {
     // is exactly what the pane was sent.
     let command = format!("sh -c 'stty raw -echo; exec cat > {}'", got.display());
     let win = srv
-        .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "paste", "/tmp", &command)
+        .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "paste", "/", &command)
         .await
         .unwrap();
     until("the recorder to start", || async { got.exists() }).await;
@@ -720,7 +720,7 @@ async fn no_server_is_asked_about_once() {
     // a moment later), so the second asks too; after that, nothing.
     assert!(srv.calls_total() <= 2, "five reads of nothing, two spawns at most: {:?}", srv.call_counts());
 
-    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/tmp", "sleep 30").await.unwrap();
+    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/", "sleep 30").await.unwrap();
     let before = srv.calls_total();
     assert_eq!(srv.read_panes().await.unwrap().panes.len(), 1, "the new server's pane is read at once");
     assert!(srv.calls_total() > before, "a socket that appeared is asked");
@@ -752,7 +752,7 @@ async fn no_server_is_asked_about_once() {
 
     // A server that comes back binds a new socket over the stale one, and is
     // read on the very next call.
-    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "y", "/tmp", "sleep 30").await.unwrap();
+    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "y", "/", "sleep 30").await.unwrap();
     assert_eq!(srv.read_panes().await.unwrap().panes.len(), 1, "a restarted server is not skipped");
 }
 
@@ -764,7 +764,7 @@ async fn one_read_carries_the_panes_the_stamp_and_the_unfinished_opens() {
         return;
     };
     let terminal = Uuid::now_v7();
-    let win = srv.create_terminal_window(Uuid::now_v7(), terminal, "x", "/tmp", "cat").await.unwrap();
+    let win = srv.create_terminal_window(Uuid::now_v7(), terminal, "x", "/", "cat").await.unwrap();
     // An open that never got its tag: marked, in our session, no terminal id.
     srv.run(&[
         "new-window",
@@ -824,7 +824,7 @@ async fn a_server_born_during_a_read(name: &str, first: u64) {
             tokio::time::sleep(delay).await;
             reader.read_panes().await
         });
-        let opened = srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/tmp", "sleep 30").await;
+        let opened = srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/", "sleep 30").await;
         let raced = racing.await.unwrap();
         if opened.is_err() || raced.is_err() {
             continue;
@@ -878,7 +878,7 @@ async fn drawing_and_restoring_the_cursor_still_moves_the_windows_activity() {
     let go = farcooler_core::scratch::dir("cursor").join("go");
     let program = r"printf '[10;10H'; while [ ! -e @GO@ ]; do sleep 0.1; done; printf '7[5;5HDIALOG8'; sleep 30"
     .replace("@GO@", &go.display().to_string());
-    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/tmp", &format!("sh -c \"{program}\""))
+    srv.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "x", "/", &format!("sh -c \"{program}\""))
         .await
         .unwrap();
     // Until the program has parked the cursor, however long that takes.
@@ -922,11 +922,11 @@ async fn a_layout_string_ignores_which_pane_is_focused() {
     let Some(srv) = live_server("a_layout_string_ignores_which_pane_is_focused").await else { return };
     use farcooler_tmux::windows::Axis;
     let win = srv
-        .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "agent", "/tmp", "sleep 60")
+        .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "agent", "/", "sleep 60")
         .await
         .unwrap();
     let right = srv
-        .split_pane(&win.pane_id, Axis::Horizontal, Uuid::now_v7(), "/tmp", "sleep 60", false)
+        .split_pane(&win.pane_id, Axis::Horizontal, Uuid::now_v7(), "/", "sleep 60", false)
         .await
         .unwrap();
     let layout = || async {

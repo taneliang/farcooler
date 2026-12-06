@@ -68,7 +68,7 @@ impl Handler for Stalling {
                 }
                 result::Value::TerminalFilePut(pb::TerminalFilePutResult {
                     stored,
-                    path: done.then(|| "/tmp/pasted.png".to_string()),
+                    path: done.then(|| "/fixture/pasted.png".to_string()),
                 })
             }
             _ => result::Value::Empty(pb::Empty {}),

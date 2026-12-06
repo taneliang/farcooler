@@ -409,7 +409,7 @@ async fn the_version_probe_runs_in_the_panes_directory_and_fails_closed() {
 /// exactly itself, quote and space included.
 #[test]
 fn a_dir_with_a_quote_and_a_space_reaches_claude_whole() {
-    let dir = "/tmp/fc t/it's/claude/0193a1b2c3d4e5f60718293a4b5c6d7e";
+    let dir = "/fixture/fc t/it's/claude/0193a1b2c3d4e5f60718293a4b5c6d7e";
     let extras = crate::service::LaunchExtras { claude_dir: Some(dir.to_string()), ..crate::service::LaunchExtras::NONE };
     let shell = crate::service::claude_dir_env(&extras);
     let out = std::process::Command::new("/bin/sh").args(["-c", &format!("{shell}printenv CLAUDE_CONFIG_DIR")]).output().unwrap();
@@ -500,7 +500,7 @@ async fn the_version_is_asked_in_the_panes_worktree() {
 /// runner's own keeps what it has.
 #[test]
 fn a_members_claude_does_not_inherit_the_owners_credential() {
-    let member = crate::service::LaunchExtras { claude_dir: Some("/tmp/fc/claude/0193".to_string()), ..crate::service::LaunchExtras::NONE };
+    let member = crate::service::LaunchExtras { claude_dir: Some("/fixture/fc/claude/0193".to_string()), ..crate::service::LaunchExtras::NONE };
     let runner = crate::service::LaunchExtras::NONE;
     let probe = |extras: &crate::service::LaunchExtras| {
         // What the payload does, with `printenv` for claude.
@@ -526,7 +526,7 @@ fn a_members_claude_does_not_inherit_the_owners_credential() {
             String::from_utf8_lossy(&out.stdout).to_string()
         };
         let theirs = run(&member);
-        assert!(theirs.contains("CLAUDE_CONFIG_DIR=/tmp/fc/claude/0193"), "{shell}: {theirs}");
+        assert!(theirs.contains("CLAUDE_CONFIG_DIR=/fixture/fc/claude/0193"), "{shell}: {theirs}");
         assert!(
             !["ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=", "ANTHROPIC_AUTH_TOKEN="].iter().any(|name| theirs.contains(name)), "{shell}: a member's claude saw the owner's credential: {theirs}");
         let owners = run(&runner);

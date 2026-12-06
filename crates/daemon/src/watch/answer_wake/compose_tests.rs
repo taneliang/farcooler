@@ -239,7 +239,7 @@ async fn a_panel_command_is_handed_off_untyped() {
         assert_eq!(refused(b.watcher.compose_into(agent.id, panel, &[]).await), "handoff", "{panel}");
     }
     assert_eq!(refused(b.watcher.compose_into(agent.id, "!ls", &[]).await), "command");
-    assert_eq!(refused(b.watcher.compose_into(agent.id, "/tmp/x is full", &[]).await), "command");
+    assert_eq!(refused(b.watcher.compose_into(agent.id, "/fixture/x is full", &[]).await), "command");
     nothing_typed(&si);
 }
 

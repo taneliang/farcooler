@@ -130,7 +130,7 @@ async fn a_member_answering_the_owners_decision_records_the_owner() {
     use farcooler_protocol::v1::TerminalIntent;
     let r = runner().await;
     let task = decision(&r, None);
-    let wt = r.svc.store.create_worktree(r.repo, "lane", "/tmp/lane", false).unwrap();
+    let wt = r.svc.store.create_worktree(r.repo, "lane", "/fixture/lane", false).unwrap();
     r.svc.store.create_terminal_for_task(wt.id, "pane", "claude", TerminalIntent::Running, 80, 24, Some(task)).unwrap();
     answer(&r, Some("phone-a"), task, "").await;
     let (actor, whose) = recorded(&r, task);

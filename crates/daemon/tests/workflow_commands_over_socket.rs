@@ -9,10 +9,10 @@ use farcooler_workflow::Progression;
 use uuid::Uuid;
 
 type Link=Client<tokio::net::unix::OwnedReadHalf,tokio::net::unix::OwnedWriteHalf>;
-struct Harness { _dir:tempfile::TempDir,socket:std::path::PathBuf,workspace:Uuid,server:tokio::task::JoinHandle<()>,worker:tokio::task::JoinHandle<()>,stop:tokio::sync::watch::Sender<bool> }
+struct Harness { _dir:farcooler_core::scratch::Scratch,socket:std::path::PathBuf,workspace:Uuid,server:tokio::task::JoinHandle<()>,worker:tokio::task::JoinHandle<()>,stop:tokio::sync::watch::Sender<bool> }
 impl Drop for Harness { fn drop(&mut self) {let _=self.stop.send(true);self.server.abort();self.worker.abort();} }
 async fn start(scope:Scope,pid:Option<i32>,enabled:bool)->Harness {
-    let dir=tempfile::Builder::new().prefix("wf925").tempdir_in("/tmp").unwrap();
+    let dir=farcooler_core::scratch::short("wf925");
     let mut runtime=Runtime::create(&dir.path().join("runtime")).await.unwrap();
     let handle=runtime.command_handle(&runtime.controller()).unwrap();
     let (stop,rx)=tokio::sync::watch::channel(false);

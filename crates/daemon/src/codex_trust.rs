@@ -700,14 +700,14 @@ mod tests {
     #[test]
     fn the_entry_is_the_one_codex_writes() {
         let home = home_with(Some(OWNERS));
-        assert_eq!(trust(home.path(), "/private/tmp/r/repo"), Trusted::Wrote);
+        assert_eq!(trust(home.path(), "/private/fixture/r/repo"), Trusted::Wrote);
         assert_eq!(
             read(&home),
-            format!("{OWNERS}\n[projects.\"/private/tmp/r/repo\"]\ntrust_level = \"trusted\"\n")
+            format!("{OWNERS}\n[projects.\"/private/fixture/r/repo\"]\ntrust_level = \"trusted\"\n")
         );
         // Once per repository: the second launch finds it and writes nothing.
         let after = read(&home);
-        assert_eq!(trust(home.path(), "/private/tmp/r/repo"), Trusted::AlreadyDecided);
+        assert_eq!(trust(home.path(), "/private/fixture/r/repo"), Trusted::AlreadyDecided);
         assert_eq!(read(&home), after);
     }
 

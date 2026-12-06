@@ -921,7 +921,7 @@ async fn a_connection_that_says_nothing_is_eventually_dropped() {
 // the repository; `after-move` is the event that ends the turn.
 
 /// Where the spike ran. Every path in a fixture is under it.
-const SPIKE: &str = "/private/tmp/fc-ws/spike";
+const SPIKE: &str = "/private/tmp/fc-ws/spike"; // tmp-exempt: recorded in the fixtures
 
 /// A recorded payload, with the spike's directory swapped for `root`.
 ///

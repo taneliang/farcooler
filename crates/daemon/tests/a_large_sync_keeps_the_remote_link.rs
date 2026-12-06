@@ -30,7 +30,7 @@ async fn released_app_plan_loads_when_workflow_metadata_exceeds_the_frame() {
 
 #[tokio::test]
 async fn engine_and_plan_read_every_live_run_when_the_snapshot_exceeds_the_frame() {
-    let dir = tempfile::Builder::new().prefix("fc1417").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("fc1417");
     let service = Service::open_in(dir.path().to_path_buf()).await.unwrap();
     let root = service.store.create_repository_root(service.host_id, "/fixture", 0).unwrap();
     let repo = service.store.create_repository(service.host_id, root.id, "fixture", "/fixture/.git", "").unwrap();
@@ -70,7 +70,7 @@ fn seed_state(service: &Service, state: &State) {
 
 #[tokio::test]
 async fn plan_keeps_a_live_run_with_more_than_a_frame_of_restart_history() {
-    let dir = tempfile::Builder::new().prefix("fc1417").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("fc1417");
     let service = Service::open_in(dir.path().to_path_buf()).await.unwrap();
     let root = service.store.create_repository_root(service.host_id, "/fixture", 0).unwrap();
     let repo = service.store.create_repository(service.host_id, root.id, "fixture", "/fixture/.git", "").unwrap();
@@ -128,7 +128,7 @@ async fn plan_keeps_a_live_run_with_more_than_a_frame_of_restart_history() {
 }
 
 async fn exercise(item_bytes: usize, metadata_bytes: usize) {
-    let dir = tempfile::Builder::new().prefix("fc1162").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("fc1162");
     let service = Service::open_in(dir.path().to_path_buf()).await.unwrap();
     let root = service.store.create_repository_root(service.host_id, "/fixture", 0).unwrap();
     let repo = service.store.create_repository(service.host_id, root.id, "fixture", "/fixture/.git", "").unwrap();

@@ -329,7 +329,7 @@ mod tests {
             claude_slug("/Users/e-liang/Dev/overnight/.claude/worktrees/agent-session-logs"),
             "-Users-e-liang-Dev-overnight--claude-worktrees-agent-session-logs"
         );
-        assert_eq!(claude_slug("/private/tmp/claude-title-clean-r4x"), "-private-tmp-claude-title-clean-r4x");
+        assert_eq!(claude_slug("/private/fixture/claude-title-clean-r4x"), "-private-fixture-claude-title-clean-r4x");
     }
 
     #[test]

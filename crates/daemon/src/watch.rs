@@ -5921,9 +5921,9 @@ mod tests {
     #[test]
     fn a_new_session_file_drops_the_question_with_the_turn() {
         let mut log = PaneLog::new();
-        log.tail = Some((Tail::new(std::path::PathBuf::from("/tmp/one.jsonl")), LogFormat::Claude));
+        log.tail = Some((Tail::new(std::path::PathBuf::from("/fixture/one.jsonl")), LogFormat::Claude));
         log.asked = Some(Ask { id: "a".to_string(), question: "Which base?".to_string() });
-        log.adopt(Some((std::path::PathBuf::from("/tmp/two.jsonl"), LogFormat::Claude)));
+        log.adopt(Some((std::path::PathBuf::from("/fixture/two.jsonl"), LogFormat::Claude)));
         assert_eq!(log.asked, None);
     }
 
@@ -7285,7 +7285,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("claude".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
 
@@ -7376,7 +7376,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("codex".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
         let (log, events) =
@@ -7412,7 +7412,7 @@ mod tests {
         std::fs::create_dir_all(&agents).unwrap();
         let subagent = recorded.replace("claude-complete-turn", "claude-subagent-transcript");
         std::fs::read_to_string(subagent).unwrap().lines().for_each(|l| append(&agents.join("agent-a1.jsonl"), l));
-        let pane = PaneJoin { preset: Some("claude".into()), pid: None, cwd: "/tmp".into(), title: String::new() };
+        let pane = PaneJoin { preset: Some("claude".into()), pid: None, cwd: "/fixture".into(), title: String::new() };
         let (mut log, _) = advance_log(PaneLog::new(), &pane, 5_000, true, false, |_| Some(path.clone()));
         let spent = log.usage.take();
         assert_eq!(spent.len(), 2, "the turn and the subagent's run: {spent:?}");
@@ -7443,7 +7443,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("cursor".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
         let mut log = PaneLog::new();
@@ -7552,7 +7552,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("cursor".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
         // Past the 30s the log is trusted, a working screen over a quiet file
@@ -7642,7 +7642,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("claude".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
         let find = |_: &PaneJoin| Some(path.clone());
@@ -7709,7 +7709,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("claude".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
         let find = |_: &PaneJoin| Some(path.clone());
@@ -7768,7 +7768,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("cursor".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
         let find = |_: &PaneJoin| Some(path.clone());
@@ -7836,7 +7836,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("cursor".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
 
@@ -7927,7 +7927,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("claude".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
         // Stands in for `find_session_log`, which answers out of a real
@@ -8006,7 +8006,7 @@ mod tests {
         let pane = PaneJoin {
             preset: Some("claude".to_string()),
             pid: None,
-            cwd: "/tmp".to_string(),
+            cwd: "/fixture".to_string(),
             title: String::new(),
         };
 

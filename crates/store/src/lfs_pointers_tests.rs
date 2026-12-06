@@ -3,7 +3,7 @@ use super::*;
 fn store_with_worktree() -> (Store, Uuid, u64) {
     let store = Store::open_in_memory().unwrap();
     let repo = store.register_repository_for_test("overnight");
-    let wt = store.create_worktree(repo, "feature", "/tmp/fc-lfs-test/feature", false).unwrap();
+    let wt = store.create_worktree(repo, "feature", "/fixture/fc-lfs-test/feature", false).unwrap();
     (store, wt.id, wt.resource_version)
 }
 

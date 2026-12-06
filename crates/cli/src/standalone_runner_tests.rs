@@ -5,7 +5,8 @@ async fn standalone_update_refuses_a_landing_and_wait_does_not_admit_another() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
     let database = home.join("farcooler.db");
-    let socket = PathBuf::from(format!("/private/tmp/farcoolerd-{}.sock", uuid::Uuid::now_v7()));
+    let sockets = farcooler_core::scratch::short("u");
+    let socket = sockets.path().join("farcoolerd.sock");
     let landing = File::options().write(true).create(true).truncate(false)
         .open(home.join("landing-update.lock")).unwrap();
     landing.lock_shared().unwrap();
@@ -137,7 +138,7 @@ fn standalone_update_refuses_foreign_launch_agents() {
 
     let legacy = legacy_login_plist(&install);
     let path = install.login_plist_path();
-    for foreign in [legacy.replace(&xml(&install.plist_path()), "/tmp/another.plist"), legacy.replace("user/999", "gui/999")] {
+    for foreign in [legacy.replace(&xml(&install.plist_path()), "/fixture/another.plist"), legacy.replace("user/999", "gui/999")] {
         write_plist(&path, foreign.as_bytes(), true).unwrap();
         let result = LaunchAgent::inspect(&install, LOGIN_LABEL, path.clone(), None);
         assert!(result.err().unwrap().to_string().contains("LaunchAgent conflict"));
@@ -336,7 +337,7 @@ fn ov_1633_a_move_that_would_lose_the_apps_ssh_agent_is_refused() {
     assert_eq!(agent_refusal(None, None), None, "the app's runner had no agent to lose");
     let lost = agent_refusal(agent(), None).expect("no agent found");
     assert!(lost.contains("/var/run/com.apple.launchd.x/Listeners") && lost.contains("nothing was changed"), "{lost}");
-    assert!(agent_refusal(agent(), Some("/tmp/other".into())).unwrap().contains("/tmp/other"));
+    assert!(agent_refusal(agent(), Some("/fixture/other".into())).unwrap().contains("/fixture/other"));
 }
 
 /// A move that would leave the engine's pinned hooks unrunnable is refused, and says which (ov-1633).

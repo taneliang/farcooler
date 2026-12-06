@@ -102,7 +102,7 @@ fn each_class_of_escape_is_refused() {
         ("escapes, globs and braces", &["/opt/fc/farcooler message orchestrator \\x", "/opt/fc/farcooler task show *", "/opt/fc/farcooler task show ov-?", "/opt/fc/farcooler plan # x", "/opt/fc/farcooler task show {a,b}"]),
         ("unusual whitespace", &["/opt/fc/farcooler\u{a0}plan", "/opt/fc/farcooler\tplan", "/opt/fc/farcooler plan\r", "/opt/fc/farcooler message orchestrator 'a\rb'"]),
         ("redirection", &["/opt/fc/farcooler plan > x", "/opt/fc/farcooler plan >> x", "/opt/fc/farcooler plan < x", "/opt/fc/farcooler plan 2>x"]),
-        ("another program", &["git log", "rg dark", "grep -r dark .", "gh pr view 1", "sh -c /opt/fc/farcooler", "env /opt/fc/farcooler plan", "X=1 /opt/fc/farcooler plan", "/tmp/farcooler plan", "./farcooler plan"]),
+        ("another program", &["git log", "rg dark", "grep -r dark .", "gh pr view 1", "sh -c /opt/fc/farcooler", "env /opt/fc/farcooler plan", "X=1 /opt/fc/farcooler plan", "/fixture/farcooler plan", "./farcooler plan"]),
         ("a program found through PATH", &["farcooler plan", "'farcooler' plan", "farcooler-local plan"]),
         ("routing", &["/opt/fc/farcooler --runner other plan", "/opt/fc/farcooler plan --runner other", "/opt/fc/farcooler --runner=other plan", "/opt/fc/farcooler task list --workspace other", "/opt/fc/farcooler task show ov-1 --repo other", "/opt/fc/farcooler message rep:bob hi", "/opt/fc/farcooler message mac-ux hi"]),
         ("speaking as another", &["/opt/fc/farcooler message orchestrator hi --actor manager", "/opt/fc/farcooler task note ov-1 --kind comment --body x --actor user"]),

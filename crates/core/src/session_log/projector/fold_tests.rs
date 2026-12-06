@@ -102,7 +102,7 @@ fn tools_carry_status_duration_and_an_edit_its_hunks() {
     assert_eq!(bash.ended_ms.zip(bash.started_ms).map(|(e, s)| e - s), Some(500));
     let edit = tool(&p, "tool:toolu_e1");
     assert_eq!(edit.status, ToolStatus::Done);
-    assert_eq!(edit.file_path.as_deref(), Some("/tmp/p/tests/test_add.sh"));
+    assert_eq!(edit.file_path.as_deref(), Some("/tmp/p/tests/test_add.sh")); // tmp-exempt: recorded in the fixture
     assert_eq!(edit.diff.len(), 1);
     assert_eq!(edit.diff[0].lines[2], "-[ \"$(expr 2 + 3)\" = 4 ] || exit 1");
     assert_eq!((edit.diff[0].old_start, edit.diff[0].new_lines), (1, 3));

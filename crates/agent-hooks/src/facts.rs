@@ -62,7 +62,7 @@ mod tests {
     fn claude_names_its_session_its_worktree_and_its_transcript() {
         let f = facts(Agent::Claude, &fixture("claude-message-display"));
         assert_eq!(f.session_id.as_deref(), Some("7ecba53c-31c6-4c8e-9704-b2d582039d04"));
-        assert_eq!(f.cwd.as_deref(), Some(Path::new("/tmp/probe")));
+        assert_eq!(f.cwd.as_deref(), Some(Path::new("/tmp/probe"))); // tmp-exempt: recorded in the fixture
         assert!(
             f.transcript_path.is_some_and(|p| p.ends_with(
                 "7ecba53c-31c6-4c8e-9704-b2d582039d04.jsonl"
@@ -75,7 +75,7 @@ mod tests {
     fn codex_answers_the_same_three_questions() {
         let f = facts(Agent::Codex, &fixture("codex-session-start"));
         assert_eq!(f.session_id.as_deref(), Some("01a07e3a-1ec5-70f1-86f1-f3677d7dfb06"));
-        assert_eq!(f.cwd.as_deref(), Some(Path::new("/tmp/probe-codex")));
+        assert_eq!(f.cwd.as_deref(), Some(Path::new("/tmp/probe-codex"))); // tmp-exempt: recorded in the fixture
         assert!(f.transcript_path.is_some(), "codex carries its rollout path");
     }
 
@@ -91,7 +91,7 @@ mod tests {
         assert_eq!(f.session_id.as_deref(), Some("68d64051-6ab2-4668-97a1-a45df658bada"));
         assert_eq!(
             f.cwd.as_deref(),
-            Some(Path::new("/tmp/probe-cursor")),
+            Some(Path::new("/tmp/probe-cursor")), // tmp-exempt: recorded in the fixture
             "cursor's worktree comes from workspace_roots[0], not from cwd"
         );
     }

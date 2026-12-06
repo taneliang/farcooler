@@ -219,9 +219,9 @@ mod tests {
     fn a_read_mark_round_trips_with_its_gate() {
         let s = Store::open_in_memory().unwrap();
         let host = Uuid::now_v7();
-        let root = s.create_repository_root(host, "/tmp/root", 1).unwrap();
-        let repo = s.create_repository(host, root.id, "r", "/tmp/root/r/.git", "").unwrap();
-        let ws = s.create_worktree(repo.id, "feat/x", "/tmp/root/r-wt", false).unwrap();
+        let root = s.create_repository_root(host, "/fixture/root", 1).unwrap();
+        let repo = s.create_repository(host, root.id, "r", "/fixture/root/r/.git", "").unwrap();
+        let ws = s.create_worktree(repo.id, "feat/x", "/fixture/root/r-wt", false).unwrap();
 
         assert!(s.reviewed_mark(ws.id, "feat/x").unwrap().is_none());
         s.mark_reviewed_with_gate(ws.id, "feat/x", "head", "digest", 11, 22, 99).unwrap();
@@ -236,9 +236,9 @@ mod tests {
     fn a_pinned_base_overrides_whatever_would_have_been_guessed() {
         let s = Store::open_in_memory().unwrap();
         let host = Uuid::now_v7();
-        let root = s.create_repository_root(host, "/tmp/root", 1).unwrap();
-        let repo = s.create_repository(host, root.id, "r", "/tmp/root/r/.git", "").unwrap();
-        let ws = s.create_worktree(repo.id, "feat/x", "/tmp/root/r-wt", false).unwrap();
+        let root = s.create_repository_root(host, "/fixture/root", 1).unwrap();
+        let repo = s.create_repository(host, root.id, "r", "/fixture/root/r/.git", "").unwrap();
+        let ws = s.create_worktree(repo.id, "feat/x", "/fixture/root/r-wt", false).unwrap();
 
         assert!(s.review_base(ws.id).unwrap().is_none());
         s.set_review_base(ws.id, "release/2").unwrap();

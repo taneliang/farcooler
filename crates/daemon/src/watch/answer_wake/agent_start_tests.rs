@@ -167,7 +167,7 @@ async fn a_builder_on_the_trust_prompt_is_told_and_answered_from_needs_you() {
     let item = items.iter().find(|i| i.terminal.as_ref().is_some_and(|t| t.id == id)).expect("an item");
     assert_eq!(item.kind(), pb::NeedsYouKind::Ask, "{item:#?}");
     assert_eq!(item.question, crate::needs_you::TRUST_LINE);
-    let folder = "/private/tmp/claude-502/-Users-e-liang-Dev-overnight/9dd767ba-acbf-4124-87b3-c7d8662f60e7/scratchpad/probe";
+    let folder = "/private/fixture/claude-502/-Users-e-liang-Dev-overnight/9dd767ba-acbf-4124-87b3-c7d8662f60e7/scratchpad/probe";
     assert_eq!(item.detail.as_deref(), Some(folder), "the row shows what a tap grants");
     let ask = item.ask_id.clone().expect("an ask id");
     assert!(ask.starts_with(TRUST_ASK_PREFIX), "{ask}");

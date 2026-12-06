@@ -71,7 +71,7 @@ impl Pane {
         let inventory = farcooler_tmux::LiveInventory::new(tmux.clone());
         let terminal = Uuid::now_v7();
         let window = tmux
-            .create_terminal_window(Uuid::now_v7(), terminal, "t", "/tmp", &format!("{script} first"))
+            .create_terminal_window(Uuid::now_v7(), terminal, "t", "/", &format!("{script} first"))
             .await
             .expect("a window");
         inventory.refresh().await;

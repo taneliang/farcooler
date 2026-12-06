@@ -954,7 +954,7 @@ fn a_script_decides_the_split_half_before_it_can_acquire_the_resource() {
     let mut log = Log::new();
     let mut definition = ticket();
     definition.script_policies.insert("split".into(), ScriptPolicy { point: HookPoint::GroupSplits,
-        script: "/tmp/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30, max_calls: 1, fallback: HookMove::OwnGroup });
+        script: "/fixture/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30, max_calls: 1, fallback: HookMove::OwnGroup });
     for name in ["x", "a", "b"] {
         log.enqueue(name, definition.clone());
         while log.state.items[name].phase != Phase::WaitingJoin { log.pass(name); }
@@ -986,7 +986,7 @@ fn a_split_rule_rejoins_only_a_waiting_group_with_the_same_pins_and_room() {
         let mut definition = ticket();
         definition.groups.get_mut("landing").unwrap().limit = limit;
         definition.script_policies.insert("split".into(), ScriptPolicy { point: HookPoint::GroupSplits,
-            script: "/tmp/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30, max_calls: 1, fallback: HookMove::OwnGroup });
+            script: "/fixture/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30, max_calls: 1, fallback: HookMove::OwnGroup });
         for name in ["x", "a", "b", "c"] {
             log.enqueue(name, definition.clone());
             while log.state.items[name].phase != Phase::WaitingJoin { log.pass(name); }
@@ -1034,7 +1034,7 @@ fn a_split_rule_rejoins_only_a_waiting_group_with_the_same_pins_and_room() {
 fn a_script_observes_the_new_ci_result_before_the_builtin_rerun() {
     let mut definition = flaky_definition();
     definition.script_policies.insert("ci-script".into(), ScriptPolicy { point: HookPoint::CiResult,
-        script: "/tmp/ci-rule".into(), digest: digest(&vec![0u8]), timeout_ms: 30,
+        script: "/fixture/ci-rule".into(), digest: digest(&vec![0u8]), timeout_ms: 30,
         max_calls: 1, fallback: HookMove::Accept });
     let mut log = Log::new();
     let group = verb_group(&mut log, definition);
@@ -1210,7 +1210,7 @@ fn a_split_scripts_own_group_decision_survives_builtin_consolidation() {
     let mut definition = ticket();
     definition.groups.get_mut("landing").unwrap().limit = None;
     definition.script_policies.insert("split".into(), ScriptPolicy { point: HookPoint::GroupSplits,
-        script: "/tmp/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30,
+        script: "/fixture/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30,
         max_calls: 1, fallback: HookMove::OwnGroup });
     for name in ["x", "a", "b", "c"] {
         log.enqueue(name, definition.clone());
@@ -1242,7 +1242,7 @@ fn every_new_split_group_gets_its_own_script_call_budget() {
     let mut definition = ticket();
     definition.groups.get_mut("landing").unwrap().limit = None;
     definition.script_policies.insert("split".into(), ScriptPolicy { point: HookPoint::GroupSplits,
-        script: "/tmp/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30,
+        script: "/fixture/split".into(), digest: digest(&vec![0u8]), timeout_ms: 30,
         max_calls: 1, fallback: HookMove::OwnGroup });
     for name in ["x", "a", "b", "c", "d"] {
         log.enqueue(name, definition.clone());

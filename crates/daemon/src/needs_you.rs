@@ -745,7 +745,7 @@ mod tests {
                         id,
                         repository_id: self.repository,
                         branch: "fc-3-webhooks".into(),
-                        worktree_path: "/tmp/probe/fc-3-webhooks".into(),
+                        worktree_path: "/fixture/probe/fc-3-webhooks".into(),
                         hidden,
                         creation_failed: false,
                         is_main_checkout: false,
@@ -945,7 +945,7 @@ mod tests {
         let main = svc.store.ensure_main_workspace(repo).unwrap();
         let rows = svc.store.list_worktrees_for_repository(repo).unwrap();
         let checkout = rows.iter().find(|w| w.is_main_checkout).unwrap().id;
-        let lane = svc.store.create_worktree(repo, "lane", "/tmp/fc-t/ov-112-lane", false).unwrap().id;
+        let lane = svc.store.create_worktree(repo, "lane", "/fixture/fc-t/ov-112-lane", false).unwrap().id;
         let task = svc.store.create_task(main.id, "On the lane", Actor::User).unwrap();
         let update = farcooler_store::models::TaskUpdate {
             title: task.title.clone(),
@@ -1294,11 +1294,11 @@ mod tests {
     fn a_read_scoped_item_carries_no_ask_command_path_or_actions() {
         let mut fleet = Fleet::new();
         let pane = fleet.agent(None);
-        fleet.hook_ask(pane, "Allow /tmp/probe/x.txt", MINUTE);
+        fleet.hook_ask(pane, "Allow /fixture/probe/x.txt", MINUTE);
         let control = fleet.items().remove(0);
-        assert!(format!("{control:?}").contains("/tmp/probe"), "the probe never reached the item");
+        assert!(format!("{control:?}").contains("/fixture/probe"), "the probe never reached the item");
         let read = redact_below_control(control.clone());
-        assert!(!format!("{read:?}").contains("/tmp/probe"), "{read:#?}");
+        assert!(!format!("{read:?}").contains("/fixture/probe"), "{read:#?}");
         assert_eq!(read.question, "claude is asking to use a tool");
         assert_eq!((read.detail, read.ask_id, read.actions.len(), read.worktree), (None, None, 0, None));
         // And what a Read client is owed stays.

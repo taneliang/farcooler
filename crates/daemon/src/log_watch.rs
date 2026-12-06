@@ -256,13 +256,13 @@ mod tests {
     #[test]
     fn a_codex_home_elsewhere_is_a_root() {
         let home = PathBuf::from("/Users/a");
-        let roots = roots_in(Some(home.clone()), Some(PathBuf::from("/tmp/codex")), None);
-        assert!(roots.contains(&PathBuf::from("/tmp/codex/sessions")), "{roots:?}");
+        let roots = roots_in(Some(home.clone()), Some(PathBuf::from("/fixture/codex")), None);
+        assert!(roots.contains(&PathBuf::from("/fixture/codex/sessions")), "{roots:?}");
         assert!(roots.contains(&home.join(".codex/sessions")), "{roots:?}");
         assert_eq!(roots_in(Some(home.clone()), Some(home.join(".codex")), None).len(), 3);
         assert_eq!(roots_in(Some(home.clone()), Some(PathBuf::new()), None).len(), 3);
         assert_eq!(roots_in(Some(home), None, None).len(), 3);
-        assert!(roots_in(None, Some(PathBuf::from("/tmp/codex")), None).is_empty());
+        assert!(roots_in(None, Some(PathBuf::from("/fixture/codex")), None).is_empty());
     }
 
     /// A runner whose claude runs on `$CLAUDE_CONFIG_DIR` is watched under

@@ -8,7 +8,7 @@ fn main() -> Result<(),Box<dyn std::error::Error>> {
     let args:Vec<_>=std::env::args().collect();
     if args.len()!=3 {return Err("usage: engine_cutover_rehearsal <explicit-private-parent> <new-name>".into());}
     let parent=std::path::Path::new(&args[1]).canonicalize()?;
-    if !parent.starts_with("/private/tmp") {return Err("synthetic parent must be /private/tmp".into());}
+    if !parent.starts_with("/private/tmp") {return Err("synthetic parent must be /private/tmp".into());} // tmp-exempt: the rehearsal refuses a parent elsewhere
     let private=PrivateRehearsal::create(&parent,&args[2])?;
     let path=private.live().join("db.sqlite");
     let store=Store::open(&path)?;
