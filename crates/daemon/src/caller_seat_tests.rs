@@ -127,7 +127,7 @@ fn the_app_is_the_bundle_the_daemon_ships_in() {
     let app = |p: &str| app_of(Path::new(p)).map(|a| a.display().to_string());
     assert_eq!(app("/Applications/Far Cooler.app/Contents/Resources/farcoolerd").as_deref(), Some("/Applications/Far Cooler.app"));
     assert_eq!(app("/Users/me/dev/target/debug/farcoolerd"), None);
-    assert_eq!(app("/tmp/x.app/farcoolerd"), None, "not in its Contents");
+    assert_eq!(app("/fixture/x.app/farcoolerd"), None, "not in its Contents");
 }
 
 #[test]

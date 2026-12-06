@@ -963,7 +963,7 @@ mod tests {
     /// with it, and a `config.fish` job that is one sorts before the agent.
     #[test]
     fn an_operand_names_a_program_only_after_an_interpreter() {
-        for args in ["tail -F /tmp/claude", "rg -n --color=never claude", "/usr/bin/time claude"] {
+        for args in ["tail -F /fixture/claude", "rg -n --color=never claude", "/usr/bin/time claude"] {
             assert_eq!(runs(args, "claude"), Option::None, "{args}");
         }
         // The job before claude starts leaves the wrapper standing, and after
@@ -971,7 +971,7 @@ mod tests {
         let tail = "\
   700   699   700 ttys038  S+   fish -c env FARCOOLER_ACTOR=agent:x /opt/homebrew/bin/fish -ilc 'claude --session-id x'
   701   700   700 ttys038  S+   /opt/homebrew/bin/fish -ilc claude --session-id x
-  702   701   700 ttys038  S+   tail -F /tmp/claude
+  702   701   700 ttys038  S+   tail -F /fixture/claude
 ";
         assert_eq!(f_pane(tail, "ttys038"), Some(700));
         let running = format!("{tail}  703   701   700 ttys038  S+   claude --session-id x\n");
@@ -1012,7 +1012,7 @@ mod tests {
         // A command string whose program is not running under it reads as the
         // shell, never as some other child.
         let other = "\
-  400   399   400 ttys022  S+   sh -c cd /tmp && make
+  400   399   400 ttys022  S+   sh -c cd /fixture && make
   401   400   400 ttys022  S+   make
 ";
         assert_eq!(f_pane(other, "ttys022"), Some(400));
@@ -1130,7 +1130,7 @@ mod tests {
         for (wrapper, program) in [
             ("sh -c env -u CLAUDECODE claude", "claude"),
             ("sh -c /usr/bin/env -u A -P /bin B=1 claude", "claude"),
-            ("sh -c env -C /tmp claude", "claude"),
+            ("sh -c env -C /fixture claude", "claude"),
             ("sh -c nohup claude", "claude"),
             ("sh -c nice claude", "claude"),
             ("sh -c nice -n 10 claude", "claude"),
@@ -1218,8 +1218,8 @@ mod tests {
 60061 60000 60061 ttys009  S+   bash -c python3 -m http.server 18299 & wait
 60063 60061 60061 ttys009  S+   /usr/bin/python3 -m http.server 18299
 74359 74358 74359 ttys011  SNs+ fish -c env FARCOOLER_ACTOR=agent:01a0dad0-afd0-7bd1-9d62-3d125ede9ae2 FARCOOLER_TASK=pn-1 /opt/homebrew/bin/fish -ilc 'claude --session-id 01a0dad0-afd0-7bd1-9d62-3d2f51027e9c'
-74380 74359 74359 ttys011  SN+  /opt/homebrew/bin/fish -ilc claude --session-id 01a0dad0-afd0-7bd1-9d62-3d2f51027e9c --settings '/tmp/fc-pn/home/claude-hooks.json'
-74390 74380 74359 ttys011  SN+  claude --session-id 01a0dad0-afd0-7bd1-9d62-3d2f51027e9c --settings /tmp/fc-pn/home/claude-hooks.json
+74380 74359 74359 ttys011  SN+  /opt/homebrew/bin/fish -ilc claude --session-id 01a0dad0-afd0-7bd1-9d62-3d2f51027e9c --settings '/fixture/fc-pn/home/claude-hooks.json'
+74390 74380 74359 ttys011  SN+  claude --session-id 01a0dad0-afd0-7bd1-9d62-3d2f51027e9c --settings /fixture/fc-pn/home/claude-hooks.json
 82706 82704 82706 ttys012  SNs+ fish -c env FARCOOLER_ACTOR=agent:… FARCOOLER_TASK=pn-4 /opt/homebrew/bin/fish -ilc 'codex -c check_for_update_on_startup=false …'
 82744 82706 82706 ttys012  SN+  /opt/homebrew/bin/fish -ilc codex -c check_for_update_on_startup=false …
 82895 82744 82706 ttys012  SN+  codex -c check_for_update_on_startup=false You're working pn-4 …

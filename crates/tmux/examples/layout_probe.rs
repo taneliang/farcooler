@@ -10,7 +10,7 @@ async fn main() {
 
     let t1 = Uuid::now_v7();
     let win = server
-        .create_terminal_window(ws, t1, "probe", "/tmp", "sh -c 'echo ONE; sleep 300'")
+        .create_terminal_window(ws, t1, "probe", "/", "sh -c 'echo ONE; sleep 300'")
         .await
         .expect("create");
     println!("window {} pane {}", win.window_id, win.pane_id);
@@ -18,12 +18,12 @@ async fn main() {
     // Split it twice: three terminals, one layout.
     let t2 = Uuid::now_v7();
     let p2 = server
-        .split_pane(&win.pane_id, Axis::Horizontal, t2, "/tmp", "sh -c 'echo TWO; sleep 300'", false)
+        .split_pane(&win.pane_id, Axis::Horizontal, t2, "/", "sh -c 'echo TWO; sleep 300'", false)
         .await
         .expect("split h");
     let t3 = Uuid::now_v7();
     let p3 = server
-        .split_pane(&p2, Axis::Vertical, t3, "/tmp", "sh -c 'echo THREE; sleep 300'", false)
+        .split_pane(&p2, Axis::Vertical, t3, "/", "sh -c 'echo THREE; sleep 300'", false)
         .await
         .expect("split v");
     println!("panes {p2} {p3}");

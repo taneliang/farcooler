@@ -70,7 +70,7 @@ async fn start_commands(h: &Harness) -> Vec<String> {
 #[tokio::test]
 async fn a_pane_opened_as_a_builder_is_recorded_as_that_agent() {
     let h = start(Scope::Control).await;
-    let dir = tempfile::Builder::new().prefix("ap").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("ap");
     let (workspace, worktree) = a_checkout(&h, dir.path()).await;
     let store = &h.service.store;
     let first = store.create_task(workspace, "Mac: first", Actor::User).unwrap();
@@ -113,7 +113,7 @@ async fn a_pane_opened_as_a_builder_is_recorded_as_that_agent() {
 #[tokio::test]
 async fn a_dispatch_off_the_board_or_without_a_role_makes_nothing() {
     let h = start(Scope::Control).await;
-    let dir = tempfile::Builder::new().prefix("ap").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("ap");
     let (workspace, worktree) = a_checkout(&h, dir.path()).await;
     let store = &h.service.store;
     let first = store.create_task(workspace, "Mac: first", Actor::User).unwrap();

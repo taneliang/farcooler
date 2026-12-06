@@ -63,6 +63,12 @@ a Swift test that calls `UserDefaults(suiteName:)` itself, instead of
 a test must remember to remove: `farcooler_core::scratch::dir(_)` removes the
 whole root when the process ends. A deliberate use carries a
 `// leak-exempt: <reason>` comment on its line or the one above.
+
+It also fails any Rust line under crates/ that names the system's temporary
+folder by its path (ov-1693): Ubuntu 26.04's is a 16 GB tmpfs, under the
+engine's build floor, so a test takes `farcooler_core::scratch::short(_)`, which
+follows $TMPDIR. A path that is the subject (a recorded capture, the guard's
+own rules) says so with `// tmp-exempt: <reason>`.
 """
 
 import contextlib
@@ -430,6 +436,37 @@ def wiring(root):
     return missing
 
 
+# `/tmp`, `/private/tmp` or `/var/tmp` at the start of a path. Not
+# `$SCRATCH/tmp`, `{dir}/tmp` or `~/tmp`, which are somebody else's folder.
+# After a `\t` or `\n` in a string a path starts too.
+TMP_PATH = re.compile(r"(?:(?<![\w.$~}\-])|(?<=\\[ntr0]))(?:/private)?(?:/var)?/tmp(?![\w-])")
+TMP_EXEMPT = "tmp-exempt:"
+
+
+def lint_tmp(root):
+    """Rust lines under `root`/crates that name the system temporary folder, as `path:line`.
+
+    Only a line that is all comment is skipped: finding where a trailing comment
+    starts means reading Rust's strings, and a miss would let a path through.
+    """
+    bad = []
+    for folder, dirs, files in os.walk(os.path.join(root, "crates")):
+        dirs[:] = [d for d in dirs if d not in (".build", ".git", "target", "node_modules")]
+        for name in files:
+            if not name.endswith(".rs"):
+                continue
+            path = os.path.join(folder, name)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().split("\n")
+            for number, line in enumerate(lines, 1):
+                if line.lstrip().startswith("//") or not TMP_PATH.search(line):
+                    continue
+                if TMP_EXEMPT in line or (number > 1 and TMP_EXEMPT in lines[number - 2]):
+                    continue
+                bad.append(f"{os.path.relpath(path, root)}:{number}")
+    return sorted(bad)
+
+
 def run_lint(root, check_wiring=False):
     for line in wiring(root) if check_wiring else []:
         print(line + " (ov-541)", file=sys.stderr)
@@ -439,11 +476,39 @@ def run_lint(root, check_wiring=False):
     rust = lint_rust(root)
     for place in rust:
         print(f"{place}: `temp_dir()` in a Rust test; use `farcooler_core::scratch::dir(_)`, which is removed when the process ends, or say why with `// leak-exempt: <reason>` (ov-552)", file=sys.stderr)
-    return 1 if bad or rust or (check_wiring and wiring(root)) else 0
+    fixed = lint_tmp(root)
+    for place in fixed:
+        print(f"{place}: the system temporary folder by its path; use `farcooler_core::scratch::short(_)`, which follows $TMPDIR, or say why with `// tmp-exempt: <reason>` (ov-1693)", file=sys.stderr)
+    return 1 if bad or rust or fixed or (check_wiring and wiring(root)) else 0
+
+
+def in_memory(folder, mounts="/proc/mounts"):
+    """Whether `folder` is a mount held in memory. False where there is no mount table (macOS)."""
+    try:
+        with open(mounts) as f:
+            fields = [line.split() for line in f]
+    except OSError:
+        return False
+    kinds = [row[2] for row in fields if len(row) > 2 and row[1] == folder]
+    return bool(kinds) and kinds[-1] in ("tmpfs", "ramfs")
+
+
+def temp_root(mounts="/proc/mounts"):
+    """Where a run's private TMPDIR goes: short, for Unix sockets, and on disk.
+
+    /tmp, unless it is held in memory, as Ubuntu 26.04's is: tests then see a
+    16 GB disk. Not /var/tmp there, since the runner refuses a repository under
+    /var. FC_TEST_TMP_ROOT names a folder instead.
+    """
+    named = os.environ.get("FC_TEST_TMP_ROOT")
+    root = named or (os.path.expanduser("~/.cache/fct") if in_memory("/tmp", mounts) else "/tmp")
+    os.makedirs(root, exist_ok=True)
+    return root
 
 
 def run(command, grace=GRACE_SECONDS):
-    base = tempfile.mkdtemp(prefix="fcl-", dir="/tmp")
+    root = temp_root()
+    base = tempfile.mkdtemp(prefix="fcl-", dir=root)
     before = plists()
     folder = system_temp() if is_swift(command) else None
     system = (folder, entries(folder)) if folder and folder != os.path.realpath(base) else None
@@ -452,7 +517,7 @@ def run(command, grace=GRACE_SECONDS):
     env = dict(os.environ, TMPDIR=base + os.sep)
     # Outside TMPDIR, so the runner and its records are not leftovers. Cargo
     # splits the variable at spaces, so the path must have none.
-    meta = tempfile.mkdtemp(prefix="fcl-meta-", dir="/tmp")
+    meta = tempfile.mkdtemp(prefix="fcl-meta-", dir=root)
     owners = None
     try:
         variable = runner_variable()
@@ -773,6 +838,38 @@ def self_test():
             f.write(body)
         if bool(lint_rust(rust)) != red:
             failures.append(f"the Rust lint read {rel} {body!r} wrong (wanted {'red' if red else 'green'})")
+
+    # The fixed-path arm (ov-1693): any Rust under crates/, test or not.
+    fixed = os.path.join(scratch, "fixed")
+    slash = "/" + "tmp"
+    for body, red in (
+        (f'let d = tempdir_in("{slash}");\n', True),
+        (f'let p = Path::new("{slash}/h.sock");\n', True),
+        (f'let p = "/private{slash}/x";\n', True),
+        (f'let p = "/var{slash}/x";\n', True),
+        (f'run("touch {slash}/x");\n', True),
+        (f'let listed = "a\\t{slash}/s";\n', True),
+        (f'let u = "http://x"; let p = "{slash}";\n', True),
+        (f'    // under {slash} on a Mac\n', False),
+        (f'let p = "{slash}"; // tmp-exempt: why\n', False),
+        (f'// tmp-exempt: why\nlet p = "{slash}";\n', False),
+        (f'let a = format!("{{x}}{slash}"); let b = "$HOME{slash}"; let c = "/tmpfs"; let d = "~{slash}";\n', False),
+    ):
+        shutil.rmtree(fixed, ignore_errors=True)
+        os.makedirs(os.path.join(fixed, "crates", "x", "src"))
+        with open(os.path.join(fixed, "crates", "x", "src", "lib.rs"), "w") as f:
+            f.write(body)
+        if bool(lint_tmp(fixed)) != red or (run_lint(fixed) != 0) != red:
+            failures.append(f"the temporary folder lint read {body!r} wrong (wanted {'red' if red else 'green'})")
+
+    # A run's private TMPDIR leaves a /tmp held in memory (ov-1693).
+    mounts = os.path.join(scratch, "mounts")
+    for table, want in ((f"tmpfs {slash} tmpfs rw 0 0\n", True), (f"/dev/a {slash} ext4 rw 0 0\n", False),
+                        ("/dev/a / ext4 rw 0 0\n", False), (f"x {slash} ext4 rw 0 0\ny {slash} tmpfs rw 0 0\n", True)):
+        with open(mounts, "w") as f:
+            f.write(table)
+        if in_memory(slash, mounts) != want:
+            failures.append(f"the mount table {table!r} was read wrong")
 
     # The wiring, mutated in the real text (ov-552): each real run that must go
     # through this script loses its wrapper in a copy of the real file, and the

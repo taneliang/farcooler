@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn native_codex_requires_the_installed_all_tools_waiting_hook() {
-        let socket = Path::new("/tmp/engine/h.sock");
+        let socket = Path::new("/fixture/engine/h.sock");
         let original = native_codex_hooks(socket);
         let accepts = |v: &serde_json::Value| native_completion_targets(&v.to_string(), "codex", socket);
         assert!(accepts(&original));
@@ -260,7 +260,7 @@ mod tests {
                     let command = value["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
                     value["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = if fault == "not-gating" {
                         command.replace(" --gating", "")
-                    } else { command.replace("/tmp/engine/h.sock", "/tmp/other.sock") }.into();
+                    } else { command.replace("/fixture/engine/h.sock", "/fixture/other.sock") }.into();
                 }
                 "narrow-matcher" => value["hooks"]["PreToolUse"][0]["matcher"] = "Bash".into(),
                 "async" => value["hooks"]["PreToolUse"][0]["hooks"][0]["async"] = true.into(),

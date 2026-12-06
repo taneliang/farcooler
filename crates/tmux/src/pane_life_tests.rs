@@ -45,13 +45,13 @@ async fn lost_pane_evidence_records_dead_tag_and_client_failure() {
 
 #[test]
 fn only_an_explicit_absence_is_a_gone_pane() {
-    for stderr in ["can't find pane: %99\n", "no server running on /tmp/tmux-1/test\n",
-        "error connecting to /tmp/tmux-1/test (No such file or directory)\n",
-        "error connecting to /tmp/tmux-1/test (Connection refused)\n"] {
+    for stderr in ["can't find pane: %99\n", "no server running on /fixture/tmux-1/test\n",
+        "error connecting to /fixture/tmux-1/test (No such file or directory)\n",
+        "error connecting to /fixture/tmux-1/test (Connection refused)\n"] {
         assert_eq!(probe(Output { status: Some(1), stdout: String::new(), stderr: stderr.into() }, Uuid::nil()).unwrap(), PaneLife::Gone);
     }
     for (status, stderr) in [(Some(1), "server exited unexpectedly"), (None, ""),
-        (Some(1), "error connecting to /tmp/tmux-1/test (Permission denied)"), (Some(1), "") ] {
+        (Some(1), "error connecting to /fixture/tmux-1/test (Permission denied)"), (Some(1), "") ] {
         assert!(probe(Output { status, stdout: String::new(), stderr: stderr.into() }, Uuid::nil()).is_err());
     }
 }

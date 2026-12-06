@@ -23,7 +23,7 @@ const STARTED: i64 = 1_791_137_173;
 
 fn file(pid: i32, session: &str, started: &str) -> String {
     format!(
-        r#"{{"pid":{pid},"sessionId":"{session}","cwd":"/tmp/fc-t/proj","startedAt":1,"procStart":"{started}","version":"2.1.290","kind":"interactive","entrypoint":"cli","pidDomain":"darwin","tmux":"farcooler:@1.%7","messagingSocketPath":"/tmp/cc-socks/{pid}.sock","status":"busy"}}"#
+        r#"{{"pid":{pid},"sessionId":"{session}","cwd":"/fixture/fc-t/proj","startedAt":1,"procStart":"{started}","version":"2.1.290","kind":"interactive","entrypoint":"cli","pidDomain":"darwin","tmux":"farcooler:@1.%7","messagingSocketPath":"/fixture/cc-socks/{pid}.sock","status":"busy"}}"#
     )
 }
 
@@ -54,7 +54,7 @@ fn a_registry_file_reads_as_its_session_status_and_pane() {
     assert_eq!(e.status, Some(Activity::Busy));
     assert_eq!(e.tmux, Some(TmuxPlace { session: "farcooler".into(), window: "@1".into(), pane: "%7".into() }));
     assert_eq!(e.started, Some(STARTED));
-    assert_eq!(e.messaging_socket, Some(PathBuf::from("/tmp/cc-socks/29434.sock")));
+    assert_eq!(e.messaging_socket, Some(PathBuf::from("/fixture/cc-socks/29434.sock")));
     let shell = file(1, "s", "Sun Oct  4 18:06:13 2026").replace("\"busy\"", "\"shell\"");
     assert_eq!(parse(shell.as_bytes()).unwrap().status, Some(Activity::Shell), "seen live; not only busy and idle");
     let waiting = file(1, "s", "Sun Oct  4 18:06:13 2026").replace("\"busy\"", "\"waiting\"");
@@ -220,10 +220,10 @@ fn a_session_the_cache_has_not_seen_yet_is_read_for_once_more() {
     // the watch's event can come after it. A registry that never watches
     // stands for that moment.
     let dir = Dir::new("miss");
-    fake::write(&dir.0, 29434, "before", "/tmp");
+    fake::write(&dir.0, 29434, "before", "/fixture");
     let registry = Registry::unwatched(dir.0.clone(), Box::new(fake::Alive(vec![(29434, None)])));
     assert_eq!(registry.by_pid(29434).map(|e| e.session_id), Some("before".into()));
-    fake::write(&dir.0, 29434, "after", "/tmp");
+    fake::write(&dir.0, 29434, "after", "/fixture");
     assert_eq!(registry.by_pid(29434).map(|e| e.session_id), Some("before".into()), "the cache is stale");
     assert_eq!(registry.by_session("after").map(|e| e.pid), Some(29434), "a miss reads again");
 }
@@ -242,7 +242,7 @@ fn a_missing_directory_is_not_watched_again_on_every_lookup() {
 #[test]
 fn a_deleted_directory_made_again_is_read_again() {
     let dir = Dir::new("deleted");
-    fake::write(&dir.0, 29434, "first", "/tmp");
+    fake::write(&dir.0, 29434, "first", "/fixture");
     let registry = Registry::new(dir.0.clone(), Box::new(fake::Alive(vec![(29434, None)])));
     assert_eq!(registry.by_pid(29434).map(|e| e.session_id), Some("first".into()));
     std::fs::remove_dir_all(dir.0.join("sessions")).unwrap();
@@ -252,14 +252,14 @@ fn a_deleted_directory_made_again_is_read_again() {
     let mut again = start;
     while registry.by_pid(29434).is_some() && start.elapsed() < std::time::Duration::from_secs(60) {
         if again.elapsed() >= std::time::Duration::from_secs(4) {
-            fake::write(&dir.0, 29434, "first", "/tmp");
+            fake::write(&dir.0, 29434, "first", "/fixture");
             std::fs::remove_dir_all(dir.0.join("sessions")).unwrap();
             again = std::time::Instant::now();
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(registry.by_pid(29434), None, "the deletion is seen");
-    fake::write(&dir.0, 29434, "second", "/tmp");
+    fake::write(&dir.0, 29434, "second", "/fixture");
     assert_eq!(registry.by_pid(29434).map(|e| e.session_id), Some("second".into()), "and a new directory is read");
 }
 
@@ -319,10 +319,10 @@ fn a_write_the_watch_never_reports_is_read_within_thirty_seconds() {
     // A registry that never watches stands for a lost file event: nothing
     // marks the cache dirty, so only the interval can refresh it.
     let dir = Dir::new("reread");
-    fake::write(&dir.0, 29434, "before", "/tmp");
+    fake::write(&dir.0, 29434, "before", "/fixture");
     let registry = Registry::unwatched(dir.0.clone(), Box::new(fake::Alive(vec![(29434, None)])));
     assert_eq!(registry.by_pid(29434).map(|e| e.session_id), Some("before".into()));
-    fake::write(&dir.0, 29434, "after", "/tmp");
+    fake::write(&dir.0, 29434, "after", "/fixture");
     registry.advance(std::time::Duration::from_secs(29));
     assert_eq!(registry.by_pid(29434).map(|e| e.session_id), Some("before".into()), "not yet");
     registry.advance(std::time::Duration::from_secs(1));
@@ -332,10 +332,10 @@ fn a_write_the_watch_never_reports_is_read_within_thirty_seconds() {
 #[test]
 fn lookups_inside_the_interval_do_not_read_the_directory_again() {
     let dir = Dir::new("noreread");
-    fake::write(&dir.0, 29434, "before", "/tmp");
+    fake::write(&dir.0, 29434, "before", "/fixture");
     let registry = Registry::unwatched(dir.0.clone(), Box::new(fake::Alive(vec![(29434, None)])));
     registry.by_pid(29434);
-    fake::write(&dir.0, 29434, "after", "/tmp");
+    fake::write(&dir.0, 29434, "after", "/fixture");
     for _ in 0..200 {
         registry.advance(std::time::Duration::ZERO);
         assert_eq!(registry.by_pid(29434).map(|e| e.session_id), Some("before".into()));

@@ -12,7 +12,7 @@ pub(super) const SCRATCH_PREFIX: &str = "farcooler-scratch-";
 /// Hex digits in a scratch folder's name.
 pub(super) const SCRATCH_HEX: usize = 16;
 pub(super) const SCRATCH_ENV: &str = "FARCOOLER_SCRATCH";
-pub(super) const SCRATCH_PROMPT: &str = "Put temporary build output in `$FARCOOLER_SCRATCH`, for example by setting `CARGO_TARGET_DIR=\"$FARCOOLER_SCRATCH/target\"`. Never create build folders elsewhere under `/tmp` or `/private/tmp`. `LIMA_HOME` and `COLIMA_HOME` point into it, so leave them set. The engine stops VMs kept there and clears this scratch directory when the step ends.";
+pub(super) const SCRATCH_PROMPT: &str = "Put temporary build output in `$FARCOOLER_SCRATCH`, for example by setting `CARGO_TARGET_DIR=\"$FARCOOLER_SCRATCH/target\"`. Never create build folders elsewhere under `/tmp` or `/private/tmp`. `LIMA_HOME` and `COLIMA_HOME` point into it, so leave them set. The engine stops VMs kept there and clears this scratch directory when the step ends."; // tmp-exempt: tells an agent where not to build
 
 impl Exec {
     pub(super) fn attach_owned_directory(&self, binding: &Binding, owner: &str, command: &mut CodingCommand) -> Result<()> {
@@ -82,7 +82,7 @@ impl Exec {
         #[cfg(debug_assertions)]
         {
             let in_temp = |path: &Path| path.canonicalize().is_ok_and(|path| {
-                [std::env::temp_dir(), "/tmp".into()].iter().any(|temp| temp.canonicalize().is_ok_and(|temp| path.starts_with(temp)))
+                [std::env::temp_dir(), "/tmp".into()].iter().any(|temp| temp.canonicalize().is_ok_and(|temp| path.starts_with(temp))) // tmp-exempt: a debug build also keeps scratch beside a root there
             });
             if let Some(parent) = self.root.parent().filter(|parent| in_temp(parent)) { return Ok(parent.canonicalize()?); }
             if std::env::current_exe().is_ok_and(|exe| farcooler_core::scratch::cargo_profile(&exe).is_some()) {
@@ -90,7 +90,7 @@ impl Exec {
                 return Ok(HARNESS_BASE.get_or_init(|| { let dir = farcooler_core::scratch::dir("engine"); dir.canonicalize().unwrap_or(dir) }).clone());
             }
         }
-        Ok(Path::new("/tmp").canonicalize()?)
+        Ok(Path::new("/tmp").canonicalize()?) // tmp-exempt: where an installed runner keeps scratch, which Codex may write
     }
 
     /// Whether the effect that created `directory` can no longer write to it. A settled or never-run

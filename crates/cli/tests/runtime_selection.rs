@@ -2,7 +2,7 @@ use std::process::Command;
 
 #[test]
 fn the_cli_validates_its_runtime_root_before_using_it() {
-    let dir = tempfile::Builder::new().prefix("fc-runtime-").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("fc-runtime-");
     let root = dir.path().canonicalize().unwrap().join("runtime");
 
     let invalid = Command::new(env!("CARGO_BIN_EXE_farcooler"))

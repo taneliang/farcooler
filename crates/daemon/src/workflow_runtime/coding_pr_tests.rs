@@ -530,7 +530,7 @@ async fn the_pull_request_remote_is_a_path_or_an_https_or_ssh_url_and_nothing_el
         config.pull_request.as_mut().unwrap().remote = Some(good.into());
         config.validate().unwrap_or_else(|e| panic!("{good}: {e:?}"));
     }
-    for bad in ["--upload-pack=x", "ext::sh -c x", "git://github.com/a/b", "file:///tmp/x", "relative/path", "https://a b", ""] {
+    for bad in ["--upload-pack=x", "ext::sh -c x", "git://github.com/a/b", "file:///fixture/x", "relative/path", "https://a b", ""] {
         config.pull_request.as_mut().unwrap().remote = Some(bad.into());
         assert!(config.validate().is_err(), "{bad:?} must be refused");
     }

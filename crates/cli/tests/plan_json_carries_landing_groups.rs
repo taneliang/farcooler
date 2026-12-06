@@ -130,7 +130,7 @@ fn workflow() -> Value {
 
 #[tokio::test]
 async fn real_plan_json_reaches_the_shared_renderer_and_matches_the_mac_fixture() {
-    let home = tempfile::Builder::new().prefix("plan1105-").tempdir_in("/tmp").unwrap();
+    let home = farcooler_core::scratch::short("plan1105-");
     let socket = home.path().join("farcoolerd.sock");
     let listener = UnixListenerServer::bind(&socket).unwrap();
     let server = tokio::spawn(async move {

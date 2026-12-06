@@ -52,7 +52,7 @@ async fn one_of_each(h: &Harness) {
             id: "chat-1".into(),
             tool_call: "t1".into(),
             options: vec![
-                PermissionOption { id: "allow".into(), name: "Allow /tmp/probe/x.txt".into(), kind: "allow_once".into() },
+                PermissionOption { id: "allow".into(), name: "Allow /fixture/probe/x.txt".into(), kind: "allow_once".into() },
                 PermissionOption { id: "deny".into(), name: "Deny".into(), kind: "reject_once".into() },
             ],
         }],
@@ -86,7 +86,7 @@ async fn every_kind_comes_back_in_rank_order() {
     assert!(items.windows(2).all(|w| w[0].rank < w[1].rank), "ranks ascend down the list");
     // What Control is owed: the ask's own buttons and id, and the question.
     assert_eq!(items[0].ask_id.as_deref(), Some("chat-1"));
-    assert_eq!(items[0].question, "Allow /tmp/probe/x.txt");
+    assert_eq!(items[0].question, "Allow /fixture/probe/x.txt");
     assert_eq!(items[0].actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["allow", "deny"]);
     assert_eq!(items[2].question, "Which one?");
     assert_eq!(items[2].task.as_ref().map(|t| t.title.as_str()), Some("Pick a PDF library"));
@@ -100,7 +100,7 @@ async fn a_read_scoped_client_gets_the_redacted_shape() {
     one_of_each(&h).await;
     let items = needs_you(&mut connect(&h).await).await;
     assert_eq!(items.len(), 4, "{items:#?}");
-    assert!(!format!("{items:?}").contains("/tmp/probe"), "{items:#?}");
+    assert!(!format!("{items:?}").contains("/fixture/probe"), "{items:#?}");
     let questions: Vec<_> = items.iter().map(|i| i.question.as_str()).collect();
     assert_eq!(
         questions,

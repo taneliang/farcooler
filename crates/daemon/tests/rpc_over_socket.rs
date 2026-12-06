@@ -483,7 +483,7 @@ async fn a_read_scoped_client_is_refused_a_mutation_with_a_specific_code() {
 
     let mut req = request("repository.register");
     req.payload = Some(request::Payload::RepositoryRegister(
-        farcooler_protocol::v1::RepositoryRegister { relative_path: "/tmp".into() },
+        farcooler_protocol::v1::RepositoryRegister { relative_path: "/".into() },
     ));
 
     match client.call(req).await {

@@ -579,7 +579,7 @@ mod tests {
     /// transition that turns a latent hazard into a vulnerability.
     #[test]
     fn the_destination_cannot_be_read_as_an_option() {
-        let args = ssh_args("-oProxyCommand=touch /tmp/pwned", None);
+        let args = ssh_args("-oProxyCommand=touch /fixture/pwned", None);
         let end = args.iter().position(|a| a == "--").expect("no -- before the destination");
         let target =
             args.iter().position(|a| a.starts_with("-oProxyCommand")).expect("no destination");
@@ -597,10 +597,10 @@ mod tests {
     /// A named identity is the only identity offered.
     #[test]
     fn a_named_identity_is_the_only_one_offered() {
-        let args = ssh_args("you@box", Some(Path::new("/tmp/farcooler-key")));
+        let args = ssh_args("you@box", Some(Path::new("/fixture/farcooler-key")));
         let has_pair =
             |pair: [&str; 2]| args.windows(2).any(|w| w[0] == pair[0] && w[1] == pair[1]);
-        assert!(has_pair(["-i", "/tmp/farcooler-key"]), "no -i: {args:?}");
+        assert!(has_pair(["-i", "/fixture/farcooler-key"]), "no -i: {args:?}");
         assert!(has_pair(["-o", "IdentitiesOnly=yes"]), "no IdentitiesOnly: {args:?}");
     }
 
@@ -612,7 +612,7 @@ mod tests {
     /// `ssh -O exit` reaches a socket on the client's own disk.
     #[test]
     fn a_named_identity_does_not_multiplex() {
-        let args = ssh_args("you@box", Some(Path::new("/tmp/k")));
+        let args = ssh_args("you@box", Some(Path::new("/fixture/k")));
         let has_pair =
             |pair: [&str; 2]| args.windows(2).any(|w| w[0] == pair[0] && w[1] == pair[1]);
         assert!(has_pair(["-o", "ControlMaster=no"]), "still multiplexing: {args:?}");
@@ -710,7 +710,7 @@ mod tests {
 
     #[test]
     fn the_destination_is_still_last_with_an_identity() {
-        let args = ssh_args("you@box", Some(Path::new("/tmp/k")));
+        let args = ssh_args("you@box", Some(Path::new("/fixture/k")));
         assert_eq!(args.last().map(String::as_str), Some("you@box"));
         assert_eq!(args[args.len() - 2], "--");
     }

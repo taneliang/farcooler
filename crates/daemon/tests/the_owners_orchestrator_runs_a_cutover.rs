@@ -43,10 +43,10 @@ fn cutover(json: &str) -> pb::Request {
 
 /// A scratch runner under a short, plain path (the stand-in's path must be
 /// letters, digits and `/._-`), with one registered repository.
-struct Runner { _dir: tempfile::TempDir, home: PathBuf, tmux: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid }
+struct Runner { _dir: farcooler_core::scratch::Scratch, home: PathBuf, tmux: PathBuf, claude: PathBuf, talk: PathBuf, stand_in: PathBuf, workspace: uuid::Uuid }
 impl Runner {
     async fn new() -> Self {
-        let dir = tempfile::Builder::new().prefix("fc974").tempdir_in("/tmp").unwrap();
+        let dir = farcooler_core::scratch::short("fc974");
         let (home, tmux, claude, talk) = (dir.path().join("h"), dir.path().join("t"), dir.path().join("c"), dir.path().join("k"));
         for path in [&tmux, &claude, &talk] { std::fs::create_dir(path).unwrap(); }
         let repo = dir.path().join("r").join("demo");

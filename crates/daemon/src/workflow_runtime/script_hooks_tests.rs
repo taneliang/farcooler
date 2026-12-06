@@ -14,11 +14,11 @@ fn script(dir: &Path, body: &str, timeout_ms: u64) -> ScriptPolicy {
         timeout_ms, max_calls: 1, fallback: HookMove::Leave }
 }
 /// The fixture clock is explicit: neither firing, retry nor replay reads wall time.
-async fn failed(body: &str) -> (tempfile::TempDir, Runtime) {
+async fn failed(body: &str) -> (farcooler_core::scratch::Scratch, Runtime) {
     failed_within(body, ANSWERS_MS).await
 }
-async fn failed_within(body: &str, timeout_ms: u64) -> (tempfile::TempDir, Runtime) {
-    let dir = tempfile::tempdir_in("/tmp").unwrap();
+async fn failed_within(body: &str, timeout_ms: u64) -> (farcooler_core::scratch::Scratch, Runtime) {
+    let dir = farcooler_core::scratch::short("t");
     let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
     let policy = script(dir.path(), body, timeout_ms);
     let mut definition = coding_definition(false);

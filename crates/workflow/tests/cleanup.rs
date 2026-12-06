@@ -68,7 +68,7 @@ fn build_cleanup_wait_after_check_retains_the_runs_tree_and_published_policy() {
         assert_eq!(old.definition.stages[old.stage].kind, StageKind::Check);
         old.definition.build_folders = Some(vec!["custom-output".into()]);
         old.tree = Some(RunTree { name: "own-tree".into(), branch: "own-branch".into(),
-            path: "/tmp/own-tree".into(), base: "a".repeat(40), adopted: false });
+            path: "/fixture/own-tree".into(), base: "a".repeat(40), adopted: false });
         old.definition.stages[3].kind = kind.clone();
         let mut after = before.clone();
         after.revision += 1;

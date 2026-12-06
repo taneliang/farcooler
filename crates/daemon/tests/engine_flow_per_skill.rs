@@ -24,8 +24,8 @@ async fn git(repo: &Path, args: &[&str]) -> String {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
-async fn configured() -> (tempfile::TempDir, CodingConfig) {
-    let dir = tempfile::Builder::new().prefix("ov971").tempdir_in("/tmp").unwrap();
+async fn configured() -> (farcooler_core::scratch::Scratch, CodingConfig) {
+    let dir = farcooler_core::scratch::short("ov971");
     let repo = dir.path().join("selected");
     std::fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "--quiet"]).await;

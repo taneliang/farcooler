@@ -39,7 +39,7 @@ async fn native_codex_build_review_and_landing_release_owned_output() {
     let (dir, mut runtime, fake) = super::super::coding_native::tests::native_in(dir, runtime, "pass", "codex-engine").await;
     drop(fake);
     // Codex's workspace-write sandbox reaches /tmp, where the runner puts scratch.
-    runtime.scratch_base = Some(Path::new("/tmp").canonicalize().unwrap());
+    runtime.scratch_base = Some(Path::new("/tmp").canonicalize().unwrap()); // tmp-exempt: the probe needs a folder Codex's sandbox may write
     eprintln!("Native Codex probe in {}", dir.path().display());
     let home = dir.path().join("codex-home");
     std::fs::DirBuilder::new().mode(0o700).create(&home).unwrap();

@@ -1,9 +1,9 @@
 //! Private fixtures only: never run old normal startup against installed paths.
 use super::*;
 
-fn private_root() -> (tempfile::TempDir, PathBuf) {
+fn private_root() -> (farcooler_core::scratch::Scratch, PathBuf) {
     // Short Unix socket paths without changing the machine-wide FIFO's TMPDIR.
-    let dir = tempfile::Builder::new().prefix("ov937-").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("ov937-");
     let root = dir.path().canonicalize().unwrap();
     (dir, root)
 }

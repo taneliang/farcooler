@@ -86,7 +86,7 @@ mod tests {
     /// A worktree beside `checkout`'s, which is not the main checkout.
     fn a_lane(svc: &crate::service::Service, checkout: Uuid) -> Uuid {
         let repo = svc.store.get_worktree(checkout).unwrap().repository_id;
-        svc.store.create_worktree(repo, "lane", "/tmp/fc-t/ov-112-lane", false).unwrap().id
+        svc.store.create_worktree(repo, "lane", "/fixture/fc-t/ov-112-lane", false).unwrap().id
     }
 
     fn put_on(svc: &crate::service::Service, workspace: Uuid, lane: Uuid, title: &str) -> Task {

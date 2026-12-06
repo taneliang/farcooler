@@ -7,7 +7,7 @@ fn input(s: &State, command: Command, grant: Grant) -> Input {
         landing_holds: Default::default(), busy_resources: BTreeSet::new(), command, grant }
 }
 fn policy(point: HookPoint) -> ScriptPolicy {
-    ScriptPolicy { point, script: "/tmp/rule".into(), digest: digest(&vec![1u8]), timeout_ms: 30,
+    ScriptPolicy { point, script: "/fixture/rule".into(), digest: digest(&vec![1u8]), timeout_ms: 30,
         max_calls: 1, fallback: if point == HookPoint::CiResult { HookMove::Accept } else { HookMove::Leave } }
 }
 fn observe(s: &State, outcome: Outcome) -> Input {

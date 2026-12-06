@@ -60,7 +60,7 @@ impl Handler for Runner {
 /// what it printed and what the runner was asked to revoke.
 async fn revoke_apps() -> (std::process::Output, Vec<(String, bool)>) {
     // Short, because a socket path must fit `SUN_LEN` and macOS's tmp does not.
-    let dir = tempfile::Builder::new().prefix("rv").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("rv");
     let socket = dir.path().join("farcoolerd.sock");
     let revoked = Arc::new(Mutex::new(Vec::new()));
     let server = UnixListenerServer::bind(&socket).expect("bind");

@@ -54,10 +54,10 @@ fn cutover_helper_entry() {
 enum Source { Raw60, Legacy, Below(u32) }
 
 /// One runner under a short path, with everything a daemon reaches outside it.
-struct Runner { _dir: tempfile::TempDir, home: PathBuf, tmux: PathBuf, claude: PathBuf, original: Vec<u8> }
+struct Runner { _dir: farcooler_core::scratch::Scratch, home: PathBuf, tmux: PathBuf, claude: PathBuf, original: Vec<u8> }
 impl Runner {
     fn new(source: Source) -> Self {
-        let dir = tempfile::Builder::new().prefix("fc963").tempdir_in("/tmp").unwrap();
+        let dir = farcooler_core::scratch::short("fc963");
         let home = dir.path().join("h");
         let (tmux, claude) = (dir.path().join("t"), dir.path().join("c"));
         for path in [&home, &tmux, &claude] { std::fs::create_dir(path).unwrap(); }

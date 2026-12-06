@@ -6,7 +6,7 @@ fn runtime_selection_cli_uses_the_shared_validated_capture() {
     let selected = paths::selection().unwrap();
     assert_eq!(paths::runtime_dir().unwrap(), selected.root());
     assert_eq!(paths::runtime_dir_for(farcooler_protocol::CHANNEL).unwrap(), selected.root());
-    for invalid in ["", "relative", "/tmp/../bad"] {
+    for invalid in ["", "relative", "/fixture/../bad"] {
         assert!(paths::RuntimeSelection::from_override(farcooler_protocol::CHANNEL, Some(invalid.into())).is_err());
     }
 }

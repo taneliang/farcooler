@@ -18,8 +18,8 @@
     #[test]
     fn a_plain_absolute_path_is_the_program() {
         assert_eq!(
-            stand_in_program(Some("/tmp/fc-x/home/.local/bin/claude")),
-            Some("/tmp/fc-x/home/.local/bin/claude".to_string())
+            stand_in_program(Some("/fixture/fc-x/home/.local/bin/claude")),
+            Some("/fixture/fc-x/home/.local/bin/claude".to_string())
         );
     }
 
@@ -27,7 +27,7 @@
     /// never a path that would need quoting inside the `-ilc` payload.
     #[test]
     fn anything_else_fails_closed() {
-        for raw in ["claude", "bin/claude", "/tmp/with space/claude", "/tmp/x';claude", "/tmp/$HOME"] {
+        for raw in ["claude", "bin/claude", "/fixture/with space/claude", "/fixture/x';claude", "/fixture/$HOME"] {
             assert_eq!(stand_in_program(Some(raw)), Some("false".to_string()), "{raw}");
         }
     }

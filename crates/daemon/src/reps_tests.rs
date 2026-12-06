@@ -201,7 +201,7 @@ fn settings_without_a_pre_tool_use_list_are_refused() {
 /// that isn't there, exits 2: Claude Code's blocking exit, never a pass.
 #[test]
 fn a_gate_that_cannot_run_blocks() {
-    let command = rep_gate_command("/nonexistent/fc-t/farcooler", std::path::Path::new("/tmp"), None, std::path::Path::new("/r/rep-1-connectors.json"));
+    let command = rep_gate_command("/nonexistent/fc-t/farcooler", std::path::Path::new("/fixture"), None, std::path::Path::new("/r/rep-1-connectors.json"));
     let status = std::process::Command::new("/bin/sh")
         .args(["-c", &command])
         .stdin(std::process::Stdio::null())
@@ -216,9 +216,9 @@ fn a_gate_that_cannot_run_blocks() {
 /// it never finds one through the pane's `PATH` (ov-555).
 #[test]
 fn the_gate_is_given_the_runners_git() {
-    let with = rep_gate_command("/x/farcooler", std::path::Path::new("/tmp"), Some("/opt/bin/git"), std::path::Path::new("/r/rep-1-connectors.json"));
+    let with = rep_gate_command("/x/farcooler", std::path::Path::new("/fixture"), Some("/opt/bin/git"), std::path::Path::new("/r/rep-1-connectors.json"));
     assert!(with.contains(" --cli '/x/farcooler' --git '/opt/bin/git' --connectors '/r/rep-1-connectors.json' || exit 2"), "{with}");
-    let without = rep_gate_command("/x/farcooler", std::path::Path::new("/tmp"), None, std::path::Path::new("/r/rep-1-connectors.json"));
+    let without = rep_gate_command("/x/farcooler", std::path::Path::new("/fixture"), None, std::path::Path::new("/r/rep-1-connectors.json"));
     assert!(without.contains(" --no-git --connectors ") && !without.contains("--git "), "{without}");
 }
 

@@ -793,7 +793,7 @@ mod tests {
     /// days later.
     #[test]
     fn merging_keeps_every_hook_that_was_already_there() {
-        let merged = merge_codex(SOMEONE_ELSES, Path::new("/tmp/h.sock"));
+        let merged = merge_codex(SOMEONE_ELSES, Path::new("/fixture/h.sock"));
         assert!(
             merged.contains("herdr-agent-state.sh"),
             "another tool's hook survives ours being added"
@@ -803,8 +803,8 @@ mod tests {
 
     #[test]
     fn merging_twice_installs_one_copy() {
-        let once = merge_codex(SOMEONE_ELSES, Path::new("/tmp/h.sock"));
-        let twice = merge_codex(&once, Path::new("/tmp/h.sock"));
+        let once = merge_codex(SOMEONE_ELSES, Path::new("/fixture/h.sock"));
+        let twice = merge_codex(&once, Path::new("/fixture/h.sock"));
         assert_eq!(once, twice, "installing is idempotent");
     }
 
@@ -814,22 +814,22 @@ mod tests {
     /// cargo binary. It stays, and ours is added beside it, once.
     #[test]
     fn merging_with_another_socket_keeps_that_daemons_entry() {
-        let once = merge_codex(SOMEONE_ELSES, Path::new("/tmp/h.sock"));
-        let twice = merge_codex(&once, Path::new("/tmp/other.sock"));
+        let once = merge_codex(SOMEONE_ELSES, Path::new("/fixture/h.sock"));
+        let twice = merge_codex(&once, Path::new("/fixture/other.sock"));
         let v: Value = serde_json::from_str(&twice).expect("json");
         let arr = v["hooks"]["SessionStart"].as_array().expect("SessionStart is an array");
         assert_eq!(arr.len(), 3, "somebody's, the other daemon's, and ours: {arr:?}");
-        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/tmp/other.sock")))).collect();
+        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/fixture/other.sock")))).collect();
         assert_eq!(ours.len(), 1, "{arr:?}");
-        let theirs: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/tmp/h.sock")))).collect();
+        let theirs: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/fixture/h.sock")))).collect();
         assert_eq!(theirs.len(), 1, "the other daemon's entry is still there: {arr:?}");
-        assert_eq!(twice, merge_codex(&twice, Path::new("/tmp/other.sock")), "and a third merge changes nothing");
+        assert_eq!(twice, merge_codex(&twice, Path::new("/fixture/other.sock")), "and a third merge changes nothing");
     }
 
     #[test]
     fn removing_ours_leaves_theirs_alone() {
-        let merged = merge_codex(SOMEONE_ELSES, Path::new("/tmp/h.sock"));
-        let cleaned = remove_ours(&merged, Path::new("/tmp/h.sock"));
+        let merged = merge_codex(SOMEONE_ELSES, Path::new("/fixture/h.sock"));
+        let cleaned = remove_ours(&merged, Path::new("/fixture/h.sock"));
         assert!(cleaned.contains("herdr-agent-state.sh"));
         assert!(!cleaned.contains("farcooler"));
     }
@@ -851,13 +851,13 @@ mod tests {
         })
         .to_string();
 
-        let merged = merge_codex(&existing, Path::new("/tmp/h.sock"));
+        let merged = merge_codex(&existing, Path::new("/fixture/h.sock"));
         assert!(
             merged.contains("echo not-us"),
             "a command that only mentions our prefix midstream must survive merging: {merged}"
         );
 
-        let cleaned = remove_ours(&merged, Path::new("/tmp/h.sock"));
+        let cleaned = remove_ours(&merged, Path::new("/fixture/h.sock"));
         assert!(
             cleaned.contains("echo not-us"),
             "and remove_ours must not treat it as ours either: {cleaned}"
@@ -868,7 +868,7 @@ mod tests {
     /// and camelCase event names.
     #[test]
     fn cursor_gets_cursors_shape_not_claudes() {
-        let merged = merge_cursor("{\"version\":1,\"hooks\":{}}", Path::new("/tmp/h.sock"));
+        let merged = merge_cursor("{\"version\":1,\"hooks\":{}}", Path::new("/fixture/h.sock"));
         let v: serde_json::Value = serde_json::from_str(&merged).expect("json");
         assert!(v["hooks"]["beforeSubmitPrompt"][0]["command"].is_string());
         assert!(
@@ -921,7 +921,7 @@ mod tests {
     /// entries under events we never touch at all (fix round 2).
     #[test]
     fn cursor_merging_keeps_every_hook_that_was_already_there() {
-        let merged = merge_cursor(CURSORS_ELSES, Path::new("/tmp/h.sock"));
+        let merged = merge_cursor(CURSORS_ELSES, Path::new("/fixture/h.sock"));
         let v: Value = serde_json::from_str(&merged).expect("json");
 
         // Events CURSOR_EVENTS does not touch: exactly the one foreign
@@ -950,27 +950,27 @@ mod tests {
 
     #[test]
     fn cursor_merging_twice_installs_one_copy() {
-        let once = merge_cursor(CURSORS_ELSES, Path::new("/tmp/h.sock"));
-        let twice = merge_cursor(&once, Path::new("/tmp/h.sock"));
+        let once = merge_cursor(CURSORS_ELSES, Path::new("/fixture/h.sock"));
+        let twice = merge_cursor(&once, Path::new("/fixture/h.sock"));
         assert_eq!(once, twice, "installing is idempotent");
     }
 
     #[test]
     fn cursor_merging_with_another_socket_keeps_that_daemons_entry() {
-        let once = merge_cursor(CURSORS_ELSES, Path::new("/tmp/h.sock"));
-        let twice = merge_cursor(&once, Path::new("/tmp/other.sock"));
+        let once = merge_cursor(CURSORS_ELSES, Path::new("/fixture/h.sock"));
+        let twice = merge_cursor(&once, Path::new("/fixture/other.sock"));
         let v: Value = serde_json::from_str(&twice).expect("json");
         let arr = v["hooks"]["sessionStart"].as_array().expect("sessionStart is an array");
         assert_eq!(arr.len(), 4, "both foreign entries, the other daemon's, and ours: {arr:?}");
-        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/tmp/other.sock")))).collect();
+        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/fixture/other.sock")))).collect();
         assert_eq!(ours.len(), 1, "{arr:?}");
         assert_eq!(v["version"], json!(1), "cursor's `version` survives: {twice}");
     }
 
     #[test]
     fn cursor_removing_ours_leaves_theirs_alone() {
-        let merged = merge_cursor(CURSORS_ELSES, Path::new("/tmp/h.sock"));
-        let cleaned = remove_ours(&merged, Path::new("/tmp/h.sock"));
+        let merged = merge_cursor(CURSORS_ELSES, Path::new("/fixture/h.sock"));
+        let cleaned = remove_ours(&merged, Path::new("/fixture/h.sock"));
         let v: Value = serde_json::from_str(&cleaned).expect("json");
         let session_start = v["hooks"]["sessionStart"].as_array().unwrap();
         assert_eq!(session_start.len(), 2, "both foreign sessionStart entries survive, ours is gone");
@@ -994,7 +994,7 @@ mod tests {
     /// gate, using the right key — not merely "SOMETHING is under `hooks`".
     #[test]
     fn every_codex_event_lands_with_the_right_gate() {
-        let merged = merge_codex("{}", Path::new("/tmp/h.sock"));
+        let merged = merge_codex("{}", Path::new("/fixture/h.sock"));
         let v: Value = serde_json::from_str(&merged).expect("json");
         for (event, gating) in CLAUDE_CODEX_EVENTS {
             let command =
@@ -1009,7 +1009,7 @@ mod tests {
 
     #[test]
     fn every_cursor_event_lands_with_the_right_gate() {
-        let merged = merge_cursor("{}", Path::new("/tmp/h.sock"));
+        let merged = merge_cursor("{}", Path::new("/fixture/h.sock"));
         let v: Value = serde_json::from_str(&merged).expect("json");
         for (event, gating) in CURSOR_EVENTS {
             let command = v["hooks"][event][0]["command"]
@@ -1031,7 +1031,7 @@ mod tests {
     /// longer only on the daemon's hold, never on a deadline of its own.
     #[test]
     fn no_installed_hook_carries_a_deadline_of_its_own() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let mut commands = vec![
             hook_command("claude", "PermissionRequest", socket, true),
             hook_command("claude", "Stop", socket, false),
@@ -1068,7 +1068,7 @@ mod tests {
     /// re-running once a caller exists.
     #[test]
     fn claude_settings_carries_every_event() {
-        let settings = claude_settings(Path::new("/tmp/h.sock"));
+        let settings = claude_settings(Path::new("/fixture/h.sock"));
         for (event, gating) in CLAUDE_CODEX_EVENTS.iter().chain(CLAUDE_ONLY_EVENTS) {
             let command = settings["hooks"][event][0]["hooks"][0]["command"]
                 .as_str()
@@ -1084,7 +1084,7 @@ mod tests {
     /// separate table from `CLAUDE_CODEX_EVENTS` rather than folded in.
     #[test]
     fn codex_never_gets_a_messagedisplay_hook() {
-        let merged = merge_codex("{}", Path::new("/tmp/h.sock"));
+        let merged = merge_codex("{}", Path::new("/fixture/h.sock"));
         assert!(
             !merged.contains("MessageDisplay"),
             "codex has no event to receive this hook: {merged}"
@@ -1112,16 +1112,16 @@ mod tests {
     /// imports the checked original.
     #[test]
     fn every_event_the_assembler_consumes_is_registered_for_that_agent() {
-        let claude = claude_settings(Path::new("/tmp/h.sock"));
+        let claude = claude_settings(Path::new("/fixture/h.sock"));
         let claude_keys: Vec<String> =
             claude["hooks"].as_object().expect("claude settings has a hooks object").keys().cloned().collect();
 
-        let codex = merge_codex("{}", Path::new("/tmp/h.sock"));
+        let codex = merge_codex("{}", Path::new("/fixture/h.sock"));
         let codex_v: Value = serde_json::from_str(&codex).expect("json");
         let codex_keys: Vec<String> =
             codex_v["hooks"].as_object().expect("codex hooks.json has a hooks object").keys().cloned().collect();
 
-        let cursor = merge_cursor("{}", Path::new("/tmp/h.sock"));
+        let cursor = merge_cursor("{}", Path::new("/fixture/h.sock"));
         let cursor_v: Value = serde_json::from_str(&cursor).expect("json");
         let cursor_keys: Vec<String> =
             cursor_v["hooks"].as_object().expect("cursor hooks.json has a hooks object").keys().cloned().collect();
@@ -1146,11 +1146,11 @@ mod tests {
     /// command whose `--socket` value round-trips as one token, not two.
     #[test]
     fn a_socket_path_with_a_space_stays_one_argument() {
-        let merged = merge_codex("{}", Path::new("/tmp/My Projects/h.sock"));
+        let merged = merge_codex("{}", Path::new("/fixture/My Projects/h.sock"));
         let v: Value = serde_json::from_str(&merged).expect("json");
         let command = v["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().unwrap();
         assert!(
-            command.contains("--socket '/tmp/My Projects/h.sock'"),
+            command.contains("--socket '/fixture/My Projects/h.sock'"),
             "the space-bearing path is quoted as one word: {command}"
         );
     }
@@ -1159,7 +1159,7 @@ mod tests {
     /// nothing else, in either agent's shape.
     #[test]
     fn only_a_file_of_nothing_but_ours_is_ours() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         assert!(holds_only_ours(&merge_codex("{}", socket), socket));
         assert!(holds_only_ours(&merge_cursor("", socket), socket));
         assert!(holds_only_ours(&merge_cursor(r#"{"version":1}"#, socket), socket), "cursor's own version key");
@@ -1176,7 +1176,7 @@ mod tests {
     /// file with one thing of the owner's inside one of our entries.
     #[test]
     fn a_file_with_somebodys_content_inside_our_entry_is_not_only_ours() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let sibling = codex_with_our_stop_entry_edited(|entry| {
             entry["hooks"].as_array_mut().unwrap().push(json!({ "type": "command", "command": "say done" }));
         });
@@ -1207,19 +1207,19 @@ mod tests {
             let command = render_command(bin, "codex", "Stop", socket, false);
             json!({ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": command } ] } ] } }).to_string()
         };
-        let socket = Path::new("/tmp/h.sock");
-        assert!(holds_only_ours(&at("/Applications/Far Cooler.app/Contents/MacOS/farcooler", "/tmp/h.sock"), socket));
-        assert!(holds_only_ours(&at("/Users/x/Dev/overnight/target/debug/farcooler", "/tmp/h.sock"), socket));
-        assert!(!holds_only_ours(&at("/usr/local/bin/other-tool", "/tmp/h.sock"), socket), "not a CLI of ours");
+        let socket = Path::new("/fixture/h.sock");
+        assert!(holds_only_ours(&at("/Applications/Far Cooler.app/Contents/MacOS/farcooler", "/fixture/h.sock"), socket));
+        assert!(holds_only_ours(&at("/Users/x/Dev/overnight/target/debug/farcooler", "/fixture/h.sock"), socket));
+        assert!(!holds_only_ours(&at("/usr/local/bin/other-tool", "/fixture/h.sock"), socket), "not a CLI of ours");
         assert!(
-            !holds_only_ours(&at("/Users/x/bin/farcooler-trace", "/tmp/h.sock"), socket),
+            !holds_only_ours(&at("/Users/x/bin/farcooler-trace", "/fixture/h.sock"), socket),
             "the owner's wrapper around our CLI, in our grammar with our socket"
         );
         assert!(
-            !holds_only_ours(&at(&binary_path(), "/tmp/p.sock"), socket),
+            !holds_only_ours(&at(&binary_path(), "/fixture/p.sock"), socket),
             "this very CLI, reporting to another daemon"
         );
-        assert!(!holds_only_ours(&at("/Users/x/.local/bin/farcooler-preview", "/tmp/p.sock"), socket), "another daemon's");
+        assert!(!holds_only_ours(&at("/Users/x/.local/bin/farcooler-preview", "/fixture/p.sock"), socket), "another daemon's");
     }
 
     /// What we write, we read back as ours, whatever the paths hold: a
@@ -1240,7 +1240,7 @@ mod tests {
     /// isn't a list, is theirs; a merge adds nothing rather than replace it.
     #[test]
     fn a_hooks_value_of_somebodys_shape_is_left_as_it_is() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let odd = r#"{"hooks":["theirs"]}"#;
         assert_eq!(merge_codex(odd, socket), odd, "a `hooks` that is a list");
         let merged = merge_codex(r#"{"hooks":{"Stop":{"theirs":true}}}"#, socket);
@@ -1268,7 +1268,7 @@ mod tests {
 
     /// Our codex file, with `edit` applied to the one entry under `Stop`.
     fn codex_with_our_stop_entry_edited(edit: impl FnOnce(&mut Value)) -> String {
-        let mut v: Value = serde_json::from_str(&merge_codex("{}", Path::new("/tmp/h.sock"))).unwrap();
+        let mut v: Value = serde_json::from_str(&merge_codex("{}", Path::new("/fixture/h.sock"))).unwrap();
         edit(&mut v["hooks"]["Stop"][0]);
         v.to_string()
     }
@@ -1283,7 +1283,7 @@ mod tests {
         let existing = codex_with_our_stop_entry_edited(|entry| {
             entry["hooks"].as_array_mut().unwrap().push(json!({ "type": "command", "command": "say done" }));
         });
-        let merged = merge_codex(&existing, Path::new("/tmp/h.sock"));
+        let merged = merge_codex(&existing, Path::new("/fixture/h.sock"));
         let stop = commands_under(&merged, "Stop");
         assert!(stop.iter().any(|c| c == "say done"), "the owner's command survives: {merged}");
         let ours = stop.iter().filter(|c| c.starts_with(&ours_prefix())).count();
@@ -1291,7 +1291,7 @@ mod tests {
         let before: Value = serde_json::from_str(&existing).unwrap();
         let after: Value = serde_json::from_str(&merged).unwrap();
         assert_eq!(after["hooks"]["Stop"], before["hooks"]["Stop"], "their entry is not altered at all");
-        assert_eq!(merged, merge_codex(&merged, Path::new("/tmp/h.sock")), "and a second merge changes nothing");
+        assert_eq!(merged, merge_codex(&merged, Path::new("/fixture/h.sock")), "and a second merge changes nothing");
     }
 
     /// m1: a key we never write on an entry (`timeout` here) makes it
@@ -1299,20 +1299,20 @@ mod tests {
     #[test]
     fn an_entry_of_ours_with_a_key_of_theirs_survives_a_merge() {
         let existing = codex_with_our_stop_entry_edited(|entry| entry["timeout"] = json!(5));
-        let merged = merge_codex(&existing, Path::new("/tmp/h.sock"));
+        let merged = merge_codex(&existing, Path::new("/fixture/h.sock"));
         let v: Value = serde_json::from_str(&merged).unwrap();
         let kept = v["hooks"]["Stop"].as_array().unwrap().iter().any(|e| e["timeout"] == json!(5));
         assert!(kept, "the entry carrying their key is still there: {merged}");
 
         let existing = codex_with_our_stop_entry_edited(|entry| entry["hooks"][0]["timeout"] = json!(5));
-        let merged = merge_codex(&existing, Path::new("/tmp/h.sock"));
+        let merged = merge_codex(&existing, Path::new("/fixture/h.sock"));
         let v: Value = serde_json::from_str(&merged).unwrap();
         let kept = v["hooks"]["Stop"].as_array().unwrap().iter().any(|e| e["hooks"][0]["timeout"] == json!(5));
         assert!(kept, "a key of theirs on the inner hook too: {merged}");
 
-        let mut cursor: Value = serde_json::from_str(&merge_cursor("{}", Path::new("/tmp/h.sock"))).unwrap();
+        let mut cursor: Value = serde_json::from_str(&merge_cursor("{}", Path::new("/fixture/h.sock"))).unwrap();
         cursor["hooks"]["stop"][0]["timeout"] = json!(5);
-        let merged = merge_cursor(&cursor.to_string(), Path::new("/tmp/h.sock"));
+        let merged = merge_cursor(&cursor.to_string(), Path::new("/fixture/h.sock"));
         let v: Value = serde_json::from_str(&merged).unwrap();
         let kept = v["hooks"]["stop"].as_array().unwrap().iter().any(|e| e["timeout"] == json!(5));
         assert!(kept, "and on cursor's flat entry: {merged}");
@@ -1326,15 +1326,15 @@ mod tests {
             let ours = entry["hooks"][0]["command"].as_str().unwrap().to_string();
             entry["hooks"][0]["command"] = json!(format!("{ours} && say done"));
         });
-        let merged = merge_codex(&existing, Path::new("/tmp/h.sock"));
+        let merged = merge_codex(&existing, Path::new("/fixture/h.sock"));
         let stop = commands_under(&merged, "Stop");
         assert!(stop.iter().any(|c| c.ends_with(" && say done")), "their command line survives: {merged}");
         assert_eq!(stop.len(), 1, "and ours isn't added beside it to run twice: {stop:?}");
 
-        let mut cursor: Value = serde_json::from_str(&merge_cursor("{}", Path::new("/tmp/h.sock"))).unwrap();
+        let mut cursor: Value = serde_json::from_str(&merge_cursor("{}", Path::new("/fixture/h.sock"))).unwrap();
         let ours = cursor["hooks"]["stop"][0]["command"].as_str().unwrap().to_string();
         cursor["hooks"]["stop"][0]["command"] = json!(format!("{ours}; say done"));
-        let merged = merge_cursor(&cursor.to_string(), Path::new("/tmp/h.sock"));
+        let merged = merge_cursor(&cursor.to_string(), Path::new("/fixture/h.sock"));
         let stop = commands_under(&merged, "stop");
         assert!(stop.iter().any(|c| c.ends_with("; say done")), "and on cursor's flat entry: {merged}");
         assert_eq!(stop.len(), 1, "with ours not added beside it: {stop:?}");
@@ -1346,9 +1346,9 @@ mod tests {
     /// it to fire into a binary that is gone.
     #[test]
     fn an_entry_of_ours_under_an_old_cli_path_is_replaced() {
-        let old = "'/Users/x/Downloads/Far Cooler.app/Contents/MacOS/farcooler' hook --agent codex --event Stop --socket '/tmp/h.sock'";
+        let old = "'/Users/x/Downloads/Far Cooler.app/Contents/MacOS/farcooler' hook --agent codex --event Stop --socket '/fixture/h.sock'";
         let existing = json!({ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": old } ] } ] } });
-        let merged = merge_codex(&existing.to_string(), Path::new("/tmp/h.sock"));
+        let merged = merge_codex(&existing.to_string(), Path::new("/fixture/h.sock"));
         let stop = commands_under(&merged, "Stop");
         assert_eq!(stop.len(), 1, "the old entry is replaced, not accompanied: {stop:?}");
         assert!(stop[0].starts_with(&ours_prefix()), "by one at this path: {stop:?}");
@@ -1365,7 +1365,7 @@ mod tests {
         let theirs = render_command("/Users/x/.local/bin/farcooler-preview", "codex", "Stop", &socket, false);
         let theirs = theirs.as_str();
         let existing = json!({ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": theirs } ] } ] } });
-        let merged = merge_codex(&existing.to_string(), Path::new("/tmp/h.sock"));
+        let merged = merge_codex(&existing.to_string(), Path::new("/fixture/h.sock"));
         let stop = commands_under(&merged, "Stop");
         assert_eq!(stop.len(), 2, "theirs and ours: {stop:?}");
         assert_eq!(stop[0], theirs, "theirs untouched");
@@ -1375,7 +1375,7 @@ mod tests {
     /// serde_json would keep the last copy and drop the first without a word.
     #[test]
     fn a_key_twice_in_one_object_is_not_read_at_all() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         assert!(parse_hooks_file(r#"{"a": 1, "b": {"c": [1, {"d": 2}]}}"#).is_some(), "plain JSON reads");
         assert!(parse_hooks_file(r#"{"a": 1, "a": 2}"#).is_none(), "at the top");
         assert!(parse_hooks_file(r#"{"hooks": {"Stop": [], "Stop": []}}"#).is_none(), "one level down");
@@ -1394,7 +1394,7 @@ mod tests {
     /// indentation and final newline.
     #[test]
     fn a_merge_that_changes_nothing_keeps_the_owners_text() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let ours: Value = serde_json::from_str(&merge_codex("{}", socket)).unwrap();
         let h = &ours["hooks"];
         let owners = format!(
@@ -1417,7 +1417,7 @@ mod tests {
     /// nothing is the worse failure.
     #[test]
     fn only_an_entry_that_really_runs_ours_stands_in_for_ours() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let ours = hook_command("codex", "Stop", socket, false);
         let stop_after = |entry: Value| {
             let existing = json!({ "hooks": { "Stop": [entry] } }).to_string();
@@ -1477,7 +1477,7 @@ mod tests {
     /// would run theirs first and sort their keys, for nothing.
     #[test]
     fn our_entry_ahead_of_theirs_stays_where_the_owner_put_it() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let ours: Value = serde_json::from_str(&merge_codex("{}", socket)).unwrap();
         let mut hooks = ours["hooks"].clone();
         let theirs = json!({ "hooks": [ { "type": "command", "command": "say theirs" } ] });
@@ -1515,7 +1515,7 @@ mod tests {
     /// it stays.
     #[test]
     fn a_gone_homes_entry_is_replaced_and_a_live_daemons_is_kept() {
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let home = tempfile::tempdir().unwrap();
         let other = home.path().join("h.sock");
         let both = merge_codex(&merge_codex("{}", &other), socket);
@@ -1537,7 +1537,7 @@ mod tests {
     /// that wrote them.
     fn registered(agent: farcooler_agent_hooks::Agent) -> Vec<(String, bool)> {
         use farcooler_agent_hooks::Agent;
-        let socket = Path::new("/tmp/h.sock");
+        let socket = Path::new("/fixture/h.sock");
         let file = match agent {
             Agent::Claude => claude_settings(socket),
             Agent::Codex => serde_json::from_str(&merge_codex("{}", socket)).expect("json"),
@@ -1557,7 +1557,7 @@ mod tests {
 
     #[test]
     fn claudes_permission_request_is_registered_as_a_gate() {
-        let settings = claude_settings(Path::new("/tmp/h.sock"));
+        let settings = claude_settings(Path::new("/fixture/h.sock"));
         let entry = &settings["hooks"]["PermissionRequest"][0];
         let command = entry["hooks"][0]["command"].as_str().expect("a PermissionRequest hook");
         assert!(command.contains("--agent claude --event PermissionRequest "), "{command}");
@@ -1582,7 +1582,7 @@ mod tests {
         /// the daemon does not depend on the CLI.
         const FIRST_CONTACT: std::time::Duration = std::time::Duration::from_millis(400);
         const HEADROOM: std::time::Duration = std::time::Duration::from_secs(5);
-        let settings = claude_settings(Path::new("/tmp/h.sock"));
+        let settings = claude_settings(Path::new("/fixture/h.sock"));
         let timeout = settings["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"]
             .as_u64()
             .expect("a gate carries a timeout");

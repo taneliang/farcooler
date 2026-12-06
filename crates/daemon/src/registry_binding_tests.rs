@@ -94,7 +94,7 @@ async fn terminal_with_session(session: Option<&str>) -> (crate::test_support::S
 #[tokio::test]
 async fn after_clear_the_new_sessions_hook_finds_its_pane_and_the_row_follows() {
     let (_dir, svc, term) = terminal_with_session(Some("before-clear")).await;
-    let config = Config::new("rebind", "after-clear", "/tmp");
+    let config = Config::new("rebind", "after-clear", "/fixture");
     let registry = config.registry(true, "/dev/null");
     let snapshot = RuntimeSnapshot::healthy(vec![pane(term, "%7", "/dev/null")]);
     assert_eq!(bind_pane(&registry, &svc.store, &snapshot, "after-clear"), Some(term));
@@ -105,7 +105,7 @@ async fn after_clear_the_new_sessions_hook_finds_its_pane_and_the_row_follows() 
 #[tokio::test]
 async fn a_hand_started_claude_binds_by_the_registry_rather_than_by_guessing() {
     let (_dir, svc, term) = terminal_with_session(None).await;
-    let config = Config::new("hand", "typed-by-hand", "/tmp");
+    let config = Config::new("hand", "typed-by-hand", "/fixture");
     let registry = config.registry(true, "/dev/null");
     let snapshot = RuntimeSnapshot::healthy(vec![pane(term, "%7", "/dev/null")]);
     assert_eq!(bind_pane(&registry, &svc.store, &snapshot, "typed-by-hand"), Some(term));
@@ -114,7 +114,7 @@ async fn a_hand_started_claude_binds_by_the_registry_rather_than_by_guessing() {
 #[tokio::test]
 async fn the_same_pane_id_on_another_terminal_device_is_another_server() {
     let (_dir, svc, term) = terminal_with_session(Some("before")).await;
-    let config = Config::new("tty", "after", "/tmp");
+    let config = Config::new("tty", "after", "/fixture");
     let registry = config.registry(true, "/dev/null");
     let snapshot = RuntimeSnapshot::healthy(vec![pane(term, "%7", "/dev/zero")]);
     assert_eq!(bind_pane(&registry, &svc.store, &snapshot, "after"), None);
@@ -124,7 +124,7 @@ async fn the_same_pane_id_on_another_terminal_device_is_another_server() {
 #[tokio::test]
 async fn a_stale_registry_file_binds_nothing() {
     let (_dir, svc, term) = terminal_with_session(Some("before")).await;
-    let config = Config::new("stale", "after", "/tmp");
+    let config = Config::new("stale", "after", "/fixture");
     let registry = config.registry(false, "/dev/null");
     let snapshot = RuntimeSnapshot::healthy(vec![pane(term, "%7", "/dev/null")]);
     assert_eq!(bind_pane(&registry, &svc.store, &snapshot, "after"), None);
@@ -136,7 +136,7 @@ async fn a_chat_pane_is_never_bound() {
     let (_dir, svc, term) = terminal_with_session(Some("before")).await;
     let row = svc.store.get_terminal(term).unwrap();
     svc.store.set_pane_mode(term, row.resource_version, PaneMode::Agent, None, false).unwrap();
-    let config = Config::new("chat", "after", "/tmp");
+    let config = Config::new("chat", "after", "/fixture");
     let registry = config.registry(true, "/dev/null");
     let snapshot = RuntimeSnapshot::healthy(vec![pane(term, "%7", "/dev/null")]);
     assert_eq!(bind_pane(&registry, &svc.store, &snapshot, "after"), None);
@@ -144,7 +144,7 @@ async fn a_chat_pane_is_never_bound() {
 
 #[test]
 fn the_log_comes_from_the_registry_when_it_answers() {
-    let config = Config::new("log", "s-1", "/tmp/fc-t/proj");
+    let config = Config::new("log", "s-1", "/fixture/fc-t/proj");
     let registry = config.registry(true, "/dev/null");
     assert_eq!(registered_log(&registry, Some("claude"), Some(4242), "/x"), None, "no transcript yet");
     let project = config.0.join("projects/-tmp-fc-t-proj");
@@ -163,7 +163,7 @@ fn the_log_comes_from_the_registry_when_it_answers() {
 async fn a_hook_from_an_unnamed_session_routes_through_the_registry() {
     use farcooler_agent_hooks::{Agent, facts::Facts};
     let (_dir, svc, term) = terminal_with_session(Some("before-clear")).await;
-    let config = Config::new("ingress", "after-clear", "/tmp");
+    let config = Config::new("ingress", "after-clear", "/fixture");
     let registry: &'static Registry = Box::leak(Box::new(config.registry(true, "/dev/null")));
     let inventory = farcooler_core::inventory::FakeInventory { snapshot: RuntimeSnapshot::healthy(vec![pane(term, "%7", "/dev/null")]) };
     let ingress = crate::hook_ingress::HookIngress::new(svc.store.clone(), std::sync::Arc::new(inventory), Default::default())

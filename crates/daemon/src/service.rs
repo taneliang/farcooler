@@ -5211,7 +5211,7 @@ mod tests {
     fn macos_really_does_hand_the_guard_a_private_path() {
         assert_eq!(Path::new("/etc").canonicalize().unwrap(), Path::new("/private/etc"));
         assert_eq!(Path::new("/var").canonicalize().unwrap(), Path::new("/private/var"));
-        assert_eq!(Path::new("/tmp").canonicalize().unwrap(), Path::new("/private/tmp"));
+        assert_eq!(Path::new("/tmp").canonicalize().unwrap(), Path::new("/private/tmp")); // tmp-exempt: pins how macOS spells it
     }
 
     /// A temp directory stays addable, on both platforms.
@@ -5281,11 +5281,11 @@ mod tests {
         let worktree = farcooler_core::scratch::dir("wt");
         let root = service
             .store
-            .create_repository_root(service.host_id, "/tmp/worktree-search-root", now_millis())
+            .create_repository_root(service.host_id, "/fixture/worktree-search-root", now_millis())
             .unwrap();
         let repo = service
             .store
-            .create_repository(service.host_id, root.id, "repo", "/tmp/worktree-search-root/.git", "")
+            .create_repository(service.host_id, root.id, "repo", "/fixture/worktree-search-root/.git", "")
             .unwrap();
         service
             .store
@@ -5526,7 +5526,7 @@ mod refusal_tests {
     use super::agent_stub::{PROGRAM, Refusal, real_agent_in};
     use super::refusal;
 
-    const STAND_IN: &str = "/tmp/fc-x/stand-in/claude";
+    const STAND_IN: &str = "/fixture/fc-x/stand-in/claude";
 
     /// A real name past a separator is refused, whatever vouched for the
     /// launch before it.
@@ -5568,7 +5568,7 @@ mod refusal_tests {
             Some(Refusal::PastASeparator("codex"))
         ));
         assert!(matches!(
-            real_agent_in(&format!("sh -c '{STAND_IN} codex'"), Some("/tmp/other/claude")),
+            real_agent_in(&format!("sh -c '{STAND_IN} codex'"), Some("/fixture/other/claude")),
             Some(Refusal::Unstubbed("claude"))
         ));
     }
@@ -5753,7 +5753,7 @@ mod preset_tests {
         let command = preset_command_with_hooks(
             "claude",
             Some(SESSION),
-            &settings_only(Path::new("/tmp/fc/hooks.json")),
+            &settings_only(Path::new("/fixture/fc/hooks.json")),
         );
         assert!(command.contains("--settings"), "a launched pane reports what it is doing: {command}");
         assert!(
@@ -5766,10 +5766,10 @@ mod preset_tests {
     #[test]
     fn the_settings_path_is_quoted_like_every_other_interpolation_here() {
         let command =
-            preset_command_with_hooks("claude", None, &settings_only(Path::new("/tmp/My Runner/hooks.json")));
+            preset_command_with_hooks("claude", None, &settings_only(Path::new("/fixture/My Runner/hooks.json")));
         assert!(
-            command.contains("'/tmp/My Runner/hooks.json'")
-                || command.contains("\"/tmp/My Runner/hooks.json\""),
+            command.contains("'/fixture/My Runner/hooks.json'")
+                || command.contains("\"/fixture/My Runner/hooks.json\""),
             "tmux hands this to a shell: {command}"
         );
     }
@@ -5807,7 +5807,7 @@ mod preset_tests {
     #[test]
     fn no_other_agent_is_handed_claudes_settings_flag() {
         for preset in ["codex", "cursor", "shell", "aider", "claude-ish"] {
-            let with = preset_command_with_hooks(preset, None, &settings_only(Path::new("/tmp/fc/h.json")));
+            let with = preset_command_with_hooks(preset, None, &settings_only(Path::new("/fixture/fc/h.json")));
             assert!(!with.contains("--settings"), "{preset}: {with}");
             assert_eq!(with, preset_command_with_hooks(preset, None, &LaunchExtras::NONE), "{preset}: {with}");
         }
@@ -5830,7 +5830,7 @@ mod preset_tests {
     fn the_settings_path_survives_both_shells_as_one_argument() {
         // Real names: runs the builder's command through a shell with the agent swapped for printf; nothing reaches tmux.
         let _real = crate::service::test_agent::real_names();
-        let path = "/tmp/My Runner/hooks.json";
+        let path = "/fixture/My Runner/hooks.json";
         let command = preset_command_with_hooks("claude", None, &settings_only(Path::new(path)));
 
         // The login shell is whatever this machine's user has; `sh` is enough
@@ -5885,7 +5885,7 @@ mod preset_tests {
     #[cfg(unix)]
     #[test]
     fn a_claude_launch_carries_the_plugin_dir_as_one_argument() {
-        let (s, p) = ("/tmp/My Runner/hooks.json", "/tmp/My Runner/claude-plugin");
+        let (s, p) = ("/fixture/My Runner/hooks.json", "/fixture/My Runner/claude-plugin");
         let extras = LaunchExtras { settings: Some(s.into()), plugin_dir: Some(p.into()), ..LaunchExtras::NONE };
         let command = preset_command_with_hooks("claude", None, &extras);
         assert_eq!(claude_argv_through_both_shells(&command), format!(",--settings,{s},--plugin-dir,{p}"));
@@ -5898,8 +5898,8 @@ mod preset_tests {
     #[test]
     fn only_claude_and_cursor_are_handed_a_plugin_dir() {
         let extras = LaunchExtras {
-            settings: Some("/tmp/fc/h.json".into()),
-            plugin_dir: Some("/tmp/fc/farcooler-plugin".into()),
+            settings: Some("/fixture/fc/h.json".into()),
+            plugin_dir: Some("/fixture/fc/farcooler-plugin".into()),
             ..LaunchExtras::NONE
         };
         let sid = "018f5b2c-0000-7000-8000-00000000000e";
@@ -5930,8 +5930,8 @@ mod preset_tests {
     #[cfg(unix)]
     #[test]
     fn a_cursor_launch_carries_the_plugin_dir_as_one_argument() {
-        let p = "/tmp/My Runner/farcooler-plugin";
-        let extras = LaunchExtras { settings: Some("/tmp/My Runner/h.json".into()), plugin_dir: Some(p.into()), ..LaunchExtras::NONE };
+        let p = "/fixture/My Runner/farcooler-plugin";
+        let extras = LaunchExtras { settings: Some("/fixture/My Runner/h.json".into()), plugin_dir: Some(p.into()), ..LaunchExtras::NONE };
         let command = preset_command_with_hooks("cursor:auto", None, &extras);
         assert_eq!(argv_through_both_shells(&command, "cursor-agent"), format!(",--model,auto,--plugin-dir,{p}"));
     }
@@ -6034,7 +6034,7 @@ mod preset_tests {
         for original in [
             "/Users/e/My Projects/app",
             "it's",
-            "/tmp/a'; rm -rf /; echo '",
+            "/fixture/a'; rm -rf /; echo '",
             "$HOME/`whoami`",
             "a\"b",
             "back\\slash",
@@ -7765,15 +7765,15 @@ mod remove_root_tests {
         let service = Service::open_in(dir).await.unwrap();
         let root = service
             .store
-            .create_repository_root(service.host_id, "/tmp/remove-root-tests", now_millis())
+            .create_repository_root(service.host_id, "/fixture/remove-root-tests", now_millis())
             .unwrap();
         let repository = service
             .store
-            .create_repository(service.host_id, root.id, "repo", "/tmp/remove-root-tests/.git", "")
+            .create_repository(service.host_id, root.id, "repo", "/fixture/remove-root-tests/.git", "")
             .unwrap();
         let worktree = service
             .store
-            .create_worktree(repository.id, "main", "/tmp/remove-root-tests", true)
+            .create_worktree(repository.id, "main", "/fixture/remove-root-tests", true)
             .unwrap();
         (service, root, worktree)
     }
@@ -8184,15 +8184,15 @@ mod hook_wiring_tests {
         let service = Service::open_in(dir.path().to_path_buf()).await.unwrap();
         let root = service
             .store
-            .create_repository_root(service.host_id, "/tmp/hook-wiring-tests", now_millis())
+            .create_repository_root(service.host_id, "/fixture/hook-wiring-tests", now_millis())
             .unwrap();
         let repository = service
             .store
-            .create_repository(service.host_id, root.id, "repo", "/tmp/hook-wiring-tests/.git", "")
+            .create_repository(service.host_id, root.id, "repo", "/fixture/hook-wiring-tests/.git", "")
             .unwrap();
         let worktree = service
             .store
-            .create_worktree(repository.id, "main", "/tmp/hook-wiring-tests", true)
+            .create_worktree(repository.id, "main", "/fixture/hook-wiring-tests", true)
             .unwrap();
         let term = service
             .store
@@ -8518,15 +8518,15 @@ mod hook_wiring_tests {
         let service = Service::open_in(dir.path().to_path_buf()).await.unwrap();
         let root = service
             .store
-            .create_repository_root(service.host_id, "/tmp/codex-transcript-tests", now_millis())
+            .create_repository_root(service.host_id, "/fixture/codex-transcript-tests", now_millis())
             .unwrap();
         let repository = service
             .store
-            .create_repository(service.host_id, root.id, "repo", "/tmp/codex-transcript-tests/.git", "")
+            .create_repository(service.host_id, root.id, "repo", "/fixture/codex-transcript-tests/.git", "")
             .unwrap();
         let worktree = service
             .store
-            .create_worktree(repository.id, "main", "/tmp/codex-transcript-tests", true)
+            .create_worktree(repository.id, "main", "/fixture/codex-transcript-tests", true)
             .unwrap();
         let term = service
             .store
@@ -8686,15 +8686,15 @@ mod hook_wiring_tests {
         let service = Service::open_in(dir.path().to_path_buf()).await.unwrap();
         let root = service
             .store
-            .create_repository_root(service.host_id, "/tmp/cursor-transcript-tests", now_millis())
+            .create_repository_root(service.host_id, "/fixture/cursor-transcript-tests", now_millis())
             .unwrap();
         let repository = service
             .store
-            .create_repository(service.host_id, root.id, "repo", "/tmp/cursor-transcript-tests/.git", "")
+            .create_repository(service.host_id, root.id, "repo", "/fixture/cursor-transcript-tests/.git", "")
             .unwrap();
         let worktree = service
             .store
-            .create_worktree(repository.id, "main", "/tmp/cursor-transcript-tests", true)
+            .create_worktree(repository.id, "main", "/fixture/cursor-transcript-tests", true)
             .unwrap();
         let term = service
             .store
@@ -8859,7 +8859,7 @@ mod hook_file_tests {
     #[tokio::test]
     async fn a_new_worktree_gets_the_two_files_codex_and_cursor_read() {
         let worktree = scratch("fresh");
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         let codex = std::fs::read_to_string(worktree.join(".codex/hooks.json"))
             .expect("codex hooks.json is written at the path codex reads");
@@ -8871,14 +8871,14 @@ mod hook_file_tests {
         assert!(
             codex_v["hooks"]["SessionStart"][0]["hooks"][0]["command"]
                 .as_str()
-                .is_some_and(|c| c.contains("--agent codex") && c.contains("/tmp/h.sock")),
+                .is_some_and(|c| c.contains("--agent codex") && c.contains("/fixture/h.sock")),
             "codex's nested shape, naming this daemon's socket: {codex}"
         );
         let cursor_v: serde_json::Value = serde_json::from_str(&cursor).expect("cursor json");
         assert!(
             cursor_v["hooks"]["sessionStart"][0]["command"]
                 .as_str()
-                .is_some_and(|c| c.contains("--agent cursor") && c.contains("/tmp/h.sock")),
+                .is_some_and(|c| c.contains("--agent cursor") && c.contains("/fixture/h.sock")),
             "cursor's flat shape and its own event names: {cursor}"
         );
 
@@ -8898,7 +8898,7 @@ mod hook_file_tests {
         let theirs = "{ \"hooks\": { \"SessionStart\": [ oops this is not json";
         std::fs::write(&path, theirs).unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
@@ -8922,7 +8922,7 @@ mod hook_file_tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "[1, 2, 3]").unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[1, 2, 3]");
 
@@ -8940,7 +8940,7 @@ mod hook_file_tests {
         )
         .unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         let after = std::fs::read_to_string(&path).unwrap();
         assert!(after.contains("herdr-agent-state.sh"), "their hook survives: {after}");
@@ -8958,7 +8958,7 @@ mod hook_file_tests {
         let worktree = scratch("blocked");
         std::fs::write(worktree.join(".cursor"), "a file, not a directory").unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         assert_eq!(
             std::fs::read_to_string(worktree.join(".cursor")).unwrap(),
@@ -8982,7 +8982,7 @@ mod hook_file_tests {
         let elsewhere = scratch("elsewhere");
         std::os::unix::fs::symlink(&elsewhere, worktree.join(".codex")).unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         assert!(!elsewhere.join("hooks.json").exists(), "written through the link");
         assert!(worktree.join(".cursor/hooks.json").exists(), "cursor, with no link in the way, is installed");
@@ -9150,7 +9150,7 @@ mod hook_file_tests {
         let hung = hung_git_in(&worktree);
         let budget = short_git_timeout();
         let started = std::time::Instant::now();
-        with_git_as(hung, install_project_hooks(&worktree, Path::new("/tmp/h.sock"))).await;
+        with_git_as(hung, install_project_hooks(&worktree, Path::new("/fixture/h.sock"))).await;
         let took = started.elapsed();
         assert!(took >= budget, "the stand-in never ran, so nothing was timed: {took:?}");
         assert!(took < budget * 9 / 5, "both files' gits shared one budget: {took:?}");
@@ -9191,7 +9191,7 @@ mod hook_file_tests {
         let ours = worktree.join(crate::hook_install::CODEX_HOOKS);
         std::fs::hard_link(&other, &ours).unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         assert_eq!(std::fs::read_to_string(&other).unwrap(), "{}\n", "the other name's file is unchanged");
         assert_eq!(std::fs::read_to_string(&ours).unwrap(), "{}\n", "and so is this one");
@@ -9311,7 +9311,7 @@ mod hook_file_tests {
         std::fs::create_dir_all(worktree.join(".codex")).unwrap();
         std::fs::write(worktree.join(crate::hook_install::CODEX_HOOKS), owners).unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         assert_eq!(std::fs::read_to_string(worktree.join(crate::hook_install::CODEX_HOOKS)).unwrap(), owners);
         let _ = std::fs::remove_dir_all(&worktree);
@@ -9323,7 +9323,7 @@ mod hook_file_tests {
     #[tokio::test]
     async fn a_hooks_file_already_holding_ours_in_the_owners_format_is_not_rewritten() {
         let worktree = scratch("owners-format");
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
         let path = worktree.join(crate::hook_install::CODEX_HOOKS);
         let ours: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let hooks = &ours["hooks"];
@@ -9334,7 +9334,7 @@ mod hook_file_tests {
         );
         std::fs::write(&path, &owners).unwrap();
 
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), owners, "left exactly as the owner keeps it");
         let _ = std::fs::remove_dir_all(&worktree);
@@ -9347,9 +9347,9 @@ mod hook_file_tests {
     #[tokio::test]
     async fn installing_twice_leaves_one_copy() {
         let worktree = scratch("twice");
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
         let once = std::fs::read_to_string(worktree.join(".codex/hooks.json")).unwrap();
-        install_project_hooks(&worktree, Path::new("/tmp/h.sock")).await;
+        install_project_hooks(&worktree, Path::new("/fixture/h.sock")).await;
         let twice = std::fs::read_to_string(worktree.join(".codex/hooks.json")).unwrap();
         assert_eq!(once, twice, "installing is idempotent through the caller too");
 
@@ -9572,11 +9572,11 @@ mod hook_file_tests {
             "claude",
             "018f5b2c-0000-7000-8000-00000000000b",
             true,
-            &settings_only(Path::new("/tmp/fc/hooks.json")),
+            &settings_only(Path::new("/fixture/fc/hooks.json")),
         );
         assert!(command.contains("--resume"), "it is still a resume: {command}");
         assert!(command.contains("--settings"), "and it still reports itself: {command}");
-        assert!(command.contains("'/tmp/fc/hooks.json'"), "quoted, as everywhere else: {command}");
+        assert!(command.contains("'/fixture/fc/hooks.json'"), "quoted, as everywhere else: {command}");
     }
 
     #[test]
@@ -9584,7 +9584,7 @@ mod hook_file_tests {
         // The other half of the claude branch: a session with nothing on disk
         // behind it starts fresh, and a fresh start is a launch like any other.
         let command =
-            terminal_mode_command("claude:opus", "", false, &settings_only(Path::new("/tmp/fc/hooks.json")));
+            terminal_mode_command("claude:opus", "", false, &settings_only(Path::new("/fixture/fc/hooks.json")));
         assert!(!command.contains("--resume"), "nothing to resume: {command}");
         assert!(command.contains("--model opus"), "the model survives: {command}");
         assert!(command.contains("--settings"), "and so does the live view: {command}");
@@ -9601,7 +9601,7 @@ mod hook_file_tests {
                 "codex",
                 "018f5b2c-0000-7000-8000-00000000000c",
                 resumable,
-                &settings_only(Path::new("/tmp/fc/hooks.json")),
+                &settings_only(Path::new("/fixture/fc/hooks.json")),
             );
             assert!(!command.contains("--settings"), "resumable={resumable}: {command}");
         }
@@ -9616,7 +9616,7 @@ mod hook_file_tests {
     fn the_resumed_settings_path_survives_both_shells_too() {
         // Real names: runs the builder's command through a shell with the agent swapped for printf; nothing reaches tmux.
         let _real = crate::service::test_agent::real_names();
-        let path = "/tmp/My Runner/hooks.json";
+        let path = "/fixture/My Runner/hooks.json";
         let sid = "018f5b2c-0000-7000-8000-00000000000d";
         let command = terminal_mode_command("claude", sid, true, &settings_only(Path::new(path)));
         let prefix = format!("{} -ilc", farcooler_core::shell::login_shell());
@@ -9642,7 +9642,7 @@ mod hook_file_tests {
     #[cfg(unix)]
     #[test]
     fn a_resumed_claude_keeps_the_plugin_dir() {
-        let (s, p) = ("/tmp/My Runner/hooks.json", "/tmp/My Runner/claude-plugin");
+        let (s, p) = ("/fixture/My Runner/hooks.json", "/fixture/My Runner/claude-plugin");
         let sid = "018f5b2c-0000-7000-8000-00000000000f";
         let extras = LaunchExtras { settings: Some(s.into()), plugin_dir: Some(p.into()), ..LaunchExtras::NONE };
         let command = terminal_mode_command("claude", sid, true, &extras);
@@ -10985,7 +10985,7 @@ mod launch_prompt_tests {
     /// shell a pane can be parsed by, space and quote included.
     #[test]
     fn an_orchestrators_charter_path_survives_every_shell() {
-        let charter = PathBuf::from("/tmp/My Runner/it's/workspaces/x/charter.md");
+        let charter = PathBuf::from("/fixture/My Runner/it's/workspaces/x/charter.md");
         let workspace = PaneWorkspace { id: Uuid::now_v7(), charter: Some(charter.clone()), env: Vec::new() };
         let command =
             with_pane_env(Uuid::now_v7(), None, "claude", None, Some(&workspace), "printenv FARCOOLER_CHARTER".into());

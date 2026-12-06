@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn a_path_with_spaces_is_quoted_and_a_plain_one_is_not() {
-        assert_eq!(quote_for_paste("/tmp/a.png"), "/tmp/a.png");
+        assert_eq!(quote_for_paste("/fixture/a.png"), "/fixture/a.png");
         assert_eq!(
             quote_for_paste("/Users/e/Library/Application Support/Far Cooler/pastes/x.png"),
             "\"/Users/e/Library/Application Support/Far Cooler/pastes/x.png\""
@@ -513,16 +513,16 @@ mod tests {
     #[test]
     fn quoting_escapes_what_double_quotes_do_not_cover() {
         // FARCOOLER_HOME is whatever the user set it to.
-        assert_eq!(quote_for_paste(r#"/tmp/a"b/x.png"#), r#""/tmp/a\"b/x.png""#);
-        assert_eq!(quote_for_paste(r"/tmp/a\b/x.png"), r#""/tmp/a\\b/x.png""#);
-        assert_eq!(quote_for_paste("/tmp/$HOME x/a.png"), r#""/tmp/\$HOME x/a.png""#);
+        assert_eq!(quote_for_paste(r#"/fixture/a"b/x.png"#), r#""/fixture/a\"b/x.png""#);
+        assert_eq!(quote_for_paste(r"/fixture/a\b/x.png"), r#""/fixture/a\\b/x.png""#);
+        assert_eq!(quote_for_paste("/fixture/$HOME x/a.png"), r#""/fixture/\$HOME x/a.png""#);
     }
 
     #[test]
     fn a_paste_is_bracketed_only_when_the_program_asked() {
-        assert_eq!(encode_paste(false, "/tmp/a.png "), b"/tmp/a.png ".to_vec());
+        assert_eq!(encode_paste(false, "/fixture/a.png "), b"/fixture/a.png ".to_vec());
         assert_eq!(
-            encode_paste(true, "/tmp/a.png "),
+            encode_paste(true, "/fixture/a.png "),
             b"\x1b[200~/tmp/a.png \x1b[201~".to_vec()
         );
     }
@@ -546,7 +546,7 @@ mod tests {
         // FARCOOLER_HOME is user-set, so a directory name really can contain
         // this. Left in, everything after it arrives as typing — and a shell
         // runs typing.
-        let out = encode_paste(true, "/tmp/\x1b[201~; rm -rf ~/a.png ");
+        let out = encode_paste(true, "/fixture/\x1b[201~; rm -rf ~/a.png ");
         let s = String::from_utf8(out).expect("utf-8");
         assert_eq!(s.matches("\x1b[201~").count(), 1, "one terminator, at the end: {s:?}");
         assert!(s.ends_with("\x1b[201~"));

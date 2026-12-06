@@ -6,7 +6,7 @@ use farcooler_daemon::{rpc::RpcFactory, service::Service, watch::Watcher,
 use farcooler_protocol::v1::Scope;
 use farcooler_transport::{Peer, HandshakeConfig, UnixListenerServer};
 struct Harness {
-    _dir: tempfile::TempDir, socket: std::path::PathBuf, workspace: Uuid, service: Arc<Service>,
+    _dir: farcooler_core::scratch::Scratch, socket: std::path::PathBuf, workspace: Uuid, service: Arc<Service>,
     scope: Arc<AtomicI32>, server: tokio::task::JoinHandle<()>, worker: tokio::task::JoinHandle<()>,
     stop: tokio::sync::watch::Sender<bool>,
 }
@@ -17,7 +17,7 @@ async fn start_seeded(seed: impl FnOnce(&std::path::Path, Uuid)) -> Harness {
 }
 
 async fn start_with_service(seed: impl FnOnce(&std::path::Path, Uuid, &Service)) -> Harness {
-    let dir=tempfile::Builder::new().prefix("wf927").tempdir_in("/tmp").unwrap();
+    let dir=farcooler_core::scratch::short("wf927");
     let mut runtime=Runtime::create(&dir.path().join("runtime")).await.unwrap();
     let handle=runtime.command_handle(&runtime.controller()).unwrap();
     let (stop,rx)=tokio::sync::watch::channel(false);

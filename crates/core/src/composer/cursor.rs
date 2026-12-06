@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn a_draft_with_dim_or_blank_first_cells_is_still_content() {
         let paste = |n: u32| format!("\x1b[2m\x1b[36m[Pasted text #{n} +1 lines]\x1b[0m");
-        let screen = |rows: &str| format!("  Cursor Agent\n\n{rows}\n\n  Auto\n  /tmp/x\n");
+        let screen = |rows: &str| format!("  Cursor Agent\n\n{rows}\n\n  Auto\n  /fixture/x\n");
         let two = screen(&format!("  → {} {}", paste(1), paste(2)));
         assert_eq!(read("cursor", &two), Composer::Holds("[Pasted text #1 +1 lines] [Pasted text #2 +1 lines]".into()));
         let under = screen(&format!("  → {}\n    and fix this", paste(1)));

@@ -12,8 +12,8 @@ async fn git(repo: &Path, args: &[&str]) -> Result<String, std::io::Error> {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     Ok(String::from_utf8(output.stdout).unwrap().trim().into())
 }
-async fn configured(review: bool, mode: &str) -> (tempfile::TempDir, CodingConfig) {
-    let dir = tempfile::Builder::new().prefix("w931").tempdir_in("/tmp").unwrap();
+async fn configured(review: bool, mode: &str) -> (farcooler_core::scratch::Scratch, CodingConfig) {
+    let dir = farcooler_core::scratch::short("w931");
     let repo = dir.path().join("selected"); std::fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "--quiet"]).await.unwrap();
     git(&repo, &["-c", "user.name=Test", "-c", "user.email=test@localhost",
@@ -214,7 +214,7 @@ async fn workflow_service_ordinary_socket_config_pins_rework_restart_and_offline
 #[tokio::test]
 async fn workflow_service_no_git_bootstrap_shutdown_and_recovery() {
     if person_terminal("workflow_service_no_git_bootstrap_shutdown_and_recovery").await { return; }
-    let dir=tempfile::Builder::new().prefix("w931").tempdir_in("/tmp").unwrap();
+    let dir=farcooler_core::scratch::short("w931");
     let host=Host::open(dir.path()).await;let workspace=host.workspace;let mut link=host.connect().await;
     let definition=Definition::tracker("owner");let pin=definition.pin();
     accepted(&call(&mut link,workspace,Action::Publish { reason:None, notifications:None,mutation:mutation("p",0,1),expected_pin:None,definition,adapter:None}).await);

@@ -242,17 +242,17 @@ mod tests {
 
     #[test]
     fn the_silent_socket_is_the_one_tmux_names() {
-        let gone = silent_socket("error connecting to /private/tmp/tmux-502/farcooler-01a1 (No such file or directory)\n");
-        assert_eq!(gone, Some(PathBuf::from("/private/tmp/tmux-502/farcooler-01a1")));
-        let left = silent_socket("no server running on /private/tmp/tmux-502/farcooler-01a1\n").expect("left behind");
-        assert_eq!(left, PathBuf::from("/private/tmp/tmux-502/farcooler-01a1"));
-        let refused = silent_socket("error connecting to /tmp/tmux-1/x (Connection refused)\n").expect("refused");
-        assert_eq!(refused, PathBuf::from("/tmp/tmux-1/x"));
+        let gone = silent_socket("error connecting to /private/fixture/tmux-502/farcooler-01a1 (No such file or directory)\n");
+        assert_eq!(gone, Some(PathBuf::from("/private/fixture/tmux-502/farcooler-01a1")));
+        let left = silent_socket("no server running on /private/fixture/tmux-502/farcooler-01a1\n").expect("left behind");
+        assert_eq!(left, PathBuf::from("/private/fixture/tmux-502/farcooler-01a1"));
+        let refused = silent_socket("error connecting to /fixture/tmux-1/x (Connection refused)\n").expect("refused");
+        assert_eq!(refused, PathBuf::from("/fixture/tmux-1/x"));
     }
 
     #[test]
     fn any_other_failure_is_not_a_silent_socket() {
-        assert_eq!(silent_socket("error connecting to /tmp/tmux-1/x (Permission denied)\n"), None);
+        assert_eq!(silent_socket("error connecting to /fixture/tmux-1/x (Permission denied)\n"), None);
         assert_eq!(silent_socket("error connecting to relative (No such file or directory)"), None);
         assert_eq!(silent_socket("unknown command: list-pane\n"), None);
         assert_eq!(silent_socket(""), None);
@@ -297,7 +297,7 @@ mod tests {
     }
 
     fn sock() -> PathBuf {
-        PathBuf::from("/tmp/tmux-1/x")
+        PathBuf::from("/fixture/tmux-1/x")
     }
 
     /// A failure is believed only the second time, on a file that held still:

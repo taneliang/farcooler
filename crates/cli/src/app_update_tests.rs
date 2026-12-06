@@ -28,15 +28,15 @@ fn latest(build: &str) -> serde_json::Value {
 /// gets the next script in `scripts`, a line at a time, then the fake
 /// hangs up — as the real app does when it quits to install.
 struct FakeApp {
-    _dir: tempfile::TempDir,
+    _dir: farcooler_core::scratch::Scratch,
     socket: PathBuf,
     requests: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
 }
 
 impl FakeApp {
     fn start(scripts: Vec<Vec<serde_json::Value>>) -> FakeApp {
-        // Under /tmp: the default temp directory is too long for a socket.
-        let dir = tempfile::Builder::new().prefix("fc-app").tempdir_in("/tmp").unwrap();
+        // A short directory: a socket path has little room.
+        let dir = farcooler_core::scratch::short("fc-app");
         let socket = dir.path().join("app.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -287,7 +287,7 @@ async fn an_update_drains_a_legacy_check_and_fences_admission_through_runner_rep
 async fn an_app_update_keeps_landings_queued_until_the_app_answers() {
     use std::os::fd::AsRawFd;
 
-    let dir = tempfile::Builder::new().prefix("fc-app").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("fc-app");
     let socket = dir.path().join("app.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     let names = canary();

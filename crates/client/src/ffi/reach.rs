@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn a_socket_names_the_local_runner_and_nothing_else_does() {
-        assert_eq!(socket_of(r#"{"socket":"/tmp/fc/farcoolerd.sock"}"#).as_deref(), Some("/tmp/fc/farcoolerd.sock"));
+        assert_eq!(socket_of(r#"{"socket":"/fixture/fc/farcoolerd.sock"}"#).as_deref(), Some("/fixture/fc/farcoolerd.sock"));
         assert_eq!(socket_of(r#"{"socket":""}"#), None);
         assert_eq!(socket_of(r#"{"host":"box","user":"me"}"#), None);
     }
@@ -79,8 +79,8 @@ mod tests {
     #[tokio::test]
     async fn a_socket_beside_a_host_or_a_token_or_relative_is_refused() {
         for config in [
-            r#"{"socket":"/tmp/fc/farcoolerd.sock","host":"box"}"#,
-            r#"{"socket":"/tmp/fc/farcoolerd.sock","token":"tc-x"}"#,
+            r#"{"socket":"/fixture/fc/farcoolerd.sock","host":"box"}"#,
+            r#"{"socket":"/fixture/fc/farcoolerd.sock","token":"tc-x"}"#,
             r#"{"socket":"farcoolerd.sock"}"#,
         ] {
             let failure = open(config).await.err().expect(config);

@@ -44,7 +44,7 @@ impl Drop for Waiter {
 
 #[test]
 fn a_builder_that_exits_while_its_waiter_is_blocked_finishes() {
-    let dir = tempfile::Builder::new().prefix("w").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("w");
     let root = dir.path().join("mailbox");
     std::fs::create_dir_all(&root).unwrap();
     let mailbox = Mailbox::of_session(&root, SESSION).unwrap();

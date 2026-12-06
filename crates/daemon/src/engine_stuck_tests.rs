@@ -35,7 +35,7 @@ impl Pane {
         std::fs::write(&file, screen).unwrap();
         let tmux = TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
         let window = tmux
-            .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/tmp", &format!("sh -c \"cat '{}'; sleep 600\"", file.display()))
+            .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", &format!("sh -c \"cat '{}'; sleep 600\"", file.display()))
             .await
             .expect("a window");
         Self { tmux, id: window.pane_id, dir }

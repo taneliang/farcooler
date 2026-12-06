@@ -893,7 +893,7 @@ async fn workflow_coding_codex_runs_on_the_runners_hooks_file_with_none_in_the_r
     let refused = |harness| { let mut c = config.clone(); c.harness = harness; c.validate().unwrap_err() };
     assert!(matches!(refused(native(None, Some(committed.clone()))), Error::Refused("codex hooks inside the repository")));
     assert!(matches!(refused(native(Some(committed), Some(hooks.clone()))), Error::Refused("two codex hooks files")));
-    let elsewhere = pinned(&dir.path().join("elsewhere.json"), &serde_json::to_string_pretty(&crate::hook_install::native_codex_hooks(Path::new("/tmp/other.sock"))).unwrap());
+    let elsewhere = pinned(&dir.path().join("elsewhere.json"), &serde_json::to_string_pretty(&crate::hook_install::native_codex_hooks(Path::new("/fixture/other.sock"))).unwrap());
     let mut foreign = config.clone(); foreign.harness = native(None, Some(elsewhere));
     assert!(runtime.validate_native_configuration(&foreign).is_err(), "hooks that report elsewhere");
 
@@ -1372,7 +1372,7 @@ async fn workflow_native_claude_requires_an_active_steering_hook() {
             }
             "foreign-socket" => {
                 let command = value["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap()
-                    .replace(root.join("h.sock").to_str().unwrap(), "/tmp/foreign.sock");
+                    .replace(root.join("h.sock").to_str().unwrap(), "/fixture/foreign.sock");
                 value["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = command.into();
             }
             "narrow-matcher" => value["hooks"]["PreToolUse"][0]["matcher"] = "Read".into(),

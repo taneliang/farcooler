@@ -25,7 +25,7 @@ async fn frame(launch: Option<&str>) -> HookLine {
     }
     let mut child = command.spawn().expect("the hook runs");
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(br#"{"session_id":"abc","cwd":"/tmp"}"#).await.unwrap();
+    stdin.write_all(br#"{"session_id":"abc","cwd":"/fixture"}"#).await.unwrap();
     drop(stdin);
     let (accepted, _) = tokio::time::timeout(std::time::Duration::from_secs(10), listener.accept())
         .await

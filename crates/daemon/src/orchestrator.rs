@@ -207,7 +207,7 @@ mod tests {
             PathBuf::from("/Users/me/.claude/projects/-nonexistent-Dev-overnight/memory"),
         );
         assert_eq!(
-            slug(Path::new("/private/tmp/fc-ws/spike/repo/.worktrees/nested")),
+            slug(Path::new("/private/tmp/fc-ws/spike/repo/.worktrees/nested")), // tmp-exempt: recorded in the spike
             "-private-tmp-fc-ws-spike-repo--worktrees-nested"
         );
         assert_eq!(slug(Path::new("/a b/c_d.e")), "-a-b-c-d-e");

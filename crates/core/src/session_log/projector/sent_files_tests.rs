@@ -27,10 +27,10 @@ fn answer(id: &str, failed: bool, result: Value) -> String {
 /// resolved paths in `attachments`, the paths as asked in the input.
 fn send(id: &str) -> [String; 2] {
     [
-        call(id, "SendUserFile", json!({"files":["shots/board 1.png","/tmp/out/report.pdf"],"caption":"The board","status":"normal"})),
+        call(id, "SendUserFile", json!({"files":["shots/board 1.png","/fixture/out/report.pdf"],"caption":"The board","status":"normal"})),
         answer(id, false, json!({"caption":"The board","attachments":[
             {"path":"/work/shots/board 1.png","size":48213,"isImage":true,"media_type":"image/png"},
-            {"path":"/tmp/out/report.pdf","size":2_400_000,"isImage":false},
+            {"path":"/fixture/out/report.pdf","size":2_400_000,"isImage":false},
         ],"sentAt":"2026-11-27T10:00:04.000Z"})),
     ]
 }
@@ -122,7 +122,7 @@ fn markdown_that_names_a_sent_image_carries_it_whichever_came_first() {
         asked,
         done,
         // After it: as the agent asked for it, and as a file URL with a title.
-        says("m2", "after ![board](<shots/board 1.png>) and ![report](/tmp/out/report.pdf)"),
+        says("m2", "after ![board](<shots/board 1.png>) and ![report](/fixture/out/report.pdf)"),
         says("m3", "never sent ![key](/work/shots/other.png) ![web](https://example.com/x.png)"),
     ]);
     let board = |src: &str| json!([{"src":src,"row":"tool:t1","index":0,"name":"board 1.png","mime":"image/png","size":48213,"size_words":"48 KB","image":true,"auto":true,"fetchable":true}]);

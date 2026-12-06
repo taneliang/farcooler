@@ -22,13 +22,13 @@ async fn main() {
 
     let t1 = Uuid::now_v7();
     let a = server
-        .create_terminal_window(ws, t1, "keep", "/tmp", "sh -c 'sleep 300'")
+        .create_terminal_window(ws, t1, "keep", "/", "sh -c 'sleep 300'")
         .await
         .expect("first window");
 
     let t2 = Uuid::now_v7();
     let b = server
-        .create_terminal_window(ws, t2, "legacy", "/tmp", "sh -c 'sleep 300'")
+        .create_terminal_window(ws, t2, "legacy", "/", "sh -c 'sleep 300'")
         .await
         .expect("second window");
 

@@ -119,7 +119,7 @@ async fn pressing_an_answer_types_into_the_pane() {
     let _reap = Reap(tmux.socket().to_owned());
     // Raw mode, so the arrows and Enter arrive as bytes rather than being edited by the line discipline.
     let script = format!("stty raw -echo; head -c 12 > '{}'; sleep 600", out.display());
-    let window = tmux.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/tmp", &format!("sh -c \"{script}\""))
+    let window = tmux.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", &format!("sh -c \"{script}\""))
         .await.expect("a window");
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let keys = Keys { moves: vec![DOWN, DOWN], words: Some("hello".into()), label: String::new() };

@@ -97,13 +97,16 @@ fn the_reviewer_map_is_read_from_the_base_when_the_repository_keeps_one() {
 #[test]
 fn a_hostile_path_or_ref_is_only_a_name() {
     let repo = scratch();
+    // A file git could write, so that a name read as an option would leave it.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let option = format!("--output={}", elsewhere.path().join("x").display());
     // A pathspec-magic name matches no file: it is a file name, not a pathspec for everything.
-    let got = gather(Some(repo.path()), "main", "lane", &paths(&[":(top)crates", ":/", "--output=/tmp/x"]));
+    let got = gather(Some(repo.path()), "main", "lane", &paths(&[":(top)crates", ":/", &option]));
     assert!(got.history.is_empty(), "{got:?}");
     // A ref that git would read as an option is not asked about.
-    assert_eq!(gather(Some(repo.path()), "--output=/tmp/x", "lane", &paths(&["a"])), Default::default());
+    assert_eq!(gather(Some(repo.path()), &option, "lane", &paths(&["a"])), Default::default());
     assert!(gather(Some(repo.path()), "main", "-p", &paths(&["crates/store/a.rs"])).committers.is_empty());
     // And a directory that is no repository answers nothing, rather than failing.
-    let elsewhere = tempfile::tempdir().unwrap();
+    assert!(!elsewhere.path().join("x").exists());
     assert_eq!(gather(Some(elsewhere.path()), "main", "lane", &paths(&["a"])).history, []);
 }

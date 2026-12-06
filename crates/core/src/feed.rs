@@ -1458,8 +1458,8 @@ mod tests {
             "Use the read/write lock.",
             // Relative paths say nothing about where this machine keeps things.
             "src/session_log/claude.rs",
-            // One segment is not a layout, and `tmp` reads worse than `/tmp`.
-            "ls /tmp",
+            // One segment is not a layout, and `fixture` reads worse than `/fixture`.
+            "ls /fixture",
             "cd ~/Dev",
         ] {
             let mut feed = Feed::default();

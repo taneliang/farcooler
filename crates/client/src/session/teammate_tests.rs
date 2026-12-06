@@ -31,7 +31,7 @@ pub(crate) type Script = Box<dyn Fn(&pb::Request) -> response::Outcome + Send + 
 pub(crate) struct Scripted {
     socket: std::path::PathBuf,
     sent: Arc<Mutex<Vec<pb::Request>>>,
-    _dir: tempfile::TempDir,
+    _dir: farcooler_core::scratch::Scratch,
 }
 
 impl Scripted {
@@ -80,7 +80,7 @@ fn member(handle: &str, account: &str, devices: &[&str]) -> pb::Member {
 /// A runner at `scope` that answers each request by `script`, in its own
 /// scratch directory, and keeps what it was sent.
 pub(crate) async fn a_scripted_runner(scope: Scope, capabilities: Vec<String>, script: Script) -> Scripted {
-    let dir = tempfile::Builder::new().prefix("t").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("t");
     let socket = dir.path().join("s.sock");
     let sent = Arc::new(Mutex::new(Vec::new()));
     let listener = tokio::net::UnixListener::bind(&socket).expect("bind");

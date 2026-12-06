@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 struct Scratch {
     home: PathBuf,
+    _dir: farcooler_core::scratch::Scratch,
     /// The daemon's owner, once started. See `OWNER`.
     owner: Option<Child>,
 }
@@ -67,9 +68,8 @@ impl Scratch {
     fn new() -> Scratch {
         // Short: the daemon's socket lives under it, and a unix socket path
         // has about a hundred bytes.
-        let home = PathBuf::from(format!("/tmp/fcr-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
-        Scratch { home, owner: None }
+        let dir = farcooler_core::scratch::short("fcr");
+        Scratch { home: dir.path().to_path_buf(), _dir: dir, owner: None }
     }
 
     fn env(&self, command: &mut Command) {

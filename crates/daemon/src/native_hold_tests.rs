@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// A hold run as `farcoolerd` runs it in a pane, here without a terminal.
-struct Hold { child: std::process::Child, socket: PathBuf, dir: tempfile::TempDir }
+struct Hold { child: std::process::Child, socket: PathBuf, dir: farcooler_core::scratch::Scratch }
 impl Drop for Hold {
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_some() { return; }
@@ -23,7 +23,7 @@ fn hold_with(script: &str, env: &[(&str, &str)]) -> Hold {
     launch_hold(script, env, false)
 }
 fn launch_hold(script: &str, env: &[(&str, &str)], ignore_sigchld: bool) -> Hold {
-    let dir = tempfile::Builder::new().prefix("h").tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short("h");
     let socket = dir.path().join("t.hold.sock");
     let mut command = std::process::Command::new(crate::test_binary::daemon_binary().expect("build farcoolerd before this test"));
     command.args([FLAG, socket.to_str().unwrap(), "--", "/bin/sh", "-c", script])
@@ -450,7 +450,7 @@ fn a_fixture_names_a_test_scratch_root_in_the_temp_folder() {
         "cat /var/folders/ab/xyz/T/fc-tmp/file",
         "cat /var/folders/ab/xyz/T/fc-t/file",
         "cat /var/folders/ab/xyz/T/fc-t12/file",
-        "cat /tmp/fc-t12-ab/file",
+        "cat /fixture/fc-t12-ab/file",
         "cat /var/folders/ab/xyz/Tother/fc-t12-ab",
     ] {
         assert!(!super::names_fixture(other, &temps), "{other}");

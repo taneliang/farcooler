@@ -213,7 +213,7 @@ mod tests {
     /// A socket in a short path that records what is written to it, and a
     /// transcript beside it.
     struct Fake {
-        _dir: tempfile::TempDir,
+        _dir: farcooler_core::scratch::Scratch,
         socket: std::path::PathBuf,
         transcript: std::path::PathBuf,
         heard: std::sync::mpsc::Receiver<Vec<String>>,
@@ -222,7 +222,7 @@ mod tests {
     /// `kind` is what the fake claude appends to the transcript when it hears a
     /// message (`None`: nothing), with the wrapped text it heard.
     fn fake(kind: Option<&'static str>) -> Fake {
-        let dir = tempfile::Builder::new().prefix("fci").tempdir_in("/tmp").unwrap();
+        let dir = farcooler_core::scratch::short("fci");
         let socket = dir.path().join("s.sock");
         let transcript = dir.path().join("t.jsonl");
         std::fs::write(&transcript, format!("{}\n", line("user", &wrap(NAME, "PR is up")))).unwrap();
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn a_socket_nobody_listens_on_fails_at_once() {
         // A socket file left behind by a listener that is gone.
-        let dir = tempfile::Builder::new().prefix("fci").tempdir_in("/tmp").unwrap();
+        let dir = farcooler_core::scratch::short("fci");
         let socket = dir.path().join("s.sock");
         drop(UnixListener::bind(&socket).unwrap());
         let transcript = dir.path().join("t.jsonl");
@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn a_socket_path_that_could_break_out_is_refused() {
         for bad in ["a\"b", "a<b", "a>b"] {
-            let dir = tempfile::Builder::new().prefix("fci").tempdir_in("/tmp").unwrap();
+            let dir = farcooler_core::scratch::short("fci");
             let sub = dir.path().join(bad);
             std::fs::create_dir(&sub).unwrap();
             let socket = sub.join("s.sock");

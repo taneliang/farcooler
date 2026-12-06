@@ -46,7 +46,7 @@ fn socket_path(socket: &str, tmpdir: Option<&std::path::Path>) -> PathBuf {
     let base = tmpdir
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("TMUX_TMPDIR").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
+        .unwrap_or_else(|| PathBuf::from("/tmp")); // tmp-exempt: tmux's own default
     // SAFETY: getuid has no preconditions and cannot fail.
     base.join(format!("tmux-{}", unsafe { libc::getuid() })).join(socket)
 }

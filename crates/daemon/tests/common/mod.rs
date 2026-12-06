@@ -230,7 +230,7 @@ pub async fn listening_daemon_with_env(dir: &std::path::Path, env: &[(&str, &str
 /// how busy this machine is (ov-1501).
 pub async fn as_a_person(prefix: &str, name: &str, wait: std::time::Duration) -> bool {
     if std::env::var_os("FARCOOLER_WORKFLOW_PERSON_CHILD").is_some() { return false; }
-    let dir = tempfile::Builder::new().prefix(prefix).tempdir_in("/tmp").unwrap();
+    let dir = farcooler_core::scratch::short(prefix);
     let socket = dir.path().join("t.sock");
     struct Reap(std::path::PathBuf);
     impl Drop for Reap { fn drop(&mut self) { farcooler_tmux::reap_server(&self.0.to_string_lossy()); } }

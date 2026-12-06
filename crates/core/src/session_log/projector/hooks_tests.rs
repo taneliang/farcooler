@@ -107,9 +107,9 @@ fn a_permission_is_held_until_its_tool_comes_back() {
     p.hook("PermissionRequest", &payload, ms("11:00:04.500"));
     let ask = p.rows().iter().find_map(|r| match &r.kind { RowKind::Ask(a) if a.kind == AskKind::Permission => Some((r, a)), _ => None }).unwrap();
     assert!(ask.0.provisional);
-    assert_eq!(ask.1.text, "Write /tmp/probe/probe-test.txt");
+    assert_eq!(ask.1.text, "Write /tmp/probe/probe-test.txt"); // tmp-exempt: recorded in the fixture
     assert!(!ask.1.answered);
-    line(&mut p, json!({"type":"assistant","uuid":"aw","message":{"content":[{"type":"tool_use","id":"toolu_w","name":"Write","input":{"file_path":"/tmp/probe/probe-test.txt"}}]}}));
+    line(&mut p, json!({"type":"assistant","uuid":"aw","message":{"content":[{"type":"tool_use","id":"toolu_w","name":"Write","input":{"file_path":"/tmp/probe/probe-test.txt"}}]}})); // tmp-exempt: recorded in the fixture
     line(&mut p, json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_w","content":"ok"}]}}));
     let answered = p.rows().iter().any(|r| matches!(&r.kind, RowKind::Ask(a) if a.kind == AskKind::Permission && a.answered));
     assert!(answered);
