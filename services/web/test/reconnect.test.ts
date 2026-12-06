@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  AUTO_FOR_MS, type Deps, HEARD_WAIT_MS, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, RETRY_GAPS_MS, Reconnector, Replacement, firstOpening, paneOutput, recheckOnReturn,
+  ASLEEP_MS, AUTO_FOR_MS, type Deps, HEARD_WAIT_MS, RESTART_FOR_MS, RESTART_GAPS_MS, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, RETRY_GAPS_MS, Reconnector, Replacement, firstOpening, paneOutput, recheckOnReturn,
 } from '../src/client/reconnect'
 import { LEAVE_HOPS } from '../src/client/page-leave'
 
@@ -182,6 +182,49 @@ describe('a network change (ov-1653)', () => {
     t.trouble('tunnel 0')
     t.trouble('tunnel 0')
     await t.settle()
+    expect(t.log.filter(l => l.startsWith('restart'))).toHaveLength(1)
+  })
+
+  it('tries a restart again while there is no path yet, and keeps the same connection once one works', async () => {
+    let refusals = 2
+    const t = rig({ restartFails: () => (refusals-- > 0 ? 'no_path' : null) })
+    const first = await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    expect(t.log.filter(l => l.startsWith('restart'))).toHaveLength(3)
+    expect(t.waits).toEqual(RESTART_GAPS_MS.slice(0, 2))
+    expect(t.lines.filter(l => l.includes('restart-failed word=no_path'))).toHaveLength(2)
+    expect(t.lines.at(-1)).toBe(`far cooler: link restarted ms=${3 * 1200 + RESTART_GAPS_MS[0]! + RESTART_GAPS_MS[1]!}`)
+    expect(t.kinds()).toEqual(['up', 'resuming', 'up'])
+    expect(first.holds).toEqual([true, false])
+    expect(t.link.current).toBe(first)
+    expect(t.ended()).toEqual([])
+    expect(t.log.filter(l => l.startsWith('dial'))).toEqual([])
+  })
+
+  it('makes a new connection once restarts with no path have run for a while', async () => {
+    const t = rig({ restartFails: () => 'no_path' })
+    await t.link.open('tunnel 0')
+    t.trouble('tunnel 0')
+    await t.settle()
+    const tried = t.log.filter(l => l.startsWith('restart')).length
+    expect(tried).toBeGreaterThan(3)
+    expect(tried * 1200 + t.waits.slice(0, tried - 1).reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(RESTART_FOR_MS)
+    expect(t.ended()).toEqual(['far cooler: link ended cause=restart-failed idle_ms=3100'])
+    expect(t.link.current?.conn).toBe('tunnel 1')
+  })
+
+  it('moves a connection the tab comes back to after a sleep, even one whose ICE still says connected', async () => {
+    const t = rig()
+    const first = await t.link.open('tunnel 0')
+    await t.link.recheck(true)
+    await t.settle()
+    expect(t.log).toContain('restart tunnel 0')
+    expect(first.checks).toBe(0)
+    expect(t.link.current).toBe(first)
+    // Back after a moment, with a path: only asked.
+    await t.link.recheck(false)
+    expect(first.checks).toBe(1)
     expect(t.log.filter(l => l.startsWith('restart'))).toHaveLength(1)
   })
 
@@ -560,9 +603,27 @@ describe('what makes the page ask whether the link answers', () => {
     const window = new EventTarget()
     const document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
     const recheck = vi.fn()
-    recheckOnReturn(window, document, recheck)
-    return { window, document, recheck }
+    const clock = { now: 0 }
+    recheckOnReturn(window, document, recheck, () => clock.now)
+    return { window, document, recheck, clock }
   }
+
+  it('says the connection may have moved after a sleep, back online, or restored from the cache', () => {
+    const { window, document, recheck, clock } = page()
+    const away = (ms: number) => {
+      document.visibilityState = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      clock.now += ms
+      document.visibilityState = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    away(ASLEEP_MS - 1)
+    away(ASLEEP_MS)
+    window.dispatchEvent(new Event('online'))
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }))
+    expect(recheck.mock.calls.map(c => c[0])).toEqual([false, true, true, true, false])
+  })
 
   it('asks when the page is restored, comes online, or becomes visible', () => {
     const { window, document, recheck } = page()

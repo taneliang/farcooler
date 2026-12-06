@@ -184,9 +184,19 @@ export async function enroll(page, { sshd, rtc, me }) {
 }
 
 /// `navigator.credentials` made of that key. Counts each sign-in in `__touches`.
-export function softPasskey({ spki, pkcs8, id, origin, rpId }) {
+///
+/// `needsClick` makes it Safari's (ov-1653): a sign-in with no click or key
+/// press in the last 5 s is refused `NotAllowedError`, as Safari refuses a
+/// passkey prompt outside a user gesture, and counted in `__refused`. Any
+/// other engine's own authenticator can't be told to, so a walk that must not
+/// lean on a sign-in nobody clicked for says this.
+export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false }) {
   const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   globalThis.__touches = 0
+  globalThis.__refused = 0
+  let gestureAt = -Infinity
+  const gesture = e => e.isTrusted && (gestureAt = performance.now())
+  for (const type of ['click', 'keydown', 'pointerup']) addEventListener(type, gesture, true)
   let key
   const privateKey = async () => (key ??= await crypto.subtle.importKey('pkcs8', new Uint8Array(pkcs8), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']))
   const der = raw => {
@@ -217,6 +227,10 @@ export function softPasskey({ spki, pkcs8, id, origin, rpId }) {
         response: { getPublicKey: () => new Uint8Array(spki).buffer, getPublicKeyAlgorithm: () => -7 },
       }),
       get: async options => {
+        if (needsClick && performance.now() - gestureAt > 5000) {
+          globalThis.__refused++
+          throw new DOMException('The request is not allowed without a user gesture.', 'NotAllowedError')
+        }
         globalThis.__touches++
         const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)))
         const authenticatorData = new Uint8Array(37)

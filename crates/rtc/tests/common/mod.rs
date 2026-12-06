@@ -409,3 +409,68 @@ pub fn median(mut d: Vec<Duration>) -> Duration {
 pub async fn answers(addr: SocketAddr) -> bool {
     TcpStream::connect(addr).await.is_ok()
 }
+
+// ICE restarts (ov-1653), for the tests that move a session.
+
+pub async fn restart_offer(rig: &Rig, session: &str, restart: &str, sdp: &str, fingerprint: &str) {
+    rig.door
+        .handle(Inbound::Offer {
+            session: session.into(),
+            sdp: sdp.into(),
+            device: Device { id: "dk_1".into(), account: "user_1".into(), fingerprints: vec![fingerprint.into()] },
+            restart: Some(restart.into()),
+        })
+        .await;
+}
+
+pub async fn next(rx: &mut mpsc::UnboundedReceiver<Outbound>) -> Outbound {
+    tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("the door answers in time").expect("the door answers")
+}
+
+/// What a page that slept looks like to the runner: the browser stops
+/// answering the session's ICE (its own credentials change, unsignaled), so
+/// the door's consent checks go unanswered and ICE fails.
+pub async fn go_quiet(browser: &Browser) {
+    browser.pc.restart_ice().await.expect("restart asked for");
+    let offer = browser.pc.create_offer(None).await.expect("a restart offer");
+    browser.pc.set_local_description(offer).await.expect("set the restart offer");
+}
+
+/// The restart a woken page sends, on `session`, naming `live`: a fresh one,
+/// as tunnel.ts makes it on waking; answered and trickled as tunnel.ts does.
+/// The browser's own candidates still reach the door through `connect`'s
+/// forwarder, on the first session, which the door maps to the live one.
+/// Returns the trickle task.
+pub async fn wake(rig: &Rig, browser: &Browser, session: &str, live: &str) -> Result<tokio::task::JoinHandle<()>, String> {
+    let mut on = rig.route(session);
+    go_quiet(browser).await;
+    let sdp = browser.pc.local_description().await.expect("the restart offer").sdp;
+    restart_offer(rig, session, live, &sdp, FINGERPRINT).await;
+    let answer = match next(&mut on).await {
+        Outbound::Answer { sdp, .. } => sdp,
+        other => return Err(format!("{other:?}")),
+    };
+    browser.pc.set_remote_description(RTCSessionDescription::answer(answer).unwrap()).await.expect("the restart answer applies");
+    let pc = browser.pc.clone();
+    Ok(tokio::spawn(async move {
+        while let Some(Outbound::Candidate { candidate, sdp_mid, sdp_mline_index, .. }) = on.recv().await {
+            let _ = pc.add_ice_candidate(RTCIceCandidateInit { candidate, sdp_mid, sdp_mline_index, ..Default::default() }).await;
+        }
+    }))
+}
+
+/// Short ICE timers, so a failed path takes 2 s here and not 30.
+pub fn quick(grace: Duration) -> impl FnOnce(&mut farcooler_rtc::door::Config) {
+    move |c| {
+        c.ice_timeouts = Some((Duration::from_millis(500), Duration::from_millis(1500)));
+        c.grace = grace;
+    }
+}
+
+pub async fn until(what: &str, within: Duration, mut done: impl FnMut() -> bool) {
+    let by = std::time::Instant::now() + within;
+    while !done() {
+        assert!(std::time::Instant::now() < by, "{what}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}

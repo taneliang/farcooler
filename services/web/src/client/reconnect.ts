@@ -10,7 +10,12 @@
 ///   with none, the page restarts ICE on the live peer connection
 ///   (tunnel.ts's `restart`), holding the silence rule off meanwhile. The SSH
 ///   session and every terminal are kept as they are; the page says
-///   "Reconnecting" and asks nothing.
+///   "Reconnecting" and asks nothing. A tab that was away `ASLEEP_MS` or
+///   more (a locked phone, a closed lid), or a browser that comes online
+///   again, restarts at once too: by then the runner's ICE may have given
+///   up, and the runner holds such a connection for a restart (crates/rtc's
+///   door, `GRACE`). A restart refused for want of a path (no network yet, a
+///   slow handover) is tried again for `RESTART_FOR_MS`.
 /// - **A connection that can't be moved is made again, by itself.** When the
 ///   restart fails, or the link was lost some other way, the page dials and
 ///   signs in again with no click, a few times over `AUTO_FOR_MS`. The panes
@@ -81,18 +86,32 @@ export function firstOpening(navigation: string | undefined): Opening {
   return 'page-open'
 }
 
+/// How long a tab may be away before coming back moves the connection
+/// rather than asks it (ov-1653). The runner's ICE says `disconnected` after
+/// 5 s without the page and gives up at 30 s; a page frozen for less still has
+/// its path, and is only asked.
+export const ASLEEP_MS = 20_000
+
 /// Ask whether the link still answers when the page comes back: it is visible
 /// again, it was restored from the back-forward cache, or the browser is
-/// online. Not on window focus (see the top of this file).
+/// online. Not on window focus (see the top of this file). `moved` says the
+/// page may be on another network or was frozen long enough for the runner's
+/// ICE to give up: back online, restored from the cache, or visible after
+/// `ASLEEP_MS` hidden.
 export function recheckOnReturn(
   window: Pick<EventTarget, 'addEventListener'>,
   document: Pick<EventTarget, 'addEventListener'> & { visibilityState: string },
-  recheck: () => void,
+  recheck: (moved: boolean) => void,
+  now: () => number = Date.now,
 ): void {
-  window.addEventListener('pageshow', recheck)
-  window.addEventListener('online', recheck)
+  let hiddenAt: number | null = null
+  window.addEventListener('pageshow', e => recheck((e as PageTransitionEvent).persisted === true))
+  window.addEventListener('online', () => recheck(true))
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') recheck()
+    if (document.visibilityState !== 'visible') return void (hiddenAt ??= now())
+    const away = hiddenAt === null ? 0 : now() - hiddenAt
+    hiddenAt = null
+    recheck(away >= ASLEEP_MS)
   })
 }
 
@@ -107,6 +126,18 @@ export const AUTO_FOR_MS = 60_000
 export const HEARD_WAIT_MS = 8_000
 /// How often a restarted connection is looked at for that.
 const HEARD_LOOK_MS = 250
+
+/// How long a restart refused for want of a path is tried again before the
+/// page makes a fresh connection (ov-1653): a phone between Wi-Fi and 5G, or
+/// just unlocked, may have no network for a while, and a fresh connection on
+/// Safari needs a click for its passkey.
+export const RESTART_FOR_MS = 45_000
+/// The waits between those tries.
+export const RESTART_GAPS_MS = [1_000, 2_000, 4_000, 8_000]
+/// Restart words that mean the connection itself is gone, so no restart can
+/// move it: the runner no longer holds it, or it was closed here. A path that
+/// connects but carries nothing (`silence`) is one too: its SSH is gone.
+const UNMOVABLE = new Set(['no_session', 'closed', 'silence'])
 
 /// The waits between tries at a fresh connection: the first at once, then
 /// spread out, so a network that takes a while to come up is caught without
@@ -314,8 +345,10 @@ export class Reconnector<R extends Linked, C> {
   /// ICE lost its path under connection `generation`, or the tab came back
   /// to one with none: restart ICE on it (ov-1653), with the silence rule
   /// held off, then ask the runner itself. The SSH session is the same one
-  /// throughout, so a pane notices nothing. A restart that fails ends the
-  /// link, and a fresh one is made by itself.
+  /// throughout, so a pane notices nothing. A restart refused for want of a
+  /// path is tried again, spread out, for `RESTART_FOR_MS`. One that can't
+  /// work, or runs out of time, ends the link, and a fresh one is made by
+  /// itself.
   private async resume(generation: number): Promise<void> {
     const runner = this.runner
     const conn = this.activeTunnel
@@ -325,13 +358,21 @@ export class Reconnector<R extends Linked, C> {
     runner.hold(true)
     this.set({ kind: 'resuming' })
     let word: string | null = null
-    try {
-      await this.deps.restart(conn)
-    } catch (e) {
-      word = (e as Error).message
+    for (let n = 0; ; n++) {
+      word = null
+      try {
+        await this.deps.restart(conn)
+      } catch (e) {
+        word = (e as Error).message
+      }
+      if (generation !== this.generation) return void (this.resuming = false)
+      if (word === null && !(await this.heard(generation, conn))) word = 'silence'
+      if (generation !== this.generation) return void (this.resuming = false)
+      if (word === null || UNMOVABLE.has(word) || FINAL.has(word) || this.deps.now() - at >= RESTART_FOR_MS) break
+      this.deps.log(restartLine(this.deps.now() - at, word))
+      await this.deps.wait(RESTART_GAPS_MS[Math.min(n, RESTART_GAPS_MS.length - 1)]!)
+      if (generation !== this.generation) return void (this.resuming = false)
     }
-    if (generation !== this.generation) return void (this.resuming = false)
-    if (word === null && !(await this.heard(generation, conn))) word = 'silence'
     this.resuming = false
     runner.hold(false)
     this.deps.log(restartLine(this.deps.now() - at, word))
@@ -438,7 +479,10 @@ export class Reconnector<R extends Linked, C> {
   }
 
   /// The tab is visible again, restored, or the browser says it is online.
-  async recheck(): Promise<void> {
+  /// `moved`: the page may be on another network, or was away long enough
+  /// for the runner's ICE to give up (`recheckOnReturn`), so the connection
+  /// is moved at once rather than asked.
+  async recheck(moved = false): Promise<void> {
     if (this.stopped) return
     const view = this.view
     // Back from leaving, or from tries that gave up: try again by itself.
@@ -450,8 +494,9 @@ export class Reconnector<R extends Linked, C> {
     const runner = this.runner
     const conn = this.activeTunnel
     if (!runner || !conn || !this.up) return
-    // No path under the connection: move it rather than wait to be told.
-    if (!this.deps.connected(conn)) return void this.resume(this.generation)
+    // No path under the connection, or one that can't be trusted to still
+    // be there: move it rather than wait to be told.
+    if (moved || !this.deps.connected(conn)) return void this.resume(this.generation)
     // A false answer has already told the wasm client, which calls `lost`.
     await runner.check().catch(() => {})
   }

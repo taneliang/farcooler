@@ -235,3 +235,38 @@ async fn a_stalled_peer_does_not_make_the_runner_buffer_sshds_output() {
     eprintln!("sshd wrote {after} bytes in the 3 s after the peer stalled");
     assert!(after < 16 * 1024 * 1024, "the runner kept taking sshd's output from a stalled peer: {after} bytes in 3 s");
 }
+
+/// A relayed session held after its ICE failed (ov-1653), moved by the page's
+/// restart. The restart gathers afresh on new sockets, and the runner's relay
+/// over TCP is allocated again through a new shim, with the restart's own
+/// credentials: the same data channel carries bytes after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the test TURN server: scripts/rtc-paths.sh"]
+async fn a_relayed_session_held_after_its_path_failed_is_moved_by_a_restart() {
+    let turn = start_turn(false, true, false);
+    let url = format!("turn:{}?transport=tcp", turn.addrs["tcp"]);
+    let echo = common::echo_server().await;
+    let mut rig = Rig::new(echo, |c| {
+        common::quick(Duration::from_secs(60))(c);
+        // Long enough for a first relayed connect, which waits on a TURN
+        // allocation and on the browser nominating a relayed pair.
+        c.ice_timeouts = Some((Duration::from_secs(1), Duration::from_secs(5)));
+        c.relay_only = true;
+        c.ice_hosts = local_turn();
+    });
+    let mut browser = Browser::new(vec![], false).await;
+    rig.ice_servers("s1", std::slice::from_ref(&url), "rtc", "rtc").await;
+    browser.connect(&rig, "s1", Duration::from_secs(20)).await.expect("a relayed channel opens");
+    assert_eq!(rig.path("s1").await.kind, "relay");
+    assert_eq!(browser.echoes(2).await.len(), 2);
+
+    common::go_quiet(&browser).await;
+    common::until("the door holds the session", Duration::from_secs(10), || rig.door.held() == 1).await;
+    rig.ice_servers("s2", std::slice::from_ref(&url), "rtc", "rtc").await;
+    let trickle = common::wake(&rig, &browser, "s2", "s1").await.expect("the restart is answered");
+    common::until("the held session has a path again", Duration::from_secs(15), || rig.door.held() == 0).await;
+    assert_eq!(browser.echoes(3).await.len(), 3, "the same channel carries bytes after the restart");
+    let moved = rig.path("s1").await;
+    assert_eq!((moved.kind.as_str(), moved.wire.as_str()), ("relay", "tcp"), "{moved:?}");
+    trickle.abort();
+}

@@ -103,6 +103,10 @@ opt-level = 2
 # handing it the packets to relay, so every relayed packet waited for the next
 # wake, about 200 ms (ov-1535). The pristine copy and the fix are separate
 # commits; see crates/rtc/vendor/README.md.
+#
+# rtc-sctp 0.21.1 with one fix (ov-1653): a session held while its page
+# sleeps resends what it had in flight as soon as the page is heard again,
+# rather than after a retransmission backoff of up to a minute, or never.
 [patch.crates-io]
 webrtc = { path = "crates/rtc/vendor/webrtc-0.21.1" }
 rtc-sctp = { path = "crates/rtc/vendor/rtc-sctp-0.21.1" }

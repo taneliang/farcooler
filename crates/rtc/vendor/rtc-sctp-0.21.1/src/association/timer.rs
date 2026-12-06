@@ -34,7 +34,12 @@ impl Default for TimerConfig {
             max_t1_init_retrans: MAX_INIT_RETRANS,
             max_t1_cookie_retrans: MAX_INIT_RETRANS,
             max_t2_shutdown_retrans: NO_MAX_RETRANS,
-            max_t3_rtx_retrans: PATH_MAX_RETRANS,
+            // Patched (farcooler ov-1653): unlimited, as the comment on the
+            // field says. With PATH_MAX_RETRANS the sixth expiry, about a
+            // minute into a dead path, stopped T3 for good: DATA in flight
+            // was never sent again, and a path that came back carried
+            // nothing until the peer happened to acknowledge something.
+            max_t3_rtx_retrans: NO_MAX_RETRANS,
             max_reconfig_retrans: PATH_MAX_RETRANS,
             max_ack_retrans: PATH_MAX_RETRANS,
         }
@@ -148,6 +153,12 @@ impl TimerTable {
         self.retrans[timer as usize] = 0;
     }
 
+    /// How many times `timer` has expired since its counter was last reset.
+    /// Patched (farcooler ov-1653).
+    pub fn retrans(&self, timer: Timer) -> usize {
+        self.retrans[timer as usize]
+    }
+
     pub fn is_expired(&mut self, timer: Timer, after: Instant) -> (bool, bool, usize) {
         let expired = self.data[timer as usize].is_some_and(|x| x <= after);
         let mut failure = false;
@@ -226,6 +237,18 @@ impl RtoManager {
         if !self.no_update {
             self.rto = self.rto.saturating_mul(2).min(RTO_MAX);
         }
+    }
+
+    /// The RTO from the RTT measured, with no backoff. Patched (farcooler
+    /// ov-1653).
+    pub(crate) fn unbacked_rto(&self) -> u64 {
+        if self.no_update {
+            return self.rto;
+        }
+        if self.srtt == 0 {
+            return RTO_INITIAL;
+        }
+        (self.srtt + (4.0 * self.rttvar) as u64).clamp(RTO_MIN, RTO_MAX)
     }
 
     /// reset resets the RTO variables to the initial values.

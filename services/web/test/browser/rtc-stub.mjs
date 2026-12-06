@@ -79,9 +79,13 @@ export const iceFor = urls =>
 /// connection answers it, with the new session's servers, and signals on the
 /// new session from then on. `restarts` false refuses it `no_session`, as a
 /// runner that no longer holds the connection does.
+///
+/// A connection whose ICE fails is held for `graceMs` before it ends
+/// `failed`, as the door holds one (crates/rtc `GRACE`), so a page that slept
+/// past ICE's 30 s can still move it. 0 ends it at once.
 function standInPage() {
   const sessions = new Map()
-  globalThis.fromRelay = async (runner, splice, message, policy, restarts) => {
+  globalThis.fromRelay = async (runner, splice, message, policy, restarts, graceMs) => {
     const id = message.session
     let s = sessions.get(id)
     if (!s) sessions.set(id, (s = { runner, early: [], signal: id }))
@@ -108,14 +112,26 @@ function standInPage() {
       const answered = new Promise(done => (release = done))
       pc.onicecandidate = e =>
         void answered.then(() => send({ type: 'candidate', candidate: e.candidate?.candidate ?? '', sdpMid: e.candidate?.sdpMid ?? null, sdpMLineIndex: e.candidate?.sdpMLineIndex ?? null }))
+      let held = null
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') {
+        const state = pc.connectionState
+        if (state === 'connected' && held) {
+          clearTimeout(held)
+          held = null
+          globalThis.standInSaw('unheld')
+        }
+        if (state !== 'failed' || held) return
+        const end = () => {
           send({ type: 'end', reason: 'failed' })
           pc.close()
         }
+        if (!graceMs || !s.spliced) return end()
+        globalThis.standInSaw('held')
+        held = setTimeout(end, graceMs)
       }
       pc.ondatachannel = ({ channel }) => {
         if (channel.label !== 'ssh') return channel.close()
+        s.spliced = true
         channel.binaryType = 'arraybuffer'
         const sshd = new WebSocket(splice)
         sshd.binaryType = 'arraybuffer'
@@ -151,15 +167,18 @@ function standInPage() {
 /// The stub relay, and the stand-in runners behind it. `delay` holds each
 /// splice message this many ms each way; `ice` says which ICE servers each
 /// side is handed, asked per session; `standInPolicy` `'relay'` keeps the
-/// stand-in to relayed candidates, so no direct pair exists.
-export async function startRtc({ delay = 0, ice = { browser: () => [], runner: () => [] }, standInPolicy = () => 'all', standInRestarts = () => true } = {}) {
+/// stand-in to relayed candidates, so no direct pair exists. `standInGraceMs`
+/// is how long the stand-in holds a connection whose ICE failed.
+export async function startRtc({ delay = 0, ice = { browser: () => [], runner: () => [] }, standInPolicy = () => 'all', standInRestarts = () => true, standInGraceMs = () => 0 } = {}) {
   const later = send => (delay > 0 ? setTimeout(send, delay) : send())
   const trusted = new Map()
   const runners = new Map()
   const sessions = new Map()
   /// Every signaling call and offer, for a walk to count; `restarts` are the
   /// offers that name an earlier session (ov-1653).
-  const seen = { opens: 0, offers: 0, restarts: 0 }
+  /// `held` and `unheld` count the stand-in's connections whose ICE failed,
+  /// and those a restart brought back.
+  const seen = { opens: 0, offers: 0, restarts: 0, held: 0, unheld: 0 }
 
   const server = createServer((_, response) => response.writeHead(404).end())
   const sockets = new WebSocketServer({ noServer: true })
@@ -218,6 +237,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
         const ws = runners.get(name)?.client
         if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
       })
+      await page.exposeFunction('standInSaw', what => void (seen[what] += 1))
       await page.evaluate(standInPage)
       return { browser, page }
     })()
@@ -292,7 +312,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
       const page = await peerPage()
       const client = (runner.client = new WebSocket(`${url.replace('http', 'ws')}/v1/rtc/runner`, { headers: { authorization: `Bearer ${runner.token}` } }))
       client.on('message', data => {
-        void page.evaluate(([name, splice, message, policy, restarts]) => globalThis.fromRelay(name, splice, message, policy, restarts), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy(), standInRestarts()]).catch(() => {})
+        void page.evaluate(([name, splice, message, policy, restarts, graceMs]) => globalThis.fromRelay(name, splice, message, policy, restarts, graceMs), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy(), standInRestarts(), standInGraceMs()]).catch(() => {})
       })
       await new Promise((resolve, reject) => {
         client.once('error', reject)

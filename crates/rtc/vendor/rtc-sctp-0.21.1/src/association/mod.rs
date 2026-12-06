@@ -947,6 +947,10 @@ impl Association {
             return Ok(());
         }
 
+        // Patched (farcooler ov-1653): asked before the chunks, whose SACK
+        // may acknowledge DATA sent since and so reset T3's count.
+        let stalled = self.stalled_on_t3();
+
         self.handle_chunk_start();
 
         for c in &p.chunks {
@@ -954,8 +958,36 @@ impl Association {
         }
 
         self.handle_chunk_end(now);
+        if let Some(n_rtos) = stalled {
+            self.retransmit_stalled(n_rtos, now);
+        }
 
         Ok(())
+    }
+
+    /// Patched (farcooler ov-1653): DATA waits on a T3 that has expired more
+    /// than once with nothing acknowledged, as on a path that went away. How
+    /// many times, if so.
+    fn stalled_on_t3(&self) -> Option<usize> {
+        let n_rtos = self.timers.retrans(Timer::T3RTX);
+        (!self.inflight_queue.is_empty() && n_rtos >= 2).then_some(n_rtos)
+    }
+
+    /// Patched (farcooler ov-1653): the peer is heard while DATA was stalled
+    /// on T3. The path came back (an ICE restart, a network that returned);
+    /// left alone, the lost DATA, and everything ordered behind it, would
+    /// wait out a backed-off RTO of up to a minute, while the peer, getting
+    /// nothing, gives up on the connection. So drop the backoff and
+    /// retransmit now. Once per stall: the expiry this fires counts one, and
+    /// a lossy path that is not stalled never counts two in a row.
+    fn retransmit_stalled(&mut self, n_rtos: usize, now: Instant) {
+        if self.inflight_queue.is_empty() {
+            return;
+        }
+        debug!("[{}] peer heard with DATA stalled on T3 (n_rtos={n_rtos}): retransmitting now", self.side);
+        self.rto_mgr.rto = self.rto_mgr.unbacked_rto();
+        self.timers.reset_retrans(Timer::T3RTX);
+        self.timers.set(Timer::T3RTX, Some(now));
     }
 
     fn handle_chunk_start(&mut self) {

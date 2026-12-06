@@ -1233,10 +1233,11 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
 }
 
 /// The tab is back or the browser is online: ask the runner now
-/// rather than wait out the probe interval.
-function recheckLink(): void {
-  void link?.recheck()
-  for (const rec of others) void rec.recheck()
+/// rather than wait out the probe interval, or move the connection when the
+/// page may be on another network (`recheckOnReturn`'s `moved`).
+function recheckLink(moved: boolean): void {
+  void link?.recheck(moved)
+  for (const rec of others) void rec.recheck(moved)
 }
 
 /// The connections to the runners behind the one in front, by runner id, for

@@ -5,7 +5,7 @@
 //
 //   node test/browser/sleep-check.mjs --fake-daemon BINARY [--dist dist]
 //        [--engines chromium,webkit,firefox] [--cases a,b,c] [--no-clock]
-//        [--json FILE] [--split] [--turnsrv BINARY]
+//        [--json FILE] [--split] [--turnsrv BINARY] [--passkey-needs-click]
 //
 // Every engine signs with the same software passkey (a P-256 key made here and
 // handed to the page as `navigator.credentials`), because only Chromium has a
@@ -35,6 +35,22 @@
 //   the network stack and the radio, and the OS's TCP timers.
 // - A busy runner (ov-1513): the fake daemon answers each probe 5 s late, with
 //   everything behind it, while the tab comes back. The link must be kept.
+// - A phone locked past ICE's 30 s, on a new network when it wakes (ov-1653;
+//   the lock-* cases, which need --turnsrv): the session is relayed, the TURN
+//   server under it is stopped and another started, and the sleep is waited
+//   out for real (LOCK_REAL_MS) so the runner's ICE fails, while the page's
+//   clock jumps the case's time. The stand-in runner holds a connection whose
+//   ICE failed for STAND_IN_GRACE_MS, as crates/rtc's door holds one for
+//   `GRACE`. The page must move the same connection with an ICE restart: no
+//   new session, no passkey.
+//
+// --passkey-needs-click makes the software passkey refuse a sign-in with no
+// click behind it, as Safari does (walk-parts.mjs `softPasskey`). A case that
+// came back by itself then came back with no passkey at all; one that needs
+// the passkey stops at Reconnect, and a lock-* case that does is a failure.
+// The dead-path cases (the splice behind a live ICE path goes silent: the
+// runner's end of the SSH is gone, as when the runner restarts) need a fresh
+// session, so they end "needed a touch" there, which is right.
 //
 // Every case that ends a link also expects the page's line saying why. Since
 // ov-1653 a dead link is followed by a fresh session the page makes by
@@ -66,6 +82,7 @@ const only = flag('--cases')?.split(',')
 const jsonOut = flag('--json')
 const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
 const split = args.includes('--split')
+const needsClick = args.includes('--passkey-needs-click')
 
 const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
 const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
@@ -81,9 +98,15 @@ const me = execFileSync('/usr/bin/id', ['-un']).toString().trim()
 const sshd = await scratchSshd(scratch, fakeDaemon)
 const dir = sshd.dir
 const typed = sshd.typed
-const turn = turnsrv ? await startTurn(turnsrv) : null
+let turn = turnsrv ? await startTurn(turnsrv) : null
 const relayed = () => (turn ? [turn.urls.udp] : [])
-const rtc = await startRtc({ ice: { browser: relayed, runner: relayed } })
+/// The stand-in's candidates: `relay` for a lock-* case, so its path is the
+/// TURN server's and goes with it.
+let standInPolicy = 'all'
+/// How long the stand-in holds a connection whose ICE failed: past every
+/// lock-* case's real wait.
+const STAND_IN_GRACE_MS = 5 * 60_000
+const rtc = await startRtc({ ice: { browser: relayed, runner: relayed }, standInPolicy: () => standInPolicy, standInGraceMs: () => STAND_IN_GRACE_MS })
 const reach = await rtc.runner('studio', sshd.port)
 const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync)
 const passkey = await passkeyParts()
@@ -108,7 +131,7 @@ async function open(engine) {
   const endings = []
   page.on('console', m => m.text().includes('link ended') && endings.push(m.text()))
   if (process.env.SLEEP_DEBUG) page.on('console', m => console.log(`  [${engine} console ${m.type()}] ${m.text()}`))
-  await context.addInitScript(softPasskey, { ...passkey, origin, rpId: HOST })
+  await context.addInitScript(softPasskey, { ...passkey, origin, rpId: HOST, needsClick })
   if (!args.includes('--no-clock')) await page.clock.install()
   return {
     browser,
@@ -154,6 +177,7 @@ const state = page =>
       live: !!document.querySelector('#terminal .terminal-host:not([hidden])[data-attached="true"]'),
       paneNote: document.getElementById('pane-note').hidden ? '' : document.getElementById('pane-note').textContent,
       touches: globalThis.__touches,
+      refused: globalThis.__refused,
     }
   })
 
@@ -180,6 +204,9 @@ const SELF_WITHIN_MS = 70_000
 
 const T1 = 60_000
 const T10 = 600_000
+/// How long a lock-* case's sleep really lasts: past the stand-in's ICE
+/// giving up (Chromium's, about 30 s after its path went).
+const LOCK_REAL_MS = 40_000
 
 /// A case: how long, and which parts of a sleep.
 const CASES = [
@@ -193,6 +220,8 @@ const CASES = [
   { name: 'bg-10min-alive', ms: T10, dead: false },
   { name: 'bg-10min-dead', ms: T10, dead: true },
   { name: 'lid-10min', ms: T10, dead: true, offline: true },
+  { name: 'lock-40s-new-network', ms: LOCK_REAL_MS, lock: true },
+  { name: 'lock-10min-new-network', ms: T10, lock: true },
 ]
 
 const setVisible = (page, visible) =>
@@ -204,8 +233,20 @@ const setVisible = (page, visible) =>
 
 async function run(engine, s, c, n) {
   const { page, context } = s
+  if (c.lock && !turn) return { engine, case: c.name, result: 'skipped', detail: 'needs --turnsrv' }
+  standInPolicy = c.lock ? 'relay' : 'all'
+  try {
+    return await runCase(engine, s, c, n)
+  } finally {
+    standInPolicy = 'all'
+  }
+}
+
+async function runCase(engine, s, c, n) {
+  const { page, context } = s
   await connected(s, false)
   const out = { engine, case: c.name }
+  const seen = { ...rtc.seen }
   const touches = (await state(page)).touches
   const endings = s.endings.length
   if (c.slow) writeFileSync(join(dir, 'slow'), String(c.slow))
@@ -233,6 +274,14 @@ async function run(engine, s, c, n) {
     await cdp.send('Page.setWebLifecycleState', { state: 'active' })
     out.ticksWhileFrozen = await page.evaluate(() => globalThis.__ticks)
   }
+  if (c.lock) {
+    // The network under the session goes, and another comes; the runner's
+    // ICE is given time to give up on the page.
+    await turn.stop()
+    turn = await startTurn(turnsrv)
+    await sleepMs(LOCK_REAL_MS)
+    out.runnerHeld = rtc.seen.held - seen.held
+  }
   if (c.ms) await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + c.ms)
   await page.clock.resume()
   out.how = `fake clock paused 1.5 s real, jumped ${c.ms / 60000} min, resumed${cdp ? `; Chromium's own freeze asked for too, and a 100 ms page timer still ticked ${out.ticksWhileFrozen} times in the 1.5 s` : ''}`
@@ -254,6 +303,7 @@ async function run(engine, s, c, n) {
   } while (after.link === 'up' && Date.now() - woke < watch)
   if (c.slow) rmSync(join(dir, 'slow'))
   const said = s.endings.slice(endings)
+  if (c.lock) return await lockResult(page, c, n, out, woke, seen, touches, said)
   const whys = /link ended cause=(probe-timeout|silence|socket-close|restart-failed) idle_ms=\d+/
   if (c.dead && !said.some(line => whys.test(line))) return { ...out, result: 'lost the pane', detail: `no line saying why the link ended: ${JSON.stringify(said)}` }
   if (!c.dead && said.length) return { ...out, result: 'lost the pane', detail: `a live link was ended: ${said.join('; ')}` }
@@ -302,6 +352,39 @@ async function run(engine, s, c, n) {
     }
     out.detail += '; input reached the runner from both panes'
   }
+  return out
+}
+
+/// A lock-* case: back by itself on the same connection, moved by an ICE
+/// restart, with no new session and no passkey; timed from waking to a
+/// keystroke the runner gets.
+async function lockResult(page, c, n, out, woke, seen, touches, said) {
+  const fail = detail => ({ ...out, result: 'lost the pane', detail })
+  if (!out.runnerHeld) return fail('the runner end never gave up on the page, so nothing was held: the case tested nothing')
+  const until = Date.now() + SELF_WITHIN_MS
+  let after = await state(page)
+  let noticed = null
+  while (Date.now() < until && !(after.link === 'up' && after.live) && !after.action) {
+    if (noticed === null && after.link !== 'up') noticed = Date.now() - woke
+    await sleepMs(250)
+    after = await state(page)
+  }
+  if (after.action) return fail(`the page asked for Reconnect: ${after.link}; passkey refused ${after.refused} time(s)`)
+  if (!(after.link === 'up' && after.live)) return fail(`not back within ${SELF_WITHIN_MS} ms: ${after.link}`)
+  const tag = `ok${n}lock`
+  if (!(await typesThrough(page, tag))) return fail('the pane is up, but input did not reach the runner')
+  const recovered = Date.now() - woke
+  const restarts = rtc.seen.restarts - seen.restarts
+  const fresh = rtc.seen.offers - seen.offers - restarts
+  if (fresh > 0) return fail(`a fresh session was made (${fresh}): the held connection was not moved`)
+  if (restarts < 1) return fail('no ICE restart was signaled')
+  if (after.touches !== touches) return fail(`the passkey was used ${after.touches - touches} time(s)`)
+  if (said.some(line => line.includes('link ended'))) return fail(`the link was ended: ${said.join('; ')}`)
+  out.noticedMs = null
+  out.notice = noticed === null ? 'up' : 'Reconnecting'
+  out.recoveredMs = recovered
+  out.result = 'reconnected without help'
+  out.detail = `slept ${LOCK_REAL_MS / 1000} s real (the runner held the connection), woke on a new network, and a keystroke reached the runner ${recovered} ms after waking: ${restarts} ICE restart, no new session, no passkey${noticed === null ? '' : `; a notice without a button from ${noticed} ms`}`
   return out
 }
 

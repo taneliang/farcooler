@@ -28,6 +28,16 @@
 //! SSH session never notices. Anything else is answered `end no_session` on
 //! the new session alone, and the page dials a fresh one.
 //!
+//! A page that sleeps (a locked phone, a closed lid) or changes network in a
+//! pocket stops answering for longer than ICE allows, and ICE fails 30 s on.
+//! A session that had spliced is not ended then: it is held, peer
+//! connection, data channel and sshd splice, for [`Config::grace`], so the
+//! restart the page sends when it wakes still finds it. A fresh session would
+//! need the passkey again, and Safari asks for one only inside a click. A
+//! held session still counts against both limits below, but gives its slot
+//! up to any new offer that needs one (oldest held first), so holding never
+//! refuses anybody.
+//!
 //! Limits once a session is spliced (ov-1543): no byte either way for
 //! [`Config::idle`] ends it, and so does [`Config::lifetime`] after the offer
 //! however busy it is. One device holds at most [`Config::max_per_device`]
@@ -86,6 +96,13 @@ pub struct Config {
     pub max_per_device: usize,
     /// A spliced session with no byte either way for this long ends `idle`.
     pub idle: Duration,
+    /// How long a spliced session whose path failed is held for the page's
+    /// ICE restart, before it ends `failed` (ov-1653).
+    pub grace: Duration,
+    /// ICE's own timers: to disconnected, then on to failed; its keepalive is
+    /// a quarter of the first. `None` keeps webrtc-rs's 5 s and 25 s, and its
+    /// 2 s keepalive. For tests, which can't wait those out.
+    pub ice_timeouts: Option<(Duration, Duration)>,
     /// A session ends `lifetime` this long after its offer, busy or not.
     pub lifetime: Duration,
     /// The STUN and TURN hosts a session may use.
@@ -112,6 +129,8 @@ impl Config {
             max_sessions: 16,
             max_per_device: MAX_PER_DEVICE,
             idle: IDLE,
+            grace: GRACE,
+            ice_timeouts: None,
             lifetime: LIFETIME,
             ice_hosts: ice::Hosts::default(),
             open_timeout: Duration::from_secs(30),
@@ -129,6 +148,10 @@ pub const MAX_PER_DEVICE: usize = 4;
 /// No byte either way for an hour. A terminal that is only watched still
 /// counts as busy while its program writes.
 pub const IDLE: Duration = Duration::from_secs(60 * 60);
+/// How long a session whose path failed waits for its page to come back: a
+/// phone locked through a meeting or a commute. It costs a UDP socket and an
+/// idle SSH connection, and gives its slot up to any offer that needs one.
+pub const GRACE: Duration = Duration::from_secs(15 * 60);
 /// However busy, a session is renewed at least daily: a new offer re-runs
 /// every check the first one passed.
 pub const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
@@ -163,12 +186,26 @@ enum Cmd {
     PeerEnded(String),
     /// The runner is stopping: end it, and say so to the browser.
     Stop,
+    /// Held with no path, it gives its slot to a new session (ov-1653).
+    Evicted,
 }
 
 struct Live {
     client_id: String,
     cmds: mpsc::Sender<Cmd>,
     task: tokio::task::JoinHandle<()>,
+    /// Since when it has been held with no path, in milliseconds after
+    /// [`Inner::epoch`] (plus one, so 0 is never held). 0 while it has one.
+    held: Arc<AtomicU64>,
+}
+
+impl Live {
+    fn held_since(&self) -> Option<u64> {
+        match self.held.load(Ordering::Relaxed) {
+            0 => None,
+            at => Some(at),
+        }
+    }
 }
 
 struct Inner {
@@ -182,6 +219,8 @@ struct Inner {
     /// A restart's signaling session, to the live session it restarted
     /// (ov-1653): its candidates and its `end` go there.
     restarts: Mutex<HashMap<String, String>>,
+    /// What [`Live::held`] counts from.
+    epoch: Instant,
 }
 
 /// One per runner. Cheap to clone.
@@ -202,6 +241,7 @@ impl Door {
                 pending: Mutex::new(HashMap::new()),
                 shut: tokio::sync::watch::channel(false).0,
                 restarts: Mutex::new(HashMap::new()),
+                epoch: Instant::now(),
             }),
         }
     }
@@ -209,6 +249,11 @@ impl Door {
     /// How many sessions are up.
     pub fn live(&self) -> usize {
         self.inner.sessions.lock().unwrap().len()
+    }
+
+    /// How many of those are held with no path, waiting for a restart.
+    pub fn held(&self) -> usize {
+        self.inner.sessions.lock().unwrap().values().filter(|l| l.held_since().is_some()).count()
     }
 
     /// The runner is stopping (ov-1674): from now on every offer is answered
@@ -349,6 +394,14 @@ impl Door {
                 let _ = inner.out.try_send(Outbound::End { session, reason: reason::STOPPING.into() });
                 return;
             }
+            // A full door first lets go of a session held with no path:
+            // this device's own for its limit, anybody's for the door's.
+            if sessions.values().filter(|l| l.client_id == client_id).count() >= inner.config.max_per_device {
+                evict_held(&mut sessions, Some(&client_id));
+            }
+            if sessions.len() >= inner.config.max_sessions {
+                evict_held(&mut sessions, None);
+            }
             if sessions.len() >= inner.config.max_sessions {
                 drop(sessions);
                 let _ = inner.out.try_send(Outbound::End { session, reason: reason::BUSY.into() });
@@ -360,6 +413,7 @@ impl Door {
                 let _ = inner.out.try_send(Outbound::End { session, reason: reason::DEVICE_BUSY.into() });
                 return;
             }
+            let held = Arc::new(AtomicU64::new(0));
             let run = Session {
                 inner: inner.clone(),
                 id: session.clone(),
@@ -367,9 +421,28 @@ impl Door {
                 client_id: client_id.clone(),
                 fingerprints,
                 started: Instant::now(),
+                held: held.clone(),
             };
             let task = tokio::spawn(run.run(sdp, ice, rx));
-            sessions.insert(session, Live { client_id, cmds, task });
+            sessions.insert(session, Live { client_id, cmds, task, held });
+        }
+    }
+}
+
+/// Take the session held longest with no path out of `sessions`, `device`'s
+/// own when given, and tell it to end. Its task logs the end as any other.
+fn evict_held(sessions: &mut HashMap<String, Live>, device: Option<&str>) {
+    let oldest = sessions
+        .iter()
+        .filter(|(_, l)| device.is_none_or(|d| l.client_id == d))
+        .filter_map(|(id, l)| l.held_since().map(|at| (at, id.clone())))
+        .min();
+    if let Some((_, id)) = oldest
+        && let Some(live) = sessions.remove(&id)
+    {
+        tracing::info!(session = %id, device = %live.client_id, "let a web session held with no path go, for a new one");
+        if live.cmds.try_send(Cmd::Evicted).is_err() {
+            live.task.abort();
         }
     }
 }
@@ -406,6 +479,8 @@ struct Session {
     client_id: String,
     fingerprints: Vec<String>,
     started: Instant,
+    /// This session's [`Live::held`].
+    held: Arc<AtomicU64>,
 }
 
 /// How a session ended: what to tell the relay, if anything, and why.
@@ -494,6 +569,9 @@ impl Session {
         let mut log_path_at: Option<tokio::time::Instant> = None;
         // When the last ICE restart was asked for, until it connects.
         let mut restarted_at: Option<tokio::time::Instant> = None;
+        // Held with no path since then, until a restart connects it or
+        // `config.grace` runs out (ov-1653).
+        let mut held_at: Option<tokio::time::Instant> = None;
         // The page's DTLS certificate, which a restart must keep: a restart
         // moves this connection, it never makes another.
         let dtls = fingerprint_lines(&first_offer);
@@ -524,6 +602,9 @@ impl Session {
                         return Ending { reason: format!("peer: {}", reason::from_peer(&r)), tell_peer: false };
                     }
                     Some(Cmd::Stop) => return end(reason::STOPPING),
+                    // Its page made a new session, or another needed the
+                    // slot: the page, if it is still there, has moved on.
+                    Some(Cmd::Evicted) => return Ending { reason: format!("{} (held, then evicted)", reason::FAILED), tell_peer: false },
                     None => return Ending { reason: "runner stopping".into(), tell_peer: false },
                 },
                 event = events.recv() => match event {
@@ -538,6 +619,10 @@ impl Session {
                     }
                     Some(Event::State(RTCPeerConnectionState::Connected)) => {
                         log_path_at = Some(tokio::time::Instant::now() + Duration::from_millis(500));
+                        if let Some(at) = held_at.take() {
+                            self.held.store(0, Ordering::Relaxed);
+                            tracing::info!(session = %self.id, device = %self.client_id, held_ms = at.elapsed().as_millis() as u64, "a held web session has a path again");
+                        }
                         if let Some(at) = restarted_at.take() {
                             tracing::info!(
                                 session = %self.id, device = %self.client_id, signal = %self.signal.lock().unwrap(),
@@ -549,7 +634,25 @@ impl Session {
                     // that went quiet, 30 s on; Closed is a far end that said
                     // goodbye. Kept apart so the log tells a page that left
                     // from one that vanished (ov-1623).
-                    Some(Event::State(RTCPeerConnectionState::Failed)) => return end(reason::FAILED),
+                    // A session that spliced is held for the page's restart
+                    // instead (ov-1653): a page that slept, or moved network
+                    // in a pocket, comes back to it with no passkey.
+                    Some(Event::State(RTCPeerConnectionState::Failed)) => {
+                        if !splicing || config.grace.is_zero() {
+                            return end(reason::FAILED);
+                        }
+                        if held_at.is_none() {
+                            let now = tokio::time::Instant::now();
+                            held_at = Some(now);
+                            restarted_at = None;
+                            let since = self.inner.epoch.elapsed().as_millis() as u64 + 1;
+                            self.held.store(since, Ordering::Relaxed);
+                            tracing::info!(
+                                session = %self.id, device = %self.client_id, grace_s = config.grace.as_secs(),
+                                "a web session lost its path; holding it for the page to move it"
+                            );
+                        }
+                    }
                     Some(Event::State(RTCPeerConnectionState::Closed)) => return end(reason::PEER_CLOSED),
                     Some(Event::State(_)) => {}
                     Some(Event::Channel(dc)) => {
@@ -579,6 +682,9 @@ impl Session {
                 Some(r) = spliced.recv() => return end(r),
                 _ = tokio::time::sleep_until(open_by), if !splicing => return end(reason::TIMEOUT),
                 _ = tokio::time::sleep_until(end_by) => return end(reason::LIFETIME),
+                _ = tokio::time::sleep_until(held_at.map(|at| at + config.grace).unwrap_or(end_by)), if held_at.is_some() => {
+                    return Ending { reason: format!("{} (held {} s)", reason::FAILED, config.grace.as_secs()), tell_peer: true };
+                }
                 _ = tokio::time::sleep_until(log_path_at.unwrap_or(open_by)), if log_path_at.is_some() => {
                     log_path_at = None;
                     *path = selected_path(&*pc, &plan.via).await;
@@ -698,7 +804,16 @@ async fn build(config: &Config, plan: &ice::Plan, events: mpsc::UnboundedSender<
     if config.relay_only {
         rtc = rtc.with_ice_transport_policy(RTCIceTransportPolicy::Relay);
     }
-    let mut settings = SettingEngineBuilder::new().with_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled);
+    // An ICE restart gathers afresh, on new sockets (ov-1653). A session held
+    // after its ICE failed has no local candidates left to keep: ICE drops
+    // them when it fails, and a restart that kept them would connect on a
+    // candidate the agent no longer knows, and fail again a second later.
+    let mut settings = SettingEngineBuilder::new()
+        .with_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled)
+        .with_discard_local_candidates_during_ice_restart(true);
+    if let Some((disconnected, failed)) = config.ice_timeouts {
+        settings = settings.with_ice_timeouts(Some(disconnected), Some(failed), Some(disconnected / 4));
+    }
     let bind = match config.network {
         Network::Interfaces => "0.0.0.0:0",
         Network::Loopback => {
