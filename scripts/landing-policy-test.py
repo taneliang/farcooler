@@ -501,29 +501,6 @@ class LandingTests(unittest.TestCase):
         self.assertIn('rerun-if-env-changed=FARCOOLER_BUILD_STAMP', build)
         self.assertIn("Some(stamp) => stamp.trim().to_string()", build)
 
-    def test_every_landing_cargo_run_shares_the_swift_scripts_deployment_target(self):
-        """ov-1656: one MACOSX_DEPLOYMENT_TARGET, or cc-built crates rebuild in place mid-gate."""
-        found = policy.macos_deployment_targets(ROOT)
-        self.assertIn("build-vt.sh", found, "build-vt.sh builds into target/debug; its value must be read")
-        self.assertEqual(len(set(found.values())), 1,
-                         f"apps/macos scripts disagree, so the gate cannot share one value: {found}")
-        env = {}
-        policy.share_deployment_target(env, ROOT)
-        self.assertEqual(env["MACOSX_DEPLOYMENT_TARGET"], found["build-vt.sh"])
-        env = {"MACOSX_DEPLOYMENT_TARGET": "99.0"}
-        policy.share_deployment_target(env, ROOT)
-        self.assertEqual(env["MACOSX_DEPLOYMENT_TARGET"], "99.0", "a caller's value wins")
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "apps/macos").mkdir(parents=True)
-            (Path(tmp) / "apps/macos/a.sh").write_text("export MACOSX_DEPLOYMENT_TARGET=26.0\n")
-            (Path(tmp) / "apps/macos/b.sh").write_text("export MACOSX_DEPLOYMENT_TARGET=15.0\n")
-            env = {}
-            policy.share_deployment_target(env, tmp)
-            self.assertNotIn("MACOSX_DEPLOYMENT_TARGET", env, "disagreeing scripts set nothing")
-        gate = (ROOT / "scripts/lane-gate.py").read_text()
-        self.assertIn("landing_policy.share_deployment_target(os.environ, repo)", gate)
-        self.assertIn("landing_policy.pin_build_stamp(os.environ, repo)", gate)
-
     def test_ci_rust_steps_beside_the_archive_run_are_the_ones_that_never_read_it(self):
         """ov-1656: clippy, feature checks/tests and the quarantine test leave the serial Rust path."""
         ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1656-plan"), "HEAD")

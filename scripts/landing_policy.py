@@ -418,35 +418,6 @@ def pin_build_stamp(env, repo):
     env["FARCOOLER_BUILD_STAMP"] = sha + ("-dirty" if dirty else "")
 
 
-DEPLOYMENT_TARGET = re.compile(r"^export MACOSX_DEPLOYMENT_TARGET=(\S+)$", re.M)
-
-
-def macos_deployment_targets(repo):
-    """{script: value} for each apps/macos script that exports MACOSX_DEPLOYMENT_TARGET."""
-    found = {}
-    for script in sorted((Path(repo) / "apps/macos").glob("*.sh")):
-        match = DEPLOYMENT_TARGET.search(script.read_text(errors="replace"))
-        if match:
-            found[script.name] = match.group(1)
-    return found
-
-
-def share_deployment_target(env, repo):
-    """Every cargo run in the shared target sees the Swift scripts' MACOSX_DEPLOYMENT_TARGET (ov-1656).
-
-    ring, zstd-sys, libsqlite3-sys and aws-lc-sys build C through the cc crate,
-    whose build scripts rerun when MACOSX_DEPLOYMENT_TARGET changes. build-vt.sh
-    builds farcooler-client in target/debug with it set to 26.0; the Rust plan
-    built the same units with it unset. Each rebuilt them in place for the
-    other, and the archive build recompiled from those crates up: 50 crates,
-    310 s, in a gate with the build stamp already pinned. Set only when the
-    scripts agree, and a caller's own value wins.
-    """
-    values = set(macos_deployment_targets(repo).values())
-    if len(values) == 1:
-        env.setdefault("MACOSX_DEPLOYMENT_TARGET", values.pop())
-
-
 def budget_worker(env, workers):
     """Share the host between families instead of each builder taking every CPU.
 
