@@ -3,7 +3,6 @@
 
 import base64
 import hashlib
-import io
 import json
 import os
 import pathlib
@@ -19,8 +18,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SEED = base64.b64encode(bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
 PUBLIC = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 SIGNER_PREFIX = "canary ssh-ed25519 "
-LINUX = ("x86_64-linux", "aarch64-linux")
-LINUX_BINARIES = ("farcooler", "farcoolerd", "farcooler-lfs-filter", "farcooler-tunnel")
 SIGNATURE_START = b"-----BEGIN SSH SIGNATURE-----\n"
 
 
@@ -80,18 +77,6 @@ class FixtureFeed:
         return archive, digest
 
 
-def linux_tarball(directory, slug, names=LINUX_BINARIES):
-    """What linux-binaries.yml uploads: <slug>/<binaries>, tarred."""
-    path = directory / f"farcooler-0.0.0-{slug}.tar.gz"
-    with tarfile.open(path, "w:gz") as tar:
-        for name in names:
-            info = tarfile.TarInfo(f"{slug}/{name}")
-            payload = f"fixture {slug} {name}\n".encode()
-            info.size, info.mode = len(payload), 0o755
-            tar.addfile(info, io.BytesIO(payload))
-    return path
-
-
 class Packaging:
     """scripts/package-mac-runner.sh itself, run from a copy of the tree that
     holds the fixture signing key and a fixed build number."""
@@ -112,14 +97,10 @@ class Packaging:
         self.bin.mkdir()
         for name in ("farcooler", "farcoolerd", "farcooler-lfs-filter"):
             shutil.copy(binary, self.bin / name)
-        self.linux = temp / "linux"
-        self.linux.mkdir()
-        for slug in LINUX:
-            linux_tarball(self.linux, slug)
         self.temp = temp
 
     def run(self, out):
-        return subprocess.run(["/bin/bash", str(self.script), str(self.bin), str(self.linux), str(self.temp / out)],
+        return subprocess.run(["/bin/bash", str(self.script), str(self.bin), str(self.temp / out)],
                               env=dict(os.environ, CANARY_SPARKLE_KEY=SEED.decode()),
                               capture_output=True, text=True)
 
@@ -142,32 +123,18 @@ def package(temp, feed, binary):
     assert count == 1, "the packaging script must name its requirement on one line"
     packaging.script.write_text(text)
 
-    # Every Linux archive, whole, or nothing.
-    missing = packaging.linux / "farcooler-0.0.0-aarch64-linux.tar.gz"
-    missing.unlink()
-    cmd = packaging.run("missing")
-    assert cmd.returncode != 0 and "aarch64-linux" in cmd.stderr, cmd
-    linux_tarball(packaging.linux, "aarch64-linux", LINUX_BINARIES[:-1])
-    cmd = packaging.run("partial")
-    assert cmd.returncode != 0 and "farcooler-tunnel" in cmd.stderr, cmd
-    assert not (temp / "partial/latest").exists(), cmd
-    linux_tarball(packaging.linux, "aarch64-linux")
-
     cmd = packaging.run("out")
     assert cmd.returncode == 0, cmd
     out = temp / "out"
     manifest = (out / "latest").read_bytes().split(SIGNATURE_START)[0].decode()
     rows = [line.split(" ") for line in manifest.splitlines()]
-    assert [row[2] for row in rows] == [feed.arch, *LINUX], manifest
+    assert [row[2] for row in rows] == [feed.arch], manifest
     digests = {}
     for kind, channel, platform_name, build, digest in rows:
         assert (kind, channel, build) == ("runner-v1", "canary", "41"), manifest
         archive = out / platform_name / f"{build}-{digest}.tar.gz"
         assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest, archive
         digests[platform_name] = digest
-    for slug in LINUX:
-        source = packaging.linux / f"farcooler-0.0.0-{slug}.tar.gz"
-        assert (out / slug / f"41-{digests[slug]}.tar.gz").read_bytes() == source.read_bytes(), slug
     shutil.copytree(out, feed.directory.parent, dirs_exist_ok=True)
     (feed.directory.parent / "latest").rename(feed.latest)
     return manifest, feed.directory / f"41-{digests[feed.arch]}.tar.gz", digests[feed.arch]
@@ -199,9 +166,6 @@ def exercise(temp):
     latest = feed.latest
     original = latest.read_bytes()
     latest.write_bytes(original.replace(b" 41 ", b" 42 ", 1))
-    install(False, "manifest signature failed")
-    # The signature covers the Linux lines too.
-    latest.write_bytes(original.replace(b"x86_64-linux 41 ", b"x86_64-linux 42 ", 1))
     install(False, "manifest signature failed")
     # Signed, but with no line for this Mac, or with two.
     mine = next(line for line in manifest.splitlines(True) if f" {feed.arch} " in line)
@@ -249,4 +213,4 @@ def exercise(temp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="mac-runner-package-test-") as temp:
         exercise(pathlib.Path(temp))
-    print("PASS: packaging, Developer ID requirement, Linux archives, signed manifest, channel, archive digest, version, activation and downgrade refusal")
+    print("PASS: packaging, Developer ID requirement, signed manifest, channel, archive digest, version, activation and downgrade refusal")

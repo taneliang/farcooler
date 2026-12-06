@@ -628,9 +628,10 @@ jobs:
     timeout-minutes: 45
     # Serialize Mac jobs on the shared slot. A skipped or failed app job
     # does not withhold a runner build whose source passed CI. The Linux
-    # archives share the runner's signed manifest, so they must have built.
-    needs: [plan, wire, linux, macos]
-    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}
+    # archives have their own job and manifest (linux-runner), so neither
+    # feed waits on the other.
+    needs: [plan, wire, macos]
+    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.plan.outputs.runner == 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -695,19 +696,12 @@ jobs:
       - name: Test the standalone runner package verifier
         run: python3 scripts/mac-runner-package-test.py
 
-      - name: Fetch the Linux runner archives
-        uses: actions/download-artifact@v4
-        with:
-          pattern: linux-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/linux-runners
-
       - name: Sign and package the standalone Mac runner
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
           scripts/package-mac-runner.sh "$CARGO_TARGET_DIR/release" \
-            "$RUNNER_TEMP/linux-runners" "$RUNNER_TEMP/standalone-mac-runner"
+            "$RUNNER_TEMP/standalone-mac-runner"
 
       - name: Publish the standalone Mac runner
         env:
@@ -717,10 +711,10 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/standalone-mac-runner"
           prefix=farcooler-updates/canary/runner
-          # The Mac archive and both Linux ones, each under its platform.
-          # `latest` goes last: it is what makes them the current build.
+          # The Mac archive under its platform. `latest` goes last: it is
+          # what makes it the current build.
           archives=("$out"/*/*.tar.gz)
-          test "${#archives[@]}" -eq 3
+          test "${#archives[@]}" -eq 1
           for archive in "${archives[@]}"; do
             npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
               --file "$archive" --content-type application/gzip --remote
@@ -733,4 +727,60 @@ jobs:
         with:
           name: canary-mac-runner
           path: ${{ runner.temp }}/standalone-mac-runner/
+          if-no-files-found: error
+
+  # The Linux runner archives, published without the Mac. They are signed with
+  # the same key into the same runner-v1 manifest format, as one signed object
+  # of their own at linux/latest, so a Mac signing or notarisation failure
+  # cannot hold back a Linux release.
+  linux-runner:
+    name: Standalone Linux runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [plan, wire, linux]
+    if: ${{ !cancelled() && needs.wire.result == 'success' && needs.linux.result == 'success' && needs.plan.outputs.runner == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Test the Linux runner package
+        run: python3 scripts/linux-runner-package-test.py
+      - name: Fetch the Linux runner archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/linux-runners
+      - name: Sign and package the Linux runners
+        env:
+          CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
+        run: |
+          scripts/package-linux-runner.sh "$RUNNER_TEMP/linux-runners" "$RUNNER_TEMP/standalone-linux-runner"
+      - name: Publish the Linux runners
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/standalone-linux-runner"
+          prefix=farcooler-updates/canary/runner
+          # Both archives, each under its platform. `latest` goes last: it is
+          # what makes them the current build.
+          archives=("$out"/*/*.tar.gz)
+          test "${#archives[@]}" -eq 2
+          for archive in "${archives[@]}"; do
+            npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
+              --file "$archive" --content-type application/gzip --remote
+          done
+          npx --yes wrangler@4 r2 object put "$prefix/linux/latest" \
+            --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
+      - name: Upload the Linux runners
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-linux-runner
+          path: ${{ runner.temp }}/standalone-linux-runner/
           if-no-files-found: error

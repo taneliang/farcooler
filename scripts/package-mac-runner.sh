@@ -1,16 +1,16 @@
 #!/bin/bash
-# Package the canary runner feed: the Developer ID-signed Mac binaries and the
-# two Linux archives, under one signed manifest.
-# Usage: CANARY_SPARKLE_KEY=... scripts/package-mac-runner.sh BIN_DIR LINUX_DIR OUTPUT_DIR
+# Package the canary Mac runner feed: the Developer ID-signed Mac binaries,
+# under one signed manifest. The Linux archives have their own job and manifest
+# (package-linux-runner.sh), so nothing here waits on them.
+# Usage: CANARY_SPARKLE_KEY=... scripts/package-mac-runner.sh BIN_DIR OUTPUT_DIR
 #
-# LINUX_DIR holds linux-binaries.yml's two tarballs. OUTPUT_DIR mirrors the
-# feed under canary/runner/: <platform>/<build>-<sha256>.tar.gz, and `latest`,
-# which is published at <mac arch>/latest.
+# OUTPUT_DIR mirrors the feed under canary/runner/:
+# <platform>/<build>-<sha256>.tar.gz, and `latest`, which is published at
+# <mac arch>/latest.
 set -euo pipefail
 
 resources="$1"
-linux="$2"
-out="$3"
+out="$2"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build="$("$root/scripts/version.sh" build)"
 arch="$(/usr/bin/uname -m)"
@@ -43,21 +43,6 @@ add() {
     printf 'runner-v1 canary %s %s %s\n' "$platform" "$build" "$checksum" >> "$stage/manifest"
 }
 add "$arch" "$stage/runner.tar.gz"
-for slug in x86_64-linux aarch64-linux; do
-    found=("$linux"/farcooler-*-"$slug".tar.gz)
-    if [[ ${#found[@]} -ne 1 || ! -f "${found[0]}" ]]; then
-        echo "Expected one $slug archive in $linux." >&2
-        exit 1
-    fi
-    listing="$(/usr/bin/tar -tzf "${found[0]}")"
-    for binary in farcooler farcoolerd farcooler-lfs-filter farcooler-tunnel; do
-        if ! /usr/bin/grep -qx "$slug/$binary" <<< "$listing"; then
-            echo "The $slug archive has no $binary." >&2
-            exit 1
-        fi
-    done
-    add "$slug" "${found[0]}"
-done
 
 printf '%s' "${CANARY_SPARKLE_KEY:?CANARY_SPARKLE_KEY is required}" |
     /usr/bin/swift "$root/scripts/sign-mac-runner-manifest.swift" "$stage/manifest" "$expected" > "$stage/latest"

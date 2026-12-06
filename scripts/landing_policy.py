@@ -160,6 +160,7 @@ SCRIPT_USERS = {
     'scripts/lane-gate.py': None,  # Full: orchestrates and selects every gate job, including preflight and evidence.
     'scripts/lint-gate.sh': {'wire'},  # Workflow lint check runs this wrapper; its lint scripts are wire users.
     'scripts/local-web.sh': None,  # Full: one-command local core install (ov-1471); no gate job executes it, so retain conservative fallback.
+    'scripts/linux-runner-package-test.py': None,  # Full: Linux runner feed verifier run by ci.yml and canary.yml; retain conservative fallback.
     'scripts/mac-capture-stop-test.sh': {'swift-tests'},  # ci.yml swift-tests invokes this test; wrapper subprocesses use stand-in tools.
     'scripts/mac-capture.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/mac-runner-first-move-rehearsal.py': None,  # Full: manual real-launchd rehearsal of the installer; no gate job executes it, so retain conservative fallback.
@@ -190,6 +191,7 @@ SCRIPT_USERS = {
     'scripts/ov-1324-report.md': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/ov-1326-report.md': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/ov-1328-report.md': None,  # Full: ticket evidence; retain conservative fallback.
+    'scripts/package-linux-runner.sh': None,  # Full: Linux runner feed signing and packaging run by canary.yml; retain conservative fallback.
     'scripts/package-mac-runner.sh': None,  # Full: release signing and packaging run by canary.yml; retain conservative fallback.
     'scripts/pixel-scale-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/plan-layer-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
@@ -214,6 +216,7 @@ SCRIPT_USERS = {
     'scripts/rust-shards.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/shared-core-baseline.json': {'wire'},  # wire shared-core-lint reads its baseline and checks it against main.
     'scripts/shared-core-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
+    'scripts/sign-runner-manifest.mjs': None,  # Full: Linux runner manifest signer; retain conservative fallback.
     'scripts/sign-mac-runner-manifest.swift': None,  # Full: release manifest signer; retain conservative fallback.
     'scripts/site-proof-fixtures/commits.txt': {'wire'},  # wire site-proof --self-test reads this proof-page fixture.
     'scripts/site-proof-fixtures/expected.html': {'wire'},  # wire site-proof --self-test reads this proof-page fixture.

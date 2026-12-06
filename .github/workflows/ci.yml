@@ -961,7 +961,9 @@ jobs:
       # fixture key. Here because only Canary ran them, so a script that could
       # not package passed CI (ov-1544). Before the Rust build: seconds.
       - name: Test the standalone runner package
-        run: python3 scripts/mac-runner-package-test.py
+        run: |
+          python3 scripts/mac-runner-package-test.py
+          python3 scripts/linux-runner-package-test.py
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
       - uses: Swatinem/rust-cache@v2
         with:
