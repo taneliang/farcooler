@@ -653,6 +653,11 @@ jobs:
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: Full Rust workspace shard
         run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- python3 scripts/quarantine.py run -- cargo nextest run --profile ci --no-fail-fast --archive-file target/rust-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" --partition hash:${{ matrix.shard }}/4
+      # This image's umask is 022 and its disk has room; Ubuntu 26.04 gives
+      # 002, and 14 GB under a tmpfs temporary folder (ov-1693).
+      - name: The tests that failed on Ubuntu 26.04's defaults, under them
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- ./scripts/ubuntu-defaults-test.sh --profile ci --archive-file target/rust-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
