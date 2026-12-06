@@ -4,7 +4,7 @@
 //! directories only, and every fingerprint is checked against what
 //! `ssh-keygen -lf` prints.
 
-use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -196,11 +196,25 @@ fn the_digest_follows_the_keys_and_not_their_order() {
     assert_ne!(x.digest(), with_options.digest());
 }
 
+/// The modes the fence takes, set rather than left to the umask: under 002,
+/// Ubuntu's default, a new folder or file is group-writable and the fence
+/// refuses it before it reads a byte (ov-1693).
+fn make_ssh(home: &Path) {
+    let ssh = home.join(".ssh");
+    std::fs::create_dir(&ssh).expect("mkdir .ssh");
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).expect("chmod .ssh");
+}
+
+fn put(path: &Path, text: impl AsRef<[u8]>) {
+    std::fs::write(path, text).expect("write");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+}
+
 fn a_runner(text: &str) -> (tempfile::TempDir, PathBuf) {
     let home = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(home.path().join(".ssh")).expect("mkdir .ssh");
+    make_ssh(home.path());
     let path = home.path().join(".ssh").join("authorized_keys");
-    std::fs::write(&path, text).expect("write");
+    put(&path, text);
     (home, path)
 }
 
@@ -212,7 +226,7 @@ fn authorized_keys2_is_read_too() {
     let (a, b) = (real(dir.path(), "ed25519", "one"), real(dir.path(), "ecdsa", "two"));
     let (home, path) = a_runner(&format!("{}\n", a.line));
     let second = home.path().join(".ssh").join("authorized_keys2");
-    std::fs::write(&second, format!("{}\n{}\n{}\n", fence::BEGIN, b.line, fence::END)).unwrap();
+    put(&second, format!("{}\n{}\n{}\n", fence::BEGIN, b.line, fence::END));
     let found = fence::inventory(&path, AUTHORIZED_KEYS);
     assert_eq!(found.error, None);
     let files: Vec<(&str, &str, bool)> = found.entries.iter().map(|e| (e.comment.as_str(), e.file, e.inside)).collect();
@@ -230,7 +244,7 @@ fn reading_the_inventory_changes_nothing() {
     let key = real(dir.path(), "ed25519", "a");
     let (home, path) = a_runner(&format!("{}\n{}\n{}\n{}\n", key.line, fence::BEGIN, key.line, fence::END));
     let second = home.path().join(".ssh").join("authorized_keys2");
-    std::fs::write(&second, format!("{}\n", key.line)).unwrap();
+    put(&second, format!("{}\n", key.line));
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     for file in [&path, &second] {
         std::fs::File::options().write(true).open(file).unwrap().set_modified(old).unwrap();
@@ -255,7 +269,7 @@ fn a_runner_with_no_ssh_directory_is_an_empty_inventory_and_stays_without_one() 
     let path = home.path().join(".ssh").join("authorized_keys");
     assert_eq!(fence::inventory(&path, AUTHORIZED_KEYS), fence::Inventory::default());
     assert!(!home.path().join(".ssh").exists(), "looking must not make .ssh");
-    std::fs::create_dir(home.path().join(".ssh")).unwrap();
+    make_ssh(home.path());
     assert!(fence::inventory(&path, AUTHORIZED_KEYS).entries.is_empty());
     assert!(!path.exists());
 }
@@ -286,7 +300,7 @@ fn only_the_options_render_writes_earn_a_scope_inside_the_fence() {
     let genuine = ours(&key, "c1", Scope::Read);
     let forged = [
         format!("no-pty,command=\"$SSH_ORIGINAL_COMMAND --client c1 --scope read\" {blob} a"),
-        format!("restrict,command=\"/tmp/evil --stdio --client c1 --scope read\" {blob} b"),
+        format!("restrict,command=\"/fixture/evil --stdio --client c1 --scope read\" {blob} b"),
         genuine.replacen("restrict,", "restrict,no-agent-forwarding,", 1),
         genuine.replacen("--client c1", "--client c1 --extra", 1),
         format!("no-pty {}", blob + " shellish"),

@@ -180,7 +180,7 @@ fn prefixes(old: &Path, new: &Path) -> Prefixes {
 async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     farcooler_daemon::service::stub_agents_in_this_process();
     // Short: the engine binds sockets under the runtime root.
-    let base = tempfile::Builder::new().prefix("ov1679").tempdir_in("/tmp").unwrap();
+    let base = farcooler_core::scratch::short("ov1679");
     let top = base.path().canonicalize().unwrap();
     let (old, new) = (top.join("a"), top.join("b"));
     let (old_root, old_home) = (old.join("root"), old.join("home"));
@@ -201,9 +201,13 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     let host = Host::start(service, top.join("a.sock")).await;
     let mut link = host.connect().await;
     let draft = lt::template("ticket-push", &config, &["true".to_string()], &[], &Options::default()).unwrap();
+    // No disk floor: these builds are one tiny commit, and the host's free space must not hold them (ov-1693).
+    // The move carries it to the new runner with the rest of the workflow.
+    let mut definition = draft.definition;
+    definition.machine = Some(farcooler_workflow::machine::Machine { disk_floor_gib: Some(0), disk_margin_gib: Some(0), ..Default::default() });
     let got = call(&mut link, ws, Action::Get).await;
     ok(&call(&mut link, ws, Action::Publish { reason: None, notifications: None, mutation: at(&got, "publish"), expected_pin: None,
-        definition: draft.definition, adapter: Some(Box::new(draft.adapter)) }).await);
+        definition, adapter: Some(Box::new(draft.adapter)) }).await);
     let old_pin = host.service.store.workflow_configuration(&ws.to_string()).unwrap().unwrap().pin;
     let first = host.service.store.create_task(ws, "Land before the move", farcooler_store::models::Actor::User).unwrap();
     host.service.track_tickets(None).await;

@@ -19,6 +19,7 @@
 //! person's screen.
 
 use std::ffi::CString;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use farcooler_client::ffi::farcooler_client_ssh_config_write;
@@ -33,9 +34,19 @@ use serde_json::Value;
 /// A home directory with a real `.ssh` in it, and the `config` inside it.
 fn a_home() -> (tempfile::TempDir, PathBuf) {
     let home = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(home.path().join(".ssh")).expect("mkdir .ssh");
+    let ssh = home.path().join(".ssh");
+    std::fs::create_dir(&ssh).expect("mkdir .ssh");
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).expect("chmod .ssh");
     let path = home.path().join(".ssh").join("config");
     (home, path)
+}
+
+/// The config as the writer takes it. Set rather than left to the umask: under
+/// 002, Ubuntu's default, the folder and file are group-writable, and the
+/// writer refuses them with `io` before it reads the fence (ov-1693).
+fn put(path: &Path, text: impl AsRef<[u8]>) {
+    std::fs::write(path, text).expect("write");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
 }
 
 /// Call the entry point the way the Mac app does: ask for the size, size a
@@ -118,7 +129,7 @@ fn error(answer: &Value) -> String {
 fn a_new_block_lands_above_an_existing_include() {
     let (_home, path) = a_home();
     let theirs = "Include ~/.ssh/config.d/*\n\nHost *\n  User someone\n";
-    std::fs::write(&path, theirs).expect("write");
+    put(&path, theirs);
 
     let answer = write_block(&path, &a_runner_block());
     assert_eq!(answer, serde_json::json!({ "ok": true }), "the write was refused");
@@ -148,7 +159,7 @@ fn every_byte_outside_the_fence_survives() {
          Include ~/.ssh/work/*\n\
          Host *\n  ServerAliveInterval 60\n"
     );
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     write_block(&path, &a_runner_block());
 
@@ -176,7 +187,7 @@ fn a_damaged_fence_answers_damaged_and_changes_nothing() {
     // Two opening markers: an interrupted write, or a merge conflict resolved by
     // hand. Either way this is not a shape to write into.
     let before = format!("{BEGIN}\nHost a\n{BEGIN}\nHost b\n{END}\nHost theirs\n");
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     let answer = write_block(&path, &a_runner_block());
     assert_eq!(error(&answer), "damaged", "a damaged fence was not reported as damaged");
@@ -194,7 +205,7 @@ fn a_damaged_fence_answers_damaged_and_changes_nothing() {
 #[test]
 fn a_refusal_carries_no_rust_error_string() {
     let (_home, path) = a_home();
-    std::fs::write(&path, format!("{END}\nHost theirs\n")).expect("write");
+    put(&path, format!("{END}\nHost theirs\n"));
 
     let answer = write_block(&path, &a_runner_block());
     assert_eq!(error(&answer), "damaged");
@@ -238,9 +249,9 @@ fn an_empty_path_answers_missing() {
 fn an_entry_carrying_a_newline_is_refused_and_the_file_is_untouched() {
     let (_home, path) = a_home();
     let before = "Host theirs\n  User them\n";
-    std::fs::write(&path, before).expect("write");
+    put(&path, before);
 
-    let answer = write_entries_json(&path, r#"["Host box\nHost *\n  IdentityFile /tmp/theirs"]"#);
+    let answer = write_entries_json(&path, r#"["Host box\nHost *\n  IdentityFile /fixture/theirs"]"#);
     assert!(answer.get("ok").is_none(), "a newline was accepted: {answer}");
     assert_eq!(read(&path), before, "a refused write changed the file");
     assert!(!read(&path).contains(BEGIN), "a refused write left a fence behind");
@@ -255,7 +266,7 @@ fn an_entry_carrying_a_newline_is_refused_and_the_file_is_untouched() {
 fn an_entry_that_is_a_marker_is_refused_and_the_file_is_untouched() {
     let (_home, path) = a_home();
     let before = "Host theirs\n";
-    std::fs::write(&path, before).expect("write");
+    put(&path, before);
 
     for marker in [BEGIN, END] {
         let entries = serde_json::to_string(&vec!["Host box", marker]).expect("json");
@@ -276,7 +287,7 @@ fn an_entry_that_is_a_marker_is_refused_and_the_file_is_untouched() {
 fn a_blank_entry_is_refused_rather_than_written_unverifiably() {
     let (_home, path) = a_home();
     let before = "Host theirs\n";
-    std::fs::write(&path, before).expect("write");
+    put(&path, before);
 
     let answer = write_block(&path, &["Host box", "", "Host other"]);
     assert!(answer.get("ok").is_none(), "a blank entry was accepted: {answer}");
@@ -290,7 +301,7 @@ fn a_blank_entry_is_refused_rather_than_written_unverifiably() {
 #[test]
 fn an_empty_array_removes_the_block() {
     let (_home, path) = a_home();
-    std::fs::write(&path, "Host theirs\n").expect("write");
+    put(&path, "Host theirs\n");
 
     write_block(&path, &a_runner_block());
     assert!(read(&path).contains(BEGIN), "no block to remove");
@@ -316,7 +327,7 @@ fn an_empty_array_removes_the_block() {
 fn a_short_buffer_and_a_null_one_ask_for_the_size_and_touch_nothing() {
     let (_home, path) = a_home();
     let before = "Host theirs\n";
-    std::fs::write(&path, before).expect("write");
+    put(&path, before);
 
     let c_path = CString::new(path.to_str().unwrap()).unwrap();
     let entries = CString::new(r#"["Host box"]"#).unwrap();
@@ -402,7 +413,7 @@ fn the_answer_never_outgrows_the_size_it_asks_for() {
 fn a_payload_that_is_not_an_array_of_lines_writes_nothing() {
     let (_home, path) = a_home();
     let before = "Host theirs\n";
-    std::fs::write(&path, before).expect("write");
+    put(&path, before);
 
     for payload in [r#"{"entries":["Host box"]}"#, "[1,2,3]", "not json at all", ""] {
         let answer = write_entries_json(&path, payload);

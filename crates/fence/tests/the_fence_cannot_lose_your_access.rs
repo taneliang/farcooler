@@ -11,6 +11,7 @@
 //! paragraph about device keypairs. The sentence this file exists for is on 1030.)
 
 use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use farcooler_fence::{self as fence, AUTHORIZED_KEYS, FenceError};
@@ -20,10 +21,28 @@ use farcooler_protocol::v1::Scope;
 const KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const OTHER_KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER";
 
+/// The modes the fence takes, set rather than left to the umask: under 002,
+/// Ubuntu's default, a new folder or file is group-writable and the fence
+/// refuses it before it gets to what a test is about (ov-1693).
+fn private_dir(path: &Path) {
+    std::fs::create_dir(path).expect("mkdir");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+}
+
+fn private_file(path: &Path) -> std::fs::File {
+    let file = std::fs::File::create(path).expect("create");
+    file.set_permissions(std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    file
+}
+
+fn put(path: &Path, text: impl AsRef<[u8]>) {
+    private_file(path).write_all(text.as_ref()).expect("write");
+}
+
 /// A home directory with a real `.ssh` in it, and the path inside it.
 fn a_runner() -> (tempfile::TempDir, PathBuf) {
     let home = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(home.path().join(".ssh")).expect("mkdir .ssh");
+    private_dir(&home.path().join(".ssh"));
     let path = home.path().join(".ssh").join("authorized_keys");
     (home, path)
 }
@@ -68,7 +87,7 @@ fn every_byte_outside_the_fence_survives() {
         entry(KEY, "old"),
         fence::END,
     );
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     fence::write(&path, AUTHORIZED_KEYS, &[entry(KEY, "new")], &[], fence::Placement::Last).expect("fence write");
 
@@ -105,7 +124,7 @@ fn every_byte_outside_the_fence_survives() {
 #[test]
 fn a_file_with_no_trailing_newline_still_gets_a_separate_entry() {
     let (_home, path) = a_runner();
-    std::fs::write(&path, "ssh-rsa AAAAtheirs me@laptop").expect("write");
+    put(&path, "ssh-rsa AAAAtheirs me@laptop");
 
     fence::write(&path, AUTHORIZED_KEYS, &[entry(KEY, "c1")], &[], fence::Placement::Last).expect("fence write");
 
@@ -124,7 +143,7 @@ fn a_file_with_no_trailing_newline_still_gets_a_separate_entry() {
 fn a_symlinked_ssh_directory_refuses() {
     let home = tempfile::tempdir().expect("tempdir");
     let elsewhere = home.path().join("elsewhere");
-    std::fs::create_dir(&elsewhere).expect("mkdir");
+    private_dir(&elsewhere);
     std::os::unix::fs::symlink(&elsewhere, home.path().join(".ssh")).expect("symlink");
     let path = home.path().join(".ssh").join("authorized_keys");
 
@@ -144,7 +163,7 @@ fn a_damaged_fence_refuses_and_changes_nothing() {
     let (_home, path) = a_runner();
     let before =
         format!("{}\n{}\nssh-rsa AAAAtheirs me@laptop\n", fence::BEGIN, entry(KEY, "c1"));
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     let refused = fence::write(&path, AUTHORIZED_KEYS, &[entry(KEY, "c2")], &[], fence::Placement::Last);
 
@@ -161,7 +180,7 @@ fn a_damaged_fence_refuses_and_changes_nothing() {
 fn a_backup_is_left_beside_the_file() {
     let (_home, path) = a_runner();
     let before = format!("ssh-rsa AAAAtheirs me@laptop\n{}\n{}\n", fence::BEGIN, fence::END);
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     fence::write(&path, AUTHORIZED_KEYS, &[entry(KEY, "c1")], &[], fence::Placement::Last).expect("fence write");
 
@@ -187,7 +206,7 @@ fn a_backup_is_left_beside_the_file() {
 #[test]
 fn two_concurrent_writes_do_not_interleave() {
     let (_home, path) = a_runner();
-    std::fs::write(&path, "ssh-rsa AAAAtheirs me@laptop\n").expect("write");
+    put(&path, "ssh-rsa AAAAtheirs me@laptop\n");
 
     let first = vec![entry(KEY, "aaa"), entry(OTHER_KEY, "bbb")];
     let second = vec![entry(KEY, "ccc")];
@@ -228,7 +247,7 @@ fn two_concurrent_writes_do_not_interleave() {
 #[test]
 fn two_concurrent_enrollments_both_survive() {
     let (_home, path) = a_runner();
-    std::fs::write(&path, "ssh-rsa AAAAtheirs me@laptop\n").expect("write");
+    put(&path, "ssh-rsa AAAAtheirs me@laptop\n");
 
     // Released only when both threads are in position, so neither can finish
     // before the other has started and pass by accident.
@@ -283,7 +302,7 @@ fn a_change_that_leaves_the_file_alone_writes_nothing_at_all() {
         entry(KEY, "c1"),
         fence::END,
     );
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     let seen: usize = fence::update(&path, AUTHORIZED_KEYS, fence::Placement::Last, |current| {
         Ok::<_, FenceError>((fence::Change::Leave, current.len()))
@@ -312,7 +331,7 @@ fn an_update_preserves_what_is_not_ours_and_leaves_a_backup() {
         fence::BEGIN,
         fence::END,
     );
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     fence::update(&path, AUTHORIZED_KEYS, fence::Placement::Last, |current| {
         // The hand-added line inside the block comes back as foreign, and it
@@ -354,7 +373,7 @@ fn an_update_preserves_what_is_not_ours_and_leaves_a_backup() {
 fn an_update_through_a_symlinked_ssh_directory_refuses() {
     let home = tempfile::tempdir().expect("tempdir");
     let elsewhere = home.path().join("elsewhere");
-    std::fs::create_dir(&elsewhere).expect("mkdir");
+    private_dir(&elsewhere);
     std::os::unix::fs::symlink(&elsewhere, home.path().join(".ssh")).expect("symlink");
     let path = home.path().join(".ssh").join("authorized_keys");
 
@@ -379,7 +398,7 @@ fn an_update_through_a_symlinked_ssh_directory_refuses() {
 fn a_damaged_fence_is_refused_before_the_caller_is_asked_to_decide() {
     let (_home, path) = a_runner();
     let before = format!("{}\n{}\nssh-rsa AAAAtheirs me@laptop\n", fence::BEGIN, entry(KEY, "c1"));
-    std::fs::write(&path, &before).expect("write");
+    put(&path, &before);
 
     let mut asked = false;
     let refused = fence::update(&path, AUTHORIZED_KEYS, fence::Placement::Last, |_| {
@@ -396,7 +415,7 @@ fn a_damaged_fence_is_refused_before_the_caller_is_asked_to_decide() {
 #[test]
 fn a_file_with_no_fence_at_all_gets_one() {
     let (_home, path) = a_runner();
-    let mut file = std::fs::File::create(&path).expect("create");
+    let mut file = private_file(&path);
     file.write_all(b"ssh-rsa AAAAtheirs me@laptop\n").expect("write");
     drop(file);
 
@@ -417,7 +436,7 @@ fn a_file_with_no_fence_at_all_gets_one() {
 fn a_first_placed_fence_goes_above_an_include() {
     let (_home, dir) = a_runner();
     let path = dir.parent().expect("parent").join("config");
-    let mut file = std::fs::File::create(&path).expect("create");
+    let mut file = private_file(&path);
     file.write_all(b"Include ~/.ssh/config.d/*\n\nHost *\n  User someone\n").expect("write");
     drop(file);
 
@@ -442,7 +461,7 @@ fn an_existing_fence_is_not_moved_by_a_placement() {
     let path = dir.parent().expect("parent").join("config");
     let markers = fence::Markers { begin: fence::BEGIN, end: fence::END };
 
-    let mut file = std::fs::File::create(&path).expect("create");
+    let mut file = private_file(&path);
     file.write_all(b"Host first\n").expect("write");
     drop(file);
     fence::write(&path, markers, &["Host box".to_string()], &[], fence::Placement::Last)
