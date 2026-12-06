@@ -635,9 +635,12 @@ fn a_hold_socket_accepts_from_the_moment_it_appears() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Wait until the kernel gives back `pid`'s arguments (ov-1617). macOS's `/bin/sh` is a trampoline that execs
-/// `/bin/bash`, and `KERN_PROCARGS2` fails with EIO while that exec runs: here about 1 ms after the spawn, on a CI
-/// runner later. A read in that window found no VM, and the macOS shard failed on it twice in a row.
+/// Wait until the kernel gives back `pid`'s arguments (ov-1617). `KERN_PROCARGS2` fails with EIO while the process
+/// execs, and a read in that window found no VM. The tests below spawn `/bin/bash` itself, never `/bin/sh`: on macOS
+/// `sh` is a trampoline that execs `/bin/bash` some time after the spawn returns, and its argv already holds
+/// `hostagent` before that exec, so this wait passed and a later read still hit the window (ov-1685: the macOS shard
+/// failed on it, and under parallel load on the Mac here, with the lane's read `None` and a direct read fine a moment
+/// later).
 fn settled(pid: i32) {
     let until = std::time::Instant::now() + Duration::from_secs(10);
     while crate::process_reads::command_of(pid).is_none_or(|(_, args)| !args.contains(" hostagent ")) {
@@ -650,7 +653,7 @@ fn settled(pid: i32) {
 #[test]
 fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
     // A long-lived child whose command line reads as Lima's hostagent does.
-    let mut child = std::process::Command::new("/bin/sh").args(["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent",
+    let mut child = std::process::Command::new("/bin/bash").args(["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent",
         "--pidfile", "/Users/o'neil/My Files/.lima/fcdiag/ha.pid", "--socket", "/x/ha.sock", "fcdiag"])
         .stdin(std::process::Stdio::piped()).spawn().unwrap();
     settled(child.id() as i32);
@@ -668,7 +671,7 @@ fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
 /// stop for a VM.
 #[test]
 fn ov_1608_a_leftover_process_is_named_with_the_command_that_stops_it() {
-    let spawn = |args: &[&str]| std::process::Command::new("/bin/sh").args(args).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let spawn = |args: &[&str]| std::process::Command::new("/bin/bash").args(args).stdin(std::process::Stdio::piped()).spawn().unwrap();
     let mut one = spawn(&["-c", "read line; :"]);
     let mut two = spawn(&["-c", "read line; :"]);
     let mut vm = spawn(&["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent", "--pidfile", "/Users/me/.lima/fcdiag/ha.pid", "fcdiag"]);
