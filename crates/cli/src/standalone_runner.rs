@@ -12,6 +12,7 @@ use farcooler_daemon_contracts::standalone_macos::{INSTALL_LOCK, LABEL, install_
 use farcooler_daemon::landing_update;
 use farcooler_store::engine_agents::{self, RunningAgent};
 use farcooler_protocol::{BUILD, CHANNEL, Channel, build_identity::same_build};
+use farcooler_transport::ClientError;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 
