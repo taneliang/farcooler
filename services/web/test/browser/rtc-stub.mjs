@@ -113,15 +113,9 @@ function standInPage() {
       pc.onicecandidate = e =>
         void answered.then(() => send({ type: 'candidate', candidate: e.candidate?.candidate ?? '', sdpMid: e.candidate?.sdpMid ?? null, sdpMLineIndex: e.candidate?.sdpMLineIndex ?? null }))
       let held = null
-      pc.onconnectionstatechange = () => {
-        const state = pc.connectionState
-        globalThis.standInSaw(`state ${state}`)
-        if (state === 'connected' && held) {
-          clearTimeout(held)
-          held = null
-          globalThis.standInSaw('unheld')
-        }
-        if (state !== 'failed' || held) return
+      let failing = null
+      const failed = () => {
+        if (held || pc.connectionState === 'closed') return
         const end = () => {
           send({ type: 'end', reason: 'failed' })
           pc.close()
@@ -129,6 +123,23 @@ function standInPage() {
         if (!graceMs || !s.spliced) return end()
         globalThis.standInSaw('held')
         held = setTimeout(end, graceMs)
+      }
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState
+        globalThis.standInSaw(`state ${state}`)
+        if (state === 'connected') {
+          clearTimeout(failing)
+          failing = null
+          if (held) {
+            clearTimeout(held)
+            held = null
+            globalThis.standInSaw('unheld')
+          }
+        }
+        // Chromium may sit in `disconnected` for good when its relay goes;
+        // webrtc-rs, the runner's, fails 25 s after it disconnects.
+        if (state === 'disconnected') failing ??= setTimeout(failed, 25_000)
+        if (state === 'failed') failed()
       }
       pc.ondatachannel = ({ channel }) => {
         if (channel.label !== 'ssh') return channel.close()

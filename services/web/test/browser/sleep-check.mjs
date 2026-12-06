@@ -109,6 +109,8 @@ let standInPolicy = 'all'
 /// How long the stand-in holds a connection whose ICE failed: past every
 /// lock-* case's real wait.
 const STAND_IN_GRACE_MS = 5 * 60_000
+/// While a lock-* case sleeps: the page's calls to the relay fail.
+let unreachable = false
 const rtc = await startRtc({ ice: { browser: relayed, runner: relayed }, standInPolicy: () => standInPolicy, standInGraceMs: () => STAND_IN_GRACE_MS })
 const reach = await rtc.runner('studio', sshd.port)
 const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync)
@@ -123,7 +125,9 @@ const SIDE_LIVE = '#side-stage .terminal-host:not([hidden])[data-attached="true"
 async function open(engine) {
   const browser = await launch(engine, scratch)
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
-  await context.route(`${origin}/**`, serve)
+  // A locked phone reaches nothing: Playwright's offline mode still lets a
+  // routed request through, so the relay's calls are refused here.
+  await context.route(`${origin}/**`, (route, request) => (unreachable && request.url().includes('/api/relay/') ? route.abort('internetdisconnected') : serve(route, request)))
   const errors = []
   const page = await context.newPage()
   page.on('pageerror', e => {
@@ -280,10 +284,12 @@ async function runCase(engine, s, c, n) {
   if (c.lock) {
     // The network under the session goes, and another comes; the runner's
     // ICE is given time to give up on the page.
+    unreachable = true
     await turn.stop()
     turn = await startTurn(turnsrv)
     await sleepMs(LOCK_REAL_MS)
     out.runnerHeld = rtc.seen.held - seen.held
+    unreachable = false
   }
   if (c.ms) await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + c.ms)
   await page.clock.resume()
@@ -296,18 +302,21 @@ async function runCase(engine, s, c, n) {
   await setVisible(page, true)
   out.slept = `${((woke - start) / 1000).toFixed(1)} s real, ${c.ms / 60000} min on the page's clock`
   // What it settles to without a touch, within a few seconds past the probes.
-  // A dead path is waited on until the page says so, past both of its
-  // check's tries; a live one is watched for `watch` and must stay up.
+  // A dead path is waited on until the page says why it ended the link,
+  // past both of its check's tries (a restart's notice comes first, and its
+  // line once the moved connection was given its 8 s to carry something); a
+  // live one is watched for `watch` and must stay up.
+  const whys = /link ended cause=(probe-timeout|silence|socket-close|restart-failed) idle_ms=\d+/
   const watch = c.dead ? NOTICE_WITHIN_MS + 2000 : (c.watch ?? 10_000)
+  const waiting = () => (c.dead ? !s.endings.slice(endings).some(line => whys.test(line)) : after.link === 'up')
   let after
   do {
     await sleepMs(250)
     after = await state(page)
-  } while (after.link === 'up' && Date.now() - woke < watch)
+  } while (waiting() && Date.now() - woke < watch)
   if (c.slow) rmSync(join(dir, 'slow'))
   const said = s.endings.slice(endings)
   if (c.lock) return await lockResult(page, c, n, out, woke, seen, touches, said)
-  const whys = /link ended cause=(probe-timeout|silence|socket-close|restart-failed) idle_ms=\d+/
   if (c.dead && !said.some(line => whys.test(line))) return { ...out, result: 'lost the pane', detail: `no line saying why the link ended: ${JSON.stringify(said)}` }
   if (!c.dead && said.length) return { ...out, result: 'lost the pane', detail: `a live link was ended: ${said.join('; ')}` }
   if (c.slow && after.link !== 'up') return { ...out, result: 'lost the pane', detail: `a busy runner's link was given up: ${after.link}` }
