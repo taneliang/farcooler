@@ -139,6 +139,14 @@ links and LaunchAgents it would change and the recovery command, and stops.
 It changes nothing, and it works with the app still open: it says to quit the
 app instead of refusing.
 
+The dry run also sends the running runner one `workflow get` from its own
+process, as the orchestrator's commands after the move will come. The runner
+knows a caller by its process: an agent in a pane, or a person in their own
+terminal. So a command left running detached from the orchestrator's pane
+(`nohup … &`) is refused before and after the move alike. If the runner
+refuses it, the dry run fails and says so. Run the move from the
+orchestrator's pane or your own terminal, not detached.
+
 ```sh
 ./scripts/install-mac-runner.sh --dry-run --migrate-app "/Applications/Far Cooler Canary.app"
 ```

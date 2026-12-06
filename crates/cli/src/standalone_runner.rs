@@ -224,10 +224,18 @@ pub(crate) async fn activate(
             Some(_) => Some(read_running_agents(&database).await?),
             None => None,
         };
+        let workflow_check = match tokio::time::timeout(Duration::from_secs(5), daemon_link::dial(&socket)).await {
+            Ok(Ok(mut link)) => {
+                let pane = crate::workspaces::pane_workspace(std::env::var(crate::workspaces::WORKSPACE_ENV).ok());
+                rehearse_a_workflow_command(&mut link, pane).await?
+            }
+            _ => "No runner answers now, so no workflow command was tried.".to_owned(),
+        };
         println!("{}", dry_run_report(&DryRun {
             build, installed, current: &current, links: &links, before: &before,
             agents: [&background, &login], first_move: first_move.is_some(), quit_first,
             job: &install.job(), recovery: recovery.as_deref(), engine_agents: engine_agents.as_deref(),
+            workflow_check: Some(&workflow_check),
         }));
         return Ok(());
     }
@@ -339,6 +347,8 @@ struct DryRun<'a> {
     recovery: Option<&'a str>,
     /// On a first move, the engine agents running now.
     engine_agents: Option<&'a [RunningAgent]>,
+    /// What `rehearse_a_workflow_command` found, when it ran.
+    workflow_check: Option<&'a str>,
 }
 
 /// What the move would do, after its checks passed. Every check the move makes
@@ -380,6 +390,9 @@ fn dry_run_report(run: &DryRun) -> String {
     if let Some(running) = run.engine_agents {
         lines.push(engine_agents_line(running));
     }
+    if let Some(check) = run.workflow_check {
+        lines.push(check.to_owned());
+    }
     if run.quit_first {
         lines.push("Quit Far Cooler Canary before the move. The move won't start while it's open.".to_owned());
     }
@@ -390,6 +403,47 @@ fn dry_run_report(run: &DryRun) -> String {
         ));
     }
     lines.join("\n")
+}
+
+/// The dry run's rehearsal of the orchestrator's first commands after a move
+/// (ov-1682): one `workflow get`, sent to the runner that answers now from this
+/// process, which is where the move's own checks will run from. Its workspace
+/// is the pane's (`FARCOOLER_WORKSPACE`), as the orchestrator's own commands
+/// name it, or else the runner's first. The line for the report, or the reason
+/// the dry run fails: the runner refused the caller.
+///
+/// The runner seats a caller by its process (`caller_seat`), so a command left
+/// running detached from the orchestrator's pane (`nohup … &`) is an unknown
+/// caller, refused before and after the move alike. That is how the Dec 6
+/// 02:51 move's checks were all refused, and the move was undone though the
+/// standalone runner worked. Anything else that goes wrong is reported, not
+/// failed on: it says nothing about who may call.
+pub(crate) async fn rehearse_a_workflow_command<L: crate::tasks::DispatchLink>(
+    link: &mut L, pane: Option<uuid::Uuid>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let workspace = match pane {
+        Some(id) => id,
+        None => match crate::workspaces::workspaces_on(link, None).await {
+            Ok(all) => match all.first().and_then(|w| uuid::Uuid::from_slice(&w.id).ok()) {
+                Some(id) => id,
+                None => return Ok("The runner has no workspaces, so no workflow command was tried.".to_owned()),
+            },
+            Err(error) => return Ok(format!("The runner didn't list its workspaces ({error}), so no workflow command was tried.")),
+        },
+    };
+    let request = crate::workflow::request(workspace, &farcooler_protocol::workflow_commands::Action::Get)?;
+    match tokio::time::timeout(Duration::from_secs(30), link.call(request)).await {
+        Ok(Ok(_)) => Ok(format!("The runner accepted a workflow command from here (workflow get {workspace}). Run the \
+            move's checks the same way, so the orchestrator's commands are accepted after it.")),
+        Ok(Err(ClientError::Daemon { code, message, .. })) if code == farcooler_protocol::v1::ErrorCode::ScopeDenied as i32 => Err(format!(
+            "The runner refused a workflow command from here (workflow get {workspace}): {message}. Every check after \
+             the move would be refused the same way, and the move undone. Run the move from the orchestrator's pane \
+             or your own terminal, not detached from it with nohup or &.").into()),
+        Ok(Err(error)) => Ok(format!("The runner didn't answer a workflow command (workflow get {workspace}): {error}. \
+            It didn't refuse the caller, so the dry run goes on.")),
+        Err(_) => Ok(format!("The runner didn't answer a workflow command (workflow get {workspace}) in 30 s, so the \
+            dry run couldn't check it.")),
+    }
 }
 
 /// What the dry run says of the engine agents the move would end (ov-1665). A runner can't take over another

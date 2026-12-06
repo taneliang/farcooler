@@ -277,6 +277,7 @@ fn standalone_dry_run_reports_the_first_move_and_says_to_quit_an_open_app() {
         build: 42, installed: None, current: &current, links: &links, before: &before,
         agents: [&background, &login], first_move: true, quit_first: true, job: &install.job(),
         recovery: Some("the command"), engine_agents: Some(&[]),
+        workflow_check: Some("The runner accepted a workflow command from here."),
     });
     let (cli, daemon, config) = (&links[0].0, &links[1].0, &links[2].0);
     assert_eq!(report, format!("\
@@ -292,6 +293,7 @@ LaunchAgents:
 It would stop the app's runner, unregister the app's LaunchAgent, and start gui/999/{LABEL}. Terminals \
 stay in tmux with the same pane IDs.
 No engine agents are running now, so the move ends none.
+The runner accepted a workflow command from here.
 Quit Far Cooler Canary before the move. The move won't start while it's open.
 If the new runner fails, the installer turns the app's runner back on by itself. If the runner still \
 doesn't answer, run this on this Mac:
@@ -308,7 +310,7 @@ doesn't answer, run this on this Mac:
     let report = dry_run_report(&DryRun {
         build: 42, installed: None, current: &current, links: &links, before: &before,
         agents: [&background, &absent], first_move: false, quit_first: false, job: &install.job(), recovery: None,
-        engine_agents: None,
+        engine_agents: None, workflow_check: None,
     });
     assert!(!report.contains("none.plist"), "{report}");
     assert!(!report.contains("engine agent"), "only a move from the app names the app runner's agents: {report}");
@@ -477,4 +479,80 @@ fn a_held_lock_is_said_in_words_a_person_can_act_on() {
         (/Applications/Far Cooler Canary.app/Contents/Resources/farcoolerd). To stop it, run `kill 2495` on this Mac.");
     let none = still_holding(Duration::from_secs(30), lock, &[]);
     assert!(none.ends_with("Nothing has /r/farcoolerd.lock open now, so it may have just stopped."), "{none}");
+}
+
+/// A runner for the dry run's rehearsal (ov-1682): it lists `workspaces`, and
+/// answers `workflow.get` with `get`.
+struct Rehearsal {
+    workspaces: Vec<uuid::Uuid>,
+    get: fn() -> Result<farcooler_protocol::v1::Result, ClientError>,
+    sent: Vec<farcooler_protocol::v1::Request>,
+}
+
+impl crate::tasks::DispatchLink for Rehearsal {
+    fn capabilities(&self) -> Vec<String> {
+        vec![farcooler_protocol::capability::WORKSTREAMS.into(), farcooler_protocol::capability::WORKFLOW_COMMANDS.into()]
+    }
+    async fn call(&mut self, req: farcooler_protocol::v1::Request) -> Result<farcooler_protocol::v1::Result, ClientError> {
+        use farcooler_protocol::v1 as pb;
+        self.sent.push(req.clone());
+        match req.method.as_str() {
+            "workspace.list" => Ok(pb::Result { value: Some(pb::result::Value::WorkspaceList(pb::WorkspaceList {
+                items: self.workspaces.iter().map(|id| pb::Workspace { id: id.as_bytes().to_vec().into(), ..Default::default() }).collect(),
+            })) }),
+            "workflow.get" => (self.get)(),
+            other => panic!("unexpected {other}"),
+        }
+    }
+    async fn pause(&mut self, _wait: Duration) {}
+}
+
+fn refused() -> Result<farcooler_protocol::v1::Result, ClientError> {
+    Err(ClientError::Daemon { code: farcooler_protocol::v1::ErrorCode::ScopeDenied as i32, retryable: false,
+        message: "scope denied: known caller required".into(), what: String::new() })
+}
+
+fn accepted() -> Result<farcooler_protocol::v1::Result, ClientError> {
+    Ok(farcooler_protocol::v1::Result::default())
+}
+
+fn workspace_of(req: &farcooler_protocol::v1::Request) -> uuid::Uuid {
+    uuid::Uuid::from_slice(req.target_resource_id.as_deref().unwrap()).unwrap()
+}
+
+/// The Dec 6 02:51 move's checks ran detached from the orchestrator's pane, and
+/// every `workflow get` was refused as an unknown caller. Its rehearsal now
+/// sends the same command from the same process, and the dry run fails on the
+/// refusal, saying how to run the move instead.
+#[tokio::test]
+async fn ov_1682_the_dry_run_fails_when_the_runner_refuses_the_caller() {
+    let pane = uuid::Uuid::from_u128(7);
+    let mut runner = Rehearsal { workspaces: vec![uuid::Uuid::from_u128(1)], get: refused, sent: Vec::new() };
+    let error = rehearse_a_workflow_command(&mut runner, Some(pane)).await.unwrap_err().to_string();
+    assert!(error.contains("scope denied: known caller required") && error.contains("not detached from it with nohup or &"), "{error}");
+    assert_eq!(runner.sent.iter().map(|r| r.method.as_str()).collect::<Vec<_>>(), ["workflow.get"]);
+    assert_eq!(workspace_of(&runner.sent[0]), pane, "the pane's own workspace, as the orchestrator names it");
+}
+
+/// Accepted, the dry run says so and goes on. With no pane, it asks about the
+/// runner's first workspace; with none, it tries nothing. A failure that isn't
+/// a refusal of the caller is reported, not failed on.
+#[tokio::test]
+async fn ov_1682_the_dry_run_reports_an_accepted_workflow_command() {
+    let first = uuid::Uuid::from_u128(1);
+    let mut runner = Rehearsal { workspaces: vec![first, uuid::Uuid::from_u128(2)], get: accepted, sent: Vec::new() };
+    let line = rehearse_a_workflow_command(&mut runner, None).await.unwrap();
+    assert!(line.starts_with("The runner accepted a workflow command from here (workflow get 00000000-0000-0000-0000-000000000001)."), "{line}");
+    assert_eq!(workspace_of(runner.sent.last().unwrap()), first);
+
+    let mut empty = Rehearsal { workspaces: Vec::new(), get: refused, sent: Vec::new() };
+    assert_eq!(rehearse_a_workflow_command(&mut empty, None).await.unwrap(), "The runner has no workspaces, so no workflow command was tried.");
+
+    fn unavailable() -> Result<farcooler_protocol::v1::Result, ClientError> {
+        Err(ClientError::Daemon { code: farcooler_protocol::v1::ErrorCode::TmuxUnavailable as i32, retryable: true,
+            message: "tmux is unavailable".into(), what: String::new() })
+    }
+    let mut busy = Rehearsal { workspaces: vec![first], get: unavailable, sent: Vec::new() };
+    let line = rehearse_a_workflow_command(&mut busy, Some(first)).await.unwrap();
+    assert!(line.contains("tmux is unavailable") && line.contains("didn't refuse the caller"), "{line}");
 }
