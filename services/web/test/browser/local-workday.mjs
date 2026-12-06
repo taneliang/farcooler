@@ -500,12 +500,21 @@ async function daemonRestart() {
   await until('the shell printed before-7', () => screen().includes('before-7'))
   onlyLoopback([bridge.pid], 'the bridge')
 
-  run('daemon', 'stop')
-  await page.locator('#runner-health').filter({ hasText: /^(Disconnected|Reconnecting.*)$/ }).waitFor(wait)
+  // The page reconnects by itself (ov-1653), and the bridge starts the core
+  // again for it, often before `daemon stop` (which blocks this process)
+  // returns: every word the runner line shows is kept, so a Reconnecting
+  // that has passed is still seen, and a Reconnect request fails the walk.
+  await page.evaluate(() => {
+    const health = document.getElementById('runner-health')
+    globalThis.__healthSeen = []
+    new MutationObserver(() => globalThis.__healthSeen.push(health.textContent)).observe(health, { childList: true, characterData: true, subtree: true })
+  })
   const from = received.length
-  const reconnect = page.getByRole('button', { name: 'Reconnect', exact: true })
-  if (await reconnect.isVisible()) await reconnect.click()
+  run('daemon', 'stop')
+  await page.waitForFunction(() => globalThis.__healthSeen.some(word => !/^Connected/.test(word)), null, wait)
   await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+  const seen = await page.evaluate(() => globalThis.__healthSeen)
+  assert(!seen.includes('Disconnected') && !seen.includes('Unavailable'), `the page asked for Reconnect after the core restarted: ${seen.join(' → ')}`)
   await page.waitForSelector(LIVE, wait)
   await until('the reattached pane replayed before-7', () => received.slice(from).some(f => f.includes('before-7')))
   await page.locator(LIVE).click()
@@ -515,7 +524,7 @@ async function daemonRestart() {
   await shoot(page, 'after-restart')
   await context.close()
   await bridge.stop()
-  console.log('local: the daemon restarted under an attached shell; the page reconnected, replayed it and typed into it')
+  console.log('local: the daemon restarted under an attached shell; the page reconnected by itself, replayed it and typed into it')
 }
 
 try {
