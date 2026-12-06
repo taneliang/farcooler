@@ -78,6 +78,7 @@ pub mod workflow_cleanup;
 mod workflow_deciders;
 pub mod workflow_effects;
 pub mod engine_agents;
+pub mod runner_move;
 pub mod engine_cutover;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

@@ -319,6 +319,110 @@ on disk because running panes may still use their CLI.
 24.04 with real systemd: install, sign out, update, a refused signature and
 checksum, and a rollback.
 
+## Move a runner to another machine
+
+A runner's board and engine can move to another computer: every task, note,
+theme, plan, workflow and its history, the workspaces' charters and lessons,
+and the runner's identity. Almost all of it is one directory and one SQLite
+file, so the move is a copy taken while the runner is stopped. The copy alone
+won't start cleanly, though. The database and each published workflow store
+absolute paths: the runtime directory, the repository checkouts and the
+worktrees, and on a new machine (a Mac to Linux, say) every one of them
+changes. `runner move` rewrites them on the copy. Background, and what each
+file is, is in `reports/ov-1661.md`.
+
+1. **Drain the engine on the old runner.** Nothing may be running or queued to
+   start. Pause the start policy, let each run finish or cancel it, and wait
+   until `farcooler-canary workflow get` shows no running items. Land or push
+   every lane branch. A run waiting on a person's approval or review can stay:
+   the engine moves it onto the moved workflow when the new runner starts.
+
+2. **Stop the old runner, and keep it stopped for good.** On a Mac:
+
+   ```sh
+   launchctl bootout gui/$(id -u)/com.farcooler.daemon.canary.standalone
+   ```
+
+   Agents in tmux outlive the daemon, so end them first: a running agent can
+   still write to its worktree. Then check that nothing holds
+   `farcoolerd.lock` and that there's no `farcooler.db-journal` next to the
+   database. Never start both runners again: they share one identity.
+
+3. **Install the new runner** (see
+   [Standalone Linux runner](#standalone-linux-runner-canary), or `runner
+   install` over SSH). Don't connect it or add browsers yet. Stop its service:
+
+   ```sh
+   systemctl --user stop farcooler-canary.service
+   ```
+
+4. **Copy, as the new runner's own Unix user**, into its runtime directory
+   (`~/.local/share/farcoolercanary` on Linux, mode 0700):
+   - `farcooler.db`, `install-id`, `workspaces/` and `workflow-drafts/`;
+   - from `workflow/`: `receipts/`, `landing.git`, every `output-wf1-*` and
+     every `base-wf1:*`;
+   - the newest `farcooler.db.bak-v*`, as a fallback;
+   - to keep the runner's place in your account, `runner-key`, `push.json` and
+     `tailcat.key` too (see step 7).
+
+   Don't copy sockets, `*.lock` files, hook settings, `farcooler-plugin/` or
+   `tmux.conf`: the new runner writes its own. Copy
+   `~/.config/farcooler/config.toml`. Clone or copy each workspace's main
+   checkout. Copy worktrees without their build output
+   (`rsync -a --exclude target/`), or create them again from their pushed
+   branches. Before going on, check that `farcooler.db` has the same SHA-256 on
+   both machines.
+
+5. **Rewrite the paths.** On the new runner, with its service stopped, name the
+   old runtime directory and the old home. First a dry run, which changes
+   nothing and lists every path it would rewrite and every workflow it would
+   publish again:
+
+   ```sh
+   farcooler-canary runner move --dry-run \
+     --from-root "/Users/you/Library/Application Support/com.farcooler.FarCoolerCanary" \
+     --from-home /Users/you
+   ```
+
+   The new runtime directory is this runner's own, and the new home is
+   `$HOME` (or `--home`). Add `--map OLD=NEW` for each checkout that sat
+   anywhere else. When the list is right, run the same command without
+   `--dry-run`. It:
+   - refuses while an engine run is running or queued, or while a daemon holds
+     the copy;
+   - rewrites the stored paths in one transaction: repository roots and
+     checkouts, worktrees, ticket lines, agents' working directories, check-in
+     transcripts and members' Claude login folders. A path under no old prefix
+     is left alone and listed;
+   - publishes each workspace's workflow again with its paths moved, since a
+     published workflow can't be edited. The new publication pins the engine's
+     own hook files at the new root. If another pinned file reads differently
+     at its new path, it says so: run `workspace re-pin` once the runner starts;
+   - rewrites each main checkout's worktree records and runs
+     `git worktree repair` from it.
+
+   It only reads and writes the copy. A move stopped part way is finished by
+   running it again: nothing it already moved matches an old prefix.
+
+6. **Start the new runner** (`systemctl --user start farcooler-canary.service`).
+   It writes its hooks, plugin and `tmux.conf` again. Check
+   `farcooler-canary status`, `task list --repo <repo>`, each
+   `workspace charter`, `workflow get`, and that one ticket goes through Build,
+   Review and landing.
+
+7. **Set up what belongs to the machine.** Devices pin the old machine's SSH
+   host key, so add the runner again on each one: Add Runner in the browser,
+   then `farcooler-canary join` here. For the relay, either keep the copied
+   `runner-key`, `push.json` and `tailcat.key` (the relay sees the same
+   runner; the old one must never start again) or leave them out and run
+   `farcooler-canary runner connect --claim`. Sign in again where the old
+   machine kept credentials in its keychain: run `claude` once, `gh auth
+   login`, and have each member with their own Claude login sign in. Start
+   orchestrators and lanes again from the board: panes and agents don't move.
+
+8. **Retire the old copy.** Leave it stopped, and keep it until the new runner
+   has landed real work.
+
 ## What a Linux host needs
 
 - **tmux.** Far Cooler keeps every terminal inside one, and that is what keeps

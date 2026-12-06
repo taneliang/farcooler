@@ -249,6 +249,16 @@ pub enum Repin {
 /// the engine's own hook files this build writes are written, so the draft or publish that follows finds them.
 pub fn repin(svc: &Service, config: &CodingConfig, scope: Repin) -> CodingConfig { repin_with(svc.root_dir(), config, scope, true) }
 
+/// `config` with the engine's own hook files moved to the ones this build writes under `root` (`Repin::AppOwned`),
+/// writing them only when `write`: what a runner that moved to a new root pins (ov-1679). Every other pinned file
+/// keeps its digest.
+pub fn repin_engine_hooks(root: &Path, config: &CodingConfig, write: bool) -> CodingConfig {
+    repin_with(root, config, Repin::AppOwned, write)
+}
+
+/// Whether `path` is one of the engine's own hook files under `root`.
+pub fn is_engine_hooks(root: &Path, path: &Path) -> bool { app_owned_stem(root, path).is_some() }
+
 /// `repin`, writing the engine's own hook files only when `write`.
 fn repin_with(root: &Path, config: &CodingConfig, scope: Repin, write: bool) -> CodingConfig {
     let mut next = config.clone();
@@ -326,9 +336,15 @@ pub fn file_repin_drafts(svc: &Service, watcher: &crate::watch::Watcher) -> Vec<
 /// `definition` with every operation that names `before`'s pin naming `after`'s instead: each step's operation carries
 /// the adapter's pin as its first argument, in its groups' steps too, so an adapter can't change under a definition
 /// that still names the old one. `None` when the definition names no step by `before`'s pin, as when it was read with
-/// hidden values: then there is nothing sound to re-pin.
+/// hidden values: then there is nothing sound to re-pin. Each landing group holds the adapter's landing target, which
+/// names the landing repository's path, so a group holding `before`'s holds `after`'s (ov-1679: a runner that moved).
 pub fn repin_definition(definition: &farcooler_workflow::Definition, before: &CodingConfig, after: &CodingConfig) -> Option<farcooler_workflow::Definition> {
     let mut next = definition.clone();
+    if let (Some(from), Some(to)) = (farcooler_daemon_contracts::coding_pins::landing_resource(before),
+        farcooler_daemon_contracts::coding_pins::landing_resource(after))
+    {
+        for group in next.groups.values_mut().filter(|g| g.exclusive == from) { group.exclusive.clone_from(&to); }
+    }
     let (before, after) = (before.pin(), after.pin());
     let mut found = false;
     for stage in next.stages.iter_mut().chain(next.groups.values_mut().flat_map(|g| &mut g.steps)) {

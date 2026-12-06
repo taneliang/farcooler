@@ -37,6 +37,7 @@ mod program_field_tests;
 mod remote;
 mod runner_cmd;
 mod runner_connect;
+mod runner_move;
 mod runner_install;
 #[cfg(target_os = "macos")]
 mod standalone_runner;
@@ -1226,6 +1227,7 @@ async fn run() -> Fallible {
         Command::RunnerCmd(RunnerCmd::StandaloneActivate { build, payload, migrate_app, wait, dry_run }) => {
             standalone_linux::activate(runner, build, &payload, migrate_app.as_deref(), wait, dry_run).await
         }
+        Command::RunnerCmd(RunnerCmd::Move(a)) => runner_move::run(runner, a, cli.json).await,
         Command::RunnerCmd(RunnerCmd::Status { target }) => runner_install::status(&target).await,
         Command::RunnerCmd(RunnerCmd::KeepFirstKey { hash }) => runner_install::keep_first_key(&hash),
         Command::RunnerCmd(RunnerCmd::SignRegistration(a)) => match runner {

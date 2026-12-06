@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 
-use crate::{runner_connect, runner_proof};
+use crate::{runner_connect, runner_move, runner_proof};
 
 #[derive(Subcommand)]
 pub(crate) enum RunnerCmd {
@@ -35,6 +35,13 @@ pub(crate) enum RunnerCmd {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Point a copied runner's state at this machine's paths (docs/runners.md, "Move a runner to another machine").
+    ///
+    /// Run on the new runner, as its Unix user, while its daemon is stopped, over a copy of the old runner's
+    /// runtime directory. Rewrites the paths the database stores, publishes each workflow again with its paths
+    /// moved, and runs `git worktree repair`. Refuses while an engine run is running or queued, or a daemon
+    /// holds the copy. Never reads or writes the old runner's files.
+    Move(runner_move::Args),
     /// Report what is installed and running on a runner.
     Status { target: String },
     /// Report what a runner IS, changing nothing on it.
