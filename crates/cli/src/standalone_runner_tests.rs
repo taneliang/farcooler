@@ -436,3 +436,45 @@ fn ov_1665_a_move_whose_undo_would_refuse_the_pinned_hooks_is_refused() {
     let two = undo_hooks_refusal(6601, &[PathBuf::from("/r/a.json"), PathBuf::from("/r/b.json")]).unwrap();
     assert!(two.contains("/r/a.json and 1 more") && !two.contains("Update Far Cooler Canary"), "{two}");
 }
+
+/// ov-1674: a runner still holding the runtime lock once the wait is over is
+/// named, by pid and program, with the command that stops it, instead of the
+/// move and then its recovery each saying only that "the previous runner"
+/// owns the directory.
+#[tokio::test]
+async fn a_runner_that_outlives_its_stop_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("farcoolerd.sock");
+    let lock = socket.with_extension("lock");
+    let ready = dir.path().join("held");
+    // A stand-in for a runner that won't exit: it takes the lock the way
+    // farcoolerd does (flock, exclusive) and keeps it.
+    let mut holder = Command::new("/usr/bin/perl")
+        .args(["-e", r#"use Fcntl ":flock"; open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $r, ">", $ARGV[1]); close($r); sleep 60"#])
+        .arg(&lock).arg(&ready)
+        .spawn().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !ready.exists() {
+        assert!(std::time::Instant::now() < deadline, "the stand-in never took the lock");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let error = wait_for_runtime_stop_within(&socket, Duration::from_millis(300)).await.unwrap_err().to_string();
+    let pid = holder.id();
+    let _ = holder.kill();
+    let _ = holder.wait();
+    assert!(error.contains(&format!("pid {pid}")), "{error}");
+    assert!(error.contains("perl"), "{error}");
+    assert!(error.contains(&format!("kill {pid}")), "{error}");
+    assert!(wait_for_runtime_stop_within(&socket, Duration::from_secs(5)).await.is_ok(), "the lock went with its holder");
+}
+
+#[test]
+fn a_held_lock_is_said_in_words_a_person_can_act_on() {
+    let lock = Path::new("/r/farcoolerd.lock");
+    let said = still_holding(Duration::from_secs(30), lock, &[(2495, "/Applications/Far Cooler Canary.app/Contents/Resources/farcoolerd".into())]);
+    assert_eq!(said, "The previous runner still owns the runtime directory 30 seconds after it was asked to stop, \
+        past the 10 seconds a runner has to stop. Still holding it: pid 2495 \
+        (/Applications/Far Cooler Canary.app/Contents/Resources/farcoolerd). To stop it, run `kill 2495` on this Mac.");
+    let none = still_holding(Duration::from_secs(30), lock, &[]);
+    assert!(none.ends_with("Nothing has /r/farcoolerd.lock open now, so it may have just stopped."), "{none}");
+}

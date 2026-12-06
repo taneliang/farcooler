@@ -1134,15 +1134,75 @@ async fn drain(link: Option<Link>, socket: &Path, database: &Path, legacy: bool)
     Ok(())
 }
 
+/// How long a replacement waits for the runner before it to let go of the
+/// runtime directory: three times the stop's own limit (ov-1674), which a
+/// runner of this build or later keeps however its web tabs behave, with room
+/// for a Mac that's busy.
+const STOP_WAIT: Duration = Duration::from_secs(farcooler_daemon::shutdown::LIMIT.as_secs() * 3);
+
 async fn wait_for_runtime_stop(socket: &Path) -> Fallible {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    wait_for_runtime_stop_within(socket, STOP_WAIT).await
+}
+
+/// Wait for the runtime lock to be free. Past `wait`, say who still holds it
+/// and how to stop them, by pid: the Dec 5 move and its recovery each said
+/// only "the previous runner", and nobody could tell which process that was
+/// (ov-1674).
+async fn wait_for_runtime_stop_within(socket: &Path, wait: Duration) -> Fallible {
+    let deadline = tokio::time::Instant::now() + wait;
     while !landing_update::runner_stopped(socket)? {
         if tokio::time::Instant::now() >= deadline {
-            return Err("The previous runner still owns the runtime directory.".into());
+            let lock = socket.with_extension("lock");
+            let holders = lock_holders(&lock);
+            if holders.is_empty() && landing_update::runner_stopped(socket)? {
+                return Ok(());
+            }
+            return Err(still_holding(wait, &lock, &holders).into());
         }
         tokio::time::sleep(POLL).await;
     }
     Ok(())
+}
+
+/// What to say about a runtime lock still held after `wait`.
+fn still_holding(wait: Duration, lock: &Path, holders: &[(u32, String)]) -> String {
+    let waited = format!(
+        "The previous runner still owns the runtime directory {} seconds after it was asked to stop, \
+         past the {} seconds a runner has to stop.",
+        wait.as_secs_f64().round() as u64,
+        farcooler_daemon::shutdown::LIMIT.as_secs(),
+    );
+    if holders.is_empty() {
+        return format!("{waited} Nothing has {} open now, so it may have just stopped.", lock.display());
+    }
+    let named: Vec<String> = holders.iter().map(|(pid, program)| format!("pid {pid} ({program})")).collect();
+    let pids: Vec<String> = holders.iter().map(|(pid, _)| pid.to_string()).collect();
+    format!(
+        "{waited} Still holding it: {}. To stop it, run `kill {}` on this Mac.",
+        named.join(", "),
+        pids.join(" "),
+    )
+}
+
+/// The processes with `lock` open, and the program each is running. Read
+/// with `lsof` and `ps`, which see processes of any build, including a runner
+/// from before this one.
+fn lock_holders(lock: &Path) -> Vec<(u32, String)> {
+    let lsof = ["/usr/sbin/lsof", "/usr/bin/lsof"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("lsof");
+    let Ok(out) = Command::new(lsof).arg("-t").arg("--").arg(lock).output() else { return Vec::new() };
+    let mine = std::process::id();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse::<u32>().ok())
+        .filter(|pid| *pid != mine)
+        .map(|pid| {
+            let program = Command::new("/bin/ps").args(["-o", "comm=", "-p", &pid.to_string()]).output().ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| "a process that has since exited".into());
+            (pid, program)
+        })
+        .collect()
 }
 
 #[cfg(test)]
