@@ -147,7 +147,7 @@ fn the_log_comes_from_the_registry_when_it_answers() {
     let config = Config::new("log", "s-1", "/fixture/fc-t/proj");
     let registry = config.registry(true, "/dev/null");
     assert_eq!(registered_log(&registry, Some("claude"), Some(4242), "/x"), None, "no transcript yet");
-    let project = config.0.join("projects/-tmp-fc-t-proj");
+    let project = config.0.join("projects/-fixture-fc-t-proj");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("s-1.jsonl"), "").unwrap();
     assert_eq!(registered_log(&registry, Some("claude"), Some(4242), "/x"), Some(project.join("s-1.jsonl")));

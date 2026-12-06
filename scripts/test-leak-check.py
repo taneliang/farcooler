@@ -439,7 +439,7 @@ def wiring(root):
 # `/tmp`, `/private/tmp` or `/var/tmp` at the start of a path. Not
 # `$SCRATCH/tmp`, `{dir}/tmp` or `~/tmp`, which are somebody else's folder.
 # After a `\t` or `\n` in a string a path starts too.
-TMP_PATH = re.compile(r"(?:(?<![\w.$~}\-])|(?<=\\[ntr0]))(?:/private)?(?:/var)?/tmp(?![\w-])")
+TMP_PATH = re.compile(r"(?:(?<![\w.$}\-])(?<!(?<!\w)~)|(?<=\\[ntr0]))(?:/private)?(?:/var)?/tmp(?![\w-])")
 TMP_EXEMPT = "tmp-exempt:"
 
 
@@ -849,6 +849,7 @@ def self_test():
         (f'let p = "/var{slash}/x";\n', True),
         (f'run("touch {slash}/x");\n', True),
         (f'let listed = "a\\t{slash}/s";\n', True),
+        (f'let pasted = b"\\x1b[200~{slash}/a.png";\n', True),
         (f'let u = "http://x"; let p = "{slash}";\n', True),
         (f'    // under {slash} on a Mac\n', False),
         (f'let p = "{slash}"; // tmp-exempt: why\n', False),

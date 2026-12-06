@@ -192,7 +192,7 @@ fn the_transcript_is_the_session_file_under_the_slugged_cwd() {
     let registry = Registry::new(dir.0.clone(), Box::new(Table::default()));
     let entry = parse(file(1, "s-1", "Sun Oct  4 18:06:13 2026").as_bytes()).unwrap();
     assert_eq!(registry.transcript(&entry, "/elsewhere"), None, "not written yet");
-    let project = dir.0.join("projects").join("-tmp-fc-t-proj");
+    let project = dir.0.join("projects").join("-fixture-fc-t-proj");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("s-1.jsonl"), "").unwrap();
     assert_eq!(registry.transcript(&entry, "/elsewhere"), Some(project.join("s-1.jsonl")));
@@ -279,11 +279,11 @@ fn a_members_session_is_found_in_their_own_directory() {
     let entry = registry.by_pid(29434).expect("found in Alice's directory");
     assert_eq!(entry.session_id, "s-alice");
     assert_eq!(registry.by_session("s-alice").map(|e| e.pid), Some(29434));
-    let project = alice.join("projects").join("-tmp-fc-t-proj");
+    let project = alice.join("projects").join("-fixture-fc-t-proj");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("s-alice.jsonl"), "").unwrap();
-    std::fs::create_dir_all(runner.0.join("projects").join("-tmp-fc-t-proj")).unwrap();
-    std::fs::write(runner.0.join("projects").join("-tmp-fc-t-proj").join("s-alice.jsonl"), "").unwrap();
+    std::fs::create_dir_all(runner.0.join("projects").join("-fixture-fc-t-proj")).unwrap();
+    std::fs::write(runner.0.join("projects").join("-fixture-fc-t-proj").join("s-alice.jsonl"), "").unwrap();
     assert_eq!(registry.transcript(&entry, "/elsewhere"), Some(project.join("s-alice.jsonl")), "Alice's, not the runner's");
     let elsewhere = alice.join("projects").join("-nonexistent-ov583-proj");
     std::fs::create_dir_all(&elsewhere).unwrap();

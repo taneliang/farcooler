@@ -811,19 +811,20 @@ mod tests {
     /// A socket is one daemon's for as long as its home is
     /// (`<runtime dir>/h.sock`), so an entry naming another socket, even
     /// through this very CLI, is another daemon's: two homes sharing one
-    /// cargo binary. It stays, and ours is added beside it, once.
+    /// cargo binary. It stays, and ours is added beside it, once. These
+    /// sockets sit in `/`: a folder that isn't there is a gone home's.
     #[test]
     fn merging_with_another_socket_keeps_that_daemons_entry() {
-        let once = merge_codex(SOMEONE_ELSES, Path::new("/fixture/h.sock"));
-        let twice = merge_codex(&once, Path::new("/fixture/other.sock"));
+        let once = merge_codex(SOMEONE_ELSES, Path::new("/h.sock"));
+        let twice = merge_codex(&once, Path::new("/other.sock"));
         let v: Value = serde_json::from_str(&twice).expect("json");
         let arr = v["hooks"]["SessionStart"].as_array().expect("SessionStart is an array");
         assert_eq!(arr.len(), 3, "somebody's, the other daemon's, and ours: {arr:?}");
-        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/fixture/other.sock")))).collect();
+        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/other.sock")))).collect();
         assert_eq!(ours.len(), 1, "{arr:?}");
-        let theirs: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/fixture/h.sock")))).collect();
+        let theirs: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/h.sock")))).collect();
         assert_eq!(theirs.len(), 1, "the other daemon's entry is still there: {arr:?}");
-        assert_eq!(twice, merge_codex(&twice, Path::new("/fixture/other.sock")), "and a third merge changes nothing");
+        assert_eq!(twice, merge_codex(&twice, Path::new("/other.sock")), "and a third merge changes nothing");
     }
 
     #[test]
@@ -957,12 +958,12 @@ mod tests {
 
     #[test]
     fn cursor_merging_with_another_socket_keeps_that_daemons_entry() {
-        let once = merge_cursor(CURSORS_ELSES, Path::new("/fixture/h.sock"));
-        let twice = merge_cursor(&once, Path::new("/fixture/other.sock"));
+        let once = merge_cursor(CURSORS_ELSES, Path::new("/h.sock"));
+        let twice = merge_cursor(&once, Path::new("/other.sock"));
         let v: Value = serde_json::from_str(&twice).expect("json");
         let arr = v["hooks"]["sessionStart"].as_array().expect("sessionStart is an array");
         assert_eq!(arr.len(), 4, "both foreign entries, the other daemon's, and ours: {arr:?}");
-        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/fixture/other.sock")))).collect();
+        let ours: Vec<&Value> = arr.iter().filter(|e| entry_is_ours(e, &Us::here(Path::new("/other.sock")))).collect();
         assert_eq!(ours.len(), 1, "{arr:?}");
         assert_eq!(v["version"], json!(1), "cursor's `version` survives: {twice}");
     }
@@ -1207,19 +1208,19 @@ mod tests {
             let command = render_command(bin, "codex", "Stop", socket, false);
             json!({ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": command } ] } ] } }).to_string()
         };
-        let socket = Path::new("/fixture/h.sock");
-        assert!(holds_only_ours(&at("/Applications/Far Cooler.app/Contents/MacOS/farcooler", "/fixture/h.sock"), socket));
-        assert!(holds_only_ours(&at("/Users/x/Dev/overnight/target/debug/farcooler", "/fixture/h.sock"), socket));
-        assert!(!holds_only_ours(&at("/usr/local/bin/other-tool", "/fixture/h.sock"), socket), "not a CLI of ours");
+        let socket = Path::new("/h.sock");
+        assert!(holds_only_ours(&at("/Applications/Far Cooler.app/Contents/MacOS/farcooler", "/h.sock"), socket));
+        assert!(holds_only_ours(&at("/Users/x/Dev/overnight/target/debug/farcooler", "/h.sock"), socket));
+        assert!(!holds_only_ours(&at("/usr/local/bin/other-tool", "/h.sock"), socket), "not a CLI of ours");
         assert!(
-            !holds_only_ours(&at("/Users/x/bin/farcooler-trace", "/fixture/h.sock"), socket),
+            !holds_only_ours(&at("/Users/x/bin/farcooler-trace", "/h.sock"), socket),
             "the owner's wrapper around our CLI, in our grammar with our socket"
         );
         assert!(
-            !holds_only_ours(&at(&binary_path(), "/fixture/p.sock"), socket),
+            !holds_only_ours(&at(&binary_path(), "/p.sock"), socket),
             "this very CLI, reporting to another daemon"
         );
-        assert!(!holds_only_ours(&at("/Users/x/.local/bin/farcooler-preview", "/fixture/p.sock"), socket), "another daemon's");
+        assert!(!holds_only_ours(&at("/Users/x/.local/bin/farcooler-preview", "/p.sock"), socket), "another daemon's");
     }
 
     /// What we write, we read back as ours, whatever the paths hold: a
