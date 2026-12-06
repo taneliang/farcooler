@@ -149,6 +149,7 @@ class Step:
     def __init__(self, job, name, run, cwd=None, env=None, skip=None):
         self.job, self.name, self.run, self.cwd, self.env, self.skip = job, name, run, cwd, env or {}, skip
         self.walk = False
+        self.nice = 0  # a landing step off the critical path runs at this lower CPU priority (ov-1656)
 
     def label(self):
         lines = [l.strip() for l in self.run.splitlines() if l.strip() and not l.strip().startswith(("#", "set -"))]
@@ -719,7 +720,10 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
     with (active_step(logdir, step) if landing else contextlib.nullcontext()), open(log, "w") as f:
         # The supervisor owns the step's session, including when the gate dies.
         # It also reaps children before returning a failure to fail-fast callers.
-        code = process_guard.run(["bash", "-e", "-c", command], cwd=cwd, env=e,
+        argv = ["bash", "-e", "-c", command]
+        if getattr(step, "nice", 0):
+            argv = ["nice", "-n", str(step.nice)] + argv
+        code = process_guard.run(argv, cwd=cwd, env=e,
                                  stdout=f, stderr=subprocess.STDOUT,
                                  idle=STEP_IDLE_SECONDS if landing else 0).returncode
     secs = time.monotonic() - started
@@ -1380,8 +1384,6 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             if getattr(args, "landing", False):
                 landing_policy.record_timing(logdir, j, s, f"skipped: {s.skip}", started, started)
             print(f"  skip {s.label()}  ({s.skip})")
-            if getattr(args, "after_step", None):
-                args.after_step(j, s)
             continue
         if not getattr(args, "quick_only", False):
             print(f"  run  {s.label()}", flush=True)
@@ -1393,9 +1395,6 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         rows.append((j, s.label(), result, f"{secs:.0f}", counts))
         if getattr(args, "landing", False):
             landing_policy.record_timing(logdir, j, s, result, started, time.monotonic())
-        # The landing schedule starts the Rust lints once the test archive is built (ov-1656).
-        if getattr(args, "after_step", None):
-            args.after_step(j, s)
         if not ok:
             if getattr(args, "quick_only", False):
                 print(f"  run  {s.label()}", flush=True)

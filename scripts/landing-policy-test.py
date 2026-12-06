@@ -202,7 +202,7 @@ class LandingTests(unittest.TestCase):
     def test_cpu_budget_reaches_real_steps_without_changing_the_checks(self):
         command = ('test "$CARGO_BUILD_JOBS" = 4 && test "$GOMAXPROCS" = 2 && '
                    'test "$GIT_OPTIONAL_LOCKS" = 0 && '
-                   'test "$NEXTEST_TEST_THREADS" = 8 && test "$GOFLAGS" = "-p=2" && '
+                   'test "$NEXTEST_TEST_THREADS" = 12 && test "$GOFLAGS" = "-p=2" && '
                    'test "$CARGO_PROFILE_DEV_DEBUG" = 0\n')
         args = argparse.Namespace(workers=4, strict_leaks=False, no_load_wait=True, landing=True)
         # The 4 build jobs are the 10-core, 24 GiB Mac's default (machine_limits caps jobs at one per 6 GiB), so pin
@@ -499,31 +499,21 @@ class LandingTests(unittest.TestCase):
         self.assertFalse(any(" --features " in s.run or s.run.startswith(("cargo clippy", "cargo check"))
                              for s in steps if s not in moved), kept)
 
-    def test_lints_wait_for_the_archive_then_run_beside_its_tests(self):
-        """ov-1656: side threads hold no family worker; lints start after the archive and overlap
-        its run; feature tests start at once, in their own target."""
+    def test_lints_and_feature_tests_start_at_once_beside_the_archive_in_their_own_targets(self):
+        """ov-1656: side threads hold no family worker; lints and feature tests start while the
+        archive builds, each group in a target of its own, and the lints run niced."""
         plan = [lane.Step("rust", "lint", "cargo clippy --workspace --all-targets -- -D warnings\n"),
+                lane.Step("rust", "quarantine", "python3 scripts/quarantine-test.py\n"),
                 lane.Step("rust", "feature", "cargo nextest run --profile ci -p farcooler-tailcat --features helper\n"),
                 lane.Step("rust", "archive", "./scripts/rust-archive.sh target/rust-tests.tar.zst\n"),
                 lane.Step("rust", "run", "cargo nextest run --profile gate --archive-file x\n")]
-        events, lock = [], threading.Lock()
-        run_and_lint = threading.Barrier(2, timeout=10)
-        feature_and_archive = threading.Barrier(2, timeout=10)
+        all_three = threading.Barrier(3, timeout=10)  # none of them waits for another
         seen = {}
         def job(j, plans, rows, repo, tmp, ctx, logdir, args):
             seen[j] = plans[j]
             for step in plans[j]:
-                with lock:
-                    events.append((j, step.name))
-                if step.name in {"run", "lint"}:
-                    run_and_lint.wait()  # the lint and the archive run are in flight together
-                if step.name in {"feature", "archive"}:
-                    feature_and_archive.wait()  # feature tests do not wait for the archive
-                if step.name == "archive":
-                    time.sleep(0.5)  # a lint that does not wait would start inside this
-                    with lock:
-                        events.append((j, "archive built"))
-                args.after_step(j, step)
+                if step.name in {"lint", "feature", "archive"}:
+                    all_three.wait()
             rows.append((j, "steps", "pass", "0", ""))
             return False
         with tempfile.TemporaryDirectory() as t, patch.dict(os.environ, {"CARGO_TARGET_DIR": ""}):
@@ -531,16 +521,36 @@ class LandingTests(unittest.TestCase):
             # One family worker: the side threads must not need it.
             self.assertFalse(policy.run(["rust"], {"rust": plan}, rows, ROOT, Path(t), {},
                                         Path(t), argparse.Namespace(workers=1), job))
-        self.assertLess(events.index(("rust", "archive built")), events.index(("rust-lints", "lint")), events)
         self.assertEqual([s.name for s in seen["rust"]], ["archive", "run"])
-        self.assertEqual([s.name for s in seen["rust-lints"]], ["lint"])
+        self.assertEqual([s.name for s in seen["rust-lints"]], ["lint", "quarantine"])
         self.assertEqual([s.name for s in seen["rust-features"]], ["feature"])
-        self.assertIsNone(seen["rust-lints"][0].env.get("CARGO_TARGET_DIR"))
-        self.assertEqual(seen["rust-features"][0].env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-features"))
-        self.assertEqual([s.job for s in plan], ["rust"] * 4, "the caller's plan is not rewritten")
+        lint, quarantine = seen["rust-lints"]
+        self.assertEqual(lint.env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-lints"))
+        self.assertIsNone(quarantine.env.get("CARGO_TARGET_DIR"), "its fixture crates keep their own targets")
+        self.assertEqual([lint.nice, quarantine.nice], [policy.LINT_NICE] * 2)
+        self.assertGreater(policy.LINT_NICE, 0)
+        feature = seen["rust-features"][0]
+        self.assertEqual(feature.env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-features"))
+        self.assertEqual(feature.nice, 0)
+        self.assertEqual([s.nice for s in seen["rust"]], [0, 0], "the critical path keeps full priority")
+        self.assertEqual([s.job for s in plan], ["rust"] * 5, "the caller's plan is not rewritten")
+        self.assertEqual([s.nice for s in plan], [0] * 5, "the caller's steps are not reniced")
         self.assertEqual(sorted(r[0] for r in rows), ["landing", "rust", "rust-features", "rust-lints"])
 
-    def test_a_rust_job_that_fails_before_its_archive_still_releases_the_lints(self):
+    def test_a_niced_step_runs_at_that_niceness(self):
+        """ov-1656: run_step starts a step with Step.nice under nice(1); others inherit the gate's."""
+        own = os.getpriority(os.PRIO_PROCESS, 0)
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            t = Path(t)
+            top = 20 if sys.platform == "darwin" else 19  # PRIO_MAX
+            for nice, expected in ((0, own), (policy.LINT_NICE, min(top, own + policy.LINT_NICE))):
+                step = lane.Step("rust-lints", "n", 'echo "nice=$(ps -o nice= -p $$ | tr -d " ")"\n')
+                step.nice = nice
+                code, _, output, _ = lane.run_step(step, ROOT, dict(os.environ), t, t)
+                self.assertEqual(code, 0, output)
+                self.assertIn(f"nice={expected}", output)
+
+    def test_a_rust_job_that_fails_still_runs_its_lints(self):
         def job(j, plans, rows, *rest):
             rows.append((j, "steps", "FAIL" if j == "rust" else "pass", "0", ""))
             return j == "rust"
