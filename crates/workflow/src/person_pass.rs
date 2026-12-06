@@ -13,14 +13,20 @@ pub(super) fn carried_pass(item: &mut Item) -> Option<PersonPass> {
     let cause = if &pass.principal != person {
         format!("Asked again: {} passed this step, and it now asks {person}.", pass.principal)
     } else if item.candidate.as_ref() != Some(&pass.evidence.candidate) {
-        format!("Asked again: {person} passed {} at revision {}, and the candidate is now {}.", pass.evidence.candidate,
+        // A rebuild on a new base makes a new commit for the same work. The runtime compares the two (ov-1687).
+        let comparing = if pass.evidence.policy_pin == item.policy_pin && pass.returned.is_some() {
+            " The engine is comparing the two changes against their own bases: if the rebuild changed nothing but the \
+                lines that resolve a rebase's conflicts, the pass carries over."
+        } else { "" };
+        format!("Asked again: {person} passed {} at revision {}, and the candidate is now {}.{comparing}", passed_commit(&pass),
             pass.revision, item.candidate.as_deref().unwrap_or("none"))
     } else if pass.evidence.policy_pin != item.policy_pin {
         format!("Asked again: {person} passed {} at revision {}, and the workflow's policy has changed since.",
-            pass.evidence.candidate, pass.revision)
+            passed_commit(&pass), pass.revision)
     } else {
-        item.reason = Some(format_reason(&stage.id, &format!("{person} passed {} at revision {}, and the candidate is unchanged, \
-            so that pass carries forward.{came_back}", pass.evidence.candidate, pass.revision), None));
+        let kept = pass.passed.as_ref().map_or(String::new(), |_| format!(", carried over to {}", pass.evidence.candidate));
+        item.reason = Some(format_reason(&stage.id, &format!("{person} passed {} at revision {}{kept}, and the candidate is \
+            unchanged, so that pass carries forward.{came_back}", passed_commit(&pass), pass.revision), None));
         return Some(pass);
     };
     item.reason = Some(format_reason(&stage.id, &format!("{cause}{came_back}"), None));
@@ -47,5 +53,66 @@ pub(super) fn note_returns(state: &State, next: &mut State) {
         for (step, pass) in item.passes.iter_mut() {
             if crossed.contains(step) { pass.returned = Some(why.clone()); }
         }
+    }
+}
+/// The commit the person passed, before any rebase the pass carried over (ov-1687).
+fn passed_commit(pass: &PersonPass) -> &str { pass.passed.as_deref().unwrap_or(&pass.evidence.candidate) }
+/// The kept pass a waiting ticket's rebuilt candidate is to be compared with (ov-1687): the run came back to a person
+/// step its person passed, under the same policy, and the candidate is new and not yet compared.
+fn owed(item: &Item) -> Option<(&str, &PersonPass, &str)> {
+    if item.group_of.is_some() || item.phase != Phase::WaitingReview || item.stage >= item.definition.stages.len() { return None; }
+    let stage = &item.definition.stages[item.stage];
+    let StageKind::Review(Reviewer::Person(person)) = &stage.kind else { return None };
+    let pass = item.passes.get(&stage.id)?;
+    let candidate = item.candidate.as_deref()?;
+    (&pass.principal == person && pass.returned.is_some() && pass.evidence.policy_pin == item.policy_pin
+        && pass.evidence.candidate != candidate && pass.compared.as_deref() != Some(candidate))
+        .then_some((stage.id.as_str(), pass, candidate))
+}
+impl State {
+    /// The comparisons the runtime owes (ov-1687). It reads both changes in git and answers with `Command::CarryPass`.
+    pub fn pass_checks(&self) -> Vec<PassCheck> {
+        self.items.iter().filter_map(|(id, item)| owed(item).map(|(step, pass, candidate)| PassCheck { item: id.clone(),
+            run: item.run.clone(), step: step.into(), approved: pass.evidence.candidate.clone(), candidate: candidate.into() }))
+            .collect()
+    }
+}
+/// The runtime's comparison of a kept pass with the rebuilt candidate (ov-1687). An unchanged change carries the pass
+/// over and returns the evidence to pass the step with; a changed one asks the person again. Either way the card
+/// shows the range-diff, and only that, so the person reads what the rebuild changed rather than the whole change.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn carry_pass(item: &mut Item, input: &Input, run: &str, step: &str, approved: &str, candidate: &str,
+    unchanged: bool, range_diff: &str) -> Result<Option<Evidence>, Refusal>
+{
+    // Only the runtime reads git. A person passes with `Review`, and no one passes for them.
+    controller(input)?;
+    if range_diff.len() > MAX_RANGE_DIFF_BYTES || !valid_id(approved) || !valid_id(candidate) { return Err(Refusal::Invalid); }
+    let Some((owed_step, pass, owed_candidate)) = owed(item) else { return Err(Refusal::Stale) };
+    if item.run != run || owed_step != step || pass.evidence.candidate != approved || owed_candidate != candidate {
+        return Err(Refusal::Stale);
+    }
+    let evidence = item.last_evidence.clone().filter(|e| e.candidate == candidate).ok_or(Refusal::Stale)?;
+    let mut pass = pass.clone();
+    let person = pass.principal.clone();
+    let passed = passed_commit(&pass).to_owned();
+    let came_back = pass.returned.as_deref().map_or(String::new(), |why| format!(" It came back because: {why}"));
+    let shown = if range_diff.trim().is_empty() { String::new() } else { format!("\n\nRange-diff:\n{}", range_diff.trim_end()) };
+    if unchanged {
+        item.reason = Some(format!("{}{shown}", format_reason(step, &format!("{person} passed {passed} at revision {}. The \
+            rebuild {candidate} makes the same change against its own base, apart from the lines that resolve the \
+            rebase's conflicts, so that pass carries over.{came_back}", pass.revision), None)));
+        pass.passed = Some(passed);
+        pass.evidence = evidence.clone();
+        pass.returned = None;
+        pass.compared = None;
+        item.passes.insert(step.into(), pass);
+        Ok(Some(evidence))
+    } else {
+        item.reason = Some(format!("{}{shown}", format_reason(step, &format!("Asked again: {person} passed {passed} at \
+            revision {}, and the rebuild {candidate} changed the work beyond resolving the rebase's conflicts. The \
+            range-diff shows only what changed since that pass.{came_back}", pass.revision), None)));
+        pass.compared = Some(candidate.into());
+        item.passes.insert(step.into(), pass);
+        Ok(None)
     }
 }

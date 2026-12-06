@@ -209,7 +209,21 @@ pub struct PersonPass {
     pub evidence: Evidence,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<String>,
+    /// The commit the person actually passed, once the pass has carried over a rebase to `evidence.candidate`
+    /// (ov-1687). `None`: the person passed `evidence.candidate` itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passed: Option<String>,
+    /// A rebuilt candidate the runtime compared with this pass and found changed (ov-1687), so it looks only once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compared: Option<String>,
 }
+/// A comparison the runtime owes a ticket (ov-1687): the run came back to a person step the person passed, with a
+/// new candidate. When `approved` and `candidate` make the same change against their own bases, apart from the
+/// lines that resolve a rebase's conflicts, the pass carries over (`Command::CarryPass`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassCheck { pub item: String, pub run: String, pub step: String, pub approved: String, pub candidate: String }
+/// The most of a range-diff a card shows (ov-1687).
+pub const MAX_RANGE_DIFF_BYTES: usize = 6000;
 /// The most of a return's reason a pass keeps.
 pub const MAX_RETURN_REASON_BYTES: usize = 1024;
 #[typeshare]
@@ -681,6 +695,10 @@ pub enum Command {
     /// worktree (ov-1515). `step` left out is the step the run is at, or the build before it. A running agent of
     /// that step is stopped first; a failed run runs again.
     SetModel { item: String, model: String, #[serde(default, skip_serializing_if = "Option::is_none")] step: Option<String> },
+    /// The runtime compared a kept person pass with the run's rebuilt candidate (ov-1687; `State::pass_checks`).
+    /// `unchanged`: the candidate's change against its own base is the approved one's, apart from the lines that
+    /// resolve a rebase's conflicts, so the pass carries over. Either way the card shows `range_diff`.
+    CarryPass { item: String, run: String, step: String, approved: String, candidate: String, unchanged: bool, range_diff: String },
     /// The orchestrator sends a run back to its last build step, with a reason the agent is told (ov-968).
     SendBack { item: String, reason: String },
     /// The orchestrator closes a Failed run whose work is already on the target branch: the ticket lands with

@@ -178,3 +178,98 @@ fn only_the_named_person_passes_and_the_orchestrator_cannot() {
     }
     assert!(log.item("ov-1538").passes.is_empty());
 }
+
+// ov-1687: a rebase keeps the owner's pass. On Dec 6 the owner passed ov-1538 at ceba6369e; the landing sent it back
+// to rebase onto main (conflicts in .github), and the rebuilt commit asked again. The commit is new, so the pass
+// cannot carry on the candidate alone: the runtime compares the two changes against their own bases and records
+// what it saw (`Command::CarryPass`), and the pure reducer carries the pass only on an unchanged verdict.
+
+const RANGE_DIFF: &str = "1:  ceba636 ! 1:  d974d9e ov-1538: Delete Tailcat and Go\n    @@ .github/workflows/ci.yml\n";
+
+impl Log {
+    /// Queue the ticket and have its landing group's fold conflict with main, which sends the ticket back to rebase.
+    fn join_and_conflict(&mut self, id: &str) -> String {
+        self.run(Command::Queue { item: id.into() }, Grant::Controller);
+        let group = self.item(id).grouped_in.clone().unwrap();
+        while self.step_id(&group) != "fold" {
+            let e = self.evidence(&group, SAME); self.outcome(&group, Outcome::Passed(e));
+        }
+        let e = self.evidence(&group, SAME);
+        self.outcome(&group, Outcome::FoldConflict { evidence: e, files: vec![".github/workflows/ci.yml".into()], members: None });
+        assert_eq!(self.step_id(id), "build", "a fold conflict sends the ticket back to rebuild");
+        group
+    }
+    fn carry(&mut self, id: &str, unchanged: bool) -> Result<Transition, Refusal> {
+        let checks = self.state.pass_checks();
+        assert_eq!(checks.len(), 1, "the runtime is asked to compare the passed change with the rebuilt one: {checks:?}");
+        let c = checks[0].clone();
+        assert_eq!((c.item.as_str(), c.step.as_str(), c.approved.as_str(), c.candidate.as_str()), (id, "approve", SAME, OTHER));
+        self.try_run(Command::CarryPass { item: c.item, run: c.run, step: c.step, approved: c.approved, candidate: c.candidate,
+            unchanged, range_diff: RANGE_DIFF.into() }, Grant::Controller)
+    }
+}
+
+#[test]
+fn a_rebase_only_send_back_lands_on_the_owners_one_pass() {
+    let mut log = at_approve();
+    log.owner_passes("ov-1538");
+    let reviews = |log: &Log| log.inputs.iter().filter(|i| matches!(i.command, Command::Review { .. })).count();
+    assert_eq!(reviews(&log), 1);
+    log.join_and_conflict("ov-1538");
+    // The rebuild rebases onto main: a new commit, the same change.
+    log.build_to_approve("ov-1538", OTHER);
+    assert_eq!(log.item("ov-1538").phase, Phase::WaitingReview, "the reducer cannot see git; it waits for the runtime's look");
+    // Only the runtime's look carries it: the owner's own grant is a review, and a person cannot submit a carry.
+    let check = log.state.pass_checks()[0].clone();
+    assert_eq!(log.try_run(Command::CarryPass { item: check.item.clone(), run: check.run.clone(), step: check.step.clone(),
+        approved: check.approved.clone(), candidate: check.candidate.clone(), unchanged: true, range_diff: RANGE_DIFF.into() },
+        Grant::Decision { principal: "orchestrator".into() }), Err(Refusal::Unauthorized));
+    log.carry("ov-1538", true).unwrap();
+    let ticket = log.item("ov-1538");
+    assert_eq!((ticket.phase.clone(), log.step_id("ov-1538")), (Phase::WaitingJoin, "join".into()),
+        "the owner's pass carried over: {:?}", ticket.reason);
+    let reason = ticket.reason.clone().unwrap();
+    assert!(reason.starts_with("approve: ") && reason.contains("carries over") && reason.contains(SAME) && reason.contains(OTHER)
+        && reason.contains(RANGE_DIFF.trim_end()), "the card says the pass carried over and shows the range-diff: {reason}");
+    assert!(log.state.pass_checks().is_empty());
+
+    // The ticket lands with no second pass.
+    log.run(Command::Queue { item: "ov-1538".into() }, Grant::Controller);
+    let group = log.item("ov-1538").grouped_in.clone().unwrap();
+    let landed = |log: &Log| log.state.items.get("ov-1538").is_none_or(|i| i.phase == Phase::Done);
+    while !landed(&log) {
+        let e = log.evidence(&group, OTHER); log.outcome(&group, Outcome::Passed(e));
+    }
+    assert!(log.state.items.get(&group).is_none_or(|g| g.pushed.as_deref() == Some(OTHER) || g.phase == Phase::Done),
+        "the group pushed the rebuilt commit");
+    assert_eq!(reviews(&log), 1, "the owner passed once");
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
+
+#[test]
+fn a_rebase_that_changed_the_work_asks_again_with_only_the_range_diff() {
+    let mut log = at_approve();
+    log.owner_passes("ov-1538");
+    log.join_and_conflict("ov-1538");
+    log.build_to_approve("ov-1538", OTHER);
+    log.carry("ov-1538", false).unwrap();
+    let ticket = log.item("ov-1538");
+    assert_eq!((ticket.phase.clone(), ticket.stage), (Phase::WaitingReview, 4), "a changed work needs a fresh pass");
+    let reason = ticket.reason.clone().unwrap();
+    assert!(reason.starts_with("approve: Asked again:") && reason.contains("beyond") && reason.contains(RANGE_DIFF.trim_end()),
+        "{reason}");
+    assert!(log.state.pass_checks().is_empty(), "the runtime looks once per candidate");
+    log.owner_passes("ov-1538");
+    assert_eq!(log.item("ov-1538").phase, Phase::WaitingJoin);
+    assert_eq!(log.item("ov-1538").reason, None);
+}
+
+#[test]
+fn a_carry_for_a_pass_that_never_went_back_is_stale() {
+    let mut log = at_approve();
+    let i = log.item("ov-1538");
+    assert!(log.state.pass_checks().is_empty());
+    assert_eq!(log.try_run(Command::CarryPass { item: "ov-1538".into(), run: i.run.clone(), step: "approve".into(),
+        approved: SAME.into(), candidate: OTHER.into(), unchanged: true, range_diff: String::new() }, Grant::Controller),
+        Err(Refusal::Stale));
+}

@@ -32,7 +32,7 @@ mod resource_reducer;
 mod group_fold;
 #[path = "person_pass.rs"]
 mod person_pass;
-use person_pass::{carried_pass, note_returns};
+use person_pass::{carried_pass, carry_pass, note_returns};
 use group_fold::{conflict_brief, consolidate_groups, has_room, restart_group};
 use resource_reducer::ready;
 use state_validity::valid_state;
@@ -281,7 +281,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 | Command::HoldQueue { item, .. } | Command::Move { item, .. }
                 | Command::Resolve { item, .. } | Command::SendBack { item, .. } | Command::Close { item, .. }
                 | Command::SetModel { item, .. }
-                | Command::Land { item, .. } | Command::RepinPending { item, .. } => item,
+                | Command::Land { item, .. } | Command::RepinPending { item, .. } | Command::CarryPass { item, .. } => item,
                 Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             };
             let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
@@ -368,7 +368,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         if item.reason.as_ref().is_some_and(|r| r.starts_with(&format!("{step}: Asked again:"))) { item.reason = None; }
                         if *passed {
                             let pass = PersonPass { principal: person.clone(), revision: input.expected_revision,
-                                evidence: evidence.clone(), returned: None };
+                                evidence: evidence.clone(), returned: None, passed: None, compared: None };
                             item.passes.insert(step, pass);
                         } else { item.passes.remove(&step); }
                     }
@@ -379,6 +379,11 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         item.rework_history.push(rework);
                     }
                 }
+                // The runtime's look at a rebuilt candidate (ov-1687). No one but the person passes the step.
+                Command::CarryPass { run, step, approved, candidate, unchanged, range_diff, .. } =>
+                    if let Some(e) = carry_pass(&mut item, input, run, step, approved, candidate, *unchanged, range_diff)? {
+                    finish(&mut item, id, input, true, &e, None, Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
+                },
                 Command::Observe { effect, run, fence, outcome, .. }
                 | Command::Resolve { effect, run, fence, outcome, .. } => {
                     if effect != item.pending.as_ref().ok_or(Refusal::Phase)?
