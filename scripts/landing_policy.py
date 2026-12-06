@@ -241,6 +241,7 @@ SCRIPT_USERS = {
     'scripts/test-window-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/tmux-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-stale-sockets.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/ubuntu-defaults-test.sh': {'rust'},  # ci.yml rust-tests runs it; leaf wrapper around nextest.
     'scripts/version-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/version.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/visual-tokens-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
