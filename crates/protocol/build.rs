@@ -64,25 +64,42 @@ fn main() -> Result<()> {
     // to a Mac, or a Mac driving a Linux host over ssh, has no such guarantee —
     // there the two really are built separately and the only honest answer is
     // to say which source each came from.
-    watch_git();
-    let sha = std::process::Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .output()
+    //
+    // A caller that already knows the answer can pin it: FARCOOLER_BUILD_STAMP
+    // is the part after the `+` ("<short sha>" or "<short sha>-dirty"). Then
+    // git is neither asked nor watched. The local landing gate pins it once per
+    // gate (ov-1656): any step that wrote the index (a git command, a
+    // generated file rewritten) otherwise reran this script mid-gate, and Cargo
+    // recompiled every workspace crate after protocol, 2-5 minutes on the
+    // Rust plan's critical path, once or twice per gate.
+    println!("cargo:rerun-if-env-changed=FARCOOLER_BUILD_STAMP");
+    let pinned = std::env::var("FARCOOLER_BUILD_STAMP")
         .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    let dirty = std::process::Command::new("git")
-        .args(["status", "--porcelain", "--untracked-files=no"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .is_some_and(|o| !o.stdout.is_empty());
+        .filter(|s| !s.trim().is_empty());
+    let stamp = match pinned {
+        Some(stamp) => stamp.trim().to_string(),
+        None => {
+            watch_git();
+            let sha = std::process::Command::new("git")
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_else(|| "unknown".to_string());
+            let dirty = std::process::Command::new("git")
+                .args(["status", "--porcelain", "--untracked-files=no"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .is_some_and(|o| !o.stdout.is_empty());
+            format!("{sha}{}", if dirty { "-dirty" } else { "" })
+        }
+    };
     println!(
-        "cargo:rustc-env=FARCOOLER_BUILD={}+{}{}",
+        "cargo:rustc-env=FARCOOLER_BUILD={}+{}",
         env!("CARGO_PKG_VERSION"),
-        sha,
-        if dirty { "-dirty" } else { "" }
+        stamp
     );
 
     // Which channel this build belongs to, from the one implementation of the

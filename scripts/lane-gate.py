@@ -1043,6 +1043,8 @@ def gate(args):
         import landing_policy
         landing_policy.readonly_git(os.environ)
     repo = pathlib.Path(args.worktree).resolve()
+    if getattr(args, "landing", False):
+        landing_policy.pin_build_stamp(os.environ, repo)
     validate_base(repo, args.base)
     if args.landing and not args.quick_only:
         args.base = landing_policy.fold_base(repo, args.base)

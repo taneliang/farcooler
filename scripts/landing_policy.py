@@ -397,6 +397,27 @@ def readonly_git(env):
     env["GIT_CONFIG_COUNT"] = str(count + 1)
 
 
+def pin_build_stamp(env, repo):
+    """Fix protocol's build stamp for the whole gate, as its build script would compute it now (ov-1656).
+
+    crates/protocol/build.rs watches the worktree's index, HEAD and refs, and
+    reruns when any of them is written; Cargo then recompiles every workspace
+    crate after protocol. Something in the gate still wrote the index with
+    readonly_git on: in three landing gates the archive build recompiled 22-57
+    crates, 270-640 s against 100-150 s. Pinned, the stamp is an env input that
+    stays put. Computed at gate start, before any step runs, so it names the
+    commit being landed. A caller's own pin wins.
+    """
+    def git(*args):
+        out = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+        return out.stdout.strip() if out.returncode == 0 else None
+    sha = git("rev-parse", "--short", "HEAD")
+    if sha is None or env.get("FARCOOLER_BUILD_STAMP"):
+        return
+    dirty = git("status", "--porcelain", "--untracked-files=no")
+    env["FARCOOLER_BUILD_STAMP"] = sha + ("-dirty" if dirty else "")
+
+
 def budget_worker(env, workers):
     """Share the host between families instead of each builder taking every CPU.
 

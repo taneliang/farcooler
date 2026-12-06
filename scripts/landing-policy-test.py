@@ -476,6 +476,31 @@ class LandingTests(unittest.TestCase):
         self.assertEqual(lint.job, "rust")
         self.assertTrue(any(r[2] == "FAIL" for r in rows))
 
+    def test_the_build_stamp_is_pinned_to_what_protocol_would_compute_at_gate_start(self):
+        """ov-1656: an index write mid-gate must not rerun protocol's build script."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True,
+                                            capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            (repo / "a.txt").write_text("one\n")
+            git("add", "a.txt")
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one")
+            sha = git("rev-parse", "--short", "HEAD")
+            env = {}
+            policy.pin_build_stamp(env, repo)
+            self.assertEqual(env["FARCOOLER_BUILD_STAMP"], sha)
+            (repo / "a.txt").write_text("two\n")
+            env = {}
+            policy.pin_build_stamp(env, repo)
+            self.assertEqual(env["FARCOOLER_BUILD_STAMP"], sha + "-dirty")
+            env = {"FARCOOLER_BUILD_STAMP": "given"}
+            policy.pin_build_stamp(env, repo)
+            self.assertEqual(env["FARCOOLER_BUILD_STAMP"], "given", "a caller's pin wins")
+        build = (ROOT / "crates/protocol/build.rs").read_text()
+        self.assertIn('rerun-if-env-changed=FARCOOLER_BUILD_STAMP', build)
+        self.assertIn("Some(stamp) => stamp.trim().to_string()", build)
+
     def test_ci_rust_steps_beside_the_archive_run_are_the_ones_that_never_read_it(self):
         """ov-1656: clippy, feature checks/tests and the quarantine test leave the serial Rust path."""
         ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1656-plan"), "HEAD")
