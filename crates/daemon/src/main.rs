@@ -731,7 +731,9 @@ async fn serve_stdio_session(selected: &paths::RuntimeSelection) -> Result<(), i
                 managed
             }
         };
-        if !managed && starter.is_none() && runner_can_start(&lock_path)? {
+        // An updater replacing the runner starts its own (ov-1674): one
+        // started here, from this relay's binary, would take the lock from it.
+        if !managed && starter.is_none() && !update_in_progress(selected.root())? && runner_can_start(&lock_path)? {
             starter = Some(start_stdio_runner().map_err(|e| {
                 eprintln!("cannot start the on-demand runner: {e}");
                 1
@@ -739,6 +741,13 @@ async fn serve_stdio_session(selected: &paths::RuntimeSelection) -> Result<(), i
         }
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
+}
+
+fn update_in_progress(home: &std::path::Path) -> Result<bool, i32> {
+    farcooler_daemon::landing_update::update_in_progress(home).map_err(|e| {
+        eprintln!("cannot read the landing update lock in {}: {e}", home.display());
+        1
+    })
 }
 
 /// A relay probes the lock to avoid spawning while another runner initializes.
@@ -793,6 +802,12 @@ async fn serve_stdio_runner(selected: &paths::RuntimeSelection) -> Result<(), i3
     })? else {
         return Ok(());
     };
+    // Looked at again under the lock: an update that began after the relay
+    // looked would otherwise lose the lock to this runner (ov-1674).
+    if update_in_progress(selected.root())? {
+        tracing::info!("an update is replacing the runner; leaving the start to it");
+        return Ok(());
+    }
 
     let service = match Service::open().await {
         Ok(service) => Arc::new(service),

@@ -50,6 +50,23 @@ pub fn runner_stopped(socket: &Path) -> io::Result<bool> {
     Ok(lock(file, FlockOperation::NonBlockingLockExclusive)?.is_some())
 }
 
+/// Whether an updater is replacing the runner now. It holds the effect lock
+/// exclusively from its reservation until its new runner answers (or it has
+/// given up and put the old one back); landings hold it shared, so they don't
+/// count. Read-only: a home that has never been updated has no lock file.
+///
+/// A relay doesn't start an on-demand runner then (ov-1674): the updater
+/// starts its own, and one started from the relay's older binary would take
+/// the runtime lock from it.
+pub fn update_in_progress(home: &Path) -> io::Result<bool> {
+    let file = match File::open(home.join(EFFECT_LOCK)) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    Ok(lock(file, FlockOperation::NonBlockingLockShared)?.is_none())
+}
+
 const EFFECT_LOCK: &str = "landing-update.lock";
 const WAITER_LOCK: &str = "landing-update-waiters.lock";
 
@@ -77,7 +94,22 @@ fn lock(file: File, operation: FlockOperation) -> io::Result<Option<File>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{announce_update, try_landing, try_update};
+    use super::{announce_update, try_landing, try_update, update_in_progress};
+
+    #[test]
+    fn only_an_updater_counts_as_an_update_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        assert!(!update_in_progress(home).unwrap(), "no lock file is no update");
+        assert!(!home.join("landing-update.lock").exists(), "asking created the lock file");
+        let landing = try_landing(home).unwrap().unwrap();
+        assert!(!update_in_progress(home).unwrap(), "a landing is not an update");
+        drop(landing);
+        let update = try_update(home).unwrap().unwrap();
+        assert!(update_in_progress(home).unwrap());
+        drop(update);
+        assert!(!update_in_progress(home).unwrap());
+    }
 
     #[test]
     fn a_waiting_update_gets_the_lock_before_a_second_landing() {
