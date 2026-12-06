@@ -18,10 +18,15 @@ Outcomes:
                                           commit publishes its own build, and
                                           this one would go out under a lower
                                           build number after it.
-  CI failed, was cancelled or timed out   exit 1, nothing published. After a
-                                          re-run turns CI green, "Re-run failed
-                                          jobs" on this run runs the gate and
-                                          the publish again; the builds are kept.
+  CI failed, was cancelled or timed out   keeps waiting while CI's automatic retry
+                                          (ci-runner-retry.yml, up to
+                                          MAX_ATTEMPTS attempts) may still start a
+                                          new attempt. Once that controller has
+                                          finished without one: exit 1, nothing
+                                          published. After a re-run turns CI green,
+                                          "Re-run failed jobs" on this run runs the
+                                          gate and the publish again; the builds
+                                          are kept.
   CI still running after the wait         exit 1, the same way.
   The API cannot be read                  keeps waiting; at the deadline, exit 1.
 
@@ -30,6 +35,7 @@ never counts as a pass. Only `status: completed` with `conclusion: success`
 does.
 """
 
+import datetime
 import json
 import os
 import pathlib
@@ -40,12 +46,36 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUNS = "repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100"
-JQ = ".workflow_runs[] | {head_sha, status, conclusion, created_at}"
+JQ = ".workflow_runs[] | {id, head_sha, status, conclusion, created_at, updated_at, run_attempt}"
+# ci-runner-retry.yml's controller runs are named "Retry CI <run id> attempt <n>".
+CONTROLLERS = "repos/{repo}/actions/workflows/ci-runner-retry.yml/runs?event=workflow_run&per_page=100"
+CONTROLLER_JQ = ".workflow_runs[] | {controller: true, display_title, status, conclusion, updated_at}"
+# Keep in step with MAX_ATTEMPTS in scripts/ci-runner-retry.py: no controller
+# starts attempt N+1 once N reaches it.
+MAX_ATTEMPTS = 8
+# A new attempt can take a moment to show in the run list after its controller ends.
+SETTLE_SECONDS = 60
+# A controller that never appears (it was not triggered) must not hold the gate to its deadline.
+NO_CONTROLLER_SECONDS = 15 * 60
 
 
-def verdict(sha, runs):
-    """('pass'|'fail'|'wait', why) for CI's newest run on `sha`."""
-    mine = sorted((r for r in runs if r.get("head_sha") == sha), key=lambda r: r.get("created_at") or "")
+def parse_time(text):
+    try:
+        return datetime.datetime.fromisoformat((text or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def verdict(sha, runs, now=None):
+    """('pass'|'fail'|'wait', why) for CI's newest run on `sha`.
+
+    A failed or cancelled attempt is final only once no automatic retry is
+    coming; until then it waits. Anything unknown waits or fails, never passes.
+    """
+    now = time.time() if now is None else now
+    ci = [r for r in runs if not r.get("controller")]
+    controllers = [r for r in runs if r.get("controller")]
+    mine = sorted((r for r in ci if r.get("head_sha") == sha), key=lambda r: r.get("created_at") or "")
     if not mine:
         return "wait", "CI has no run for this commit yet"
     run = mine[-1]
@@ -53,7 +83,23 @@ def verdict(sha, runs):
         return "wait", f"CI is {run.get('status') or 'in an unknown state'}"
     if run.get("conclusion") == "success":
         return "pass", "CI passed"
-    return "fail", f"CI ended {run.get('conclusion')!r}, so this commit is not published"
+    ended = f"CI ended {run.get('conclusion')!r}"
+    attempt = run.get("run_attempt")
+    if not isinstance(attempt, int) or attempt >= MAX_ATTEMPTS or run.get("conclusion") not in ("failure", "cancelled"):
+        return "fail", f"{ended}, so this commit is not published"
+    title = f"Retry CI {run.get('id')} attempt {attempt}"
+    handled = [c for c in controllers if c.get("display_title") == title]
+    if not handled:
+        since = parse_time(run.get("updated_at"))
+        if since is not None and now - since > NO_CONTROLLER_SECONDS:
+            return "fail", f"{ended} and no retry was started for it, so this commit is not published"
+        return "wait", f"{ended}; waiting to see whether CI retries it"
+    if any(c.get("status") != "completed" for c in handled):
+        return "wait", f"{ended}; CI's retry controller is deciding whether to run it again"
+    done = max((parse_time(c.get("updated_at")) or 0) for c in handled)
+    if not done or now - done < SETTLE_SECONDS:
+        return "wait", f"{ended}; checking that no new attempt is starting"
+    return "fail", f"{ended} and CI is not retrying it, so this commit is not published"
 
 
 def newer_green(repo, sha, runs):
@@ -71,19 +117,26 @@ def newer_green(repo, sha, runs):
     return None
 
 
+def api_lines(path):
+    done = subprocess.run([str(ROOT / "scripts" / "gh-api-retry.sh"), path[0], "--jq", path[1]], capture_output=True, text=True)
+    if done.returncode != 0:
+        print(done.stderr.strip(), file=sys.stderr)
+        return None
+    return done.stdout
+
+
 def fetch(repo_name):
     path = os.environ.get("RUNS_FILE")
     if path:
         text = pathlib.Path(path).read_text()
     else:
-        done = subprocess.run(
-            [str(ROOT / "scripts" / "gh-api-retry.sh"), RUNS.format(repo=repo_name), "--jq", JQ],
-            capture_output=True, text=True,
-        )
-        if done.returncode != 0:
-            print(done.stderr.strip(), file=sys.stderr)
+        parts = [api_lines((RUNS.format(repo=repo_name), JQ))]
+        # The retry controllers only matter once CI has failed, but reading them
+        # always keeps this simple; a failed read of them makes the gate wait.
+        parts.append(api_lines((CONTROLLERS.format(repo=repo_name), CONTROLLER_JQ)))
+        if None in parts:
             return None
-        text = done.stdout
+        text = "".join(p if p.endswith("\n") or not p else p + "\n" for p in parts)
     try:
         return [json.loads(line) for line in text.splitlines() if line.strip()]
     except json.JSONDecodeError:
@@ -158,6 +211,36 @@ def self_test():
            verdict(a, [run(a, at="2026-01-01T00:00:00Z"), run(a, conclusion="failure", at="2026-01-02T00:00:00Z")])[0], "fail")
     expect("... a green re-run replaces a red one",
            verdict(a, [run(a, conclusion="failure", at="2026-01-01T00:00:00Z"), run(a, at="2026-01-02T00:00:00Z")])[0], "pass")
+
+    # CI's automatic retry: a failed attempt is final only when no retry is coming.
+    t0 = "2026-01-01T00:00:00Z"
+    now = parse_time(t0) + 120
+
+    def attempt(n, sha=a, conclusion="failure", status="completed", rid=7):
+        return {"id": rid, "head_sha": sha, "status": status, "conclusion": conclusion, "created_at": t0,
+                "updated_at": t0, "run_attempt": n}
+
+    def controller(n, status="completed", rid=7, at=t0):
+        return {"controller": True, "display_title": f"Retry CI {rid} attempt {n}", "status": status,
+                "conclusion": "success" if status == "completed" else None, "updated_at": at}
+
+    expect("a failed attempt 1 waits for its retry controller", verdict(a, [attempt(1)], now)[0], "wait")
+    expect("... while the controller is still running", verdict(a, [attempt(1), controller(1, "in_progress")], now)[0], "wait")
+    expect("... and just after it finishes, in case a new attempt is appearing",
+           verdict(a, [attempt(1), controller(1)], parse_time(t0) + 10)[0], "wait")
+    expect("... a controller for another run does not count", verdict(a, [attempt(1), controller(1, rid=8)], now)[0], "wait")
+    expect("... nor one for another attempt", verdict(a, [attempt(2), controller(1)], now)[0], "wait")
+    expect("a failure with no retry coming refuses", verdict(a, [attempt(1), controller(1)], now)[0], "fail")
+    expect("a cancelled attempt with no retry coming refuses", verdict(a, [attempt(1, conclusion="cancelled"), controller(1)], now)[0], "fail")
+    expect("a failed attempt 1 then a running attempt 2 waits", verdict(a, [attempt(2, status="in_progress", conclusion=None), controller(1)], now)[0], "wait")
+    expect("a failed attempt 1 then a green attempt 2 publishes",
+           verdict(a, [attempt(2, conclusion="success"), controller(1)], now)[0], "pass")
+    expect("the last allowed attempt failing refuses at once", verdict(a, [attempt(MAX_ATTEMPTS)], now)[0], "fail")
+    expect("a retry that never comes does not hold the gate forever",
+           verdict(a, [attempt(1)], parse_time(t0) + NO_CONTROLLER_SECONDS + 1)[0], "fail")
+    expect("a timed out run is never retried, so it refuses", verdict(a, [attempt(1, conclusion="timed_out")], now)[0], "fail")
+    expect("an unknown attempt count refuses", verdict(a, [{**attempt(1), "run_attempt": None}, controller(1)], now)[0], "fail")
+    expect("a controller does not make a missing CI run pass", verdict(a, [controller(1)], now)[0], "wait")
 
     with tempfile.TemporaryDirectory() as tmp:
         repo = pathlib.Path(tmp) / "r"

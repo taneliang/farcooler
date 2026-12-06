@@ -208,11 +208,15 @@ def check(texts):
             problems.append("Nightly's Apple phases must remain sequential")
     landing = counts["ci.yml"]
     canary_linux = 0
+    canary_mac = 0
     if CANARY in counts:
         canary_jobs = proto.workflow_jobs(texts[CANARY])
         locked = {j for j, k in canary_jobs.items() if k.get("concurrency", "").strip() == GROUP}
         canary_weights = {j: widths(k, texts)[0] for j, k in canary_jobs.items()}
         canary_linux = peak(canary_jobs, {j: 0 if j in locked else w for j, w in canary_weights.items()})
+        # Canary's Mac jobs outside the background lock (publish-mac) still hold
+        # a Mac while they run, beside a full landing and one background job.
+        canary_mac = peak(canary_jobs, {j: 0 if j in locked else widths(k, texts)[1] for j, k in canary_jobs.items()})
         if canary_linux > CANARY_LINUX_MAX:
             problems.append(f"Canary's Linux builds are {canary_linux} wide; the budget leaves {CANARY_LINUX_MAX} unmodelled")
     background = max((entry[1] for entry in entries), default=0)
@@ -227,11 +231,12 @@ def check(texts):
     recorder = counts.get(RECORDER, (0, 0))[0]
     retry = max(counts.get(name, (0, 0))[0] for name in RETRY_CONTROLLERS)
     # One Nightly yield gate can be waiting beside the background entry.
-    total = landing[0] + background + recorder + retry + counts.get(SOAK, (0, 0))[0] + 1
-    if landing[1] + background_mac > 5:
-        problems.append("landing plus shared background exceeds five Macs")
+    total = landing[0] + background + recorder + retry + counts.get(SOAK, (0, 0))[0] + 1 + canary_mac
+    if landing[1] + background_mac + canary_mac > 5:
+        problems.append("landing plus shared background plus Canary's publish-mac exceeds five Macs")
     if total > 20:
         problems.append("landing + background + independent Linux jobs + Nightly yield exceeds 20 total jobs")
+    counts["canary-unlocked-mac"] = (0, canary_mac)
     return problems, counts, total
 
 
@@ -307,6 +312,12 @@ def main():
                 changed[name] = texts[name].replace(old, new)
                 if not any(name in p and expected in p for p in check(changed)[0]):
                     problems.append(f"self-test did not enforce {name}: {expected}")
+        # publish-mac sits outside the lock but still holds a Mac: it must be
+        # counted, and one more landing Mac must then break the limit of five.
+        if counts["canary-unlocked-mac"][1] != 1:
+            problems.append("self-test: publish-mac's Mac is not counted")
+        if counts["ci.yml"][1] + 1 + 1 + 1 <= 5:
+            problems.append("self-test: the Mac budget has room to spare, so the publish-mac count is untested")
         # Exercise graph width independently of current hardcoded job counts.
         graph = {"a": {}, "b": {}, "c": {"needs": "[a, b]"}}
         if peak(graph, {"a": 2, "b": 1, "c": 4}) != 4:
@@ -314,7 +325,7 @@ def main():
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print(f"Mac capacity: landing {counts['ci.yml'][1]} + shared background 1 (limit 5); "
+    print(f"Mac capacity: landing {counts['ci.yml'][1]} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} (limit 5); "
           f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
     print(f"Outside the budget: {sum(counts[n][0] for n in LINUX)} short Ubuntu jobs (ov-1644)")
     print("All triggers/path matches conservatively overlap; reusable calls expanded inside their caller budget")

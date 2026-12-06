@@ -8,9 +8,10 @@
 - `gate` is a Linux job that runs `scripts/canary-gate.py`. Its `publish` output is the only thing the two publish jobs act on, and neither names a status function:
   - It waits (up to 100 min) for CI's newest run on the same commit.
   - Only `completed` plus `success` passes. A failed, cancelled, timed-out, missing or unreadable run never counts as a pass.
+  - A failed or cancelled attempt is not final while CI's automatic retry (`ci-runner-retry.yml`, up to 8 attempts) may still start another. The gate keeps waiting until the `Retry CI <id> attempt <n>` controller for that attempt has finished and a minute has passed with no new attempt, or until the deadline. A green attempt 2 therefore publishes. With no retry coming it refuses. If the controller never appears, it refuses after 15 minutes. The self-test covers a red attempt 1 then green attempt 2, a red attempt with no retry, and an attempt at the ceiling.
   - It steps aside when a newer commit on main has already passed CI. That commit publishes its own build.
   - After CI is fixed and re-run, "Re-run failed jobs" on the Canary run publishes the kept builds.
-- `gate` needs `linux`, so the poller is not a third hosted runner beside the builds. `publish-mac` runs in the shared `background-macos` slot and needs `publish-linux`, so the two never write the manifest at once for one commit. A Linux failure therefore holds the Mac line back; a Mac failure never holds Linux back. A Mac publish still running when the next commit's Linux publish starts could overlap it; the next push repairs a stale line.
+- `gate` needs `linux`, so the poller is not a third hosted runner beside the builds. `publish-mac` runs in the `canary-runner-manifest` queue, outside `background-macos`, and needs `publish-linux`, so the two never write the manifest at once for one commit. A Linux failure therefore holds the Mac line back; a Mac failure never holds Linux back. A Mac publish still running when the next commit's Linux publish starts could overlap it; the next push repairs a stale line.
 - `publish-linux` and `publish-mac` are the only jobs that upload. They follow the independent-manifest design that landed in ov-1660: each reads the live manifest, verifies it against the pinned key (`merge-runner-manifest.sh`), replaces only its own platform's lines, signs, and uploads archives first and `latest` last, one at a time in the `canary-runner-manifest` group. The Mac job holds a Mac only for packaging, never for the wait on CI.
 - The old `publish-canary-runner.sh` is gone: the package scripts now verify the live manifest and the one they sign inside the same job as the upload, so there is no job boundary left for it to guard. The signature is not weakened.
 - `proto-lint.py` self-tests that both publish jobs need `gate` and run only on its output, that nothing uploads before its package script, that they share one manifest group, that there is no `always()` or `continue-on-error` on that path, and that no other job can write to R2.
@@ -52,7 +53,7 @@ Follow-up if the measured lag is more than a few minutes: let the Mac job build 
 
 - The wait for CI to go quiet (the `workflow_run` trigger and the quiet check) that kept Canary's Mac build off CI's runners.
 - The Mac app's `.app` build, disk image, Sparkle appcast and its signing step.
-- Canary's own Mac concurrency group (`canary-macos`). The one Mac job now shares `background-macos`.
+- Canary's own Mac concurrency group (`canary-macos`). The Mac build (`mac-runner`) now shares `background-macos`; `publish-mac` queues in `canary-runner-manifest`. `ci-macos-capacity.py` counts `publish-mac` as a Mac outside the lock: the peak is landing 3 + background 1 + publish-mac 1 = 5, exactly the limit, and the total-job bound is 20 of 20.
 - The skip of commits that changed only the site or docs. The runner build number is the commit count, so every commit publishes a runner.
 - The app's jobs in `canary-shipped.py`'s ship list. Only `Publish the Linux runner` and `Publish the Mac runner` count as a ship now.
 - `canary.yml` in `macos-entitlements-test.sh`'s signing-path list, since it no longer builds the app.
