@@ -4,21 +4,21 @@ The Mac app (`apps/macos`) and the shared Swift package (`apps/shared`) are dele
 
 This follows the approved plan in [ov-1489](../ov-1489/README.md) and the removal order in [ov-1472](../ov-1472/README.md).
 
-**Landing is held.** ov-1606 (move this Mac to the standalone runner) was still in progress when this was built. The orchestrator holds this ticket at landing until that move is done on this Mac, because `~/.local/bin/farcooler-canary` still links into `Far Cooler Canary.app`.
+**The landing hold is cleared.** ov-1606 (move this Mac to the standalone runner) was in progress when this was first built, and the orchestrator held this ticket until it finished. On Dec 6 `~/.local/bin/farcooler-canary` links to `~/.local/share/farcooler-runner-canary/current/farcooler-canary`, the standalone runner, not into `Far Cooler Canary.app`.
 
 ## What was removed
 
 | | Files | Lines removed | Lines added |
 | --- | ---: | ---: | ---: |
-| `apps/macos`, `apps/shared` | 1,150 deleted | 223,493 | 0 |
-| `scripts/` (38 deleted, the rest edited) | 38 deleted, about 25 edited | 6,029 | 290 |
-| `.github/workflows` | 7 edited | 1,559 | 72 |
-| `test/fixtures` (Swift-only goldens) | 30 deleted | 11,377 | 0 |
-| `crates/` (the `app` command, engine Swift floors, comments, product text) | 2 deleted, about 25 edited | 1,336 | 91 |
-| Docs, READMEs, service comments | 1 deleted, about 12 edited | 1,085 | 429 |
-| **Total** | **1,221 deleted, about 70 edited** | **about 244,900** | **about 900** |
+| `apps/macos`, `apps/shared` | 1,150 deleted | 223,517 | 0 |
+| `scripts/` (38 deleted, 24 edited) | 62 | 6,003 | 253 |
+| `.github/workflows` | 6 edited | 1,103 | 61 |
+| `test/fixtures` (31 deleted, 8 edited) | 39 | 11,579 | 17 |
+| `crates/` (the `app` command, engine Swift floors, comments, product text) | 2 deleted, 29 edited | 1,354 | 123 |
+| Docs, READMEs, service comments, this report | 1 deleted, 16 edited | 1,109 | 604 |
+| **Total** | **1,222 deleted, 83 edited** | **244,665** | **1,058** |
 
-Four of the deleted files are binary (images in `apps/`) and aren't in the line counts. The commit's `git show --shortstat` gives the exact total.
+Counted with `git diff --numstat origin/main HEAD` after the Dec 6 rebase onto `4fe3cc216`. Four of the deleted files are binary (images in `apps/`) and aren't in the line counts. The commit's `git show --shortstat` gives the exact total.
 
 ### Deleted scripts
 
@@ -32,17 +32,17 @@ Measured from recent green runs on `main` (Dec 2 and 3), without queue time:
 | --- | --- | --- | ---: |
 | `swift` (app build and bundle checks) | CI | push that touches the app | 7.6 (386 to 499 s over the last 5 runs) |
 | `swift-tests` (AgentKit and Mac tests) | CI | push that touches the app | 12.9 (632 to 882 s) |
-| `macos` (signed disk image) | Canary | ship | 29.3 (1,758 s, run 47119770719) |
-| `quiet` (wait for CI to go quiet) | Canary | ship | 0.1 Linux |
 | `mac-perf` (Mac perf gates) | Nightly | night | 29.6 (1,773 s, run 47117349590) |
 | `yield-perf` | Nightly | night | 0.2 Linux |
 | `macos` and Sparkle publishing | Release | `v*` tag | not measured: no release runs to measure |
 
-That's about **20.5 macOS minutes per app-touching push, 29.3 per Canary ship and 29.6 per night**. The local landing gate loses the same two Swift jobs, which were its longest (`lane-gate.py` now runs `wire, doc-comments, relay, site, rust, web`). The CI macOS slot budget (`ci-macos-capacity.py`) now peaks at 3 Macs during a landing.
+That's about **20.5 macOS minutes per app-touching push and 29.6 per night**. The local landing gate loses the same two Swift jobs, which were its longest (`lane-gate.py` now runs `wire, doc-comments, relay, site, rust, web`). The CI macOS slot budget (`ci-macos-capacity.py`) peaks at 3 Macs during a landing.
+
+Canary's own app jobs, `macos` (the signed disk image, 29.3 macOS minutes per ship, run 47119770719) and `quiet`, were in this branch's first build. ov-1663 removed them on main first, when it moved the runner build beside CI, so they aren't counted here.
 
 Release now publishes only the Linux runner archives on a `v*` tag. The Mac runner ships from Canary alone (D4).
 
-**Canary's Run workflow button (review round 1).** `canary-plan.py` decided two things: `build` (did the app change?) and `runner` (is this the newest green commit?). With the app gone, `build` only ever started a Linux build that published nothing, and a hand dispatch set `build=true, runner=false`, so the button spent Linux minutes and shipped nothing. The `build` decision is removed: the plan emits `sha` and `runner`, `linux` runs and cancels on `runner`, and a dispatch publishes the runner when the dispatched commit is on main (a dispatch from a branch publishes nothing). The self-test proves both dispatch cases and fails when a dispatch on main publishes nothing; `proto-lint.py`'s gate checks follow the new condition.
+**Canary's Run workflow button (review round 1).** Review round 1 found that a hand dispatch built Linux binaries and published nothing, and this branch fixed it in `canary-plan.py`. ov-1660 and ov-1663 then rewrote Canary on main: the plan now emits only `sha`, refuses a dispatch whose commit isn't on main, and every build publishes once `gate` sees CI pass on that commit. The rebase keeps main's `canary.yml`, `canary-plan.py`, `canary-shipped.py` and `proto-lint.py`, so the fix is no longer needed.
 
 ## Acceptance
 
@@ -93,13 +93,13 @@ Every rewritten check was made to fail once to show it can. I swapped `ci-change
 ### 2. The CLI still updates itself and its runner
 
 - `farcooler runner update [--wait]` updates the standalone runner and the CLI that it installs. It was already the command the manager skill tells the orchestrator to run after each green `main`.
-- `farcooler runner version` is new. It does what `app version` did on a standalone Mac: it shows the installed build and the newest build in the feed.
+- `farcooler runner version` is new. It does what `app version` did: it shows the installed build and the newest build in the feed. It runs the installed build's own installer with `--version`, on a Mac or on Linux, now that ov-1659 gives Linux runners the same feed and `runner update`.
 - `farcooler app` is gone (`crates/cli/src/app_update.rs` and its tests). It talked to the app's socket and Sparkle.
 - Proof:
   - `runner_cmd::update_tests::the_runner_commands_replace_the_app_ones` shows the orchestrator's update and the version command parse, and `app update` / `app version` no longer do.
   - `tasks_skill_tests` holds the manager skill's `runner update --wait` to the CLI's command tree.
   - `scripts/mac-runner-handoff-test.py`, the manual real-launchd fixture, now drives `runner version` and `runner update --wait`.
-- Linux runners still update by running `farcooler runner install` again, as before.
+- Linux standalone runners update with the same `runner update` (ov-1659). A runner installed over ssh with `farcooler runner install` still updates by running that again.
 
 ### 3. Every loss is accepted or ticketed
 
@@ -128,6 +128,22 @@ The phone rows went with ov-1497 under the same answers.
 5. Go to Line in Files (row 23)
 
 These need either a yes from the owner or a ticket each. They go on the board with this report.
+
+## Rebase onto main (Dec 6)
+
+The ticket came back when the workflow changed, with `main` 45 commits ahead. The branch is rebased onto `4fe3cc216`. Eleven files conflicted; each was resolved as follows:
+
+- **Canary** (`canary.yml`, `canary-plan.py`, `canary-shipped.py`, `proto-lint.py`): main's versions, as above. They name no app job, no appcast and no `build` decision.
+- **`ci-macos-capacity.py`**: main's new `publish-mac` case is kept; the `yield-perf` case goes with Nightly's `mac-perf`.
+- **`landing_policy.py`, `rust-select.py`**: main's new entries and its `machine_limits` build cap are kept; the `mac-capture` entries and the `swift` jobs are removed.
+- **`landing-gate-test.py`**: main's fixture stubs the new web jobs (`lane.WEB_CI_JOBS`, ov-1654). This branch plants a web file instead of a Swift one, so `web-bundles` keeps the module and canary build steps that `landing_policy.web_walks` looks for.
+- **`runner_cmd.rs`, `runner_install.rs`**: main's Linux wording and its move of the tests to `runner_install_tests.rs` are kept. The comment that named `apps/macos/build-app.sh` is reworded there. `runner version` now works on Linux too (`standalone_linux::version`); before, it refused there with the "Mac or Linux" message.
+- **`docs/releasing.md`**: the Canary paragraph describes main's split publish jobs (`publish-linux`, `publish-mac`, one manifest), and "How it's assembled" names `package-linux-runner.sh` and `merge-runner-manifest.sh`.
+- **`macos-entitlements-test.sh`**: still deleted. Main had only dropped `canary.yml` from its list.
+
+None of main's 45 commits adds a reference to a deleted path. `scripts/mac-runner-first-move-rehearsal.py` mentions "the app update", but it reads an installed app bundle to rehearse a Mac's move off it, so it serves the runner and stays.
+
+Checks run again on the rebased tree, all passing: `lane-gate.py --self-test` and `landing-gate-test.py` (29 tests), `landing-policy-test.py`, the `proto-lint.py` (112 passed, and `--channel canary`), `canary-shipped.py` (23), `canary-plan.py`, `canary-gate.py`, `ci-macos-capacity.py`, `ci-changes.py`, `nightly-report.py`, `heavy_lock.py`, `ci-job-time-check.py`, `copy-lint.py`, `shared-core-lint.py`, `file-size-budget.py` and `test-leak-check.py` self-tests, `rust-select-test.py`, `ci-concurrency-test.py`, `gate-evidence-test.py`, `gate-evidence-mutation-test.py`, `migration-lint.py`, `doc-comment-check.py`, `macos-rust-tests.py --check` and `actionlint.sh`. `cargo clippy -p farcooler-cli --all-targets -- -D warnings` is clean, `cargo test -p farcooler-cli --bins` passes 655, and `cargo check -p farcooler-cli --target aarch64-unknown-linux-musl` compiles the Linux `runner version`. The only warning there is in `farcooler-daemon`'s `effect_runner.rs` (`libc::time_t`), and it predates this branch.
 
 ## Choices made without asking
 

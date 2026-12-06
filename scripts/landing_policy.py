@@ -249,11 +249,6 @@ def web_walks(steps, files):
             elif not step.skip and "wrangler deploy --dry-run --env canary" in step.run:
                 step.skip = "canary web asset build skipped (a browser walk step); dry-run left to CI"
         return
-    # A plan with no walk in it has nothing to bundle for (a gate fixture's
-    # stand-in web job); CI's real one always has walks, so the lookups below
-    # still fail loudly if its module build ever goes missing.
-    if not any(step.walk for step in steps):
-        return
     # The walks load the whole canary build, so the one module build makes all
     # of it, before CI's own services/web/build.sh turns it into dist/.
     module = next(s for s in steps if "test-module.sh" in s.run)
