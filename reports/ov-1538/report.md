@@ -86,12 +86,13 @@ Every remaining line is deliberate:
 | --- | --- |
 | `crates/tailcat` (Rust and Go) | 5,394 lines |
 | Go, everywhere (`crates/tailcat/go`, two Go TURN test servers, the ov-1502 spike's) | 4,012 lines in 16 files |
-| Whole diff | 282 files, +2,478 / −21,547 (net −19,069) |
+| Whole diff (`2959135ad..a4e4eb6e5`) | 302 files, +3,775 / −21,901 (net −18,126). The +3,775 includes 1,052 lines of new Swift tests (section 6) |
 | The client's runner pipe (review round 1) | 18 files, +85 / −440 (net −355), `reports/` left out; `pipe.rs` alone is 215 |
 
-By language: Rust +1,729/−9,612, Swift +368/−5,249, Go −3,589 (plus `go.mod` and
-`go.sum`), workflow YAML +15/−437, shell +22/−707, Python +36/−210 and
-Markdown +35/−748.
+By language, same range: Rust +1,714/−9,951, Swift +1,431/−5,251 (1,052 of
+the added lines are the new tests in section 6), Go −3,589 (plus `go.mod` and
+`go.sum`), workflow YAML +15/−437, shell +48/−709, Python +36/−209 and
+Markdown +35/−748 (this report left out).
 
 Deleted:
 
@@ -225,15 +226,57 @@ Measured on main's run 47557846516 (`be58803da`, a full run).
 - **Services:** `services/relay` 879 + 44 pass, and `services/web` 475 + 53
   pass. All the `tsc` checks pass.
 - **Relayed paths:** `scripts/rtc-paths.sh` 6/6 (section 3).
-- **AgentKit:** 2023 tests pass.
-- **Mac app:** `apps/macos/test.sh`, 1873 tests pass.
-  - Floors are set to those counts (were 2054 and 1939), because the tunnel
-    tests were deleted.
-  - `test-floor-check.py` reports the Mac floor 13 off its declaration count
-    (79 declarations deleted, 66 runs). The run's count is the floor by the
-    script's own rule.
-  - The gate's `--no-drop` rejects any floor below base, and this ticket
-    lowers one by design, so it needs the orchestrator's waiver at landing.
+- **Swift suites at `a4e4eb6e5`:** this is the landing gate's Swift step
+  (`apps/macos/test.sh` with `FARCOOLER_MAC_TEST_AGENTKIT=1`).
+  - AgentKit: 2,066 of 2,066 pass. `swift-test-guard: 2066 tests ran (floor 2066)`.
+  - Mac app: 1,956 of 1,956 pass. The floor is 1,939.
+  - Build output went to scratch, so `FARCOOLER_BIN` pointed the real-CLI
+    tests at that build. Without it, 6 of those tests fail on a missing CLI.
+  - **Open: both Mac runs exited 1 on the process guard, though no test
+    failed.** Each time, one scratch `farcoolerd` was still running after
+    `swift test` and had exited a second later (2 of 2 runs, PIDs 21619 and
+    88135).
+    - `ci-flake-tally.py` already counts "LEAKED farcoolerd" as a flake
+      category.
+    - I didn't run the base the same way, so it's unknown whether this branch
+      causes the leak or this machine's setup does: a build under
+      `$FARCOOLER_SCRATCH` with `FARCOOLER_BIN` set, at load around 20.
+    - The landing gate's own Swift step will show it.
+- **Test floors are kept, not lowered:** Mac 1,939 (unchanged) and AgentKit
+  2,066 (was 2,054).
+  - Deleting the tunnel removed 66 Mac and 32 AgentKit tests. Each tested code
+    this branch deletes, so none could be restored.
+  - The manager's finding (4b385d89) asked for the floors to be lowered to
+    1,873 and 2,022. That isn't possible: the gate's `--no-drop` rejects any
+    floor below the landing base, and that is what failed landing group 11441.
+  - Instead, the branch adds 126 mutation-checked tests of shipping code that
+    had none. For each one, its code was broken on purpose, the test went red,
+    and the code was put back exactly. No waiver is needed.
+  - `test-floor-check.py --base 2959135ad`, with and without `--no-drop`,
+    passes: Mac floor 1,939 with drift +1, AgentKit floor 2,066 with drift 0.
+- **Added AgentKit tests** (44, in `apps/shared/AgentKit/Tests/AgentKitTests/`,
+  commit `ab076f8df`):
+  - `RunnerRefusalWordsTests` (5): the add-limit and mid-upgrade refusals
+  - `TicketStageTests` (5): ticket stages
+  - `PlanRulingStateTests` (6): ruling state and ordering
+  - `PlanGlyphAndSpanTests` (7): plan spans and card glyphs
+  - `AgentTrayActivityTests` (5): the tray's activity line
+  - `PlanAgentRoleTests` (2): agent roles
+  - `PlanTrendTests` (3): theme trend bars
+  - `DirectoryJoinTests` (3): which teams a runner may join
+  - `FilesNormalizedTests` (4): path normalizing
+  - `AgentEventFlagsTests` (4): config switches, queued-prompt pictures and
+    the dead-link probe
+- **Added Mac tests** (82, in `apps/macos/Tests/CeremonyTests/`, commits
+  `4b36398e9` and `a4e4eb6e5`):
+  - `PaneLayoutModelTests` (33): dividers and how far they move, neighbors,
+    drop edges, decoding, the drag in progress, cell geometry
+  - `WorktreeNamingTests` (24): worktree and branch naming, and the visit order
+  - `PastedImageWordsTests` (15): pasted-image path quoting, and the progress
+    and failure sentences
+  - `ActionVerbWordsTests` (10): `ActionVerb` (failure lead, subject, which
+    verbs settle each other) and `ActionCopy` (refused-before-sending words,
+    the connection-failure test, the full failure sentence)
 - **Wire job scripts:** proto-lint (all channels), canary-baseline,
   ci-changes, landing-gate, landing-policy, lane-gate, gate-evidence,
   macos-rust-tests, copy-lint, shared-core-lint and the other lints all pass.
