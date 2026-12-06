@@ -170,7 +170,7 @@ export function runnersPage(team: TeamRef, runners: RunnerRow[], viewer: Viewer)
 ${crumb(teamPath(team), team.name)}
 <h1>Runners</h1>
 <p class="lede">The machines ${text(team.name)}’s agents run on, and who can reach each one.</p>
-${runners.length ? `<ul class="list">\n${rows}\n</ul>` : '<p class="note">This team has no runners yet. Add one from Far Cooler on your Mac.</p>'}
+${runners.length ? `<ul class="list">\n${rows}\n</ul>` : '<p class="note">This team has no runners yet. To add one, open Add Runner in Far Cooler in your browser.</p>'}
 ${team.role === 'admin' ? `<h2>History</h2>\n<ul class="list"><li><a class="row" href="${text(teamPath(team))}/audit"><span class="main"><span class="name">Audit Log</span><span class="meta">Who changed what, newest first.</span></span>${CHEVRON}</a></li></ul>` : ''}
 </main>`,
     viewer,
@@ -375,9 +375,9 @@ ${unclaimed}
 <h2>Keys</h2>
 ${keysSection(view.keys, runner.access)}
 <h2>Claude</h2>
-<p class="note">Sign in to Claude from the Far Cooler app on your Mac.</p>
+<p class="note">To sign in to Claude, run claude in a terminal on this runner.</p>
 <h2>Projects</h2>
-<p class="note">A runner’s projects stay on the runner, so the web can’t list them yet. Open this runner in Far Cooler on your Mac to see them.</p>
+<p class="note">A runner’s projects stay on the runner, so the web can’t list them yet. Open this runner in Far Cooler in your browser to see them.</p>
 <h2>Activity</h2>
 ${activity}
 </main>`,
@@ -420,7 +420,7 @@ ${crumb('/app', 'My Teams')}
 <p class="lede">Each device that signs in to Far Cooler adds its key here, so your team’s admins can add it to runners as yours.</p>
 ${live.length ? `<ul class="list">\n${section(live)}\n</ul>` : '<p class="note">No device keys yet. Each device adds its key when it signs in.</p>'}
 ${gone.length ? `<h2>Removed</h2>\n<ul class="list">\n${section(gone)}\n</ul>` : ''}
-<p class="note">To tell two devices apart, compare the words under each with the ones that device shows for itself in Far Cooler’s settings. To remove a device you don’t recognize, open those settings on your Mac.</p>
+<p class="note">To remove a device you don’t recognize, open Account in Far Cooler in your browser.</p>
 <p class="note">If you think someone else has your session, <a href="/app/sign-out-everywhere">Sign Out Everywhere…</a> ends every session on your account.</p>
 </main>`,
     viewer,

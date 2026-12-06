@@ -130,8 +130,8 @@ use uuid::Uuid;
     about = "A terminal-first command center for parallel coding agents"
 )]
 struct Cli {
-    /// Emit machine-readable JSON. The Mac app consumes this rather than
-    /// scraping human output.
+    /// Emit machine-readable JSON, for scripts and agents to parse rather
+    /// than scraping human output.
     #[arg(long, global = true)]
     json: bool,
 
@@ -254,7 +254,7 @@ enum Command {
     Rep(people::RepArgs),
     /// Arrange terminals on screen: tile, zoom, focus, switch groups.
     ///
-    /// Everything the Mac app's tiling does, because it is the same calls. An
+    /// The same calls a client's tiling makes. An
     /// agent that can open a terminal but not place it is only half
     /// automatable, so this exists for agents as much as for people.
     #[command(subcommand)]
@@ -660,9 +660,8 @@ struct CreateArgs {
     terminal: String,
     /// Create the worktree with no terminal at all.
     ///
-    /// For a caller about to create its own. The Mac app's task flow does
-    /// exactly this, and would otherwise leave every task with an unused
-    /// shell sitting beside its agent.
+    /// For a caller about to create its own, which would otherwise leave the
+    /// task with an unused shell sitting beside its agent.
     #[arg(long, conflicts_with = "terminal")]
     no_terminal: bool,
     /// Only ever a new branch: refuse, rather than check out, a name a

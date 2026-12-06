@@ -103,7 +103,7 @@ export function signInPage(): string {
     'Your teams, on the web',
     'Sign in to see the teams you’re in and who’s in each one.',
     SIGN_IN_BUTTON,
-    'Use the same account as the Far Cooler app on your Mac.',
+    'Use the same account you use in Far Cooler.',
   )
 }
 
@@ -122,7 +122,7 @@ export function signOutEverywhereConfirmPage(viewer: Viewer): string {
 /// Shown after, with no viewer: the session it was shown to is over.
 export function signedOutEverywherePage(complete: boolean, runners: string[] = []): string {
   const paired = runners.length
-    ? `Runners paired recently: ${runners.slice(0, 3).join(', ')}. Sign in and remove any you don’t recognize in Far Cooler’s settings on your Mac.`
+    ? `Runners paired recently: ${runners.slice(0, 3).join(', ')}. Sign in and remove any you don’t recognize from Account in Far Cooler.`
     : undefined
   return message(
     'You’re signed out everywhere',

@@ -11,7 +11,7 @@ export function joinSignInPage(): string {
     'Join a team on Far Cooler',
     'Sign in to join the team you were invited to. You’ll see its name and confirm before anything happens.',
     SIGN_IN,
-    'Use the same account as the Far Cooler app on your Mac, or make one.',
+    'Use the same account you use in Far Cooler, or make one.',
   )
 }
 

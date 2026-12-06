@@ -68,7 +68,7 @@ Every comment that pointed a reader at a deleted Swift file now says what that f
 
 Comments that name an AgentKit or Android type without a path (for example "the phones read this with AgentKit's `X`") remain in the Rust core. They name no file, so a reader is not sent anywhere; they go with the C interface ticket below.
 
-**Kept for a later ticket, as both plans say:** the C interface in `crates/client` (`ffi*`, `include/farcooler_client.h`) and its `staticlib` output, `crates/vt`, `crates/review`'s static library, and `crates/ffi-guard`. With the app gone they only serve their own tests, and some daemon tests. Their comments still mention the Mac app. That ticket should be filed ("Core: drop the app-only C interface").
+**Kept for a later ticket, as both plans say:** the C interface in `crates/client` (`ffi*`, `include/farcooler_client.h`) and its `staticlib` output, `crates/vt`, `crates/review`'s static library, and `crates/ffi-guard`. With the app gone they only serve their own tests, and some daemon tests. Their comments still mention the Mac app. That ticket is **ov-1689** ("Core: drop the app-only C interface", in the Less code theme). It also takes the CLI comments that still say "the apps" or "the Mac app drives…" (for example in `changes.rs`, `clients.rs` and `daemon_link.rs`). The CLI help text that named the Mac app is reworded here: the global `--json` flag, `layout` and `worktree create --no-terminal`. So is `daemon_link.rs`'s note about Sparkle, which now names `runner update`.
 
 **CI and the landing check.** Each check below passed on this tree:
 
@@ -119,15 +119,15 @@ The ov-1489 plan's None and Lost rows that this stage removes:
 
 The phone rows went with ov-1497 under the same answers.
 
-**Not yet answered:** ov-1472 found five smaller Mac features with no web or CLI equivalent, and marked them *Drop proposed*. A1 doesn't name them, and the owner hasn't answered them:
+**The five smaller Mac features** that ov-1472 marked *Drop proposed* are answered too. The owner wrote on Dec 3 (ov-1472): *"Hovering a ticket key should be implemented but is not a blocker to mac app removal. Everything else we can drop for now, would probably be nice to haves."*
 
-1. The one-tree outline and its jump bar that searches everything (row 3)
-2. Hovering a ticket key in terminal output to jump to the ticket (row 8)
-3. Board filters and the History page for long Done lists (row 19)
-4. Stepping through a candidate one commit at a time (row 22)
-5. Go to Line in Files (row 23)
-
-These need either a yes from the owner or a ticket each. They go on the board with this report.
+| Lost with the Mac app | Covered by |
+| --- | --- |
+| The one-tree outline and its jump bar that searches everything (row 3) | Dropped by the owner, Dec 3 |
+| Hovering a ticket key in terminal output to jump to the ticket (row 8) | Built on the web by ov-1613 (done) |
+| Board filters and the History page for long Done lists (row 19) | Dropped by the owner, Dec 3 |
+| Stepping through a candidate one commit at a time (row 22) | Dropped by the owner, Dec 3 |
+| Go to Line in Files (row 23) | Dropped by the owner, Dec 3 |
 
 ## Rebase onto main (Dec 6)
 
@@ -161,9 +161,14 @@ Checks run again on the rebased tree, all passing: `lane-gate.py --self-test` an
 - **Secrets you can delete** once this lands: `PREVIEW_SPARKLE_KEY`, `STABLE_SPARKLE_KEY`, `SPARKLE_PUBLISH`, and the WorkOS client IDs. Keep `CANARY_SPARKLE_KEY`: despite its name, it signs the standalone runner's manifest (`docs/releasing.md`).
 - **The marketing site still offers the Mac app**:
   - `services/site`'s download route reads the canary appcast, which nothing writes any more.
-  - `/app/runners` says "Sign in to Claude from the Far Cooler app on your Mac."
   - `scripts/version.sh` still names the appcast URLs.
 
-  These wait for your say-so, as site changes do.
+  These wait for your say-so, as marketing changes do.
+- **The `/app` web UI no longer sends anyone to the Mac app.** It ships on its own, so it changed here:
+  - A runner's Claude section says "To sign in to Claude, run claude in a terminal on this runner." Member sign-in to Claude from a browser is an accepted loss (A1), and a terminal on the runner is what works now.
+  - Sign-in and join say "Use the same account you use in Far Cooler".
+  - An empty runner list points to Add Runner in Far Cooler in your browser. Projects point to opening the runner there.
+  - My Devices and the signed-out-everywhere page point to Account in Far Cooler, whose Remove takes a device off. The line about comparing key words is gone, since the web Account sheet doesn't show them.
+  - `services/site/test/app-runners.test.ts` asserts the new Claude line.
 - **`docs/images/hero.png`** still shows the Mac app.
 - **Revoke the Mac app's device key** on each runner, since its trusted key otherwise stays trusted (ov-1489, D3).

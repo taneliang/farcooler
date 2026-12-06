@@ -299,8 +299,8 @@ pub(crate) async fn ensure_in_with_start(
         return Ok((kept, link.daemon_build().to_string()));
     }
 
-    // A gate can start while Sparkle downloads the new app. Take the lock
-    // at the point that actually stops the old runner.
+    // A gate can start while `runner update` downloads the new build. Take
+    // the lock at the point that actually stops the old runner.
     drop(link);
     let home = database.parent().expect("database has a runtime directory");
     let _waiting = farcooler_daemon::landing_update::announce_update(home)?;
