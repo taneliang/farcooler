@@ -1384,6 +1384,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "crc32fast",
+ "farcooler-core",
  "farcooler-fence",
  "farcooler-protocol",
  "futures-util",

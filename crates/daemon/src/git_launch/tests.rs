@@ -10,20 +10,25 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-/// A real, non-script executable at `at`: a link to a system program, since a
-/// macOS system binary copied elsewhere is killed on launch. Each test uses
-/// a different one for each role, so what one role's list allows says
-/// nothing about another's. Returns where it resolves.
-fn program(at: &Path, system: &str) -> PathBuf {
+/// A real, non-script executable at `at`, compiled here and returning success
+/// whatever it is called or handed. Not a script, whose interpreter the exec
+/// list wouldn't allow, and not a link to a system program: Ubuntu 26.04's
+/// coreutils are one binary that picks its command by `argv[0]`, so `basename`
+/// reached as `gh` fails (ov-1693). Each role gets its own file, so what one
+/// role's list allows says nothing about another's. Returns where it resolves.
+fn program(at: &Path) -> PathBuf {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-    let system = ["/usr/bin", "/bin"].iter().map(|d| Path::new(d).join(system)).find(|p| p.exists()).unwrap();
-    symlink(&system, at).unwrap();
+    let source = at.with_extension("c");
+    std::fs::write(&source, "int main(void) { return 0; }\n").unwrap();
+    let built = std::process::Command::new("cc").arg("-o").arg(at).arg(&source).output().expect("cc, which links this test too");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    std::fs::remove_file(source).unwrap();
     std::fs::canonicalize(at).unwrap()
 }
 
 /// git's own launch, as a stand-in: one program, no sandbox of its own.
 fn git_at(at: &Path) -> Launch {
-    Launch { program: program(at, "dirname"), sandbox: None }
+    Launch { program: program(at), sandbox: None }
 }
 
 /// Run `program` confined to `launch`'s list; whether it ran.
@@ -40,7 +45,7 @@ fn runs(launch: &Launch, program: &Path) -> bool {
 fn gh_behind_a_shim_is_started_by_the_path_it_was_found_at() {
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
-    let target = program(&root.join("mise/shims/mise"), "basename");
+    let target = program(&root.join("mise/shims/mise"));
     let gh = root.join("bin/gh");
     std::fs::create_dir_all(root.join("bin")).unwrap();
     symlink(&target, &gh).unwrap();
@@ -61,13 +66,13 @@ fn gh_behind_a_shim_is_started_by_the_path_it_was_found_at() {
 fn gh_still_starts_git_after_a_git_upgrade() {
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
-    let old = program(&root.join("Cellar/git/1/bin/git"), "echo");
-    let new = program(&root.join("Cellar/git/2/bin/git"), "true");
+    let old = program(&root.join("Cellar/git/1/bin/git"));
+    let new = program(&root.join("Cellar/git/2/bin/git"));
     std::fs::create_dir_all(root.join("bin")).unwrap();
     let on_path = root.join("bin/git");
     symlink(&old, &on_path).unwrap();
     let gh = root.join("bin/gh");
-    program(&gh, "basename");
+    program(&gh);
     let git = git_at(&root.join("git/git"));
     let path = root.join("bin");
 
