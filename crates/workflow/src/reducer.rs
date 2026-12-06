@@ -361,6 +361,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     // A person's own pass is kept, so the same candidate back at this step is not asked for again (ov-1678).
                     if let StageKind::Review(Reviewer::Person(person)) = &item.definition.stages[item.stage].kind {
                         let step = item.definition.stages[item.stage].id.clone();
+                        // The person has answered the ask again, so the card stops saying they were asked.
+                        if item.reason.as_ref().is_some_and(|r| r.starts_with(&format!("{step}: Asked again:"))) { item.reason = None; }
                         if *passed {
                             let pass = PersonPass { principal: person.clone(), revision: input.expected_revision,
                                 evidence: evidence.clone(), returned: None };

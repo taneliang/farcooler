@@ -147,6 +147,7 @@ fn a_changed_candidate_is_asked_again_and_the_card_says_why() {
     // The owner passes the new commit, and that pass is the one kept.
     log.owner_passes("ov-1538");
     assert_eq!(log.item("ov-1538").phase, Phase::WaitingJoin);
+    assert_eq!(log.item("ov-1538").reason, None, "answered, the ask no longer reads as pending");
     assert_eq!(log.item("ov-1538").passes["approve"].evidence.candidate, OTHER);
 }
 
