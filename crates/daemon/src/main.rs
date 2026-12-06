@@ -64,9 +64,26 @@ async fn main() {
     if std::env::args().any(|a| a == "--stdio") {
         std::process::exit(ran.err().unwrap_or(0));
     }
+    // The daemon proper ends here too, rather than by returning (ov-1674).
+    // Returning drops the runtime, which waits for every thread on the
+    // blocking pool, and one reading a stuck volume never returns: the
+    // runner that logged `shutting down` on Dec 5 held its lock for four more
+    // minutes. Its stop has already had `shutdown::LIMIT`; nothing left is
+    // worth more. The log is unbuffered, so nothing said is lost.
+    if daemon_proper() {
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        std::process::exit(ran.err().unwrap_or(0));
+    }
     if let Err(code) = ran {
         std::process::exit(code);
     }
+}
+
+/// Whether this process is the daemon, rather than one of the short-lived
+/// modes a flag selects.
+fn daemon_proper() -> bool {
+    let modes = ["--stdio", "--stdio-runner", "--stream", "--fanout", "--version", "-V"];
+    !std::env::args().any(|a| modes.contains(&a.as_str()))
 }
 
 /// The log file, for the one mode that is a daemon. The others are short-lived
@@ -74,8 +91,7 @@ async fn main() {
 /// Failing to open it is not a reason to not run: stderr stays as it was.
 fn kept_log(selected: &paths::RuntimeSelection) -> Option<farcooler_daemon::daemon_log::RotatingLog> {
     use farcooler_daemon::daemon_log as log;
-    let modes = ["--stdio", "--stdio-runner", "--stream", "--fanout", "--version", "-V"];
-    if std::env::args().any(|a| modes.contains(&a.as_str())) {
+    if !daemon_proper() {
         return None;
     }
     let dir = log::log_dir_for(selected)?;
@@ -366,7 +382,7 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // nothing listening until an enrolled device's offer arrives through it.
     // Beside the tunnel above until the web client moves over (ov-1536), and
     // the tunnel is deleted then.
-    let _web_door = farcooler_daemon::web_door::start(&service);
+    let web_door = farcooler_daemon::web_door::start(&service);
 
     // One watcher for the runner, shared by every connection. Deriving activity
     // once and pushing it is the whole point: N clients must not mean N
@@ -458,23 +474,42 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
         }
     };
 
-    // Stop between scheduler passes and join its active bounded send before
-    // shutting down the runtime, so ordinary shutdown cannot drop its gate.
+    // From here the stop has `shutdown::LIMIT` in all, and `main` exits when
+    // it's over (ov-1674). Nothing new comes in first: the listener closes
+    // and the socket goes, so a CLI or a tab's ssh that dials now is told no
+    // runner answers rather than waiting on one that won't; and the web door
+    // ends its sessions and refuses the next, so a tab that reconnects by
+    // itself doesn't keep a stopping runner serving. The lock is the signal a
+    // replacement waits on, and it goes with the process.
+    tracing::info!(limit_s = farcooler_daemon::shutdown::LIMIT.as_secs(), "stopping: no new connections or web sessions");
+    drop(server);
+    let _ = std::fs::remove_file(&socket);
+    let mut stop = farcooler_daemon::shutdown::Stop::within(farcooler_daemon::shutdown::LIMIT);
+    stop.step("web sessions", web_door.shut()).await;
+
+    // Stop between scheduler passes and join its active bounded send, so an
+    // ordinary stop doesn't drop its gate.
     #[cfg(unix)]
     {
         let _ = check_in_shutdown.send(true);
-        if let Err(error) = check_in_task.await {
+        if let Some(Err(error)) = stop.step("check-in scheduler", check_in_task).await {
             tracing::warn!(%error, "check-in scheduler could not be joined");
         }
     }
 
+    let workflow_stop = stop.step("workflow owner", service.stop_workflows()).await;
+    if let Some(Err(error)) = &workflow_stop { tracing::error!(%error, "workflow shutdown failed"); }
     // A member's sign-in under way ends with the daemon, claude and all
     // (ov-584, review L3); its watchdog is the backstop for a crash.
-    let workflow_stop = service.stop_workflows().await;
-    if let Err(error) = &workflow_stop { tracing::error!(%error, "workflow shutdown failed"); }
     service.end_sign_ins();
-    let _ = std::fs::remove_file(&socket);
-    let result = result.and(workflow_stop.map_err(|_| 1));
+    // An owner still running at the limit is left like a crash leaves it:
+    // the engine recovers its runs at the next start. Not a failed exit, which
+    // a launchd job would answer by starting the runner that is being stopped.
+    let result = result.and(match workflow_stop { Some(Err(_)) => Err(1), _ => Ok(()) });
+    match stop.overran() {
+        Some(step) => tracing::warn!(step, "stopped at the limit"),
+        None => tracing::info!("stopped"),
+    }
     if result.is_ok() && farcooler_daemon::cutover_admin::STOPPED_FOR_PREPARE.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(farcooler_daemon::rpc::recovery::RESTART_EXIT);
     }

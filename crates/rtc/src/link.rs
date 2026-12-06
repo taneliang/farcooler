@@ -140,7 +140,10 @@ pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Out
     let Ok(auth) = HeaderValue::from_str(&format!("Bearer {}", p.token)) else { return Closed::Refused(0) };
     request.headers_mut().insert("authorization", auth);
 
-    let dialed = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(request)).await;
+    let dialed = tokio::select! {
+        dialed = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(request)) => dialed,
+        _ = door.shutting() => return Closed::Stopping,
+    };
     let ws = match dialed {
         Ok(Ok((ws, _))) => ws,
         Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {

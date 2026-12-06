@@ -70,9 +70,29 @@ pub fn refused() -> u32 {
     REFUSED.load(std::sync::atomic::Ordering::Relaxed).into()
 }
 
+/// The door this daemon runs, and its relay link.
+pub struct WebDoor {
+    door: Door,
+    link: tokio::task::JoinHandle<()>,
+}
+
+impl WebDoor {
+    /// The runner is stopping (ov-1674): refuse every new offer, end every
+    /// live session, and wait for the link to send those ends and hang up.
+    /// Called first thing when a stop begins, before anything that can be
+    /// slow, so a web tab that reconnects by itself is told the runner is
+    /// stopping instead of being served by it.
+    pub async fn shut(self) {
+        self.door.shut();
+        if let Err(error) = self.link.await {
+            tracing::warn!(%error, "the web session link did not join");
+        }
+    }
+}
+
 /// Start answering web sessions for this runner. Never fails: a runner with
 /// no pairing simply dials nothing until it has one.
-pub fn start(service: &crate::service::Service) -> Door {
+pub fn start(service: &crate::service::Service) -> WebDoor {
     let sshd = SocketAddr::from(([127, 0, 0, 1], service.ssh_port()));
     let enrollment = Arc::new(FenceEnrollment { authorized_keys: service.authorized_keys().to_path_buf() });
     let (out_tx, out_rx) = tokio::sync::mpsc::channel(256);
@@ -93,8 +113,8 @@ pub fn start(service: &crate::service::Service) -> Door {
         let p = crate::push::Pairing::load_in(runtime.as_deref()?)?;
         Some(Pairing { relay: p.relay, token: p.token })
     };
-    tokio::spawn(async move { farcooler_rtc::link::run(pairing, door_for_link, out_rx, &REFUSED).await });
-    door
+    let link = tokio::spawn(async move { farcooler_rtc::link::run(pairing, door_for_link, out_rx, &REFUSED).await });
+    WebDoor { door, link }
 }
 
 #[cfg(test)]
