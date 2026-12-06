@@ -36,7 +36,7 @@ The Go file count covers the whole tree, `reports/` included.
 | `allowlist.rs` | 5 | 4 | **0** | 0 |
 | `conn_blob`, `connBlob` | 125 | 38 | 2 | 1 |
 | node key (`node_key`, `nodeKey`, `node-key`, `nodekey`) | 914 | 134 | 73 | 16 |
-| `runner pipe` | 54 | 20 | 6 | 3 |
+| `runner pipe` | 54 | 20 | 7 | 4 |
 | the pipe module (`pipe::`, `PipeStream`, `argv_is_a_runner_pipe`) | 19 | 6 | **0** | 0 |
 | `Reach::Pipe` | 5 | 3 | **0** | 0 |
 | the pipe's trouble (`SshError::Tunnel`, `pipeFailed`, the `"tunnel"` word) | 29 | 7 | **0** | 0 |
