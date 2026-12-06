@@ -14,7 +14,7 @@ fn steps() -> Vec<Stage> {
          stage("push", StageKind::Push), stage("ci", StageKind::AwaitCi)]
 }
 fn group(at: usize, phase: Phase, candidate: Option<&str>, members: &[&str]) -> Item {
-    let definition = Definition { schema: 2, source: "group/landing".into(), stages: steps(), max_reworks: 0,
+    let definition = Definition { machine: None, schema: 2, source: "group/landing".into(), stages: steps(), max_reworks: 0,
         rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default() };
     Item { start_load: None, execution: None, restart: None, reuse_checkout: false, carried_progress: false, history: Vec::new(), reason: None, landing_ci: None, stopped_from: None, definition, pin: "pin".into(), policy_pin: "policy".into(), dependencies: BTreeSet::new(),
         resource: "ref:origin:main".into(), stage: at, iteration: 0, attempt: 0, fence: 1, phase, run: "run".into(),

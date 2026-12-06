@@ -21,7 +21,7 @@ fn steps() -> Vec<Stage> {
 fn definition(steps: Vec<Stage>) -> Definition {
     let mut join = step("join", StageKind::Join { group: "landing".into(), adopt: true });
     join.operation.arguments.clear();
-    Definition { schema: 2, source: "landing/v1".into(), max_reworks: 0, rework_target: None,
+    Definition { machine: None, schema: 2, source: "landing/v1".into(), max_reworks: 0, rework_target: None,
         stages: vec![step("build", StageKind::Action("build".into())), join],
         groups: [("landing".to_string(), GroupDef { limit: Some(8), exclusive: "ref:origin:main".into(), steps })].into(), models: Default::default(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default() }
 }

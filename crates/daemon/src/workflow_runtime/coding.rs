@@ -136,7 +136,7 @@ impl CodingConfigExt for CodingConfig {
         }
         stages.push(self.stage("land", StageKind::Land, "coding-land/v1", &self.landing_ref));
         stages.push(self.stage("ci", StageKind::Ci, "coding-ci/v1", &self.ci.repository));
-        Ok(Definition { schema: 1, source: "configured-coding/v1".into(), stages,
+        Ok(Definition { machine: None, schema: 1, source: "configured-coding/v1".into(), stages,
             max_reworks: if self.reviewer.is_some() { 2 } else { 0 },
             rework_target: self.reviewer.as_ref().map(|_| "build".into()), groups: Default::default(), models: Default::default(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default() })
     }

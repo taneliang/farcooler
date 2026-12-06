@@ -2,6 +2,10 @@ use super::*;
 use super::super::{coding_tests::{configured, admitted}, tests::{enqueue, finish},
     coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of}, concurrency_tests::enqueue_item};
 
+/// Today's floor, which a workflow that sets none keeps: a landing check's 61 GB and a 10 GB margin (ov-1662).
+const LANDING_NEED: u64 = 61 << 30;
+const MIN_FREE: u64 = 71 << 30;
+
 fn adapter(dir: &Path, transform: impl FnOnce(String) -> String) {
     let path = dir.join("adapter.py");
     std::fs::write(&path, transform(std::fs::read_to_string(&path).unwrap())).unwrap();
@@ -54,7 +58,7 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     enqueue(&mut runtime, "w", "one", definition);
     for time in 2..10 { runtime.pump(time).await.unwrap(); }
     let held = runtime.state("w").unwrap().unwrap().items["one"].failure.clone();
-    assert_eq!(held, Some(low_disk(MIN_FREE - 1)));
+    assert_eq!(held, Some(low_disk(MIN_FREE - 1, DiskFloor::default())));
     let root = runtime.root.clone();
     drop(runtime);
     // The runner restarts with the build still short of space: it holds, spends no attempt, and says why on the ticket.
@@ -76,6 +80,28 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     assert!(dir.path().join("started").exists());
     assert_eq!(state.items["one"].phase, Phase::Done);
     assert!(state.items["one"].failure.is_none());
+}
+
+/// The workflow's disk floor and margin are the ones a build waits on (ov-1662): raised, a build that today's
+/// floor would start waits, and the ticket names the workflow's numbers; lowered, one today's floor holds starts.
+#[tokio::test]
+async fn a_build_waits_on_the_disk_floor_its_workflow_sets() {
+    use farcooler_workflow::machine::Machine;
+    for (floor, margin, free, held) in [(100, 10, MIN_FREE, true), (20, 0, 30 << 30, false)] {
+        let (dir, mut runtime) = configured(false, "pass").await;
+        runtime.build_free_bytes = Some(free);
+        adapter(dir.path(), |s| s.replace("if stage == 'build':\n", "if stage == 'build':\n    pathlib.Path(os.environ['STARTED']).write_text('launched')\n"));
+        let mut definition = runtime.configured_definition().unwrap();
+        definition.machine = Some(Machine { disk_floor_gib: Some(floor), disk_margin_gib: Some(margin), ..Default::default() });
+        enqueue(&mut runtime, "w", "one", definition);
+        for time in 2..10 { runtime.pump(time).await.unwrap(); }
+        let state = runtime.state("w").unwrap().unwrap();
+        let reason = state.items.get("one").and_then(|i| i.failure.clone()).unwrap_or_default();
+        assert_eq!(dir.path().join("started").exists(), !held, "floor {floor}: {reason}");
+        if held {
+            assert!(reason.contains("71 GB is free") && reason.contains("110 GB") && reason.contains("100 GB"), "{reason}");
+        }
+    }
 }
 
 pub(crate) async fn disk_held_build(ws: &str) -> (tempfile::TempDir, std::sync::Arc<Store>, State, serde_json::Value) {
@@ -119,8 +145,9 @@ async fn disk_warning_uses_the_build_admission_threshold() {
 /// The hold is the landing check's 61 GB need plus a 10 GB margin, on the fuller volume.
 #[test]
 fn a_build_needs_the_landing_checks_space_and_a_margin() {
-    assert_eq!((LANDING_NEED, MIN_FREE), (61 << 30, 71 << 30));
-    assert!(low_disk(MIN_FREE - 1).len() < 300);
+    let floor = DiskFloor::default();
+    assert_eq!((floor.need, floor.min_free()), (LANDING_NEED, MIN_FREE));
+    assert!(low_disk(MIN_FREE - 1, DiskFloor::default()).len() < 300);
 }
 
 /// A build waits, saying so on its ticket, while this user's processes leave less than the margin under the

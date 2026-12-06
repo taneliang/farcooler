@@ -12,7 +12,6 @@
 //! Every folder here is named in the ledger before it is made, and only a folder the ledger names is ever deleted,
 //! by that exact path, once no process has a file open in it.
 use super::{CodingCommand, Error, Exec, Result, adapters, coding, durable};
-use super::builder_resources::SEED_MIN_FREE;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -75,9 +74,10 @@ impl Exec {
                 if self.seeds.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clones == Some(false) {
                     return Some("The dependency seed needs a disk that can clone files. Builders start cold.".into());
                 }
-                let free = self.short_of_space(&self.root, SEED_MIN_FREE).ok()??;
+                let need = self.disk_floor().seed_min_free();
+                let free = self.short_of_space(&self.root, need).ok()??;
                 Some(format!("The dependency seed is waiting for disk space. {} GiB is free and it needs {} GiB to start.",
-                    free >> 30, SEED_MIN_FREE >> 30))
+                    free >> 30, need >> 30))
             }),
             Err(error) => Some(format!("Could not read the dependency seed ledger. {error}")),
         }
@@ -129,7 +129,7 @@ impl Exec {
         self.remove_retired_seeds().await;
         // Cold every time, a seed writes its whole peak before it strips, and keeps it while it pauses for a
         // landing check: it starts only when that check would still have its need with the seed at full size.
-        if let Some(free) = self.short_of_space(&self.root, SEED_MIN_FREE)? {
+        if let Some(free) = self.short_of_space(&self.root, self.disk_floor().seed_min_free())? {
             tracing::info!(%commit, free, "no dependency seed until a landing check would still have room beside it");
             return Ok(false);
         }

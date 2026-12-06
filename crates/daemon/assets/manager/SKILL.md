@@ -204,6 +204,9 @@ it on the board. For a complete definition and adapter bundle, use `workspace wo
 (`--agent-gate`), you (`--orchestrator-gate`) or the owner (`--person-gate owner`); each holds the ticket for its verdict.
 `--route 'site/**=ask'` routes by changed paths, and `ask` holds those tickets for the owner's word. PR templates aren't live: in PR mode draft none and tell the owner the engine
 can't land this workspace yet.
+The machine's limits are the definition's `machine` section, which you publish yourself: `build_jobs`, `load_limit`,
+`disk_floor_gib`, `disk_margin_gib`, `target_cap_gb` and `build_slots`. One left out takes the runner's default for its cores,
+memory and disk; `plan --json` shows each under `machine_limits`, with whether the workflow sets it.
 ```
 {{cli}} workspace workflow-draft <ws> batched-push --reason "<the owner's words>" --gate "scripts/landing-gate.sh" --orchestrator-gate
 {{cli}} workspace workflow-draft-status <ws>

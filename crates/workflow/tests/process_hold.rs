@@ -13,7 +13,7 @@ fn stage(id: &str, kind: StageKind) -> Stage {
         operation: OperationSpec { adapter_version: "fixture/v1".into(), arguments: vec![id.into()], environment: BTreeMap::new() } }
 }
 fn definition() -> Definition {
-    Definition { schema: 1, source: "process-hold/v1".into(), max_reworks: 0, rework_target: None, groups: BTreeMap::new(),
+    Definition { machine: None, schema: 1, source: "process-hold/v1".into(), max_reworks: 0, rework_target: None, groups: BTreeMap::new(),
         models: BTreeMap::from([("agent-review".into(), vec!["claude:opus".into()])]), fallbacks: Default::default(), send_backs: None,
         build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default(),
         stages: vec![stage("provision", StageKind::Provision), stage("build", StageKind::Build), stage("test", StageKind::Check),

@@ -377,7 +377,7 @@ class DiskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary).resolve()
             for name in ("landing-gate", "lane-gate.py", "landing_policy.py", "gate_disk.py",
-                         "ci-changes.py", "heavy_lock.py", "process_guard.py",
+                         "ci-changes.py", "heavy_lock.py", "machine_limits.py", "process_guard.py",
                          "gate_evidence.py"):
                 target = repo / "scripts" / name
                 target.parent.mkdir(exist_ok=True)
@@ -771,7 +771,7 @@ class LandingTests(unittest.TestCase):
             bad = "pub fn select(x: Option<u8>) -> Option<u8> { x.and_then(|v| if v > 0 { Some(v) } else { None }) }\n"
             source = "crates/daemon/src/lib.rs"
             git("init", "-q")
-            for name in ("lane-gate.py", "landing_policy.py", "heavy_lock.py", "process_guard.py"):
+            for name in ("lane-gate.py", "landing_policy.py", "heavy_lock.py", "machine_limits.py", "process_guard.py"):
                 (repo / "scripts").mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, repo / "scripts" / name)
             write(".github/workflows/ci.yml", (ROOT / ".github/workflows/ci.yml").read_text())
@@ -830,7 +830,7 @@ class LandingTests(unittest.TestCase):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(text)
             git("init", "-q")
-            for name in ["landing-gate", "lane-gate.py", "ci-changes.py", "heavy_lock.py", "process_guard.py", "landing_policy.py", "gate_evidence.py", "gate_disk.py"]:
+            for name in ["landing-gate", "lane-gate.py", "ci-changes.py", "heavy_lock.py", "machine_limits.py", "process_guard.py", "landing_policy.py", "gate_evidence.py", "gate_disk.py"]:
                 target = repo / "scripts" / name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, target)

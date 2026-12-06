@@ -3,20 +3,13 @@
 //! user's processes are too near the per-user limit to start one without starving tmux and git (ov-1501).
 use super::*;
 use farcooler_core::process_limit::Headroom;
+use super::machine_limits::DiskFloor;
 
 const GIB: u64 = 1024 * 1024 * 1024;
-/// What `scripts/gate_disk.py` admits a Rust landing check with: its 36 GB budget and the
-/// daemon's 25 GB reserve.
-pub(super) const LANDING_NEED: u64 = 61 * GIB;
-/// Room for the builds already running to grow while the new one starts.
-pub(super) const BUILD_MARGIN: u64 = 10 * GIB;
-pub(super) const MIN_FREE: u64 = LANDING_NEED + BUILD_MARGIN;
 /// Budget for a cold dependency seed. With incremental compilation off and a strip between
-/// the test and binary builds, the larger target measured 9.9 GiB on main (ov-1560).
+/// the test and binary builds, the larger target measured 9.9 GiB on main (ov-1560). What a landing check needs
+/// and the margin beside it are the workflow's (`machine_limits::DiskFloor`, ov-1662).
 pub(super) const SEED_PEAK: u64 = 14 * GIB;
-/// A seed holds its whole peak while it pauses for a landing check, so it starts only when the
-/// check would still have its need with the seed at full size.
-pub(super) const SEED_MIN_FREE: u64 = LANDING_NEED + SEED_PEAK + BUILD_MARGIN;
 const RESOURCE_HOLD_PREFIX: &str = "resource hold: ";
 
 /// The variable a debug `farcoolerd` reads as its free disk, in bytes, so an integration test's
@@ -47,15 +40,17 @@ fn free_bytes(path: &Path) -> std::io::Result<u64> {
 }
 
 /// What the ticket says while its build waits for space. The runner checks again about once a minute.
-pub(super) fn low_disk(free: u64) -> String {
+pub(super) fn low_disk(free: u64, floor: DiskFloor) -> String {
     format!("{RESOURCE_HOLD_PREFIX}{BUILD_DISK_WAIT} {} GB is free, and builds start at {} GB so a landing check keeps the {} GB it needs. \
-        It starts by itself once space is free.", free / GIB, MIN_FREE / GIB, LANDING_NEED / GIB)
+        It starts by itself once space is free.", free / GIB, floor.min_free() / GIB, floor.need / GIB)
 }
 
 impl Exec {
     /// The free bytes on the fuller of the engine's volume and the build's worktree, when they're
     /// under what a new build needs; `None` when there's room.
-    pub(super) fn build_short_of_space(&self, tree: &Path) -> Result<Option<u64>> { self.short_of_space(tree, MIN_FREE) }
+    pub(super) fn build_short_of_space(&self, tree: &Path) -> Result<Option<u64>> {
+        self.short_of_space(tree, self.disk_floor().min_free())
+    }
 
     /// The same, for a build that needs `need` free to start.
     pub(super) fn short_of_space(&self, tree: &Path, need: u64) -> Result<Option<u64>> {
@@ -91,11 +86,12 @@ impl Exec {
         farcooler_core::process_limit::headroom()
     }
 
-    pub(super) fn build_disk_status(&self) -> serde_json::Value {
+    pub(super) fn build_disk_status(&self, workspace: &str) -> serde_json::Value {
+        let min_free = self.published_floor(workspace).min_free();
         let free = self.available_bytes(&self.root).ok();
-        let warning = free.filter(|&bytes| bytes < MIN_FREE).map(|bytes| format!(
-            "The engine has {} GB free. Builds need {} GB free to start.", bytes / GIB, MIN_FREE / GIB));
-        serde_json::json!({ "free_bytes": free, "min_free_bytes": MIN_FREE, "warning": warning })
+        let warning = free.filter(|&bytes| bytes < min_free).map(|bytes| format!(
+            "The engine has {} GB free. Builds need {} GB free to start.", bytes / GIB, min_free / GIB));
+        serde_json::json!({ "free_bytes": free, "min_free_bytes": min_free, "warning": warning })
     }
 }
 

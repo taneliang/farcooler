@@ -16,6 +16,8 @@ import stat
 import subprocess
 import time
 
+import machine_limits
+
 SWITCH = "FARCOOLER_GATE_SCCACHE"
 ROOT = Path.home() / ".cache/farcooler-gate-sccache"
 VERSION = "0.19.0"
@@ -126,7 +128,7 @@ def install():
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("SCCACHE_", "RUSTC_", "CARGO_"))}
     env.update(CARGO_HOME=str(ROOT / "cargo"), CARGO_TARGET_DIR=str(ROOT / "build"),
-               TMPDIR=str(ROOT / "tmp"), CARGO_BUILD_JOBS="4")
+               TMPDIR=str(ROOT / "tmp"), CARGO_BUILD_JOBS=str(machine_limits.build_jobs()))
     subprocess.run(["cargo", "install", "sccache", "--locked", "--version", VERSION,
                     "--no-default-features", "--root", str(ROOT / "tools")], env=env, check=True)
 

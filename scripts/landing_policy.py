@@ -15,6 +15,8 @@ import subprocess
 import threading
 import time
 
+import machine_limits
+
 
 # Reviewed gate job users (ov-1326). None explicitly means full/uncertain.
 # Reasons describe execution/import edges, not the source language being linted.
@@ -180,6 +182,7 @@ SCRIPT_USERS = {
     'scripts/manager-skill-pressure/run-claude.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/scenarios.md': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/score.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/machine_limits.py': None,  # Full: lane-gate and heavy_lock read build jobs and the load limit from it.
     'scripts/migration-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/nightly-report.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/notarytool-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -452,8 +455,9 @@ def budget_worker(env, workers):
     share = max(1, (os.cpu_count() or 1) // workers)
     # Cargo serializes writers to a shared profile. A per-family fraction
     # leaves that single active compiler underfed while other families test.
-    # Cap it at four, retaining room for Swift and explicit user limits.
-    env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(4, os.cpu_count() or 1))))
+    # Cap it at the machine's build jobs (four on the 10-core Mac, ov-1662), retaining room for Swift and
+    # explicit user limits.
+    env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(machine_limits.build_jobs(env), os.cpu_count() or 1))))
     env.setdefault("GOMAXPROCS", str(share))
     # Most integration tests wait on I/O. Dividing this pool between compiler
     # families serializes those waits; six is the measured stable local pool

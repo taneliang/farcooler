@@ -404,6 +404,33 @@ mod tests {
         }
     }
 
+    /// The workflow's build slots are the runner's agent places (ov-1662). Published at two, a scan starts two of eight
+    /// builds; raised to three the cap follows the next scan, and left out it goes back to the runner's own.
+    #[tokio::test]
+    async fn build_slots_follow_the_published_workflow() {
+        use farcooler_workflow::machine::Machine;
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        runtime.set_effect_cap(4);
+        let slots = |n: Option<u8>| {
+            let mut definition = build_only(Budget::Fixed(8));
+            definition.machine = n.map(|n| Machine { build_slots: Some(n), ..Default::default() });
+            definition
+        };
+        let boards = ["w".into()];
+        let (mut running, mut futures, mut count) = (Vec::new(), Vec::new(), 0);
+        let mut scan = async |runtime: &mut Runtime, n: Option<u8>, time| {
+            publish(runtime, slots(n));
+            runtime.launch_ready(&boards, time, &mut running, &mut futures, &mut count).await.unwrap();
+            (running.len(), runtime.places().agent)
+        };
+        track(&runtime, &["a", "b", "c", "d", "e", "f", "g", "h"]);
+        assert_eq!(scan(&mut runtime, Some(2), 100).await, (2, 2), "two slots start two builds");
+        assert_eq!(scan(&mut runtime, Some(3), 70_100).await, (3, 3), "raised to three, a third starts");
+        assert_eq!(scan(&mut runtime, None, 140_100).await, (4, 4), "the runner's own places come back");
+        assert_eq!(scan(&mut runtime, Some(1), 210_100).await, (4, 1), "lowered, nothing starts and nothing running stops");
+    }
+
     #[tokio::test]
     async fn a_reordered_waiting_build_gets_the_next_slot_without_preempting_the_holder() {
         let dir = tempfile::tempdir().unwrap();

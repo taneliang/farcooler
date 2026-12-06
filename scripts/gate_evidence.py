@@ -216,7 +216,7 @@ def scope_for(lane, repo, base, inputs_path, strict_leaks=False):
             env.update(lane.hl.lean_cargo_env(repo))  # no target trimming or mutation
         environments[job] = env
     implementations = {}
-    for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "heavy_lock.py"):
+    for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "heavy_lock.py", "machine_limits.py"):
         path = pathlib.Path(__file__).with_name(name)
         require(path.read_bytes() == (repo / "scripts" / name).read_bytes(),
                 f"runner differs from checkout: {name}")

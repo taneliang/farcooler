@@ -144,7 +144,7 @@ pub(super) fn batched_push(runtime: &Runtime, base_mode: &str, patience_ms: u64)
         route(route(route(waiting(c, "ci", StageKind::AwaitCi, "coding-await-ci/v1", "offline/repository", patience_ms),
             "rejected", Target::Fail, 0), "timeout", Target::Fail, 0), "cancelled", Target::Fail, 0),
     ];
-    Definition { schema: 2, source: "landing-test/v1".into(), max_reworks: 0, rework_target: None,
+    Definition { machine: None, schema: 2, source: "landing-test/v1".into(), max_reworks: 0, rework_target: None,
         stages: vec![stage(c, "provision", StageKind::Provision, "coding-worktree/v1", ""),
             stage(c, "build", StageKind::Build, "coding-harness/v1", ""),
             stage(c, "check", StageKind::Check, "coding-check/v1", "0"), join],

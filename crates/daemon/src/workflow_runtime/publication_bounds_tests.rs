@@ -403,3 +403,37 @@ async fn ov1267_the_orchestrator_repins_the_engines_own_hooks_and_nothing_else()
     assert_eq!((current.definition, current.adapter), (next_definition, Some(AdapterConfiguration::Coding(next))));
     assert_eq!(audit["change"]["pin"], serde_json::json!(current.pin));
 }
+
+/// ov-1662: the machine's limits are the orchestrator's to change. Under the grant it raises one, lowers it and
+/// leaves it out again, each a plain publication, and the published definition carries exactly what it set.
+#[tokio::test]
+async fn ov1662_the_orchestrator_publishes_the_machine_limits() {
+    use farcooler_workflow::machine::Machine;
+    let (_coding, configured) = super::coding_tests::configured(false, "pass").await;
+    let (_dir, svc, repo) = crate::test_support::fixture().await;
+    let mut config = configured.coding.clone().unwrap();
+    let git = std::path::PathBuf::from(svc.store.get_repository(repo).unwrap().canonical_git_dir).canonicalize().unwrap();
+    config.repository = git.parent().unwrap().to_path_buf();
+    config.base = adapters::git(&config.repository, &["rev-parse", "HEAD"]).await.unwrap();
+    adapters::git(&config.repository, &["update-ref", &config.landing_ref, &config.base]).await.unwrap();
+    let definition = config.definition().unwrap();
+    let ws = svc.store.ensure_main_workspace(repo).unwrap().id;
+    let w = ws.to_string();
+    let (_pane, pid) = alices_pane(&svc, repo, ws, true).await;
+    let short = tempfile::Builder::new().prefix("p").tempdir_in("/tmp").unwrap();
+    let mut runtime = Runtime::open_service(&short.path().join("r"), svc.store.clone()).unwrap();
+    let peer = Peer { client_id: None, scope: Scope::Control };
+    let agent = factory(&svc, &runtime, peer.clone(), Some(pid));
+    let owner = factory(&svc, &runtime, peer, None);
+    ok(&sent(&mut runtime, &owner, ws, &Action::PublicationGrant { mutation: mutation("grant", 0, 1), enabled: true }).await.0);
+    ok(&published(&mut runtime, &owner, ws, "base", None, definition.clone(), config.clone()).await);
+    for (id, machine) in [("raise", Some(Machine { build_jobs: Some(8), build_slots: Some(6), ..Default::default() })),
+        ("lower", Some(Machine { build_jobs: Some(2), build_slots: Some(1), ..Default::default() })), ("unset", None)]
+    {
+        let current = runtime.store.workflow_configuration(&w).unwrap().unwrap();
+        let mut changed = definition.clone();
+        changed.machine = machine.clone();
+        ok(&published(&mut runtime, &agent, ws, id, Some(current.pin.clone()), changed, config.clone()).await);
+        assert_eq!(runtime.store.workflow_configuration(&w).unwrap().unwrap().definition.machine, machine, "{id}");
+    }
+}

@@ -32,6 +32,7 @@
 //! `task list` plus a `task show` per card. `plan --json` is exactly
 //! the shared client Plan JSON, including the engine presentation the apps decode.
 //! Its `build_disk.warning` uses the runner's build admission threshold.
+//! Its `machine_limits` lists each build limit, its value, and whether the workflow sets it (ov-1662).
 
 use std::collections::HashMap;
 

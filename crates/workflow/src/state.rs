@@ -782,6 +782,10 @@ pub struct Effect {
     /// The exact failed run, carried by the rerun and subsequent CI look effects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci_retry: Option<CiRetry>,
+    /// The machine limits the run's workflow sets (ov-1662), as the variables the step's processes read, so a
+    /// recovery rebuilds the same command from the effect alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub machine_env: BTreeMap<String, String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transition {

@@ -97,6 +97,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import process_guard
+import machine_limits  # noqa: E402  build jobs and load limit, from the workflow or the machine (ov-1662)
 import heavy_lock as hl  # noqa: E402  the machine-wide lock, shared with scripts/heavy
 from heavy_lock import LOCK_POLL, machine_lock  # noqa: E402
 
@@ -544,8 +545,8 @@ def quarantine_scope(repo, files, tmp, ctx, today=None):
     return quarantine.notices(entries, today)
 
 
-def wait_for_load(limit=20.0, poll=30):
-    hl.wait_for_load(limit, poll)
+def wait_for_load(limit=None, poll=30):
+    hl.wait_for_load(machine_limits.load_limit() if limit is None else limit, poll)
 
 
 COUNTS = [
@@ -954,7 +955,7 @@ def check_clippy(args):
     ctx = make_ctx(repo, tmp, args.base)
     env = base_env(repo, tmp, ctx)
     env.update(hl.lean_cargo_env(repo))
-    env.setdefault("CARGO_BUILD_JOBS", "4")
+    env.setdefault("CARGO_BUILD_JOBS", str(machine_limits.build_jobs()))
     if scratch := os.environ.get("FARCOOLER_SCRATCH"):
         env.setdefault("CARGO_TARGET_DIR", str(pathlib.Path(scratch) / "target"))
     if not args.dry_run:
@@ -1315,7 +1316,7 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
                 rows.append(("landing", "wait-for-unlock", "FAIL: the screen stayed locked", "", ""))
                 return True
         if heavy and not args.no_load_wait and not os.environ.get(hl.HELD_ENV):
-            hl.wait_for_load(float(os.environ.get("HEAVY_LOAD_LIMIT", hl.LOAD_LIMIT)), load=hl.load5)
+            hl.wait_for_load(machine_limits.load_limit(), load=hl.load5)
     cache_session = contextlib.nullcontext()
     if os.environ.get("FARCOOLER_GATE_SCCACHE") == "1":
         import gate_sccache

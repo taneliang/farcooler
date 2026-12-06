@@ -52,7 +52,7 @@ fn coding() -> Definition {
     let op = OperationSpec { adapter_version: "coding/v1".into(), arguments: vec![], environment: Default::default() };
     let stage = |id: &str, kind| Stage { id: id.into(), kind, progression: Progression::Automatic, max_attempts: 1,
         operation: op.clone(), routes: Default::default(), limit: 0 };
-    Definition { schema: 1, source: "coding/v1".into(), max_reworks: 0, rework_target: None, groups: Default::default(),
+    Definition { machine: None, schema: 1, source: "coding/v1".into(), max_reworks: 0, rework_target: None, groups: Default::default(),
         models: BTreeMap::from([("build".into(), vec!["codex:sol".into(), "claude:sonnet".into(), "claude:opus".into()])]),
         fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(),
         start_policy: None, limits: None, policies: Default::default(),

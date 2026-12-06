@@ -287,7 +287,7 @@ class LandingTests(unittest.TestCase):
             repo = Path(temporary)
             (repo / "scripts").mkdir()
             (repo / ".github/workflows").mkdir(parents=True)
-            for name in ("lane-gate.py", "heavy_lock.py", "process_guard.py"):
+            for name in ("lane-gate.py", "heavy_lock.py", "machine_limits.py", "process_guard.py"):
                 shutil.copyfile(ROOT / "scripts" / name, repo / "scripts" / name)
             shutil.copyfile(ROOT / ".github/workflows/ci.yml", repo / ".github/workflows/ci.yml")
             result = subprocess.run([sys.executable, str(repo / "scripts/lane-gate.py"), "--help"],

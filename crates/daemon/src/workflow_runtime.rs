@@ -61,6 +61,7 @@ mod builder_vms;
 #[cfg(test)]
 pub(crate) use builder_resources::tests::disk_held_build;
 mod places;
+mod machine_limits;
 pub use places::{DEFAULT_EFFECT_CAP, DEFAULT_LANDING_PLACES, DEFAULT_WORK_PLACES};
 use places::{Placed, Places, Pool, WAITS_TO_MOVE};
 pub(crate) use places::project_move_wait;
@@ -203,6 +204,10 @@ pub struct Exec {
     activities: execution::Activities,
     /// Each pool's places, what holds them and what waits for one (ov-1198).
     places: std::sync::Arc<std::sync::Mutex<Places>>,
+    /// What this machine has, for the limits a workflow leaves to the runner (ov-1662).
+    machine_size: farcooler_workflow::machine::MachineSize,
+    /// The machine limits the current run's workflow sets; `None` takes the runner's defaults.
+    machine: Option<farcooler_workflow::machine::Machine>,
     root: PathBuf,
     store: std::sync::Arc<Store>,
     service_mode: bool,
@@ -428,9 +433,10 @@ impl Runtime {
             .map_err(|_| Error::Refused("cannot open fixture database"))?;
         let (send, inbox) = mpsc::channel(32);
         let store = std::sync::Arc::new(store);
+        let size = machine_limits::this_machine(&root);
         let runtime = Self { inbox, send, next_lease: None, next_cleanup: None, orphan_cleanup_retries: BTreeMap::new(), next_process_log_prune: None, continuous: false,
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
-            exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root)?)), root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
+            exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
                 seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, #[cfg(test)] boot: None, open_file_checks: None },
             notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, next_main_check: None, last_main_look: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
             _writer: writer, _repository_writer: repository_writer, _landing_writer: landing_writer };
@@ -439,7 +445,11 @@ impl Runtime {
     }
     /// Most agent sessions (builds and reviews) that run at once across all workspaces. A landing group's steps and
     /// short steps such as provisions have places of their own, so they never wait behind these (ov-1198).
-    pub fn set_effect_cap(&mut self, cap: usize) { self.places().agent = cap.max(1); }
+    pub fn set_effect_cap(&mut self, cap: usize) {
+        let mut places = self.places();
+        places.agent = cap.max(1);
+        places.runner_agent = places.agent;
+    }
     /// Record what holds a place now, for `workflow get`.
     fn note_holding(&self, running: &[Running]) {
         self.places().holding = running.iter().filter_map(|j| j.pool.map(|pool| Placed::new(&j.workspace, &j.effect, pool))).collect();
@@ -880,6 +890,17 @@ impl Runtime {
             BTreeSet::new()
         };
         self.schedule_ready(workspaces, now_ms, &ready_queues)?;
+        // Build slots are the workflow's when it sets them, the fewest any workspace asks for (ov-1662). Once none
+        // does, the runner's own places come back.
+        {
+            let slots = machine_limits::build_slots(&self.store, workspaces);
+            let mut places = self.places();
+            match slots {
+                Some(n) => { places.agent = n; places.slots_from_workflow = true; }
+                None if places.slots_from_workflow => { places.agent = places.runner_agent; places.slots_from_workflow = false; }
+                None => {}
+            }
+        }
         let started = std::time::Instant::now();
         let clock = || now_ms.saturating_add(i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX));
         for workspace in workspaces {

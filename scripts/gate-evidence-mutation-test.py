@@ -26,7 +26,7 @@ def main():
             root = pathlib.Path(temporary)
             scripts = root / "scripts"
             scripts.mkdir()
-            for name in ("gate_evidence.py", "gate-evidence-test.py", "lane-gate.py", "landing_policy.py", "process_guard.py", "heavy_lock.py",
+            for name in ("gate_evidence.py", "gate-evidence-test.py", "lane-gate.py", "landing_policy.py", "process_guard.py", "heavy_lock.py", "machine_limits.py",
                          "ci-changes.py", "gate-summary-check.py"):
                 shutil.copyfile(ROOT / "scripts" / name, scripts / name)
             workflow = root / ".github/workflows/ci.yml"

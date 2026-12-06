@@ -144,6 +144,10 @@ pub struct Definition {
     /// definitions: use the engine defaults without changing their canonical bytes or pins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_folders: Option<Vec<String>>,
+    /// What the runner's machine can take (ov-1662): build jobs, load, disk and build slots. Left out, or any limit
+    /// left out of it, takes the runner's default for its cores, memory and disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<crate::machine::Machine>,
 }
 impl Definition {
     pub fn execution_limits(&self) -> crate::scheduling::Limits { self.limits.clone().unwrap_or_default() }
@@ -160,7 +164,7 @@ impl Definition {
     pub fn group_definition(&self, name: &str) -> Option<Definition> {
         let group = self.groups.get(name)?;
         Some(Definition { schema: 2, source: format!("group/{name}"), stages: group.steps.clone(),
-            max_reworks: 0, rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: BTreeMap::new(), send_backs: None, build_folders: self.build_folders.clone(), policies: self.policies.iter().filter(|(_, p)| group.steps.iter().any(|s| s.id == p.step)).map(|(n,p)| (n.clone(),p.clone())).collect() , script_policies: self.script_policies.clone(), start_policy: None, limits: self.limits.clone() })
+            max_reworks: 0, rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: BTreeMap::new(), send_backs: None, build_folders: self.build_folders.clone(), policies: self.policies.iter().filter(|(_, p)| group.steps.iter().any(|s| s.id == p.step)).map(|(n,p)| (n.clone(),p.clone())).collect() , script_policies: self.script_policies.clone(), start_policy: None, limits: self.limits.clone(), machine: self.machine.clone() })
     }
     /// Every principal a step waits on, a group's steps included, in step order, each once (ov-1002): an
     /// approval step's, and a person's or the orchestrator's review gate's.
@@ -194,6 +198,7 @@ impl Definition {
         if self.send_backs.is_some_and(|n| n > limits.send_backs) {
             return Err("send_backs exceeds the execution limit".into());
         }
+        if let Some(machine) = &self.machine { machine.validate()?; }
         crate::hooks::validate_policies(&self.script_policies).map_err(|_| "script_policies contains an invalid or duplicate hook")?;
         self.validate_models()?;
         self.validate_ci_policies().map_err(|_| "policies must contain valid, distinct rerun policies for CI wait stages")?;
@@ -525,7 +530,7 @@ impl Definition {
     pub fn coding() -> Self {
         let kinds = [StageKind::Provision, StageKind::Build, StageKind::Check,
             StageKind::Review(Reviewer::Dispatch), StageKind::Land, StageKind::Ci];
-        Self { schema: 1, source: "coding/v1".into(), max_reworks: 2, rework_target: Some("stage-1".into()), groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default(),
+        Self { machine: None, schema: 1, source: "coding/v1".into(), max_reworks: 2, rework_target: Some("stage-1".into()), groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default(),
             stages: kinds.into_iter().enumerate().map(|(i, kind)| Stage {
                 id: format!("stage-{i}"), kind, progression: Progression::Automatic,
                 max_attempts: 2, routes: BTreeMap::new(), limit: 0,
@@ -544,7 +549,7 @@ impl Definition {
             progression: Progression::AwaitApproval { principal: "orchestrator".into() },
             max_attempts: 1, routes: BTreeMap::new(), limit: 0,
             operation: OperationSpec { adapter_version: "tracker/v1".into(), arguments: vec![], environment: BTreeMap::new() } };
-        Some(Self { schema: 1, source: TICKET_SOURCE.into(), max_reworks: 0, rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default(),
+        Some(Self { machine: None, schema: 1, source: TICKET_SOURCE.into(), max_reworks: 0, rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default(),
             stages: TICKET_COLUMNS.iter().cycle().skip(start).take(TICKET_COLUMNS.len()).map(|id| stage(id)).collect() })
     }
     /// Whether this is the tracker-only template: a ticket with no run, moved by column.
@@ -552,7 +557,7 @@ impl Definition {
         self.source == TICKET_SOURCE && self.stages.iter().all(|s| s.kind == StageKind::Tracker)
     }
     pub fn tracker(principal: &str) -> Self {
-        Self { schema: 1, source: "tracker/v1".into(), max_reworks: 0, rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default(),
+        Self { machine: None, schema: 1, source: "tracker/v1".into(), max_reworks: 0, rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default(),
             stages: vec![Stage { id: "checklist".into(), kind: StageKind::Tracker,
                 progression: Progression::AwaitApproval { principal: principal.into() },
                 max_attempts: 1, routes: BTreeMap::new(), limit: 0,

@@ -121,7 +121,8 @@ impl Runtime {
             .map_err(|_| Error::Refused("workflow service already owned"))?;
         store.workflow_upgrade_sol_62()?;
         let (send,inbox) = mpsc::channel(32);
-        Ok(Self { exec:Exec { yielding:crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root)?)), root,store,service_mode:true,resource:String::new(),base:"0".repeat(40),coding:None,launched:None,runner_interrupted:Default::default(),host:None,seeding:Default::default(),tree_locks:Default::default(),
+        let size = machine_limits::this_machine(&root);
+        Ok(Self { exec:Exec { yielding:crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root,store,service_mode:true,resource:String::new(),base:"0".repeat(40),coding:None,launched:None,runner_interrupted:Default::default(),host:None,seeding:Default::default(),tree_locks:Default::default(),
             disk_usage:Default::default(), seeds:Default::default(), #[cfg(test)] user_home:None, #[cfg(test)] build_free_bytes:Some(u64::MAX), #[cfg(test)] process_headroom:Some(farcooler_core::process_limit::Headroom { used:0, limit:usize::MAX }), #[cfg(test)] seed_clone:None, #[cfg(test)] scratch_base:None, #[cfg(test)] cleanup_check:None, #[cfg(test)] cleanup_test_probe:None, #[cfg(test)] native_unfinished_waiting: None, #[cfg(test)] boot: None, open_file_checks:None },
             notice_wake:None,configuration_locks:Default::default(),shutdown:None,
             instance:Uuid::now_v7(),
@@ -170,6 +171,8 @@ impl Runtime {
         }
     }
     pub(super) fn select_item_configuration(&mut self, workspace: &str, item_id: &str, item: &Item) -> Result<()> {
+        // The run's machine limits move with it onto each new publication, as its definition does (ov-1662).
+        self.machine = item.definition.machine.clone();
         if !self.service_mode { return Ok(()); }
         self.coding = self.item_configuration(workspace, item_id, item)?;
         self.resource = item.resource.clone();

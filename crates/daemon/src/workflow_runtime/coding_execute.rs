@@ -404,6 +404,9 @@ impl Exec {
             ("FARCOOLER_WORKFLOW_ITEM", effect.item.clone()),
             ("FARCOOLER_WORKSPACE", binding.workspace.clone()),
         ] { command.environment.insert(key.into(), value); }
+        // The machine limits the run's workflow sets (ov-1662) win over the command's own: a gate's environment
+        // may still pin an older CARGO_BUILD_JOBS or HEAVY_LOAD_LIMIT, and the workflow is where they are changed.
+        command.environment.extend(effect.machine_env.clone());
         if let Some(retry) = &effect.ci_retry {
             command.environment.insert("FARCOOLER_CI_RUN".into(), retry.run.id.to_string());
         }
@@ -743,7 +746,7 @@ impl Exec {
                 };
                 // Nothing has launched: the build waits on the ticket, and the runner offers it again (ov-1516).
                 if matches!(kind, StageKind::Build) && let Some(free) = self.build_short_of_space(&tree)? {
-                    return Ok(Outcome::ResourceHold(builder_resources::low_disk(free)));
+                    return Ok(Outcome::ResourceHold(builder_resources::low_disk(free, self.disk_floor())));
                 }
                 // Nor while this user is near its process limit, where tmux and git would fail to start (ov-1501). A
                 // landing check is its group's gate; other steps can't be held, so they start as before.

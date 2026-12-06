@@ -192,6 +192,7 @@ jobs:
       - run: python3 scripts/gate-evidence-test.py
       - run: python3 scripts/engine-gate-test.py
       - run: HEAVY_LOCK_HELD=1 ./scripts/heavy_lock.py --self-test
+      - run: ./scripts/machine_limits.py --self-test
       - run: ./scripts/notarytool-retry.sh --self-test
       # What version.sh answers decides where a daemon installs — its runtime
       # directory, database, tmux server and binary name — so a wrong channel is

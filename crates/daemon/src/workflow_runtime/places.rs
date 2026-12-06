@@ -55,7 +55,11 @@ pub(crate) const LANDING_BUSY: &str = "Waiting for the landing lock: a runner up
 
 /// How many places each pool has, what holds them and what waits, as the last scan left them. Shared, so a test can
 /// read it while a sweep runs; `workflow get` reads it from the runtime.
-pub(crate) struct Places { pub agent: usize, pub landing: usize, pub work: usize, pub holding: Vec<Placed>, pub waiting: Vec<Placed>,
+pub(crate) struct Places { pub agent: usize,
+    /// The agent places when no workflow sets build slots: `workflow-places.json`, else the machine's default.
+    pub runner_agent: usize,
+    /// Whether a published workflow's build slots set `agent` (ov-1662).
+    pub slots_from_workflow: bool, pub landing: usize, pub work: usize, pub holding: Vec<Placed>, pub waiting: Vec<Placed>,
     /// Runs that wait to move onto a newly published workflow, by (workspace, item), with why they still wait. A run
     /// that waits to move starts nothing, whatever places are free (ov-1552).
     pub moving: BTreeMap<(String, String), String>,
@@ -64,7 +68,7 @@ pub(crate) struct Places { pub agent: usize, pub landing: usize, pub work: usize
     pub held: BTreeMap<(String, String), (i64, String)> }
 impl Default for Places {
     fn default() -> Self {
-        Self { agent: DEFAULT_EFFECT_CAP, landing: DEFAULT_LANDING_PLACES, work: DEFAULT_WORK_PLACES,
+        Self { agent: DEFAULT_EFFECT_CAP, runner_agent: DEFAULT_EFFECT_CAP, slots_from_workflow: false, landing: DEFAULT_LANDING_PLACES, work: DEFAULT_WORK_PLACES,
             holding: Vec::new(), waiting: Vec::new(), moving: BTreeMap::new(), held: BTreeMap::new() }
     }
 }
@@ -100,19 +104,21 @@ pub(crate) fn project_move_wait(published: Option<&str>, item: &mut Item) -> boo
 }
 
 impl Places {
-    /// Runner-wide configuration: all workspaces share the same CPU budget.
-    pub(crate) fn load(root: &Path) -> Result<Self> {
+    /// Runner-wide configuration: all workspaces share the same CPU budget. Without `workflow-places.json` the runner
+    /// has `default` agent places; a workflow's build slots win over both (ov-1662).
+    pub(crate) fn load(root: &Path, default: usize) -> Result<Self> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Config { agent: usize }
         let path = root.join("workflow-places.json");
         let config: Config = match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound =>
+                return Ok(Self { agent: default.max(1), runner_agent: default.max(1), ..Self::default() }),
             Err(error) => return Err(error.into()),
         };
         if config.agent == 0 { return Err(Error::Refused("agent place limit must be positive")); }
-        Ok(Self { agent: config.agent, ..Self::default() })
+        Ok(Self { agent: config.agent, runner_agent: config.agent, ..Self::default() })
     }
     pub(crate) fn cap(&self, pool: Pool) -> usize {
         match pool { Pool::Agent => self.agent, Pool::Landing => self.landing, Pool::Work => self.work }
@@ -190,7 +196,7 @@ mod config_tests {
     fn agent_limit_is_loaded_from_workflow_configuration() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("workflow-places.json"), r#"{"agent":2}"#).unwrap();
-        let places = Places::load(dir.path()).unwrap();
+        let places = Places::load(dir.path(), DEFAULT_EFFECT_CAP).unwrap();
         assert_eq!(places.view("w")["agent"]["cap"], 2);
     }
 }

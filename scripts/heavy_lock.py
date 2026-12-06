@@ -22,8 +22,12 @@ import sys
 import tempfile
 import time
 
+import machine_limits
+
 LOCK_POLL = 5  # seconds between a waiter's tries
-LOAD_LIMIT = 20.0
+# The load at or above which a heavy job waits: HEAVY_LOAD_LIMIT, which the engine sets from the workflow, else
+# this machine's default (twice its cores; 20 on the 10-core Mac). See scripts/machine_limits.py (ov-1662).
+LOAD_LIMIT = machine_limits.load_limit()
 HELD_ENV = "HEAVY_LOCK_HELD"  # set in the child of scripts/heavy: nested takers do not queue behind their own parent
 MACHINE_LOCK_PATH = pathlib.Path("/tmp/lane-gate.lock")
 
@@ -95,13 +99,13 @@ def disk_full(e):
 #   1. no debug info in the dev and test profiles: 12.6 GB to 7.0 GB for daemon+client, cold build 212 s to 132 s,
 #      an edit rebuild unchanged at 22 s. (Incremental caches stay: dropping them halves the size again but makes an
 #      edit rebuild 2.4 times slower.)
-#   2. a ceiling: over FARCOOLER_TARGET_MAX_GB (20) the incremental caches go, then the whole target/.
+#   2. a ceiling: over FARCOOLER_TARGET_MAX_GB the incremental caches go, then the whole target/. The engine sets it
+#      from the workflow; unset, it is this machine's default, a 45th of its disk (20 GB on the Mac, ov-1662).
 #   3. scripts/lane-gate.py removes target/ after a fully green gate, when the lane is done.
 # Lanes only (a linked worktree): the main checkout and CI build as before. Opt out with FARCOOLER_LEAN_BUILD=off.
 
 LEAN_ENV = "FARCOOLER_LEAN_BUILD"
-TARGET_MAX_ENV = "FARCOOLER_TARGET_MAX_GB"
-TARGET_MAX_GB = 20.0
+TARGET_MAX_ENV = machine_limits.TARGET_MAX_ENV
 
 
 def is_linked_worktree(top):
@@ -150,11 +154,9 @@ def cargo_is_building(target):
 def trim_target(target, say=print):
     """Over the ceiling: drop the incremental caches, then everything. Call with the machine lock held."""
     target = pathlib.Path(target)
-    try:
-        cap = float(os.environ.get(TARGET_MAX_ENV, TARGET_MAX_GB))
-    except ValueError:
-        say(f"  {TARGET_MAX_ENV}={os.environ[TARGET_MAX_ENV]!r} is not a number; using {TARGET_MAX_GB:g} GB")
-        cap = TARGET_MAX_GB
+    cap, source = machine_limits.limit(TARGET_MAX_ENV, "target_cap_gb", float)
+    if os.environ.get(TARGET_MAX_ENV, "").strip() and source == "machine default":
+        say(f"  {TARGET_MAX_ENV}={os.environ[TARGET_MAX_ENV]!r} is not a number; using {cap:g} GB")
     limit = cap * 1024 * 1024  # KB
     if not target.is_dir() or target_kb(target) <= limit:
         return
@@ -917,7 +919,7 @@ def _self_test():
                 holder.wait()
             trim_target(tgt, say=lambda *a, **k: None)
             expect("... and once cargo lets go it is trimmed", tgt.exists(), False)
-            # A cap that is not a number falls back to 20 GB with a warning, not a traceback.
+            # A cap that is not a number falls back to the machine default with a warning, not a traceback.
             tgt.mkdir()
             (tgt / "keep").write_bytes(b"x")
             os.environ[TARGET_MAX_ENV] = "lots"
