@@ -68,7 +68,7 @@ shipped="$(grep -o "canary ssh-ed25519 [A-Za-z0-9+/=]*" "$root/scripts/install-l
 sed -e "s#$shipped#$pin#" -e "s#https://updates.farcooler.com/canary/runner#file://$work/feed#" \
     -e "s#--proto '=https'#--proto '=file'#" "$root/scripts/install-linux-runner.sh" > "$work/install-linux-runner.sh"
 grep -q "$pin" "$work/install-linux-runner.sh" || fail "the fixture key did not replace the pin"
-mkdir -p "$work/feed/$platform"
+mkdir -p "$work/feed/$platform" "$work/feed/arm64"
 
 # publish BUILD [DAEMON]: an archive laid out as linux-binaries.yml lays it out,
 # its manifest line, and the signed index.
@@ -82,10 +82,10 @@ publish() {
     tar -czf "$pkg/runner.tar.gz" -C "$pkg" "$platform"
     local sum; sum="$(sha256sum "$pkg/runner.tar.gz" | cut -d' ' -f1)"
     cp "$pkg/runner.tar.gz" "$work/feed/$platform/$build-$sum.tar.gz"
-    printf 'runner-v1 canary aarch64-darwin %s %s\nrunner-v1 canary %s %s %s\n' "$build" "$sum" "$platform" "$build" "$sum" > "$pkg/manifest"
+    printf 'runner-v1 canary arm64 %s %s\nrunner-v1 canary %s %s %s\n' "$build" "$sum" "$platform" "$build" "$sum" > "$pkg/manifest"
     rm -f "$pkg/manifest.sig"
     ssh-keygen -q -Y sign -f "$work/signer" -n runner@farcooler.com "$pkg/manifest" 2>/dev/null
-    cat "$pkg/manifest" "$pkg/manifest.sig" > "$work/feed/$platform/latest"
+    cat "$pkg/manifest" "$pkg/manifest.sig" > "$work/feed/arm64/latest"
     chmod -R a+rX "$work/feed"
     echo "$sum"
 }
@@ -154,12 +154,12 @@ publish 3 >/dev/null
 ssh-keygen -q -t ed25519 -N '' -f "$work/stranger"
 rm "$work/pkg-3/manifest.sig"
 ssh-keygen -q -Y sign -f "$work/stranger" -n runner@farcooler.com "$work/pkg-3/manifest" 2>/dev/null
-cat "$work/pkg-3/manifest" "$work/pkg-3/manifest.sig" > "$work/feed/$platform/latest"
+cat "$work/pkg-3/manifest" "$work/pkg-3/manifest.sig" > "$work/feed/arm64/latest"
 refused "a stranger's signature" "signature failed verification"
 
 step "A manifest changed after signing is refused"
 publish 3 >/dev/null
-sed -i '1s/^runner-v1 canary aarch64-darwin 3/runner-v1 canary aarch64-darwin 4/' "$work/feed/$platform/latest"
+sed -i '1s/^runner-v1 canary arm64 3/runner-v1 canary arm64 4/' "$work/feed/arm64/latest"
 refused "an altered manifest" "signature failed verification"
 
 step "An archive that is not the one signed for is refused"

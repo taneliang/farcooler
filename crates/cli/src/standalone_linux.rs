@@ -331,7 +331,7 @@ mod tests {
     fn the_installer_each_build_carries_is_the_linux_one() {
         assert!(INSTALLER_TEXT.starts_with("#!/bin/bash\n"));
         assert!(INSTALLER_TEXT.contains("runner standalone-activate"));
-        assert!(INSTALLER_TEXT.contains("$platform/latest"), "each Linux platform reads its own copy of the index");
+        assert!(INSTALLER_TEXT.contains("$feed/arm64/latest"), "Linux reads the one signed manifest canary.yml publishes");
         // The pin is the Mac installer's: one signing key for the whole feed.
         let mac = include_str!("../../../scripts/install-mac-runner.sh");
         let pin = |text: &str| text.lines().find(|l| l.contains("canary ssh-ed25519")).map(str::to_string);

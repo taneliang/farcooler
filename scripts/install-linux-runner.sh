@@ -65,7 +65,9 @@ base="$HOME/.local/share/farcooler-runner-canary"
 mkdir -p "$base"
 stage="$(mktemp -d "$base/.download.XXXXXXXX")"
 trap 'rm -r "$stage"' EXIT
-fetch "$feed/$platform/latest" "$stage/index"
+# The one signed manifest every platform shares, published at arm64/latest by
+# both canary runner jobs (canary.yml); this computer's line is checked below.
+fetch "$feed/arm64/latest" "$stage/index"
 
 # A single object is the publication boundary: the signed manifest, one line per
 # platform, then its armored OpenSSH signature.
