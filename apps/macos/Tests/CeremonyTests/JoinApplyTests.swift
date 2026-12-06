@@ -90,6 +90,31 @@ struct JoinApplyTests {
         #expect(applied.joined.note == nil)
     }
 
+    /// A runner an older build wrote through the tunnel's `runner pipe` has
+    /// no address to read, so it would key as `direct:you@:22` and be written
+    /// back forever as "a runner reached at its address". The next write
+    /// drops it and keeps everything else in the block (ov-1538).
+    @Test func aTunneledEntryAnOlderBuildWroteIsDroppedOnTheNextWrite() async throws {
+        let config = try scratch()
+        _ = await apply([runner("cosmo")], config: config)
+        var lines = written(config).components(separatedBy: "\n")
+        let end = try #require(lines.firstIndex(of: SshConfig.endMarker))
+        lines.insert(contentsOf: [
+            "# old: a runner reached through the tunnel",
+            "Host old",
+            "  ProxyCommand /Users/you/.farcooler/bin/farcooler runner pipe fc-1",
+            "  HostKeyAlias farcooler-fc-1",
+            "  User you",
+        ], at: end)
+        try lines.joined(separator: "\n").write(to: config, atomically: true, encoding: .utf8)
+        #expect(SshConfig.entries(in: config).map(\.alias) == ["cosmo"])
+
+        _ = await apply([runner("mini")], config: config)
+        let text = written(config)
+        #expect(!text.contains("ProxyCommand") && !text.contains("Host old"), "kept: \(text)")
+        #expect(text.contains("Host cosmo") && text.contains("Host mini"))
+    }
+
     // MARK: - B2: a later join adds
 
     @Test func aLaterJoinKeepsTheRunnersOfEarlierOnes() async throws {

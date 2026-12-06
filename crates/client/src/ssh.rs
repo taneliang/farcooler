@@ -57,10 +57,6 @@ pub enum SshError {
     HostKeyUnknown { host: String, fingerprint: String },
     #[error("the remote command could not be started: {0}")]
     Exec(String),
-    /// The runner pipe never opened. `code` is a stable word the apps map
-    /// to a sentence — no Rust error string reaches a screen.
-    #[error("cannot open the tunnel: {code}")]
-    Tunnel { code: &'static str },
     /// A runner granted for a browser: only the relay's WebRTC signaling
     /// reaches it, and a native client has no WebRTC, so this is refused
     /// before any dial rather than tried and timed out.
@@ -89,8 +85,6 @@ impl SshError {
             SshError::HostKeyChanged { .. } => "host_key_changed",
             SshError::HostKeyUnknown { .. } => "host_key_unknown",
             SshError::Exec(_) => "exec_failed",
-            // The pipe's own word travels beside this one, as `tunnel`.
-            SshError::Tunnel { .. } => "tunnel",
             SshError::RelayOnly => "relay_only",
         }
     }
@@ -172,8 +166,7 @@ pub struct Destination {
     pub private_key: String,
     /// Passphrase, if the key has one.
     pub passphrase: Option<String>,
-    /// Pinned the same way whichever reach is in play: the pipe carries
-    /// plain SSH end to end, so the host key it presents is the runner's own.
+    /// Pinned: the host key a runner presents is checked against this.
     pub host_key: HostKeyPolicy,
 }
 
@@ -209,18 +202,6 @@ impl Session {
                             source,
                         });
                     }
-                    Err(other) => return Err(translate(other, destination, &verdict)),
-                }
-            }
-            #[cfg(target_os = "macos")]
-            Reach::Pipe { argv } => {
-                if !crate::pipe::argv_is_a_runner_pipe(argv) {
-                    return Err(SshError::Tunnel { code: "io" });
-                }
-                let stream = crate::pipe::PipeStream::spawn(argv)
-                    .map_err(|_| SshError::Tunnel { code: "io" })?;
-                match client::connect_stream(config, stream, verifier).await {
-                    Ok(handle) => handle,
                     Err(other) => return Err(translate(other, destination, &verdict)),
                 }
             }
@@ -319,8 +300,9 @@ async fn exec_on<H: Handler>(handle: &Handle<H>, command: &str) -> Result<Stream
 /// A phone sleeps and wakes; without keepalives a session that the network
 /// dropped hours ago looks alive until the first write. How soon a quiet far
 /// end counts as gone is the reach's own (`Reach::liveness`, ov-781): two
-/// minutes on an address, as it always was, and nine seconds on the pipe,
-/// which never sees a TCP reset when a runner dies underneath it.
+/// minutes on an address, as it always was, and nine seconds on a stream
+/// inside another transport, which never sees a TCP reset when a runner dies
+/// underneath it.
 ///
 /// russh sends a probe only after `probe_after` with nothing received and
 /// counts any byte received as an answer, so a session carrying output sends
@@ -338,10 +320,8 @@ fn config_for(reach: &Reach) -> Arc<Config> {
 /// decide about, when the verifier caught one — a changed or unknown host
 /// key — and a generic message otherwise.
 ///
-/// Shared by both transports, direct and the pipe: a host key is pinned the
-/// same way in either case (see `Destination::host_key`'s doc), because it is
-/// still plain SSH inside the pipe, so a mismatch or an unknown key reads
-/// the same regardless of which reach carried the bytes.
+/// A host key is pinned per `Destination::host_key`, so a mismatch or an
+/// unknown key reads the same whatever stream carried the bytes.
 #[cfg(feature = "native")]
 fn translate(other: russh::Error, destination: &Destination, verdict: &KeyVerdict) -> SshError {
     if let Some((expected, actual)) = verdict.mismatch.lock().unwrap().take() {
@@ -709,7 +689,6 @@ pub(crate) mod tests {
                 | SshError::HostKeyChanged { .. }
                 | SshError::HostKeyUnknown { .. }
                 | SshError::Exec(_)
-                | SshError::Tunnel { .. }
                 | SshError::RelayOnly => {}
             }
         }
@@ -727,7 +706,6 @@ pub(crate) mod tests {
             },
             SshError::HostKeyUnknown { host: "box".into(), fingerprint: "SHA256:a".into() },
             SshError::Exec("no".into()),
-            SshError::Tunnel { code: "io" },
             SshError::RelayOnly,
         ]
     }

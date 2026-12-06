@@ -7,7 +7,6 @@
     "host_key_changed": "host_key_changed",
     "host_key_unknown": "question",
     "exec_failed": "other",
-    "tunnel": "tunnel",
     "relay_only": "other",
     "protocol": "other",
     "wrong_result": "other",
@@ -16,8 +15,5 @@
     "refused": "other",
     "disconnected": "other",
     "bad_config": "other"
-  },
-  "tunnel": {
-    "io": "unspecified"
   }
 }

@@ -33,17 +33,6 @@ pub enum Reach {
     /// A browser's: through the relay's WebRTC signaling, to the runner the
     /// account's directory names.
     Relay,
-    /// The runner through the CLI: `<cli> runner pipe <id>` spawned and
-    /// spoken SSH over, as a `ProxyCommand` is.
-    ///
-    /// For the Mac app, which reads the command from the owner's
-    /// `ssh_config`. **Never on a
-    /// wire**: `serde(skip)` makes a manifest naming a program to run
-    /// undecodable, and serializing it an error. Only
-    /// `farcooler_client::pipe::argv_is_a_runner_pipe` shapes are spawned.
-    #[serde(skip)]
-    #[cfg(target_os = "macos")]
-    Pipe { argv: Vec<String> },
 }
 
 impl Reach {
@@ -52,8 +41,6 @@ impl Reach {
         match self {
             Self::Direct { host, port } => format!("{host}:{port}"),
             Self::Relay => "the relay".to_string(),
-            #[cfg(target_os = "macos")]
-            Self::Pipe { .. } => "the runner pipe".to_string(),
         }
     }
 }
@@ -85,8 +72,8 @@ impl Liveness {
     pub const DIRECT: Liveness =
         Liveness { probe_after: std::time::Duration::from_secs(30), unanswered: 3 };
 
-    /// A stream inside another transport: the browser's data channel, or
-    /// the CLI's pipe. A runner crash or restart sends nothing to the device,
+    /// A stream inside another transport: the browser's data channel. A
+    /// runner crash or restart sends nothing to the device,
     /// since no TCP reset crosses it, so the session hangs until a probe goes
     /// unanswered (ov-781). Three seconds with two allowed to go unanswered
     /// notices within nine, and still waits six seconds for an answer before
@@ -110,14 +97,12 @@ impl Liveness {
 impl Reach {
     /// How a connection on this reach notices a far end that went quiet.
     ///
-    /// `Pipe` and `Relay` are streams inside another transport: a dead runner
-    /// leaves either open and silent.
+    /// `Relay` is a stream inside another transport: a dead runner leaves it
+    /// open and silent.
     pub fn liveness(&self) -> Liveness {
         match self {
             Self::Direct { .. } => Liveness::DIRECT,
             Self::Relay => Liveness::TUNNEL,
-            #[cfg(target_os = "macos")]
-            Self::Pipe { .. } => Liveness::TUNNEL,
         }
     }
 }
@@ -137,13 +122,6 @@ mod tests {
             "a dead runner goes unnoticed for {:?}",
             relay.liveness().noticed_within()
         );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn the_macs_pipe_is_probed_like_the_relay() {
-        let pipe = Reach::Pipe { argv: vec!["/x/farcooler".into()] };
-        assert_eq!(pipe.liveness(), Liveness::TUNNEL);
     }
 
     #[test]

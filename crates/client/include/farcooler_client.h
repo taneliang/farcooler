@@ -93,8 +93,6 @@ void farcooler_client_free(void *handle);
  * A failure names what went wrong by a stable word, beside the prose:
  *
  *     {"ticket": 4, "ok": false, "error": "...", "trouble": "key_rejected"}
- *     {"ticket": 4, "ok": false, "error": "...", "trouble": "tunnel",
- *      "tunnel": "io"}
  *
  * `trouble` is `SessionError::word` (crates/client/src/session.rs and
  * `SshError::word` in ssh.rs). Classify by it, never by `error`.

@@ -13,3 +13,7 @@ cnt 'actions/setup-go' -e setup-go
 cnt 'tunnel-e2e, tunnel-smoke, tunnel-helper' -E -e 'tunnel-(e2e|smoke|helper)'
 cnt 'conn_blob, connBlob' -i -E -e 'conn_?blob'
 cnt 'allowlist.rs' -e 'allowlist\.rs'
+cnt 'runner pipe' -e 'runner pipe'
+cnt 'pipe module (pipe::, PipeStream, argv_is_a_runner_pipe)' -E -e 'pipe::|PipeStream|argv_is_a_runner_pipe'
+cnt 'Reach::Pipe' -E -e 'Reach::Pipe|Pipe \{ argv'
+cnt 'tunnel trouble (SshError::Tunnel, pipeFailed, "tunnel" word)' -E -e 'SshError::Tunnel|Tunnel \{ code|pipeFailed|"tunnel": "(tunnel|io)"'

@@ -2029,28 +2029,9 @@ fn parse_destination(config: &str) -> Result<Destination, String> {
         return Err("a tunnel token no longer reaches a runner; pair it again".to_string());
     }
 
-    // `pipe` is the Mac's reach to a runner with no address: the argv of
-    // `<cli> runner pipe <id>`, which the core spawns and speaks SSH over.
-    // It decides before the host does, and only that one shape is accepted.
-    let pipe = value.get("pipe");
-    #[cfg(not(target_os = "macos"))]
-    if pipe.is_some() {
-        return Err("a pipe is the Mac's route, and this build has none".to_string());
-    }
-    #[cfg(target_os = "macos")]
-    let pipe: Option<Vec<String>> = pipe.and_then(|v| v.as_array()).map(|items| {
-        items.iter().map(|item| item.as_str().unwrap_or_default().to_string()).collect()
-    });
-    #[cfg(not(target_os = "macos"))]
-    let pipe: Option<Vec<String>> = None;
-    let reach = match pipe {
-        #[cfg(target_os = "macos")]
-        Some(argv) if crate::pipe::argv_is_a_runner_pipe(&argv) => Reach::Pipe { argv },
-        Some(_) => return Err("pipe is not a runner pipe command".to_string()),
-        None => Reach::Direct {
-            host: text("host").ok_or("config needs a host")?,
-            port: value.get("port").and_then(|v| v.as_u64()).unwrap_or(22) as u16,
-        },
+    let reach = Reach::Direct {
+        host: text("host").ok_or("config needs a host")?,
+        port: value.get("port").and_then(|v| v.as_u64()).unwrap_or(22) as u16,
     };
 
     Ok(Destination {
@@ -2071,7 +2052,6 @@ fn push_line(queue: &Arc<Mutex<VecDeque<String>>>, line: String) {
 ///
 /// ```text
 /// {"error": "<the core's prose>", "trouble": "key_rejected"}
-/// {"error": "...", "trouble": "tunnel", "tunnel": "io"}
 /// {"error": "...", "trouble": "host_key_unknown", "fingerprint": "SHA256:..."}
 /// ```
 ///
@@ -2085,12 +2065,8 @@ fn push_line(queue: &Arc<Mutex<VecDeque<String>>>, line: String) {
 /// failure's is the only account there is.
 fn connect_failure(error: &SessionError) -> Value {
     let mut line = json!({ "error": error.to_string(), "trouble": error.word() });
-    match error {
-        SessionError::Ssh(crate::ssh::SshError::Tunnel { code }) => line["tunnel"] = json!(code),
-        SessionError::Ssh(crate::ssh::SshError::HostKeyUnknown { fingerprint, .. }) => {
-            line["fingerprint"] = json!(fingerprint)
-        }
-        _ => {}
+    if let SessionError::Ssh(crate::ssh::SshError::HostKeyUnknown { fingerprint, .. }) = error {
+        line["fingerprint"] = json!(fingerprint);
     }
     line
 }
@@ -2188,8 +2164,8 @@ mod tests {
         assert_eq!(event_line(&crate::session::FleetEvent::Resync), r#"{"event":"resync"}"#);
     }
 
-    /// A failed connect carries its trouble as a word, and the tunnel's word
-    /// and the fingerprint as fields of their own (ov-127). The phones read
+    /// A failed connect carries its trouble as a word, and the fingerprint
+    /// as a field of its own (ov-127). The phones read
     /// these and never `error`, so a reworded `#[error]` cannot change which
     /// button a person is offered.
     #[test]
@@ -2209,11 +2185,7 @@ mod tests {
         assert_eq!(rejected["ok"], false);
         assert_eq!(rejected["trouble"], "key_rejected");
         assert!(rejected["error"].as_str().is_some_and(|e| !e.is_empty()), "{rejected}");
-        assert!(rejected.get("tunnel").is_none() && rejected.get("fingerprint").is_none());
-
-        let tunnel = line(SessionError::Ssh(SshError::Tunnel { code: "io" }));
-        assert_eq!(tunnel["trouble"], "tunnel");
-        assert_eq!(tunnel["tunnel"], "io");
+        assert!(rejected.get("fingerprint").is_none());
 
         let unknown = line(SessionError::Ssh(SshError::HostKeyUnknown {
             host: "box".into(),
@@ -2229,12 +2201,11 @@ mod tests {
     /// **Every connect word the phones read, pinned in one file** (ov-127).
     ///
     /// `test/fixtures/connect-trouble.json` lists each `trouble` word with
-    /// what the phones must make of it, and each `tunnel` word likewise.
-    /// `RunnerTroubleTests` (AgentKit) and `TunnelWordTest` (Android) read the
-    /// same file and hold their tables to it. So a word renamed here fails
-    /// this test, and a word renamed in the fixture fails both of theirs: a
-    /// rename cannot leave all three languages green while both phones fall
-    /// back to "undiagnosed".
+    /// what the apps must make of it. `RunnerTroubleTests` (AgentKit) reads
+    /// the same file and holds its table to it. So a word renamed here fails
+    /// this test, and a word renamed in the fixture fails theirs: a rename
+    /// cannot leave both languages green while the apps fall back to
+    /// "undiagnosed".
     #[test]
     fn the_connect_words_are_the_shared_fixture() {
         use std::collections::BTreeSet;
@@ -2285,14 +2256,7 @@ mod tests {
              change the fixture, RunnerTrouble(trouble:) and Connection.Failure.of together"
         );
 
-        let tunnel: BTreeSet<String> = crate::ssh::tests::every_ssh_error()
-            .iter()
-            .filter_map(|e| match e {
-                crate::ssh::SshError::Tunnel { code } => Some(code.to_string()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(tunnel, keys("tunnel"), "the pipe's words and the fixture disagree");
+        assert!(fixture.get("tunnel").is_none(), "the tunnel's words went with the pipe (ov-1538)");
     }
 
     /// See `NOT_CONNECTED`: both phones compare against this exact text.
@@ -2640,29 +2604,8 @@ mod tests {
         assert!(matches!(destination.host_key, HostKeyPolicy::Accept));
     }
 
-    /// The Mac's route to a tunneled runner: the CLI's `runner pipe`, spawned.
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn a_runner_pipe_is_a_reach_and_nothing_else_is() {
-        let destination = parse_destination(
-            r#"{"pipe":["/x/farcooler","runner","pipe","fc-1"],"host":"cosmo","user":"me","private_key":"k","host_fingerprint":"SHA256:abc"}"#,
-        )
-        .unwrap();
-        assert!(matches!(&destination.reach, Reach::Pipe { argv } if argv[3] == "fc-1"));
-        for bad in [
-            r#"{"pipe":["/bin/sh","-c","id"],"user":"me","private_key":"k"}"#,
-            r#"{"pipe":["/x/farcooler","runner","store-runners","a"],"user":"me","private_key":"k"}"#,
-            r#"{"pipe":[],"user":"me","private_key":"k"}"#,
-            r#"{"pipe":["/usr/bin/env","runner","pipe","x"],"user":"me","private_key":"k"}"#,
-            r#"{"pipe":["relative/farcooler","runner","pipe","x"],"user":"me","private_key":"k"}"#,
-            r#"{"pipe":["/x/farcooler","runner","pipe","fc-1"],"token":"tc-x","user":"me","private_key":"k"}"#,
-        ] {
-            assert!(parse_destination(bad).is_err(), "{bad}");
-        }
-    }
-
     /// A config still carrying a tunnel token is refused by name, never
-    /// dialed some other way: not at its host, and not through a pipe.
+    /// dialed some other way, such as at its host.
     #[test]
     fn a_tunnel_token_is_refused_rather_than_dialed_another_way() {
         for config in [

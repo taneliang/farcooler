@@ -27,6 +27,13 @@ extension SshConfig {
     }
 
     /// What is inside the fence in `file` now, one ``Entry`` per `Host`.
+    ///
+    /// Except a tunneled runner's entry, which builds before ov-1538 wrote
+    /// with `ProxyCommand <cli> runner pipe <id>` in place of an address. The
+    /// tunnel and that subcommand are gone, so such an entry reaches nothing,
+    /// and read as an address it would key as `direct:user@:22` and be written
+    /// back forever under a comment that calls it one. Dropped here, it is gone
+    /// from the block on the next write.
     static func entries(in file: URL = SshConfig.path) -> [Entry] {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
         var inside = false
@@ -44,7 +51,16 @@ extension SshConfig {
             guard !found.isEmpty else { continue }
             found[found.count - 1].lines.append(raw.trimmingCharacters(in: .newlines))
         }
-        return found.map(keyed)
+        return found.filter { !isTunneled($0) }.map(keyed)
+    }
+
+    /// Whether `entry` reaches its runner through the old `runner pipe`.
+    private static func isTunneled(_ entry: Entry) -> Bool {
+        entry.lines.contains { line in
+            let words = line.split(separator: " ", omittingEmptySubsequences: true)
+            return words.first?.lowercased() == "proxycommand"
+                && words.dropFirst().joined(separator: " ").contains("runner pipe ")
+        }
     }
 
     private static func keyed(_ entry: Entry) -> Entry {

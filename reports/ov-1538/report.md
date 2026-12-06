@@ -35,6 +35,10 @@ The Go file count covers the whole tree, `reports/` included.
 | `allowlist.rs` | 5 | 4 | **0** | 0 |
 | `conn_blob`, `connBlob` | 125 | 38 | 2 | 1 |
 | node key (`node_key`, `nodeKey`, `node-key`, `nodekey`) | 914 | 134 | 73 | 16 |
+| `runner pipe` | 54 | 20 | 6 | 3 |
+| the pipe module (`pipe::`, `PipeStream`, `argv_is_a_runner_pipe`) | 19 | 6 | **0** | 0 |
+| `Reach::Pipe` | 5 | 3 | **0** | 0 |
+| the pipe's trouble (`SshError::Tunnel`, `pipeFailed`, the `"tunnel"` word) | 29 | 7 | **0** | 0 |
 
 Every remaining line is deliberate:
 
@@ -55,9 +59,15 @@ Every remaining line is deliberate:
     path.
   - `RunnerReachTests.swift`: Tailscale's own peer keys in a recorded
     `tailscale status --json`. They aren't ours.
-- **The browser's word "tunnel"** (`services/web/src/client/tunnel.ts`, the
-  `"tunnel"` trouble word) names the WebRTC link and the pipe. It has nothing to
-  do with the deleted tunnel.
+- **`runner pipe`: 6 lines.**
+  - `SshConfigEntries.swift` and its test in `JoinApplyTests.swift`: a fence
+    entry an older build wrote with `ProxyCommand <cli> runner pipe <id>` is
+    recognized and dropped on the next write (section 2).
+  - `a_remote_runner_is_reached_over_plain_ssh.rs`: the module doc saying the
+    command is gone. The test beside it asserts that `runner pipe` is no longer
+    a subcommand.
+- **The browser's word "tunnel"** (`services/web/src/client/tunnel.ts`) names
+  the WebRTC link. It has nothing to do with the deleted tunnel.
 
 ## 2. What was deleted
 
@@ -66,6 +76,7 @@ Every remaining line is deliberate:
 | `crates/tailcat` (Rust and Go) | 5,394 lines |
 | Go, everywhere (`crates/tailcat/go`, two Go TURN test servers, the ov-1502 spike's) | 4,012 lines in 16 files |
 | Whole diff | 282 files, +2,478 / −21,547 (net −19,069) |
+| The client's runner pipe (review round 1) | 17 files, +84 / −432 (net −348): `pipe.rs` alone is 215 |
 
 By language: Rust +1,729/−9,612, Swift +368/−5,249, Go −3,589 (plus `go.mod` and
 `go.sum`), workflow YAML +15/−437, shell +22/−707, Python +36/−210 and
@@ -96,6 +107,13 @@ Deleted:
     refused with "pair it again"
   - the node key in device certificates. The signed statement keeps its fixed
     `node none` line, which the relay checks byte for byte.
+  - the runner pipe, the Mac's `ProxyCommand` route, which nothing could reach
+    once the Mac app's tunnel route went: `pipe.rs` and its SIGPIPE test,
+    `Reach::Pipe`, the `pipe` config key, and `SshError::Tunnel` with its
+    `tunnel` trouble word, which only the pipe raised. AgentKit's
+    `RunnerTrouble.pipeFailed` and the fixture's `tunnel` entries went with it.
+    The `pipe` key gets no refusal of its own, unlike `token`: the Mac app
+    and the core ship in one bundle, and no app built on this core sends it.
 - **The CLI:** `runner mint-node-key`, `runner store-node-key` and the tunnel
   helper in the Linux archive.
 - **The web client:**
@@ -109,6 +127,12 @@ Deleted:
   - the "Connecting through Tailcat failed" alternative-route prompt
   - the `~/.config/farcooler/<channel>/bin/farcooler` link the tunnel's
     `ProxyCommand` named. Hooks run the `~/.local/bin` links and never used it.
+  - a tunneled runner's entry in Far Cooler's `~/.ssh/config` block. An older
+    build wrote it with a `ProxyCommand ... runner pipe <id>` line and no
+    address. Read as an address, it keyed as `direct:user@:22` and was
+    re-rendered on every write as "a runner reached at its address". Now
+    `SshConfig.entries` drops it, so the next write leaves it out
+    (`aTunneledEntryAnOlderBuildWroteIsDroppedOnTheNextWrite`).
 - **Docs:** the 2026-08-31 spike findings, and the tunnel sections of
   `releasing.md`, `runners.md`, `farcooler-design.md` and `CONTRIBUTING.md`.
   `runners.md` and the design doc now describe the WebRTC path.

@@ -40,7 +40,6 @@ struct RunnerTroubleTests {
     private static let kinds: [String: RunnerTrouble] = [
         "key_rejected": .keyRejected, "host_key_changed": .hostKeyChanged,
         "unreachable": .unreachable, "daemon_missing": .daemonMissing, "other": .other,
-        "tunnel": .pipeFailed,
     ]
 
     /// Every word in the fixture means here what the fixture says it means.
@@ -85,20 +84,6 @@ struct RunnerTroubleTests {
                 == nil)
     }
 
-    /// **The rule, stated as a test.** A pipe that never opened may not put the
-    /// core's text on screen, and no sentence it draws may contain the core's
-    /// log line.
-    @Test func aPipeFailurePutsNoMachineWordOnAScreen() {
-        let kind = RunnerTrouble.pipeFailed
-        let message = "cannot open the tunnel: io"
-        #expect(!kind.showsTheRunnersOwnWords, "it would print the core's own words in a box")
-        for line in [kind.headline(unaddressed), kind.detail(message: message, words: unaddressed)] {
-            #expect(!line.contains("cannot open"), "the core's log line: \(line)")
-        }
-        #expect(kind.detail(message: message, words: unaddressed).hasSuffix("."), "not a sentence")
-        #expect(kind.headline(unaddressed) == "Can’t Reach the spare room")
-    }
-
     // MARK: - Retrying, and not
 
     /// A failure that needs a person is never dialed again on a schedule; one
@@ -115,7 +100,7 @@ struct RunnerTroubleTests {
         }
         #expect(RunnerTrouble.daemonMissing.retry == .afterAWhile)
         for kind: RunnerTrouble in [
-            .unreachable, .stopped, .other, .pipeFailed,
+            .unreachable, .stopped, .other,
         ] {
             #expect(kind.retry == .onTheBackoff, "\(kind) should be chased on the backoff")
         }
@@ -136,7 +121,6 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.noIdentity.nextMove == .tryAgain)
         #expect(RunnerTrouble.stopped.nextMove == .tryAgain)
         #expect(RunnerTrouble.other.nextMove == .tryAgain)
-        #expect(RunnerTrouble.pipeFailed.nextMove == .tryAgain)
     }
 
     /// A key the runner has never seen is not fixed by dialing again.
@@ -151,7 +135,7 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.keyRejected.worthRetryingAsAlternative)
         for kind: RunnerTrouble in [
             .hostKeyChanged, .keyNotTrusted, .unreachable, .daemonMissing, .noIdentity,
-            .stopped, .other, .pipeFailed,
+            .stopped, .other,
         ] {
             #expect(!kind.worthRetryingAsAlternative, "\(kind) should not offer retry twice")
         }
@@ -164,7 +148,7 @@ struct RunnerTroubleTests {
         #expect(!RunnerTrouble.noIdentity.offersEditingTheRunner)
         for kind: RunnerTrouble in [
             .keyRejected, .hostKeyChanged, .unreachable, .daemonMissing,
-            .keyNotTrusted, .stopped, .other, .pipeFailed,
+            .keyNotTrusted, .stopped, .other,
         ] {
             #expect(kind.offersEditingTheRunner, "\(kind) should offer the editor")
         }
@@ -187,7 +171,7 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.hostKeyChanged.isAlarming)
         for kind: RunnerTrouble in [
             .keyRejected, .unreachable, .daemonMissing, .noIdentity,
-            .keyNotTrusted, .stopped, .other, .pipeFailed,
+            .keyNotTrusted, .stopped, .other,
         ] {
             #expect(!kind.isAlarming, "\(kind) should not be painted as alarming")
         }
@@ -200,7 +184,7 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.other.showsTheRunnersOwnWords)
         for kind: RunnerTrouble in [
             .keyRejected, .hostKeyChanged, .unreachable, .daemonMissing, .noIdentity,
-            .keyNotTrusted, .stopped, .pipeFailed,
+            .keyNotTrusted, .stopped,
         ] {
             #expect(!kind.showsTheRunnersOwnWords, "\(kind) has a diagnosis of its own")
         }
@@ -282,7 +266,6 @@ struct RunnerTroubleTests {
         #expect(RunnerTrouble.unreachable.symbol == "network.slash")
         #expect(RunnerTrouble.daemonMissing.symbol == "square.and.arrow.down")
         #expect(RunnerTrouble.stopped.symbol == "clock")
-        #expect(RunnerTrouble.pipeFailed.symbol == "network.slash")
         #expect(RunnerTrouble.other.symbol == "exclamationmark.triangle")
     }
 }

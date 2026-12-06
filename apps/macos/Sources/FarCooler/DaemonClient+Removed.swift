@@ -150,9 +150,10 @@ extension DaemonClient {
             DispatchQueue.global().asyncAfter(deadline: .now() + deadline, execute: kill)
             ssh.waitUntilExit()
             kill.cancel()
-            // Drained without waiting for every writer to close: a
-            // ProxyCommand ssh started may still hold the pipe. `-v` writes a
-            // few kilobytes, well inside a pipe's buffer.
+            // Drained without waiting for every writer to close: a child
+            // the owner's own `~/.ssh/config` had ssh start (a ProxyJump, say)
+            // may outlive it and still hold the pipe. `-v` writes a few
+            // kilobytes, well inside a pipe's buffer.
             let stderr = String(decoding: drain(err.fileHandleForReading.fileDescriptor), as: UTF8.self)
             let killed = ssh.terminationReason == .uncaughtSignal && ssh.terminationStatus == SIGKILL
             return ProbeRun(stderr: stderr, killed: killed)

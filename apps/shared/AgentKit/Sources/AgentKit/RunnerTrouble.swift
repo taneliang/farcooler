@@ -60,10 +60,6 @@ enum RunnerTrouble: Equatable {
     /// The user stopped waiting. Also not a fault, and it must not be
     /// headlined as one.
     case stopped
-    /// The core's pipe to the runner never opened: `SshError::Tunnel`, whose
-    /// word is `tunnel`. Its own kind rather than ``other`` so the core's log
-    /// line never reaches a screen.
-    case pipeFailed
     /// A runner that let this device in before refused its key, fewer than
     /// ``KeyRefusals/settlesAfter`` dials in a row (ov-818). Possibly
     /// passing, so it's dialed again on the backoff. Never raised by the
@@ -119,7 +115,6 @@ enum RunnerTrouble: Equatable {
         case "host_key_changed": self = .hostKeyChanged
         case "unreachable": self = .unreachable
         case "daemon_missing": self = .daemonMissing
-        case "tunnel": self = .pipeFailed
         default: self = .other
         }
     }
@@ -151,7 +146,7 @@ enum RunnerTrouble: Equatable {
     /// device reads as the release (ov-820).
     var meansTheRunnerIsGone: Bool {
         switch self {
-        case .keyRejected, .unreachable, .pipeFailed, .refusedThisTime, .accessRemoved, .other: return true
+        case .keyRejected, .unreachable, .refusedThisTime, .accessRemoved, .other: return true
         case .hostKeyChanged, .daemonMissing, .noIdentity, .keyNotTrusted, .stopped: return false
         }
     }
@@ -256,9 +251,7 @@ enum RunnerTrouble: Equatable {
         // this device to authorize. Checking is what notices being added back
         // before the slow schedule would.
         case .accessRemoved: return .checkAgain
-        // Including a pipe that did not open: the pipe's version of a runner
-        // nobody could reach, and dialing again is what fixes one asleep.
-        case .unreachable, .daemonMissing, .noIdentity, .stopped, .other, .pipeFailed, .refusedThisTime:
+        case .unreachable, .daemonMissing, .noIdentity, .stopped, .other, .refusedThisTime:
             return .tryAgain
         }
     }
@@ -293,7 +286,7 @@ enum RunnerTrouble: Equatable {
             return .afterAWhile
         // A runner that let this device in before: a refusal can pass, so it
         // isn't ``keyRejected``'s `never` until it has held (ov-818).
-        case .unreachable, .stopped, .other, .pipeFailed, .refusedThisTime:
+        case .unreachable, .stopped, .other, .refusedThisTime:
             return .onTheBackoff
         }
     }
@@ -306,7 +299,7 @@ enum RunnerTrouble: Equatable {
         case .keyRejected: return true
         case .hostKeyChanged, .keyNotTrusted: return false
         case .unreachable, .daemonMissing, .noIdentity, .stopped, .other,
-            .pipeFailed, .refusedThisTime, .accessRemoved:
+            .refusedThisTime, .accessRemoved:
             return false
         }
     }
@@ -354,7 +347,6 @@ enum RunnerTrouble: Equatable {
         case .unreachable: return "network.slash"
         case .daemonMissing: return "square.and.arrow.down"
         case .stopped: return "clock"
-        case .pipeFailed: return "network.slash"
         case .other: return "exclamationmark.triangle"
         }
     }
@@ -388,9 +380,6 @@ enum RunnerTrouble: Equatable {
         case .noIdentity: return "This Device Has No Key"
         case .keyNotTrusted: return "Key Not Trusted"
         case .stopped: return "Stopped Waiting"
-        // Named the same way ``unreachable`` names it, because it is the same
-        // fact about the same runner: nothing answered.
-        case .pipeFailed: return "Can’t Reach \(words.name)"
         case .refusedThisTime: return "Key Not Accepted"
         case .accessRemoved: return RunnerPeople.noAccessTitle
         case .other: return "Can’t Connect"
@@ -424,10 +413,6 @@ enum RunnerTrouble: Equatable {
                 + "or the address may be wrong."
         case .daemonMissing:
             return "SSH connected, but the Far Cooler daemon didn’t answer. Install it there."
-        // Never `message`: that is the core's log line, and this kind exists
-        // to keep it off a screen. No cause named, for ``other``'s reason.
-        case .pipeFailed:
-            return "The connection to it didn’t open."
         case .refusedThisTime:
             return "\(words.reachDetail) refused this device’s key, though it let it in before."
         case .accessRemoved:

@@ -123,7 +123,6 @@ struct KeyRefusalsTests {
         var refusals = KeyRefusals(admitted: true)
         _ = RunnerTrouble.keyRejected.reading(&refusals)
         #expect(RunnerTrouble.unreachable.reading(&refusals) == .unreachable)
-        #expect(RunnerTrouble.pipeFailed.reading(&refusals) == .pipeFailed)
         #expect(refusals.refusals == 1)
     }
 
@@ -137,7 +136,7 @@ struct KeyRefusalsTests {
         var refusals = KeyRefusals.remembered("studio", in: defaults)
         refusals.letIn("studio", in: defaults)
         refusals.release("studio", in: defaults)
-        for gone in [RunnerTrouble.pipeFailed, .unreachable, .keyRejected, .other] {
+        for gone in [RunnerTrouble.unreachable, .keyRejected, .other] {
             let kind = gone.reading(&refusals)
             #expect(kind == .accessRemoved, "\(gone)")
             #expect(kind.retry == .afterAWhile)
