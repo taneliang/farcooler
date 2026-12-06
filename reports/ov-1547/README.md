@@ -10,17 +10,17 @@ This follows the approved plan in [ov-1489](../ov-1489/README.md) and the remova
 
 | | Files | Lines removed | Lines added |
 | --- | ---: | ---: | ---: |
-| `apps/macos`, `apps/shared` | 1,150 deleted | 223,517 | 0 |
-| `scripts/` (38 deleted, 24 edited) | 62 | 6,003 | 253 |
-| `.github/workflows` | 6 edited | 1,103 | 61 |
+| `apps/macos`, `apps/shared` | 1,144 deleted | 219,679 | 0 |
+| `scripts/` (37 deleted, 22 edited) | 59 | 5,852 | 262 |
+| `.github/workflows` | 6 edited | 1,068 | 59 |
 | `test/fixtures` (31 deleted, 8 edited) | 39 | 11,579 | 17 |
-| `crates/` (the `app` command, engine Swift floors, comments, product text) | 2 deleted, 29 edited | 1,354 | 123 |
-| Docs, READMEs, service comments, this report | 1 deleted, 16 edited | 1,109 | 604 |
-| **Total** | **1,222 deleted, 83 edited** | **244,665** | **1,058** |
+| `crates/` (the `app` command, engine Swift floors, comments, product text) | 2 deleted, 29 edited | 1,362 | 130 |
+| Docs, READMEs, service comments, this report | 1 deleted, 19 edited, 1 added | 1,104 | 621 |
+| **Total** | **1,215 deleted, 84 edited, 1 added** | **240,644** | **1,089** |
 
-Counted with `git diff --numstat origin/main HEAD` after the Dec 6 rebase onto `4fe3cc216`. Four of the deleted files are binary (images in `apps/`) and aren't in the line counts. The commit's `git show --shortstat` gives the exact total.
+Counted with `git diff --numstat 2c7bb1868 HEAD`, the branch's base on main after the Dec 6 rebase. Four of the deleted files are binary (images in `apps/`) and aren't in the line counts. `apps/` includes the 14 Swift test files ov-1538 added on Dec 5, which the rebase first left behind (review round 2); `git ls-tree -r HEAD apps` now prints nothing. The floor files those tests fed (`apps/macos/test-floor.txt`, `apps/shared/AgentKit/test-floor.txt`) were already gone, and nothing else ov-1538 added served only the Mac app. The commit's `git show --shortstat` gives the exact total.
 
-### Deleted scripts
+## Deleted scripts
 
 These are the app's build, signing and update scripts, its capture and lint tools, and the Swift test guards: `appcast.py`, `appcast-test.sh`, `icon-label.swift`, `icon-test.sh`, `sparkle-key-test.sh`, `sparkle-public-key.swift`, `workos-client-id.sh`, `workos-test.sh`, `mac-capture.sh`, `mac-capture-stop-test.sh`, `capture-contrast-check.sh`, `capture-duplicates.sh`, `capture-duplicates-test.sh`, `capture-duplicates-allow.txt`, `capture-window-lint.py`, `capture-window-allow.txt`, `stage-demo.sh`, `stage-demo-transcript.py`, `macos-bundle-native-test.py`, `macos-entitlements-test.sh`, `macos-test-partitions.py`, `macos-test-wrapper-test.sh`, `swift-build-cache.py`, `swift-test-guard.sh`, `swift-test-guard-test.sh`, `test-floor-check.py`, `wait-for-unlock`, `wait-for-unlock-test.sh`, `runner-upgrade-e2e.py`, `charter-intercept-lint.py`, `fresh-script-lint.py`, `pixel-scale-lint.py`, `runloop-spin-lint.py`, `test-window-lint.py`, `swallow-lint.py`, `swallow-lint-allow.txt`, `visual-tokens-lint.py`, `capability-names.py`.
 
