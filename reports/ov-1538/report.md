@@ -3,7 +3,8 @@
 The last ticket of the WebRTC cutover (`reports/ov-1502/report.md`, section 5).
 Browsers reach runners over a WebRTC data channel (ov-1534 to ov-1537), so the
 Go tunnel, its build scripts, its CI jobs and the node keys it admitted by are
-gone. Base: `a9b81ce3d`, rebased onto `ead2129d2`; counts rerun there, unchanged.
+gone. Base: `a9b81ce3d`, rebased onto `ead2129d2`, `13fc96f95` and now
+`4fe3cc216`; the before counts below are rerun on `4fe3cc216`.
 
 The owner put deletion first on Dec 5. Landing waits for ov-1657 (the runner's
 refusals on the real path), and the orchestrator holds the ticket there.
@@ -27,12 +28,13 @@ The Go file count covers the whole tree, `reports/` included.
 | Pattern | Before (lines) | Before (files) | After (lines) | After (files) |
 | --- | ---: | ---: | ---: | ---: |
 | Go source files (`.go`, `go.mod`, `go.sum`) | 16 files | | **0** | |
-| `tailcat`, any case | 895 | 134 | **0** | 0 |
+| `tailcat`, any case | 892 | 134 | **0** | 0 |
 | DERP (`derp`, `derper`, `derp_map`, `derp-hosts`) | 314 | 44 | **0** | 0 |
-| `FARCOOLER_DERP_MAP` | 23 | 8 | **0** | 0 |
-| `actions/setup-go` | 15 | 7 | **0** | 0 |
+| `FARCOOLER_DERP_MAP` | 23 | 9 | **0** | 0 |
+| `actions/setup-go` | 13 | 7 | **0** | 0 |
 | `go build` / `go mod` in scripts (`scripts/`, `.github/`) | 17 | 7 | 2 | 1 |
 | `tunnel-e2e`, `tunnel-smoke`, `tunnel-helper` | 58 | 25 | **0** | 0 |
+| the helper binary (`farcooler-tunnel`, `tunnel_binary`) | 51 | 18 | **0** | 0 |
 | `allowlist.rs` | 5 | 4 | **0** | 0 |
 | `conn_blob`, `connBlob` | 125 | 38 | 2 | 1 |
 | node key (`node_key`, `nodeKey`, `node-key`, `nodekey`) | 914 | 134 | 73 | 16 |
@@ -86,12 +88,12 @@ Every remaining line is deliberate:
 | --- | --- |
 | `crates/tailcat` (Rust and Go) | 5,394 lines |
 | Go, everywhere (`crates/tailcat/go`, two Go TURN test servers, the ov-1502 spike's) | 4,012 lines in 16 files |
-| Whole diff (`2959135ad..a4e4eb6e5`) | 302 files, +3,775 / −21,901 (net −18,126). The +3,775 includes 1,052 lines of new Swift tests (section 6) |
+| Whole diff (`4fe3cc216..` this branch) | 306 files, +3,827 / −21,897 (net −18,070). The +3,827 includes 1,052 lines of new Swift tests (section 6) |
 | The client's runner pipe (review round 1) | 18 files, +85 / −440 (net −355), `reports/` left out; `pipe.rs` alone is 215 |
 
-By language, same range: Rust +1,714/−9,951, Swift +1,431/−5,251 (1,052 of
+By language, same range: Rust +1,716/−9,955, Swift +1,431/−5,251 (1,052 of
 the added lines are the new tests in section 6), Go −3,589 (plus `go.mod` and
-`go.sum`), workflow YAML +15/−437, shell +48/−709, Python +36/−209 and
+`go.sum`), workflow YAML +15/−421, shell +55/−717, Python +36/−209 and
 Markdown +35/−748 (this report left out).
 
 Deleted:
@@ -127,7 +129,19 @@ Deleted:
     The `pipe` key gets no refusal of its own, unlike `token`: the Mac app
     and the core ship in one bundle, and no app built on this core sends it.
 - **The CLI:** `runner mint-node-key`, `runner store-node-key` and the tunnel
-  helper in the Linux archive.
+  helper in the Linux archive. The standalone Linux runner that landed in
+  ov-1659 carried `farcooler-tunnel` as a fourth required binary; it is gone
+  from `standalone_linux.rs`, `install-linux-runner.sh`,
+  `package-linux-runner.sh` and their two tests. It never had a link in
+  `~/.local/bin`; older release directories keep their copy, and nothing runs it.
+  **One-time cost:** a Linux runner installed from an ov-1659 build updates
+  with that build's own installer, which asks the archive for
+  `farcooler-tunnel` by name, so its `tar -x` fails on the first archive
+  without it and the update stops. Rerunning the current installer
+  once fixes it. ov-1659 landed on Dec 6, hours before this rebase, so few
+  runners can carry that installer. Shipping a placeholder binary to spare
+  them would keep a tunnel name in every archive, which the acceptance rules
+  out.
 - **The web client:**
   - `crates/web/src/nodekey.rs`
   - the node key in the browser's stored device and the sealed copy: an old

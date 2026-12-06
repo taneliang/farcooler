@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SEED = base64.b64encode(bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
 PUBLIC = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 LINUX = ("x86_64-linux", "aarch64-linux")
-BINARIES = ("farcooler", "farcoolerd", "farcooler-lfs-filter", "farcooler-tunnel")
+BINARIES = ("farcooler", "farcoolerd", "farcooler-lfs-filter")
 SIGNATURE_START = b"-----BEGIN SSH SIGNATURE-----\n"
 
 
@@ -82,7 +82,7 @@ def exercise(temp):
     assert cmd.returncode != 0 and "aarch64-linux" in cmd.stderr, cmd
     tarball(linux, "aarch64-linux", BINARIES[:-1])
     cmd = run("partial")
-    assert cmd.returncode != 0 and "farcooler-tunnel" in cmd.stderr, cmd
+    assert cmd.returncode != 0 and "farcooler-lfs-filter" in cmd.stderr, cmd
     assert not (temp / "partial/latest").exists(), cmd
     tarball(linux, "aarch64-linux")
 

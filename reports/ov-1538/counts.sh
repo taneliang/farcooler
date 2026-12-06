@@ -22,3 +22,4 @@ cnt 'tunnel trouble (SshError::Tunnel, pipeFailed, "tunnel" word)' -E -e 'SshErr
 gs() { local mode=$1; shift; if [ "$rev" = WORKTREE ]; then git grep -I --untracked $mode "$@" -- scripts .github "${EX[@]}"; else git grep -I $mode "$@" "$rev" -- scripts .github "${EX[@]}"; fi; }
 GO_CMD='(^|[[:space:](;&|])go (build|mod|get|vet|test)( |$)'
 printf '| %s | %s | %s |\n' 'go build / go mod in scripts (scripts/, .github/)' "$(gs -c -E -e "$GO_CMD" | awk -F: '{s+=$NF} END{print s+0}')" "$(gs -l -E -e "$GO_CMD" | wc -l | tr -d ' ')"
+cnt 'farcooler-tunnel, tunnel_binary' -E -e 'farcooler-tunnel|tunnel_binary'

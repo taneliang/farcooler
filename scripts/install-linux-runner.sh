@@ -128,9 +128,9 @@ fi
 mkdir "$stage/payload"
 # The archive linux-binaries.yml makes: one directory named for the platform.
 tar -xzf "$stage/runner.tar.gz" -C "$stage/payload" "$platform/farcooler" "$platform/farcoolerd" \
-    "$platform/farcooler-lfs-filter" "$platform/farcooler-tunnel"
+    "$platform/farcooler-lfs-filter"
 payload="$stage/payload/$platform"
-for binary in farcooler farcoolerd farcooler-lfs-filter farcooler-tunnel; do
+for binary in farcooler farcoolerd farcooler-lfs-filter; do
     if [[ ! -f "$payload/$binary" || -L "$payload/$binary" ]]; then
         echo "The canary runner archive has no $binary." >&2
         exit 1

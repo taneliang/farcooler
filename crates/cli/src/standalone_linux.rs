@@ -23,15 +23,13 @@ use crate::standalone_shared::{POLL, atomic_link, drain, publish_links, release_
 
 const CLI: &str = "farcooler-canary";
 const DAEMON: &str = "farcoolerd-canary";
-const TUNNEL: &str = "farcooler-tunnel-canary";
 const LFS_FILTER: &str = "farcooler-lfs-filter";
 const INSTALLER: &str = "install-linux-runner.sh";
 /// Each build carries the installer it was built with, as the Mac archive does; the Linux archive has none of its
 /// own, so the CLI writes this copy into the release.
 const INSTALLER_TEXT: &str = include_str!("../../../scripts/install-linux-runner.sh");
 /// The archive's names (cargo's) and the names each takes in a release (this channel's).
-const PAYLOAD: [(&str, &str); 4] =
-    [("farcooler", CLI), ("farcoolerd", DAEMON), ("farcooler-tunnel", TUNNEL), ("farcooler-lfs-filter", LFS_FILTER)];
+const PAYLOAD: [(&str, &str); 3] = [("farcooler", CLI), ("farcoolerd", DAEMON), ("farcooler-lfs-filter", LFS_FILTER)];
 /// How long a new build has to answer as the unit.
 const START_WAIT: Duration = Duration::from_secs(30);
 
@@ -359,7 +357,7 @@ mod tests {
     fn a_release_takes_this_channels_names() {
         let names: Vec<&str> = PAYLOAD.iter().map(|(_, to)| *to).collect();
         assert_eq!(names, [
-            Channel::Canary.cli_binary_name(), Channel::Canary.daemon_binary_name(), Channel::Canary.tunnel_binary_name(),
+            Channel::Canary.cli_binary_name(), Channel::Canary.daemon_binary_name(),
             "farcooler-lfs-filter",
         ]);
     }

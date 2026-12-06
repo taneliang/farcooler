@@ -28,7 +28,7 @@ for slug in x86_64-linux aarch64-linux; do
         exit 1
     fi
     listing="$(tar -tzf "${found[0]}")"
-    for binary in farcooler farcoolerd farcooler-lfs-filter farcooler-tunnel; do
+    for binary in farcooler farcoolerd farcooler-lfs-filter; do
         if ! grep -qx "$slug/$binary" <<< "$listing"; then
             echo "The $slug archive has no $binary." >&2
             exit 1

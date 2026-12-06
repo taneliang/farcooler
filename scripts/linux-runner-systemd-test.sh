@@ -4,10 +4,10 @@
 #
 #   scripts/linux-runner-systemd-test.sh BIN_DIR
 #
-# BIN_DIR holds a canary-channel farcooler, farcoolerd and farcooler-lfs-filter
-# (and farcooler-tunnel, or a stand-in is used). Needs passwordless sudo, and
-# changes the machine: it adds the account `fcrunner`. Run it on a CI runner or
-# a scratch VM, never on a computer someone uses.
+# BIN_DIR holds a canary-channel farcooler, farcoolerd and farcooler-lfs-filter.
+# Needs passwordless sudo, and changes the machine: it adds the account
+# `fcrunner`. Run it on a CI runner or a scratch VM, never on a computer someone
+# uses.
 #
 # The feed is a fixture: the shipped installer with its pinned key, feed URL and
 # protocol swapped for a test signer's and a file:// copy, the way
@@ -77,8 +77,6 @@ publish() {
     mkdir -p "$pkg/$platform"
     cp "$bin/farcooler" "$bin/farcooler-lfs-filter" "$pkg/$platform/"
     cp "$daemon" "$pkg/$platform/farcoolerd"
-    if [[ -x "$bin/farcooler-tunnel" ]]; then cp "$bin/farcooler-tunnel" "$pkg/$platform/"
-    else printf '#!/bin/sh\nexit 1\n' > "$pkg/$platform/farcooler-tunnel"; chmod 755 "$pkg/$platform/farcooler-tunnel"; fi
     tar -czf "$pkg/runner.tar.gz" -C "$pkg" "$platform"
     local sum; sum="$(sha256sum "$pkg/runner.tar.gz" | cut -d' ' -f1)"
     cp "$pkg/runner.tar.gz" "$work/feed/$platform/$build-$sum.tar.gz"
