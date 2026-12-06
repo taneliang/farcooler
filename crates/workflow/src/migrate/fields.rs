@@ -71,4 +71,5 @@ pub const ITEM_FIELDS: &[(&str, Decision)] = &[
     ("queue_hold", Decision::Dropped("the new pipeline scheduler checks landing readiness itself")),
     ("group_failure", Decision::Mapped("coding data failure on the batch")),
     ("landed", Decision::Mapped("coding data pushed of the archived token")),
+    ("passes", Decision::Dropped("it only spares a person a second ask for a candidate they passed; the legacy log keeps each verdict")),
 ];

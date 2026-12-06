@@ -64,6 +64,7 @@ fn every_field_set() -> Value {
             "failure": null, "evidence": null, "groups": [], "members": [], "retries": 0, "allowed": [] } },
         "queue_hold": { "reason": "held", "since_ms": 5, "notified": false },
         "hook_calls": { "p": 1 }, "hook_refused": "no", "group_failure": { "job": "j", "firstLine": "l" }, "landed": "c", "landing_ci": { "Green": { "observed_ms": 1 } },
+        "passes": { "approve": { "principal": "owner", "revision": 1, "evidence": evidence, "returned": "join: why" } },
     });
     for (k, x) in set.as_object().unwrap().iter().chain(more.as_object().unwrap()) { v[k] = x.clone(); }
     v

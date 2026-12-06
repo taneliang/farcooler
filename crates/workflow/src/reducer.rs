@@ -15,7 +15,7 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
-        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(),
+        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(),
     }
 }
 #[path = "model_reducer.rs"]
@@ -358,6 +358,15 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             iteration: item.iteration, reason: reason.clone(),
                         })
                     } else { None };
+                    // A person's own pass is kept, so the same candidate back at this step is not asked for again (ov-1678).
+                    if let StageKind::Review(Reviewer::Person(person)) = &item.definition.stages[item.stage].kind {
+                        let step = item.definition.stages[item.stage].id.clone();
+                        if *passed {
+                            let pass = PersonPass { principal: person.clone(), revision: input.expected_revision,
+                                evidence: evidence.clone(), returned: None };
+                            item.passes.insert(step, pass);
+                        } else { item.passes.remove(&step); }
+                    }
                     finish(&mut item, id, input, *passed, evidence, reason.as_deref(),
                         Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
                     // The verdict's brief survives a terminal rejection. History counts send-backs taken.
@@ -825,7 +834,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
-                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new() });
+                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new() });
                             gid
                         }
                     };
@@ -1060,7 +1069,16 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 // Returned or ended for another reason than a conflict: no front place, no free send-back.
                 ticket.clear_fold_return();
                 if let Some(brief) = &gate_brief { ticket.brief = Some(brief.clone()); }
+                let join = ticket.stage;
                 route(&mut ticket, &member.item, input, label, None, Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
+                // Back to an earlier step, maybe one a person passed: the card says which group sent it, and why (ov-1678).
+                if ticket.phase != Phase::Failed && ticket.stage < join {
+                    let ended = group_reason.as_ref().map_or_else(|| format!("ended {label}"), |reason| format!("failed at {reason}"));
+                    let stop = if ended.ends_with('.') { "" } else { "." };
+                    let cause = format!("Landing group {gid} {ended}{stop} The ticket went back to {}.",
+                        ticket.definition.stages[ticket.stage].id);
+                    ticket.reason = Some(format_reason(&ticket.definition.stages[join].id, &cause, None));
+                }
                 if ticket.phase == Phase::Done && inherited.is_some() {
                     ticket.landing_ci = inherited.clone();
                     ticket.landed = group_pushed.clone();
@@ -1110,6 +1128,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
     }
     // A group result can fail a member at its join, after the first failure pass.
     hook_reducer::failed(state, &mut next, input, &mut effects);
+    note_returns(state, &mut next);
     // A hold belongs to one waiting candidate and ends when it leaves that join.
     for (id, item) in &mut next.items {
         if item.phase != Phase::WaitingJoin || state.items.get(id).is_some_and(|old|
@@ -1218,12 +1237,71 @@ fn launch(item: &mut Item, id: &str, input: &Input, effects: &mut Vec<Effect>) -
         // Waits, holding nothing, for the orchestrator to queue it.
         item.phase = Phase::WaitingJoin;
     } else if matches!(kind, StageKind::Review(Reviewer::Person(_) | Reviewer::Orchestrator(_))) {
+        if let Some(pass) = carried_pass(item) {
+            // The person already passed this very candidate here: their pass, not anyone else's word, moves it on.
+            let mut spawn = Vec::new();
+            return finish(item, id, input, true, &pass.evidence, None, Out { room: false, effects, spawn: &mut spawn });
+        }
         item.phase = Phase::WaitingReview;
     } else {
         item.phase = Phase::Running;
         emit(item, id, input, EffectKind::Execute(kind), effects);
     }
     Ok(())
+}
+/// A person review step the run is entering again (ov-1678). The pass its person gave last time carries forward
+/// when nothing it judged has changed: the same person, candidate and policy. Either way the card says why: that
+/// the pass carried, or why the person is asked again. A group's steps are never person steps, so tickets only.
+fn carried_pass(item: &mut Item) -> Option<PersonPass> {
+    let stage = &item.definition.stages[item.stage];
+    let StageKind::Review(Reviewer::Person(person)) = &stage.kind else { return None };
+    if item.group_of.is_some() { return None; }
+    let pass = item.passes.get(&stage.id)?.clone();
+    let came_back = pass.returned.as_deref().map_or(String::new(), |why| format!(" It came back because: {why}"));
+    let cause = if &pass.principal != person {
+        format!("Asked again: {} passed this step, and it now asks {person}.", pass.principal)
+    } else if item.candidate.as_ref() != Some(&pass.evidence.candidate) {
+        format!("Asked again: {person} passed {} at revision {}, and the candidate is now {}.", pass.evidence.candidate,
+            pass.revision, item.candidate.as_deref().unwrap_or("none"))
+    } else if pass.evidence.policy_pin != item.policy_pin {
+        format!("Asked again: {person} passed {} at revision {}, and the workflow's policy has changed since.",
+            pass.evidence.candidate, pass.revision)
+    } else {
+        item.reason = Some(format_reason(&stage.id, &format!("{person} passed {} at revision {}, and the candidate is unchanged, \
+            so that pass carries forward.{came_back}", pass.evidence.candidate, pass.revision), None));
+        return Some(pass);
+    };
+    item.reason = Some(format_reason(&stage.id, &format!("{cause}{came_back}"), None));
+    None
+}
+/// Whatever takes a run back to before a step its person passed is why that step will be met again (ov-1678).
+/// A ticket that leaves its landing join for an earlier step says so on its card.
+fn note_returns(state: &State, next: &mut State) {
+    for (id, item) in next.items.iter_mut().filter(|(_, i)| i.group_of.is_none()) {
+        let Some(old) = state.items.get(id) else { continue };
+        if item.stage >= old.stage || old.pin != item.pin || old.stage >= old.definition.stages.len() { continue; }
+        let from = &old.definition.stages[old.stage].id;
+        let to = &item.definition.stages[item.stage].id;
+        let left_join = matches!(old.phase, Phase::Joined | Phase::WaitingJoin);
+        if left_join && (item.reason.is_none() || item.reason == old.reason) && item.phase != Phase::Failed {
+            let why = item.brief.as_deref().map_or(String::new(), |brief| format!(" {brief}"));
+            item.reason = Some(format_reason(from, &format!("The ticket went back to {to}.{why}"), None));
+        }
+        let why = item.reason.clone().filter(|r| Some(r) != old.reason.as_ref())
+            .or_else(|| item.sent_back.last().filter(|_| item.sent_back.len() > old.sent_back.len()).map(|s| format_reason(&s.from, &s.reason, None)))
+            .unwrap_or_else(|| format!("{from}: The run went back to {to}."));
+        let why = bounded(&why, MAX_RETURN_REASON_BYTES);
+        let crossed: Vec<String> = item.definition.stages[item.stage..=old.stage].iter().map(|s| s.id.clone()).collect();
+        for (step, pass) in item.passes.iter_mut() {
+            if crossed.contains(step) { pass.returned = Some(why.clone()); }
+        }
+    }
+}
+fn bounded(text: &str, limit: usize) -> String {
+    if text.len() <= limit { return text.to_owned(); }
+    let mut end = limit - 3;
+    while !text.is_char_boundary(end) { end -= 1; }
+    format!("{}...", &text[..end])
 }
 pub(crate) fn emit(item: &mut Item, id: &str, input: &Input, kind: EffectKind, effects: &mut Vec<Effect>) {
     let effect_id = digest(&("effect/v1", &input.workspace, &input.id, effects.len()));

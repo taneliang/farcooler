@@ -24,7 +24,7 @@ impl Migration<'_> {
             attempt: _, fence: _, phase, run: _, pending: _, candidate: _, last_evidence: _, stopping: _, rework_history: _,
             back_edges: _, retries: _, refused_launch: _, members, group_of, pushed, handed, since_ms: _, grouped_in: _, wait_since: _, models: _, moved: _, resume_after_stop, held_from, startup_relaunched,
             tree: _, sent_back: _, fold_returned: _, brief: _, follows, followers, cancel_reason: _, closed: _, failure: _, ci_reruns: _,
-            ci_retry: _, deciding, hook_calls: _, hook_refused, queue_hold: _, group_failure: _, landed: _, restart: _, reuse_checkout, carried_progress: _, history: _, reason: _, landing_ci: _, stopped_from: _ } = item;
+            ci_retry: _, deciding, hook_calls: _, hook_refused, queue_hold: _, group_failure: _, landed: _, restart: _, reuse_checkout, carried_progress: _, history: _, reason: _, landing_ci: _, stopped_from: _, passes: _ } = item;
         let before = self.refused.len();
         if *reuse_checkout { self.refuse(id, "it still needs to reuse its checkout after a workflow publication"); }
         if *resume_after_stop { self.refuse(id, "a step it is starting over is still stopping"); }

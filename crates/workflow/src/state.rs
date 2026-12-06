@@ -195,7 +195,23 @@ pub struct Item {
     /// outside the run. The board writes it on the ticket's line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landed: Option<String>,
+    /// The last pass a person gave at each of this run's person review steps, by step id (ov-1678). When the
+    /// run comes back to that step with the same candidate, the pass carries forward instead of asking again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub passes: BTreeMap<String, PersonPass>,
 }
+/// A person's pass at a review step: who gave it, at which revision, for what evidence, and, once the run has
+/// gone back to before that step, why it went back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonPass {
+    pub principal: String,
+    pub revision: u64,
+    pub evidence: Evidence,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<String>,
+}
+/// The most of a return's reason a pass keeps.
+pub const MAX_RETURN_REASON_BYTES: usize = 1024;
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
