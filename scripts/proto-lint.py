@@ -906,7 +906,7 @@ def self_test():
     # `needs` line still reads correctly, plus a valid spelling it must accept.
     gate_cases = [
         ("mac-runner's needs removed", "    needs: [plan, wire]\n    # One Mac slot", "    needs: plan\n    # One Mac slot", 1),
-        ("gate's needs removed", "    needs: [plan, wire, linux]\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", "    needs: [plan, linux]\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", 1),
+        ("gate's needs removed", "    needs: [plan, wire, linux]\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", "    needs: plan\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", 1),
         ("linux's needs removed", "  linux:\n    needs: [wire, plan]\n", "  linux:\n    needs: plan\n", 1),
         ("!cancelled() on mac-runner", "    needs: [plan, wire]\n    # One Mac slot", "    needs: [plan, wire]\n    if: ${{ !cancelled() }}\n    # One Mac slot", 1),
         ("always() on gate", "    needs: [plan, wire, linux]\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", "    needs: [plan, wire, linux]\n    if: always()\n    runs-on: ubuntu-latest\n    timeout-minutes: 130\n", 1),
