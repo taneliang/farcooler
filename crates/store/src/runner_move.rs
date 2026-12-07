@@ -187,6 +187,22 @@ pub fn plan_paths(conn: &Connection, prefixes: &Prefixes) -> rusqlite::Result<Pa
     Ok(plan)
 }
 
+/// The triggers that could refuse the move's writes: every one that raises before an update of a table the plan
+/// changes, by name, with the text that puts it back. Any fence on a path table counts, not a list of today's, so a
+/// fence added later can't block a move again. Triggers that only record (`AFTER`, no `RAISE`) stay and run.
+fn update_fences(conn: &Connection, plan: &PathPlan) -> rusqlite::Result<Vec<(String, String)>> {
+    let tables: std::collections::BTreeSet<&str> = plan.changed.iter().map(|c| c.table).collect();
+    let mut stmt = conn.prepare(
+        "SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = ?1
+           AND sql LIKE '%BEFORE UPDATE%' AND sql LIKE '%RAISE(%' ORDER BY name")?;
+    let mut fences = Vec::new();
+    for table in tables {
+        let rows = stmt.query_map([table], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows { fences.push(row?); }
+    }
+    Ok(fences)
+}
+
 /// An engine run, and why the move cares about it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EngineRun {
@@ -259,10 +275,20 @@ pub fn engine_runs_at(db: &std::path::Path) -> crate::workflow::Result<EngineRun
 impl Store {
     /// Rewrite every path column by `prefixes` in one transaction, and say what changed and what was left alone.
     /// Run again, it changes nothing: no moved path is under an old prefix (`Prefixes::new`).
+    ///
+    /// A ticket a run owns keeps its line's worktree path, and `workflow_excludes_ticket_lines_update` refuses every
+    /// write to that line (ov-1699). A trigger can't tell the move from a hand edit, so, as the engine's own projection
+    /// does (`workflow_projection::GUARDS`), the fences on the tables this rewrites are dropped for the length of this
+    /// transaction and put back from their stored text: the catalog is byte-identical at commit, the immediate
+    /// transaction keeps every other writer out meanwhile, and a failure rolls the drops back with the rest.
     pub fn move_paths(&self, prefixes: &Prefixes) -> farcooler_core::Result<PathPlan> {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(crate::error::map_err)?;
         let plan = plan_paths(&tx, prefixes).map_err(crate::error::map_err)?;
+        let fences = update_fences(&tx, &plan).map_err(crate::error::map_err)?;
+        for (name, _) in &fences {
+            tx.execute_batch(&format!("DROP TRIGGER \"{name}\"")).map_err(crate::error::map_err)?;
+        }
         for change in &plan.changed {
             let updated = tx.execute(
                 &format!("UPDATE {} SET {} = ?1 WHERE rowid = ?2 AND {} = ?3", change.table, change.column, change.column),
@@ -270,6 +296,7 @@ impl Store {
             ).map_err(crate::error::map_err)?;
             if updated != 1 { return Err(farcooler_core::DomainError::OperationFailed); }
         }
+        for (_, sql) in &fences { tx.execute_batch(sql).map_err(crate::error::map_err)?; }
         tx.commit().map_err(crate::error::map_err)?;
         Ok(plan)
     }

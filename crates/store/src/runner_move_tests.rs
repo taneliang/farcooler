@@ -113,3 +113,43 @@ fn a_queued_run_is_busy_and_a_board_with_none_is_not() {
     assert_eq!(runs.busy.iter().map(|r| r.item.as_str()).collect::<Vec<_>>(), ["ov-7"], "{runs:?}");
     assert!(runs.parked.is_empty());
 }
+
+/// ov-1699: a ticket a run owns keeps its line's worktree path, and the fence that refuses every other write to that
+/// line must let the move through, then stand again exactly as it was. Of the fenced tables only `ticket_lines`
+/// holds a path (`ticket_work`, `terminals` and `landing_tickets` have no path column, which
+/// `every_path_column_is_moved_or_named` keeps true), so this is the one row a real board trips on.
+#[test]
+fn a_ticket_the_engine_owns_has_its_line_path_moved_and_its_fence_kept() {
+    use crate::models::Actor;
+    use crate::ticket_lines::NewTicketLine;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("farcooler.db")).unwrap();
+    let host = uuid::Uuid::now_v7();
+    let root = store.create_repository_root(host, "/Users/me/Dev", 1).unwrap();
+    let repo = store.create_repository(host, root.id, "overnight", "/Users/me/Dev/overnight/.git", "").unwrap();
+    let workspace = store.create_workspace(repo.id, "overnight", "ov").unwrap();
+    let task = store.create_task(workspace.id, "Owned", Actor::User).unwrap();
+    let before = "/Users/me/Library/Application Support/com.farcooler.FarCoolerCanary/worktrees/overnight/ov-1";
+    store.put_on_line(task.id, &NewTicketLine { reason: String::new(), branch: "ov-1".into(), worktree_id: None,
+        worktree_path: before.into(), stack_parent: None }, Actor::User).unwrap();
+    store.conn().execute("INSERT INTO workflow_owned_items(workspace,item,task_id) VALUES(?1,'ov-1',?2)",
+        rusqlite::params![workspace.id.to_string(), task.id.as_bytes().as_slice()]).unwrap();
+    let triggers = |store: &Store| -> Vec<(String, String)> {
+        let conn = store.conn();
+        let mut stmt = conn.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' ORDER BY name").unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    };
+    let catalog = triggers(&store);
+    let refused = |store: &Store| store.conn().execute("UPDATE ticket_lines SET worktree_path = '/elsewhere' WHERE task_id = ?1",
+        [task.id.as_bytes().as_slice()]).unwrap_err().to_string();
+    assert!(refused(&store).contains("task owned by workflow engine"), "the fence stands before the move");
+
+    let moved = store.move_paths(&mac_to_linux()).unwrap();
+    let after = "/home/me/.local/share/farcoolercanary/worktrees/overnight/ov-1";
+    assert!(moved.changed.iter().any(|c| c.table == "ticket_lines" && c.before == before && c.after == after), "{:?}", moved.changed);
+    let stored: String = store.conn().query_row("SELECT worktree_path FROM ticket_lines WHERE task_id = ?1",
+        [task.id.as_bytes().as_slice()], |r| r.get(0)).unwrap();
+    assert_eq!(stored, after);
+    assert_eq!(triggers(&store), catalog, "every fence is back, byte for byte");
+    assert!(refused(&store).contains("task owned by workflow engine"), "and still refuses a write that isn't the move");
+}
