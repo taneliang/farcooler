@@ -46,7 +46,9 @@ async fn configured(home: &Path) -> CodingConfig {
     std::fs::write(&script, "import json, os, pathlib\ncandidate = os.environ['FARCOOLER_CANDIDATE']\npathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(binding=os.environ['FARCOOLER_OPERATION_BINDING'], repository='offline/repository', run=dict(id=73, name='ci', head_sha=candidate, status='completed', conclusion='success', html_url='fixture://ci/73', created_at='2026-01-01T00:00:00Z', event='push'))))\n").unwrap();
     let green_ci = CodingCommand { argv: vec!["/usr/bin/env".into(), "python3".into(), script.canonicalize().unwrap().to_string_lossy().into_owned()],
         environment: [("PATH".to_string(), "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin".to_string())].into(), timeout_ms: 5000 };
-    let build = CodingCommand { argv: vec!["/bin/sh".into(), "-c".into(), "git rev-parse --abbrev-ref HEAD > result.txt && git add result.txt && git commit -q -m build".into()],
+    let build = CodingCommand { argv: vec!["/bin/sh".into(), "-c".into(), // It fails while `fail-the-build` is in the home, and the move carries that path with the rest.
+            format!("test ! -e '{}' && git rev-parse --abbrev-ref HEAD > result.txt && git add result.txt && git commit -q -m build",
+                home.canonicalize().unwrap().join("fail-the-build").display())],
         environment: ["PATH=/usr/bin:/bin", "GIT_AUTHOR_NAME=Build", "GIT_AUTHOR_EMAIL=b@localhost", "GIT_COMMITTER_NAME=Build", "GIT_COMMITTER_EMAIL=b@localhost"]
             .iter().map(|kv| { let (k, v) = kv.split_once('=').unwrap(); (k.to_string(), v.to_string()) }).collect(), timeout_ms: 20000 };
     CodingConfig { dependency_seed: None, security_reviews: vec![], repository: repo.canonicalize().unwrap(), base,
@@ -127,6 +129,24 @@ async fn awaits_review(link: &mut Link, ws: Uuid, key: &str) -> serde_json::Valu
     let got = call(link, ws, Action::Get).await;
     assert!(waiting, "{key} never reached its review: {}", item(&got, key));
     got
+}
+
+/// Waits until `key` is in `phase`, and answers it.
+async fn reaches(link: &mut Link, ws: Uuid, key: &str, phase: &str) -> serde_json::Value {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
+    let reached = common::wait_until(deadline, std::time::Duration::from_millis(100),
+        async || item(&call(link, ws, Action::Get).await, key)["phase"] == phase).await;
+    let it = item(&call(link, ws, Action::Get).await, key);
+    assert!(reached, "{key} never reached {phase}: {it}");
+    it
+}
+
+/// Sends `key` the command `build` makes from its run and pin.
+async fn command(link: &mut Link, ws: Uuid, key: &str, id: &str, build: impl FnOnce(Mutation, String, String, String) -> Action) {
+    let got = call(link, ws, Action::Get).await;
+    let it = item(&got, key);
+    let action = build(at(&got, &format!("{key}-{id}")), key.into(), it["run"].as_str().unwrap().into(), it["pin"].as_str().unwrap().into());
+    ok(&call(link, ws, action).await);
 }
 
 /// Passes `key`'s review, queues it for landing and waits until it has landed.
@@ -249,6 +269,18 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     let before_move = item(&awaits_review(&mut link, ws, &waiting.key).await, &waiting.key);
     let old_tree = before_move["tree"]["path"].as_str().unwrap().to_string();
     assert!(Path::new(&old_tree).starts_with(old_root.canonicalize().unwrap()), "{old_tree}");
+    // One held at its review, and one whose build failed.
+    let held = host.service.store.create_task(ws, "Held across the move", farcooler_store::models::Actor::User).unwrap();
+    host.service.track_tickets(None).await;
+    start_a_ticket(&mut link, ws, &held.key).await;
+    awaits_review(&mut link, ws, &held.key).await;
+    command(&mut link, ws, &held.key, "hold", |mutation, item, run, pin| Action::Hold { mutation, item, run, pin }).await;
+    let held_before = reaches(&mut link, ws, &held.key, "Held").await;
+    std::fs::write(old_home.join("fail-the-build"), "").unwrap();
+    let failed = host.service.store.create_task(ws, "Failed before the move", farcooler_store::models::Actor::User).unwrap();
+    host.service.track_tickets(None).await;
+    start_a_ticket(&mut link, ws, &failed.key).await;
+    let failed_before = reaches(&mut link, ws, &failed.key, "Failed").await;
 
     drop(link);
     host.close().await;
@@ -321,7 +353,9 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     assert!(dry.paths.runs.iter().any(|r| r.table == "workflow_states" && r.item == first.key), "{:?}", dry.paths.runs);
     assert!(dry.paths.runs.iter().any(|r| r.table == "engine_build_cleanup"), "{:?}", dry.paths.runs);
     assert!(dry.paths.runs.iter().all(|r| !p.is_old(&r.after)));
-    assert_eq!(dry.parked.iter().map(|r| r.item.as_str()).collect::<Vec<_>>(), [waiting.key.as_str()], "{:?}", dry.parked);
+    let mut parked = dry.parked.iter().map(|r| r.item.as_str()).collect::<Vec<_>>();
+    parked.sort();
+    assert_eq!(parked, [waiting.key.as_str(), held.key.as_str()], "{:?}", dry.parked);
 
     // The move.
     let done = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: false }).await.expect("the move");
@@ -365,6 +399,17 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     let bare = new_home.join("landing.git");
     assert_eq!(git(&bare, &["show", "refs/heads/main:result.txt"]).await, format!("{}-result", waiting.key));
     assert_eq!(changed(&snapshot(&old), &old_files), Vec::<PathBuf>::new(), "the resumed run wrote to the old runner's files");
+    // A held run resumed, and a failed one retried, move onto the moved workflow where they were: neither restarts,
+    // and each works in its moved worktree. The failed build passes once the new home's marker is gone.
+    std::fs::remove_file(new_home.join("fail-the-build")).unwrap();
+    command(&mut link, ws, &held.key, "resume", |mutation, item, run, pin| Action::ResumeTicket { mutation, item, run, pin }).await;
+    command(&mut link, ws, &failed.key, "retry", |mutation, item, run, pin| Action::Retry { mutation, item, run, pin }).await;
+    for (key, before) in [(&held.key, &held_before), (&failed.key, &failed_before)] {
+        let after = item(&awaits_review(&mut link, ws, key).await, key);
+        assert_eq!(after["policy_pin"], done.workflows[0].to_pin.as_str(), "{after}");
+        assert_eq!(after["tree"]["path"], p.map(before["tree"]["path"].as_str().unwrap()).unwrap().as_str());
+        assert_eq!(after["history"], before["history"], "restarted: {after}");
+    }
     run_a_ticket(&mut link, ws, &ticket.key).await;
     assert_eq!(git(&bare, &["show", "refs/heads/main:result.txt"]).await, format!("{}-result", ticket.key));
     assert_eq!(git(&old_home.join("landing.git"), &["show", "refs/heads/main:result.txt"]).await, format!("{}-result", first.key),

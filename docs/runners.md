@@ -316,8 +316,8 @@ file is, is in `reports/ov-1661.md`.
 1. **Drain the engine on the old runner.** Nothing may be running or queued to
    start. Pause the start policy, let each run finish or cancel it, and wait
    until `farcooler-canary workflow get` shows no running items. Land or push
-   every lane branch. A run waiting on a person's approval or review can stay:
-   the engine moves it onto the moved workflow when the new runner starts.
+   every lane branch. Some runs can stay; see
+   [Which runs survive a move](#which-runs-survive-a-move).
 
 2. **Stop the old runner, and keep it stopped for good.** On a Mac:
 
@@ -341,8 +341,9 @@ file is, is in `reports/ov-1661.md`.
 4. **Copy, as the new runner's own Unix user**, into its runtime directory
    (`~/.local/share/farcoolercanary` on Linux, mode 0700):
    - `farcooler.db`, `install-id`, `workspaces/` and `workflow-drafts/`;
-   - from `workflow/`: `receipts/`, `landing.git`, every `output-wf1-*` and
-     every `base-wf1:*`;
+   - from `workflow/`: `receipts/`, `landing.git`, every `output-wf1-*`,
+     every `base-wf1:*`, and every `tree-wf1-*` or `tree-wf1:*` (the private
+     worktrees of runs that didn't name one), without their build output;
    - the newest `farcooler.db.bak-v*`, as a fallback;
    - to keep the runner's place in your account, `runner-key` and `push.json`
      too (see step 7).
@@ -374,8 +375,12 @@ file is, is in `reports/ov-1661.md`.
      the copy;
    - rewrites the stored paths in one transaction: repository roots and
      checkouts, worktrees, ticket lines, agents' working directories, check-in
-     transcripts and members' Claude login folders. A path under no old prefix
-     is left alone and listed;
+     transcripts and members' Claude login folders. In the same transaction it
+     rewrites each run's worktree path in the engine's state, current, earlier
+     and archived, and the paths in its build-output clean-up records. A path
+     under no old prefix is left alone and listed. The engine's event log and
+     the records of steps it has already dispatched keep the old paths: they're
+     history, and nothing runs from them;
    - publishes each workspace's workflow again with its paths moved, since a
      published workflow can't be edited. The new publication pins the engine's
      own hook files at the new root. If another pinned file reads differently
@@ -404,6 +409,31 @@ file is, is in `reports/ov-1661.md`.
 
 8. **Retire the old copy.** Leave it stopped, and keep it until the new runner
    has landed real work.
+
+### Which runs survive a move
+
+`runner move` goes by each run's phase:
+
+| Run on the old runner | After the move |
+| --- | --- |
+| Waiting on an approval or a review | Still waiting at the same step, on the same commit. The engine moves it onto the moved workflow when the new runner starts. |
+| Held | Still held. Resumed, it carries on from where it was held. |
+| Failed | Still failed. Retried, it carries on as it would have on the old runner: it runs the failed step again, or goes back to its build if the review reached its send-back limit. |
+| Done or cancelled | Kept as history. A cancelled ticket can be started again. |
+| Anything else: running, starting, waiting for a slot, a dependency, an answer or its landing group, stalled, stopping or uncertain | The move refuses. Let it finish or cancel it on the old runner, then copy again. A step the engine has dispatched and not settled refuses the move too. |
+
+A kept run carries on in its worktree at the new path, so copy that worktree
+with its files. It keeps its place only if its workflow differs from the old one
+in nothing but what the move changed. It starts again from the first step, on
+the same branch, if either of these is true:
+
+- It's held or failed, and you publish the workflow again before you resume or
+  retry it. `workspace re-pin` is one such publication.
+- It's held or failed and was already on an older publication than the one
+  current at the move.
+
+Workflow drafts you haven't approved aren't rewritten. Draft them again on the
+new runner.
 
 ## What a Linux host needs
 

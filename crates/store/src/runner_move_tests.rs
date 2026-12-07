@@ -153,3 +153,30 @@ fn a_ticket_the_engine_owns_has_its_line_path_moved_and_its_fence_kept() {
     assert_eq!(triggers(&store), catalog, "every fence is back, byte for byte");
     assert!(refused(&store).contains("task owned by workflow engine"), "and still refuses a write that isn't the move");
 }
+
+/// ov-1700: build-output clean-ups name worktrees and engine folders too, and a retained tree's result is claimed
+/// by comparing its stored text, so the moved text is exactly what the engine would write.
+#[test]
+fn a_clean_ups_paths_move_and_stay_spelled_as_the_engine_writes_them() {
+    use farcooler_workflow::cleanup::{CleanupEffect, CleanupResult, OwnedDirectory, RetainedTree};
+    use farcooler_workflow::RunTree;
+    let store = Store::open_in_memory().unwrap();
+    let effect = |root: &str| CleanupEffect { id: "c".into(), workspace: "ws".into(), revision: 1, item: "ov-1".into(), run: "r".into(),
+        restart: None, tree: Some(RunTree { name: "n".into(), branch: "b".into(), path: format!("{root}/Dev/tree"), base: "a".repeat(40), adopted: false }),
+        folders: vec!["target".into()], uncertain: false,
+        directory: Some(OwnedDirectory { path: format!("{root}/Dev/out"), device: 1, inode: 2, owner_effect: "e".into(), retain_until_ms: 0 }) };
+    let result = |root: &str| CleanupResult { retry: true,
+        retained_tree: Some(RetainedTree { path: format!("{root}/Dev/tree"), bytes: Some(3) }), ..CleanupResult::default() };
+    store.workflow_cleanup_enqueue(&effect("/Users/me")).unwrap();
+    store.conn().execute("UPDATE engine_build_cleanup SET result = ?1", [serde_json::to_string(&result("/Users/me")).unwrap()]).unwrap();
+
+    let p = mac_to_linux();
+    let planned = plan_paths(&store.conn(), &p).unwrap();
+    assert_eq!(store.move_paths(&p).unwrap(), planned);
+    assert_eq!(planned.runs.len(), 3, "{:?}", planned.runs);
+    assert!(planned.runs.iter().all(|r| r.item == "ov-1" && r.workspace == "ws" && r.after.starts_with("/home/me/")), "{:?}", planned.runs);
+    let record = store.workflow_cleanups("ws").unwrap().remove(0);
+    assert_eq!(record.effect, effect("/home/me"));
+    assert!(store.workflow_cleanup_begin(&record.effect, Some(&result("/home/me"))).unwrap(), "the moved result can still be claimed");
+    assert!(store.move_paths(&p).unwrap().runs.is_empty());
+}

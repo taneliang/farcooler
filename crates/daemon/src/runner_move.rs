@@ -160,21 +160,22 @@ pub(crate) fn moved_publication(store: &Store, root: &Path, workspace: &str, cur
 {
     let prefixes = store.runner_move_prefixes(workspace, current_pin).ok()??;
     let Some(AdapterConfiguration::Coding(config)) = &previous.adapter else { return None };
-    let (next, _) = moved_config(config, &prefixes).ok()?;
-    let next = crate::workflow_starter::repin_engine_hooks(root, &next?, false);
+    let next = moved_config(config, &prefixes, &mut Vec::new()).ok()??;
+    let next = crate::workflow_starter::repin_engine_hooks(root, &next, false);
     let definition = crate::workflow_starter::repin_definition(&previous.definition, config, &next)
         .unwrap_or_else(|| previous.definition.clone());
     Some(Configuration { pin: previous.pin.clone(), definition, adapter: Some(AdapterConfiguration::Coding(next)),
         notifications: previous.notifications.clone() })
 }
 
-/// `config` with its paths moved, and what moved. `None` when it names no old path.
-fn moved_config(config: &CodingConfig, prefixes: &Prefixes) -> serde_json::Result<(Option<CodingConfig>, Vec<(String, String)>)> {
+/// `config` with its paths moved, adding each change to `moved`. `None` when it names no old path.
+fn moved_config(config: &CodingConfig, prefixes: &Prefixes, moved: &mut Vec<(String, String)>)
+    -> serde_json::Result<Option<CodingConfig>>
+{
     let mut value = serde_json::to_value(config)?;
-    let mut moved = Vec::new();
-    move_strings(&mut value, prefixes, &mut moved);
-    if moved.is_empty() { return Ok((None, moved)); }
-    Ok((Some(serde_json::from_value(value)?), moved))
+    move_strings(&mut value, prefixes, moved);
+    if moved.is_empty() { return Ok(None); }
+    serde_json::from_value(value).map(Some)
 }
 
 /// Publish `workspace`'s workflow again with its paths moved, when it names any. `None` when it names none. `staging`
@@ -184,8 +185,8 @@ fn republish(store: &Store, root: &Path, workspace: &str, prefixes: &Prefixes, s
     let failed = |e: &dyn std::fmt::Display| format!("Couldn't read the workflow of workspace {workspace}: {e}");
     let Some(current) = store.workflow_configuration(workspace).map_err(|e| failed(&e))? else { return Ok(None) };
     let Some(AdapterConfiguration::Coding(config)) = &current.adapter else { return Ok(None) };
-    let (next, moved) = moved_config(config, prefixes).map_err(|e| failed(&e))?;
-    let Some(next) = next else { return Ok(None) };
+    let mut moved = Vec::new();
+    let Some(next) = moved_config(config, prefixes, &mut moved).map_err(|e| failed(&e))? else { return Ok(None) };
     let next = crate::workflow_starter::repin_engine_hooks(root, &next, write);
     let mut warnings = pinned_file_warnings(root, &next);
     // The engine refuses a configuration whose repository isn't the workspace's (`validate_workspace_repository`).
