@@ -84,6 +84,11 @@ class LandingTests(unittest.TestCase):
             self.assertGreaterEqual(run(unmapped), every - {"python3 scripts/rust-select-test.py"}, unmapped)
         self.assertEqual(run("scripts/new-unknown.py"), every)
         self.assertEqual(policy.self_tests_for([("D", "scripts/copy-lint.py")]), every)
+        # An addition can lack its SCRIPT_USERS entry, which only the lane tests check.
+        for added in ("scripts/fixtures/ci-flake-tally/new.log", "scripts/site-proof-fixtures/new.txt",
+                      "scripts/copy-lint.py", "scripts/gh-download.sh", ".github/workflows/new.yml"):
+            self.assertEqual(policy.self_tests_for([("M", "docs/a.md"), ("A", added)]), every, added)
+        self.assertEqual(policy.self_tests_for([("A", "docs/a.md"), ("A", "services/relay/src/new.ts")]), set())
         self.assertEqual(policy.self_tests_for([]), every)
         self.assertEqual(policy.skipped_self_tests([("M", "scripts/new-unknown.py")]), "")
 

@@ -322,8 +322,10 @@ def self_tests_for(changes):
         return everything
     chosen = set()
     for status, path in changes:
-        # A deletion or a manifest can break what no list names.
-        if (status.startswith("D") and path.startswith(("scripts/", ".github/"))) \
+        # A deletion or a manifest can break what no list names. So can a new
+        # script or workflow, even in a listed folder: the check that each has a
+        # SCRIPT_USERS entry runs only inside the lane tests.
+        if (status.startswith(("A", "D")) and path.startswith(("scripts/", ".github/"))) \
                 or path.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock"):
             return everything
         readers = {command for command, reads in SELF_TESTS.items() if _listed(path, reads)}
