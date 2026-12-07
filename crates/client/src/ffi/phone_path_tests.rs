@@ -91,6 +91,9 @@ pub(crate) async fn a_runner_for(scope: Scope, client_id: Option<&str>) -> Runne
 /// is given the runner's scratch directory, which goes with the runner.
 pub(crate) async fn a_runner_with(scope: Scope, client_id: Option<&str>, shape: impl FnOnce(Service, &std::path::Path) -> Service) -> Runner {
     let client_id = client_id.map(str::to_string);
+    // A rep started here runs the stub, never the claude on this machine, which
+    // also leaves folders of its own in TMPDIR.
+    farcooler_daemon::service::stub_agents_in_this_process();
     // Short, because the agent socket lives in it and macOS caps a socket path
     // at 104 bytes. The system temporary directory alone is most of that.
     let dir = farcooler_core::scratch::temp("p");

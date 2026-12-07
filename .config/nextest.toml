@@ -59,6 +59,14 @@ slow-timeout = { period = "60s", terminate-after = 2 }
 filter = 'binary(live_tmux)'
 slow-timeout = { period = "60s", terminate-after = 10 }
 
+# Known slow on a disk: the large boards are seeded one write at a time, so on
+# the Linux runner they take 4-8 s with TMPDIR on tmpfs and 52-105 s on its SSD
+# with little else running. Stopped at 120 s they also leave their scratch
+# folders behind, which fails the leak check though the rerun passes (ov-1700).
+[[profile.gate.overrides]]
+filter = 'binary(plan_large_board)'
+slow-timeout = { period = "60s", terminate-after = 10 }
+
 
 # tmux tests that wrap the real `tmux` in a script that sleeps 1.5 s per verb.
 # Their timings are the point of them, and `SlowTmux` in
