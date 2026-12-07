@@ -227,7 +227,22 @@ impl Exec {
         }
     }
 
-    /// Read the paths the ticket changed since it began and answer the label its pinned rules give them.
+    /// Where the ticket's own change starts: the common ancestor of the candidate and the landing target as it is now,
+    /// not the run's base, so what the target gained during the run and the ticket merged or rebased onto isn't
+    /// counted as the ticket's (ov-1704). With a landing identity it is read in the private landing repository,
+    /// where the shared one's replace refs and grafts can't move it and hide paths from the rules.
+    async fn route_base(&self, binding: &Binding, candidate: &str) -> Result<String> {
+        let head = self.landing_head_in_repository(&binding.effect.id).await?;
+        let base = if self.coding.as_ref().is_some_and(|c| c.landing.is_some()) {
+            self.common_ancestor(&head, candidate).await?
+        } else {
+            Some(self.git_recorded(binding, &self.repository(), &["--no-replace-objects", "merge-base", "--all", &head, candidate]).await?)
+        };
+        // None, or more than one, is no single place to read the change from.
+        base.filter(|b| sha(b)).ok_or(Error::Refused("route needs a single common ancestor"))
+    }
+
+    /// Read the paths the ticket's own change touches and answer the label its pinned rules give them.
     /// It only reads, so a crash before its fact is written reads again as a fresh attempt. A route no definition can take
     /// yet (`pull_request`) answers `rejected`, which ends the run.
     async fn route_paths(&self, binding: &Binding) -> Result<Outcome> {
@@ -236,21 +251,24 @@ impl Exec {
             let tree = self.tree(binding);
             self.verify_candidate(binding, &tree).await?;
             let candidate = binding.effect.candidate.as_deref().filter(|c| sha(c)).ok_or(Error::Refused("missing candidate"))?;
-            let stat = self.git_recorded(binding, &tree, &["diff", "--numstat", "--no-renames", "--no-color", "--ignore-submodules=none", "--no-ext-diff",
-                "--no-textconv", "-z", &binding.base, candidate]).await?;
+            let base = self.route_base(binding, candidate).await?;
+            let stat = self.git_recorded(binding, &tree, &["--no-replace-objects", "diff", "--numstat", "--no-renames", "--no-color",
+                "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", "-z", &base, candidate]).await?;
             let label = rules.route(&stat).ok_or(Error::Refused("unreadable review diff"))?;
-            self.write_fact(binding, label, candidate, serde_json::json!({ "numstat": stat }))?;
+            self.write_fact(binding, label, candidate, serde_json::json!({ "base": base, "numstat": stat }))?;
             return self.reconcile_verb(binding, &StageKind::Route).await;
         }
         let rules = crate::path_routes::PathRules::read(text).ok_or(Error::Refused("unsound path rules"))?;
         let tree = self.tree(binding);
         self.verify_candidate(binding, &tree).await?;
         let candidate = binding.effect.candidate.clone().filter(|c| sha(c)).ok_or(Error::Refused("missing candidate"))?;
-        let changed = self.git_recorded(binding, &tree, &["-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", "-z", &binding.base, &candidate]).await?;
+        let base = self.route_base(binding, &candidate).await?;
+        let changed = self.git_recorded(binding, &tree, &["--no-replace-objects", "-c", "core.quotepath=off", "diff", "--name-only",
+            "--no-renames", "--ignore-submodules=none", "-z", &base, &candidate]).await?;
         let paths: Vec<String> = changed.split('\0').filter(|p| !p.is_empty()).map(String::from).collect();
         let route = rules.route_of(&paths);
         let label = match route { farcooler_core::charter_landing::Route::PullRequest => "rejected", other => crate::path_routes::label(other) };
-        self.write_fact(binding, label, &candidate, serde_json::json!({ "route": crate::path_routes::label(route), "paths": paths }))?;
+        self.write_fact(binding, label, &candidate, serde_json::json!({ "route": crate::path_routes::label(route), "base": base, "paths": paths }))?;
         self.reconcile_verb(binding, &StageKind::Route).await
     }
 

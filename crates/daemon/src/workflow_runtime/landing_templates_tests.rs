@@ -342,6 +342,72 @@ async fn a_ticket_whose_paths_earn_ask_waits_for_the_owner_and_pushes_nothing_un
     assert_eq!(outbox(&runtime, StageKind::Push), 0);
 }
 
+/// The target gains `site/other.html` from someone else after the run's base, and the ticket's build takes the
+/// target into its branch before it commits. Returns the target's new head.
+async fn target_gains_a_path_the_ticket_takes_in(dir: &tempfile::TempDir, runtime: &Runtime) -> String {
+    let bare = dir.path().join("private-remote.git");
+    let other = dir.path().join("someone-else");
+    let git = async |at: &std::path::Path, args: &[&str]| {
+        let status = tokio::process::Command::new("/usr/bin/git").current_dir(at)
+            .args(["-c", "core.hooksPath=/dev/null", "-c", "maintenance.auto=false", "-c", "gc.auto=0",
+                "-c", "user.name=Other", "-c", "user.email=other@localhost"])
+            .args(args).status().await.unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    git(dir.path(), &["clone", "--quiet", "--branch", "main", bare.to_str().unwrap(), other.to_str().unwrap()]).await;
+    std::fs::create_dir(other.join("site")).unwrap();
+    std::fs::write(other.join("site/other.html"), "another ticket's page\n").unwrap();
+    git(&other, &["add", "--", "site/other.html"]).await;
+    git(&other, &["commit", "--quiet", "-m", "another ticket lands"]).await;
+    git(&other, &["push", "--quiet", "origin", "HEAD:refs/heads/main"]).await;
+    let script = dir.path().join("adapter.py");
+    let text = std::fs::read_to_string(&script).unwrap();
+    let write = "    pathlib.Path(name).write_text('candidate iteration";
+    assert!(text.contains(write));
+    let take = format!("    subprocess.check_call(['/usr/bin/git', 'fetch', '--quiet', {0:?}, 'main'])\n    subprocess.check_call(['/usr/bin/git', 'merge', '--quiet', '--ff-only', 'FETCH_HEAD'])\n{write}",
+        bare.to_str().unwrap());
+    std::fs::write(&script, text.replacen(write, &take, 1)).unwrap();
+    remote_head(runtime).await
+}
+
+/// The paths the route step wrote down as the ticket's.
+fn routed_paths(runtime: &Runtime) -> Vec<String> {
+    std::fs::read_dir(runtime.root.join("receipts")).unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().ends_with(".verb.json"))
+        .find_map(|path| {
+            let fact: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            serde_json::from_value(fact["detail"]["paths"].clone()).ok()
+        })
+        .expect("a route fact")
+}
+
+#[tokio::test]
+async fn a_routed_path_the_target_gained_during_the_run_is_not_the_tickets_and_it_pushes() {
+    let (dir, mut runtime) = lander("pass").await;
+    let definition = routed_definition(&runtime, &[("site/**", "ask")], "push", true);
+    let moved = target_gains_a_path_the_ticket_takes_in(&dir, &runtime).await;
+    at_join(&mut runtime, "quiet", &definition).await;
+    let paths = routed_paths(&runtime);
+    assert!(paths.len() == 1 && paths[0].starts_with("result-"), "{paths:?}");
+    assert!(command(&runtime, Command::Queue { item: "quiet".into() }).result.is_ok());
+    until(&mut runtime, |s| phase_of(s, "quiet") == Some(Phase::Done)).await;
+    assert_ne!(remote_head(&runtime).await, moved);
+}
+
+#[tokio::test]
+async fn a_ticket_that_touches_a_routed_path_still_asks_after_the_target_moved() {
+    let (dir, mut runtime) = lander("pass").await;
+    let definition = routed_definition(&runtime, &[("result-*.txt", "ask")], "push", true);
+    let moved = target_gains_a_path_the_ticket_takes_in(&dir, &runtime).await;
+    enqueue_item(&mut runtime, "w", "loud", definition);
+    until(&mut runtime, |s| phase_of(s, "loud") == Some(Phase::WaitingReview)).await;
+    let paths = routed_paths(&runtime);
+    assert!(paths.len() == 1 && paths[0].starts_with("result-"), "{paths:?}");
+    assert_eq!(remote_head(&runtime).await, moved, "nothing is pushed while the owner hasn't said");
+    assert_eq!(outbox(&runtime, StageKind::Push), 0);
+}
+
 #[tokio::test]
 async fn a_route_the_definition_cannot_take_ends_the_run_and_pushes_nothing() {
     let (_dir, mut runtime) = lander("pass").await;

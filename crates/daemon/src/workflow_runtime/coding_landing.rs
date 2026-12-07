@@ -320,11 +320,25 @@ impl Exec {
     pub(super) async fn builds_on(&self, base: &str, candidate: &str) -> Result<bool> {
         for commit in [base, candidate] {
             if !super::coding::sha(commit) { return Ok(false); }
-            if self.landing_git(&["cat-file", "-e", &format!("{commit}^{{commit}}")]).await?.is_none() {
-                self.stage(commit, &format!("refs/farcooler/check/{}", &commit[..16])).await?;
-            }
+            self.hold(commit).await?;
         }
         Ok(self.landing_git(&["merge-base", "--is-ancestor", base, candidate]).await?.is_some())
+    }
+    /// Every best common ancestor of two commits, one to a line, read where `builds_on` reads. `None` when
+    /// they share none.
+    pub(super) async fn common_ancestor(&self, one: &str, other: &str) -> Result<Option<String>> {
+        for commit in [one, other] {
+            if !super::coding::sha(commit) { return Ok(None); }
+            self.hold(commit).await?;
+        }
+        self.landing_git(&["merge-base", "--all", one, other]).await
+    }
+    /// Bring `commit`, a full hash, into the private landing repository if it isn't there.
+    async fn hold(&self, commit: &str) -> Result<()> {
+        if self.landing_git(&["cat-file", "-e", &format!("{commit}^{{commit}}")]).await?.is_none() {
+            self.stage(commit, &format!("refs/farcooler/check/{}", &commit[..16])).await?;
+        }
+        Ok(())
     }
     /// Push `candidate` onto the network target from the private landing repository. A plain refspec, never a
     /// force or a lease: the remote itself refuses anything that isn't a fast-forward of what it holds.
