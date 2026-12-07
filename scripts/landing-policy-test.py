@@ -202,7 +202,7 @@ class LandingTests(unittest.TestCase):
     def test_cpu_budget_reaches_real_steps_without_changing_the_checks(self):
         command = ('test "$CARGO_BUILD_JOBS" = 4 && test "$GOMAXPROCS" = 2 && '
                    'test "$GIT_OPTIONAL_LOCKS" = 0 && '
-                   'test "$NEXTEST_TEST_THREADS" = 12 && test "$GOFLAGS" = "-p=2" && '
+                   'test "$NEXTEST_TEST_THREADS" = 16 && test "$GOFLAGS" = "-p=2" && '
                    'test "$CARGO_PROFILE_DEV_DEBUG" = 0\n')
         args = argparse.Namespace(workers=4, strict_leaks=False, no_load_wait=True, landing=True)
         # The 4 build jobs are the 10-core, 24 GiB Mac's default (machine_limits caps jobs at one per 6 GiB), so pin

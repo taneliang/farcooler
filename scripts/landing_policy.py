@@ -437,14 +437,18 @@ def budget_worker(env, workers):
     env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(machine_limits.build_jobs(env), os.cpu_count() or 1))))
     env.setdefault("GOMAXPROCS", str(share))
     # Most integration tests wait on I/O. Dividing this pool between compiler
-    # families serializes those waits. Twelve, not nextest.toml's six (ov-1656):
-    # the full archive run is bound by its pool, not the CPU. It used 2.8 of 10
-    # cores at six threads (707 s wall), and 4.5 at twelve (462 s wall, 2,090
-    # CPU s) alone on this Mac. The flakes nextest.toml records were at ten on
-    # CI; the gate also reruns a test that fails once, alone (gate-flaky.py).
-    # Twice the cores at most, so a small machine is not oversubscribed. Keep
-    # CI's groups and stricter user limits.
-    env.setdefault("NEXTEST_TEST_THREADS", str(min(12, 2 * (os.cpu_count() or 1))))
+    # families serializes those waits. Sixteen, not nextest.toml's six (ov-1656):
+    # the full archive run is bound by its pool, not the CPU. Its wall time is
+    # within 2% of the summed test durations over the threads, so test order
+    # does not matter and only the pool does. Alone on this Mac it used 2.8 of
+    # 10 cores at six threads (707 s wall) and 4.5 at twelve (462 s). Beside
+    # another lane's build and tests (load 40), twelve took 831 s, the summed
+    # durations having grown from 4,136 s to 9,169 s, so sixteen buys the
+    # margin. The flakes nextest.toml records were at ten on CI; the gate also
+    # reruns a test that fails once, alone (gate-flaky.py). Twice the cores at
+    # most, so a small machine is not oversubscribed. Keep CI's groups and
+    # stricter user limits.
+    env.setdefault("NEXTEST_TEST_THREADS", str(min(16, 2 * (os.cpu_count() or 1))))
     env["GOFLAGS"] = (env.get("GOFLAGS", "") + f" -p={share}").strip()
 
 
