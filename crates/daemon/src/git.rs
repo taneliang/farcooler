@@ -273,14 +273,23 @@ async fn spawn_bounded(
         cmd.env("GIT_INDEX_FILE", index);
     }
     let _writer = provision_lock::track(&mut cmd, args, deadline).await?;
-    let child = Command::from(cmd)
+    let mut command = Command::from(cmd);
+    command
         .current_dir(cwd)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .output();
+        .kill_on_drop(true);
+    // Started on the blocking pool. The sandbox's `pre_exec` puts every git
+    // on the fork path, where the spawning thread waits until the child has
+    // applied the sandbox and exec'd. On a loaded runner that held the async
+    // worker serving a pane's keystrokes for up to 100ms (ov-1691). A caller
+    // that gives up meanwhile drops the child, which `kill_on_drop` ends.
+    let child = async move {
+        let child = tokio::task::spawn_blocking(move || command.spawn()).await.map_err(std::io::Error::other)??;
+        child.wait_with_output().await
+    };
 
     let out = match tokio::time::timeout_at(deadline, child).await {
         Ok(Ok(out)) => out,
