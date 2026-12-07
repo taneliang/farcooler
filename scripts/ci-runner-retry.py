@@ -9,6 +9,8 @@ import sys
 import time
 
 MESSAGE = "The job was not acquired by Runner of type hosted even after multiple attempts"
+# ci-runner-retry.yml's `workflows`: CI, and the Mac lane beside it (ov-1723).
+WORKFLOWS = ("CI", "macOS")
 # Count the original attempt and any manual attempts against this ceiling.
 MAX_ATTEMPTS = 8
 SUBMISSION_TRIES = 3
@@ -141,8 +143,8 @@ def main():
     if rerun_started(run, attempt):
         print("A newer attempt has already been requested")
         return
-    if (run["name"], run["event"], run["head_branch"], run["conclusion"]) not in (
-            ("CI", "push", "main", "failure"), ("CI", "push", "main", "cancelled")):
+    if (run["name"] not in WORKFLOWS or run["event"] != "push" or run["head_branch"] != "main"
+            or run["conclusion"] not in ("failure", "cancelled")):
         return
     if attempt >= MAX_ATTEMPTS:
         print(f"Automatic runner acquisition retries stop at attempt {MAX_ATTEMPTS}")

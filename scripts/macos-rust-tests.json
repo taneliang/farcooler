@@ -15,7 +15,6 @@
       "fs_watch": "FSEvents registration, delivery, shutdown and process incarnation.",
       "log_watch": "FSEvents registration, delivery, shutdown and process incarnation.",
       "transcript_tail": "FSEvents registration, delivery, shutdown and process incarnation.",
-      "session_watch": "FSEvents registration, delivery, shutdown and process incarnation.",
       "session_projectors": "FSEvents registration, delivery, shutdown and process incarnation.",
       "claude_registry": "FSEvents registration, delivery, shutdown and process incarnation.",
       "code_identity": "Darwin process/signature and terminal identity APIs.",
@@ -33,9 +32,18 @@
       "git_launch": "Darwin sandbox and Keychain-aware git subprocess environment.",
       "session_agent": "The login session's SSH agent socket, read from the gui/<uid> launchd domain.",
       "service": "Native agent PTYs, launch/shell behavior, private paths and lifecycle.",
-      "watch": "Pane delivery while a Darwin process query is blocked.",
       "boot_session": "Darwin boot session ID and boot time read by sysctl.",
-    "workflow_runtime": "Native agent PTYs, launch/shell behavior, private paths and lifecycle."
+      "workflow_runtime::process_logs": "macOS cfg in process_logs.rs.",
+      "workflow_runtime::builder_vms": "macOS cfg in builder_vms.rs and its tests (Docker's /private mount spelling).",
+      "workflow_runtime::build_cleanup": "macOS cfg in build_cleanup.rs (/usr/sbin/lsof) and build_cleanup/generated.rs.",
+      "workflow_runtime::build_cleanup_tests": "Drives build_cleanup.rs, whose lsof path is macOS cfg.",
+      "workflow_runtime::machine_limits": "macOS cfg in machine_limits.rs.",
+      "workflow_runtime::dependency_seed": "macOS cfg in dependency_seed.rs (APFS clones).",
+      "workflow_runtime::coding_native::recovery_tests": "macOS cfg tests; covers coding_native.rs's quarantine retention.",
+      "workflow_runtime::coding_native::delivery_tests": "macOS cfg tests; covers coding_native.rs's peer uid, launch receipt and quarantine refusal.",
+      "watch::answer_wake::tests::compose_tests": "macOS cfg in compose_tests.rs; pane delivery while ps is stalled.",
+      "watch::answer_wake::tests::mid_turn_tests": "Reads a process's environment with ps -E, the fallback only a Mac takes.",
+      "watch::answer_wake::check_in": "Reads a process's executable through the fallback only a Mac takes."
     },
     "farcooler-core": {
       "shell": "Darwin directory-service-backed passwd lookup used for the login shell.",
@@ -43,6 +51,13 @@
       "local_time": "Darwin libc time_t/tm and localtime_r ABI.",
       "scratch": "Native temporary-directory creation, permissions and cleanup.",
       "process_limit": "Darwin kern.maxprocperuid and per-user process count via sysctl."
+    }
+  },
+  "tests": {
+    "farcooler-daemon": {
+      "watch::answer_wake::tests::compose_held_tests::a_command_is_held_through_a_process_read_that_misses_its_deadline": "Pane delivery while a Darwin process query is blocked.",
+      "watch::answer_wake::tests::compose_held_tests::a_process_read_that_keeps_missing_keeps_the_message_held": "Pane delivery while a Darwin process query is blocked.",
+      "workflow_runtime::admission_tests::workflow_get_answers_while_another_panes_arguments_are_unreadable": "A blocked process-argument read must not hold a workflow read."
     }
   },
   "binaries": {
@@ -68,9 +83,14 @@
       "one_daemon_per_home": "Daemon startup, paths and log redirection.",
       "the_daemon_keeps_its_log": "Daemon startup, paths and log redirection.",
       "the_daemon_log_holds_stderr": "Daemon startup, paths and log redirection.",
-      "a_cutover_survives_every_crash": "Kernel ownership and crash/restart recovery on Darwin.",
       "the_owners_orchestrator_runs_a_cutover": "Kernel ownership and crash/restart recovery on Darwin.",
       "a_tab_waits_out_an_update": "Ends the on-demand runner by its peer pid (LOCAL_PEERPID) on Darwin."
     }
+  },
+  "covered_by": {
+    "crates/daemon/src/workflow_runtime/coding_native.rs": [
+      "workflow_runtime::coding_native::delivery_tests",
+      "workflow_runtime::coding_native::recovery_tests"
+    ]
   }
 }

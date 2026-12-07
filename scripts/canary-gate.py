@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """May Canary publish this commit? Waits for CI's verdict on it (ov-1663).
 
+The Mac lane runs beside CI (macos.yml, ov-1723) so that it never holds a
+landing. It still holds a publish: both workflows have to pass the commit.
+
 canary.yml builds the runner while CI's tests are still running, and its last
 job publishes. That job runs this first. Nothing is uploaded unless CI's run
 for the SAME commit has finished with `success`.
@@ -45,8 +48,9 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-RUNS = "repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100"
-JQ = ".workflow_runs[] | {id, head_sha, status, conclusion, created_at, updated_at, run_attempt}"
+RUNS = "repos/{repo}/actions/workflows/{workflow}/runs?branch=main&event=push&per_page=100"
+LANES = {"ci.yml": "CI", "macos.yml": "the Mac lane"}
+JQ = ".workflow_runs[] | {{lane: \"{workflow}\", id, head_sha, status, conclusion, created_at, updated_at, run_attempt}}"
 # ci-runner-retry.yml's controller runs are named "Retry CI <run id> attempt <n>".
 CONTROLLERS = "repos/{repo}/actions/workflows/ci-runner-retry.yml/runs?event=workflow_run&per_page=100"
 CONTROLLER_JQ = ".workflow_runs[] | {controller: true, display_title, status, conclusion, updated_at}"
@@ -102,11 +106,28 @@ def verdict(sha, runs, now=None):
     return "fail", f"{ended} and CI is not retrying it, so this commit is not published"
 
 
+def combined(sha, runs, now=None):
+    """`verdict` over every lane: any failure fails, then any wait waits."""
+    found = []
+    for lane, name in LANES.items():
+        mine = [r for r in runs if r.get("controller") or r.get("lane") == lane]
+        state, why = verdict(sha, mine, now)
+        found.append((state, why.replace("CI", name, 1)))
+    for want in ("fail", "wait"):
+        for state, why in found:
+            if state == want:
+                return state, why
+    return "pass", "CI and the Mac lane passed"
+
+
 def newer_green(repo, sha, runs):
-    """A commit after `sha` on main whose CI run passed, or None."""
+    """A commit after `sha` on main whose run passed in every lane, or None."""
+    passed = {}
     for run in runs:
-        other = run.get("head_sha") or ""
-        if other == sha or run.get("status") != "completed" or run.get("conclusion") != "success":
+        if run.get("status") == "completed" and run.get("conclusion") == "success":
+            passed.setdefault(run.get("head_sha") or "", set()).add(run.get("lane"))
+    for other, lanes in passed.items():
+        if other == sha or not lanes >= set(LANES):
             continue
         has = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{other}^{{commit}}"], capture_output=True)
         if has.returncode != 0:
@@ -130,7 +151,7 @@ def fetch(repo_name):
     if path:
         text = pathlib.Path(path).read_text()
     else:
-        parts = [api_lines((RUNS.format(repo=repo_name), JQ))]
+        parts = [api_lines((RUNS.format(repo=repo_name, workflow=w), JQ.format(workflow=w))) for w in LANES]
         # The retry controllers only matter once CI has failed, but reading them
         # always keeps this simple; a failed read of them makes the gate wait.
         parts.append(api_lines((CONTROLLERS.format(repo=repo_name), CONTROLLER_JQ)))
@@ -164,7 +185,7 @@ def main_run():
         if runs is None:
             state, why = "wait", "could not read CI's runs"
         else:
-            state, why = verdict(sha, runs)
+            state, why = combined(sha, runs)
         if state == "fail":
             print(f"::error::{why}")
             return 1
@@ -198,7 +219,17 @@ def self_test():
     def run(sha, status="completed", conclusion="success", at="2026-01-01T00:00:00Z"):
         return {"head_sha": sha, "status": status, "conclusion": conclusion, "created_at": at}
 
+    def both(*rows):
+        return [{**row, "lane": lane} for row in rows for lane in LANES]
+
     a, b, c = "a" * 40, "b" * 40, "c" * 40
+    ci, mac = ({**run(a), "lane": lane} for lane in LANES)
+    expect("both lanes green passes", combined(a, [ci, mac])[0], "pass")
+    expect("CI alone is not enough", combined(a, [ci])[0], "wait")
+    expect("nor the Mac lane alone", combined(a, [mac])[0], "wait")
+    expect("a red Mac lane refuses", combined(a, [ci, {**mac, "conclusion": "failure"}])[0], "fail")
+    expect("... even while CI still runs",
+           combined(a, [{**ci, "status": "in_progress"}, {**mac, "conclusion": "failure"}])[0], "fail")
     expect("a pass", verdict(a, [run(a)])[0], "pass")
     expect("a failure", verdict(a, [run(a, conclusion="failure")])[0], "fail")
     for conclusion in ("cancelled", "timed_out", "skipped", "neutral", "action_required", "stale", None):
@@ -261,11 +292,12 @@ def self_test():
 
         git("init", "-q", "-b", "main")
         x, y, z = commit("x"), commit("y"), commit("z")
-        expect("a newer green commit supersedes", newer_green(repo, x, [run(x), run(y)]), y)
-        expect("a newer commit still running does not", newer_green(repo, x, [run(x), run(y, status="in_progress", conclusion=None)]), None)
-        expect("a newer red commit does not", newer_green(repo, x, [run(x), run(y, conclusion="failure")]), None)
-        expect("an older green commit does not", newer_green(repo, z, [run(x), run(z)]), None)
-        expect("a green commit that is not here is ignored", newer_green(repo, x, [run(x), run("d" * 40)]), None)
+        expect("a newer green commit supersedes", newer_green(repo, x, both(run(x), run(y))), y)
+        expect("... not when only CI passed it", newer_green(repo, x, [{**run(y), "lane": "ci.yml"}]), None)
+        expect("a newer commit still running does not", newer_green(repo, x, both(run(x), run(y, status="in_progress", conclusion=None))), None)
+        expect("a newer red commit does not", newer_green(repo, x, both(run(x), run(y, conclusion="failure"))), None)
+        expect("an older green commit does not", newer_green(repo, z, both(run(x), run(z))), None)
+        expect("a green commit that is not here is ignored", newer_green(repo, x, both(run(x), run("d" * 40))), None)
 
         # Through the environment, the way the workflow calls it.
         runs = pathlib.Path(tmp) / "runs"
@@ -280,11 +312,11 @@ def self_test():
             done = subprocess.run([sys.executable, __file__], cwd=repo, env=env, capture_output=True, text=True)
             return done.returncode, out.read_text() if out.exists() else ""
 
-        expect("green CI publishes", call([run(z)], z), (0, "publish=true\n"))
-        expect("red CI refuses and writes no output", call([run(z, conclusion="failure")], z), (1, ""))
-        expect("CI still running past the wait refuses", call([run(z, status="in_progress", conclusion=None)], z), (1, ""))
+        expect("green CI publishes", call(both(run(z)), z), (0, "publish=true\n"))
+        expect("red CI refuses and writes no output", call(both(run(z, conclusion="failure")), z), (1, ""))
+        expect("CI still running past the wait refuses", call(both(run(z, status="in_progress", conclusion=None)), z), (1, ""))
         expect("no CI run past the wait refuses", call([], z), (1, ""))
-        expect("a superseded green commit steps aside", call([run(x), run(z)], x), (0, "publish=false\n"))
+        expect("a superseded green commit steps aside", call(both(run(x), run(z)), x), (0, "publish=false\n"))
         expect("an unreadable answer refuses", (lambda: (runs.write_text("not json"), subprocess.run(
             [sys.executable, __file__], cwd=repo, capture_output=True, text=True,
             env={**os.environ, "SHA": z, "GITHUB_REPOSITORY": "o/r", "RUNS_FILE": str(runs), "POLL_SECONDS": "0", "CI_WAIT_MINUTES": "0"}).returncode)[1])(), 1)

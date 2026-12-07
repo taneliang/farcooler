@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""ov-1160: maintained nextest selection for per-push macOS Rust.
+"""ov-1160, ov-1723: maintained nextest selection for per-push macOS Rust.
 
---check runs on Linux too, before a missing Mac test can land. A new source
-scope mentioning target_os=macos (including cfg!, cfg_attr, all/any and file
-level cfg) must be selected in its entirety. No Rust parser guessing where
-an attribute ends: select the whole top-level module, or whole package for
-crate roots. Explicit #[path] test files belong to the module which includes them.
-The JSON also records native coverage which has no explicit cfg in our code
-(e.g. notify's FSEvents backend). Linux and nightly Mac run everything.
+--check runs on Linux too, before a missing Mac test can land. Every source file
+holding a macOS cfg (cfg!, cfg_attr, all/any, file level, or not(linux)) must be
+selected: its own module path or one above it, its integration binary, or its
+whole package for crate roots. Nothing above the file's module is needed, so one
+Mac file doesn't pull in its whole top-level module. Explicit #[path] files
+belong to the module which includes them. A file whose tests live elsewhere
+names them in `covered_by`. The JSON also records native coverage which has no
+explicit cfg in our code (e.g. notify's FSEvents backend). --inventory runs on
+the Mac, and fails a selection which matches no test in the built archive.
+Linux and the nightly Mac run everything.
 """
 import argparse
 import copy
@@ -23,33 +26,52 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent.parent
 SELECTION = ROOT / 'scripts/macos-rust-tests.json'
-MAC = re.compile(r'(?:target_os\s*=\s*"macos"|target_vendor\s*=\s*"apple")')
+MAC = re.compile(r'(?:target_os\s*=\s*"macos"|target_vendor\s*=\s*"apple"'
+                 r'|not\(\s*target_os\s*=\s*"linux"\s*\))')
 
 
 def scope(path, aliases=None, seen=(), roots=()):
-    if path in roots:
+    """(kind, name) which selects `path`: its full module path, binary or package."""
+    if path in roots or path in seen:
         return 'packages', None
     aliases = aliases or {}
-    if path in seen:
-        return 'packages', None
     if path in aliases:
         if aliases[path] is None:
             return 'packages', None
         owner, name = aliases[path]
         if owner in roots or owner.as_posix() in ('src/lib.rs', 'src/main.rs'):
             return 'modules', name
-        return scope(owner, aliases, (*seen, path), roots)
+        kind, parent = scope(owner, aliases, (*seen, path), roots)
+        return (kind, f'{parent}::{name}') if kind == 'modules' else (kind, parent)
     parts = path.parts
     if parts[0] == 'tests':
         # Shared integration helpers can be included by many binaries.
         return ('binaries', path.stem) if len(parts) == 2 else ('packages', None)
     if parts[0] == 'src' and parts[1] not in ('lib.rs', 'main.rs', 'bin'):
-        return 'modules', parts[1].removesuffix('.rs')
+        names = [*parts[1:-1], path.stem]
+        if len(names) > 1 and names[-1] == 'mod':
+            names.pop()
+        return 'modules', '::'.join(names)
     return 'packages', None
 
 
 def covered(selection, package, kind, name):
-    return package in selection['packages'] or name in selection.get(kind, {}).get(package, {})
+    if package in selection['packages']:
+        return True
+    chosen = selection.get(kind, {}).get(package, {})
+    if kind != 'modules':
+        return name in chosen
+    parts = name.split('::')
+    return any('::'.join(parts[:end]) in chosen for end in range(1, len(parts) + 1))
+
+
+def stands_in(selection, package, module, names):
+    """Whether `covered_by` names selected tests at or below a file's own module."""
+    return bool(names) and all(
+        name.startswith(module + '::')
+        and (covered(selection, package, 'modules', name)
+             or name in selection.get('tests', {}).get(package, {}))
+        for name in names)
 
 
 def crate_manifests(root):
@@ -132,6 +154,8 @@ def mac_dependency_crates(crates, workspace_deps, root):
 def check(root, selection):
     root = root.resolve()
     errors = []
+    covered_by = selection.get('covered_by', {})
+    used = set()
     # Scan every crate, not only today's workspace list: a new Mac-only crate
     # or a crate-level cfg must demand a package selection too.
     manifests, workspace_deps = crate_manifests(root)
@@ -150,7 +174,7 @@ def check(root, selection):
                    if 'target' not in p.relative_to(crate).parts}
         aliases = {}
         for path, content in sources.items():
-            for relative, name in re.findall(r'#\[path\s*=\s*"([^"]+)"\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;', content):
+            for relative, name in re.findall(r'#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\n]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;', content):
                 target = (crate / path.parent / relative).resolve()
                 try:
                     target = target.relative_to(crate.resolve())
@@ -163,14 +187,20 @@ def check(root, selection):
         for source, content in sources.items():
             if MAC.search(content):
                 kind, name = scope(source, aliases, roots=roots)
-                if not covered(selection, package, kind, name):
-                    errors.append(f'{(crate / source).relative_to(root)}: select {package} {kind} {name or "(whole crate)"}')
+                file = (crate / source).relative_to(root).as_posix()
+                if covered(selection, package, kind, name):
+                    continue
+                if kind == 'modules' and file in covered_by and stands_in(selection, package, name, covered_by[file]):
+                    used.add(file)
+                    continue
+                errors.append(f'{file}: select {package} {kind} {name or "(whole crate)"}')
         # A shared caller's Mac dependency table needs native coverage, but
         # does not make the caller Mac-only. Complete selection for the actual
         # Mac-only dependency is enforced independently above.
         if MAC.search(body) and not (package in selection['packages'] or any(
-                selection.get(kind, {}).get(package) for kind in ('modules', 'binaries'))):
+                selection.get(kind, {}).get(package) for kind in ('modules', 'tests', 'binaries'))):
             errors.append(f'{manifest.relative_to(root)}: Mac-specific configuration has no native selection')
+    errors += [f'{file}: stale or incomplete covered_by entry' for file in sorted(set(covered_by) - used)]
     return errors
 
 
@@ -179,44 +209,77 @@ def expression(selection):
     for package, modules in sorted(selection['modules'].items()):
         for module in sorted(modules):
             terms.append(f'(package(={package}) and test(/^{module}::/))')
+    for package, tests in sorted(selection.get('tests', {}).items()):
+        for test in sorted(tests):
+            terms.append(f'(package(={package}) and test(={test}))')
     for package, binaries in sorted(selection['binaries'].items()):
         for binary in sorted(binaries):
             terms.append(f'(package(={package}) and binary(={binary}))')
     return ' or '.join(terms)
 
 
+def inventory_errors(selection, inventory):
+    """Terms matching no test in `cargo nextest list --message-format json`.
 
-def workflow_errors(ci, nightly):
+    A renamed module or test would otherwise stop running without a word.
+    """
+    found = {}
+    for suite in inventory['rust-suites'].values():
+        for test in suite['testcases']:
+            found.setdefault(suite['package-name'], []).append((suite['binary-name'], test))
+    errors = [f'{p}: package matches no test' for p in selection['packages'] if p not in found]
+    matches = {'modules': lambda name, binary, test: test.startswith(name + '::'),
+               'tests': lambda name, binary, test: test == name,
+               'binaries': lambda name, binary, test: binary == name}
+    for kind, match in matches.items():
+        for package, names in selection.get(kind, {}).items():
+            errors += [f'{package}: {kind} {name} matches no test' for name in names
+                       if not any(match(name, *case) for case in found.get(package, []))]
+    return errors
+
+
+def workflow_errors(ci, macos, nightly):
     errors = []
-    def section(name):
-        found = re.search(rf'^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)', ci, re.M | re.S)
+    def section(text, name):
+        found = re.search(rf'^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)', text, re.M | re.S)
         return found[1] if found else ''
-    linux = section('rust-tests')
+    linux = section(ci, 'rust-tests')
     if ('cargo nextest run --profile ci --no-fail-fast --archive-file' not in linux
             or ' -E ' in linux or '--partition hash:${{ matrix.shard }}/4' not in linux
             or 'shard: [1, 2, 3, 4]' not in linux or 'scripts/rust-shards.py --archive' not in linux):
         errors.append('Linux must retain the full workspace suite with checked partition coverage')
-    build = section('rust-macos-build')
-    mac = section('rust-macos-tests')
+    if 'macos-latest' in ci:
+        errors.append('CI is the Linux path a landing waits for: Mac jobs belong in macos.yml')
+    build = section(macos, 'rust-macos-build')
+    mac = section(macos, 'rust-macos-tests')
     # The archive is built by the one producer (ov-1210); that script must keep
     # archiving the whole workspace.
     producer = (ROOT / 'scripts/rust-archive.sh').read_text()
     if ('./scripts/rust-archive.sh target/rust-macos-tests.tar.zst' not in build
             or 'cargo nextest archive --locked --profile ci --workspace --archive-file "$archive"' not in producer
             or 'runs-on: macos-latest' not in build or 'runs-on: macos-latest' not in mac
-            or 'macos-rust-tests.py' not in mac or '--shards 2 --filterset "$selection"' not in mac
-            or '--partition hash:${{ matrix.shard }}/2 -E "$selection"' not in mac
-            or 'shard: [1, 2]' not in mac):
-        errors.append('Mac must archive the full workspace and run the checked native selection in two shards')
+            or 'macos-rust-tests.py' not in mac or '--shards 3 --filterset "$selection"' not in mac
+            or 'macos-rust-tests.py --inventory target/native-inventories/full.json' not in mac
+            or '--partition hash:${{ matrix.shard }}/3 -E "$selection"' not in mac
+            or 'shard: [1, 2, 3]' not in mac):
+        errors.append('Mac must archive the full workspace and run the checked native selection in three shards')
+    if not re.search(r'^  push:\n(?:    #.*\n)*    branches: \[main\]', macos, re.M):
+        errors.append('Main must still run and report the Mac lane')
     night = nightly.split('  rust-macos:', 1)[-1].split('\n  #', 1)[0]
     if 'runs-on: macos-latest' not in night or 'cargo nextest run --profile ci --workspace --no-fail-fast' not in night or ' -E ' in night:
         errors.append('Nightly must retain the full Mac workspace suite')
     return errors
 
 
+def workflows():
+    return tuple((ROOT / '.github/workflows' / name).read_text()
+                 for name in ('ci.yml', 'macos.yml', 'nightly.yml'))
+
+
 def self_test():
     selected = {'packages': {}, 'modules': {}, 'binaries': {}}
     dependency_self_test()
+    file_self_test()
     with tempfile.TemporaryDirectory(prefix='ov1160-') as tmp:
         root = Path(tmp)
         (root / 'Cargo.toml').write_text('[workspace]\nmembers = ["platform/new-mac"]\n')
@@ -259,19 +322,68 @@ def self_test():
         fixed['binaries']['native'] = {'mac': 'Mac integration'}
         assert not check(root, fixed)
     assert scope(Path('tests/new_case.rs')) == ('binaries', 'new_case')
-    assert scope(Path('src/fs_watch/offload_tests.rs')) == ('modules', 'fs_watch')
-    assert scope(Path('src/rpc_agent_answer_tests.rs'), {Path('src/rpc_agent_answer_tests.rs'): (Path('src/rpc_agent_answer.rs'), 'tests')}) == ('modules', 'rpc_agent_answer')
+    assert scope(Path('src/fs_watch/offload_tests.rs')) == ('modules', 'fs_watch::offload_tests')
+    assert scope(Path('src/fs_watch/mod.rs')) == ('modules', 'fs_watch')
+    assert scope(Path('src/rpc_agent_answer_tests.rs'), {Path('src/rpc_agent_answer_tests.rs'): (Path('src/rpc_agent_answer.rs'), 'tests')}) == ('modules', 'rpc_agent_answer::tests')
     assert scope(Path('src/extra_tests.rs')) == ('modules', 'extra_tests')
     assert scope(Path('src/shared.rs'), {Path('src/shared.rs'): None}) == ('packages', None)
     assert scope(Path('tests/common/helper.rs')) == ('packages', None)
     assert scope(Path('src/bin/mac.rs')) == ('packages', None)
-    ci = (ROOT / '.github/workflows/ci.yml').read_text()
-    nightly = (ROOT / '.github/workflows/nightly.yml').read_text()
-    assert not workflow_errors(ci, nightly)
-    assert workflow_errors(ci.replace('--no-fail-fast --archive-file', '-p farcooler-cli --archive-file'), nightly)
-    assert workflow_errors(ci, nightly.replace('--workspace --no-fail-fast', '-p farcooler-cli'))
-    assert workflow_errors(ci.replace('rust-archive.sh target/rust-macos-tests', 'rust-archive.sh target/elsewhere'), nightly)
+    ci, macos, nightly = workflows()
+    assert not workflow_errors(ci, macos, nightly)
+    assert workflow_errors(ci.replace('--no-fail-fast --archive-file', '-p farcooler-cli --archive-file'), macos, nightly)
+    assert workflow_errors(ci + '\n  back:\n    runs-on: macos-latest\n', macos, nightly)
+    assert workflow_errors(ci, macos, nightly.replace('--workspace --no-fail-fast', '-p farcooler-cli'))
+    assert workflow_errors(ci, macos.replace('rust-archive.sh target/rust-macos-tests', 'rust-archive.sh target/elsewhere'), nightly)
+    assert workflow_errors(ci, macos.replace('branches: [main]', 'branches: [elsewhere]'), nightly)
     print('macOS Rust selection self-test: planted uncovered cfg tests and Mac-only crate rejected')
+
+
+def file_self_test():
+    """A cfg file is selected by itself, and an unselected one fails the check."""
+    mac = '#[cfg(target_os = "macos")]\nfn native() {}\n'
+    with tempfile.TemporaryDirectory(prefix='ov1723-') as tmp:
+        root = Path(tmp)
+        crate = root / 'crates/engine'
+        (crate / 'src/big/deep').mkdir(parents=True)
+        (crate / 'Cargo.toml').write_text('[package]\nname = "engine"\n')
+        (crate / 'src/big.rs').write_text('mod deep;\n#[cfg(test)]\n#[path = "big_tests.rs"]\nmod tests;\n')
+        (crate / 'src/big_tests.rs').write_text('#[test] fn slow() {}\n')
+        (crate / 'src/big/deep.rs').write_text('mod leaf;\n')
+        (crate / 'src/big/deep/leaf.rs').write_text(mac)
+        file = 'crates/engine/src/big/deep/leaf.rs'
+        def selected(*modules, **more):
+            return {'packages': {}, 'binaries': {}, 'modules': {'engine': dict.fromkeys(modules, 'why')}, **more}
+        for wrong in ((), ('big::tests',), ('big::deep::other',), ('leaf',), ('big::dee',)):
+            assert any(file in e for e in check(root, selected(*wrong))), wrong
+        for right in ('big::deep::leaf', 'big::deep', 'big'):
+            assert not check(root, selected(right)), right
+        # The module's own cfg needs the module, not only a child of it.
+        (crate / 'src/big.rs').write_text(mac + 'mod deep;\n#[cfg(test)]\n#[path = "big_tests.rs"]\nmod tests;\n')
+        assert any('src/big.rs' in e for e in check(root, selected('big::deep::leaf')))
+        stand_in = selected('big::deep::leaf', 'big::tests', covered_by={'crates/engine/src/big.rs': ['big::tests']})
+        assert not check(root, stand_in)
+        for names in ([], ['big::gone'], ['elsewhere::tests']):
+            assert check(root, {**stand_in, 'covered_by': {'crates/engine/src/big.rs': names}}), names
+        (crate / 'src/big.rs').write_text('mod deep;\n')
+        assert any('stale' in e for e in check(root, stand_in))
+        # A #[path] file is named by the module which includes it.
+        (crate / 'src/big.rs').write_text('#[path = "big_tests.rs"]\n#[cfg(test)]\nmod tests;\nmod deep;\n')
+        (crate / 'src/big_tests.rs').write_text(mac)
+        assert any('big_tests.rs' in e for e in check(root, selected('big::deep', 'big_tests')))
+        assert not check(root, selected('big::deep', 'big::tests'))
+        (crate / 'src/big_tests.rs').write_text('#[cfg(not(target_os = "linux"))]\nfn n() {}\n')
+        assert check(root, selected('big::deep'))
+    chosen = {'packages': {}, 'modules': {'engine': {'big::deep': 'why'}},
+              'tests': {'engine': {'big::one': 'why'}}, 'binaries': {'engine': {'wire': 'why'}}}
+    assert '(package(=engine) and test(=big::one))' in expression(chosen)
+    inventory = {'rust-suites': {
+        'engine': {'package-name': 'engine', 'binary-name': 'engine',
+                   'testcases': {'big::deep::leaf::t': {}, 'big::one': {}}},
+        'engine::wire': {'package-name': 'engine', 'binary-name': 'wire', 'testcases': {'t': {}}}}}
+    assert not inventory_errors(chosen, inventory)
+    for kind, name in (('modules', 'big::gone'), ('tests', 'big::on'), ('binaries', 'gone')):
+        assert inventory_errors({**chosen, kind: {'engine': {name: 'why'}}}, inventory), (kind, name)
 
 
 def dependency_self_test():
@@ -344,17 +456,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--inventory', type=Path, help='nextest list JSON of the Mac archive')
     args = parser.parse_args()
     if args.self_test:
         self_test()
     selection = json.loads(SELECTION.read_text())
     errors = check(ROOT, selection)
-    errors += workflow_errors((ROOT / '.github/workflows/ci.yml').read_text(),
-                              (ROOT / '.github/workflows/nightly.yml').read_text())
+    errors += workflow_errors(*workflows())
+    if args.inventory:
+        errors += inventory_errors(selection, json.loads(args.inventory.read_text()))
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    if not args.check and not args.self_test:
+    if not args.check and not args.self_test and not args.inventory:
         print(expression(selection))
     return 0
 

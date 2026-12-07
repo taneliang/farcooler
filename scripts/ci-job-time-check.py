@@ -24,6 +24,7 @@ trimmed) while it still passes.
 Needs `gh` with a token that can read Actions.
 """
 
+import itertools
 import json
 import pathlib
 import re
@@ -34,6 +35,7 @@ from datetime import datetime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
+MAC_WORKFLOW = ROOT / ".github/workflows/macos.yml"  # the Mac lane beside CI (ov-1723)
 THRESHOLD = 0.85
 
 
@@ -126,11 +128,14 @@ def fetch(count):
         return json.loads(subprocess.check_output(["gh", *a], text=True))
     # Main's run of a commit CI already passed on its landing branch runs no job (ov-1269): the
     # timings that count are main's full runs and the landing candidates' runs.
-    runs = gh("run", "list", "--workflow", "ci.yml", "--event", "push",
-              "--status", "success", "--limit", str(count * 8), "--json", "databaseId,headBranch")
-    ids = [r for r in runs if timed_branch(r.get("headBranch"))]
-    jobs = (gh("run", "view", str(i["databaseId"]), "--json", "jobs")["jobs"] for i in ids)
-    return [j for j in jobs if ran_jobs(j)][:count]
+    found = []
+    for workflow in (WORKFLOW.name, MAC_WORKFLOW.name):
+        runs = gh("run", "list", "--workflow", workflow, "--event", "push",
+                  "--status", "success", "--limit", str(count * 8), "--json", "databaseId,headBranch")
+        ids = [r for r in runs if timed_branch(r.get("headBranch"))]
+        jobs = (gh("run", "view", str(i["databaseId"]), "--json", "jobs")["jobs"] for i in ids)
+        found += itertools.islice((j for j in jobs if ran_jobs(j)), count)
+    return found
 
 
 def ran_jobs(jobs):
@@ -197,7 +202,7 @@ def main():
     if "--self-test" in args:
         return self_test()
     scale = float(args[args.index("--limit-scale") + 1]) if "--limit-scale" in args else 1.0
-    rows, over, problems = evaluate(fetch(5), limits(WORKFLOW.read_text()), scale)
+    rows, over, problems = evaluate(fetch(5), {**limits(WORKFLOW.read_text()), **limits(MAC_WORKFLOW.read_text())}, scale)
     report(rows, over)
     if problems:
         sys.exit("\nThe check could not vouch for: " + "; ".join(problems)

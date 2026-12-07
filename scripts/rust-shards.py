@@ -97,7 +97,7 @@ class CoverageTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 verify(full, bad)
 
-    def test_two_shards_preserve_a_native_filter(self):
+    def test_other_shard_counts_preserve_a_native_filter(self):
         full = self.fixture('ab')
         parts = [self.fixture('a'), self.fixture('b')]
         self.assertEqual(verify(full, parts, 2), 2)
@@ -108,15 +108,16 @@ class CoverageTests(unittest.TestCase):
     def test_workflow_runs_all_partitions_and_guard(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         self.assertIn('./scripts/rust-archive.sh target/rust-tests.tar.zst', workflow)
-        self.assertIn('./scripts/rust-archive.sh target/rust-macos-tests.tar.zst', workflow)
+        mac = (ROOT / '.github/workflows/macos.yml').read_text()
+        self.assertIn('./scripts/rust-archive.sh target/rust-macos-tests.tar.zst', mac)
         self.assertIn('cargo nextest archive --locked --profile ci --workspace --archive-file',
                       (ROOT / 'scripts/rust-archive.sh').read_text())
         self.assertIn('shard: [1, 2, 3, 4]', workflow)
         self.assertIn('--partition hash:${{ matrix.shard }}/4', workflow)
         self.assertIn('python3 scripts/rust-shards.py --archive', workflow)
-        self.assertIn('shard: [1, 2]', workflow)
-        self.assertIn('--partition hash:${{ matrix.shard }}/2 -E "$selection"', workflow)
-        self.assertIn('--shards 2 --filterset "$selection"', workflow)
+        self.assertIn('shard: [1, 2, 3]', mac)
+        self.assertIn('--partition hash:${{ matrix.shard }}/3 -E "$selection"', mac)
+        self.assertIn('--shards 3 --filterset "$selection"', mac)
 
 
 def main():
@@ -124,7 +125,7 @@ def main():
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--shards', type=int, choices=(2, 4), default=SHARDS)
+    parser.add_argument('--shards', type=int, choices=(3, 4), default=SHARDS)
     parser.add_argument('--filterset')
     args = parser.parse_args()
     if args.self_test:

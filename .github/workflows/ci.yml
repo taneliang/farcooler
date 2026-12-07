@@ -5,8 +5,9 @@
 # question for a project that builds and tests on macOS. A private repo would burn its
 # monthly allowance on macOS runners in a couple of days (they bill at 10× Linux).
 #
-# Rust builds one archive per platform: four full Linux shards and two native
-# Mac shards, alongside platform and feature checks.
+# This is the Linux path, which a landing waits for: one Rust archive, run in
+# four full shards, alongside platform and feature checks. Mac jobs are in
+# macos.yml (ov-1723).
 #
 name: CI
 
@@ -302,17 +303,11 @@ jobs:
     permissions:
       actions: read
       contents: read
-    # Capacity only (ov-1256): give the native archive the first Mac slot.
-    # This matrix consumes no archive; !cancelled() still runs its checks if
-    # that independent build fails or is skipped. Both OS check names stay put.
-    needs: [changes, rust-macos-build]
+    needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ${{ matrix.os }}
-    # 35, not 25: a slow macOS runner spent 10 min on setup and was cut off while its tests still passed (Oct 13, runs 38427326757 and 38449300370).
-    # macOS 60: its runners have run 2-3x slower, the crash-matrix binary alone takes about 6 min, and 35 min cut main off about 4900 of 6665 tests in (ov-992).
     # Ubuntu 45 (ov-1056): the last five green main runs took 24.8-31.1 min (gh run view, Nov 9). The leak-checked nextest step went 11.1 to 14.0 min and clippy 3.2 to 4.2 across them. 45 is 45% over the slowest.
-    # ov-1133: a recent green macOS job took 54 minutes; 70 leaves room for runner variance.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 70 || 45 }}
+    timeout-minutes: 45
     # Symbols only: optimization and debug assertions keep Cargo defaults.
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -320,14 +315,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both, because the daemon runs on both and the differences are real:
-        # tmux behaves differently, launchd and systemd are different code paths,
-        # and the Linux build is the one that has to work without OpenSSL
-        # headers — which is why reqwest uses rustls.
+        # Linux here, and the Mac's half in macos.yml (ov-1723): the Linux build
+        # is the one that has to work without OpenSSL headers, which is why
+        # reqwest uses rustls.
         # Ubuntu by version, not `ubuntu-latest`: the tmux it ships is the one
         # `scripts/ci-install-tmux.sh` expects, and a new image should be a
         # change somebody makes, not one GitHub makes for every lane at once.
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -474,7 +468,7 @@ jobs:
       # CI is not. Clippy, which finds real defects rather than disagreeing
       # about widths, runs at -D warnings.
       # All Clippy feature variants run once, on Linux (ov-1182).
-      # Mac keeps its native test build, feature tests and target checks.
+      # The Mac's native tests and bin build are in macos.yml.
       - run: cargo clippy --workspace --all-targets -- -D warnings
         if: runner.os == 'Linux'
 
@@ -739,161 +733,6 @@ jobs:
           env -u SSH_AUTH_SOCK FARCOOLER_REAL_SSH_USER="$USER" cargo nextest run --profile ci \
             --archive-file target/rust-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" \
             -E 'test(=workflow_runtime::coding_remote_tests::a_linux_runner_pushes_over_real_ssh_with_the_agent_its_user_manager_holds)'
-
-  # Build every Mac test target once, then shard the maintained native set.
-  rust-macos-build:
-    name: Rust native test archive (macOS)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
-    runs-on: macos-latest
-    timeout-minutes: 20
-    # Symbols only: optimization and debug assertions keep Cargo defaults.
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@v4
-      - run: /usr/bin/python3 scripts/dependency-seed.py --self-test
-      # The standalone runner's packaging script and installer, run against a
-      # fixture key. Here because only Canary ran them, so a script that could
-      # not package passed CI (ov-1544). Before the Rust build: seconds.
-      - name: Test the standalone runner package
-        run: |
-          python3 scripts/mac-runner-package-test.py
-          python3 scripts/linux-runner-package-test.py
-      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-latest
-          shared-key: rust-macos-tests
-      - uses: taiki-e/install-action@v2.87.28
-        with:
-          tool: cargo-nextest@0.9.148
-      - name: Build the runtime binaries and test archive
-        run: ./scripts/rust-archive.sh target/rust-macos-tests.tar.zst
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rust-macos-tests
-          overwrite: true
-          path: target/rust-macos-tests.tar.zst
-          compression-level: 0
-          retention-days: 2
-          if-no-files-found: error
-
-  rust-macos-tests:
-    name: Rust native tests (macOS ${{ matrix.shard }}/2)
-    # The archive is the only artifact dependency.
-    needs: [changes, rust-macos-build]
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result == 'success' }}
-    runs-on: macos-latest
-    # 35, not 20 (ov-1617): green shards took 16-18 min and the artifact download alone 0.5-4 min, so run 47149828884
-    # hit 20:00 twice just as nextest finished. A job cut off by its limit ends "cancelled" with steps, which neither
-    # retry in ci-runner-retry.py takes (a test failure, or no runner at all), so main stayed red. The test step has
-    # its own limit below: a hang there fails as a step the retry sees, not as a cancelled job.
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        shard: [1, 2]
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      FARCOOLER_TEST_SHELL: /bin/sh
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: taiki-e/install-action@v2.87.28
-        with:
-          tool: cargo-nextest@0.9.148
-      - uses: actions/download-artifact@v4
-        with:
-          name: rust-macos-tests
-          path: target
-      - name: Cache the pinned tmux build
-        if: runner.os == 'macOS'
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/tmux
-          key: tmux-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-install-tmux.sh') }}
-      - name: Install tmux
-        timeout-minutes: 10
-        run: ./scripts/ci-install-tmux.sh
-
-      - name: Install git-lfs
-        timeout-minutes: 5
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          if command -v git-lfs >/dev/null 2>&1; then
-            git-lfs version
-            exit 0
-          fi
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-            sudo apt-get "${APT_OPTS[@]}" update
-            sudo apt-get "${APT_OPTS[@]}" install -y git-lfs
-          else
-            brew install git-lfs
-          fi
-          git-lfs version
-
-      - name: Install fish
-        timeout-minutes: 5
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          if ! command -v fish >/dev/null 2>&1; then
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-              sudo apt-get "${APT_OPTS[@]}" update
-              sudo apt-get "${APT_OPTS[@]}" install -y fish
-            else
-              brew install fish
-            fi
-          fi
-          fish --version
-
-      - name: Make sure there is an sshd to test the fence against
-        timeout-minutes: 5
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          set -euo pipefail
-          if [ ! -x /usr/sbin/sshd ]; then
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-              sudo apt-get "${APT_OPTS[@]}" update
-              sudo apt-get "${APT_OPTS[@]}" install -y openssh-server
-            else
-              echo "no /usr/sbin/sshd on a macOS runner, which ships one with the OS" >&2
-              exit 1
-            fi
-          fi
-          /usr/sbin/sshd -V 2>&1 | head -1
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Extract archive and prove native partition coverage
-        run: |
-          selection="$(python3 scripts/macos-rust-tests.py)"
-          python3 scripts/rust-shards.py --archive target/rust-macos-tests.tar.zst --out target/native-inventories --shards 2 --filterset "$selection"
-          for name in farcooler-local farcooler-preview farcooler-canary; do
-            ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"
-          done
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
-      - name: macOS native Rust tests
-        timeout-minutes: 25
-        run: |
-          selection="$(python3 scripts/macos-rust-tests.py)"
-          ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file target/rust-macos-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" --partition hash:${{ matrix.shard }}/2 -E "$selection"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rust-native-inventory-${{ matrix.shard }}
-          overwrite: true
-          path: target/native-inventories
 
   relay:
     name: Relay

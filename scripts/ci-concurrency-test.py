@@ -38,17 +38,19 @@ class RustSchedulingTests(unittest.TestCase):
         spec.loader.exec_module(capacity)
         jobs = capacity.proto.workflow_jobs(WORKFLOW.read_text())
         needs = lambda job: capacity.proto.needs_of(jobs[job].get("needs"))
-        # An Android failure or a long unrelated build cannot hold the Linux
-        # consumers; the native archive must be eligible at the first stage.
+        mac = capacity.proto.workflow_jobs(WORKFLOW.with_name("macos.yml").read_text())
+        # A long unrelated build cannot hold the Linux consumers; the native
+        # archive must be eligible at the first stage.
         self.assertEqual(needs("rust-tests"), {"changes", "rust-build"})
-        self.assertEqual(needs("rust-macos-build"), {"changes"})
+        self.assertEqual(capacity.proto.needs_of(mac["rust-macos-build"].get("needs")), {"changes"})
         self.assertEqual(capacity.widths(jobs["rust-tests"], {}), (4, 0))
-        self.assertEqual(capacity.widths(jobs["rust-macos-tests"], {}), (2, 2))
+        self.assertEqual(capacity.widths(mac["rust-macos-tests"], {}), (3, 3))
+        # Nothing a landing waits for is a Mac (ov-1723).
+        self.assertFalse(any(capacity.widths(job, {})[1] for job in jobs.values()))
         # Capacity predecessors may fail/skip. Only an absent archive should
         # prevent its consumers, not the result of Swift or Android checks.
-        for job in ("rust", "rust-macos-tests", "relay", "site"):
-            self.assertIn("!cancelled()", jobs[job]["if"])
-            self.assertNotRegex(jobs[job]["if"], r"needs\.swift[^ ]*\.result")
+        for job in (jobs["rust"], mac["rust"], mac["rust-macos-tests"], jobs["relay"], jobs["site"]):
+            self.assertIn("!cancelled()", job["if"])
 
 
 class CapacityAndYieldTests(unittest.TestCase):

@@ -1,0 +1,252 @@
+# The Mac lane (ov-1723). Beside CI, not inside it: a landing waits for the
+# workflow named CI, which is the Linux path, so nothing here holds one. Main
+# still runs and reports it, Canary does not publish a commit it failed
+# (scripts/canary-gate.py), and ci-runner-retry.yml retries it as it does CI.
+#
+# Per push this runs the tests of the files holding macOS code
+# (scripts/macos-rust-tests.py); the nightly runs the whole suite.
+name: macOS
+
+on:
+  push:
+    # Not `landing/**`: a candidate's checks are CI's.
+    branches: [main]
+    paths-ignore: ['proto/baseline/canary.proto']
+  pull_request:
+
+concurrency:
+  # As ci.yml: every main commit gets its own verdict.
+  group: macos-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'shared' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # As ci.yml's `changes`, judged against this workflow's own green runs: CI
+  # passing says nothing about whether the Mac last did.
+  changes:
+    name: Changes (macOS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      rust: ${{ steps.changes.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: List the green macOS runs
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/runs?branch=main&event=push&status=success&per_page=100" \
+            --jq '.workflow_runs[] | {head_sha, created_at}' > "$RUNNER_TEMP/green.ndjson" 2> "$RUNNER_TEMP/gh.err"; then
+            echo "$(wc -l < "$RUNNER_TEMP/green.ndjson") green macOS runs listed"
+          else
+            why="$(head -c 200 "$RUNNER_TEMP/gh.err" | tr '\n' ' ')"
+            echo "CANDIDATES_ERROR=${why:-gh exited non-zero}" >> "$GITHUB_ENV"
+          fi
+      - name: Decide whether the Mac jobs run
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          AFTER: ${{ github.event.after }}
+          CANDIDATES: ${{ runner.temp }}/green.ndjson
+        run: ./scripts/ci-changes.py
+
+  # Build every Mac test target once, then shard the maintained native set.
+  rust-macos-build:
+    name: Rust native test archive (macOS)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    # Symbols only: optimization and debug assertions keep Cargo defaults.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: /usr/bin/python3 scripts/dependency-seed.py --self-test
+      # The standalone runner's packaging script and installer, run against a
+      # fixture key. Here because only Canary ran them, so a script that could
+      # not package passed CI (ov-1544). Before the Rust build: seconds.
+      - name: Test the standalone runner package
+        run: |
+          python3 scripts/mac-runner-package-test.py
+          python3 scripts/linux-runner-package-test.py
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-latest
+          shared-key: rust-macos-tests
+      - uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-nextest@0.9.148
+      - name: Build the runtime binaries and test archive
+        run: ./scripts/rust-archive.sh target/rust-macos-tests.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-macos-tests
+          overwrite: true
+          path: target/rust-macos-tests.tar.zst
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+
+  rust-macos-tests:
+    name: Rust native tests (macOS ${{ matrix.shard }}/3)
+    # The archive is the only artifact dependency.
+    needs: [changes, rust-macos-build]
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result == 'success' }}
+    runs-on: macos-latest
+    # 35, not 20 (ov-1617): the artifact download alone has taken 4 min, and a job cut off by its limit ends
+    # "cancelled" with steps, which neither retry in ci-runner-retry.py takes. The test step has its own limit
+    # below: a hang there fails as a step the retry sees, not as a cancelled job.
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      FARCOOLER_TEST_SHELL: /bin/sh
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
+      - uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-nextest@0.9.148
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-macos-tests
+          path: target
+      - name: Cache the pinned tmux build
+        if: runner.os == 'macOS'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux
+          key: tmux-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-install-tmux.sh') }}
+      - name: Install tmux
+        timeout-minutes: 10
+        run: ./scripts/ci-install-tmux.sh
+
+      - name: Install git-lfs
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          if command -v git-lfs >/dev/null 2>&1; then
+            git-lfs version
+            exit 0
+          fi
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+            sudo apt-get "${APT_OPTS[@]}" update
+            sudo apt-get "${APT_OPTS[@]}" install -y git-lfs
+          else
+            brew install git-lfs
+          fi
+          git-lfs version
+
+      - name: Install fish
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          if ! command -v fish >/dev/null 2>&1; then
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+              sudo apt-get "${APT_OPTS[@]}" update
+              sudo apt-get "${APT_OPTS[@]}" install -y fish
+            else
+              brew install fish
+            fi
+          fi
+          fish --version
+
+      - name: Make sure there is an sshd to test the fence against
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/sbin/sshd ]; then
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+              sudo apt-get "${APT_OPTS[@]}" update
+              sudo apt-get "${APT_OPTS[@]}" install -y openssh-server
+            else
+              echo "no /usr/sbin/sshd on a macOS runner, which ships one with the OS" >&2
+              exit 1
+            fi
+          fi
+          /usr/sbin/sshd -V 2>&1 | head -1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Extract archive and prove native partition coverage
+        run: |
+          selection="$(python3 scripts/macos-rust-tests.py)"
+          python3 scripts/rust-shards.py --archive target/rust-macos-tests.tar.zst --out target/native-inventories --shards 3 --filterset "$selection"
+          python3 scripts/macos-rust-tests.py --inventory target/native-inventories/full.json
+          for name in farcooler-local farcooler-preview farcooler-canary; do
+            ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"
+          done
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      - name: macOS native Rust tests
+        timeout-minutes: 25
+        run: |
+          selection="$(python3 scripts/macos-rust-tests.py)"
+          ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file target/rust-macos-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" --partition hash:${{ matrix.shard }}/3 -E "$selection"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-native-inventory-${{ matrix.shard }}
+          overwrite: true
+          path: target/native-inventories
+
+  # The Mac half of CI's `Rust` job. After the shards, so the lane holds no more
+  # Macs at once than they do (scripts/ci-macos-capacity.py).
+  rust:
+    name: Rust (macos-latest)
+    needs: [changes, rust-macos-tests]
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: macos-latest
+    # A recent green run took 54 minutes cold (ov-1133).
+    timeout-minutes: 70
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-latest-dev-test-features-default
+      - name: Cache the pinned tmux build
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux
+          key: tmux-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-install-tmux.sh') }}
+      - name: Install tmux
+        timeout-minutes: 10
+        run: ./scripts/ci-install-tmux.sh
+      - name: Build the workspace binaries
+        run: cargo build --workspace --bins
+      - run: ./scripts/tmux-leak-check.py --self-test
+      - run: ./scripts/tmux-stale-sockets.py --self-test
+      - run: ./scripts/test-leak-check.py --self-test
+      - run: python3 scripts/quarantine-test.py
+      - run: cargo test --workspace --doc

@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 
 WORKER = "macos-rust-soak-round.yml"
 ARCHIVE = "Rust native test archive (macOS)"
-SHARDS = [f"Rust native tests (macOS {shard}/2)" for shard in (1, 2)]
+SHARD_NUMBERS = (1, 2, 3)
+SHARDS = [f"Rust native tests (macOS {shard}/{len(SHARD_NUMBERS)})" for shard in SHARD_NUMBERS]
 RUNNER_NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
 ATTEMPTS_PER_PHASE = 4
 MAX_ATTEMPTS = 24
@@ -86,7 +87,7 @@ def disposition(conclusion, jobs, reports, failures, unacquired=()):
         return "test failure"
     expected = {name: jobs.get(name) for name in [ARCHIVE, *SHARDS]}
     if (conclusion == "success" and all(job == "success" for job in expected.values())
-            and reports == {1, 2}):
+            and reports == set(SHARD_NUMBERS)):
         return "pass"
     # A timeout can also show up as cancelled. Every cancelled job needs
     # positive acquisition evidence before the round can preserve the streak.
@@ -103,7 +104,7 @@ def collect(run_id, endpoint, conclusion, output):
     artifacts = api(f"{endpoint}/artifacts?per_page=100")["artifacts"]
     by_name = {artifact["name"]: artifact for artifact in artifacts if not artifact["expired"]}
     failures, reports = [], set()
-    for shard in (1, 2):
+    for shard in SHARD_NUMBERS:
         name = f"rust-soak-junit-{shard}"
         if name in by_name:
             directory = output / f"{run_id}-shard-{shard}"
@@ -128,8 +129,8 @@ def report(rows, want, commit, issue=None):
     lines = [
         "# macOS Rust soak", "",
         f"Main commit `{commit}` · {streak}/{want} consecutive passes", "",
-        "| Attempt | Worker run | Archive | Shard 1 | Shard 2 | Result | Streak |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Attempt | Worker run | Archive | " + "".join(f"Shard {n} | " for n in SHARD_NUMBERS) + "Result | Streak |",
+        "|" + " --- |" * (len(SHARD_NUMBERS) + 5),
     ]
     for row in rows:
         url = row.get("url")

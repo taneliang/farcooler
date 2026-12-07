@@ -159,13 +159,18 @@ how to build on the runner itself instead.
 | Web client | `cd services/web && npm ci && npm test` |
 | Relay | `cd services/relay && npm ci && npm test` |
 
-Per-push Rust CI runs the full workspace suite on Linux and builds every
-workspace test target on macOS, where it runs the native selection in
-`scripts/macos-rust-tests.json`. `python3 scripts/macos-rust-tests.py --self-test --check`
-requires Python 3.11+ and rejects uncovered Mac-specific source scopes and
-unselected Mac-only dependency crates. Mac-only crates require a whole-package
-rule, including when their own source contains no platform cfg. Nightly on main runs the full
-Mac suite. The local lane gate keeps one full workspace run.
+Per push, the `CI` workflow runs the full Rust workspace suite on Linux, and a
+landing waits for it. The `macOS` workflow runs beside it and doesn't hold a
+landing: it builds every workspace test target and runs the selection in
+`scripts/macos-rust-tests.json` in three shards. Main reports it, and Canary
+doesn't publish a commit it failed. Nightly on main runs the full Mac suite.
+The local lane gate keeps one full workspace run.
+
+The selection goes file by file. A source file with a macOS cfg needs its own
+module (or one above it) selected, or its tests named in `covered_by`; crate
+roots and Mac-only dependency crates need the whole package.
+`python3 scripts/macos-rust-tests.py --self-test --check` (Python 3.11+) rejects
+anything uncovered, and the Mac shards reject a selection that matches no test.
 
 A few things that save time:
 

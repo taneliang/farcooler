@@ -69,7 +69,7 @@ class SelectTests(unittest.TestCase):
         # The shipping workflow must retain its native Mac shards and doctests.
         workflow = (shadow.ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("cargo test --workspace --doc", workflow)
-        self.assertIn("macOS native Rust tests", workflow)
+        self.assertIn("macOS native Rust tests", (shadow.ROOT / ".github/workflows/macos.yml").read_text())
 
     def test_cross_crate_include(self):
         self.write("unrelated/src/lib.rs", 'const INPUT: &str = include_str!("../../leaf/src/lib.rs");')

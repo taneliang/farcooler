@@ -21,6 +21,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("proto_lint", ROOT / "scripts/proto-lint.py")
 proto = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proto)
+# What a push to main starts: CI, and the Mac lane beside it (ov-1723).
+MACOS = "macos.yml"
+LANDING = ("ci.yml", MACOS)
 GROUP = "group: background-macos\ncancel-in-progress: false\nqueue: max"
 RECORDER = "canary-baseline.yml"
 # Canary builds beside CI (ov-1663): its one Mac job holds the background lock;
@@ -155,18 +158,18 @@ def check(texts):
                             + proto.top_level(texts.get(called, "")).get("concurrency", "").splitlines())
             if workflow_lock and "group: background-macos" in child_groups:
                 problems.append(f"{name}/{job} would wait for its own workflow's lock")
-            if name == "ci.yml":
+            if name in LANDING:
                 waits_for = {
-                    "rust": {"rust-macos-build"},
-                    "rust-macos-tests": {"rust-macos-build"},
-                    "site": {"rust-tests"},
-                    "relay": {"rust-tests"},
-                }
+                    "ci.yml": {"site": {"rust-tests"}, "relay": {"rust-tests"}},
+                    MACOS: {"rust": {"rust-macos-tests"}, "rust-macos-tests": {"rust-macos-build"}},
+                }[name]
                 missing = waits_for.get(job, set()) - proto.needs_of(keys.get("needs"))
                 if missing:
                     problems.append(f"{name}/{job} must wait for {', '.join(sorted(missing))}")
                 if lock or workflow_lock or called_lock:
                     problems.append("landing CI must not wait on background-macos")
+                if name == "ci.yml" and mac[job]:
+                    problems.append(f"{name}/{job} must not use a Mac: a landing waits for CI")
             elif name in (RECORDER, SOAK, *RETRY_CONTROLLERS):
                 # Baseline recording and CI retry must run independently of
                 # the shared background queue. The soak controller waits
@@ -205,7 +208,8 @@ def check(texts):
                     problems.append(f"Nightly {job} must wait on a yield-* gate for main CI")
         if name == "nightly.yml" and counts[name][1] > 1:
             problems.append("Nightly's Mac jobs must remain sequential")
-    landing = counts["ci.yml"]
+    # A main push runs both at once.
+    landing = tuple(map(sum, zip(*(counts.get(name, (0, 0)) for name in LANDING))))
     canary_linux = 0
     canary_mac = 0
     if CANARY in counts:
@@ -255,8 +259,9 @@ def main():
         cases += [
             ("research workflow escapes", "ov1186-cache.yml", "group: background-macos", "group: research"),
             ("Nightly Rust Mac ignores main CI", "nightly.yml", "needs: [yield-rust]", "needs: []"),
-            ("platform checks overlap native archive", "ci.yml", "needs: [changes, rust-macos-build]", "needs: changes"),
-            ("native shards overlap their archive", "ci.yml", "    needs: [changes, rust-macos-build]\n    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result", "    needs: [changes]\n    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result"),
+            ("platform checks overlap native shards", "macos.yml", "needs: [changes, rust-macos-tests]", "needs: changes"),
+            ("native shards overlap their archive", "macos.yml", "needs: [changes, rust-macos-build]", "needs: changes"),
+            ("a Mac back in the landing's CI", "ci.yml", "    runs-on: ubuntu-24.04", "    runs-on: macos-latest"),
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
@@ -311,7 +316,7 @@ def main():
         # counted, and one more landing Mac must then break the limit of five.
         if counts["canary-unlocked-mac"][1] != 1:
             problems.append("self-test: publish-mac's Mac is not counted")
-        if counts["ci.yml"][1] + 1 + 1 + 1 <= 5:
+        if sum(counts[name][1] for name in LANDING) + 1 + 1 + 1 <= 5:
             problems.append("self-test: the Mac budget has room to spare, so the publish-mac count is untested")
         # Exercise graph width independently of current hardcoded job counts.
         graph = {"a": {}, "b": {}, "c": {"needs": "[a, b]"}}
@@ -320,7 +325,7 @@ def main():
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print(f"Mac capacity: landing {counts['ci.yml'][1]} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} (limit 5); "
+    print(f"Mac capacity: landing {sum(counts[name][1] for name in LANDING)} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} (limit 5); "
           f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
     print(f"Outside the budget: {sum(counts[n][0] for n in LINUX)} short Ubuntu jobs (ov-1644)")
     print("All triggers/path matches conservatively overlap; reusable calls expanded inside their caller budget")

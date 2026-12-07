@@ -15,17 +15,20 @@ BUSY = ("queued", "in_progress", "waiting", "pending", "requested")
 
 
 def main_ci_busy(runs):
-    """Whether any run of ci.yml on main, or on a landing candidate's branch, is still waiting or running.
+    """Whether any run of ci.yml or macos.yml on main, or on a landing candidate's branch, is still waiting or running.
     A candidate's run is the one main's verdict comes from (ov-1269): main's own run of it does nothing."""
     return any(r.get("status") in BUSY and (r.get("headBranch") == "main" or str(r.get("headBranch")).startswith("landing/"))
                for r in runs)
 
 
 def fetch():
-    out = subprocess.run(
-        ["gh", "run", "list", "--workflow", "ci.yml", "--event", "push", "--limit", "40",
-         "--json", "status,headBranch"], capture_output=True, text=True, check=True).stdout
-    return json.loads(out)
+    # macos.yml too: it is the one holding main's Macs (ov-1723).
+    runs = []
+    for workflow in ("ci.yml", "macos.yml"):
+        runs += json.loads(subprocess.run(
+            ["gh", "run", "list", "--workflow", workflow, "--event", "push", "--limit", "40",
+             "--json", "status,headBranch"], capture_output=True, text=True, check=True).stdout)
+    return runs
 
 
 def self_test():

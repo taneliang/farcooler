@@ -110,7 +110,7 @@ APP_JOBS = {"rust"}
 # ci.yml jobs this script covers under another name, or on purpose does not.
 CI_JOB_ALIASES = {
     "wire": "wire", "rust": "rust",
-    "rust-build": "rust", "rust-tests": "rust", "rust-macos-tests": "rust", "rust-macos-build": "rust",
+    "rust-build": "rust", "rust-tests": "rust",
     "relay": "relay", "site": "site", "web-tests": "web", "web-bundles": "web",
     "web-browser-checks": "web", "web-walks": "web", "web-workday": "web",
 }
@@ -335,8 +335,6 @@ def steps_for(job, workflows, ctx):
             hay = name + "\n" + run
             if SETUP.search(hay):
                 skip = "installs a toolchain on a CI runner"
-            elif job == "rust" and name == "macOS native Rust tests":
-                skip = "local gate runs the full Rust suite; the filtered Mac CI replay would duplicate it"
             elif job == "web" and ci_id != "web-tests" and run.strip() == "npm ci":
                 skip = "the local Web jobs share the dependencies installed by web-tests"
             elif job == "web" and not WEB_WALK.search(run) and WEB_LINUX_ONLY.search(hay):
@@ -1532,7 +1530,7 @@ def _self_test():
         and not s.skip for s in plans["rust"]), 1)
     expect("CI on main keeps its strict profile and never reruns (ov-1285)", (
         "gate-flaky" in text, "--profile gate" in text, "--profile ci --no-fail-fast --archive-file" in text), (False, False, True))
-    native = parse_steps(job_block(text, "rust-macos-tests") or [])
+    native = parse_steps(job_block((ROOT / ".github/workflows/macos.yml").read_text(), "rust-macos-tests") or [])
     expect("CI retains its filtered Mac native tests", sum(
         name == "macOS native Rust tests" and "--partition" in run and "-E" in run
         for name, run, _wd, _env in native), 1)

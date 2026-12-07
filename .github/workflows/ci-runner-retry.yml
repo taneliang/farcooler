@@ -3,7 +3,7 @@ name: Retry CI failures and runner acquisition
 run-name: Retry CI ${{ github.event.workflow_run.id }} attempt ${{ github.event.workflow_run.run_attempt }}
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, macOS]
     types: [completed]
 permissions:
   actions: write

@@ -39,10 +39,10 @@ class SoakTests(unittest.TestCase):
         self.addCleanup(env.stop)
 
     def test_outcomes(self):
-        archive, shard1, shard2 = soak.ARCHIVE, *soak.SHARDS
+        archive, shard1, shard2, shard3 = soak.ARCHIVE, *soak.SHARDS
         for conclusion, jobs, reports, failures, expected in (
-            ("success", dict.fromkeys((archive, shard1, shard2), "success"), {1, 2}, [], "pass"),
-            ("success", dict.fromkeys((archive, shard1, shard2), "success"), {1}, [], "infrastructure failure"),
+            ("success", dict.fromkeys((archive, shard1, shard2, shard3), "success"), {1, 2, 3}, [], "pass"),
+            ("success", dict.fromkeys((archive, shard1, shard2, shard3), "success"), {1, 2}, [], "infrastructure failure"),
             ("cancelled", {archive: "cancelled"}, set(), [], "infrastructure failure"),
             ("cancelled", {archive: "success", shard1: "success", shard2: "cancelled"}, {1}, [], "infrastructure failure"),
             ("timed_out", {archive: "success", shard1: "timed_out"}, set(), [], "infrastructure failure"),
@@ -216,7 +216,7 @@ class SoakTests(unittest.TestCase):
         ])
 
     def test_round_runs_ci_build_and_shard_commands(self):
-        ci = (WORKFLOWS / "ci.yml").read_text().split("  rust-macos-build:\n", 1)[1].split("  # TWO JOBS", 1)[0]
+        ci = (WORKFLOWS / "macos.yml").read_text().split("  rust-macos-build:\n", 1)[1].split("  # The Mac half", 1)[0]
         worker = (WORKFLOWS / soak.WORKER).read_text()
         for start, end in (
             ("      - run: rustup", "  rust-macos-tests:"),
