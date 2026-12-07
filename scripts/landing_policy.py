@@ -237,6 +237,124 @@ def script_users(path, commands):
     return users
 
 
+# Which wire self-tests run for a change (ov-1721): SCRIPT_USERS reversed. Each
+# slow self-test of the gate's own tooling lists what it reads; CI and the local
+# gate skip it when none of that changed. A name ending in "/" is a folder.
+# The lists were read off `strace -f` of each test. Tree scans and the
+# sub-second self-tests are not here: they run every time. The lane tests also
+# copy the tree and scan its Rust for includes (rust-select.py); what they assert
+# about the real workspace rests on the crate graph, so a manifest runs them all
+# and other source under crates/ is not listed.
+_EVIDENCE_READS = (
+    "scripts/gate-evidence-test.py", "scripts/gate_evidence.py", "scripts/gate-summary-check.py",
+    "scripts/lane-gate.py", "scripts/landing_policy.py", "scripts/ci-changes.py", "scripts/heavy_lock.py",
+    "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/doc-comment-check.py",
+    ".github/workflows/ci.yml",
+)
+_GATE_TEST_READS = (
+    "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
+    "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
+    "scripts/heavy_lock.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
+    "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/quarantine.py",
+    "scripts/doc-comment-check.py", "scripts/actionlint.sh", "scripts/actionlint/queue.patch",
+    "scripts/daemon-layers.py", "scripts/fold-baselines.py", "scripts/proto-lint.py",
+    "scripts/shared-core-lint.py", "scripts/shared-core-baseline.json",
+    ".github/workflows/ci.yml", ".config/quarantine.txt",
+    ".claude/agent/reports/ov-1071/workflow-main.json", "reports/ov-1460/workflow-main.json",
+    "crates/protocol/src/lib.rs", "crates/daemon/src/rpc.rs", "crates/daemon/src/lib.rs",
+    "crates/core/src/phrase.rs", "crates/core/src/usage_words.rs",
+    "crates/client/src/testdata/workflow-labels.json",
+)
+# lane-gate --self-test runs the landing gate's, policy's, benchmark's and process
+# guard's tests too; the fixture and lifetime tests run all of it again.
+_LANE_READS = _GATE_TEST_READS + (
+    "scripts/landing-policy-test.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
+    "scripts/process_guard_test.py", "scripts/tmux-leak-check.py", "scripts/test-leak-check.py",
+    "scripts/web-gate-inputs.py", "scripts/gate-test-fixture.py", "scripts/gate-test-fixture-test.py",
+    "scripts/lane-gate-lifetime-test.py", ".github/", "services/web/test/browser/", "crates/protocol/build.rs",
+)
+SELF_TESTS = {  # ci.yml's wire command -> what it reads
+    "HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test": _LANE_READS,
+    "python3 scripts/gate-test-fixture-test.py": _LANE_READS,
+    "python3 scripts/lane-gate-lifetime-test.py": _LANE_READS,
+    "python3 scripts/landing-gate-test.py": _GATE_TEST_READS,
+    "python3 scripts/gate-evidence-test.py": _EVIDENCE_READS,
+    "python3 scripts/engine-gate-test.py": _EVIDENCE_READS + ("scripts/engine-gate.py", "scripts/engine-gate-test.py"),
+    "python3 scripts/rust-select-test.py": (
+        "scripts/rust-select-test.py", "scripts/rust-select.py", "scripts/rust-select-landings.json",
+        "scripts/canary-plan.py", ".github/workflows/ci.yml", "crates/"),
+    "HEAVY_LOCK_HELD=1 ./scripts/heavy_lock.py --self-test": (
+        "scripts/heavy", "scripts/heavy_lock.py", "scripts/machine_limits.py"),
+    "./scripts/canary-baseline-test.sh": (
+        "scripts/canary-baseline-test.sh", "scripts/canary-baseline.sh", "scripts/proto-lint.py"),
+    "./scripts/gh-download-test.sh": ("scripts/gh-download-test.sh", "scripts/gh-download.sh"),
+    "./scripts/ci-web-bundle-and-browsers-test.sh": (
+        "scripts/ci-web-bundle-and-browsers-test.sh", "scripts/ci-web-bundle-and-browsers.sh"),
+}
+# Scripts reviewed as read by none of the above: leaf checkers whose own wire
+# step runs every time. A script in neither list runs every self-test.
+NO_SELF_TEST_READS = (
+    "scripts/canary-gate.py", "scripts/canary-shipped.py", "scripts/ci-concurrency-test.py",
+    "scripts/ci-flake-tally-test.sh", "scripts/ci-flake-tally.py", "scripts/ci-flake-tally.sh",
+    "scripts/ci-macos-capacity.py", "scripts/ci-runner-retry-test.py", "scripts/ci-runner-retry.py",
+    "scripts/ci-yield-to-main.py", "scripts/claude-prices.py", "scripts/copy-lint.py",
+    "scripts/daemon-layer-check", "scripts/daemon-layers-counts.txt", "scripts/daemon-layers.json",
+    "scripts/dependency-seed.py", "scripts/device-keys-readiness.py", "scripts/file-size-budget.py",
+    "scripts/file-size-budget.txt", "scripts/fixtures/", "scripts/landing-timing.py",
+    "scripts/macos-rust-soak-test.py", "scripts/macos-rust-soak.py", "scripts/migration-lint.py",
+    "scripts/openai-prices.py", "scripts/plan-layer-lint.py", "scripts/site-proof-fixtures/",
+    "scripts/site-proof.py", "scripts/web-link-soak-test.py", "scripts/web-link-soak.py",
+)
+# Outside scripts/, only these can change without running a self-test that does
+# not list them: documentation and product source. Everything else runs them all.
+_PRODUCT = ("crates/", "services/", "proto/", "test/", "docs/", "reports/", ".claude/agent/reports/")
+SELF_TEST_SKIP = "self-test: nothing it reads changed (scripts/landing_policy.py SELF_TESTS)"
+
+
+def _listed(path, names):
+    return any(path.startswith(name) if name.endswith("/") else path == name for name in names)
+
+
+def self_tests_for(changes):
+    """The SELF_TESTS commands to run for [(status, path)]; all of them when unsure."""
+    everything = set(SELF_TESTS)
+    if not changes:
+        return everything
+    chosen = set()
+    for status, path in changes:
+        # A deletion or a manifest can break what no list names.
+        if (status.startswith("D") and path.startswith(("scripts/", ".github/"))) \
+                or path.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock"):
+            return everything
+        readers = {command for command, reads in SELF_TESTS.items() if _listed(path, reads)}
+        if readers:
+            chosen |= readers
+        elif not (_listed(path, NO_SELF_TEST_READS) or _listed(path, _PRODUCT)
+                  or ("/" not in path and path.endswith(".md"))):
+            return everything
+    return chosen
+
+
+def self_test_id(command):
+    """The name ci.yml's `if:` asks about: the script the command runs."""
+    return re.search(r"scripts/([\w.-]+)", command)[1]
+
+
+def skipped_self_tests(changes):
+    """ci.yml's skip list, space-delimited on both ends; empty runs every one."""
+    names = sorted(self_test_id(c) for c in set(SELF_TESTS) - self_tests_for(changes))
+    return f" {' '.join(names)} " if names else ""
+
+
+def select_self_tests(steps, changes):
+    """Mark the local wire plan's self-tests that this change cannot affect."""
+    run = self_tests_for(changes)
+    for step in steps:
+        command = step.run.strip()
+        if not step.skip and command in SELF_TESTS and command not in run:
+            step.skip = SELF_TEST_SKIP
+
+
 # What the csp-check walks and sleep-check cover (ov-1508, ov-1530): a change under one of these
 # can break a walk, so the gate runs them. ov-1470 and ov-1485 each passed their
 # gate, landed together, and broke the workday walk only on main.

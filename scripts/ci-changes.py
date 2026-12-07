@@ -8,7 +8,10 @@ and Linux) use its family outputs:
     EVENT=pull_request BASE=<sha> HEAD=<sha> scripts/ci-changes.py
     scripts/ci-changes.py --self-test
 
-It writes job-family flags to $GITHUB_OUTPUT and says why.
+It writes job-family flags to $GITHUB_OUTPUT and says why, and
+`skip_self_tests`: the `wire` self-tests that read nothing in the change
+(ov-1721, landing_policy.SELF_TESTS). Empty, and so every one runs, whenever
+the change is unknown.
 
 A push to main of a commit that already passed CI as a landing group's
 candidate (ov-1269) runs nothing again: the engine pushes the folded commit
@@ -36,10 +39,10 @@ jobs run.
 
 The allowlist is what no test, lint or build reads. The checks that read the
 whole tree (the `wire` job's scripts, which also run the site-proof and this
-script's self-tests) always run, so a change to a script is never skipped
+script's self-tests) always run, bar the slow tooling self-tests above, so a change to a script is never skipped
 because of where it sits: scripts/ is NOT on the list, bar the site-proof
 refresher and its fixtures, which only the website consumes and whose own
-self-test runs in `wire` regardless.
+self-test runs in `wire` every time.
 """
 
 import importlib.util
@@ -175,6 +178,20 @@ def canary_plan():
     return module
 
 
+def skipped_self_tests(changes):
+    """wire's self-tests nothing here can affect (ov-1721); "" (run them all) when that can't be worked out."""
+    try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        spec = importlib.util.spec_from_file_location("changes_landing_policy", ROOT / "scripts/landing_policy.py")
+        policy = importlib.util.module_from_spec(spec)
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(policy)
+        return policy.skipped_self_tests(changes)
+    except Exception as error:  # noqa: BLE001 -- unsure means run
+        print(f"could not select the wire self-tests ({error}): they all run.")
+        return ""
+
+
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
 
@@ -204,13 +221,15 @@ def _decide(repo, event, after, base, head, candidates, listing_error):
         spec = f"{green}..{after}"
     else:
         return None, f"{event or 'no event'}: the app jobs run."
-    out = git(repo, "diff", "--no-renames", "--name-only", spec)
+    out = git(repo, "diff", "--no-renames", "--name-status", "-z", spec)
     if out.returncode != 0:
         return None, f"could not compare {spec}: the app jobs run."
-    files = [f for f in out.stdout.splitlines() if f]
+    raw = out.stdout.split("\0")[:-1]
+    changes = list(zip(raw[::2], raw[1::2]))
+    files = [f for _, f in changes]
     if not files:
         return None, f"no changed files in {spec}: the app jobs run."
-    flags = families(files)
+    flags = {**families(files), "skip_self_tests": skipped_self_tests(changes)}
     if flags["app"]:
         off = [k for k in FAMILIES if not flags[k]]
         first = next(f for f in files if not SITE.match(f))
@@ -239,11 +258,15 @@ def main():
                 if k == "app":
                     continue
                 f.write(f"{k}={'true' if flags[k] else 'false'}\n")
+            # A list, not a flag: absent or empty skips nothing.
+            f.write(f"skip_self_tests={flags.get('skip_self_tests', '')}\n")
     return 0
 
 
 def self_test():
     failures = []
+    # Site and docs files, which no wire self-test reads (ov-1721): all skipped.
+    QUIET = " canary-baseline-test.sh ci-web-bundle-and-browsers-test.sh engine-gate-test.py gate-evidence-test.py gate-test-fixture-test.py gh-download-test.sh heavy_lock.py landing-gate-test.py lane-gate-lifetime-test.py lane-gate.py rust-select-test.py "
 
     def expect(what, got, want):
         if got != want:
@@ -402,13 +425,13 @@ def self_test():
         done = subprocess.run([sys.executable, __file__], cwd=repo, env=env, capture_output=True, text=True)
         expect("the script exits 0", done.returncode, 0)
         expect("site files keep non-doc suites on", outputs.read_text() if outputs.exists() else None,
-               "rust=false\nweb=false\nrelay=false\nnon_docs=true\nproven=false\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=true\nproven=false\nskip_self_tests=" + QUIET + "\n")
         outputs.unlink()
         env.update(EVENT="pull_request", BASE=b, HEAD=c)
         done = subprocess.run([sys.executable, __file__], cwd=repo, env=env, capture_output=True, text=True)
         expect("a docs-only PR exits 0", done.returncode, 0)
         expect("docs-only writes non-doc suites off", outputs.read_text() if outputs.exists() else None,
-               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=false\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=false\nskip_self_tests=" + QUIET + "\n")
         outputs.unlink()
         env.update(EVENT="push", AFTER=c)
         env["CANDIDATES_ERROR"] = "gh: Server Error (HTTP 502)"
@@ -416,7 +439,7 @@ def self_test():
         expect("a failed listing exits 0", done.returncode, 0)
         expect("with a notice", done.stdout.startswith("::notice::could not list the green CI runs"), True)
         expect("and writes every flag on", outputs.read_text() if outputs.exists() else None,
-               "rust=true\nweb=true\nrelay=true\nnon_docs=true\nproven=false\n")
+               "rust=true\nweb=true\nrelay=true\nnon_docs=true\nproven=false\nskip_self_tests=\n")
 
     # ov-1269: main's push of a commit CI already passed on a landing branch runs nothing again; nothing else does.
     sha = "a" * 40
@@ -445,7 +468,7 @@ def self_test():
         expect("a proven push exits 0", done.returncode, 0)
         expect("and says which branch proved it", "landing/0123456789abcdef" in done.stdout, True)
         expect("and turns every job off but itself", outputs.read_text() if outputs.exists() else None,
-               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=true\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=true\nskip_self_tests=\n")
         outputs.unlink()
         env["REF"] = "refs/heads/landing/0123456789abcdef"
         done = subprocess.run([sys.executable, __file__], cwd=tmp, env=env, capture_output=True, text=True)

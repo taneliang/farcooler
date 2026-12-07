@@ -47,7 +47,8 @@ not know fails the self-test.
 Which jobs a change reaches (ov-1189). ci-changes.py's families are the minimum
 coverage: their union over the combined diff selects the platform suites.
 Wire and doc-comments always run; docs and reports need no builds. Tunnel and
-site retain CI coverage for every non-doc change. Cross-cutting
+site retain CI coverage for every non-doc change. Wire's slow self-tests of this tooling run only when something they read changed (ov-1721,
+landing_policy.SELF_TESTS); an unlisted script runs them all. --dry-run shows each skip. Cross-cutting
 inputs (Cargo.lock, the protocol crate, workflows, unknown paths) run everything.
 The ov-1116 reverse crate closure narrows the default-host nextest run (ov-1268). Doctests, feature checks and
 clippy stay full, and CI on main still runs the whole Rust suite, so a miss is caught within one CI run.
@@ -1103,6 +1104,7 @@ def gate(args):
     expiring = quarantine_scope(repo, files, tmp, ctx)
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
     landing_policy.workflow_checks(plans, files, Step)
+    landing_policy.select_self_tests(plans["wire"], inputs)  # ov-1721
 
     quick = {}
     if args.landing:

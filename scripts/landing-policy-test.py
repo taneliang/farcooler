@@ -61,6 +61,55 @@ class LandingTests(unittest.TestCase):
                     self.assert_script_map_complete(repo)
                 self.assertEqual(self.script_reach([path]), set(lane.JOBS))
 
+    def test_wire_self_tests_follow_what_they_read(self):
+        """ov-1721: a self-test runs when its inputs change, and all of them when unsure."""
+        every = set(policy.SELF_TESTS)
+        lane_tests = {c for c in every if policy.SELF_TESTS[c] is policy.SELF_TESTS[
+            "HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test"]}
+        self.assertEqual(len(lane_tests), 3)
+        run = lambda *paths: policy.self_tests_for([("M", p) for p in paths])
+        for quiet in ("docs/a.md", "README.md", "reports/ov-1/a.txt", ".claude/agent/reports/a.md",
+                      "services/relay/src/a.ts", "scripts/copy-lint.py", "scripts/fixtures/ci-flake-tally/manifest.tsv"):
+            self.assertEqual(run(quiet), set(), quiet)
+        # Every list that names a gate script gets it, whichever script it is.
+        for path in {name for reads in policy.SELF_TESTS.values() for name in reads if not name.endswith("/")}:
+            self.assertEqual(run(path), {c for c, reads in policy.SELF_TESTS.items() if policy._listed(path, reads)}, path)
+        self.assertLessEqual(lane_tests | {"python3 scripts/landing-gate-test.py", "python3 scripts/gate-evidence-test.py",
+                                           "python3 scripts/engine-gate-test.py"}, run("scripts/lane-gate.py"))
+        self.assertEqual(run("scripts/gh-download.sh"), {"./scripts/gh-download-test.sh"})
+        self.assertEqual(run("crates/cli/src/main.rs"), {"python3 scripts/rust-select-test.py"})
+        for unmapped in ("scripts/new-unknown.py", "scripts/version.sh", ".config/nextest.toml", "rust-toolchain",
+                         "Cargo.lock", "crates/cli/Cargo.toml", ".nvmrc", "unknown"):
+            self.assertEqual(run("docs/a.md", unmapped), every | run(unmapped), unmapped)
+            self.assertGreaterEqual(run(unmapped), every - {"python3 scripts/rust-select-test.py"}, unmapped)
+        self.assertEqual(run("scripts/new-unknown.py"), every)
+        self.assertEqual(policy.self_tests_for([("D", "scripts/copy-lint.py")]), every)
+        self.assertEqual(policy.self_tests_for([]), every)
+        self.assertEqual(policy.skipped_self_tests([("M", "scripts/new-unknown.py")]), "")
+
+    def test_ci_and_local_gate_skip_the_same_self_tests(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        block = "\n".join(lane.job_block(workflow, "wire"))
+        for command in policy.SELF_TESTS:
+            name = policy.self_test_id(command)
+            self.assertIn(f"      - run: {command}\n        if: ${{{{ !contains("
+                          f"needs.changes.outputs.skip_self_tests, ' {name} ') }}}}", block)
+        self.assertEqual(block.count("skip_self_tests"), len(policy.SELF_TESTS))
+        self.assertIn("      skip_self_tests: ${{ steps.changes.outputs.skip_self_tests }}", workflow)
+        names = [policy.self_test_id(c) for c in policy.SELF_TESTS]
+        self.assertEqual(len(set(names)), len(names))
+        for reads in (*policy.SELF_TESTS.values(), policy.NO_SELF_TEST_READS):
+            for name in reads:
+                self.assertTrue((ROOT / name).exists(), f"{name} is listed and gone")
+        for command, reads in policy.SELF_TESTS.items():
+            self.assertTrue(policy._listed(f"scripts/{policy.self_test_id(command)}", reads), command)
+        # The local plan marks exactly those, and nothing else.
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1721-plan"), "HEAD")
+        steps = lane.steps_for("wire", {"ci": workflow}, ctx)
+        before = {s.run for s in steps if s.skip}
+        policy.select_self_tests(steps, [("M", "docs/a.md")])
+        self.assertEqual({s.run.strip() for s in steps if s.skip and s.run not in before}, set(policy.SELF_TESTS))
+
     def test_reviewed_script_selections(self):
         always = {"wire", "doc-comments"}
         expected = {

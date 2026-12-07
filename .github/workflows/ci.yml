@@ -65,6 +65,8 @@ jobs:
       # (ov-1269): every flag above is off, and the jobs that don't read them
       # skip on this one.
       proven: ${{ steps.changes.outputs.proven }}
+      # The `wire` self-tests that read nothing in this change (ov-1721). Empty runs them all.
+      skip_self_tests: ${{ steps.changes.outputs.skip_self_tests }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,6 +118,9 @@ jobs:
   # always older than the machine it is talking to — and it decodes by tag
   # number, with no way to learn that a meaning changed.
   #
+  # The slow self-tests of the gate's own tooling run only when what they read
+  # changed (ov-1721, scripts/landing_policy.py SELF_TESTS); tree checks always run.
+  #
   # Needs no toolchain. Full history lets the Canary check cover fields
   # added since the recorded baseline, just as the shipping workflow does.
   wire:
@@ -147,6 +152,7 @@ jobs:
       # mistake in it records nothing, and the lint above then passes saying
       # nothing shipped.
       - run: ./scripts/canary-baseline-test.sh
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' canary-baseline-test.sh ') }}
       # How the recorder decides a Canary run shipped, from its jobs' steps,
       # and that the job and step names it keys on are still in canary.yml.
       - run: ./scripts/canary-shipped.py --self-test
@@ -175,6 +181,7 @@ jobs:
       - run: python3 scripts/quarantine.py --lint
       - run: rustup toolchain install --profile minimal --no-self-update --component clippy "$(cat rust-toolchain)"
       - run: python3 scripts/rust-select-test.py
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' rust-select-test.py ') }}
       - run: python3 scripts/rust-shards.py --self-test
       # Builders' dependency seed keeps third-party units only (ov-1516).
       - run: ./scripts/dependency-seed.py --self-test
@@ -183,17 +190,24 @@ jobs:
           python-version: '3.11'
       - run: python3 scripts/macos-rust-tests.py --self-test --check
       - run: python3 scripts/landing-gate-test.py
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' landing-gate-test.py ') }}
       # Reproduce a gate launched by scripts/heavy: private test queues must
       # still lock even though the parent already holds the machine queue.
       - run: HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' lane-gate.py ') }}
       # The same self-test again under a TMPDIR too long for a Unix socket, as an
       # engine step's scratch directory can be. A test that binds its socket
       # under TMPDIR passes the run above and fails this one (ov-1519).
       - run: python3 scripts/gate-test-fixture-test.py
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' gate-test-fixture-test.py ') }}
       - run: python3 scripts/lane-gate-lifetime-test.py
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' lane-gate-lifetime-test.py ') }}
       - run: python3 scripts/gate-evidence-test.py
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' gate-evidence-test.py ') }}
       - run: python3 scripts/engine-gate-test.py
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' engine-gate-test.py ') }}
       - run: HEAVY_LOCK_HELD=1 ./scripts/heavy_lock.py --self-test
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' heavy_lock.py ') }}
       - run: ./scripts/machine_limits.py --self-test
       - run: ./scripts/notarytool-retry.sh --self-test
       # What version.sh answers decides where a daemon installs — its runtime
@@ -203,6 +217,7 @@ jobs:
       # The download helper the web and Linux builds fetch their tools with
       # (ov-1030): retried, checksum-checked, cut off when it hangs.
       - run: ./scripts/gh-download-test.sh
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' gh-download-test.sh ') }}
       # The flake tally reads the log formats CI really prints (ov-697): each
       # parser pinned to the test name it must find in a saved real failure,
       # since a parser that stops matching just finds nothing.
@@ -211,6 +226,7 @@ jobs:
       # named, a stalled download is retried once, and a stopped part's
       # children go with it.
       - run: ./scripts/ci-web-bundle-and-browsers-test.sh
+        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' ci-web-bundle-and-browsers-test.sh ') }}
       # The labels Rust writes for the web pass the title-case rule (ov-204,
       # ov-1017): its own patterns first, against cases it must catch and
       # cases it must pass, then the tree.
