@@ -128,8 +128,33 @@ fn pinned_file_warnings(root: &Path, config: &CodingConfig) -> Vec<String> {
     warnings
 }
 
-/// Publish `workspace`'s workflow again with its paths moved, when it names any. `None` when it names none.
-fn republish(store: &Store, root: &Path, workspace: &str, prefixes: &Prefixes, write: bool) -> Result<Option<Republished>, String> {
+/// `config` with each of the engine's own hook files it pins written into `dir` and pinned there instead, and
+/// `definition` re-pinned to match: what a dry run checks. A dry run names the files the move would write under the
+/// root without writing them (ov-1699), so checking the moved workflow as it stands would refuse every one as
+/// changed; this copy differs from it only in where those files sit, so every other check still runs as the moved
+/// runner's will.
+fn staged(root: &Path, config: &CodingConfig, definition: &farcooler_workflow::Definition, dir: &Path)
+    -> Result<(CodingConfig, farcooler_workflow::Definition), String>
+{
+    let mut copy = config.clone();
+    if let CodingHarness::Native { settings, project_hooks, codex_hooks, .. } = &mut copy.harness {
+        let files = crate::workflow_starter::engine_hook_files(root);
+        for file in [settings, project_hooks, codex_hooks].into_iter().flatten() {
+            let Some((_, text)) = files.iter().find(|(engine, _)| engine == file) else { continue };
+            let Some(name) = file.path.file_name() else { continue };
+            let to = dir.join(name);
+            std::fs::write(&to, text).map_err(|e| format!("Couldn't stage {} for the dry run: {e}", to.display()))?;
+            file.path = to;
+        }
+    }
+    let definition = crate::workflow_starter::repin_definition(definition, config, &copy).unwrap_or_else(|| definition.clone());
+    Ok((copy, definition))
+}
+
+/// Publish `workspace`'s workflow again with its paths moved, when it names any. `None` when it names none. `staging`
+/// is a dry run's own folder: the move writes the engine's hook files under the root, a dry run writes them there.
+fn republish(store: &Store, root: &Path, workspace: &str, prefixes: &Prefixes, staging: Option<&Path>) -> Result<Option<Republished>, String> {
+    let write = staging.is_none();
     let failed = |e: &dyn std::fmt::Display| format!("Couldn't read the workflow of workspace {workspace}: {e}");
     let Some(current) = store.workflow_configuration(workspace).map_err(|e| failed(&e))? else { return Ok(None) };
     let Some(AdapterConfiguration::Coding(config)) = &current.adapter else { return Ok(None) };
@@ -154,7 +179,9 @@ fn republish(store: &Store, root: &Path, workspace: &str, prefixes: &Prefixes, w
         .unwrap_or_else(|| current.definition.clone());
     // What the engine checks at every Start. A command missing on this machine fails it: still publish, since the
     // old paths can't run here either, and say what to fix.
-    if let Err(error) = crate::workflow_runtime::CodingConfigExt::validate_definition(&next, &definition) {
+    let checked = match staging { Some(dir) => Some(staged(root, &next, &definition, dir)?), None => None };
+    let (config_checked, definition_checked) = checked.as_ref().map_or((&next, &definition), |(c, d)| (c, d));
+    if let Err(error) = crate::workflow_runtime::CodingConfigExt::validate_definition(config_checked, definition_checked) {
         warnings.push(format!("The engine will refuse this workflow until it's fixed: {error}."));
     }
     let adapter = AdapterConfiguration::Coding(next);
@@ -252,7 +279,7 @@ pub async fn move_state(request: MoveRequest) -> Result<MoveReport, String> {
     let mut workflows = Vec::new();
     let mut workflows_kept = Vec::new();
     for workspace in store.workflow_selections().map_err(|e| format!("Couldn't list the workflows: {e}"))? {
-        match republish(&store, &root, &workspace, &prefixes, !dry_run)? {
+        match republish(&store, &root, &workspace, &prefixes, scratch.as_ref().map(|dir| dir.path()))? {
             Some(republished) => workflows.push(republished),
             None => workflows_kept.push(workspace),
         }
@@ -286,6 +313,43 @@ pub async fn move_state(request: MoveRequest) -> Result<MoveReport, String> {
 mod tests {
     use super::move_strings;
     use farcooler_store::runner_move::Prefixes;
+
+    /// ov-1699: a dry run over a copied root, even one with only its database and no `workflow` folder yet, names the
+    /// engine's own hook files the move would write there, writes none of them under the root, and checks the
+    /// workflow against copies in its own folder, so it doesn't say the engine will refuse it.
+    #[test]
+    fn a_dry_run_checks_the_engines_hook_files_in_its_own_folder_and_writes_none_under_the_root() {
+        use farcooler_protocol::workflow_config::{CodingCi, CodingCommand, CodingConfig, CodingHarness, LaunchFile};
+        let (root, scratch) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let root = root.path().canonicalize().unwrap();
+        let cmd = || CodingCommand { argv: vec!["/usr/bin/true".into()], environment: Default::default(), timeout_ms: 1000 };
+        // What the old runner pinned, its prefix already moved: files the copy doesn't hold.
+        let old = |name: &str| Some(LaunchFile { path: root.join(name), digest: "wf1:old".into() });
+        let moved = CodingConfig { dependency_seed: None, security_reviews: vec![], repository: "/r".into(), base: "a".repeat(40),
+            landing_ref: "refs/heads/main".into(), landing: None, pull_request: None,
+            harness: CodingHarness::Native { preset: "claude:sonnet".into(), settings: old("workflow-claude-hooks-0123456789abcdef.json"),
+                project_hooks: None, codex_hooks: old("workflow-codex-hooks-0123456789abcdef.json"), plugin_dir: None, prompt: String::new(),
+                process: CodingCommand { argv: vec![], ..cmd() } },
+            checks: vec![], reviewer: None, ci: CodingCi { repository: "o/r".into(), workflow: "CI".into(), event: "push".into(), command: cmd(), unrun: None } };
+        let next = crate::workflow_starter::repin_engine_hooks(&root, &moved, false);
+        let pinned = |config: &CodingConfig| -> Vec<LaunchFile> {
+            let CodingHarness::Native { settings, codex_hooks, .. } = &config.harness else { unreachable!() };
+            [settings, codex_hooks].into_iter().flatten().cloned().collect()
+        };
+        let holds = |file: &LaunchFile| std::fs::read(&file.path).is_ok_and(|bytes| farcooler_workflow::digest(&bytes) == file.digest);
+        let named = pinned(&next);
+        assert_eq!(named.len(), 2);
+        assert!(named.iter().all(|f| f.path.parent() == Some(root.as_path()) && f.digest != "wf1:old"),
+            "the engine's files are this build's, under the new root, though it has no workflow folder yet: {named:?}");
+        assert!(named.iter().all(|f| !holds(f)), "a dry run writes nothing under the root");
+
+        let (checked, _) = super::staged(&root, &next, &farcooler_workflow::Definition::coding(), scratch.path()).unwrap();
+        let staged = pinned(&checked);
+        assert!(staged.iter().all(|f| f.path.starts_with(scratch.path()) && holds(f)), "{staged:?}");
+        assert_eq!(staged.iter().map(|f| &f.digest).collect::<Vec<_>>(), named.iter().map(|f| &f.digest).collect::<Vec<_>>(),
+            "the same bytes the move writes");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0, "and still nothing under the root");
+    }
 
     #[test]
     fn every_string_in_a_configuration_moves_and_each_change_is_said_once() {

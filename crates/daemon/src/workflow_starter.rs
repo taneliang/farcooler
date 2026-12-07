@@ -189,18 +189,36 @@ pub async fn settings(svc: &Service, workspace: Uuid) -> Result<CodingConfig, St
 /// checks (`native_agent_hooks`), not to the one the runner's terminals use. An app-owned file (`app_owned_file`),
 /// written only when `write`.
 fn engine_hook_settings(root: &Path, write: bool) -> Option<LaunchFile> {
-    let engine = root.join("workflow").canonicalize().ok()?;
-    let text = serde_json::to_string_pretty(&crate::hook_install::claude_settings(&engine.join("h.sock"))).ok()?;
-    app_owned_file(root, CLAUDE_HOOKS_STEM, &text, write)
+    app_owned_file(root, CLAUDE_HOOKS_STEM, &engine_hook_text(root, CLAUDE_HOOKS_STEM)?, write)
+}
+
+/// The text of the engine's own hook file `stem` under `root`, reporting to the engine's socket. A copied runtime
+/// root may not have its `workflow` folder yet (ov-1699: a runner move over a copy of the database alone); the
+/// daemon makes it as it starts, so the socket is named where it will be.
+fn engine_hook_text(root: &Path, stem: &str) -> Option<String> {
+    let engine = root.join("workflow").canonicalize().or_else(|_| root.canonicalize().map(|r| r.join("workflow"))).ok()?;
+    let socket = engine.join("h.sock");
+    match stem {
+        CLAUDE_HOOKS_STEM => serde_json::to_string_pretty(&crate::hook_install::claude_settings(&socket)).ok(),
+        CODEX_HOOKS_STEM => serde_json::to_string_pretty(&crate::hook_install::native_codex_hooks(&socket)).ok(),
+        _ => None,
+    }
+}
+
+/// The engine's own hook files this build writes under `root`, each with its text, written nowhere: what a dry run
+/// of a runner move stages in its own folder to check the moved workflow as the moved runner will (ov-1699).
+pub fn engine_hook_files(root: &Path) -> Vec<(LaunchFile, String)> {
+    [CLAUDE_HOOKS_STEM, CODEX_HOOKS_STEM].into_iter().filter_map(|stem| {
+        let text = engine_hook_text(root, stem)?;
+        Some((app_owned_file(root, stem, &text, false)?, text))
+    }).collect()
 }
 
 /// Codex's hooks for the agents the engine starts, pinned like Claude's settings and reporting to the same socket. Codex
 /// has no flag for them, so the engine copies this file into each worktree it runs Codex in (`install_codex_hooks`), and
 /// no repository has to commit one (ov-1088). An app-owned file (`app_owned_file`), written only when `write`.
 fn engine_codex_hooks(root: &Path, write: bool) -> Option<LaunchFile> {
-    let engine = root.join("workflow").canonicalize().ok()?;
-    let text = serde_json::to_string_pretty(&crate::hook_install::native_codex_hooks(&engine.join("h.sock"))).ok()?;
-    app_owned_file(root, CODEX_HOOKS_STEM, &text, write)
+    app_owned_file(root, CODEX_HOOKS_STEM, &engine_hook_text(root, CODEX_HOOKS_STEM)?, write)
 }
 
 /// The names the engine's own hook files start with, under the runtime root.
