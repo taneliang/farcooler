@@ -20,9 +20,40 @@ const FETCH_WAIT: Duration = Duration::from_secs(120);
 const SEED_WAIT: Duration = Duration::from_secs(900);
 #[cfg(test)]
 const SEED_WAIT: Duration = Duration::from_secs(8);
-/// Said when Provision couldn't download the landing target's main. Git keeps nothing of a download it stops, so a
+/// Said when Provision's download of the landing target's main ran out its limit. Git keeps nothing of a download it stops, so a
 /// new start downloads again; what it already holds of main is offered as had, and only the rest is sent.
 pub(crate) const UNFETCHED_TARGET: &str = "The landing remote answered, but its main couldn’t be downloaded within 15 minutes, so the ticket failed before anything was made. Start it again.";
+/// Where a download of the landing target stopped, and what was said there (ov-1712). Each is a sentence of its own:
+/// one sentence for all of them hid why carson's first download failed.
+enum Unfetched {
+    /// Git was never run, or couldn't be supervised.
+    Unstarted(String),
+    /// The limit was reached.
+    TimedOut,
+    /// Git ran and failed: how it ended, and the end of what it said.
+    Failed(String),
+    /// The remote's main arrived in the private repository and didn't get into the shared one.
+    Unimported(String),
+}
+impl Unfetched {
+    fn sentence(&self) -> String {
+        const AFTER: &str = "so the ticket failed before anything was made. Start it again.";
+        match self {
+            Self::Unstarted(why) => format!("The download of the landing remote’s main couldn’t be started, {AFTER} Cause: {why}"),
+            Self::TimedOut => UNFETCHED_TARGET.to_string(),
+            Self::Failed(why) => format!("Downloading the landing remote’s main failed, {AFTER} {why}"),
+            Self::Unimported(why) => format!("The landing remote’s main was downloaded but couldn’t be copied into this repository, {AFTER} Cause: {why}"),
+        }
+    }
+}
+/// The end of what git said, as one line short enough for a ticket's failure.
+fn said(output: &[u8]) -> String {
+    let text = String::from_utf8_lossy(output);
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let tail: String = lines[lines.len().saturating_sub(3)..].join(" / ").chars().filter(|c| !c.is_control()).collect();
+    if tail.is_empty() { return "git said nothing".into(); }
+    tail.chars().skip(tail.chars().count().saturating_sub(300)).collect()
+}
 /// One remote's first downloads, taken one at a time. `failed` is held for the whole download and says why the last
 /// one failed; `ended` counts the downloads that have ended, so a waiter knows whether the one it read ended while
 /// it waited, or long before it came.
@@ -41,6 +72,17 @@ fn unread_target() -> Error { Error::Domain(farcooler_core::error::DomainError::
 
 pub(super) fn redirects_transport(config: &str) -> bool {
     config.lines().any(|l| l.starts_with("url.") || l.starts_with("include.") || l.starts_with("includeif."))
+}
+
+/// Run `command` with `input` on stdin, fed while its output is read so neither pipe can fill and stall the other.
+async fn fed(mut command: tokio::process::Command, input: Vec<u8>) -> std::io::Result<std::process::Output> {
+    let mut child = command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped()).spawn()?;
+    let mut stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
+    let feed = tokio::spawn(async move { use tokio::io::AsyncWriteExt; let _ = stdin.write_all(&input).await; });
+    let output = child.wait_with_output().await?;
+    let _ = feed.await;
+    Ok(output)
 }
 
 /// A push refspec: the candidate commit onto the target ref.
@@ -156,13 +198,20 @@ impl Exec {
     pub(super) async fn remote_git(&self, url: &str, args: &[String], log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>)
         -> Result<(Vec<String>, std::collections::BTreeMap<String, String>, Option<i32>)>
     {
+        let (argv, environment, ran) = self.remote_git_ran(url, args, log, limit, cancel).await?;
+        Ok((argv, environment, ran.ok().flatten()))
+    }
+    /// `remote_git`, keeping why there is no exit: an error of kind `TimedOut` is the limit, and any other is git
+    /// not started or not supervised.
+    async fn remote_git_ran(&self, url: &str, args: &[String], log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>)
+        -> Result<(Vec<String>, std::collections::BTreeMap<String, String>, std::io::Result<Option<i32>>)>
+    {
         let (program, environment) = self.landing_environment(url).await?;
         let argv: Vec<String> = std::iter::once(program).chain(args.iter().cloned()).collect();
         let _ = std::fs::remove_file(log);
         durable(log, b"")?;
-        let exit = crate::effect_runner::configured(&self.landing_repository().await?, &argv, &environment, log, limit, cancel).await
-            .ok().flatten();
-        Ok((argv, environment, exit))
+        let ran = crate::effect_runner::configured(&self.landing_repository().await?, &argv, &environment, log, limit, cancel).await;
+        Ok((argv, environment, ran))
     }
     /// The environment of a local transfer between the shared repository and the private landing one: no
     /// credentials and no user config, as `git_environment`, and nothing that runs after the transfer (gc,
@@ -183,44 +232,52 @@ impl Exec {
     /// to build on. Not a fetch: a fetch into the shared repository runs a ref transaction even when it writes no
     /// ref, and an agent may race a `reference-transaction` hook name into that config past the guard pins. A pack
     /// made in the private repository is indexed there instead, which updates no ref and so fires no hook. It
-    /// leaves out what the shared repository is known to hold: its own landing ref, and what was staged from it or
-    /// imported before. True when the commit arrived.
+    /// leaves out what the shared repository holds of what was staged from it or imported before. The private
+    /// repository's record of that is only where to look: one moved to another machine, or beside a new checkout,
+    /// names commits the shared repository never had, and leaving those out sends an empty pack (ov-1712).
+    /// True when the commit arrived.
     pub(super) async fn import(&self, head: &str, environment: &std::collections::BTreeMap<String, String>, program: &str) -> Result<bool> {
-        if !super::coding::sha(head) { return Ok(false); }
+        Ok(self.import_said(head, environment, program).await?.is_ok())
+    }
+    /// `import`, saying what stopped the commit arriving.
+    async fn import_said(&self, head: &str, environment: &std::collections::BTreeMap<String, String>, program: &str)
+        -> Result<std::result::Result<(), String>>
+    {
+        if !super::coding::sha(head) { return Ok(Err("the downloaded head isn’t a commit hash".into())); }
         self.stage_local_main().await;
         let known = self.landing_git(&["for-each-ref", "--format=%(objectname)", "refs/farcooler/push", "refs/farcooler/check", "refs/farcooler/shared"])
             .await?.unwrap_or_default();
-        let revisions: String = std::iter::once(head.to_string()).chain(known.lines().filter(|l| super::coding::sha(l)).map(|l| format!("^{l}")))
-            .map(|l| l + "\n").collect();
-        let pack = self.landing_bytes(&["pack-objects", "--revs", "--stdout", "--quiet"], revisions.as_bytes()).await?
-            .ok_or(Error::Refused("the landing head could not be packed"))?;
-        let mut index = tokio::process::Command::new(program).current_dir(self.repository()).env_clear().envs(environment)
-            .args(["index-pack", "--stdin"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null()).spawn()?;
-        if let Some(mut input) = index.stdin.take() {
-            use tokio::io::AsyncWriteExt;
-            let _ = input.write_all(&pack).await;
-        }
-        if !index.wait().await?.success() || adapters::git(&self.repository(), &["cat-file", "-e", &format!("{head}^{{commit}}")]).await.is_err() {
-            return Ok(false);
+        let known: String = known.lines().filter(|l| super::coding::sha(l)).map(|l| format!("{l}\n")).collect();
+        let mut check = tokio::process::Command::new(program);
+        check.current_dir(self.repository()).env_clear().envs(environment).env("GIT_NO_REPLACE_OBJECTS", "1")
+            .args(["cat-file", "--batch-check"]);
+        let checked = fed(check, known.into_bytes()).await?;
+        if !checked.status.success() { return Ok(Err(format!("git cat-file: {}", said(&checked.stderr)))); }
+        // `<sha> commit <size>` for one it holds, `<sha> missing` for one it doesn't.
+        let held = String::from_utf8_lossy(&checked.stdout).lines()
+            .filter_map(|l| l.split_once(' ').filter(|(_, what)| what.starts_with("commit ")).map(|(sha, _)| format!("^{sha}\n")))
+            .collect::<String>();
+        let packed = self.landing_output(&["pack-objects", "--revs", "--stdout", "--quiet"], format!("{head}\n{held}").into_bytes()).await?;
+        if !packed.status.success() { return Ok(Err(format!("git pack-objects: {}", said(&packed.stderr)))); }
+        let mut index = tokio::process::Command::new(program);
+        index.current_dir(self.repository()).env_clear().envs(environment).args(["index-pack", "--stdin"]);
+        let indexed = fed(index, packed.stdout).await?;
+        if !indexed.status.success() { return Ok(Err(format!("git index-pack: {}", said(&indexed.stderr)))); }
+        if adapters::git(&self.repository(), &["cat-file", "-e", &format!("{head}^{{commit}}")]).await.is_err() {
+            return Ok(Err("git took the pack, and the repository still doesn’t hold the commit".into()));
         }
         let _ = self.landing_git(&["update-ref", &format!("refs/farcooler/shared/{}", &head[..16]), head]).await;
-        Ok(true)
+        Ok(Ok(()))
     }
-    /// `landing_git` with `input` on stdin, answering stdout's bytes.
-    async fn landing_bytes(&self, args: &[&str], input: &[u8]) -> Result<Option<Vec<u8>>> {
+    /// Git in the private landing repository with `input` on stdin.
+    async fn landing_output(&self, args: &[&str], input: Vec<u8>) -> Result<std::process::Output> {
         let private = self.landing_repository().await?;
         let (program, mut environment) = self.transfer_environment().await?;
         environment.insert("GIT_DIR".into(), private.to_string_lossy().into_owned());
         environment.insert("GIT_NO_REPLACE_OBJECTS".into(), "1".into());
-        let mut child = tokio::process::Command::new(program).current_dir(&private).env_clear().envs(&environment).args(args)
-            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn()?;
-        let mut stdin = child.stdin.take().ok_or(Error::Refused("no stdin"))?;
-        let bytes = input.to_vec();
-        let feed = tokio::spawn(async move { use tokio::io::AsyncWriteExt; let _ = stdin.write_all(&bytes).await; });
-        let output = child.wait_with_output().await?;
-        let _ = feed.await;
-        Ok(output.status.success().then_some(output.stdout))
+        let mut command = tokio::process::Command::new(program);
+        command.current_dir(&private).env_clear().envs(&environment).args(args);
+        Ok(fed(command, input).await?)
     }
     /// Git in the private landing repository alone, with no credentials and no replace objects: what it answers is
     /// not the shared repository's to change. `None` when git refused.
@@ -309,7 +366,7 @@ impl Exec {
         let Some(url) = super::coding::landing_url(identity) else {
             return super::coding_verbs::on_remote(&identity.repository, &identity.target, candidate).await;
         };
-        let head = self.fetch_private(identity, url, log, FETCH_WAIT).await?.ok_or(Error::Refused("the landing remote cannot be read"))?;
+        let head = self.fetch_private(identity, url, log, FETCH_WAIT).await?.map_err(|_| Error::Refused("the landing remote cannot be read"))?;
         if head == candidate { return Ok(true); }
         // Read in the private repository, where the shared one's replace refs and rewrites don't reach. The candidate
         // is there if this runner pushed it; if not, it is staged first, and one it can't stage was not pushed from here.
@@ -364,15 +421,29 @@ impl Exec {
         }
         if held().await { return Ok(()); }
         self.stage_local_main().await;
-        let fetched = self.fetch_target_within(identity, url, log, SEED_WAIT).await;
-        *last = (!matches!(fetched, Ok(Some(_)))).then(|| UNFETCHED_TARGET.to_string());
+        let fetched = self.seed(identity, url, log).await.map_err(|why| {
+            let sentence = why.sentence();
+            // The log holds all git said of the fetch; what stopped any other step is added to it.
+            let mut kept = self.bytes(log).unwrap_or_default();
+            kept.extend_from_slice(format!("farcooler: {sentence}\n").as_bytes());
+            if let Err(error) = crate::effect_runner::save_tail(log, &kept) { tracing::warn!(%error, "the fetch log couldn’t be written"); }
+            tracing::warn!(%base, log = %log.display(), why = %sentence, "the first download of the landing target failed");
+            sentence
+        });
+        *last = fetched.as_ref().err().cloned();
         seed.ended.fetch_add(1, std::sync::atomic::Ordering::Release);
-        match fetched {
-            Ok(Some(_)) if held().await => Ok(()),
-            // The remote sent its main, and the start isn't in it: main was rewritten since the Start.
-            Ok(Some(_)) => Err(REWRITTEN_TARGET.to_string()),
-            _ => Err(UNFETCHED_TARGET.to_string()),
-        }
+        fetched?;
+        // The remote sent its main, and the start isn't in it: main was rewritten since the Start.
+        if held().await { Ok(()) } else { Err(REWRITTEN_TARGET.to_string()) }
+    }
+    /// Provision's download: the fetch into the private repository, then the import into the shared one.
+    async fn seed(&self, identity: &CodingLanding, url: &str, log: &Path) -> std::result::Result<(), Unfetched> {
+        let head = self.fetch_private(identity, url, log, SEED_WAIT).await.map_err(|e| Unfetched::Unstarted(e.to_string()))??;
+        let imported = async {
+            let (program, environment) = self.transfer_environment().await?;
+            self.import_said(&head, &environment, &program).await
+        }.await;
+        imported.map_err(|e| Unfetched::Unimported(e.to_string()))?.map_err(Unfetched::Unimported)
     }
     /// Put the shared repository's own landing ref in the private one, as objects it already holds, so that a fetch
     /// from the network offers them as already had.
@@ -406,7 +477,7 @@ impl Exec {
         self.fetch_target_within(identity, url, log, FETCH_WAIT).await
     }
     pub(super) async fn fetch_target_within(&self, identity: &CodingLanding, url: &str, log: &Path, wait: Duration) -> Result<Option<String>> {
-        let Some(head) = self.fetch_private(identity, url, log, wait).await? else { return Ok(None) };
+        let Ok(head) = self.fetch_private(identity, url, log, wait).await? else { return Ok(None) };
         // The shared repository gets the commit for the fold to build on, by its hash, and no ref.
         let (program, environment) = self.transfer_environment().await?;
         Ok(self.import(&head, &environment, &program).await?.then_some(head))
@@ -414,15 +485,26 @@ impl Exec {
     /// Fetch the target's head into the private landing repository only, and read it there. Each fetch has a ref of
     /// its own, named for its log and dropped once read: a Provision and a poll fetching together would otherwise
     /// take the same ref's lock, and one would fail for nothing (ov-1058 review).
-    async fn fetch_private(&self, identity: &CodingLanding, url: &str, log: &Path, wait: Duration) -> Result<Option<String>> {
+    async fn fetch_private(&self, identity: &CodingLanding, url: &str, log: &Path, wait: Duration)
+        -> Result<std::result::Result<String, Unfetched>>
+    {
         let local = Self::read_ref(identity, log);
         let (_hold, cancel) = tokio::sync::watch::channel(false);
-        let (_, _, exit) = self.remote_git(url, &["fetch".into(), "--quiet".into(), "--no-tags".into(), "--no-recurse-submodules".into(),
+        let (_, _, ran) = self.remote_git_ran(url, &["fetch".into(), "--quiet".into(), "--no-tags".into(), "--no-recurse-submodules".into(),
             "--no-write-fetch-head".into(), url.into(), format!("+{}:{local}", identity.target)], log, wait, cancel).await?;
-        if exit != Some(0) { return Ok(None); }
+        let ended = match ran {
+            Ok(Some(0)) => None,
+            Ok(Some(code)) => Some(format!("Git exited with {code}")),
+            Ok(None) => Some("Git was stopped before it finished".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => return Ok(Err(Unfetched::TimedOut)),
+            Err(error) => return Ok(Err(Unfetched::Unstarted(error.to_string()))),
+        };
+        if let Some(ended) = ended {
+            return Ok(Err(Unfetched::Failed(format!("{ended}: {}", said(&self.bytes(log).unwrap_or_default())))));
+        }
         let head = self.landing_git(&["rev-parse", "--verify", "--quiet", &local]).await?.filter(|h| super::coding::sha(h));
         let _ = self.landing_git(&["update-ref", "-d", &local]).await;
-        Ok(head)
+        Ok(head.ok_or_else(|| Unfetched::Failed("Git reported success and left no head to read".into())))
     }
     pub(super) async fn land_remote(&self, binding: &Binding, cancelled: tokio::sync::watch::Receiver<bool>) -> Result<()> {
         let Some(identity) = self.coding.as_ref().and_then(|c| c.landing.as_ref()) else { return Ok(()) };

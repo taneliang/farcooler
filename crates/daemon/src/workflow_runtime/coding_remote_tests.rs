@@ -690,13 +690,68 @@ async fn provisions_waiting_on_a_download_that_fails_fail_with_it_at_once() {
         tokio::join!(exec.ensure_start_objects(&moved, &a), exec.ensure_start_objects(&moved, &b),
             exec.ensure_start_objects(&moved, &c), release)
     }).await.expect("the three Provisions never queued behind one download");
-    for failed in [first, second, third] { assert_eq!(failed.unwrap_err(), super::coding_landing::UNFETCHED_TARGET); }
+    // A download cut off is a git failure, not the limit: the sentence says so, with what git said (ov-1712).
+    let why = first.unwrap_err();
+    assert!(why.starts_with("Downloading the landing remote’s main failed") && why.contains("Git exited with 128"), "{why}");
+    assert!(!why.contains("15 minutes"), "{why}");
+    for failed in [second, third] { assert_eq!(failed.unwrap_err(), why); }
+    // Only the one that downloaded has a log.
+    let kept: String = [&a, &b, &c].iter().filter_map(|l| std::fs::read_to_string(l).ok()).collect();
+    assert!(kept.contains("fatal:"), "git’s own words are kept in the fetch log: {kept}");
     let asked = calls(&r).lines().filter(|l| l.starts_with("git-upload-pack")).count();
     assert_eq!(asked, 1, "the remote was asked {asked} times: {}", calls(&r));
     // A Provision that comes once the failed download has ended tries for itself.
     slow_pack(&r, 0);
     exec.ensure_start_objects(&moved, &log("d.output")).await.unwrap();
     assert_eq!(calls(&r).lines().filter(|l| l.starts_with("git-upload-pack")).count(), 2);
+}
+
+/// ov-1712: the private repository records as held by the shared one commits that it doesn't hold, as it does once
+/// moved to a machine with its own checkout. The import sends them all the same; it used to leave them out, send an
+/// empty pack and report a download that took too long.
+#[tokio::test]
+async fn a_private_repository_moved_beside_another_checkout_still_imports_the_base() {
+    let r = remote("pass").await;
+    let (_, moved) = move_remote(&r).await;
+    let log = r.runtime.root.join("receipts").join("moved.output");
+    let private = r.runtime.exec.landing_repository().await.unwrap();
+    // By hand: the engine's own git calls refuse a plain path as a transport.
+    assert!(std::process::Command::new("git").current_dir(&private).args(["fetch", "--quiet", "--no-tags"]).arg(&r.bare)
+        .arg("+refs/heads/main:refs/farcooler/shared/from-before").status().unwrap().success());
+    let shared = r.runtime.exec.repository();
+    assert!(adapters::git(&shared, &["cat-file", "-e", &format!("{moved}^{{commit}}")]).await.is_err(), "the checkout starts without it");
+    r.runtime.exec.ensure_start_objects(&moved, &log).await.unwrap();
+    adapters::git(&shared, &["rev-list", "--objects", "--quiet", &moved, "--not", "--all"]).await.expect("all of it arrived");
+}
+
+/// ov-1712: an import that fails is named as the import, with git's words, and they are kept in the fetch log.
+#[tokio::test]
+async fn an_import_that_fails_says_it_was_the_import() {
+    let r = remote("pass").await;
+    let (_, moved) = move_remote(&r).await;
+    let log = r.runtime.root.join("receipts").join("unimported.output");
+    // The shared repository can't take a pack: its pack folder is a file.
+    let packs = r.runtime.exec.repository().join(".git/objects/pack");
+    std::fs::remove_dir_all(&packs).unwrap();
+    std::fs::write(&packs, "").unwrap();
+    let why = r.runtime.exec.ensure_start_objects(&moved, &log).await.unwrap_err();
+    assert!(why.contains("couldn’t be copied into this repository") && why.contains("git index-pack: "), "{why}");
+    assert!(std::fs::read_to_string(&log).unwrap().contains(&why), "kept in the fetch log");
+}
+
+/// ov-1712: a fetch that can't be started says that, and not that the limit was reached.
+#[tokio::test]
+async fn a_download_that_cannot_be_started_says_so() {
+    let r = remote("pass").await;
+    let (_, moved) = move_remote(&r).await;
+    let log = r.runtime.root.join("receipts").join("unstarted.output");
+    // The private repository's config was changed by someone else, which stops git before it runs.
+    let private = r.runtime.exec.landing_repository().await.unwrap();
+    adapters::git(&private, &["config", "user.name", "someone"]).await.unwrap();
+    let why = r.runtime.exec.ensure_start_objects(&moved, &log).await.unwrap_err();
+    assert!(why.starts_with("The download of the landing remote’s main couldn’t be started"), "{why}");
+    assert!(why.contains("config was changed"), "{why}");
+    assert!(std::fs::read_to_string(&log).unwrap().contains(&why), "kept in the fetch log");
 }
 
 /// ov-1058 re-review: the fetch carries only what is new. The local main is staged into the private repository first,
