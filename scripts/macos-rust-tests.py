@@ -246,7 +246,10 @@ def workflow_errors(ci, macos, nightly):
     linux = section(ci, 'rust-tests')
     if ('cargo nextest run --profile ci --no-fail-fast --archive-file' not in linux
             or ' -E ' in linux or '--partition hash:${{ matrix.shard }}/4' not in linux
-            or 'shard: [1, 2, 3, 4]' not in linux or 'scripts/rust-shards.py --archive' not in linux):
+            or 'shard: [1, 2, 3, 4]' not in linux or 'needs: [changes, rust-build]' not in linux
+            or "needs.rust-build.result == 'success'" not in linux
+            # Proven once, where the archive is made (ov-1725).
+            or 'scripts/rust-shards.py --archive target/rust-tests.tar.zst' not in section(ci, 'rust-build')):
         errors.append('Linux must retain the full workspace suite with checked partition coverage')
     if 'macos-latest' in ci:
         errors.append('CI is the Linux path a landing waits for: Mac jobs belong in macos.yml')
@@ -332,6 +335,7 @@ def self_test():
     ci, macos, nightly = workflows()
     assert not workflow_errors(ci, macos, nightly)
     assert workflow_errors(ci.replace('--no-fail-fast --archive-file', '-p farcooler-cli --archive-file'), macos, nightly)
+    assert workflow_errors(ci.replace('scripts/rust-shards.py --archive target/rust-tests', 'true target/rust-tests'), macos, nightly)
     assert workflow_errors(ci + '\n  back:\n    runs-on: macos-latest\n', macos, nightly)
     assert workflow_errors(ci, macos, nightly.replace('--workspace --no-fail-fast', '-p farcooler-cli'))
     assert workflow_errors(ci, macos.replace('rust-archive.sh target/rust-macos-tests', 'rust-archive.sh target/elsewhere'), nightly)

@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """ov-1182: prove the actual nextest hash partitions cover the full archive.
 
-Every shard checks its unpartitioned inventory against every partition inventory
-before running. Ignored tests retain their normal nextest policy; a missing,
-filtered, changed, duplicated, or unexpected runnable test fails closed.
+Checks the archive's unpartitioned inventory against every partition inventory.
+Ignored tests retain their normal nextest policy; a missing, filtered, changed,
+duplicated, or unexpected runnable test fails closed.
+
+CI's Linux archive job runs this once, before it uploads the archive, so a red
+proof stops every shard (ov-1725). The Mac's shards still run it each. The
+archive is extracted once, and the partition inventories read that extraction.
 """
 import argparse
 from collections import Counter
 from copy import deepcopy
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -50,11 +55,9 @@ def verify(full, partitions, shards=SHARDS):
     return len(expected)
 
 
-def inventory(archive, out, partition=None, filterset=None):
-    command = ['cargo', 'nextest', 'list', '--profile', 'ci',
-               '--archive-file', str(archive), '--extract-to', '.',
-               '--extract-overwrite', '--workspace-remap', str(ROOT),
-               '--message-format', 'json']
+def inventory(source, out, partition=None, filterset=None):
+    command = ['cargo', 'nextest', 'list', '--profile', 'ci', *source,
+               '--workspace-remap', str(ROOT), '--message-format', 'json']
     if filterset:
         command += ['-E', filterset]
     if partition:
@@ -65,6 +68,21 @@ def inventory(archive, out, partition=None, filterset=None):
         result.check_returncode()
     out.write_text(result.stdout)
     return json.loads(result.stdout)
+
+
+def prove(archive, out, shards=SHARDS, filterset=None, extract_to=ROOT):
+    out.mkdir(parents=True, exist_ok=True)
+    extract_to = extract_to.resolve()
+    extract_to.mkdir(parents=True, exist_ok=True)
+    full = inventory(['--archive-file', str(archive.resolve()), '--extract-to', str(extract_to),
+                      '--extract-overwrite'], out / 'full.json', filterset=filterset)
+    target = extract_to / 'target'
+    extracted = ['--binaries-metadata', str(target / 'nextest/binaries-metadata.json'),
+                 '--cargo-metadata', str(target / 'nextest/cargo-metadata.json'),
+                 '--target-dir-remap', str(target)]
+    partitions = [inventory(extracted, out / f'{i}.json', f'hash:{i}/{shards}', filterset)
+                  for i in range(1, shards + 1)]
+    return verify(full, partitions, shards)
 
 
 class CoverageTests(unittest.TestCase):
@@ -114,7 +132,17 @@ class CoverageTests(unittest.TestCase):
                       (ROOT / 'scripts/rust-archive.sh').read_text())
         self.assertIn('shard: [1, 2, 3, 4]', workflow)
         self.assertIn('--partition hash:${{ matrix.shard }}/4', workflow)
-        self.assertIn('python3 scripts/rust-shards.py --archive', workflow)
+        # Proven once, by the job that makes the archive, before the upload
+        # the shards wait for: not again in each shard.
+        jobs = dict(re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S))
+        build, tests = jobs['rust-build'], jobs['rust-tests']
+        proof = 'python3 scripts/rust-shards.py --archive target/rust-tests.tar.zst'
+        self.assertIn(proof, build)
+        self.assertLess(build.index(proof), build.index('uses: actions/upload-artifact'))
+        self.assertNotIn('continue-on-error', build)
+        self.assertNotIn('rust-shards.py', tests)
+        self.assertIn('needs: [changes, rust-build]', tests)
+        self.assertIn("needs.rust-build.result == 'success'", tests)
         self.assertIn('shard: [1, 2, 3]', mac)
         self.assertIn('--partition hash:${{ matrix.shard }}/3 -E "$selection"', mac)
         self.assertIn('--shards 3 --filterset "$selection"', mac)
@@ -127,16 +155,13 @@ def main():
     parser.add_argument('--out', type=Path)
     parser.add_argument('--shards', type=int, choices=(3, 4), default=SHARDS)
     parser.add_argument('--filterset')
+    parser.add_argument('--extract-to', type=Path, default=ROOT)
     args = parser.parse_args()
     if args.self_test:
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(CoverageTests)).wasSuccessful()
     if not args.archive or not args.out:
         parser.error('--archive and --out are required')
-    args.out.mkdir(parents=True, exist_ok=True)
-    full = inventory(args.archive, args.out / 'full.json', filterset=args.filterset)
-    partitions = [inventory(args.archive, args.out / f'{i}.json', f'hash:{i}/{args.shards}', args.filterset)
-                  for i in range(1, args.shards + 1)]
-    count = verify(full, partitions, args.shards)
+    count = prove(args.archive, args.out, args.shards, args.filterset, args.extract_to)
     print(f'Partition coverage: {count} runnable tests, each in exactly one of {args.shards} shards')
     return 0
 

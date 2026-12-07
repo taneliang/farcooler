@@ -557,6 +557,17 @@ jobs:
           tool: cargo-nextest@0.9.148
       - name: Build the runtime binaries and test archive
         run: ./scripts/rust-archive.sh target/rust-tests.tar.zst
+      # Once for all four shards (ov-1725): every runnable test of this archive
+      # is in exactly one of them. Before the upload, so a red proof stops them.
+      # Extracted outside target/, which the cache below this job saves.
+      - name: Prove partition coverage
+        run: python3 scripts/rust-shards.py --archive target/rust-tests.tar.zst --out target/shard-inventories --extract-to "$RUNNER_TEMP/proof"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-inventory
+          overwrite: true
+          path: target/shard-inventories
       - uses: actions/upload-artifact@v4
         with:
           name: rust-tests
@@ -654,9 +665,11 @@ jobs:
           fi
           /usr/sbin/sshd -V 2>&1 | head -1
 
-      - name: Extract archive and prove partition coverage
+      # The test step below extracts the archive; these links resolve then.
+      # rust-build already proved the four partitions cover it.
+      - name: Put this channel's CLI where the daemon tests look for it
         run: |
-          python3 scripts/rust-shards.py --archive target/rust-tests.tar.zst --out target/shard-inventories
+          mkdir -p target/debug
           for name in farcooler-local farcooler-preview farcooler-canary; do
             ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"
           done
@@ -668,13 +681,6 @@ jobs:
       - name: The tests that failed on Ubuntu 26.04's defaults, under them
         if: ${{ !cancelled() && matrix.shard == 1 }}
         run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- ./scripts/ubuntu-defaults-test.sh --profile ci --archive-file target/rust-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rust-inventory-${{ matrix.shard }}
-          overwrite: true
-          path: target/shard-inventories
-
   # The Linux standalone runner on a real Ubuntu 24.04 with real systemd
   # (ov-1659): `a_remote_runner_is_reached_over_plain_ssh` stubs systemctl, so
   # nothing else here shows a user unit starts, outlives a logout through
@@ -682,12 +688,13 @@ jobs:
   # real ssh, signing in with a key only an agent holds, found where a user
   # unit finds it: the systemd user manager's environment.
   #
-  # After rust-tests, not beside it: rust-tests is four shards wide, so this
-  # job then never widens the landing's peak, and the hosted-job total stays
-  # within scripts/ci-macos-capacity.py's 20. It runs even when rust-tests fails.
+  # Beside rust-tests, not after it (ov-1725): it needs only the archive. It
+  # takes `rust`'s slot, so it never widens the landing's peak and the hosted-job
+  # total stays within scripts/ci-macos-capacity.py's 20; `rust` ends about a
+  # minute after the archive does. It runs even when `rust` fails.
   linux-runner:
     name: Linux runner (systemd)
-    needs: [changes, rust-build, rust-tests]
+    needs: [changes, rust-build, rust]
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25

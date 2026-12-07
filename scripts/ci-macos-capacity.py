@@ -160,7 +160,7 @@ def check(texts):
                 problems.append(f"{name}/{job} would wait for its own workflow's lock")
             if name in LANDING:
                 waits_for = {
-                    "ci.yml": {"site": {"rust-tests"}, "relay": {"rust-tests"}},
+                    "ci.yml": {"site": {"rust-tests"}, "relay": {"rust-tests"}, "linux-runner": {"rust"}},
                     MACOS: {"rust": {"rust-macos-tests"}, "rust-macos-tests": {"rust-macos-build"}},
                 }[name]
                 missing = waits_for.get(job, set()) - proto.needs_of(keys.get("needs"))
@@ -264,6 +264,7 @@ def main():
             ("a Mac back in the landing's CI", "ci.yml", "    runs-on: ubuntu-24.04", "    runs-on: macos-latest"),
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
+            ("Linux runner overlaps clippy", "ci.yml", "needs: [changes, rust-build, rust]", "needs: [changes, rust-build]"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
             ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),
             ("soak controller uses a Mac", SOAK, "runs-on: ubuntu-latest", "runs-on: macos-latest"),
