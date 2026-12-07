@@ -293,8 +293,12 @@ async fn waiting_ticket_queues_a_signed_candidate_unchanged_after_main_moves() {
     adapters::git(&repository, &["config", "user.signingkey", key.to_str().unwrap()]).await.unwrap();
     let script = dir.path().join("adapter.py");
     let text = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, text.replace("'commit', '--quiet', '-m', 'build '+iteration",
-        "'commit', '-S', '--quiet', '-m', 'build '+iteration")).unwrap();
+    // Git writes what it signs to TMPDIR, which the adapter doesn't get: without one it uses the machine's
+    // /tmp, and the test fails when that is over its quota.
+    let signed = text.replace("'commit', '--quiet', '-m', 'build '+iteration])",
+        "'commit', '-S', '--quiet', '-m', 'build '+iteration], env={**os.environ, 'TMPDIR': os.path.dirname(__file__)})");
+    assert_ne!(signed, text);
+    std::fs::write(&script, signed).unwrap();
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "ticket", &definition).await;
     let before = runtime.state("w").unwrap().unwrap();
