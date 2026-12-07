@@ -7,6 +7,10 @@ use crate::needs_you::{NotStarted, TRUST_ASK_PREFIX, TRUST_OPTION};
 use crate::watch::agent_start::{START_WINDOW_MS, Start, Step, Tick};
 
 const GATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude-trust-gate.txt");
+/// claude 2.1.337's own bytes (ov-1705): its first draw, and what a Down wrote.
+const GATE_BYTES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude-trust-gate-2026-12.bytes");
+const GATE_DOWN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude-trust-gate-2026-12-down.bytes");
+const CHROME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/src/activity/chrome_prompt_reconstructed.txt");
 
 impl Board {
     /// A claude pane opened as a builder on the task, titled `title`, as an
@@ -14,6 +18,13 @@ impl Board {
     /// before any sample has seen it: what a new worktree's first launch
     /// draws.
     async fn builder_on_trust_prompt(&self, title: &str) -> (Terminal, StandIn) {
+        let env = format!("STAND_IN_TRUST='{GATE}' STAND_IN_TRUST_PAUSE=500");
+        self.builder_on_prompt(title, "trust", &env, farcooler_core::activity::trust::yes_selected).await
+    }
+
+    /// The same, on whatever first-run prompt `mode` and `env` draw, once
+    /// `up` reads it off the pane.
+    async fn builder_on_prompt(&self, title: &str, mode: &str, env: &str, up: fn(&str) -> bool) -> (Terminal, StandIn) {
         let dispatch = pb::AgentDispatch { role: pb::AgentRole::Builder as i32, more_tickets: Vec::new(), title: title.into() };
         let pane = self
             .svc
@@ -26,10 +37,10 @@ impl Board {
         copy_program(&farcooler_core::programs::find("perl").expect("perl"), &program);
         std::fs::write(dir.join("stand_in.pl"), STAND_IN).unwrap();
         let si = StandIn::new(dir.join("control"), dir.join("log")).in_pane(&self.svc, pane.id);
-        std::fs::write(&si.control, "trust").unwrap();
+        std::fs::write(&si.control, mode).unwrap();
         let q = |p: &std::path::Path| format!("'{}'", p.display());
         let command = format!(
-            "env STAND_IN_TRUST='{GATE}' STAND_IN_TRUST_PAUSE=500 CLAUDE_CONFIG_DIR={} {} {} claude {} {}",
+            "env {env} CLAUDE_CONFIG_DIR={} {} {} claude {} {}",
             q(&dir.join("config")),
             q(&program),
             q(&dir.join("stand_in.pl")),
@@ -41,13 +52,13 @@ impl Board {
         // screen half drawn, as CI did (ov-1066).
         let mut screen = String::new();
         for _ in 0..300 {
-            screen = self.screen_with(pane.id, "Yes, I trust this folder").await;
-            if farcooler_core::activity::trust::yes_selected(&screen) {
+            screen = self.screen_with(pane.id, "Enter to confirm").await;
+            if up(&screen) {
                 return (pane, si);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        panic!("never the trust prompt with Yes selected:\n{screen}");
+        panic!("never the prompt:\n{screen}");
     }
 
     /// Sample until a notice is filed, up to about ten seconds.
@@ -233,6 +244,72 @@ async fn an_older_app_with_no_actor_answers_the_trust_prompt() {
     assert_eq!(si.log().matches("TRUSTED").count(), 1, "{}", si.log());
 }
 
+/// claude 2.1.337's screen, drawn by its own bytes: `No, exit` is first and
+/// has the cursor. Trust Folder moves to Yes and confirms there, never
+/// pressing Enter where the cursor started (ov-1705).
+#[tokio::test]
+async fn trust_folder_moves_to_yes_on_the_2026_12_prompt() {
+    let b = board().await;
+    let env = format!("STAND_IN_TRUST_BYTES='{GATE_BYTES}' STAND_IN_TRUST_DOWN='{GATE_DOWN}'");
+    let up = |s: &str| farcooler_core::activity::trust::read(s).is_some_and(|p| !p.yes_selected);
+    let (pane, si) = b.builder_on_prompt("new-gate", "trust", &env, up).await;
+    assert!(b.offered(pane.id).await, "never read as the trust prompt");
+    assert!(b.listed_as_trust(pane.id).await);
+    assert!(!si.log().contains("DOWN"), "the runner touched the prompt itself: {}", si.log());
+    let ask = crate::needs_you::trust_ask_id(pane.id, b.watcher.activity(pane.id).await.1.unwrap());
+    b.watcher.answer_trust(pane.id, &ask, TRUST_OPTION, "user").await.expect("trusted");
+    let log = si.log();
+    let keys: Vec<&str> = log.lines().filter(|l| ["UP", "DOWN", "ENTER", "TRUSTED", "EXITED"].contains(l)).collect();
+    assert_eq!(keys, ["DOWN", "ENTER", "TRUSTED"], "{log}");
+}
+
+/// A cursor that never arrives on the picked answer gets no Enter.
+#[tokio::test]
+async fn no_enter_where_the_cursor_never_reaches_the_answer() {
+    let b = board().await;
+    let env = format!("STAND_IN_TRUST_BYTES='{GATE_BYTES}' STAND_IN_TRUST_DOWN='{GATE_DOWN}' STAND_IN_DEAF=1");
+    let (pane, si) = b.builder_on_prompt("deaf", "trust", &env, farcooler_core::activity::trust::shown).await;
+    assert!(b.offered(pane.id).await, "never read as the trust prompt");
+    let ask = crate::needs_you::trust_ask_id(pane.id, b.watcher.activity(pane.id).await.1.unwrap());
+    assert_eq!(refused(b.watcher.answer_trust(pane.id, &ask, TRUST_OPTION, "user").await), "not_on_yes");
+    assert!(si.log().contains("DOWN") && !si.log().contains("ENTER"), "{}", si.log());
+}
+
+/// The Chrome prompt is told and offered with both answers, the runner
+/// presses nothing until a person picks one, and each pick lands where it
+/// says (ov-1705).
+#[tokio::test]
+async fn the_chrome_prompt_is_offered_and_answered_as_picked() {
+    use crate::needs_you::{CHROME_OFF_OPTION, CHROME_ON_OPTION};
+    let up = |s: &str| {
+        farcooler_core::activity::first_run::kind(s) == Some(farcooler_core::activity::first_run::Kind::Chrome)
+    };
+    for (option, said) in [(CHROME_ON_OPTION, "CHROME on"), (CHROME_OFF_OPTION, "CHROME off")] {
+        let b = board().await;
+        let orchestrator = b.orchestrator().await;
+        let _osi = b.stand_in(&orchestrator, "claude", "claude").await;
+        b.doing(orchestrator.id, AgentActivity::Idle).await;
+        let (pane, si) = b.builder_on_prompt("chrome", "chrome", &format!("STAND_IN_CHROME='{CHROME}'"), up).await;
+        assert!(b.sample_until_told().await, "the orchestrator was never told");
+        assert!(b.notices()[0].contains("whether to use the owner's Chrome browser"), "{:?}", b.notices());
+
+        let id = crate::wire::id_bytes(pane.id);
+        let items = b.needs_you().await;
+        let item = items.iter().find(|i| i.terminal.as_ref().is_some_and(|t| t.id == id)).expect("an item");
+        assert_eq!((item.kind(), item.question.as_str()), (pb::NeedsYouKind::Ask, crate::needs_you::CHROME_LINE));
+        assert_eq!(item.actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), [CHROME_OFF_OPTION, CHROME_ON_OPTION]);
+        let ask = item.ask_id.clone().expect("an ask id");
+        assert_eq!(refused(b.watcher.answer_trust(pane.id, &ask, TRUST_OPTION, "user").await), "option_id");
+        assert_eq!(refused(b.watcher.answer_trust(pane.id, &ask, option, "manager").await), "not_a_person");
+        assert!(!si.log().contains("ENTER") && !si.log().contains("DOWN"), "{}", si.log());
+
+        let outcome = b.watcher.answer_trust(pane.id, &ask, option, "user").await;
+        outcome.expect("answered");
+        assert!(si.log().contains(said), "{}", si.log());
+        assert_eq!(si.log().matches("ENTER").count(), 1, "{}", si.log());
+    }
+}
+
 /// A permission dialog whose command quotes the trust prompt, in place of
 /// the prompt the item was made for, is never answered by Trust Folder.
 #[tokio::test]
@@ -331,7 +408,7 @@ async fn an_agent_that_never_starts_is_reported_after_the_window() {
 }
 
 fn tick(activity: AgentActivity, now: i64) -> Tick<'static> {
-    Tick { activity, sample: activity, turn_logged: false, ended: false, trust: false, question: None, now }
+    Tick { activity, sample: activity, turn_logged: false, ended: false, trust: false, chrome: false, question: None, now }
 }
 
 /// The way to a first turn, one tick at a time: a prompt is reported once,

@@ -73,6 +73,7 @@ async fn the_owners_look_ends_no_members_done() {
         command: "claude".into(),
         trust_prompt: false,
         trust_folder: None,
+        chrome_prompt: false,
         not_started: None,
     };
     h.watcher.observe_for_tests(pane, done).await;

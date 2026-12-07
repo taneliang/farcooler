@@ -349,6 +349,30 @@ with socket.socket(socket.AF_UNIX) as sock:
     }
 }
 
+/// A build failed at a claude first-run prompt would meet it again on a relaunch, so it spends no attempt, is not
+/// queued again, and stays in Needs You by the prompt's name until a retry (ov-1705).
+#[tokio::test]
+async fn a_build_stopped_at_a_first_run_prompt_fails_once_and_stays_listed() {
+    use super::super::{coding_tests::admitted, tests::enqueue};
+
+    let (_dir, mut runtime, _fake) = tests::native_agent("pass", "codex-engine").await;
+    let mut definition = runtime.configured_definition().unwrap();
+    definition.stages.iter_mut().find(|s| s.kind == StageKind::Build).unwrap().max_attempts = 2;
+    let ticket = "ov-1705";
+    enqueue(&mut runtime, "w", ticket, definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let screen = include_str!("../../../core/captures/claude-trust-gate-2026-12.txt");
+    let reason = crate::engine_stuck::first_run_report("claude", screen).expect("the trust prompt");
+    assert!(runtime.observe("w", &binding.effect, Outcome::SafeFailureBecause(reason.clone()), false, 10).unwrap());
+    let item = &runtime.state("w").unwrap().unwrap().items[ticket];
+    assert_eq!((&item.phase, item.attempt, item.retries), (&Phase::Failed, 1, 0), "the prompt spent an attempt");
+    assert_eq!(item.pending, None, "the build was queued again at the same prompt");
+    let mut items = Vec::new();
+    crate::engine_stuck::include_refusals(&runtime.store, &mut items);
+    assert_eq!(items.iter().map(|i| (i.item.as_str(), i.question.as_str())).collect::<Vec<_>>(), [(ticket, reason.as_str())]);
+}
+
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn a_refused_launch_spends_no_attempt_and_starts_with_one_retry() {

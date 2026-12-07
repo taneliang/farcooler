@@ -1125,6 +1125,8 @@ struct Observed {
     /// first turn, and the folder it names.
     trust_prompt: bool,
     trust_folder: Option<String>,
+    /// The screen shows claude's Chrome prompt (ov-1705), before a first turn.
+    chrome_prompt: bool,
     /// Whether a pane opened for a task has begun its first turn (ov-493).
     start: agent_start::Start,
 }
@@ -2334,6 +2336,7 @@ impl Observed {
             carried_past: None,
             trust_prompt: false,
             trust_folder: None,
+            chrome_prompt: false,
             start: agent_start::Start::Unwatched,
         }
     }
@@ -3629,6 +3632,7 @@ impl Watcher {
                     command: o.command.clone(),
                     trust_prompt: o.trust_prompt,
                     trust_folder: o.trust_folder.clone(),
+                    chrome_prompt: o.chrome_prompt,
                     not_started: o.start.not_started(),
                 })
             })
@@ -3652,6 +3656,7 @@ impl Watcher {
         observed.command = seen.command;
         observed.trust_prompt = seen.trust_prompt;
         observed.trust_folder = seen.trust_folder;
+        observed.chrome_prompt = seen.chrome_prompt;
         if let Some(why) = seen.not_started {
             observed.start = agent_start::Start::Reported { since: seen.state_since, why };
         }
@@ -4903,6 +4908,8 @@ impl Watcher {
             let mut question: Option<String> = None;
             // Whether the screen is claude's folder-trust prompt (ov-493).
             let mut trust_prompt: Option<farcooler_core::activity::trust::Prompt> = None;
+            // Or its Chrome prompt (ov-1705).
+            let mut chrome_prompt = false;
             // What the agent's own log recorded since the last tick. Set in
             // the same arm as `question` and for the mirror-image reason: that
             // is the only arm with a session log attached to read.
@@ -5027,6 +5034,8 @@ impl Watcher {
                         let screen_says = registry.classify(&command, &screen);
                         // claude's prompt, so read only where claude runs.
                         trust_prompt = (agent.as_deref() == Some("claude")).then(|| farcooler_core::activity::trust::read(&screen)).flatten();
+                        chrome_prompt = agent.as_deref() == Some("claude")
+                            && farcooler_core::activity::first_run::kind(&screen) == Some(farcooler_core::activity::first_run::Kind::Chrome);
                         registry_join::feed_suggestion(id, agent.as_deref(), &screen, screen_says == AgentActivity::Idle);
                         // What the screen alone says, before any folding, is
                         // what a held permission ask needs: claude's dialog
@@ -5132,12 +5141,14 @@ impl Watcher {
             // Offered only before a first turn: the prompt never comes after one.
             entry.trust_prompt = trust_prompt.is_some() && entry.start != agent_start::Start::Started;
             entry.trust_folder = trust_prompt.and_then(|p| p.folder);
+            entry.chrome_prompt = chrome_prompt && entry.start != agent_start::Start::Started;
             match entry.start.step(agent_start::Tick {
                 activity: entry.activity,
                 sample: observed,
                 turn_logged: log_turn.is_some(),
                 ended: matches!(terminal_state, TerminalState::Exited | TerminalState::Error | TerminalState::Lost),
                 trust: entry.trust_prompt,
+                chrome: entry.chrome_prompt,
                 question: blocked_question.as_deref(),
                 now,
             }) {

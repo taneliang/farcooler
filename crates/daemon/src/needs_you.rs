@@ -63,6 +63,9 @@ pub struct Observation {
     /// The folder the trust prompt names, as its screen prints it: what a
     /// tap grants, shown on the row.
     pub trust_folder: Option<String>,
+    /// Its screen shows claude's Chrome prompt (ov-1705): the item offers
+    /// both of its answers, and the owner picks.
+    pub chrome_prompt: bool,
     /// Why an agent opened for a task hasn't begun its first turn, once the
     /// watcher has said so (`watch::lane_start`).
     pub not_started: Option<NotStarted>,
@@ -73,6 +76,8 @@ pub struct Observation {
 pub enum NotStarted {
     /// claude is asking whether to trust its folder.
     TrustPrompt,
+    /// claude is asking whether to use the person's Chrome browser.
+    ChromePrompt,
     /// It stopped on another prompt, with the question when the screen says.
     Prompt(Option<String>),
     /// Nothing asks anything, and no turn began within the window.
@@ -87,7 +92,7 @@ pub fn not_started_line(why: &NotStarted) -> Option<&'static str> {
     match why {
         NotStarted::NoTurn => Some("Hasn’t started: nothing happened in the minute after it opened."),
         NotStarted::Exited => Some("Hasn’t started: it exited before its first turn."),
-        NotStarted::TrustPrompt | NotStarted::Prompt(_) => None,
+        NotStarted::TrustPrompt | NotStarted::ChromePrompt | NotStarted::Prompt(_) => None,
     }
 }
 
@@ -112,6 +117,22 @@ pub const TRUST_ASK_PREFIX: &str = "trust-prompt-";
 /// prompt is a new id, so an answer to an old one can't press the next.
 pub fn trust_ask_id(terminal: Uuid, since_ms: i64) -> String {
     format!("{TRUST_ASK_PREFIX}{}-{since_ms}", terminal.simple())
+}
+
+/// The Chrome prompt's row (ov-1705).
+pub const CHROME_LINE: &str = "Use your Chrome browser? Claude Code won’t start until you answer.";
+
+/// The Chrome prompt's two answers.
+pub const CHROME_ON_OPTION: &str = "chrome-on";
+pub const CHROME_OFF_OPTION: &str = "chrome-off";
+
+/// What every Chrome prompt's ask id starts with.
+pub const CHROME_ASK_PREFIX: &str = "chrome-prompt-";
+
+/// The ask id of the Chrome prompt up on `terminal` since `since_ms`. Its own
+/// prefix: it can follow the trust prompt with the pane never leaving Blocked.
+pub fn chrome_ask_id(terminal: Uuid, since_ms: i64) -> String {
+    format!("{CHROME_ASK_PREFIX}{}-{since_ms}", terminal.simple())
 }
 
 /// A worktree, and its `+N -M` when the watch loop has measured it.
@@ -401,6 +422,25 @@ fn terminal_signal(t: &models::Terminal, inputs: &Inputs, subject: Subject) -> O
             ask_id: Some(ask),
             link: None,
             actions: vec![action(TRUST_OPTION, "Trust Folder", false, true)],
+        });
+    }
+    if observed.chrome_prompt && observed.activity == AgentActivity::Blocked {
+        let ask = chrome_ask_id(t.id, observed.state_since);
+        return Some(Signal {
+            kind: NeedsYouKind::Ask,
+            id: format!("ask:{ask}"),
+            since_ms: observed.state_since,
+            subject,
+            terminal: Some(t.id),
+            question: CHROME_LINE.to_string(),
+            detail: None,
+            ask_id: Some(ask),
+            link: None,
+            // Neither is the primary one: it is the owner's own browser.
+            actions: vec![
+                action(CHROME_OFF_OPTION, "Keep Browser Off", false, false),
+                action(CHROME_ON_OPTION, "Use My Browser", false, false),
+            ],
         });
     }
     let question = match observed.activity {

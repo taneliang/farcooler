@@ -69,6 +69,12 @@
 # STAND_IN_TRUST_PAUSE: its first draw sends the last line (the footer) that
 # many milliseconds after the rest, as a pty read can split one write and
 # tmux show the half it has (ov-1066).
+# With STAND_IN_TRUST_BYTES and STAND_IN_TRUST_DOWN, `trust` replays claude
+# 2.1.337's own bytes instead (ov-1705): `No, exit` first with the cursor, and
+# what it wrote after a Down. Up and Down move the cursor, logging `UP` and
+# `DOWN`; Enter on `No, exit` logs `EXITED`. STAND_IN_DEAF: the arrows are
+# logged and move nothing. Mode `chrome` is its Chrome prompt from the file
+# STAND_IN_CHROME names; Enter there logs `CHROME on` or `CHROME off`.
 # Mode `trust-menu` is a permission dialog whose command quotes that prompt's
 # every line, which must never be taken for it.
 #
@@ -312,7 +318,33 @@ sub clear_row {
     $killed = $last . ($took // "") . $killed;
 }
 
+# Whether a first-run prompt's cursor is on its second option.
+my $second = 0;
+
+sub slurp {
+    open(my $f, '<:raw', $_[0]) or die "can't read $_[0]";
+    local $/;
+    my $all = <$f>;
+    close $f;
+    return $all;
+}
+
 sub draw {
+    if ($mode eq 'chrome') {
+        my $screen = decode_utf8(slurp($ENV{STAND_IN_CHROME}));
+        $screen =~ s/\s+\z//;
+        $screen =~ s/ \x{276f} (No, keep browser tools off)\n   (Yes, use my browser)/   $1\n \x{276f} $2/ if $second;
+        print "\e[H\e[2J" . join("\r\n", split(/\n/, $screen));
+        return;
+    }
+    if ($mode eq 'trust' && $ENV{STAND_IN_TRUST_BYTES}) {
+        # Up to its queries of the terminal, whose replies would come back as keys.
+        my ($drawn_bytes) = split /\e\[>0q/, slurp($ENV{STAND_IN_TRUST_BYTES});
+        binmode STDOUT, ':raw';
+        print "\e[H\e[2J" . $drawn_bytes . ($second ? slurp($ENV{STAND_IN_TRUST_DOWN}) : "");
+        binmode STDOUT, ':utf8';
+        return;
+    }
     if ($mode eq 'trust') {
         open(my $f, '<:utf8', $ENV{STAND_IN_TRUST}) or die "no STAND_IN_TRUST";
         local $/;
@@ -557,6 +589,10 @@ while (1) {
                     registry(status_of($mode)) if defined $registry && -e $registry;
                 }
             }
+        } elsif (($mode eq 'chrome' || $mode eq 'trust') && $buf =~ s/^\e\[([AB])//) {
+            my $down = $1 eq 'B';
+            logit($down ? "DOWN" : "UP");
+            $second = $down ? 1 : 0 unless $ENV{STAND_IN_DEAF};
         } elsif (substr($buf, 0, 6) eq "\e[200~") {
             $buf = substr($buf, 6);
             $pasting = 1;
@@ -565,7 +601,12 @@ while (1) {
             logit(-e "$control.fence" ? "ENTER fenced" : "ENTER");
             $buf = substr($buf, 1);
             my $sent = whole($composer);
-            if ($mode eq 'trust') {
+            if ($mode eq 'chrome' || ($mode eq 'trust' && $ENV{STAND_IN_TRUST_BYTES} && !$second)) {
+                logit($mode eq 'chrome' ? "CHROME " . ($second ? "on" : "off") : "EXITED");
+                open(my $f, '>', $control) or die;
+                print $f "working";
+                close $f;
+            } elsif ($mode eq 'trust') {
                 logit("TRUSTED");
                 open(my $f, '>', $control) or die;
                 print $f "working";

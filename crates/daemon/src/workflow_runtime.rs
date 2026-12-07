@@ -1158,7 +1158,8 @@ impl Runtime {
         let uncertain = outcome == Outcome::Uncertain;
         let disk_wait = matches!(effect.kind, EffectKind::Execute(StageKind::Build | StageKind::Check)) && matches!(&outcome, Outcome::ResourceHold(_));
         let quarantine = matches!(&outcome, Outcome::SafeFailureBecause(reason)
-            if reason.starts_with(crate::engine_stuck::QUARANTINE_PREFIX));
+            if reason.starts_with(crate::engine_stuck::QUARANTINE_PREFIX)
+                || reason.starts_with(crate::engine_stuck::FIRST_RUN_PREFIX));
         let limit = matches!(&outcome, Outcome::SafeFailureBecause(reason)
             if crate::provider_limit::parse(reason).is_some());
         match self.write_result(workspace, effect, outcome, resolving, now_ms)? {
@@ -1186,6 +1187,9 @@ impl Runtime {
         let outcome = match &outcome {
             // A launch macOS would block meets the same block until a person clears it, so it spends nothing (ov-1511).
             Outcome::SafeFailureBecause(reason) if reason.starts_with(crate::engine_stuck::QUARANTINE_PREFIX) =>
+                Outcome::LaunchRefused(reason.clone()),
+            // So does a claude at a first-run prompt, until the owner answers it (ov-1705).
+            Outcome::SafeFailureBecause(reason) if reason.starts_with(crate::engine_stuck::FIRST_RUN_PREFIX) =>
                 Outcome::LaunchRefused(reason.clone()),
             // A provider at its limit refuses the next launch too: the workflow's fallback, or a failure now (ov-1515).
             Outcome::SafeFailureBecause(reason) if let Some((harness, _)) = crate::provider_limit::parse(reason) =>

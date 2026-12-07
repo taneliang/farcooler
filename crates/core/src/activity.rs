@@ -388,11 +388,11 @@ impl Registry {
             return Some(rules);
         }
         let text = plain_text(screen);
-        self.rules.iter().find(|r| {
-            r.identity
-                .iter()
-                .any(|needle| text.contains(needle.as_str()))
-        })
+        self.rules
+            .iter()
+            .find(|r| r.identity.iter().any(|needle| text.contains(needle.as_str())))
+            // claude's Chrome prompt need not name Claude Code (ov-1705).
+            .or_else(|| first_run::kind(screen).and_then(|_| self.rules_for_command("claude")))
     }
 
     /// What to call whatever is running here.
@@ -661,6 +661,11 @@ impl Registry {
         // where the agent draws its own status.
         let footer = footer_text(screen, rules.footer_lines);
 
+        // claude's first-run prompts carry none of its blocked wording, and are
+        // matched by their whole shape (ov-1705).
+        if rules.preset == "claude" && first_run::kind(screen).is_some() {
+            return AgentActivity::Blocked;
+        }
         // Blocked first. An agent asking permission still shows its working
         // furniture, so checking working first would hide every question.
         if rules.blocked.iter().any(|needle| footer.contains(needle.as_str())) {
@@ -692,9 +697,9 @@ impl Registry {
         if self.classify(command, screen) != AgentActivity::Blocked {
             return None;
         }
-        // claude's trust prompt asks nothing on a line of its own (ov-493).
-        if trust::shown(screen) {
-            return Some(trust::QUESTION.to_string());
+        // claude's first-run prompts are named, not quoted (ov-493, ov-1705).
+        if let Some(prompt) = first_run::kind(screen) {
+            return Some(prompt.question().to_string());
         }
         let lines = footer_lines(screen, QUESTION_LINES);
         let asked = lines.iter().rposition(|l| l.trim_end().ends_with('?'))?;
@@ -1717,6 +1722,7 @@ Do you want to allow this command?
 mod spinner;
 use spinner::spinning;
 
+pub mod first_run;
 pub mod trust;
 
 mod background;

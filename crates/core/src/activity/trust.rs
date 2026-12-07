@@ -3,103 +3,71 @@
 //!
 //! Far Cooler makes a lane's worktree under its own runtime directory, which
 //! no person opened claude in, so a lane's agent can open on this prompt and
-//! sit there. `classify` already reads it as Blocked; this names it, so the
-//! runner can offer the owner a one-tap answer and say why a lane hasn't
-//! started. It's a security prompt: Far Cooler never answers it on its own,
-//! and a Trust Folder tap presses one Enter, so this must never mistake
-//! another dialog for it (ov-493 review, B1).
+//! sit there. This names it, so the runner can offer the owner a one-tap
+//! answer and say why a lane hasn't started. It's a security prompt: Far
+//! Cooler never answers it on its own, and a tap presses Enter, so this must
+//! never mistake another dialog for it (ov-493 review, B1).
 //!
-//! **Matched by its whole shape, from the bottom up**, never by words
-//! anywhere on the screen. A permission dialog also puts `❯ 1. Yes` under
-//! its cursor, and its command or diff can quote any words at all, so:
+//! Its shape is `first_run`'s two-option menu, never words anywhere on the
+//! screen (a permission dialog's command or diff can quote any words at all):
 //!
-//! 1. the last line is the prompt's own footer, `Enter to confirm · Esc to …`
-//!    (a permission dialog's is `Esc to cancel · Tab to amend`);
-//! 2. the two lines above it, adjacent, are exactly its two options:
-//!    `1. Yes, …` naming trust (or `1. Yes, proceed`), then `2. No, exit`,
-//!    with no third option anywhere;
-//! 3. above them, its title: `Accessing workspace:` or `Do you trust …?`,
-//!    followed by the folder's path, which a row shows;
-//! 4. nothing of a permission dialog anywhere in the window: `Do you want`,
-//!    `Tab to amend`, a tool's heading.
+//! - one option is `No, exit` and the other `Yes, …` naming trust (or `Yes,
+//!   proceed`), **in either order, numbered or not**;
+//! - above them, its title: `Accessing workspace:` or `Do you trust …?`,
+//!   followed by the folder's path, which a row shows.
 //!
-//! The real screen, `captures/claude-trust-gate.txt`, is claude 2.1.233's
-//! (2026-08-16); the claude on this runner is now 2.1.296, which hasn't been
-//! captured (no real claude runs in this lane). Small wording changes are
-//! tolerated in the slots above (the footer's tail, option 1's words, either
-//! title); the shape is not loosened. Earlier claudes asked "Do you trust the
-//! files in this folder?" over `1. Yes, proceed`, inside a box.
+//! Real screens: `captures/claude-trust-gate-2026-12.txt` (claude 2.1.337:
+//! `No, exit` first, no numbers) and `captures/claude-trust-gate.txt`
+//! (2.1.233: `1. Yes` first). Earlier claudes asked "Do you trust the files
+//! in this folder?" over `1. Yes, proceed`, inside a box.
 
-use super::footer_lines;
+use super::first_run;
 
 /// What a Needs You row and a lane notice call the prompt.
 pub const QUESTION: &str = "Trust this folder?";
 
-/// How far up the title may be: the prompt's explanation wraps in a narrow
-/// pane, and its path can be long.
-const WINDOW: usize = 30;
-
-/// Anything of a permission dialog. Its presence anywhere in the window
-/// rules the prompt out.
-const PERMISSION: [&str; 5] = ["Do you want", "Tab to amend", "Bash command", "Edit file", "Write file"];
-
 /// The prompt as read off one screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
-    /// The cursor is on option 1, so one Enter trusts the folder.
+    /// The cursor is on Yes, so one Enter trusts the folder.
     pub yes_selected: bool,
     /// The folder it asks about, as the screen prints it.
     pub folder: Option<String>,
+    /// Which of the two options has the cursor, when one does.
+    pub(super) cursor: Option<usize>,
+    /// Which of the two options is Yes.
+    pub(super) yes_at: usize,
 }
 
-/// One line of the window, with the box an older claude drew around it and
-/// the cursor taken off: (text, under the cursor).
-fn bare(line: &str) -> (String, bool) {
-    let t = line.trim().trim_matches(|c| matches!(c, '│' | '╭' | '╮' | '╰' | '╯' | '─')).trim();
-    match t.strip_prefix('❯') {
-        Some(rest) => (rest.trim().to_string(), true),
-        None => (t.to_string(), false),
-    }
-}
-
-/// Option 1, tolerating its words: a short `1. Yes, …` that grants trust.
+/// Yes, tolerating its words: a short `Yes, …` that grants trust.
 fn is_yes(text: &str) -> bool {
     text.len() <= 40
-        && text.starts_with("1. Yes")
-        && (text.to_lowercase().contains("trust") || text == "1. Yes, proceed")
+        && text.starts_with("Yes")
+        && (text.to_lowercase().contains("trust") || text == "Yes, proceed")
 }
 
 /// Claude's folder-trust prompt, if `screen` is it. See this module's docs.
 pub fn read(screen: &str) -> Option<Prompt> {
-    let lines: Vec<(String, bool)> = footer_lines(screen, WINDOW).iter().map(|l| bare(l)).collect();
-    if lines.iter().any(|(t, _)| PERMISSION.iter().any(|p| t.contains(p))) {
+    let menu = first_run::menu(screen)?;
+    let yes_at = menu.at(is_yes)?;
+    if menu.options[1 - yes_at] != "No, exit" {
         return None;
     }
-    let shown: Vec<usize> = (0..lines.len()).filter(|&i| !lines[i].0.is_empty()).collect();
-    let [.., yes, no, footer] = shown.as_slice() else { return None };
-    if !lines[*footer].0.starts_with("Enter to confirm · Esc to") {
-        return None;
-    }
-    if *no != *yes + 1 || lines[*no].0 != "2. No, exit" || !is_yes(&lines[*yes].0) {
-        return None;
-    }
-    if lines.iter().any(|(t, _)| t.starts_with("3.")) {
-        return None;
-    }
-    let title = (0..*yes).rev().find(|&i| {
+    let lines = &menu.lines;
+    let title = (0..menu.first).rev().find(|&i| {
         let t = &lines[i].0;
         t == "Accessing workspace:" || (t.starts_with("Do you trust") && t.ends_with('?'))
     })?;
     // The path: the lines after the title up to a blank one, rejoined where
     // the pane wrapped it.
-    let folder: String = lines[title + 1..*yes]
+    let folder: String = lines[title + 1..menu.first]
         .iter()
         .skip_while(|(t, _)| t.is_empty())
         .take_while(|(t, _)| !t.is_empty())
         .map(|(t, _)| t.as_str())
         .collect();
     let folder = (folder.starts_with('/') || folder.starts_with('~')).then_some(folder);
-    Some(Prompt { yes_selected: lines[*yes].1 && !lines[*no].1, folder })
+    Some(Prompt { yes_selected: menu.cursor == Some(yes_at), folder, cursor: menu.cursor, yes_at })
 }
 
 /// Whether `screen` is claude's folder-trust prompt.
@@ -117,6 +85,7 @@ pub fn yes_selected(screen: &str) -> bool {
 mod tests {
     use super::*;
     use crate::activity::Registry;
+    use crate::activity::first_run::{Choice, Move};
     use farcooler_protocol::v1::AgentActivity;
 
     const GATE: &str = include_str!("../../captures/claude-trust-gate.txt");
@@ -136,6 +105,27 @@ mod tests {
         assert_eq!(r.blocked_question("claude", GATE).as_deref(), Some(QUESTION));
     }
 
+    const GATE_2026_12: &str = include_str!("../../captures/claude-trust-gate-2026-12.txt");
+
+    /// 2.1.337's screen: `No, exit` first and under the cursor, so an Enter
+    /// would exit, and Yes is one Down from there (ov-1705).
+    #[test]
+    fn the_2026_12_trust_gate_is_named_with_yes_below_the_cursor() {
+        let prompt = read(GATE_2026_12).expect("the trust prompt");
+        assert!(!prompt.yes_selected);
+        assert!(prompt.folder.as_deref().is_some_and(|f| f.ends_with("/probe")), "{:?}", prompt.folder);
+        let r = Registry::built_in();
+        for command in ["claude", "2.1.337"] {
+            assert_eq!(r.classify(command, GATE_2026_12), AgentActivity::Blocked, "{command}");
+            assert_eq!(r.blocked_question(command, GATE_2026_12).as_deref(), Some(QUESTION), "{command}");
+        }
+        assert_eq!(first_run::toward(GATE_2026_12, Choice::TrustFolder), Some(Some(Move::Down)));
+        let moved = GATE_2026_12.replace(" ❯ No, exit", "   No, exit").replace("   Yes, I trust", " ❯ Yes, I trust");
+        assert!(yes_selected(&moved));
+        assert_eq!(first_run::toward(&moved, Choice::TrustFolder), Some(Some(Move::Here)));
+        assert_eq!(first_run::toward(GATE, Choice::TrustFolder), Some(Some(Move::Here)), "the older order");
+    }
+
     /// The cursor moved to No: still the prompt, but Enter would exit, so
     /// it isn't offered as a yes.
     #[test]
@@ -150,7 +140,7 @@ mod tests {
     #[test]
     fn small_changes_of_wording_are_the_same_prompt() {
         let older = "╭──────────────╮\n│ Do you trust the files in this folder? │\n│                │\n│ /fixture/x         │\n│                │\n│ ❯ 1. Yes, proceed │\n│   2. No, exit  │\n╰──────────────╯\n   Enter to confirm · Esc to exit\n";
-        assert_eq!(read(older), Some(Prompt { yes_selected: true, folder: Some("/fixture/x".into()) }));
+        assert_eq!(read(older), Some(Prompt { yes_selected: true, folder: Some("/fixture/x".into()), cursor: Some(0), yes_at: 0 }));
         let reworded = GATE.replace("1. Yes, I trust this folder", "1. Yes, trust this folder").replace("Esc to cancel", "Esc to exit");
         assert!(yes_selected(&reworded));
     }
@@ -206,7 +196,7 @@ mod tests {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().to_string();
-            if !name.ends_with(".txt") || name == "claude-trust-gate.txt" {
+            if !name.ends_with(".txt") || name.starts_with("claude-trust-gate") {
                 continue;
             }
             let screen = std::fs::read_to_string(&path).unwrap();

@@ -21,28 +21,35 @@
 //! A notice is never dropped behind one of the runner's still waiting for
 //! the orchestrator: the two are told as one (`Store::send_runner_notice`).
 //!
-//! **The trust prompt** is an ask in Needs You with one answer, Trust
-//! Folder (`needs_you::trust_ask_id`), which `terminal.agent_answer` brings
-//! here (`answer_trust`): one Enter, only for the prompt the item was made
-//! for, only while a fresh capture shows that prompt by its whole shape with
-//! Yes selected (`activity::trust::read`), and only from a person's client:
-//! the CLI says who calls (`AgentAnswer.actor`), and anything but `user` (an
-//! agent, the orchestrator, a shell in a runner's pane) is refused. An empty
-//! one is an app from before the field, whose caller is a person. That's a
-//! guardrail, not a boundary: a local caller says who it is, and an agent
-//! could still press Enter itself with `terminal send`. The runner never
-//! answers the prompt on its own.
+//! **claude's first-run prompts** (the folder-trust prompt, and since ov-1705
+//! the Chrome one) are asks in Needs You: Trust Folder
+//! (`needs_you::trust_ask_id`), or Keep Browser Off and Use My Browser
+//! (`chrome_ask_id`). `terminal.agent_answer` brings the pick here
+//! (`answer_trust`): only for the prompt the item was made for, and only from
+//! a person's client: the CLI says who calls (`AgentAnswer.actor`), and
+//! anything but `user` (an agent, the orchestrator, a shell in a runner's
+//! pane) is refused. An empty one is an app from before the field, whose
+//! caller is a person. That's a guardrail, not a boundary: a local caller says
+//! who it is, and an agent could still press keys itself with `terminal send`.
+//! The runner never answers either prompt on its own.
+//!
+//! **Where an answer sits is never assumed** (ov-1705). A fresh capture must
+//! show the prompt by its whole shape (`activity::first_run`); an arrow moves
+//! the cursor toward the picked option; and Enter is pressed only once a
+//! later capture shows the cursor on it.
 
 use std::time::{Duration, Instant};
 
-use farcooler_core::activity::trust;
+use farcooler_core::activity::first_run::{self, Choice, Move};
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::models::TerminalRole;
 use uuid::Uuid;
 
 use super::Watcher;
-use crate::needs_you::{NotStarted, TRUST_OPTION, trust_ask_id};
+use crate::needs_you::{
+    CHROME_ASK_PREFIX, CHROME_OFF_OPTION, CHROME_ON_OPTION, NotStarted, TRUST_OPTION, chrome_ask_id, trust_ask_id,
+};
 use crate::runtime::Runtime;
 
 /// How long an agent pane has to begin its first turn before it's reported.
@@ -52,7 +59,8 @@ pub(crate) const START_WINDOW_MS: i64 = 60_000;
 /// The least time between two answers pressed in one pane.
 const LOCKOUT: Duration = Duration::from_millis(1_500);
 
-/// How long the trust prompt has to leave the screen after the Enter.
+/// How long the cursor has to arrive after an arrow, and the prompt to leave
+/// the screen after the Enter.
 const CONFIRM_WITHIN: Duration = Duration::from_secs(3);
 
 /// Where a pane is on the way to its first turn.
@@ -81,6 +89,8 @@ pub(super) struct Tick<'a> {
     pub ended: bool,
     /// The screen shows claude's trust prompt.
     pub trust: bool,
+    /// The screen shows claude's Chrome prompt.
+    pub chrome: bool,
     pub question: Option<&'a str>,
     pub now: i64,
 }
@@ -139,9 +149,11 @@ impl Start {
             Some(NotStarted::Exited)
         } else if t.trust && t.sample == AgentActivity::Blocked {
             Some(NotStarted::TrustPrompt)
+        } else if t.chrome && t.sample == AgentActivity::Blocked {
+            Some(NotStarted::ChromePrompt)
         } else if t.sample == AgentActivity::Blocked {
             Some(NotStarted::Prompt(t.question.map(str::to_string)))
-        } else if matches!(self, Start::Reported { why: NotStarted::TrustPrompt | NotStarted::Prompt(_), .. }) {
+        } else if matches!(self, Start::Reported { why: NotStarted::TrustPrompt | NotStarted::ChromePrompt | NotStarted::Prompt(_), .. }) {
             // A prompt answered: the window starts over from here.
             None
         } else if t.now - since >= START_WINDOW_MS {
@@ -180,6 +192,10 @@ pub(super) fn notice(who: &str, terminal: Uuid, why: &NotStarted) -> String {
         NotStarted::TrustPrompt => format!(
             "{who} hasn't started: Claude Code is asking whether to trust its folder. That's the owner's \
              call, never an agent's: tell them it's waiting in Needs You."
+        ),
+        NotStarted::ChromePrompt => format!(
+            "{who} hasn't started: Claude Code is asking whether to use the owner's Chrome browser. That's the \
+             owner's call, never an agent's: tell them it's waiting in Needs You."
         ),
         NotStarted::Prompt(Some(q)) => {
             format!("{who} hasn't started: it's stopped on a prompt, “{}”. See {screen}.", super::answer_wake::one_line(q, 120))
@@ -226,26 +242,32 @@ impl Watcher {
         }
     }
 
-    /// `terminal.agent_answer` for the trust prompt (see this module's docs):
-    /// `actor` must be a person's (`user`, or empty from an older app), `option` Trust, `ask` the prompt up now,
-    /// and a fresh capture must show it with Yes selected. Then one Enter,
+    /// `terminal.agent_answer` for a first-run prompt (see this module's
+    /// docs): `actor` must be a person's (`user`, or empty from an older app),
+    /// `option` one the prompt `ask` names offers, and that prompt the one up
+    /// now. Then the cursor is moved to the option and Enter pressed there,
     /// answered once the prompt has left the screen, or `unconfirmed`: sent,
-    /// but not yet seen to take.
+    /// but not yet seen to take. `not_on_yes`: the cursor was never seen on
+    /// the option, so nothing was confirmed.
     pub(crate) async fn answer_trust(&self, terminal: Uuid, ask: &str, option: &str, actor: &str) -> Result<()> {
         // Empty: an app from before `actor`, whose caller is a person.
         if !actor.is_empty() && actor != "user" {
             return Err(DomainError::Conflict { what: "not_a_person" });
         }
-        if option != TRUST_OPTION {
-            return Err(DomainError::InvalidArgument { what: "option_id" });
-        }
-        let up = self
-            .state
-            .lock()
-            .await
-            .get(&terminal)
-            .filter(|o| o.trust_prompt && o.activity == AgentActivity::Blocked)
-            .map(|o| trust_ask_id(terminal, o.state_since));
+        let chrome = ask.starts_with(CHROME_ASK_PREFIX);
+        let choice = match (chrome, option) {
+            (false, TRUST_OPTION) => Choice::TrustFolder,
+            (true, CHROME_ON_OPTION) => Choice::UseBrowser,
+            (true, CHROME_OFF_OPTION) => Choice::KeepBrowserOff,
+            _ => return Err(DomainError::InvalidArgument { what: "option_id" }),
+        };
+        let up = self.state.lock().await.get(&terminal).filter(|o| o.activity == AgentActivity::Blocked).and_then(|o| {
+            if chrome {
+                o.chrome_prompt.then(|| chrome_ask_id(terminal, o.state_since))
+            } else {
+                o.trust_prompt.then(|| trust_ask_id(terminal, o.state_since))
+            }
+        });
         if up.as_deref() != Some(ask) {
             return Err(DomainError::Conflict { what: "not_held" });
         }
@@ -256,21 +278,37 @@ impl Watcher {
             }
             pressed.insert(terminal, Instant::now());
         }
-        let (screen, _, _) = self.service.screen(terminal).await?;
-        match trust::read(&screen) {
-            Some(prompt) if prompt.yes_selected => {}
-            Some(_) => return Err(DomainError::Conflict { what: "not_on_yes" }),
-            None => return Err(DomainError::Conflict { what: "not_held" }),
-        }
         let runtime = Runtime { marks: None, ..self.service.runtime() };
+        let (screen, _, _) = self.service.screen(terminal).await?;
+        let way = match first_run::toward(&screen, choice) {
+            None => return Err(DomainError::Conflict { what: "not_held" }),
+            Some(None) => return Err(DomainError::Conflict { what: "not_on_yes" }),
+            Some(Some(way)) => way,
+        };
+        if way != Move::Here {
+            let arrow = if way == Move::Up { "1b5b41" } else { "1b5b42" };
+            runtime.send_bytes_hex(terminal, arrow).await?;
+            if !self.seen_within(terminal, |s| first_run::toward(s, choice) == Some(Some(Move::Here))).await {
+                return Err(DomainError::Conflict { what: "not_on_yes" });
+            }
+        }
         runtime.send_bytes_hex(terminal, "0d").await?;
+        if self.seen_within(terminal, |s| first_run::toward(s, choice).is_none()).await {
+            return Ok(());
+        }
+        Err(DomainError::Conflict { what: "unconfirmed" })
+    }
+
+    /// Whether a fresh capture of `terminal` satisfies `is` within
+    /// `CONFIRM_WITHIN`.
+    async fn seen_within(&self, terminal: Uuid, is: impl Fn(&str) -> bool) -> bool {
         let deadline = Instant::now() + CONFIRM_WITHIN;
         while Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            if self.service.screen(terminal).await.is_ok_and(|(screen, _, _)| !trust::shown(&screen)) {
-                return Ok(());
+            if self.service.screen(terminal).await.is_ok_and(|(screen, _, _)| is(&screen)) {
+                return true;
             }
         }
-        Err(DomainError::Conflict { what: "unconfirmed" })
+        false
     }
 }

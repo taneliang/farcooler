@@ -46,9 +46,9 @@ where
     if let Ok(actor) = crate::task_ops::actor_from_wire(&p.actor) {
         crate::people::refuse_rep_answer(&svc.store, actor, None)?; // a rep answers nothing (ov-494)
     }
-    // claude's folder-trust prompt, answered from Needs You (ov-493). The
-    // person check precedes writer admission.
-    if p.request_id.starts_with(crate::needs_you::TRUST_ASK_PREFIX) {
+    // claude's folder-trust prompt or its Chrome prompt, answered from Needs
+    // You (ov-493, ov-1705). The person check precedes writer admission.
+    if [crate::needs_you::TRUST_ASK_PREFIX, crate::needs_you::CHROME_ASK_PREFIX].iter().any(|x| p.request_id.starts_with(x)) {
         use crate::watch::answer_wake::route::{Author, Delivery, Press};
         may_answer(seat_of(svc, caller_pid, &p.actor).await)?;
         let press = Press::Trust { ask: p.request_id, option: p.option_id };

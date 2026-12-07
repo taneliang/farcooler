@@ -184,6 +184,11 @@ impl FirstTurn {
                  owner's call, never yours: tell them it's waiting in Needs You"
                     .to_string()
             }
+            FirstTurn::Stopped(Some(q)) if q == farcooler_core::activity::first_run::CHROME_QUESTION => {
+                "  its agent hasn't started: Claude Code is asking whether to use the owner's Chrome browser. that's \
+                 the owner's call, never yours: tell them it's waiting in Needs You"
+                    .to_string()
+            }
             FirstTurn::Stopped(Some(q)) => format!("  its agent hasn't started: it's stopped on a prompt, “{q}”. see {screen}"),
             FirstTurn::Stopped(None) => format!("  its agent hasn't started: it's stopped on a prompt. see {screen}"),
             FirstTurn::NotYet => format!(

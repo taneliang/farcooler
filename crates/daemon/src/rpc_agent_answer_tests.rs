@@ -231,6 +231,7 @@ async fn a_members_answer_is_their_look_not_the_owners() {
         command: "claude".into(),
         trust_prompt: false,
         trust_folder: None,
+        chrome_prompt: false,
         not_started: None,
     };
     watcher.observe_for_tests(r.terminal, done).await;

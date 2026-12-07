@@ -176,6 +176,7 @@ async fn a_look_at_a_pane_is_its_persons() {
         command: "claude".into(),
         trust_prompt: false,
         trust_folder: None,
+        chrome_prompt: false,
         not_started: None,
     };
     t.watcher.observe_for_tests(t.pane, done).await;
@@ -292,6 +293,7 @@ fn done_since(at: i64) -> crate::needs_you::Observation {
         command: "claude".into(),
         trust_prompt: false,
         trust_folder: None,
+        chrome_prompt: false,
         not_started: None,
     }
 }

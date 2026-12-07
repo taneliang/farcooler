@@ -277,6 +277,12 @@ impl Exec {
             To clear the mark, run: /usr/bin/xattr -d com.apple.quarantine {}",
             crate::engine_stuck::QUARANTINE_PREFIX, farcooler_core::shell::shell_quote(&path)))
     }
+    /// The first-run prompt the build's pane is stopped at, as the run's failure (ov-1705).
+    async fn first_run_reason(&self, binding: &Binding, agent: Agent) -> Option<String> {
+        let owner: NativeOwner = serde_json::from_slice(&self.bytes(&self.native_path(binding, "owner")).ok()?).ok()?;
+        let screen = server(&self.root, binding).capture_screen(&owner.pane).await.ok()?;
+        crate::engine_stuck::first_run_report(agent.as_str(), &screen)
+    }
     /// The agent a build runs: the model it picked at Start, or the configured preset (ov-966).
     pub(super) fn native_agent(&self, binding: &Binding) -> Result<Agent> {
         let Some(CodingConfig { harness: CodingHarness::Native { preset, .. }, .. }) = &self.coding else {
@@ -436,7 +442,9 @@ impl Exec {
                     if building && !startup.progressed && token_check.elapsed() >= Duration::from_secs(1) {
                         token_check = tokio::time::Instant::now();
                         if startup.expired(agent, clock) {
-                            return Ok((false, hooks, Some(BUILD_STARTUP_TIMEOUT.into())));
+                            // A prompt on the screen is why, and a relaunch would meet it again (ov-1705).
+                            let prompt = self.first_run_reason(binding, agent).await;
+                            return Ok((false, hooks, Some(prompt.unwrap_or_else(|| BUILD_STARTUP_TIMEOUT.into()))));
                         }
                     }
                     let owner: NativeOwner = serde_json::from_slice(&self.bytes(&self.native_path(binding, "owner"))?)?;

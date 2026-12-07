@@ -420,6 +420,7 @@ mod tests {
             ("claude", "claude-blocked.txt"),
             ("claude", "claude-asking.txt"),
             ("claude", "claude-trust-gate.txt"),
+            ("claude", "claude-trust-gate-2026-12.txt"),
             ("claude", "claude-permission-hook-waiting.txt"),
             ("codex", "codex-blocked.txt"),
             ("codex", "codex-trust-gate.txt"),

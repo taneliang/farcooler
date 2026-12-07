@@ -86,7 +86,7 @@ pub(crate) fn answer_refused(e: farcooler_transport::ClientError) -> Box<dyn std
 /// What this CLI says for a refused answer to a folder-trust prompt.
 fn trust_refusal(what: &str) -> Option<&'static str> {
     Some(match what {
-        "not_on_yes" => "the prompt's cursor isn't on Yes. answer it in the terminal",
+        "not_on_yes" => "the prompt's cursor wouldn't move to that answer, so nothing was confirmed. answer it in the terminal",
         "too_soon" => "an answer was just sent there. wait a moment, and check the terminal before answering again",
         "unconfirmed" => "the Enter was sent, but Claude Code hasn't moved on yet. check the terminal before answering again",
         _ => return None,

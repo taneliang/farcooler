@@ -160,7 +160,7 @@ export function answerRefusal(failure: { word: string; code?: string; what?: str
     case 'unconfirmed':
       return `Sent, but ${agent} hasn’t moved on yet. Check the terminal before answering again.`
     case 'not_on_yes':
-      return 'The prompt’s cursor isn’t on Yes. Answer it in the terminal.'
+      return 'The prompt’s cursor didn’t reach your answer, so nothing was confirmed. Answer it in the terminal.'
   }
   if (failure.word !== 'refused') {
     // The connection, not the runner, said no.

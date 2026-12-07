@@ -60,6 +60,7 @@ fn every_capture_classifies_as_it_was_read() {
         ("claude-idle-transcript-says-esc-to-interrupt.txt", "claude", Idle),
         ("claude-orchestrator-titled-rule-103x65-e.txt", "claude", Working),
         ("claude-permission-hook-waiting.txt", "claude", Blocked),
+        ("claude-trust-gate-2026-12.txt", "claude", Blocked),
         ("claude-trust-gate.txt", "claude", Blocked),
         ("claude-working.txt", "claude", Working),
         ("codex-0.153.4-blank-lines-160x45-e.txt", "codex", Idle),

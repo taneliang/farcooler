@@ -209,3 +209,25 @@ async fn a_builder_silent_for_sixty_seconds_after_start_is_stalled_and_one_that_
     silent.observe(true, false, None, false, None);
     assert!(listed("silent").is_empty(), "the alert clears once it speaks");
 }
+
+/// A build stopped at a first-run prompt is told by which one, from claude's real screen, not as a claude that "has
+/// not reported its start" (ov-1705).
+#[tokio::test(start_paused = true)]
+async fn a_build_at_a_first_run_prompt_names_it() {
+    const NEW_TRUST: &str = include_str!("../../core/captures/claude-trust-gate-2026-12.txt");
+    const CHROME: &str = include_str!("../../core/src/activity/chrome_prompt_reconstructed.txt");
+    let trust = first_run_report("claude", NEW_TRUST).expect("the trust prompt");
+    let chrome = first_run_report("claude", CHROME).expect("the Chrome prompt");
+    assert!(trust.starts_with(FIRST_RUN_PREFIX) && trust.contains("Folder trust") && trust.contains("/probe"), "{trust}");
+    assert!(chrome.starts_with(FIRST_RUN_PREFIX) && chrome.contains("Claude in Chrome"), "{chrome}");
+    assert_eq!(first_run_report("codex", NEW_TRUST), None);
+
+    let activity = std::sync::Arc::new(crate::workflow_runtime::execution::Activity::default());
+    crate::workflow_runtime::execution::ACTIVITY.scope(activity.clone(), async {
+        let startup = Startup::new("ws-first", "ov-t", "claude");
+        tokio::time::advance(secs(61)).await;
+        startup.observe(false, false, Some(&trust), false, None);
+        assert_eq!(activity.startup_stall.lock().unwrap().as_deref(), Some(trust.as_str()), "the execution text");
+        assert_eq!(listed("ov-t")[0].question, trust, "Needs You");
+    }).await;
+}

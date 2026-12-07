@@ -51,6 +51,19 @@ title and path) and tolerates small changes of words in those slots, rather
 than this file's exact text. Recapture it from a current claude, in a scratch
 `CLAUDE_CONFIG_DIR`, and say the version here.
 
+`claude-trust-gate-2026-12.txt` is claude **2.1.337**'s (2026-12-07): the
+options lost their numbers, `No, exit` comes first and has the cursor. Taken in
+a scratch `CLAUDE_CONFIG_DIR`, in an empty folder, 120x40. The two `.bytes`
+files beside it are the raw pty bytes (`tmux pipe-pane`): its first draw, and
+what it wrote after one Down arrow, which put the cursor on Yes. Nothing was
+confirmed.
+
+Claude's second first-run prompt, `Claude in Chrome extension detected`, has no
+capture here: it shows only to a signed-in account that hasn't answered it, and
+no such account was used. the tests use
+`src/activity/chrome_prompt_reconstructed.txt`, drawn from the strings in the
+2.1.337 binary. Capture it when it next appears.
+
 ## The one that started it
 
 `claude-idle-transcript-says-esc-to-interrupt.txt` is a **finished, idle** Claude

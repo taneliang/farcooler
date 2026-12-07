@@ -286,7 +286,7 @@ describe('the words', () => {
     expect(say({ word: 'refused', code: 'resource-conflict', what: 'not_delivered' })).toBe('Couldn’t reach claude. Try again.')
     expect(say({ word: 'refused', code: 'resource-conflict', what: 'unconfirmed' })).toBe('Sent, but claude hasn’t moved on yet. Check the terminal before answering again.')
     expect(say({ word: 'refused', code: 'resource-conflict', what: 'too_soon' })).toBe('An answer was just sent. Check the terminal before answering again.')
-    expect(say({ word: 'refused', code: 'resource-conflict', what: 'not_on_yes' })).toBe('The prompt’s cursor isn’t on Yes. Answer it in the terminal.')
+    expect(say({ word: 'refused', code: 'resource-conflict', what: 'not_on_yes' })).toBe('The prompt’s cursor didn’t reach your answer, so nothing was confirmed. Answer it in the terminal.')
     expect(say({ word: 'refused', code: 'capability-unsupported' })).toBe('Far Cooler on studio is too old for this. Update it there, then try again.')
     expect(say({ word: 'refused', code: 'something-new' })).toBe('studio didn’t take your answer. Try again.')
     expect(say({ word: 'protocol' })).toBe('Your answer may not have reached the runner. Try again.')

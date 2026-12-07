@@ -31,6 +31,25 @@ const LOOK: Duration = Duration::from_millis(50);
 /// How long an agent has to be heard from once its launch barrier is released.
 const START_WITHIN: Duration = Duration::from_secs(60);
 pub(crate) const QUARANTINE_PREFIX: &str = "Agent launch blocked by macOS quarantine.";
+/// How the report of a claude stopped at a first-run prompt begins (ov-1705). A failed run keeps it as its reason,
+/// and `include_refusals` finds it by this.
+pub(crate) const FIRST_RUN_PREFIX: &str = "Claude Code is stopped at a first-run prompt.";
+
+/// What a build whose claude sits at a first-run prompt is reported as: which prompt, and what the owner does about
+/// it. Nothing here answers one.
+pub(crate) fn first_run_report(command: &str, screen: &str) -> Option<String> {
+    use farcooler_core::activity::{first_run, trust};
+    if command != "claude" { return None; }
+    Some(match first_run::kind(screen)? {
+        first_run::Kind::Trust => {
+            let folder = trust::read(screen).and_then(|p| p.folder).map_or_else(String::new, |f| format!(" ({f})"));
+            format!("{FIRST_RUN_PREFIX} Folder trust: “{}” it asks of the build's folder{folder}. Only you can \
+                answer it. Run `claude` on this runner in the project's repository, answer, then retry the run.", trust::QUESTION)
+        }
+        first_run::Kind::Chrome => format!("{FIRST_RUN_PREFIX} Claude in Chrome: it asks whether to use your Chrome \
+            browser. Only you can answer it. Run `claude` once on this runner, answer, then retry the run."),
+    })
+}
 
 /// How long a build may print nothing and use no CPU before it is reported stalled (ov-1515): long enough for
 /// any quiet wait an agent is likely to be in, short enough that its slot isn't lost for the turn's three hours.
@@ -239,9 +258,15 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// A quarantine refusal stays listed while its run is failed. Retry clears it from the run.
+/// A quarantine or first-run refusal stays listed while its run is failed. Retry clears it from the run.
 pub(crate) fn include_refusals(store: &farcooler_store::Store, stuck: &mut Vec<Stuck>) {
-    match store.workflow_failures_with_prefix(QUARANTINE_PREFIX) {
+    for prefix in [QUARANTINE_PREFIX, FIRST_RUN_PREFIX] {
+        include_failures(store, prefix, stuck);
+    }
+}
+
+fn include_failures(store: &farcooler_store::Store, prefix: &str, stuck: &mut Vec<Stuck>) {
+    match store.workflow_failures_with_prefix(prefix) {
         Ok(failures) => {
             for failure in failures {
                 if stuck.iter().any(|s| s.workspace == failure.workspace && s.item == failure.item) {
@@ -478,7 +503,9 @@ pub(crate) async fn watch(
                     // Claude's question box, read whole and with how to answer it (ov-1580); else any other prompt.
                     let boxed = crate::engine_question::read(&screen).map(|q| q.describe(&startup.key.0, &startup.key.1));
                     answerable = boxed.is_some();
-                    question = boxed.or_else(|| asking(&startup.command, &screen));
+                    // A first-run prompt is named with what to do about it (ov-1705).
+                    question = boxed.or_else(|| first_run_report(&startup.command, &screen))
+                        .or_else(|| asking(&startup.command, &screen));
                     last_screen = screen;
                 }
             }
