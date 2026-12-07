@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline planner tests, including real Cargo metadata and planted consumers."""
+import glob
 import importlib.util
 import json
 import os
@@ -201,6 +202,214 @@ class DocsAndWorkflowTests(unittest.TestCase):
         for row in rows:
             print("replay", *row[:3], "|", "; ".join(row[3])[:110])
         self.assertTrue(any(r[1] == "full" and r[2] != "full" for r in rows), "at least one landing narrows that was full before")
+
+
+# A folder this broad says nothing about which files are read, so READERS cannot answer for it.
+# Each source here was read: what it takes from the folder is listed in READERS, or is .rs.
+REVIEWED_WALKS = {
+    "crates/daemon/src/yielding/tests.rs": {"scripts/"},  # heavy, heavy_lock.py, machine_limits.py
+}
+
+
+def rust_inputs(repo, roots):
+    """Every repository file or folder a crate's sources name: {(repo path, crate folder, source)}.
+
+    Reads string literals the way a build or test would resolve them: from the source's folder
+    (include_str!) or the crate's (CARGO_MANIFEST_DIR, a build script, a test's working
+    directory), with a `{name}` placeholder matching any file. A path built from separate pieces
+    is only seen by its literal pieces, which is why a folder counts too.
+    """
+    found = set()
+    for root in roots:
+        crate = repo / root
+        for source in crate.rglob("*.rs"):
+            text = "\n".join(l for l in source.read_text().split("\n") if not l.lstrip().startswith("//"))
+            for match in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', text):
+                literal = match[1].removeprefix("cargo:rerun-if-changed=")
+                bases = [source.parent, crate]
+                literal = re.sub(r"^\{[^}]*\}/", "/", literal)
+                if literal.startswith("/"):
+                    if "CARGO_MANIFEST_DIR" not in text[max(0, match.start() - 200):match.end() + 100]:
+                        continue
+                    literal, bases = literal[1:], [crate]
+                included = re.search(r"include(_str|_bytes)?!\s*\(\s*$", text[:match.start()][-40:])
+                if source == crate / "build.rs":
+                    bases = [crate]
+                elif not included and "/" not in literal and literal != "..":
+                    continue
+                if not literal or any(c in literal for c in " \\*?["):
+                    continue
+                pattern = re.sub(r"\{[^}]*\}", "*", literal)
+                if "*" in pattern and not re.search(r"[A-Za-z0-9_]", pattern):
+                    continue  # all placeholders, such as "{sha}{}": a message, not a path
+                for base in bases:
+                    full = os.path.normpath(base / pattern)
+                    for hit in map(Path, glob.glob(full) if "*" in full else [full]):
+                        if not hit.exists() or repo not in (hit, *hit.parents) or hit.suffix == ".rs":
+                            continue
+                        path = hit.relative_to(repo).as_posix() + ("/" if hit.is_dir() else "")
+                        if path.startswith("target/") or (hit.is_dir() and (hit == crate or crate in hit.parents
+                                                                          or path.startswith(("crates/", "./")))):
+                            continue
+                        found.add((path, crate.name, source.relative_to(repo).as_posix()))
+    return found
+
+
+def unmapped_inputs(repo, roots):
+    """The inputs READERS does not answer for: a change to one would not reach the crate that reads it."""
+    included = {(p, Path(roots_of).name) for p, crates in shadow.includes(repo, {r: r for r in roots}).items()
+                for roots_of in crates}
+    missing = []
+    for path, crate, source in sorted(rust_inputs(repo, roots)):
+        if path in REVIEWED_WALKS.get(source, ()):
+            continue
+        entries = shadow.listed(path, shadow.READERS)
+        wanted = [shadow.READERS[e] for e in entries]
+        if entries and (shadow.EVERY in wanted or any(crate in w.split() for w in wanted)):
+            continue
+        # select() already follows a literal include of a document.
+        if shadow.is_docs(path) and ((repo / path).resolve(), crate) in included:
+            continue
+        missing.append(f"{path} is read by {source} (crates/{crate})")
+    return missing
+
+
+class ReaderMapTests(unittest.TestCase):
+    """ov-1722: non-Rust files select the crates that read them, and nothing unlisted is skipped."""
+    @classmethod
+    def setUpClass(cls):
+        cls.metadata = json.loads(subprocess.run(
+            ["cargo", "metadata", "--offline", "--locked", "--format-version", "1", "--all-features", "--no-deps"],
+            cwd=shadow.ROOT, capture_output=True, text=True, check=True).stdout)
+        cls.roots = [Path(p["manifest_path"]).parent.relative_to(shadow.ROOT).as_posix() + "/"
+                     for p in cls.metadata["packages"]]
+
+    def choose(self, *changes):
+        return shadow.select(shadow.ROOT, self.metadata, list(changes))
+
+    def test_every_input_is_mapped(self):
+        self.assertEqual(unmapped_inputs(shadow.ROOT, self.roots), [],
+                         "add these to READERS in scripts/rust-select.py")
+
+    def test_map_is_current(self):
+        names = {Path(r).name for r in self.roots}
+        for entry, readers in shadow.READERS.items():
+            with self.subTest(entry=entry):
+                self.assertTrue((shadow.ROOT / entry).exists(), "listed path is gone")
+                self.assertLessEqual(set((readers or "").split()), names)
+        for path, crate, source in rust_inputs(shadow.ROOT, self.roots):
+            if shadow.no_reader(path) and path not in REVIEWED_WALKS.get(source, ()):
+                self.assertTrue(shadow.listed(path, shadow.READERS), f"NO_READER names {path}, read by {source}")
+
+    def test_what_runs_the_tests_is_never_quiet(self):
+        """The gate runs nextest under these scripts, so they and what they import are everything."""
+        pending = ["test-leak-check.py", "tmux-leak-check.py", "gate-flaky.py", "quarantine.py",
+                   "rust-archive.sh", "rust-shards.py", "ci-install-tmux.sh"]
+        seen = set()
+        while pending:
+            name = pending.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            path = "scripts/" + name
+            with self.subTest(path=path):
+                self.assertFalse(shadow.no_reader(path))
+            for module in re.findall(r"^\s*(?:import|from) (\w+)", Path(shadow.ROOT, path).read_text(), re.M):
+                if Path(shadow.ROOT, "scripts", module + ".py").exists():
+                    pending.append(module + ".py")
+        self.assertLessEqual({"process_guard.py", "gate_disk.py"}, seen)
+
+    def test_a_fixture_selects_its_readers(self):
+        for path, crate in [("test/fixtures/plan.json", "farcooler-client"),
+                            ("test/fixtures/pr-body/anything.md", "farcooler-cli"),
+                            ("crates/core/captures/claude-working.txt", "farcooler-daemon"),
+                            ("services/relay/test/fixtures/ceremony-reply.json", "farcooler-ceremony"),
+                            ("scripts/daemon-layers.json", "farcooler-daemon"),
+                            ("scripts/install-linux-runner.sh", "farcooler-cli")]:
+            for status in ("M", "D"):
+                with self.subTest(path=path, status=status):
+                    names, _, full = self.choose((status, path))
+                    self.assertIn(crate, names)
+        names, _, full = self.choose(("M", "scripts/install-linux-runner.sh"))
+        self.assertEqual((names, full), (["farcooler-cli", "farcooler-client", "farcooler-daemon"], False))
+
+    def test_no_reader_selects_nothing(self):
+        for path in ["scripts/lane-gate.py", ".github/workflows/canary.yml", "services/relay/src/turn.ts",
+                     "services/web/package.json", "services/relay/test/fixtures/passkey-proof.json"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.choose(("M", path))[::2], ([], False))
+
+    def test_unmapped_is_everything(self):
+        for path in ["scripts/brand-new.py", "scripts/test-leak-check.py", "scripts/quarantine.py",
+                     ".config/quarantine.txt", "services/relay/test/fixtures/new.json", "test/fixtures/new.json",
+                     "services/new-service/a.ts", "proto/farcooler.proto", "scripts/version.sh",
+                     ".github/workflows/ci.yml", "crates/web/build.sh"]:
+            with self.subTest(path=path):
+                self.assertTrue(self.choose(("M", path))[2])
+        self.assertTrue(self.choose(("T", "scripts/lane-gate.py"))[2])
+        # Beside quiet files, the unmapped one still decides.
+        self.assertTrue(self.choose(("M", "scripts/lane-gate.py"), ("A", "scripts/brand-new.py"))[2])
+
+    def test_scan_goes_red_on_an_unmapped_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            for path, text in {
+                "crates/leaf/src/lib.rs": 'const A: &str = include_str!("../../../data/included.txt");\n'
+                                          'fn f() { let _ = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/joined.json"); }\n'
+                                          'const B: &[u8] = include_bytes!("sibling.bin");\n',
+                "crates/leaf/src/sibling.bin": "",
+                "crates/leaf/build.rs": 'fn main() { println!("cargo:rerun-if-changed=../../data/watched");\n'
+                                        'std::process::Command::new("../../data/run.sh"); }\n',
+                "data/included.txt": "", "data/joined.json": "", "data/watched": "", "data/run.sh": "",
+            }.items():
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo / path).write_text(text)
+            missing = unmapped_inputs(repo, ["crates/leaf/"])
+            for name in ("included.txt", "joined.json", "watched", "run.sh"):
+                self.assertTrue(any(f"data/{name} " in m for m in missing), (name, missing))
+            self.assertTrue(any(m.startswith("crates/leaf/src/sibling.bin ") for m in missing), missing)
+            with patch.dict(shadow.READERS, {"data/": "leaf", "crates/leaf/src/sibling.bin": "leaf"}):
+                self.assertEqual(unmapped_inputs(repo, ["crates/leaf/"]), [])
+        # And on this tree: drop one include_str! entry and one build.rs entry.
+        for entry in ("test/fixtures/fleet-composition.json", "scripts/version.sh"):
+            with self.subTest(entry=entry), patch.dict(shadow.READERS):
+                del shadow.READERS[entry]
+                self.assertTrue(any(m.startswith(entry) for m in unmapped_inputs(shadow.ROOT, self.roots)))
+
+    def test_replay_gates_that_changed_no_rust(self):
+        """ov-1720's finding, replayed: the 50 latest full-Rust gates on the landing runner, when this was
+        written, whose full reasons name no .rs or Cargo file (the report counted 48 of its last 119).
+        A gate may stay full only for a path listed here, each with why."""
+        still_full = {
+            "proto/farcooler.proto",  # protocol compiles it
+            ".config/quarantine.txt", "scripts/quarantine.py", "scripts/test-leak-check.py",  # the test step runs them
+            "scripts/process_guard.py",  # the test step's leak checks import it
+            "scripts/quarantine-test.py",  # the rust job runs it
+            "scripts/ov-1572-rehearsal.log", "probe.txt",  # unlisted
+            ".github/workflows/ci.yml",  # only when a Rust job changed
+        }
+        counts = {"none": 0, "narrow": 0, "full": 0}
+        for gate in json.loads(Path(shadow.ROOT, "scripts/rust-select-gates.json").read_text()):
+            jobs = gate.get("ci_jobs_touched")
+            def texts(path):
+                old = "name: CI\non:\njobs:\n" + "".join(f"  {j}:\n    a\n" for j in jobs if j)
+                new = old.replace("    a\n", "    b\n")
+                return ("env: 1\n" + old, "env: 2\n" + new) if "" in jobs else (old, new)
+            changes = [tuple(c) for c in gate["changes"]]
+            names, reasons, full = shadow.select(shadow.ROOT, self.metadata, changes, texts if jobs else None)
+            counts["full" if full else "narrow" if names else "none"] += 1
+            read = [p for _, p in changes if shadow.listed(p, shadow.READERS)]
+            if full:
+                for reason in reasons:
+                    self.assertIn(reason.split()[2], still_full, gate["gate"])
+                    if shadow.CI_WORKFLOW in reason:
+                        self.assertRegex(reason, "rust|linux-runner")
+            elif not read:
+                self.assertEqual(names, [], gate)
+            else:
+                self.assertTrue(names, gate)
+        print("replay of gates with no Rust change:", counts)
+        self.assertEqual(counts, {"none": 18, "narrow": 11, "full": 21})
 
 
 if __name__ == "__main__":

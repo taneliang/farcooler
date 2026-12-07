@@ -2,9 +2,10 @@
 """Rust affected-test selection (ov-1116, on by default in the gates since ov-1278).
 
 The Cargo dependency graph (every kind of edge, every feature, every target) says which workspace
-crates a change can reach; select() proposes exactly those crates' tests. Anything it cannot map
-is everything: Cargo.toml and Cargo.lock, a build script, the toolchain file, a fixture, a
-deleted or renamed file, protocol, an unknown path. test_binaries() names the test binaries each
+crates a change can reach; select() proposes exactly those crates' tests. A non-Rust file selects
+the crates READERS says read it, or nothing if NO_READER lists it (ov-1722). Anything it cannot map
+is everything: Cargo.toml and Cargo.lock, a build script, the toolchain file, an unlisted fixture,
+a deleted or renamed source, protocol, an unknown path. test_binaries() names the test binaries each
 choice runs and skips, for the gate's evidence. CI on main runs the whole suite on every push.
 """
 import importlib.util
@@ -53,9 +54,137 @@ def graph(metadata):
     return packages, reverse
 
 
+# Non-Rust files the crates read (ov-1722): a file, or a folder ending in "/", to the folder names
+# under crates/ whose build or tests read it. EVERY means everything (the build script of protocol,
+# which all crates stand on). An empty string is a reviewed "only crates/web, which is not a workspace
+# member". rust-select-test.py scans the sources and goes red when a crate reads something that is
+# not listed here, so add the entry with the read.
+EVERY = None
+READERS = {
+    "crates/agent-hooks/tests/fixtures/": "agent-hooks core",
+    "crates/client/include/": "client",
+    "crates/client/src/testdata/": "cli client daemon",
+    "crates/core/captures/": "client core daemon",
+    "crates/core/fixtures/": "core daemon store",
+    "crates/core/src/session_log/projector/fixtures/": "client core daemon",
+    "crates/daemon/Cargo.toml": EVERY,
+    "crates/daemon/assets/": "daemon",
+    "crates/daemon/src/watch/answer_wake/stand_in.pl": "daemon",
+    "crates/daemon/src/workflow_runtime/coding_native_delivery_test.pl": "daemon",
+    "crates/daemon/src/workflow_runtime/fixtures/": "daemon",
+    "crates/daemon/tests/fixtures/": "daemon",
+    "crates/store/fixtures/": "store",
+    "crates/store/src/migrate/": "store",
+    "crates/vt/include/": "vt",
+    "crates/workflow/tests/fixtures/": "workflow",
+    ".claude/agent/reports/ov-1071/workflow-main.json": "client daemon store",
+    "docs/light-review.md": "daemon",
+    "proto/": EVERY,  # protocol/build.rs compiles it.
+    "reports/ov-1341/workflow-main-draft.json": "client daemon",
+    "reports/ov-1439/parity.md": "client",
+    "reports/ov-1446/README.md": "client",
+    "scripts/daemon-layers.json": "daemon",
+    "scripts/daemon-layers.py": "daemon",
+    "scripts/file-size-budget.py": "daemon",
+    "scripts/fold-baselines.py": "daemon",
+    "scripts/heavy": "daemon",  # yielding/tests.rs runs it, and so what it imports.
+    "scripts/heavy_lock.py": "daemon",
+    "scripts/machine_limits.py": "daemon",
+    "scripts/install-linux-runner.sh": "cli",
+    "scripts/install-mac-runner.sh": "cli",
+    "scripts/version.sh": EVERY,  # protocol/build.rs runs it.
+    "services/relay/test/fixtures/account-change.json": "",
+    "services/relay/test/fixtures/passkey-proof.json": "",
+    "services/relay/test/fixtures/ceremony-reply.json": "ceremony",
+    "services/relay/test/fixtures/device-proof.json": "client",
+    "services/relay/test/fixtures/runner-proof.json": "daemon",
+    "test/fixtures/agent-rows-harness.json": "client",
+    "test/fixtures/agent-rows-hint.json": "client",
+    "test/fixtures/agent-rows-ov893-producer.json": "client",
+    "test/fixtures/agent-rows-polish.json": "client",
+    "test/fixtures/agent-rows.json": "client",
+    "test/fixtures/ci/": "daemon",
+    "test/fixtures/connect-trouble.json": "client",
+    "test/fixtures/contracts/notify/": "daemon",
+    "test/fixtures/contracts/runner/": "daemon",
+    "test/fixtures/conversation-words.json": "client",
+    "test/fixtures/crash-report/": "client daemon",
+    "test/fixtures/fleet-composition.json": "core",
+    "test/fixtures/landing/": "daemon workflow",
+    "test/fixtures/landing-gate/": "daemon",
+    "test/fixtures/landing-queue.json": "cli client",
+    "test/fixtures/needs-you-aggregate.json": "client",
+    "test/fixtures/needs-you.json": "client",
+    "test/fixtures/plan-landing-queue.json": "cli",
+    "test/fixtures/plan-pipeline.json": "client",
+    "test/fixtures/plan-sections-cases.json": "client",
+    "test/fixtures/plan-stages.json": "client",
+    "test/fixtures/plan-theme-show.json": "cli",
+    "test/fixtures/plan-track-cases.json": "client",
+    "test/fixtures/plan-view-apple.json": "client",
+    "test/fixtures/plan-view-material.json": "client",
+    "test/fixtures/plan-words.json": "client",
+    "test/fixtures/plan.json": "client",
+    "test/fixtures/pr-actions/": "client",
+    "test/fixtures/pr-body/": "cli",
+    "test/fixtures/pr-review/": "daemon",
+    "test/fixtures/pr-stage/": "daemon",
+    "test/fixtures/task-key-links.json": "client",
+    "test/fixtures/task-usage-shown.json": "client",
+    "test/fixtures/task-usage.json": "cli client core",
+    "test/fixtures/web-pane-terminal.json": "cli",
+}
+
+# Reviewed: no crate reads these and the Rust test run does not execute them (ov-1722). Wire, web
+# and the other jobs check them. Unlisted is everything, so a new script runs the suite until it is
+# listed. Left out on purpose, because the test step runs them: test-leak-check.py, tmux-leak-check.py,
+# gate-flaky.py, quarantine.py, rust-archive.sh, rust-shards.py, ci-install-tmux.sh and the like, and
+# what those import (process_guard.py, gate_disk.py).
+NO_READER = (
+    # Workflows other than ci.yml (judged by job below), and the other services. A fixtures
+    # folder under services/ is not covered: list its files in READERS.
+    ".github/workflows/", ".github/actionlint.yaml",
+    "services/common/", "services/relay/", "services/site/", "services/web/",
+    "scripts/fixtures/", "scripts/site-proof-fixtures/", "scripts/actionlint/",
+    # Deleted trees, still named by diffs against an older green commit.
+    "apps/", "scripts/macos-entitlements-test.sh",
+) + tuple("scripts/" + name for name in """
+    actionlint.sh canary-baseline-test.sh canary-baseline.sh canary-gate.py canary-plan.py
+    canary-shipped.py ci-concurrency-test.py ci-flake-tally-test.sh ci-flake-tally.py
+    ci-flake-tally.sh ci-macos-capacity.py ci-runner-retry-test.py ci-runner-retry.py
+    ci-web-bundle-and-browsers-test.sh ci-web-bundle-and-browsers.sh ci-yield-to-main.py
+    claude-prices.py copy-lint.py daemon-layer-check daemon-layers-counts.txt dependency-seed.py
+    device-keys-readiness.py doc-comment-check.py engine-gate-test.py engine-gate.py
+    file-size-budget.txt gate-evidence-mutation-test.py gate-evidence-test.py
+    gate-test-fixture-test.py gate-test-fixture.py gate_evidence.py gate_sccache.py
+    gh-download-test.sh landing-benchmark-test.py landing-gate landing-gate-test.py
+    landing-policy-test.py landing-timing.py landing_policy.py lane-gate-lifetime-test.py
+    lane-gate.py lint-gate.sh linux-runner-package-test.py linux-runner-systemd-test.sh
+    mac-runner-first-move-rehearsal.py mac-runner-handoff-test.py mac-runner-package-test.py
+    mac-runner-panes.sh mac-runner-public-keys.txt macos-rust-soak-test.py macos-rust-soak.py
+    macos-rust-tests.json macos-rust-tests.py merge-runner-manifest.sh migration-lint.py
+    openai-prices.py package-linux-runner.sh package-mac-runner.sh plan-layer-lint.py
+    process_guard_test.py proto-lint.py rust-select-gates.json
+    rust-select-landings.json rust-select-test.py rust-select.py shared-core-baseline.json
+    shared-core-lint.py sign-runner-manifest.mjs site-proof.py version-test.sh
+    web-client-tree-check.py web-gate-inputs.py web-link-soak-test.py web-link-soak.py
+""".split())
+
+
+def listed(path, entries):
+    """The entries naming this path: itself, or a folder ("x/") it sits under."""
+    return [e for e in entries if path == e or (e.endswith("/") and path.startswith(e))]
+
+
+def no_reader(path):
+    if path == CI_WORKFLOW or (path.startswith("services/") and "/fixtures/" in path):
+        return False
+    return bool(listed(path, NO_READER))
+
+
 # Jobs of ci.yml that never run the Rust suite: an edit confined to them selects nothing (ov-1293).
 # Anything else in the file (a Rust job, a shared job, the triggers, env, an unknown job) is everything.
-NON_RUST_JOBS = {"relay", "site", "web", "web-tests", "web-bundles",
+NON_RUST_JOBS = {"wire", "relay", "site", "web", "web-tests", "web-bundles",
                  "web-browser-checks", "web-walks", "web-workday"}
 CI_WORKFLOW = ".github/workflows/ci.yml"
 
@@ -106,8 +235,9 @@ def includes(repo, roots):
 def select(repo, metadata, changes, workflow_texts=None):
     """Choose the packages to test; returns (names, reasons, full).
 
-    Every change is judged and EVERY reason it goes full is listed, not the first. A docs path selects
-    nothing unless a crate includes it. workflow_texts(path) -> (old, new) lets an edit to ci.yml be
+    Every change is judged and every reason it goes full is listed, not the first. A docs path, or one
+    in NO_READER, selects nothing unless a crate includes it; one in READERS selects its readers.
+    workflow_texts(path) -> (old, new) lets an edit to ci.yml be
     judged by the jobs it touches; without it, ci.yml is everything.
     """
     packages, reverse = graph(metadata)
@@ -134,17 +264,28 @@ def select(repo, metadata, changes, workflow_texts=None):
                         and not any("custom-build" in target["kind"]
                                     and Path(target["src_path"]).resolve() == (repo / path).resolve()
                                     for target in packages[owner].get("targets", [])))
-        if is_docs(path) and not (owner and path.endswith(".rs")):
+        entries = listed(path, READERS)
+        quiet = not entries and no_reader(path)
+        docs = is_docs(path) and not (owner and path.endswith(".rs"))
+        if docs or ((entries or quiet) and not crate_source):
             if consumers is None:
                 consumers = includes(repo, roots)
-            readers = consumers.get((repo / path).resolve(), set())
+            readers = set(consumers.get((repo / path).resolve(), set()))
+            # A listed reader this workspace does not have is not a map: everything.
+            names = {Path(root).name: p for p, root in roots.items()}
+            wanted = [READERS[e] for e in entries]
+            mapped = EVERY not in wanted and all(n in names for w in wanted for n in w.split())
+            if not mapped or (status not in ("A", "M", "D") and not (docs and not entries)):
+                full_reasons.append(f"full: {status} {path}")
+                continue
+            readers.update(names[n] for w in wanted for n in w.split())
             if readers:
                 seeds.update(readers)
             else:
                 ignored.append(path)
             continue
-        # Manifest, build script, generated wire, include, fixture, config,
-        # unknown, deletion and rename are deliberately full during shadowing.
+        # Manifest, build script, generated wire, unlisted file, unknown, and a
+        # deleted or renamed source are everything.
         if status not in ("A", "M") or not crate_source:
             full_reasons.append(f"full: {status} {path}")
             continue

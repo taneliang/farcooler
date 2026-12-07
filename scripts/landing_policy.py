@@ -190,6 +190,7 @@ SCRIPT_USERS = {
     'scripts/rtc-paths.sh': {'rust'},  # Manual only, no CI caller; builds farcooler-turnsrv and runs farcooler-rtc's ignored relayed_paths tests, which rust compiles.
     'scripts/rtc-runner-firewall.sh': {'rust'},  # Manual only, no CI caller; signs and runs farcooler-rtc's ignored a_signed_runner_binary test against a given farcoolerd, which rust compiles.
     'scripts/rust-archive.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/rust-select-gates.json': {'wire'},  # wire rust-select-test replays these historical gates (ov-1722).
     'scripts/rust-select-landings.json': {'wire'},  # wire rust-select-test reads this historical selection fixture.
     'scripts/rust-select-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/rust-select.py': None,  # Full: transitive gate users not established; retain conservative fallback.
