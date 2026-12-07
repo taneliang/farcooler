@@ -65,7 +65,7 @@ mod engine_manual;
 mod engine_stage;
 pub use compose_holds::ComposeHold;
 pub use compose_waits::ComposeWait;
-pub use check_ins::{EnableCheckIn, PinCheckInRollout, fixed_check_in_message, CheckInObservation, CheckInOccurrence, CheckInStatus, CheckInTargetHold, PendingCheckIn, CHECK_IN_CONFIRMATION_TIMEOUT_MS};
+pub use check_ins::{EnableCheckIn, PinCheckInRollout, fixed_check_in_message, CheckInObservation, CheckInOccurrence, CheckInStatus, CheckInTargetHold, PendingCheckIn, CHECK_IN_CONFIRMATION_TIMEOUT_MS, CHECK_IN_SKIPPED_AGENT_GONE, CHECK_IN_SKIPPED_NOT_CODEX, CHECK_IN_SKIPPED_SUSPENDED};
 pub use crash_signatures::{CrashFiling, CrashRecord};
 mod subagent_notes;
 mod web_panes;

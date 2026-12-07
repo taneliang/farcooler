@@ -43,8 +43,16 @@ fn unique_pane(snapshot: &farcooler_core::inventory::RuntimeSnapshot, terminal: 
 /// Unexpected scheduler termination must never leave its volatile arm set.
 struct SchedulerArmGuard<'a>(&'a std::sync::atomic::AtomicU8);
 impl Drop for SchedulerArmGuard<'_> {
-    fn drop(&mut self) { self.0.store(2, std::sync::atomic::Ordering::SeqCst); }
+    fn drop(&mut self) { self.0.store(ARM_STOPPED, std::sync::atomic::Ordering::SeqCst); }
 }
+
+/// The values of `Watcher::check_in_arm`. A blocked instance tries again each
+/// tick, so clearing what blocks it needs no restart. A stopped one never
+/// arms again in this process.
+pub(crate) const ARM_STARTING: u8 = 0;
+pub(crate) const ARMED: u8 = 1;
+pub(crate) const ARM_STOPPED: u8 = 2;
+pub(crate) const ARM_BLOCKED: u8 = 3;
 
 impl Watcher {
     /// A snapshot proof only: callers recheck it at each side-effect boundary.
@@ -76,10 +84,11 @@ impl Watcher {
     pub async fn run_check_in_scheduler(self: Arc<Self>, daemon: Uuid, mut shutdown: tokio::sync::watch::Receiver<bool>) {
         {
             let _gate = self.check_in_cleanup_gate.lock().await;
-            let armed = self.check_in_arm.load(std::sync::atomic::Ordering::SeqCst) == 0
-                && matches!(self.service.store.arm_check_in_instance(daemon), Ok(true));
-            self.check_in_arm.store(if armed { 1 } else { 2 }, std::sync::atomic::Ordering::SeqCst);
-            if !armed { tracing::warn!("scheduled check-ins unavailable: unclean or unreadable instance"); }
+            if self.check_in_arm.load(std::sync::atomic::Ordering::SeqCst) == ARM_STARTING {
+                let armed = matches!(self.service.store.arm_check_in_instance(daemon), Ok(true));
+                self.check_in_arm.store(if armed { ARMED } else { ARM_BLOCKED }, std::sync::atomic::Ordering::SeqCst);
+                if !armed { tracing::warn!("scheduled check-ins unavailable: unclean or unreadable instance"); }
+            }
         }
         let _arm_guard = SchedulerArmGuard(&self.check_in_arm);
         let mut ticker = tokio::time::interval(Duration::from_secs(5));
@@ -93,6 +102,7 @@ impl Watcher {
                 _ = ticker.tick() => {}
             }
             let Ok(ticket) = self.service.writers.admit("legacy-scheduler") else { break };
+            self.retry_check_in_arm(daemon);
             let now = super::now_millis();
             match self.service.store.submitted_check_ins() {
                 Ok(submitted) => for (occurrence, attempt) in submitted {
@@ -113,6 +123,9 @@ impl Watcher {
                 },
                 Err(error) => tracing::warn!(error = %error, "could not read due check-ins"),
             }
+            if let Err(error) = self.skip_unservable_check_ins(now) {
+                tracing::warn!(error = %error, "could not settle check-ins nothing can receive");
+            }
             match self.service.store.pending_check_ins() {
                 Ok(pending) => for occurrence in pending {
                     if *shutdown.borrow() || self.check_in_arm.load(std::sync::atomic::Ordering::SeqCst) != 1 { break }
@@ -125,9 +138,72 @@ impl Watcher {
             ticket.finish();
         }
         let _gate = self.check_in_cleanup_gate.lock().await;
-        if self.check_in_arm.swap(2, std::sync::atomic::Ordering::SeqCst) == 1
+        if self.check_in_arm.swap(ARM_STOPPED, std::sync::atomic::Ordering::SeqCst) == ARMED
             && !matches!(self.service.store.close_check_in_instance(daemon), Ok(true))
         { tracing::warn!("scheduled check-in instance remains unclean"); }
+    }
+
+    /// Why this instance isn't armed, as `CheckInStatus.scheduler_blocker`
+    /// says it. Empty when it is.
+    pub(crate) fn check_in_scheduler_blocker(&self) -> farcooler_core::Result<String> {
+        Ok(match self.check_in_arm.load(std::sync::atomic::Ordering::SeqCst) {
+            ARMED => String::new(),
+            ARM_STARTING => "starting".into(),
+            ARM_STOPPED => "stopped".into(),
+            // Nothing blocks it any more: the next tick arms it.
+            _ => self.service.store.check_in_arm_blocker()?.unwrap_or_else(|| "starting".into()),
+        })
+    }
+
+    /// A verified owner turning check-ins on again also accepts an instance
+    /// an earlier runner never closed (ov-1707). Only while this one is
+    /// blocked: armed, the open instance is its own. The gate keeps the retry
+    /// from arming between the two.
+    pub(crate) async fn accept_unclean_check_in_instance(&self) -> farcooler_core::Result<()> {
+        let _gate = self.check_in_cleanup_gate.lock().await;
+        if self.check_in_arm.load(std::sync::atomic::Ordering::SeqCst) == ARM_BLOCKED {
+            self.service.store.release_unclean_check_in_instance()?;
+        }
+        Ok(())
+    }
+
+    /// Arm an instance that was blocked, once nothing blocks it.
+    #[cfg(unix)]
+    fn retry_check_in_arm(&self, daemon: Uuid) {
+        use std::sync::atomic::Ordering;
+        if self.check_in_arm.load(Ordering::SeqCst) != ARM_BLOCKED { return }
+        let Ok(_gate) = self.check_in_cleanup_gate.try_lock() else { return };
+        // Reread under the gate: an unarmed cleanup may have stopped us.
+        if self.check_in_arm.load(Ordering::SeqCst) == ARM_BLOCKED
+            && matches!(self.service.store.arm_check_in_instance(daemon), Ok(true))
+        {
+            self.check_in_arm.store(ARMED, Ordering::SeqCst);
+            tracing::info!("scheduled check-ins available again");
+        }
+    }
+
+    /// Settle the pending check-ins that can never be sent (ov-1707): their
+    /// schedule moved on, no orchestrator is running, or it isn't Codex. A
+    /// busy Codex orchestrator is not one of these; its check-in waits. This
+    /// types nothing, so it runs whether or not the instance is armed.
+    pub(super) fn skip_unservable_check_ins(&self, now: i64) -> farcooler_core::Result<()> {
+        self.service.store.skip_stale_check_ins()?;
+        // With no inventory there is no proof that anyone is gone.
+        if !self.service.inventory_snapshot().inventory_healthy { return Ok(()) }
+        for pending in self.service.store.pending_check_ins()? {
+            let reason = match self.service.live_orchestrator(pending.workspace)? {
+                None => farcooler_store::CHECK_IN_SKIPPED_AGENT_GONE,
+                Some(to) if to.command_preset != "codex" && !to.command_preset.starts_with("codex:") => {
+                    farcooler_store::CHECK_IN_SKIPPED_NOT_CODEX
+                }
+                Some(_) => continue,
+            };
+            if self.service.store.skip_check_in(pending.id, reason, now)? {
+                tracing::info!(id = %pending.id, reason, "skipped a scheduled check-in");
+                self.announce_fleet_changed();
+            }
+        }
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -187,6 +263,10 @@ impl Watcher {
         Ok(())
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "check_in_skip_tests.rs"]
+mod skip_tests;
 
 #[cfg(all(test, unix))]
 mod ownership_tests {

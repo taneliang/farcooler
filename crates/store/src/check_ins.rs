@@ -1087,6 +1087,85 @@ impl crate::Store {
     }
 }
 
+/// Why a pending occurrence was settled without being sent (ov-1707). Stored
+/// as the reason of a `cancelled` row.
+pub const CHECK_IN_SKIPPED_AGENT_GONE: &str = "skipped_agent_gone";
+pub const CHECK_IN_SKIPPED_NOT_CODEX: &str = "skipped_harness_not_codex";
+pub const CHECK_IN_SKIPPED_SUSPENDED: &str = "skipped_schedule_suspended";
+
+impl crate::Store {
+    /// Settle every pending occurrence its schedule can no longer send: the
+    /// schedule was suspended, turned off or replaced since it fell due.
+    /// Nothing was claimed, so nothing can have been typed.
+    pub fn skip_stale_check_ins(&self) -> farcooler_core::Result<usize> {
+        use crate::error::map_err;
+        self.conn().execute(
+            "UPDATE check_in_occurrences SET state = 'cancelled', reason = ?1
+              WHERE state = 'pending' AND NOT EXISTS (SELECT 1 FROM check_in_schedules s
+                    WHERE s.workspace_id = check_in_occurrences.workspace_id AND s.state = 'enabled'
+                      AND s.generation = check_in_occurrences.generation
+                      AND s.eligibility_epoch = check_in_occurrences.eligibility_epoch)",
+            [CHECK_IN_SKIPPED_SUSPENDED],
+        ).map_err(map_err)
+    }
+
+    /// Settle one pending occurrence nothing can receive, and arm the next
+    /// one an hour from `now`. The schedule's authority is untouched.
+    pub fn skip_check_in(&self, occurrence: uuid::Uuid, reason: &str, now: i64) -> farcooler_core::Result<bool> {
+        use crate::error::map_err;
+        use crate::models::uuid_blob;
+        use rusqlite::params;
+
+        let Some(next_due) = now.checked_add(3_600_000) else { return Ok(false) };
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(map_err)?;
+        let changed = tx.execute(
+            "UPDATE check_in_occurrences SET state = 'cancelled', reason = ?2 WHERE id = ?1 AND state = 'pending'",
+            params![uuid_blob(occurrence), reason],
+        ).map_err(map_err)?;
+        if changed != 1 { return Ok(false) }
+        tx.execute(
+            "UPDATE check_in_schedules SET next_due = ?2 WHERE state = 'enabled'
+                AND EXISTS (SELECT 1 FROM check_in_occurrences o WHERE o.id = ?1
+                    AND o.workspace_id = check_in_schedules.workspace_id
+                    AND o.generation = check_in_schedules.generation
+                    AND o.eligibility_epoch = check_in_schedules.eligibility_epoch)",
+            params![uuid_blob(occurrence), next_due],
+        ).map_err(map_err)?;
+        tx.commit().map_err(map_err)?;
+        Ok(true)
+    }
+
+    /// What on this runner keeps a new scheduler instance from arming, worst
+    /// first. `None` when nothing does. Runner-wide, not per workspace.
+    pub fn check_in_arm_blocker(&self) -> farcooler_core::Result<Option<String>> {
+        use crate::error::map_err;
+        self.conn().query_row(
+            "SELECT CASE
+                WHEN EXISTS (SELECT 1 FROM check_in_enter_fences) THEN 'enter_unknown'
+                WHEN EXISTS (SELECT 1 FROM check_in_cleanup_fence) THEN 'cleanup_unknown'
+                WHEN EXISTS (SELECT 1 FROM check_in_target_reservations) THEN 'target_hold'
+                WHEN EXISTS (SELECT 1 FROM check_in_occurrences WHERE state IN ('claimed', 'enter_admitted', 'submitted', 'uncertain')) THEN 'uncertain_attempt'
+                WHEN EXISTS (SELECT 1 FROM check_in_instance WHERE clean = 0) THEN 'unclean_instance'
+             END", [], |r| r.get(0),
+        ).map_err(map_err)
+    }
+
+    /// Accept that an earlier runner never closed its scheduler instance.
+    /// Only when it left no operation unresolved. The caller must be a
+    /// verified owner, and this process must not itself hold the instance.
+    pub fn release_unclean_check_in_instance(&self) -> farcooler_core::Result<bool> {
+        use crate::error::map_err;
+        Ok(self.conn().execute(
+            "UPDATE check_in_instance SET clean = 1 WHERE clean = 0
+             AND NOT EXISTS (SELECT 1 FROM check_in_cleanup_fence)
+             AND NOT EXISTS (SELECT 1 FROM check_in_enter_fences)
+             AND NOT EXISTS (SELECT 1 FROM check_in_occurrences WHERE state IN ('claimed', 'enter_admitted', 'submitted', 'uncertain'))
+             AND NOT EXISTS (SELECT 1 FROM check_in_target_reservations)", [],
+        ).map_err(map_err)? == 1)
+    }
+}
+
 #[cfg(test)]
 #[path = "check_ins_tests.rs"]
 mod tests;

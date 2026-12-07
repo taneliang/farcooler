@@ -299,6 +299,9 @@ async fn scheduled_idle_codex_submits_once_and_records_a_correlated_receipt() {
     let now = crate::review::now_millis();
     b.svc.store.enable_check_in(farcooler_store::EnableCheckIn { workspace: b.task.workspace_id, task: b.task.id, device: None, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: now - 3_600_000 }).unwrap();
     assert!(b.svc.store.tick_check_in(b.task.workspace_id, now).unwrap());
+    // A live Codex orchestrator is one to wait for, never one to skip.
+    b.watcher.skip_unservable_check_ins(crate::review::now_millis()).unwrap();
+    assert_eq!(b.svc.store.pending_check_ins().unwrap().len(), 1);
     let pending = b.svc.store.pending_check_ins().unwrap().remove(0);
     b.watcher.send_check_in(&pending, Uuid::now_v7()).await.expect("scheduled delivery");
     si.submits(1).await;

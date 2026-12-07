@@ -622,3 +622,19 @@
         store.conn().execute("DELETE FROM check_in_enter_fences WHERE workspace_id = ?1", [uuid_blob(ws)]).unwrap();
         store.set_task_status(task, TaskStatus::Done, Actor::Manager).unwrap();
     }
+
+    #[test]
+    fn only_an_unclean_instance_with_nothing_unresolved_can_be_released() {
+        let (store, _, _) = board();
+        assert!(store.arm_check_in_instance(Uuid::now_v7()).unwrap());
+        assert_eq!(store.check_in_arm_blocker().unwrap().as_deref(), Some("unclean_instance"));
+        let token = Uuid::now_v7();
+        store.begin_check_in_cleanup(token).unwrap();
+        assert_eq!(store.check_in_arm_blocker().unwrap().as_deref(), Some("cleanup_unknown"));
+        assert!(!store.release_unclean_check_in_instance().unwrap());
+        assert!(!store.arm_check_in_instance(Uuid::now_v7()).unwrap());
+        assert!(store.complete_check_in_cleanup(token).unwrap());
+        assert!(store.release_unclean_check_in_instance().unwrap());
+        assert_eq!(store.check_in_arm_blocker().unwrap(), None);
+        assert!(store.arm_check_in_instance(Uuid::now_v7()).unwrap());
+    }

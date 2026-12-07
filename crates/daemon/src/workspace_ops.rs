@@ -462,6 +462,7 @@ pub fn check_in_status(svc: &Service, watcher: &Watcher, workspace: Uuid) -> Res
     if !watcher.check_in_is_armed() {
         out.state = "unavailable".into();
         if out.reason.is_empty() { out.reason = "scheduler_unavailable_unclean_or_storage".into(); }
+        out.scheduler_blocker = watcher.check_in_scheduler_blocker()?;
     }
     if let Some(occurrence) = status.occurrence {
         out.occurrence_id = occurrence.id.as_bytes().to_vec().into();
@@ -499,6 +500,7 @@ pub async fn enable_check_in(
 ) -> Result<Uuid> {
     require_check_in_owner(svc, peer, caller_pid).await?;
     let generation = svc.store.enable_check_in(farcooler_store::EnableCheckIn { workspace, task: selected.task, device: peer.client_id.as_deref(), expected_generation: selected.expected_generation, expected_occurrence: selected.expected_occurrence, acknowledge_uncertain: selected.acknowledge_uncertain, now: crate::review::now_millis() })?;
+    watcher.accept_unclean_check_in_instance().await?;
     watcher.announce_fleet_changed();
     Ok(generation)
 }

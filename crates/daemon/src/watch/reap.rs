@@ -87,10 +87,14 @@ impl Watcher {
         if self.check_in_arm.load(Ordering::SeqCst) != 1 {
             // If this future is cancelled while an unarmed cleanup is in
             // flight, startup must not subsequently arm this instance.
-            let was_pending = self.check_in_arm.compare_exchange(0, 2, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+            // 0 is still starting and 3 is blocked: both could arm later.
+            let was_pending = [0, 3].into_iter()
+                .find(|&state| self.check_in_arm.compare_exchange(state, 2, Ordering::SeqCst, Ordering::SeqCst).is_ok());
             let result = self.service.tmux.kill_pane(pane).await;
-            if was_pending && matches!(result, Ok(true) | Ok(false)) {
-                self.check_in_arm.store(0, Ordering::SeqCst);
+            if let Some(state) = was_pending
+                && matches!(result, Ok(true) | Ok(false))
+            {
+                self.check_in_arm.store(state, Ordering::SeqCst);
             }
             return result;
         }
