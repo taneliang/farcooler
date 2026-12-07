@@ -89,12 +89,18 @@ async fn supervised(tree: &Path, script: &str, log: &Path, limit: Duration,
 pub(crate) struct ProcessFailure {
     pub error: std::io::Error,
     pub retry_safe: bool,
+    /// The process was spawned. An error with this set is not a failure to start it (ov-1712).
+    pub started: bool,
+    /// The limit passed, whether or not the group was then proved gone.
+    pub timed_out: bool,
+    /// The leader's own exit code, when it exited by itself and was reaped.
+    pub code: Option<i32>,
 }
 impl ProcessFailure {
-    fn retry_safe(error: std::io::Error) -> Self { Self { error, retry_safe: true } }
+    fn unstarted(error: std::io::Error) -> Self { Self { error, retry_safe: true, started: false, timed_out: false, code: None } }
 }
 impl From<std::io::Error> for ProcessFailure {
-    fn from(error: std::io::Error) -> Self { Self { error, retry_safe: false } }
+    fn from(error: std::io::Error) -> Self { Self { error, retry_safe: false, started: true, timed_out: false, code: None } }
 }
 
 /// Configured argv uses the same group ownership/quiescence boundary as gates.
@@ -138,7 +144,7 @@ pub(crate) async fn owned_yielding(tree: &Path, argv: &[String], environment: &s
     log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>, owner: Option<&Path>,
     builder: Option<crate::yielding::BuilderRegistration<'_>>) -> Result<ProcessExit, ProcessFailure>
 {
-    let program = argv.first().ok_or_else(|| ProcessFailure::retry_safe(std::io::Error::other("empty argv")))?;
+    let program = argv.first().ok_or_else(|| ProcessFailure::unstarted(std::io::Error::other("empty argv")))?;
     let mut command = Command::new(program);
     command.args(&argv[1..]).env_clear().envs(environment);
     supervise(command, tree, log, limit, Some(cancel), owner, builder).await
@@ -286,18 +292,18 @@ async fn supervise(mut command: Command, tree: &Path, log: &Path, limit: Duratio
     mut cancel: Option<tokio::sync::watch::Receiver<bool>>, owner: Option<&Path>,
     builder: Option<crate::yielding::BuilderRegistration<'_>>) -> Result<ProcessExit, ProcessFailure>
 {
-    save_tail(log, b"").map_err(ProcessFailure::retry_safe)?;
-    let (reader, writer) = std::os::unix::net::UnixStream::pair().map_err(ProcessFailure::retry_safe)?;
-    reader.set_nonblocking(true).map_err(ProcessFailure::retry_safe)?;
-    let reader = tokio::net::UnixStream::from_std(reader).map_err(ProcessFailure::retry_safe)?;
-    let stderr = writer.try_clone().map_err(ProcessFailure::retry_safe)?;
+    save_tail(log, b"").map_err(ProcessFailure::unstarted)?;
+    let (reader, writer) = std::os::unix::net::UnixStream::pair().map_err(ProcessFailure::unstarted)?;
+    reader.set_nonblocking(true).map_err(ProcessFailure::unstarted)?;
+    let reader = tokio::net::UnixStream::from_std(reader).map_err(ProcessFailure::unstarted)?;
+    let stderr = writer.try_clone().map_err(ProcessFailure::unstarted)?;
     command.current_dir(tree)
         .stdin(Stdio::null()).stdout(Stdio::from(OwnedFd::from(writer)))
         .stderr(Stdio::from(OwnedFd::from(stderr))).kill_on_drop(true);
     command.process_group(0);
     let mut child = command.spawn().map_err(|error| {
         farcooler_core::process_limit::note_spawn_failure("a build or check command", &error);
-        ProcessFailure::retry_safe(error)
+        ProcessFailure::unstarted(error)
     })?;
     // Command retains its configured stdio handles; release them so EOF follows the child.
     drop(command);
@@ -355,24 +361,28 @@ async fn supervise(mut command: Command, tree: &Path, log: &Path, limit: Duratio
             }
         }
         child.wait().await
-    }).await.map_err(|_| std::io::Error::other("owned process leader reap unproved"))??;
+    }).await.unwrap_or_else(|_| Err(std::io::Error::other("owned process leader reap unproved")))
+        .map_err(|error| ProcessFailure { timed_out, ..error.into() })?;
+    let code = if observed { status.code() } else { None };
+    // What is known of the run goes with any error from here on, proved quiescent or not.
+    let ended = |error: std::io::Error| ProcessFailure { timed_out, code, ..error.into() };
     match tokio::time::timeout(Duration::from_secs(1), &mut output).await {
-        Ok(result) => result.map_err(std::io::Error::other)??,
-        Err(_) => { output.abort(); return Err(std::io::Error::other("process output did not close").into()); }
+        Ok(result) => result.map_err(std::io::Error::other).and_then(|saved| saved).map_err(ended)?,
+        Err(_) => { output.abort(); return Err(ended(std::io::Error::other("process output did not close"))); }
     }
     // A surviving group (including unreaped grandchildren) is not quiescence.
     for _ in 0..100 {
         if matches!(Group::gone(pid), Ok(true)) {
-            if let Some(Ok(Err(error))) = result { return Err(ProcessFailure::retry_safe(error)); }
-            return if timed_out { Err(ProcessFailure::retry_safe(std::io::Error::new(std::io::ErrorKind::TimedOut, "process deadline exceeded"))) }
-                else { Ok(ProcessExit { code: if observed { status.code() } else { None }, cancelled: result.is_none() }) };
+            if let Some(Ok(Err(error))) = result { return Err(ProcessFailure { retry_safe: true, ..ended(error) }); }
+            return if timed_out { Err(ProcessFailure { retry_safe: true, ..ended(std::io::Error::new(std::io::ErrorKind::TimedOut, "process deadline exceeded")) }) }
+                else { Ok(ProcessExit { code, cancelled: result.is_none() }) };
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     if let Some(error) = signal_error {
         tracing::warn!(pid, %error, "owned process signal failed and disappearance remains unproved");
     }
-    Err(std::io::Error::other("process group did not become quiescent").into())
+    Err(ended(std::io::Error::other("process group did not become quiescent")))
 }
 
 #[cfg(test)]
@@ -457,6 +467,26 @@ mod tests {
         assert_eq!(unsafe { libc::kill(descendant, 0) }, -1);
         assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
     }
+    /// ov-1712: an error says how far the run got. A descendant that left the group holds the output open, which
+    /// leaves settlement unproved on any host.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn an_unsettled_run_still_says_it_started_and_how_it_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = async |argv: &[&str], limit: Duration| {
+            let argv: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
+            let (_hold, cancel) = tokio::sync::watch::channel(false);
+            let environment = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+            owned(dir.path(), &argv, &environment, &dir.path().join("log"), limit, cancel, None).await.unwrap_err()
+        };
+        let missing = run(&["/nonexistent/program"], Duration::from_secs(5)).await;
+        assert!(!missing.started && !missing.timed_out && missing.code.is_none(), "{missing:?}");
+        let exited = run(&["/bin/sh", "-c", "setsid sleep 3 & sleep 0.2; exit 7"], Duration::from_secs(5)).await;
+        assert!(exited.started && !exited.timed_out && !exited.retry_safe && exited.code == Some(7), "{exited:?}");
+        let late = run(&["/bin/sh", "-c", "setsid sleep 3 & sleep 30"], Duration::from_millis(300)).await;
+        assert!(late.started && late.timed_out && !late.retry_safe && late.code.is_none(), "{late:?}");
+    }
+
     #[tokio::test]
     async fn workflow_runtime_process_timeout_and_cancel_kill_owned_group() {
         let dir = tempfile::tempdir().unwrap();

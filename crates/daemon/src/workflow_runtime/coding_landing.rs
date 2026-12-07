@@ -26,11 +26,11 @@ pub(crate) const UNFETCHED_TARGET: &str = "The landing remote answered, but its 
 /// Where a download of the landing target stopped, and what was said there (ov-1712). Each is a sentence of its own:
 /// one sentence for all of them hid why carson's first download failed.
 enum Unfetched {
-    /// Git was never run, or couldn't be supervised.
+    /// Git was never run.
     Unstarted(String),
     /// The limit was reached.
     TimedOut,
-    /// Git ran and failed: how it ended, and the end of what it said.
+    /// Git ran and failed, or couldn't be seen to finish: how it ended, and the end of what it said.
     Failed(String),
     /// The remote's main arrived in the private repository and didn't get into the shared one.
     Unimported(String),
@@ -201,16 +201,16 @@ impl Exec {
         let (argv, environment, ran) = self.remote_git_ran(url, args, log, limit, cancel).await?;
         Ok((argv, environment, ran.ok().flatten()))
     }
-    /// `remote_git`, keeping why there is no exit: an error of kind `TimedOut` is the limit, and any other is git
-    /// not started or not supervised.
+    /// `remote_git`, keeping why there is no exit: whether git started, whether the limit passed, and how it ended.
     async fn remote_git_ran(&self, url: &str, args: &[String], log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>)
-        -> Result<(Vec<String>, std::collections::BTreeMap<String, String>, std::io::Result<Option<i32>>)>
+        -> Result<(Vec<String>, std::collections::BTreeMap<String, String>,
+            std::result::Result<Option<i32>, crate::effect_runner::ProcessFailure>)>
     {
         let (program, environment) = self.landing_environment(url).await?;
         let argv: Vec<String> = std::iter::once(program).chain(args.iter().cloned()).collect();
         let _ = std::fs::remove_file(log);
         durable(log, b"")?;
-        let ran = crate::effect_runner::configured(&self.landing_repository().await?, &argv, &environment, log, limit, cancel).await;
+        let ran = crate::effect_runner::owned(&self.landing_repository().await?, &argv, &environment, log, limit, cancel, None).await;
         Ok((argv, environment, ran))
     }
     /// The environment of a local transfer between the shared repository and the private landing one: no
@@ -496,8 +496,13 @@ impl Exec {
             Ok(Some(0)) => None,
             Ok(Some(code)) => Some(format!("Git exited with {code}")),
             Ok(None) => Some("Git was stopped before it finished".into()),
-            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => return Ok(Err(Unfetched::TimedOut)),
-            Err(error) => return Ok(Err(Unfetched::Unstarted(error.to_string()))),
+            Err(failure) if failure.timed_out => return Ok(Err(Unfetched::TimedOut)),
+            Err(failure) if !failure.started => return Ok(Err(Unfetched::Unstarted(failure.error.to_string()))),
+            // Git's own failure is the news, even when something it started is still unaccounted for.
+            Err(failure) => Some(match failure.code {
+                Some(code) if code != 0 => format!("Git exited with {code}"),
+                _ => format!("Git ran, and couldn’t be seen to finish ({})", failure.error),
+            }),
         };
         if let Some(ended) = ended {
             return Ok(Err(Unfetched::Failed(format!("{ended}: {}", said(&self.bytes(log).unwrap_or_default())))));
