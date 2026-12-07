@@ -1,0 +1,7 @@
+    Starting 7875 tests across 181 binaries (61 tests skipped)
+        SLOW [> 60.000s] (─────────) farcooler-cli::a_remote_runner_is_reached_over_plain_ssh runner_install_puts_a_working_runner_on_a_bare_host_over_plain_ssh
+        FAIL [   1.195s] (3812/7875) farcooler-daemon service::launch_prompt_tests::tmux_refuses_a_long_prompt_inline_and_takes_it_through_the_file
+     Summary [ 508.300s] 7875 tests run: 7874 passed (1 slow), 1 failed, 61 skipped
+        FAIL [   1.195s] (3812/7875) farcooler-daemon service::launch_prompt_tests::tmux_refuses_a_long_prompt_inline_and_takes_it_through_the_file
+    Starting 1 test across 1 binary (3662 tests and 180 binaries skipped)
+     Summary [   0.326s] 1 test run: 1 passed, 3662 skipped

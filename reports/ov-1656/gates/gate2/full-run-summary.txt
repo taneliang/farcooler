@@ -1,0 +1,2 @@
+    Starting 7875 tests across 181 binaries (61 tests skipped)
+     Summary [ 562.785s] 7875 tests run: 7875 passed, 61 skipped

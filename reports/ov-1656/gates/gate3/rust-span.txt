@@ -1,0 +1,16 @@
+== gate3
+  rust                 0 +    18  pass       ./scripts/tmux-leak-check.py --self-test
+  rust                18 +     1  pass       ./scripts/tmux-stale-sockets.py --self-test
+  rust                18 +    16  pass       ./scripts/test-leak-check.py --self-test
+  rust                96 +     1  pass       cargo fetch --locked ...
+  rust-lints          96 +     1  pass       cargo clippy --workspace --all-targets -- -D warnings
+  rust                96 +     1  pass       cargo build --workspace --bins ...
+  rust                97 +     5  pass       ./scripts/rust-archive.sh target/rust-tests.tar.zst
+  rust-lints          97 +    33  pass       python3 scripts/quarantine-test.py
+  rust               102 +   525  pass; FLAK for name in farcooler-local farcooler-preview farcooler-canary; do ...
+  rust               627 +     4  pass       cargo test --workspace --doc
+  Rust plan span: 630 s (10.5 min)
+  from the first cargo step: 535 s
+  full run: 7875 tests run, 7874 passed, 61 skipped
+| landing | parallel families wall time | pass | 666.32 |  |
+lane-gate: all steps passed

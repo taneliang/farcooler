@@ -1,0 +1,3 @@
+    Starting 7875 tests across 181 binaries (61 tests skipped)
+        SLOW [> 60.000s] (─────────) farcooler-cli::a_remote_runner_is_reached_over_plain_ssh runner_install_puts_a_working_runner_on_a_bare_host_over_plain_ssh
+     Summary [ 521.262s] 7875 tests run: 7875 passed (1 slow), 61 skipped

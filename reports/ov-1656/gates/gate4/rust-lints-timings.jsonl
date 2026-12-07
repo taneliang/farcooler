@@ -1,0 +1,2 @@
+{"job": "rust-lints", "command": "cargo clippy --workspace --all-targets -- -D warnings", "run": "cargo clippy --workspace --all-targets -- -D warnings\n", "result": "pass", "seconds": 1.242829958035145, "start_monotonic": 280305.726231583, "end_monotonic": 280306.969061541}
+{"job": "rust-lints", "command": "python3 scripts/quarantine-test.py", "run": "python3 scripts/quarantine-test.py\n", "result": "pass", "seconds": 32.65095370798372, "start_monotonic": 280306.969406208, "end_monotonic": 280339.620359916}

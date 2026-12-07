@@ -439,12 +439,12 @@ def budget_worker(env, workers):
     # Most integration tests wait on I/O. Dividing this pool between compiler
     # families serializes those waits. Sixteen, not nextest.toml's six (ov-1656):
     # the full archive run is bound by its pool, not the CPU. Its wall time is
-    # within 2% of the summed test durations over the threads, so test order
+    # within 3-4% of the summed test durations over the threads, so test order
     # does not matter and only the pool does. Alone on this Mac it used 2.8 of
     # 10 cores at six threads (707 s wall) and 4.5 at twelve (462 s). Beside
     # another lane's build and tests (load 40), twelve took 831 s, the summed
-    # durations having grown from 4,136 s to 9,169 s, so sixteen buys the
-    # margin. The flakes nextest.toml records were at ten on CI; the gate also
+    # durations having grown to 9,169 s from 4,136 s in a six-thread gate, so
+    # sixteen buys the margin (520-580 s in three gates, reports/ov-1656). The flakes nextest.toml records were at ten on CI; the gate also
     # reruns a test that fails once, alone (gate-flaky.py). Twice the cores at
     # most, so a small machine is not oversubscribed. Keep CI's groups and
     # stricter user limits.
