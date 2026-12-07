@@ -11,6 +11,13 @@ use uuid::Uuid;
 
 const ARCHIVED_RUNS: usize = 1450;
 
+/// Seeding a board of 1,500 cards is thousands of commits, and a test's database has nothing to survive a power cut
+/// for. Flushing each one made these tests wait on the disk: 96 s against 9 s in memory on a busy Linux runner, past
+/// the landing gate's 120 s.
+fn without_disk_flushes(store: &farcooler_store::Store) {
+    farcooler_store::testing::exec_for_tests(store, "PRAGMA synchronous = OFF");
+}
+
 fn id(uuid: Uuid) -> bytes::Bytes {
     bytes::Bytes::copy_from_slice(uuid.as_bytes())
 }
@@ -66,6 +73,7 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
     let h = start_legacy(Scope::Control).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
+    without_disk_flushes(store);
     let now = farcooler_store::testing::now_millis();
     let mut tasks = Vec::new();
     for n in 0..1500 {
@@ -252,6 +260,7 @@ async fn a_large_live_board_keeps_its_lines_cards_and_active_landings() {
     let h = start_legacy(Scope::Control).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
+    without_disk_flushes(store);
     let now = farcooler_store::testing::now_millis();
     let mut tasks = Vec::new();
     let mut keys = Vec::new();
