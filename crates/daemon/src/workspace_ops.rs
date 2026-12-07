@@ -545,6 +545,10 @@ async fn disable_check_in_after_read(
     Ok(changed)
 }
 
+#[cfg(all(test, unix))]
+#[path = "workspace_ops_check_in_tests.rs"]
+mod check_in_tests;
+
 #[cfg(test)]
 mod tests {
     use farcooler_protocol::v1::Scope;

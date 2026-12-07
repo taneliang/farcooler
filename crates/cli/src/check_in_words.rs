@@ -64,10 +64,11 @@ pub(super) fn problems(status: &pb::CheckInStatus, workspace: &str) -> Vec<Probl
     }
 
     let codex_only = "check-ins are only sent to a Codex orchestrator";
+    let no_codex = format!("if this workspace no longer uses Codex, turn them off with {disable}");
     match status.reason.as_str() {
         "eligibility_changed" => say(
             "the check-in was suspended because something it was set up with changed: the orchestrator, the report ticket, the workspace lead or wake-on-answer",
-            format!("with an open ticket and wake-on-answer on, run {enable}. {codex_only}"),
+            format!("with an open ticket and wake-on-answer on, run {enable}. {codex_only}: {no_codex}"),
         ),
         "authorizer_changed" => say(
             "the check-in was suspended because the device that turned it on changed or lost access",
@@ -90,11 +91,11 @@ pub(super) fn problems(status: &pb::CheckInStatus, workspace: &str) -> Vec<Probl
         match status.occurrence_reason.as_str() {
             "skipped_agent_gone" => say(
                 "the last check-in was skipped because no orchestrator was running",
-                format!("start one: `farcooler workspace start-orchestrator {workspace} --harness codex`"),
+                format!("start one: `farcooler workspace start-orchestrator {workspace} --harness codex`. {no_codex}"),
             ),
             "skipped_harness_not_codex" => say(
                 "the last check-in was skipped because this workspace's orchestrator isn't Codex",
-                format!("{codex_only}: start one with `farcooler workspace start-orchestrator {workspace} --harness codex --replace`, or turn check-ins off with {disable}"),
+                format!("{codex_only}: start one with `farcooler workspace start-orchestrator {workspace} --harness codex --replace`. {no_codex}"),
             ),
             _ => {}
         }
@@ -128,6 +129,7 @@ mod tests {
         assert!(said.contains("without closing its check-in scheduler"), "{said}");
         assert!(said.contains("was suspended"), "{said}");
         assert!(said.contains("`farcooler workspace check-in Main enable --task <ticket>`"), "{said}");
+        assert!(said.contains("turn them off with `farcooler workspace check-in Main disable`"), "{said}");
         assert!(!said.contains("eligibility_changed") && !said.contains("unclean_instance"), "{said}");
     }
 

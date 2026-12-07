@@ -1,16 +1,13 @@
 //! A check-in nothing can receive is skipped, and the next one arms (ov-1707).
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
-use farcooler_protocol::v1::{self as pb, Scope};
+use farcooler_protocol::v1 as pb;
 use farcooler_store::models::TerminalRole;
 use uuid::Uuid;
 
-use farcooler_transport::Peer;
 use crate::service::Service;
 use crate::watch::Watcher;
-use crate::workspace_ops::{CheckInEnable, check_in_status, enable_check_in};
 
 const HOUR: i64 = 3_600_000;
 
@@ -91,38 +88,22 @@ async fn a_suspended_schedules_waiting_check_in_is_settled_and_stays_suspended()
     assert_eq!(settled.reason.as_deref(), Some(farcooler_store::CHECK_IN_SKIPPED_SUSPENDED));
 }
 
-/// An earlier runner's open instance blocks this one until the owner turns the
-/// check-in on again. No restart.
+/// The usual way an agent goes: its row changes, which suspends the schedule
+/// before the scheduler looks. The waiting check-in still settles, and only the
+/// owner turns the schedule on again.
 #[tokio::test]
-async fn turning_it_on_again_arms_a_runner_blocked_by_an_unclosed_instance() {
+async fn a_check_in_whose_orchestrator_is_stopped_is_skipped_and_stays_suspended() {
     let b = board().await;
-    b.due();
-    assert!(b.svc.store.arm_check_in_instance(Uuid::now_v7()).unwrap(), "the earlier runner's");
-    let (stop, rx) = tokio::sync::watch::channel(false);
-    let scheduler = tokio::spawn(b.watcher.clone().run_check_in_scheduler(Uuid::now_v7(), rx));
-    let until = |state: u8| {
-        let watcher = b.watcher.clone();
-        async move {
-            tokio::time::timeout(std::time::Duration::from_secs(20), async {
-                while watcher.check_in_arm.load(Ordering::SeqCst) != state {
-                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                }
-            }).await.expect("the arm reaches its state");
-        }
-    };
-    until(super::ARM_BLOCKED).await;
-    let shown = check_in_status(&b.svc, &b.watcher, b.workspace).unwrap();
-    assert_eq!((shown.state.as_str(), shown.scheduler_blocker.as_str()), ("unavailable", "unclean_instance"));
-
-    let owner = Peer { client_id: None, scope: Scope::HostAdmin };
-    let selected = CheckInEnable {
-        task: b.task, expected_generation: Some(Uuid::from_slice(&shown.generation).unwrap()),
-        expected_occurrence: None, acknowledge_uncertain: false,
-    };
-    enable_check_in(&b.svc, &b.watcher, &owner, None, b.workspace, selected).await.unwrap();
-    until(super::ARMED).await;
-    let shown = check_in_status(&b.svc, &b.watcher, b.workspace).unwrap();
-    assert_eq!((shown.state.as_str(), shown.scheduler_blocker.as_str()), ("enabled", ""));
-    stop.send(true).unwrap();
-    scheduler.await.unwrap();
+    let worktree = b.svc.store.list_worktrees_for_repository(b.repo).unwrap().remove(0);
+    let agent = b.svc.store.create_terminal(worktree.id, "orchestrator", "codex", pb::TerminalIntent::Running, 80, 24).unwrap();
+    b.svc.store.set_terminal_role(agent.id, TerminalRole::Orchestrator).unwrap();
+    let occurrence = b.due();
+    b.svc.store.delete_terminal(agent.id, b.svc.store.get_terminal(agent.id).unwrap().resource_version).unwrap();
+    b.watcher.skip_unservable_check_ins(b.now).unwrap();
+    let status = b.svc.store.check_in_status(b.workspace).unwrap().unwrap();
+    assert_eq!((status.state.as_str(), status.reason.as_deref()), ("suspended", Some("eligibility_changed")));
+    let settled = status.occurrence.unwrap();
+    assert_eq!((settled.id, settled.state.as_str()), (occurrence, "cancelled"));
+    assert_eq!(settled.reason.as_deref(), Some(farcooler_store::CHECK_IN_SKIPPED_SUSPENDED));
+    assert!(!b.svc.store.tick_check_in(b.workspace, b.now + HOUR).unwrap());
 }
