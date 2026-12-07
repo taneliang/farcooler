@@ -31,6 +31,8 @@ use uuid::Uuid;
 use crate::tasks::{DispatchLink, Refused, refusal, said_about};
 use crate::workspace_settings::SettingsArgs;
 
+#[path = "check_in_words.rs"]
+mod check_in_words;
 #[path = "workspace_charter.rs"]
 pub(crate) mod charter;
 use crate::{
@@ -623,6 +625,9 @@ async fn workspace_via(
                     "task": (!status.task_id.is_empty()).then(|| uuid_of(&status.task_id).to_string()),
                     "generation": (!status.generation.is_empty()).then(|| uuid_of(&status.generation).to_string()),
                     "state": status.state, "reason": status.reason, "next_due_ms": status.next_due_ms,
+                    "scheduler_blocker": status.scheduler_blocker,
+                    "problems": check_in_words::problems(&status, &workspace).iter()
+                        .map(|p| serde_json::json!({ "why": p.why, "fix": p.fix })).collect::<Vec<_>>(),
                     "authorizer_source": status.authorizer_source, "authorized_at_ms": status.authorized_at_ms,
                     "occurrence": (!status.occurrence_id.is_empty()).then(|| uuid_of(&status.occurrence_id).to_string()),
                     "occurrence_state": status.occurrence_state, "occurrence_reason": status.occurrence_reason,
@@ -636,7 +641,10 @@ async fn workspace_via(
             } else {
                 println!("hourly check-in: {}  next due: {}", status.state, status.next_due_ms);
                 println!("  authorized by {} at {}", status.authorizer_source, status.authorized_at_ms);
-                if !status.reason.is_empty() { println!("  {}", status.reason); }
+                for problem in check_in_words::problems(&status, &workspace) {
+                    println!("  why: {}", problem.why);
+                    println!("  fix: {}", problem.fix);
+                }
                 if !status.occurrence_id.is_empty() {
                     println!("  occurrence {}: {} {}", uuid_of(&status.occurrence_id), status.occurrence_state, status.occurrence_reason);
                 }
