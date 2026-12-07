@@ -112,6 +112,22 @@ fn a_hold_stops_continues_and_ends_its_agents_group() {
     assert_eq!(ask_blocking(&h.socket, "stop", Duration::from_secs(1)), Answer::Gone, "an ended hold stops nothing");
 }
 
+/// ov-1712: an orphan the hold adopts is reaped while the agent still runs. A zombie left there keeps its group in
+/// being, so a command that kills a group of its own could never see it go.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hold_reaps_the_orphans_it_adopts_while_its_agent_runs() {
+    // The inner shell exits at once, leaving its job to the hold.
+    let h = hold("/bin/sh -c '/bin/sleep 0.2 & echo $! > orphan'; sleep 30");
+    let orphan = pid_in(h.dir.path(), "orphan");
+    for _ in 0..1500 {
+        if !alive(orphan) { break; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!alive(orphan), "the orphan {orphan} is still a zombie under the hold");
+    assert_eq!(ask_blocking(&h.socket, "ready", Duration::from_secs(5)), Answer::Said("ready".into()), "the agent still runs");
+}
+
 /// The agent exiting by itself ends what it left in its group, and the hold exits with its status, so the pane dies
 /// as it did before the hold existed.
 #[test]

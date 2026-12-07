@@ -199,6 +199,8 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
+        #[cfg(target_os = "linux")]
+        reap_orphans(leader);
         if Lineage::LEARNS && learned.elapsed() >= LEARN_EVERY {
             lock(&held).lineage.look(leader);
             learned = Instant::now();
@@ -433,6 +435,24 @@ fn spawn(argv: &[String]) -> std::io::Result<i32> {
     // `spawn` returns after the child has exec'd, so the group exists before anything can be asked of it.
     let child = command.spawn()?;
     Ok(child.id() as i32)
+}
+
+/// Reap the orphans the kernel gave the hold as their subreaper, while the agent runs (ov-1712). Left as zombies they
+/// keep their process group in being, so the agent's own commands could never see a group they had killed go: the
+/// engine's tests failed under a hold for that. The leader is left unreaped, which pins its pid and group id; it is
+/// the one child the hold starts itself, so every other one is adopted. Once the leader has exited `end` takes over.
+#[cfg(target_os = "linux")]
+fn reap_orphans(leader: i32) {
+    loop {
+        // SAFETY: `info` is a valid siginfo_t, zeroed so that "nothing to report" reads as pid 0.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        if unsafe { libc::waitid(libc::P_ALL, 0, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) } != 0 { return; }
+        // SAFETY: waitid succeeded, so the child fields are initialized or still zero.
+        let pid = unsafe { info.si_pid() };
+        if pid <= 0 || pid == leader { return; }
+        // SAFETY: a null status is allowed. `pid` is an exited child that is not the leader.
+        if unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } != pid { return; }
+    }
 }
 
 /// The leader's shell exit status, without reaping it.
