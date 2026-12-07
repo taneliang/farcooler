@@ -1198,6 +1198,11 @@ async fn pane_echo_stays_under_100ms_during_cleanup() {
     use tokio::io::{AsyncWriteExt, Interest, unix::AsyncFd};
 
     let (dir, svc, repo) = crate::test_support::fixture().await;
+    // The engine's commits run on the one worker the keys share here, and a commit waits for the disk:
+    // one fsync of the database's journal held that worker 250 ms on a busy Linux runner (ov-1727). That
+    // is the runner's disk, as a slow pty is its scheduler below, so the store stops syncing. The folder
+    // walk and the open-file probe, which this test bounds, are untouched.
+    farcooler_store::testing::exec_for_tests(&svc.store, "PRAGMA synchronous = OFF");
     let mut engine = Runtime::open_service(&svc.root_dir().join("workflow"), svc.store.clone()).unwrap();
     engine.host = Some(svc.worktree_host().unwrap());
     let board = svc.store.ensure_main_workspace(repo).unwrap();

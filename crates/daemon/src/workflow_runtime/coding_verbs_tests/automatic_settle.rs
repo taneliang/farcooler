@@ -4,7 +4,11 @@ use super::super::recovery_backoff::FIRST_MS;
 #[tokio::test]
 async fn an_uncertain_push_settles_automatically_from_the_bare_target() {
     for (landed, legacy) in [(false, false), (true, false), (false, true), (true, true)] {
-        let (_dir, mut runtime, group) = uncertain_push(landed).await;
+        let (dir, mut runtime, group) = uncertain_push(landed).await;
+        // A legacy push has no lock, so the runner scans the process table for surviving Git writers and
+        // settles only after a pass that finds no new process. This machine's table never goes that quiet
+        // while other tests run (ov-1727, as ov-1636), so the scan reads a table of the test's own.
+        let _host = crate::proc_table::FakeHost::over(dir.path());
         if legacy {
             let push = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.active).unwrap();
             std::fs::remove_file(runtime.push_lock_path(&push.effect)).unwrap();
