@@ -210,6 +210,21 @@ async fn a_persons_message_to_an_idle_cursor_is_typed() {
     assert_eq!(si.submitted(), ["[from the terminal] Rename foo to bar"], "{}", si.log());
 }
 
+/// The same, for a cursor still starting when the sample after its respawn
+/// read the pane: every pane on carson's tmux 3.6, which waits on systemd
+/// for a scope between fork and exec (ov-1697), so that sample saw `tmux:
+/// server`, not cursor. Once up, the idle cursor is typed to.
+#[tokio::test]
+async fn a_persons_message_to_a_cursor_slow_to_start_is_typed() {
+    let b = board().await;
+    let pane = cursor_pane(&b).await;
+    let si = b.stand_in_after(&pane, "cursor", "cursor-agent", "sleep 1; exec ").await;
+    b.send("user", &b.task.key, "Rename foo to bar").await.unwrap();
+    b.pump().await;
+    si.submits(1).await;
+    assert_eq!(si.submitted(), ["[from the terminal] Rename foo to bar"], "{}\n{:?}", si.log(), b.progress());
+}
+
 /// An answer to a cursor pane takes the typed path, as on main, never the
 /// followup, which takes only messages: a working one waits as busy, then is
 /// typed. Round 6 held it for a followup that never came (re-review 4, C1).
