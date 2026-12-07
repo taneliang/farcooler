@@ -1,9 +1,10 @@
 //! ov-1679: a runner's state moves to a new root and home, and the moved runner works.
 //!
-//! The old runner has a board with a card, a workspace charter, a published coding workflow and a managed worktree.
-//! It stops; its runtime directory and home are copied to new paths, as a move to another machine would; `runner
-//! move` rewrites the copy. The moved runner then starts, reads its board and charter, and runs a new ticket through
-//! the engine to its landing repository at the new path. The old runner's files are never written.
+//! The old runner has a board with a card, a workspace charter, a published coding workflow, a managed worktree and
+//! a run waiting on a person's review (ov-1700). It stops; its runtime directory and home are copied to new paths, as a move to another machine would; `runner
+//! move` rewrites the copy. The moved runner then starts, reads its board and charter, resumes the waiting run in its
+//! moved worktree once the review passes, and runs a new ticket through the engine to its landing repository at the
+//! new path. The old runner's files are never written.
 //!
 //! The move refuses while the engine holds the copy, while a daemon holds its lock, and while a run is queued.
 use std::{path::{Path, PathBuf}, sync::Arc};
@@ -96,29 +97,52 @@ fn at(got: &serde_json::Value, id: &str) -> Mutation {
 }
 fn ok(receipt: &serde_json::Value) { assert!(receipt.pointer("/receipt/result/Ok").is_some(), "{receipt}"); }
 
-/// Runs `key` through the engine: to Todo, started in its own worktree, queued for landing once its gates pass, and
-/// landed.
-async fn run_a_ticket(link: &mut Link, ws: Uuid, key: &str) {
-    let item = |got: &serde_json::Value| got["state"]["items"][key].clone();
+fn item(got: &serde_json::Value, key: &str) -> serde_json::Value { got["state"]["items"][key].clone() }
+
+/// Moves `key` to Todo and starts it in its own worktree.
+async fn start_a_ticket(link: &mut Link, ws: Uuid, key: &str) {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
-    assert!(common::wait_until(deadline, std::time::Duration::from_millis(50), async || item(&call(link, ws, Action::Get).await).is_object()).await,
-        "the moved runner never tracked {key}");
+    assert!(common::wait_until(deadline, std::time::Duration::from_millis(50), async || item(&call(link, ws, Action::Get).await, key).is_object()).await,
+        "the runner never tracked {key}");
     let got = call(link, ws, Action::Get).await;
-    let it = item(&got);
+    let it = item(&got, key);
     ok(&call(link, ws, Action::Move { mutation: at(&got, &format!("{key}-move")), item: key.into(), run: it["run"].as_str().unwrap().into(),
         pin: it["pin"].as_str().unwrap().into(), to: "todo".into() }).await);
     let got = call(link, ws, Action::Get).await;
-    let it = item(&got);
+    let it = item(&got, key);
     ok(&call(link, ws, Action::Start { mutation: at(&got, &format!("{key}-start")), item: key.into(), run: it["run"].as_str().unwrap().into(),
         pin: it["pin"].as_str().unwrap().into(), start_pin: got["configuration"]["pin"].as_str().unwrap().into(),
         models: Default::default(), with: vec![],
         worktree: Some(NamedTree { name: format!("{key}-result"), branch: format!("{key}-result"), adopt: false }) }).await);
+}
+
+/// Waits until `key` is waiting on the owner's review, and answers it as it then stands.
+async fn awaits_review(link: &mut Link, ws: Uuid, key: &str) -> serde_json::Value {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
+    let waiting = common::wait_until(deadline, std::time::Duration::from_millis(100), async || {
+        let it = item(&call(link, ws, Action::Get).await, key);
+        assert!(it["phase"] != "Failed", "{key} failed: {}", it["failure"]);
+        it["phase"] == "WaitingReview"
+    }).await;
+    let got = call(link, ws, Action::Get).await;
+    assert!(waiting, "{key} never reached its review: {}", item(&got, key));
+    got
+}
+
+/// Passes `key`'s review, queues it for landing and waits until it has landed.
+async fn review_and_land(link: &mut Link, ws: Uuid, key: &str) {
+    let got = awaits_review(link, ws, key).await;
+    let it = item(&got, key);
+    ok(&call(link, ws, Action::Review { mutation: at(&got, &format!("{key}-review")), item: key.into(), run: it["run"].as_str().unwrap().into(),
+        pin: it["pin"].as_str().unwrap().into(), evidence: serde_json::from_value(it["last_evidence"].clone()).unwrap(), passed: true,
+        reason: None }).await);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
     let mut queued = false;
     let landed = common::wait_until(deadline, std::time::Duration::from_millis(100), async || {
         let got = call(link, ws, Action::Get).await;
-        let it = item(&got);
+        let it = item(&got, key);
         if got["state"]["archive"].get(key).is_some() || it["phase"] == "Done" { return true; }
-        assert!(it["phase"] != "Failed", "{key} failed on the moved runner: {}", it["failure"]);
+        assert!(it["phase"] != "Failed", "{key} failed: {}", it["failure"]);
         if it["phase"] == "WaitingJoin" && !queued {
             ok(&call(link, ws, Action::Queue { mutation: at(&got, &format!("{key}-queue")), item: key.into(),
                 run: it["run"].as_str().unwrap().into(), pin: it["pin"].as_str().unwrap().into() }).await);
@@ -128,8 +152,14 @@ async fn run_a_ticket(link: &mut Link, ws: Uuid, key: &str) {
     }).await;
     if !landed {
         let got = call(link, ws, Action::Get).await;
-        panic!("{key} never landed: {}", item(&got));
+        panic!("{key} never landed: {}", item(&got, key));
     }
+}
+
+/// Runs `key` through the engine: to Todo, started in its own worktree, reviewed, queued for landing and landed.
+async fn run_a_ticket(link: &mut Link, ws: Uuid, key: &str) {
+    start_a_ticket(link, ws, key).await;
+    review_and_land(link, ws, key).await;
 }
 
 /// A copy of `from` at `to`, as a move to another machine copies it: files, folders and links, never a socket.
@@ -200,7 +230,7 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     let side = service.create_worktree(repo.id, "side", "side", &config.base).await.expect("a worktree");
     let host = Host::start(service, top.join("a.sock")).await;
     let mut link = host.connect().await;
-    let draft = lt::template("ticket-push", &config, &["true".to_string()], &[], &Options::default()).unwrap();
+    let draft = lt::template("ticket-push", &config, &["true".to_string()], &[lt::Extra::Person("owner".into())], &Options::default()).unwrap();
     // No disk floor: these builds are one tiny commit, and the host's free space must not hold them (ov-1693).
     // The move carries it to the new runner with the rest of the workflow.
     let mut definition = draft.definition;
@@ -212,6 +242,13 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     let first = host.service.store.create_task(ws, "Land before the move", farcooler_store::models::Actor::User).unwrap();
     host.service.track_tickets(None).await;
     run_a_ticket(&mut link, ws, &first.key).await;
+    // And one left waiting on the owner's review, its work in a worktree under the old root.
+    let waiting = host.service.store.create_task(ws, "Waits for review across the move", farcooler_store::models::Actor::User).unwrap();
+    host.service.track_tickets(None).await;
+    start_a_ticket(&mut link, ws, &waiting.key).await;
+    let before_move = item(&awaits_review(&mut link, ws, &waiting.key).await, &waiting.key);
+    let old_tree = before_move["tree"]["path"].as_str().unwrap().to_string();
+    assert!(Path::new(&old_tree).starts_with(old_root.canonicalize().unwrap()), "{old_tree}");
 
     drop(link);
     host.close().await;
@@ -278,10 +315,18 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     assert!(workflow.moved.iter().any(|(_, after)| Path::new(after) == new_home.join("ci.py")), "{:?}", workflow.moved);
     assert!(workflow.warnings.is_empty(), "{:?}", workflow.warnings);
     assert!(dry.repairs.iter().any(|r| r.worktrees.contains(&moved_side) && r.ok.is_none()), "{:?}", dry.repairs);
+    let moved_tree = p.map(&old_tree).unwrap();
+    assert!(dry.paths.runs.iter().any(|r| r.table == "workflow_states" && r.item == waiting.key && r.after == moved_tree), "{:?}", dry.paths.runs);
+    // The landed run's record and the build-output clean-ups name worktrees too.
+    assert!(dry.paths.runs.iter().any(|r| r.table == "workflow_states" && r.item == first.key), "{:?}", dry.paths.runs);
+    assert!(dry.paths.runs.iter().any(|r| r.table == "engine_build_cleanup"), "{:?}", dry.paths.runs);
+    assert!(dry.paths.runs.iter().all(|r| !p.is_old(&r.after)));
+    assert_eq!(dry.parked.iter().map(|r| r.item.as_str()).collect::<Vec<_>>(), [waiting.key.as_str()], "{:?}", dry.parked);
 
     // The move.
     let done = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: false }).await.expect("the move");
     assert_eq!(done.paths.changed, dry.paths.changed, "the dry run said what the move did");
+    assert_eq!(done.paths.runs, dry.paths.runs);
     assert_eq!(done.workflows[0].to_pin, workflow.to_pin);
     assert!(done.repairs.iter().all(|r| r.ok == Some(true)), "{:?}", done.repairs);
     assert_eq!(changed(&snapshot(&old), &old_files), Vec::<PathBuf>::new(), "the move wrote to the old runner's files");
@@ -289,7 +334,8 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     assert!(listed.contains(&format!("worktree {}", moved_side.display())), "{listed}");
     assert_eq!(git(&moved_side, &["rev-parse", "--show-toplevel"]).await, moved_side.display().to_string());
     let again = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: false }).await.expect("a second move");
-    assert!(again.paths.changed.is_empty() && again.workflows.is_empty(), "a second run finds nothing left to move");
+    assert!(again.paths.changed.is_empty() && again.paths.runs.is_empty() && again.workflows.is_empty(),
+        "a second run finds nothing left to move: {:?}", again.paths);
 
     // The moved runner starts, reads its board and charter, and runs a ticket through the engine.
     let service = Service::open_in(new_root.clone()).await.expect("the moved runner starts");
@@ -306,8 +352,20 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     let published = host.service.store.workflow_configuration(&ws.to_string()).unwrap().unwrap();
     let Some(farcooler_protocol::workflow_config::AdapterConfiguration::Coding(moved)) = published.adapter else { panic!("no coding adapter") };
     assert_eq!(moved.repository, new_home.join("selected"));
-    run_a_ticket(&mut link, ws, &ticket.key).await;
+    // The run that was waiting is on the moved workflow, still waiting at the same review on the same work, in its
+    // moved worktree: not restarted.
+    let adopted = common::wait_until(tokio::time::Instant::now() + std::time::Duration::from_secs(30), std::time::Duration::from_millis(100),
+        async || item(&call(&mut link, ws, Action::Get).await, &waiting.key)["policy_pin"] == done.workflows[0].to_pin.as_str()).await;
+    let resumed = item(&call(&mut link, ws, Action::Get).await, &waiting.key);
+    assert!(adopted, "the waiting run never moved onto the moved workflow: {resumed}");
+    assert_eq!(resumed["phase"], "WaitingReview", "{resumed}");
+    for kept in ["run", "stage", "candidate"] { assert_eq!(resumed[kept], before_move[kept], "{kept}: {resumed}"); }
+    assert_eq!(resumed["tree"]["path"], moved_tree.as_str());
+    review_and_land(&mut link, ws, &waiting.key).await;
     let bare = new_home.join("landing.git");
+    assert_eq!(git(&bare, &["show", "refs/heads/main:result.txt"]).await, format!("{}-result", waiting.key));
+    assert_eq!(changed(&snapshot(&old), &old_files), Vec::<PathBuf>::new(), "the resumed run wrote to the old runner's files");
+    run_a_ticket(&mut link, ws, &ticket.key).await;
     assert_eq!(git(&bare, &["show", "refs/heads/main:result.txt"]).await, format!("{}-result", ticket.key));
     assert_eq!(git(&old_home.join("landing.git"), &["show", "refs/heads/main:result.txt"]).await, format!("{}-result", first.key),
         "the old runner's landing repository has only what landed before the move");

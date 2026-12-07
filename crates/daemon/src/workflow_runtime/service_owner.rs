@@ -223,6 +223,10 @@ impl Runtime {
                         carries_progress(&previous, current)
                             || self.root.parent().and_then(|root| crate::workflow_starter::engine_repinned(root, &previous))
                                 .is_some_and(|engine| carries_progress(&engine, current))
+                            // `runner move` publishes the same workflow at new paths (ov-1700).
+                            || self.root.parent().and_then(|root| crate::runner_move::moved_publication(
+                                &self.store, root, &state.workspace, &current.pin, &previous))
+                                .is_some_and(|moved| carries_progress(&moved, current))
                     }))
                 }
             };

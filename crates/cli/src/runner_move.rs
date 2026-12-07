@@ -74,10 +74,13 @@ pub(crate) fn render(report: &MoveReport) -> String {
     let _ = writeln!(out, "\nPrefixes, longest first");
     for p in report.prefixes.iter() { let _ = writeln!(out, "  {} -> {}", p.old, p.new); }
 
-    let paths = plural(report.paths.changed.len(), "path", "paths");
+    let paths = plural(report.paths.changed.len() + report.paths.runs.len(), "path", "paths");
     let _ = writeln!(out, "\n{}", if report.dry_run { format!("Would rewrite {paths}") } else { format!("Rewrote {paths}") });
     for c in &report.paths.changed {
         let _ = writeln!(out, "  {}.{}  {} -> {}", c.table, c.column, c.before, c.after);
+    }
+    for c in &report.paths.runs {
+        let _ = writeln!(out, "  {}, {}  {} -> {}", c.table, c.item, c.before, c.after);
     }
     if !report.paths.kept.is_empty() {
         let _ = writeln!(out, "\nLeft {} alone, under no old prefix", plural(report.paths.kept.len(), "path", "paths"));
@@ -98,12 +101,12 @@ pub(crate) fn render(report: &MoveReport) -> String {
         for w in &report.workflows_kept { let _ = writeln!(out, "  {w}"); }
     }
     if !report.parked.is_empty() {
-        let _ = writeln!(out, "\nLeft {} alone", plural(report.parked.len(), "run", "runs"));
+        let _ = writeln!(out, "\nKept {} at their step", plural(report.parked.len(), "run", "runs"));
         for r in &report.parked {
             let what = if r.why == "Held" {
-                "held: it keeps its old workflow until it's resumed or retried"
+                "held: the engine moves it onto the new workflow once it's resumed"
             } else {
-                "waiting on a person: the engine moves it onto the new workflow when the runner starts"
+                "waiting on a person: it keeps waiting, and the engine moves it onto the new workflow when the runner starts"
             };
             let _ = writeln!(out, "  {}, {}: {what}", r.item, r.why);
         }
@@ -155,12 +158,14 @@ mod tests {
     #[test]
     fn a_dry_run_says_what_it_would_do_without_counts_in_parentheses() {
         use farcooler_daemon::runner_move::{MoveReport, Repair, Republished};
-        use farcooler_store::runner_move::{PathChange, PathKept, PathPlan};
+        use farcooler_store::runner_move::{PathChange, PathKept, PathPlan, RunPathChange};
         let root = std::path::Path::new("/home/me/.local/share/farcoolercanary");
         let report = MoveReport { dry_run: true, root: root.into(), prefixes: prefixes(&args(&[]), root).unwrap(),
             paths: PathPlan {
                 changed: vec![PathChange { table: "repositories", column: "canonical_git_dir", rowid: 1,
                     before: "/Users/me/Dev/x/.git".into(), after: "/home/me/Dev/x/.git".into() }],
+                runs: vec![RunPathChange { table: "workflow_states", workspace: "w1".into(), item: "ov-1".into(),
+                    before: "/Users/me/w/ov-1".into(), after: "/home/me/w/ov-1".into() }],
                 kept: vec![PathKept { table: "agents", column: "session_cwd", value: "/Volumes/w".into(), rows: 3 }] },
             workflows: vec![Republished { workspace: "w1".into(), name: Some("x".into()), from_pin: "wf1:aaaaaaaaaaaaaaaaaaaa".into(),
                 to_pin: "wf1:bbbbbbbbbbbbbbbbbbbb".into(), moved: vec![("/Users/me/Dev/x".into(), "/home/me/Dev/x".into())], warnings: vec![] }],
@@ -168,7 +173,7 @@ mod tests {
             repairs: vec![Repair { checkout: "/home/me/Dev/x".into(), worktrees: vec!["/home/me/w/a".into()], missing: vec![],
                 records: vec![], ok: None, output: String::new() }] };
         let text = super::render(&report);
-        for line in ["Dry run: nothing was written.", "Would rewrite 1 path", "repositories.canonical_git_dir  /Users/me/Dev/x/.git -> /home/me/Dev/x/.git",
+        for line in ["Dry run: nothing was written.", "Would rewrite 2 paths", "workflow_states, ov-1  /Users/me/w/ov-1 -> /home/me/w/ov-1", "repositories.canonical_git_dir  /Users/me/Dev/x/.git -> /home/me/Dev/x/.git",
             "Left 1 path alone", "agents.session_cwd  /Volumes/w, 3 rows", "Would publish 1 workflow again", "x, workspace w1: wf1:aaaaaaaaaaaa -> wf1:bbbbbbbbbbbb",
             "Would run: git -C /home/me/Dev/x worktree repair, 1 worktree"] {
             assert!(text.contains(line), "{line:?} isn't in:\n{text}");

@@ -2,10 +2,14 @@
 //!
 //! A runner copied while stopped carries everything, but its database stores absolute paths: the runtime root, the
 //! repository checkouts and the worktrees. On the new machine every one of them changes. This rewrites the mutable
-//! ones, old prefix to new, in one transaction. The published workflow configurations hold paths too, but those
-//! rows are immutable: the daemon's `runner_move` publishes a moved copy of each instead.
+//! ones, old prefix to new, in one transaction: the path columns, and the worktree paths inside the engine's JSON,
+//! which are each run's record in `workflow_states` and each build-output clean-up in `engine_build_cleanup`
+//! (ov-1700). The published workflow configurations hold paths too, but those rows are immutable: the daemon's
+//! `runner_move` publishes a moved copy of each instead. The outbox's effects and the event log keep their old
+//! paths: they're history, immutable, and receipts are bound to their exact bytes.
+use farcooler_workflow::{RunRecord, RunTree, State, cleanup::{CleanupEffect, CleanupResult}};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Store;
 
@@ -30,7 +34,7 @@ pub(crate) const NOT_MOVED: &[(&str, &str, &str)] = &[
 ];
 
 /// One old prefix and what it becomes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Prefix {
     pub old: String,
     pub new: String,
@@ -153,10 +157,117 @@ pub struct PathKept {
     pub rows: usize,
 }
 
+/// A path inside the engine's JSON which the move rewrites.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunPathChange {
+    pub table: &'static str,
+    pub workspace: String,
+    /// The run's item.
+    pub item: String,
+    pub before: String,
+    pub after: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct PathPlan {
     pub changed: Vec<PathChange>,
+    pub runs: Vec<RunPathChange>,
     pub kept: Vec<PathKept>,
+}
+
+/// One JSON value to write back whole.
+struct Rewrite {
+    table: &'static str,
+    column: &'static str,
+    rowid: i64,
+    before: String,
+    after: String,
+}
+
+/// The paths one JSON value holds, moved in place, noting what moved and what stayed.
+struct Moving<'a> {
+    prefixes: &'a Prefixes,
+    moved: Vec<(String, String, String)>,
+    kept: Vec<String>,
+}
+
+impl Moving<'_> {
+    fn path(&mut self, item: &str, path: &mut String) {
+        match self.prefixes.map(path) {
+            Some(after) => self.moved.push((item.into(), std::mem::replace(path, after.clone()), after)),
+            None => self.kept.push(path.clone()),
+        }
+    }
+    fn tree(&mut self, item: &str, tree: &mut Option<RunTree>) {
+        if let Some(tree) = tree { self.path(item, &mut tree.path); }
+    }
+    fn records<'r>(&mut self, item: &str, records: impl IntoIterator<Item = &'r mut RunRecord>) {
+        for record in records { self.tree(item, &mut record.tree); }
+    }
+    /// Every run's worktree in a board's state: live runs, their earlier runs, and the archive's.
+    fn state(&mut self, state: &mut State) {
+        for (id, item) in &mut state.items {
+            self.tree(id, &mut item.tree);
+            self.records(id, &mut item.history);
+        }
+        for (id, archived) in &mut state.archive {
+            self.records(id, archived.last_run.iter_mut().chain(&mut archived.history));
+        }
+    }
+}
+
+/// What moving the paths inside the engine's JSON would write. Each value is read and written back as its own type,
+/// so it stays spelled as the engine writes it: a clean-up is claimed by comparing its stored text.
+fn plan_json(conn: &Connection, prefixes: &Prefixes, plan: &mut PathPlan) -> crate::workflow::Result<Vec<Rewrite>> {
+    let mut rewrites = Vec::new();
+    let mut kept: std::collections::BTreeMap<(&'static str, &'static str, String), usize> = Default::default();
+    let mut read = |table: &'static str, column: &'static str, field: &'static str, workspace: &str, rowid: i64, before: String,
+                    visit: &dyn Fn(&mut Moving<'_>, &str) -> serde_json::Result<String>| -> crate::workflow::Result<()> {
+        let mut moving = Moving { prefixes, moved: Vec::new(), kept: Vec::new() };
+        let after = visit(&mut moving, &before)?;
+        for path in moving.kept { *kept.entry((table, field, path)).or_default() += 1; }
+        if moving.moved.is_empty() { return Ok(()); }
+        plan.runs.extend(moving.moved.into_iter()
+            .map(|(item, before, after)| RunPathChange { table, workspace: workspace.into(), item, before, after }));
+        rewrites.push(Rewrite { table, column, rowid, before, after });
+        Ok(())
+    };
+    let rows = |sql: &str| -> rusqlite::Result<Vec<(i64, String, String)>> {
+        conn.prepare(sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+    };
+    if table_exists(conn, "workflow_states")? {
+        for (rowid, workspace, raw) in rows("SELECT rowid, workspace, state FROM workflow_states ORDER BY workspace")? {
+            read("workflow_states", "state", "tree.path", &workspace, rowid, raw, &|moving, raw| {
+                let mut state: State = serde_json::from_str(raw)?;
+                moving.state(&mut state);
+                serde_json::to_string(&state)
+            })?;
+        }
+    }
+    if table_exists(conn, "engine_build_cleanup")? {
+        for (rowid, workspace, raw) in rows("SELECT rowid, workspace, payload FROM engine_build_cleanup ORDER BY rowid")? {
+            read("engine_build_cleanup", "payload", "payload.path", &workspace, rowid, raw, &|moving, raw| {
+                let mut effect: CleanupEffect = serde_json::from_str(raw)?;
+                let item = effect.item.clone();
+                moving.tree(&item, &mut effect.tree);
+                if let Some(directory) = &mut effect.directory { moving.path(&item, &mut directory.path); }
+                serde_json::to_string(&effect)
+            })?;
+        }
+        for (rowid, workspace, raw) in rows("SELECT rowid, workspace, result FROM engine_build_cleanup
+            WHERE result IS NOT NULL ORDER BY rowid")?
+        {
+            let item: String = conn.query_row("SELECT coalesce(json_extract(payload, '$.item'), '') FROM engine_build_cleanup
+                WHERE rowid = ?1", [rowid], |r| r.get(0))?;
+            read("engine_build_cleanup", "result", "result.path", &workspace, rowid, raw, &|moving, raw| {
+                let mut result: CleanupResult = serde_json::from_str(raw)?;
+                if let Some(tree) = &mut result.retained_tree { moving.path(&item, &mut tree.path); }
+                serde_json::to_string(&result)
+            })?;
+        }
+    }
+    plan.kept.extend(kept.into_iter().map(|((table, column, value), rows)| PathKept { table, column, value, rows }));
+    Ok(rewrites)
 }
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
@@ -166,8 +277,14 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<
     )
 }
 
-/// What moving `conn`'s path columns by `prefixes` would change, read only. A table an older schema lacks is skipped.
-pub fn plan_paths(conn: &Connection, prefixes: &Prefixes) -> rusqlite::Result<PathPlan> {
+/// What moving `conn`'s stored paths by `prefixes` would change, read only. A table an older schema lacks is skipped.
+pub fn plan_paths(conn: &Connection, prefixes: &Prefixes) -> crate::workflow::Result<PathPlan> {
+    let mut plan = plan_columns(conn, prefixes)?;
+    plan_json(conn, prefixes, &mut plan)?;
+    Ok(plan)
+}
+
+fn plan_columns(conn: &Connection, prefixes: &Prefixes) -> rusqlite::Result<PathPlan> {
     let mut plan = PathPlan::default();
     for &(table, column) in PATH_COLUMNS {
         if !has_column(conn, table, column)? { continue; }
@@ -190,8 +307,9 @@ pub fn plan_paths(conn: &Connection, prefixes: &Prefixes) -> rusqlite::Result<Pa
 /// The triggers that could refuse the move's writes: every one that raises before an update of a table the plan
 /// changes, by name, with the text that puts it back. Any fence on a path table counts, not a list of today's, so a
 /// fence added later can't block a move again. Triggers that only record (`AFTER`, no `RAISE`) stay and run.
-fn update_fences(conn: &Connection, plan: &PathPlan) -> rusqlite::Result<Vec<(String, String)>> {
-    let tables: std::collections::BTreeSet<&str> = plan.changed.iter().map(|c| c.table).collect();
+fn update_fences(conn: &Connection, plan: &PathPlan, rewrites: &[Rewrite]) -> rusqlite::Result<Vec<(String, String)>> {
+    let tables: std::collections::BTreeSet<&str> = plan.changed.iter().map(|c| c.table)
+        .chain(rewrites.iter().map(|r| r.table)).collect();
     let mut stmt = conn.prepare(
         "SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = ?1
            AND sql LIKE '%BEFORE UPDATE%' AND sql LIKE '%RAISE(%' ORDER BY name")?;
@@ -219,7 +337,7 @@ pub struct EngineRuns {
     /// every effect the runner has still to settle. A move refuses while there's one.
     pub busy: Vec<EngineRun>,
     /// Waiting on a person (an approval or a review) or held. The engine moves an approval or review wait onto
-    /// the new publication when it starts; a held run keeps its old pin until it's resumed or retried.
+    /// the moved publication when it starts; a held run keeps its old pin until it's resumed.
     pub parked: Vec<EngineRun>,
 }
 
@@ -273,7 +391,7 @@ pub fn engine_runs_at(db: &std::path::Path) -> crate::workflow::Result<EngineRun
 }
 
 impl Store {
-    /// Rewrite every path column by `prefixes` in one transaction, and say what changed and what was left alone.
+    /// Rewrite every stored path by `prefixes` in one transaction, and say what changed and what was left alone.
     /// Run again, it changes nothing: no moved path is under an old prefix (`Prefixes::new`).
     ///
     /// A ticket a run owns keeps its line's worktree path, and `workflow_excludes_ticket_lines_update` refuses every
@@ -284,12 +402,21 @@ impl Store {
     pub fn move_paths(&self, prefixes: &Prefixes) -> farcooler_core::Result<PathPlan> {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(crate::error::map_err)?;
-        let plan = plan_paths(&tx, prefixes).map_err(crate::error::map_err)?;
-        let fences = update_fences(&tx, &plan).map_err(crate::error::map_err)?;
+        let unreadable = |_| farcooler_core::DomainError::OperationFailed;
+        let mut plan = plan_columns(&tx, prefixes).map_err(crate::error::map_err)?;
+        let rewrites = plan_json(&tx, prefixes, &mut plan).map_err(unreadable)?;
+        let fences = update_fences(&tx, &plan, &rewrites).map_err(crate::error::map_err)?;
         for (name, _) in &fences {
             tx.execute_batch(&format!("DROP TRIGGER \"{name}\"")).map_err(crate::error::map_err)?;
         }
         for change in &plan.changed {
+            let updated = tx.execute(
+                &format!("UPDATE {} SET {} = ?1 WHERE rowid = ?2 AND {} = ?3", change.table, change.column, change.column),
+                params![change.after, change.rowid, change.before],
+            ).map_err(crate::error::map_err)?;
+            if updated != 1 { return Err(farcooler_core::DomainError::OperationFailed); }
+        }
+        for change in &rewrites {
             let updated = tx.execute(
                 &format!("UPDATE {} SET {} = ?1 WHERE rowid = ?2 AND {} = ?3", change.table, change.column, change.column),
                 params![change.after, change.rowid, change.before],
@@ -302,8 +429,21 @@ impl Store {
     }
 
     /// `plan_paths` on this store, read only.
-    pub fn plan_paths(&self, prefixes: &Prefixes) -> farcooler_core::Result<PathPlan> {
-        plan_paths(&self.conn(), prefixes).map_err(crate::error::map_err)
+    pub fn plan_paths(&self, prefixes: &Prefixes) -> crate::workflow::Result<PathPlan> {
+        plan_paths(&self.conn(), prefixes)
+    }
+
+    /// The prefixes of the move that published `pin` for `workspace`, if a move did: what its `runner move` receipt
+    /// records. The engine reads them to tell a moved publication from a changed one (ov-1700).
+    pub fn runner_move_prefixes(&self, workspace: &str, pin: &str) -> crate::workflow::Result<Option<Prefixes>> {
+        let raw: Option<String> = self.conn().query_row(
+            "SELECT payload FROM workflow_wire_receipts WHERE workspace = ?1 AND id = ?2",
+            [workspace, &format!("runner-move:{pin}")], |r| r.get(0)).optional()?;
+        let Some(raw) = raw else { return Ok(None) };
+        let payload: serde_json::Value = serde_json::from_str(&raw)?;
+        let Some(prefixes) = payload.pointer("/1/prefixes") else { return Ok(None) };
+        let prefixes: Vec<Prefix> = serde_json::from_value(prefixes.clone())?;
+        Ok(Prefixes::new(prefixes.into_iter().map(|p| (p.old, p.new))).ok())
     }
 
     /// `engine_runs` on this store.

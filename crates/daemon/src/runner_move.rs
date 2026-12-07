@@ -2,7 +2,7 @@
 //!
 //! Run on the new runner, over a copy of the old one's runtime directory, while its daemon is stopped. It refuses
 //! while an engine run is running or queued, or while a daemon holds the copy. Then it rewrites the database's path
-//! columns old prefix to new (`farcooler_store::runner_move`), publishes each workspace's workflow again with its
+//! columns and each run's worktree paths old prefix to new (`farcooler_store::runner_move`), publishes each workspace's workflow again with its
 //! paths moved, since a published configuration can't be edited, and runs `git worktree repair` from each main
 //! checkout. A dry run does all of that to a private copy of the database and throws the copy away, so it reports
 //! exactly what the move would do and writes nothing.
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use farcooler_protocol::workflow_config::{AdapterConfiguration, CodingConfig, CodingHarness, LaunchFile};
 use farcooler_store::Store;
 use farcooler_store::runner_move::{EngineRun, PathPlan, Prefixes, engine_runs_at};
-use farcooler_store::workflow_publication::Write;
+use farcooler_store::workflow_publication::{Configuration, Write};
 use serde::Serialize;
 
 /// What to move, and where.
@@ -151,6 +151,32 @@ fn staged(root: &Path, config: &CodingConfig, definition: &farcooler_workflow::D
     Ok((copy, definition))
 }
 
+/// `previous` as the move that published `current_pin` for `workspace` moved it, when a move did: the same workflow
+/// with its paths moved and the engine's own hook files pinned under `root`. A run on `previous` carries its progress
+/// onto the moved publication, so one waiting on a review is still waiting on it after the move (ov-1700). Any other
+/// difference between the two is a change, and compares as one.
+pub(crate) fn moved_publication(store: &Store, root: &Path, workspace: &str, current_pin: &str, previous: &Configuration)
+    -> Option<Configuration>
+{
+    let prefixes = store.runner_move_prefixes(workspace, current_pin).ok()??;
+    let Some(AdapterConfiguration::Coding(config)) = &previous.adapter else { return None };
+    let (next, _) = moved_config(config, &prefixes).ok()?;
+    let next = crate::workflow_starter::repin_engine_hooks(root, &next?, false);
+    let definition = crate::workflow_starter::repin_definition(&previous.definition, config, &next)
+        .unwrap_or_else(|| previous.definition.clone());
+    Some(Configuration { pin: previous.pin.clone(), definition, adapter: Some(AdapterConfiguration::Coding(next)),
+        notifications: previous.notifications.clone() })
+}
+
+/// `config` with its paths moved, and what moved. `None` when it names no old path.
+fn moved_config(config: &CodingConfig, prefixes: &Prefixes) -> serde_json::Result<(Option<CodingConfig>, Vec<(String, String)>)> {
+    let mut value = serde_json::to_value(config)?;
+    let mut moved = Vec::new();
+    move_strings(&mut value, prefixes, &mut moved);
+    if moved.is_empty() { return Ok((None, moved)); }
+    Ok((Some(serde_json::from_value(value)?), moved))
+}
+
 /// Publish `workspace`'s workflow again with its paths moved, when it names any. `None` when it names none. `staging`
 /// is a dry run's own folder: the move writes the engine's hook files under the root, a dry run writes them there.
 fn republish(store: &Store, root: &Path, workspace: &str, prefixes: &Prefixes, staging: Option<&Path>) -> Result<Option<Republished>, String> {
@@ -158,11 +184,8 @@ fn republish(store: &Store, root: &Path, workspace: &str, prefixes: &Prefixes, s
     let failed = |e: &dyn std::fmt::Display| format!("Couldn't read the workflow of workspace {workspace}: {e}");
     let Some(current) = store.workflow_configuration(workspace).map_err(|e| failed(&e))? else { return Ok(None) };
     let Some(AdapterConfiguration::Coding(config)) = &current.adapter else { return Ok(None) };
-    let mut value = serde_json::to_value(config).map_err(|e| failed(&e))?;
-    let mut moved = Vec::new();
-    move_strings(&mut value, prefixes, &mut moved);
-    if moved.is_empty() { return Ok(None); }
-    let next: CodingConfig = serde_json::from_value(value).map_err(|e| failed(&e))?;
+    let (next, moved) = moved_config(config, prefixes).map_err(|e| failed(&e))?;
+    let Some(next) = next else { return Ok(None) };
     let next = crate::workflow_starter::repin_engine_hooks(root, &next, write);
     let mut warnings = pinned_file_warnings(root, &next);
     // The engine refuses a configuration whose repository isn't the workspace's (`validate_workspace_repository`).
