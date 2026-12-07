@@ -291,6 +291,12 @@ does. It waits for landings only with `--wait`. It stops the service, moves
 new build to answer as the service's own process. If it doesn't, the update
 puts back the previous release and unit and restarts them. Older releases stay
 on disk because running panes may still use their CLI.
+
+An update needs no `workspace re-pin`. The engine's hook files name the CLI
+under `current`, so a new build writes the same path. A workflow pinned by an
+older build, whose hooks name a folder under `releases`, keeps running while
+that folder is there.
+
 `scripts/linux-runner-systemd-test.sh` runs all of this in CI on a real Ubuntu
 24.04 with real systemd: install, sign out, update, a refused signature and
 checksum, and a rollback.

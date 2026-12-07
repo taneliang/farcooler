@@ -600,6 +600,78 @@ esac
 }
 
 #[cfg(test)]
+mod ov_1702_tests {
+    use std::path::{Path, PathBuf};
+
+    use crate::hook_install::{INSTALLS_UNDER, LAUNCHED_AS, native_completion_targets};
+
+    /// A release of the standalone runner under `home`, as the Linux updater lays it out, with `current` moved to it.
+    /// Returns the daemon's path as Linux reports it: resolved through `current`, into the release.
+    fn update_to(home: &Path, release: &str) -> PathBuf {
+        let root = farcooler_daemon_contracts::standalone_macos::install_root(home);
+        let dir = root.join("releases").join(release);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["farcooler-canary", "farcoolerd-canary"] { std::fs::write(dir.join(name), "").unwrap(); }
+        let _ = std::fs::remove_file(root.join("current"));
+        std::os::unix::fs::symlink(Path::new("releases").join(release), root.join("current")).unwrap();
+        dir.join("farcoolerd-canary")
+    }
+
+    /// On Linux the daemon's own path is its release's, so each update changed the hooks it writes, and every step of
+    /// the workflow that pinned the previous ones was refused until a re-pin. The hooks name `current/` now, so an
+    /// update writes the same file; ones pinned under a release before this still steer while that release is there.
+    #[test]
+    fn ov_1702_a_linux_runner_update_keeps_the_pinned_hooks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("workflow")).unwrap();
+        let socket = root.join("workflow/h.sock");
+        let home = root.join("home");
+        let install = farcooler_daemon_contracts::standalone_macos::install_root(&home);
+        let current = install.join("current/farcooler-canary");
+        INSTALLS_UNDER.set(Some((root.join("Applications"), home.clone())));
+        let pins = || [super::engine_hook_settings(&root, true).unwrap(), super::engine_codex_hooks(&root, true).unwrap()];
+        let steers = |text: &str, agent: &str| native_completion_targets(text, agent, &socket);
+        let run = |cli: &Path| format!("{} hook --agent ", crate::service::shell_quote(&cli.display().to_string()));
+
+        LAUNCHED_AS.set(Some(update_to(&home, "10-old")));
+        let before = pins();
+        let pinned: Vec<String> = before.iter().map(|file| std::fs::read_to_string(&file.path).unwrap()).collect();
+        for text in &pinned { assert!(text.contains(&run(&current)), "{text}"); }
+
+        LAUNCHED_AS.set(Some(update_to(&home, "11-new")));
+        assert!(pins() == before, "the updated runner pins the same files, so there is nothing to re-pin");
+        for (text, agent) in pinned.iter().zip(["claude", "codex"]) { assert!(steers(text, agent), "{agent}"); }
+
+        // Hooks a runner before this one pinned name the release it ran from.
+        let old = install.join("releases/10-old/farcooler-canary");
+        let under = |cli: &Path| pinned[0].replace(&run(&current), &run(cli));
+        assert!(steers(&under(&old), "claude"), "an earlier release of this runner");
+        // Nothing else under the install does.
+        for planted in ["releases/farcooler-canary", "releases/tools/farcooler-canary", "releases/12-x/tools/farcooler-canary",
+            "releases/10-old/other", "12-x/farcooler-canary"] {
+            let planted = install.join(planted);
+            std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+            std::fs::write(&planted, "").unwrap();
+            assert!(!steers(&under(&planted), "claude"), "{planted:?}");
+        }
+        // Nor a release's name on a link that leads out of the releases.
+        let outside = root.join("worktree/farcooler-canary");
+        std::fs::create_dir_all(outside.parent().unwrap()).unwrap();
+        std::fs::write(&outside, "").unwrap();
+        let linked = install.join("releases/13-link/farcooler-canary");
+        std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&outside, &linked).unwrap();
+        assert!(!steers(&under(&linked), "claude"));
+        // And once the release is gone its hooks run nothing.
+        std::fs::remove_file(&old).unwrap();
+        assert!(!steers(&under(&old), "claude"));
+        LAUNCHED_AS.set(None);
+        INSTALLS_UNDER.set(None);
+    }
+}
+
+#[cfg(test)]
 mod ov_1647_tests {
     use crate::hook_install::{LAUNCHED_AS, canary_clis, moved_runner_refuses_with, native_completion_targets_for, with_cli_link};
 

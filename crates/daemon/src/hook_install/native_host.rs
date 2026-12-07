@@ -51,7 +51,8 @@ pub(crate) fn native_completion_targets_for(text: &str, agent: &str, socket: &Pa
 /// and ov-1626's base fetch included, before git ever ran. Every other part of the check (events, gating, matcher,
 /// timeout, socket) is unchanged, and once the CLI a hook names is gone it is refused again, since it would run nothing.
 ///
-/// Only those exact locations, never any file with the CLI's name: the gating PreToolUse hook is what makes an agent's
+/// Only those exact locations, and the standalone runner's own releases (`is_a_release_of`, ov-1702), never any file
+/// with the CLI's name: the gating PreToolUse hook is what makes an agent's
 /// tools wait for Far Cooler, so a CLI an agent could write (`<worktree>/tools/farcooler-canary … --gating`) would hand
 /// that agent the gate.
 fn through_this_cli(value: &mut serde_json::Value, socket: &Path, ours: &str, installed: &[PathBuf], here: &str) {
@@ -70,11 +71,44 @@ fn through_this_cli(value: &mut serde_json::Value, socket: &Path, ours: &str, in
     for command in commands {
         let Some(parsed) = super::parse_our_command(command) else { continue };
         if parsed.socket != socket || parsed.binary == here || !command.starts_with(&parsed.rendered) { continue; }
-        let installed_here = installed.iter().any(|cli| cli.as_path() == Path::new(&parsed.binary) && cli.is_file());
+        let installed_here = installed.iter().any(|cli| cli.as_path() == Path::new(&parsed.binary) && cli.is_file()
+            || is_a_release_of(Path::new(&parsed.binary), cli));
         if parsed.binary != ours && !installed_here { continue; }
         let from = format!("{} hook ", crate::service::shell_quote(&parsed.binary));
         if let Some(rest) = command.strip_prefix(&from) { *command = format!("{to}{rest}"); }
     }
+}
+
+/// Whether `cli` is the CLI in one of the releases of the standalone runner whose `current/` CLI is `current`:
+/// `<root>/releases/<build>-…/<name>`, a file that is really there and not a link out of it. On Linux a runner before
+/// ov-1702 pinned its hooks under the release it ran from, and an update keeps that release, so those hooks still run.
+/// Nothing else under the root counts, and a path that only resolves into a release doesn't either.
+fn is_a_release_of(cli: &Path, current: &Path) -> bool {
+    let (Some(name), Some(pointer)) = (current.file_name(), current.parent()) else { return false };
+    if pointer.file_name().is_none_or(|n| n != "current") { return false }
+    let Some(releases) = pointer.parent().map(|root| root.join("releases")) else { return false };
+    let Some(release) = cli.parent().filter(|release| release.parent() == Some(releases.as_path())) else { return false };
+    let numbered = release.file_name().and_then(|n| n.to_str()).and_then(|n| n.split_once('-'))
+        .is_some_and(|(build, _)| build.parse::<u64>().is_ok());
+    numbered && cli.file_name() == Some(name) && cli.is_file()
+        && releases.canonicalize().is_ok_and(|real| cli.canonicalize().ok()
+            == release.file_name().map(|release| real.join(release).join(name)))
+}
+
+/// `cli` as the hooks this runner writes name it: `current/`'s CLI when `cli` is in one of this runner's releases and
+/// `current/` has one. Linux resolves the daemon's own path through `current`, so without this every update changed the
+/// hook files, and the workflow that pins them was refused until someone re-pinned it (ov-1702).
+pub(super) fn through_current(cli: String) -> String {
+    installed_clis_of_this_channel().iter()
+        .find(|current| is_a_release_of_resolved(Path::new(&cli), current) && current.is_file())
+        .map_or(cli, |current| current.display().to_string())
+}
+
+/// `is_a_release_of`, for a path the system has resolved: a home reached through a link reads differently there.
+fn is_a_release_of_resolved(cli: &Path, current: &Path) -> bool {
+    let Some(root) = current.parent().and_then(Path::parent) else { return false };
+    let Ok(real) = root.canonicalize() else { return false };
+    is_a_release_of(cli, &real.join("current").join(current.file_name().unwrap_or_default()))
 }
 
 /// Where this channel installs its CLI on this account: the Canary app bundle's CLI in /Applications and the

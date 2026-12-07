@@ -6,9 +6,15 @@
 pub(crate) fn binary_path() -> String {
     #[cfg(test)]
     if let Some(exe) = LAUNCHED_AS.with(|exe| exe.borrow().clone()) {
-        return crate::service::cli_binary(Some(&exe));
+        // A test's installs are canary's (`INSTALLS_UNDER`), whatever channel the test binary is, so a release's
+        // `farcooler-canary` is found beside its daemon as a canary daemon finds it.
+        let canary = exe.with_file_name("farcooler-canary");
+        let cli = if super::native_host::INSTALLS_UNDER.with(|under| under.borrow().is_some()) && canary.exists() {
+            canary.display().to_string()
+        } else { crate::service::cli_binary(Some(&exe)) };
+        return super::native_host::through_current(cli);
     }
-    crate::service::cli_binary(std::env::current_exe().ok().as_deref())
+    super::native_host::through_current(crate::service::cli_binary(std::env::current_exe().ok().as_deref()))
 }
 
 #[cfg(test)]

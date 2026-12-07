@@ -874,6 +874,44 @@ async fn ov_1647_a_step_under_the_standalone_runner_hears_hooks_through_the_cli_
     crate::hook_install::INSTALLS_UNDER.set(None);
 }
 
+/// A Linux runner update leaves the published workflow runnable (ov-1702): the hooks pinned by the runner in one
+/// release still steer a step once the next release serves, with no re-pin.
+#[tokio::test]
+async fn ov_1702_a_step_runs_after_a_linux_runner_update_without_a_re_pin() {
+    let exe = std::env::current_exe().unwrap();
+    let built = farcooler_core::scratch::cargo_profile(&exe).unwrap().join("farcooler");
+    let installs = tempfile::tempdir().unwrap();
+    let (applications, home) = (installs.path().join("Applications"), installs.path().join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    let home = home.canonicalize().unwrap();
+    let root = farcooler_daemon_contracts::standalone_macos::install_root(&home);
+    // Each release as the updater lays it out, `current` moved to it, and the daemon's path as Linux resolves it.
+    let update_to = |release: &str| {
+        let dir = root.join("releases").join(release);
+        std::fs::create_dir_all(&dir).unwrap();
+        // A release holds its own files: a link out of `releases/` is not one of this runner's CLIs.
+        let cli = dir.join("farcooler-canary");
+        std::fs::hard_link(&built, &cli).or_else(|_| std::fs::copy(&built, &cli).map(drop)).unwrap();
+        std::fs::write(dir.join("farcoolerd-canary"), "").unwrap();
+        let _ = std::fs::remove_file(root.join("current"));
+        std::os::unix::fs::symlink(std::path::Path::new("releases").join(release), root.join("current")).unwrap();
+        dir.join("farcoolerd-canary")
+    };
+    crate::hook_install::INSTALLS_UNDER.set(Some((applications, home.clone())));
+
+    crate::hook_install::LAUNCHED_AS.set(Some(update_to("10-old")));
+    let (dir, runtime, _fake) = native_agent("active-steering", "claude").await;
+    crate::hook_install::LAUNCHED_AS.set(Some(update_to("11-new")));
+    let CodingHarness::Native { settings: Some(settings), .. } = &runtime.coding.as_ref().unwrap().harness else { unreachable!() };
+    let pinned = std::fs::read_to_string(&settings.path).unwrap();
+    let current = root.join("current/farcooler-canary").display().to_string();
+    assert!(pinned.contains(&format!("{} hook --agent claude --event PreToolUse", crate::service::shell_quote(&current))), "{pinned}");
+
+    steered(dir, runtime, "claude", "active-steering").await;
+    crate::hook_install::LAUNCHED_AS.set(None);
+    crate::hook_install::INSTALLS_UNDER.set(None);
+}
+
 #[tokio::test]
 async fn workflow_native_stop_reaps_a_paused_agent_without_cancelling_its_run() {
     let (dir, mut runtime, _fake) = native("cancel").await;
