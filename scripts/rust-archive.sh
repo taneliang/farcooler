@@ -2,9 +2,12 @@
 # The one producer of the Rust test archive (ov-1210, extending ov-1182).
 #
 # CI's two archive jobs (Linux, Mac) and the local lane gate all run this, so a
-# change to what goes into the archive is made once. It builds the runtime
-# binaries the tests spawn (farcooler, farcoolerd, the LFS filter), then packs
-# every workspace test target with them into one nextest archive. Consumers
+# change to what goes into the archive is made once. One cargo build makes
+# every workspace test target and the runtime binaries the tests spawn
+# (farcooler, farcoolerd, the LFS filter, left in target/debug too), and packs
+# them into one nextest archive. Don't add a `cargo build --bins` before it
+# (ov-1724): without dev-dependencies Cargo picks other features, so that build
+# compiled the tree a second time, and this one overwrote its binaries. Consumers
 # run it in partitions with
 #   cargo nextest run --profile ci --archive-file <archive> --extract-to . \
 #     --extract-overwrite --workspace-remap "$PWD"
@@ -22,5 +25,4 @@ fi
 archive="$1"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 mkdir -p "$(dirname "$archive")"
-cargo build --locked --workspace --bins
 cargo nextest archive --locked --profile ci --workspace --archive-file "$archive"

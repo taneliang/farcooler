@@ -292,6 +292,27 @@ def expand(text, ctx):
     return re.sub(r"\$\{\{(.*?)\}\}", sub, text)
 
 
+def archive_builds_the_binaries(steps):
+    """Compile once locally: the archive build also makes the runtime binaries (ov-1724).
+
+    CI's rust job builds them for its channel aliases and PATH, on a runner the
+    archive job does not share. Here both write one target/debug, one after the
+    other, with different features (no dev-dependencies, then with them), so
+    that build compiled the tree for binaries the archive build replaced before
+    any test ran. Keep the aliases, which point at nothing until the archive
+    step, and keep the compile without dev-dependencies as a `cargo check`,
+    which the landing gate runs beside the tests with the other lints.
+    """
+    build = "cargo build --workspace --bins\n"
+    for i, step in enumerate(steps):
+        if not step.skip and build in step.run and "ln -sf " in step.run:
+            check = Step(step.job, "Binaries without dev-dependencies (local)",
+                         "cargo check --workspace --bins\n", step.cwd, step.env)
+            step.run = step.run.replace(build, "mkdir -p target/debug\n")
+            steps.insert(i, check)
+            return
+
+
 def web_asset_skips(steps):
     """Carry only the web asset producer's deliberate skip to its dry-run.
 
@@ -386,6 +407,7 @@ def steps_for(job, workflows, ctx):
         before_doc = next((i for i, step in enumerate(steps)
                            if step.run.strip() == "cargo test --workspace --doc"), len(steps))
         steps[before_doc:before_doc] = [produce, local]
+        archive_builds_the_binaries(steps)
     if job == "web":
         web_asset_skips(steps)
         web_test_modules(steps)
@@ -1545,6 +1567,11 @@ def _self_test():
         and not step.skip] and [
         i for i, step in enumerate(plans["rust"]) if "cargo nextest run --profile gate --no-fail-fast --archive-file" in step.run][0] > [
         i for i, step in enumerate(plans["rust"]) if step.run.strip().startswith("./scripts/rust-archive.sh")][0], True)
+    expect("local Rust compiles the runtime binaries only in the archive build (ov-1724)", (
+        [s.run for s in plans["rust"] if not s.skip and "cargo build" in s.run],
+        sum(s.run == "cargo check --workspace --bins\n" and not s.skip for s in plans["rust"]),
+        sum("mkdir -p target/debug\nfor name in farcooler-local" in s.run and "GITHUB_PATH" in s.run
+            and not s.skip for s in plans["rust"])), ([], 1, 1))
     expect("local Rust runs every partition's worth: no partition or filter", any(
         "--partition" in step.run or " -E " in step.run
         for step in plans["rust"] if not step.skip), False)
