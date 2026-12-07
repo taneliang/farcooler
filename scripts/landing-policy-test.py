@@ -224,7 +224,8 @@ class LandingTests(unittest.TestCase):
         events = []
 
         @contextlib.contextmanager
-        def lock(*_):
+        def lock(*_, **kw):
+            self.assertEqual(kw, {"landing": True})
             events.append("lock")
             yield
             events.append("release")
@@ -236,8 +237,35 @@ class LandingTests(unittest.TestCase):
                 patch.object(gate_disk, "admit", side_effect=lambda *_: events.append("disk")), \
                 patch.object(policy, "run", side_effect=lambda *_: events.append("build") or False):
             self.assertFalse(lane.run_jobs(["rust"], {}, [], ROOT, ROOT, {}, ROOT, args))
-        # Once on the five-minute average before the lock, once more inside it.
+        # Once before the lock, once more inside it.
         self.assertEqual(events, ["load", "lock", "disk", "load", "build", "release"])
+
+    def test_a_builder_never_waits_for_load_while_it_holds_the_heavy_lock(self):
+        events = []
+
+        @contextlib.contextmanager
+        def lock(*_):
+            events.append("lock")
+            yield
+            events.append("release")
+
+        def job(_j, _plans, _rows, _repo, _tmp, _ctx, _logdir, settings):
+            events.append("build" if settings.no_load_wait else "build that waits")
+            return False
+
+        for held, between, want in ((False, False, ["load", "lock", "build", "release"]),
+                                    (False, True, ["load", "lock", "build", "release"]),
+                                    (True, False, ["lock", "build", "release"])):
+            events.clear()
+            args = argparse.Namespace(landing=False, wait_for_load=False, no_load_wait=False,
+                                      release_between_jobs=between)
+            env = {lane.hl.HELD_ENV: "1"} if held else {}
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.object(lane.hl, "wait_for_load", side_effect=lambda *_a, **_k: events.append("load")), \
+                    patch.object(lane, "machine_lock", side_effect=lock), \
+                    patch.object(lane, "run_one_job", side_effect=job):
+                self.assertFalse(lane.run_jobs(["rust"], {}, [], ROOT, ROOT, {}, ROOT, args))
+            self.assertEqual(events, want, f"held={held} between={between}")
 
     def test_fixture_hooks_do_not_inherit_the_agents_private_route(self):
         with tempfile.TemporaryDirectory() as temporary, \

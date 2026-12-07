@@ -479,7 +479,7 @@ fn a_fixture_names_a_test_scratch_root_in_the_temp_folder() {
 fn a_reaped_leader_is_never_signalled() {
     let mut other = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
     let pid = other.id() as i32;
-    let held = Held { leader: Leader(pid), reaped: Some(0), lineage: Lineage::new().unwrap(), gate_stop: false, end_requested: false, reported_kill: false };
+    let held = Held { leader: Leader(pid), reaped: Some(0), lineage: Lineage::new().unwrap(), gate_stop: false, strays: Default::default(), end_requested: false, reported_kill: false };
     assert!(!signal_group(&held, libc::SIGKILL));
     std::thread::sleep(Duration::from_millis(50));
     assert!(alive(pid));
@@ -488,7 +488,8 @@ fn a_reaped_leader_is_never_signalled() {
 }
 
 /// Where a native agent is signalled, and what each file may do.
-const NATIVE: [(&str, Rule); 6] = [
+const NATIVE: [(&str, Rule); 7] = [
+    ("src/native_hold/strays.rs", Rule::OnlySignalStray),
     ("src/workflow_runtime/coding_native.rs", Rule::NoSignals),
     ("src/workflow_runtime/coding_native_quiesce.rs", Rule::NoSignals),
     ("src/workflow_runtime/native_control.rs", Rule::NoSignals),
@@ -497,7 +498,7 @@ const NATIVE: [(&str, Rule); 6] = [
     ("src/yielding/heavy_queue.rs", Rule::NoSignals),
 ];
 #[derive(Clone, Copy)]
-enum Rule { NoSignals, OnlySignalGroup, NoProcessListing }
+enum Rule { NoSignals, OnlySignalGroup, OnlySignalStray, NoProcessListing }
 const SIGNALS: [&str; 6] = ["libc::kill(", "killpg(", "libc::raise(", "sigqueue(", "Command::new(\"kill\")", "pidfd_send_signal"];
 const LISTINGS: [&str; 3] = ["under_tty(", "proc_table::", "foreground::parse("];
 
@@ -511,6 +512,17 @@ fn violations(text: &str, rule: Rule) -> Vec<String> {
     match rule {
         Rule::NoSignals => found(&SIGNALS),
         Rule::NoProcessListing => found(&LISTINGS),
+        // A gate's pause outside the group (ov-1732): one signal in each platform's `signal_stray`, to a pidfd, or to
+        // a pid whose unique id was just confirmed.
+        Rule::OnlySignalStray => {
+            let calls = found(&SIGNALS);
+            let confirmed = shipped.split("fn signal_stray(").skip(1)
+                .map(|rest| rest.split("\n}\n").next().unwrap_or("").lines()
+                    .filter(|l| l.contains("SYS_pidfd_send_signal, fd,")
+                        || l.contains("unsafe { libc::kill(pid, signal) == 0 }")).count())
+                .sum::<usize>();
+            if calls.len() == confirmed && confirmed <= 2 { Vec::new() } else { calls }
+        }
         Rule::OnlySignalGroup => {
             // The group signal inside `signal_group`, and on macOS the relay passing a hangup to the hold it spawned
             // and has not reaped; nothing else.
@@ -703,4 +715,43 @@ fn ov_1608_a_leftover_process_is_named_with_the_command_that_stops_it() {
     assert!(both.ends_with(&format!(". To stop them, run: kill {a} {b}")), "{both}");
     assert!(released.ends_with(&format!(". To stop them, run: kill {a} {b}")), "{released}");
     assert!(mixed.ends_with(&format!(". To stop the VM, run: LIMA_HOME='/Users/me/.lima' limactl stop --force fcdiag To stop the rest, run: kill {a}")), "{mixed}");
+}
+
+/// ov-1732: agents run each command in a session of its own. A gate's stop must reach it, and its cont must continue
+/// what it stopped and nothing a command had stopped itself.
+#[test]
+fn a_gate_stop_reaches_what_left_the_group_and_cont_continues_only_that() {
+    // Perl rather than `setsid(1)`, which macOS lacks. The second command is stopped before the gate is.
+    let detach = |name: &str| format!("perl -MPOSIX -e 'POSIX::setsid(); open F, \">{name}\"; print F \"$$\\n\"; close F; \
+        while (1) {{ open T, \">>{name}.ticks\"; print T \".\"; close T; select(undef, undef, undef, 0.02) }}' &");
+    let h = hold(&format!("{} {} while :; do sleep 0.1; done", detach("job"), detach("own")));
+    let (job, own) = (Stray(pid_in(h.dir.path(), "job")), Stray(pid_in(h.dir.path(), "own")));
+    let ticks = || std::fs::metadata(h.dir.path().join("job.ticks")).map_or(0, |m| m.len());
+    let grows = |from: u64| (0..500).any(|_| { std::thread::sleep(Duration::from_millis(10)); ticks() > from });
+    assert!(grows(0), "the detached command runs");
+    unsafe { libc::kill(own.0, libc::SIGSTOP); }
+    for _ in 0..500 { if is_stopped(own.0) { break; } std::thread::sleep(Duration::from_millis(10)); }
+    assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
+    for _ in 0..500 {
+        if is_stopped(job.0) { break; }
+        stop_settled(&h.socket); // as the gate's sweep does
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(is_stopped(job.0), "a gate leaves the detached command running");
+    let paused = ticks();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(ticks(), paused);
+    assert_eq!(ask_blocking(&h.socket, "cont", Duration::from_secs(5)), Answer::Said("continued".into()));
+    assert!(grows(paused), "cont continues it");
+    assert!(is_stopped(own.0), "what the gate did not stop stays stopped");
+    // An end while the gate holds it continues the detached command first, so it is never left stopped.
+    assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
+    assert_eq!(ask_blocking(&h.socket, "end-now", Duration::from_secs(30)), Answer::Said("unsettled".into()));
+    let continued = ticks();
+    assert!(grows(continued), "end continues it");
+}
+
+fn is_stopped(pid: i32) -> bool {
+    // The test is not a hold, so a complete read of the table is all `rows` needs of it.
+    super::rows().is_some_and(|rows| rows.iter().any(|row| row.pid == pid && row.stopped))
 }

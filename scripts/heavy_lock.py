@@ -17,6 +17,7 @@ import fcntl
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -225,6 +226,26 @@ def wait_for_load(limit=LOAD_LIMIT, poll=30, load=load1, say=print):
         time.sleep(poll)
 
 
+def pid_stopped(pid):
+    """True while the process is stopped by a signal (SIGSTOP), as a builder paused for a landing check is."""
+    if sys.platform.startswith("linux"):
+        try:
+            stat = pathlib.Path(f"/proc/{pid}/stat").read_text()
+        except OSError:
+            return False
+        return stat.rpartition(")")[2].lstrip().startswith("T")
+    try:
+        stat = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(pid)],
+                              capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return False
+    return stat.startswith("T")
+
+
+def _ticket_pid(ticket):
+    return int(ticket.name.split(".")[0].split("-")[1])
+
+
 def queue_dir(path):
     return path.with_name(path.name + ".queue")
 
@@ -345,14 +366,34 @@ def read_holder(path):
     return held[0][1] if held else "an unknown holder"
 
 
+def _pass_stopped(qd, ticket, machine):
+    """Move a landing gate's `ticket` to the front when whatever could be running ahead of it is stopped; its new
+    path, or None (ov-1732).
+
+    The engine pauses builders for a landing check, the holder of this lock among them. Only the oldest ticket of a
+    queue can be running, so when that one is stopped nothing is using the lock. At the front, this gate is the
+    holder every other taker sees: a second landing gate waits for it, as does a waiter if the paused one is cancelled.
+    """
+    with open(qd / ".enter", "a+") as enter:  # one gate at a time looks and moves
+        fcntl.flock(enter, fcntl.LOCK_EX)
+        queues = [qd] + (legacy_queues(qd) if machine else [])
+        running = [pairs[0][0] for pairs in map(live_tickets, queues) if pairs and pairs[0][0] != ticket]
+        if not all(pid_stopped(int(t.name.split(".")[0].split("-")[1])) for t in running):
+            return None
+        front = qd / f"{0:020d}-{os.getpid()}.ticket"
+        os.rename(ticket, front)
+        return front
+
+
 @contextlib.contextmanager
-def machine_lock(worktree, job, path=None, poll=LOCK_POLL, announce=60, say=print):
+def machine_lock(worktree, job, path=None, poll=LOCK_POLL, announce=60, say=print, landing=False):
     """Wait in a first-come, first-served queue for the machine-wide heavy-job lock; hold it for the block.
 
     A ticket file named by arrival time and PID is the place in line; the oldest ticket whose
     process is alive runs, and a ticket left by a dead process is deleted. A flock is not a
     queue (the releaser retakes it before a waiter polls), which is why this is tickets.
-    A waiter names the holder and how many are ahead.
+    A waiter names the holder and how many are ahead. A `landing` gate also takes the lock when what
+    it waits behind is stopped (`_pass_stopped`).
     """
     if os.environ.get(HELD_ENV):  # an ancestor (scripts/heavy) already holds the place; waiting on ourselves would deadlock
         yield
@@ -381,6 +422,12 @@ def machine_lock(worktree, job, path=None, poll=LOCK_POLL, announce=60, say=prin
                 if not legacy:
                     break
                 queue.insert(0, legacy)
+            if landing:
+                front = _pass_stopped(qd, ticket, machine)
+                if front:
+                    ticket = front
+                    say(f"  the heavy-job lock's holder is paused for this landing check; running {job} now", flush=True)
+                    break
             if time.time() - started >= (announced + 1) * announce:
                 announced += 1
                 ahead = [i for i, (t, _) in enumerate(queue) if t == ticket]
@@ -631,6 +678,42 @@ def _self_test():
         os.environ.pop("CI")
         expect("--no-lock turns the lock off", lock_wanted(True), False)
         expect("otherwise it is on", lock_wanted(), True)
+
+        # A landing gate passes a stopped holder, and only a stopped one; a second landing gate still waits (ov-1732).
+        holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        held_ticket = queue_dir(lock) / f"{1:020d}-{holder.pid}.ticket"
+        held_ticket.write_text("worktree /wt/builder, PID 1, started now, running tests\n")
+        order.clear()
+        release = threading.Event()
+
+        def landing(name):
+            with machine_lock(f"/wt/{name}", name, path=lock, poll=0.01, say=lambda *a, **k: None, landing=True):
+                order.append(name)
+                release.wait(10)
+
+        first_gate = threading.Thread(target=landing, args=("first gate",))
+        second_gate = threading.Thread(target=landing, args=("second gate",))
+        try:
+            first_gate.start()
+            time.sleep(0.2)
+            expect("a landing gate waits behind a running holder", order, [])
+            os.kill(holder.pid, signal.SIGSTOP)
+            deadline = time.time() + 10
+            while not order and time.time() < deadline:
+                time.sleep(0.01)
+            expect("a landing gate passes a stopped holder", order, ["first gate"])
+            expect("... and is then the holder every other taker sees", "/wt/first gate" in read_holder(lock), True)
+            second_gate.start()
+            time.sleep(0.2)
+            expect("a second landing gate waits for the first", order, ["first gate"])
+        finally:
+            release.set()
+            first_gate.join(10)
+            second_gate.join(10)
+            holder.kill()
+            holder.wait()
+        expect("the second landing gate ran after the first", order, ["first gate", "second gate"])
+        held_ticket.unlink(missing_ok=True)
 
         # First come, first served: five takers arrive 0.1s apart while the first holds; they run in arrival order.
         # (A bare flock would let whichever polled first win.)

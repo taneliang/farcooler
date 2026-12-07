@@ -115,8 +115,11 @@ What still escapes, by deliberate act rather than timing: a descendant that itse
 (and whose parent the hold never saw), or one that becomes another user through a set-uid program (the API answers
 nothing about another user's processes). Neither is a race the hold can lose by being slow.
 
-`stop` (a landing gate's pause, the orchestrator's freeze) still stops only the group: a descendant outside it keeps
-running during a pause. That costs CPU during a gate, not correctness.
+The orchestrator's freeze (`pause`) stops only the group. Until ov-1732 a landing gate's `stop` did too, which cost
+every landing its CPU: agents run their commands outside the group. A gate's `stop` now stops those descendants as
+well, and `cont` and `end` continue the ones it stopped (`native_hold/strays.rs`). It is the second exception to
+"followed, never signalled", after leaked test fixtures: the signal goes to a pidfd whose chain of parents leads to
+the hold (Linux), or to a pid whose unique id was read again just before (macOS).
 
 ## Ordering of control requests (fix round 1)
 

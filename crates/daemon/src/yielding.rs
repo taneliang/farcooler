@@ -3,7 +3,9 @@
 //! A gate that shares ten cores with four builders and their compilers ran 40 minutes at load 40. Niceness can't
 //! be taken back without privilege, so a builder is paused with SIGSTOP and resumed with SIGCONT instead. The
 //! engine records each builder's process group (or its native agent's hold) while it runs, and each landing gate
-//! while it runs. Builders yield during a gate once they have no ticket in the machine-wide heavy queue.
+//! while it runs. A builder yields even while it holds or waits for the machine-wide heavy-job lock: a landing
+//! gate passes a stopped holder (`scripts/heavy_lock.py`, ov-1732). Only a ticket in an older temp-folder queue,
+//! which the gate may not see as stopped, keeps its builder running.
 //! The builder for the marked red-main fix keeps running.
 //! When the last gate ends every automatically paused builder is continued. A pause is written to disk, so
 //! a daemon that died mid-gate continues what it had stopped when it starts again.
@@ -196,8 +198,8 @@ fn stop_builders_with_snapshot(state: &mut State, queue: &Path, snapshot: impl F
     let mut settled = true;
     for (id, b) in state.builders.iter_mut().filter(|(_, b)| pausable(b)) {
         if ticketed.contains(id) {
-            // Leave the whole builder runnable so the job's wrapper can reap its
-            // children and remove its ticket. Any queued ticket may become head.
+            // An older wrapper's ticket: leave the whole builder runnable so it can
+            // reap its children and remove it. Any queued ticket may become head.
             b.continue_from_gate();
             continue;
         }
@@ -235,7 +237,7 @@ fn ticketed_builders<'a>(latches: &mut heavy_queue::LegacyLatches, queue: &Path,
         };
         if let Some(group) = group { groups.push((id, group)); }
     }
-    let ticket_groups = latches.ticket_groups(queue, snapshot, groups.iter().map(|&(_, group)| group))?;
+    let ticket_groups = latches.ticket_groups(queue, snapshot, groups.iter().map(|&(_, group)| group), false)?;
     Ok(groups.into_iter().filter_map(|(id, group)| ticket_groups.contains(&group).then_some(id)).collect())
 }
 
@@ -249,7 +251,8 @@ pub(crate) struct ManualPauseLatch {
 impl ManualPauseLatch {
     pub(crate) fn check(&mut self, hold: &Path) -> std::io::Result<()> {
         let group = crate::native_hold::group(hold)?.ok_or_else(|| std::io::Error::other("native hold ended"))?;
-        if self.legacy_latches.ticket_groups(&self.queue, heavy_queue::snapshot, std::iter::once(group))?.contains(&group) {
+        // A hand pause has no gate to pass the lock to, so a builder with any ticket is refused.
+        if self.legacy_latches.ticket_groups(&self.queue, heavy_queue::snapshot, std::iter::once(group), true)?.contains(&group) {
             return Err(std::io::Error::other("builder has a ticket in the machine-wide heavy-job queue"));
         }
         Ok(())
@@ -294,7 +297,7 @@ impl Yielding {
         let Ok(tickets) = heavy_queue::live_tickets(&self.0.queue) else { return Default::default() };
         heavy_queue::waiting(&self.0.queue, &tickets, groups)
     }
-    /// A landing gate started. Ordinary builders without heavy tickets yield until every gate has ended.
+    /// A landing gate started. Ordinary builders yield until every gate has ended.
     pub(crate) fn gate(&self) -> GateGuard {
         let mut id = 0;
         self.change(|s| { s.next += 1; id = s.next; s.gates.insert(id, ()); });

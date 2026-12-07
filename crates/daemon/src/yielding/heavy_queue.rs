@@ -24,8 +24,9 @@ pub(super) fn group_stopped(group: i32) -> bool {
 pub(super) struct LegacyLatches(BTreeMap<PathBuf, File>);
 
 impl LegacyLatches {
+    /// The process groups with a ticket: in the older queues, and in `queue` too when `canonical`.
     pub(super) fn ticket_groups(&mut self, queue: &Path, snapshot: impl FnOnce() -> Option<String>,
-        groups: impl Iterator<Item = i32>) -> io::Result<HashSet<i32>> {
+        groups: impl Iterator<Item = i32>, canonical: bool) -> io::Result<HashSet<i32>> {
         let raw = snapshot().ok_or_else(|| io::Error::other("process table unavailable"))?;
         let table = crate::foreground::parse(&raw);
         for old in legacy_queues(queue, groups.flat_map(|group| table.in_group(group)))? {
@@ -34,7 +35,7 @@ impl LegacyLatches {
                 slot.insert(latch);
             }
         }
-        let mut tickets = live_tickets(queue)?;
+        let mut tickets = if canonical { live_tickets(queue)? } else { Vec::new() };
         for old in self.0.keys() {
             tickets.extend(live_tickets(old)?);
         }

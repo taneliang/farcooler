@@ -1318,9 +1318,23 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
     failed = False
     heavy = [j for j in chosen if j in HEAVY] and hl.lock_wanted(getattr(args, "no_lock", False))
     between = getattr(args, "release_between_jobs", False)
-    if getattr(args, "wait_for_load", False):
-        if heavy and not args.no_load_wait and not os.environ.get(hl.HELD_ENV):
+    landing = getattr(args, "landing", False)
+    held = bool(os.environ.get(hl.HELD_ENV))
+    waits = not getattr(args, "no_load_wait", False)
+    if heavy and waits and not held and not between:
+        if getattr(args, "wait_for_load", False) and not landing:
             hl.wait_for_load(machine_limits.load_limit(), load=hl.load5)
+        elif getattr(args, "wait_for_load", False):
+            # The builders are paused for this gate, so the one-minute average falls within minutes of the pause;
+            # the five-minute one would count their work for far longer (ov-1732).
+            hl.wait_for_load(machine_limits.load_limit(), load=hl.load1)
+        elif not landing:
+            wait_for_load()
+    # A builder never waits for load while it holds the heavy lock, its own or its parent's (ov-1732).
+    under = args
+    if not landing and (held or heavy):
+        under = copy.copy(args)
+        under.no_load_wait = True
     cache_session = contextlib.nullcontext()
     if os.environ.get("FARCOOLER_GATE_SCCACHE") == "1":
         import gate_sccache
@@ -1330,7 +1344,9 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
     # By default one place in line covers all of this gate's heavy jobs, so gates finish one after
     # another, oldest first; releasing between jobs made nine gates each take nine times as long (ov-836).
     # Always acquire heavy before cache. Reversing the order can deadlock gates.
-    with (machine_lock(repo, "gate: " + ", ".join(j for j in chosen if j in HEAVY)) if heavy and not between else contextlib.nullcontext()), cache_session:
+    # A landing gate passes a holder the engine paused for it.
+    priority = {"landing": True} if landing else {}
+    with (machine_lock(repo, "gate: " + ", ".join(j for j in chosen if j in HEAVY), **priority) if heavy and not between else contextlib.nullcontext()), cache_session:
         if getattr(args, "landing", False):
             import landing_policy
             import gate_disk
@@ -1344,7 +1360,8 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
             if run_quick(setup, rows, repo, setup_tmp, ctx, logdir, args):
                 return True
         if getattr(args, "landing", False):
-            if any(j in HEAVY for j in chosen) and not args.no_load_wait:
+            # The landing gate is not a builder: it keeps its place while it waits.
+            if any(j in HEAVY for j in chosen) and waits:
                 wait_for_load()
             # Wait once before admission, not once per family: our own workers
             # raise load and must not make later families wait on this gate.
@@ -1353,8 +1370,10 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
             return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
         for j in chosen:
             locked = bool(heavy) and between and j in HEAVY
+            if locked and waits and not held:
+                wait_for_load()
             with (machine_lock(repo, j) if locked else contextlib.nullcontext()):
-                failed = run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args) or failed
+                failed = run_one_job(j, plans, rows, repo, tmp, ctx, logdir, under) or failed
             if failed and getattr(args, "fail_fast", False):
                 break
     return failed

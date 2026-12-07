@@ -77,9 +77,14 @@ server or a binary name with an installed canary runner.
 ### Engine builders
 
 While a landing gate (a `Run` step of a landing group) is running, the workflow
-engine pauses builders and their compilers and tests with SIGSTOP. A builder
-with a ticket in the machine-wide heavy queue keeps running until it releases
-its ticket. Paused builders continue when the last gate ends. A landing gate
+engine pauses builders and their compilers and tests with SIGSTOP, including
+the commands an agent started in sessions of their own, and a builder that holds
+the heavy-job lock. A landing gate takes the lock from a paused holder; every
+other job still waits for it. A pause lands on whatever is running, so a command
+with its own wall-clock limit can time out once it continues. A builder with a
+ticket in an older temp-directory queue keeps running until it releases it. A
+builder never waits for load while it holds the lock. Paused builders continue
+when the last gate ends. A landing gate
 that has queued for more than five minutes reports the holder in `workflow get`
 and in the Plan's landing row, including whether the holder is paused.
 Heavy jobs use `/tmp/lane-gate.lock.queue` regardless of `TMPDIR`. During an

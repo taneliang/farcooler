@@ -20,7 +20,9 @@
 //! socket and exits with the agent's status. The socket is removed only after the group is empty, so a socket that
 //! is gone is a hold that finished its work.
 //!
-//! A process that leaves the group (`setsid`, `setpgid`) is out of the hold's reach, and the hold never signals it.
+//! A process that leaves the group (`setsid`, `setpgid`) is out of the hold's reach, and the hold never ends it. A
+//! landing gate's `stop` and `cont` do reach it ([`strays`], ov-1732): agents run their commands that way, and a gate
+//! gets no CPU while they run.
 //! It is not out of sight: [`Lineage`] follows every descendant of the hold, in the group or not. `end` sends
 //! `SIGTERM` first and waits a second, so an agent can end what it started itself (as their parent it can do so
 //! without a race), then kills the group. It answers `ended`, and removes its socket, only once nothing descended
@@ -31,6 +33,8 @@
 //!
 //! Requests are answered one at a time, in the order their clients connected, so a `stop` asked before a `cont` is
 //! done before it even when its words arrive later (a landing gate tells and does not wait).
+
+mod strays;
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
@@ -83,6 +87,8 @@ struct Held {
     reaped: Option<i32>,
     lineage: Lineage,
     gate_stop: bool,
+    /// What a gate's stop stopped outside the group, so that only those are continued.
+    strays: strays::Stopped,
     end_requested: bool,
     reported_kill: bool,
 }
@@ -174,7 +180,8 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         }
     };
     lineage.look(leader);
-    let held = Arc::new(Mutex::new(Held { leader: Leader(leader), reaped: None, lineage, gate_stop: false, end_requested: false, reported_kill: false }));
+    let held = Arc::new(Mutex::new(Held { leader: Leader(leader), reaped: None, lineage, gate_stop: false, strays: Default::default(),
+        end_requested: false, reported_kill: false }));
     let socket: PathBuf = socket.to_path_buf();
     {
         let (held, socket) = (held.clone(), socket.clone());
@@ -351,10 +358,15 @@ fn answer(stream: UnixStream, held: &Mutex<Held>, socket: &Path) {
         "pause" if held.reaped.is_none() => return answer_pause(&stream, &mut reader, &held),
         "stop" if held.reaped.is_none() => {
             held.gate_stop = true;
-            if stop(&held) { "stopped" } else { "unsettled" }
+            // The group first, so the agent starts nothing more. The answer speaks for the group: what is outside it
+            // is stopped as far as it safely can be, and the gate's next sweep asks again.
+            let stopped = stop(&held);
+            if stopped { strays::stop(&mut held); }
+            if stopped { "stopped" } else { "unsettled" }
         }
         "cont" if held.reaped.is_none() => {
             held.gate_stop = false;
+            strays::resume(&mut held);
             signal_group(&held, libc::SIGCONT);
             "continued"
         }
@@ -512,6 +524,8 @@ enum Ended {
 /// signalled. A descendant that left it is waited for, up to `wait` once the group is empty; if it is still alive then
 /// the answer is `Unsettled`, and a later `end` looks again.
 fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
+    // A stopped process can neither exit on its own nor handle the agent's `SIGTERM`.
+    strays::resume(held);
     if let Some(code) = held.reaped { return Ended::Settled(code); }
     let leader = held.leader.0;
     signal_group(held, libc::SIGCONT);
@@ -748,7 +762,9 @@ pub(crate) fn settled_exit(socket: &Path) -> Option<i32> {
 
 /// What one look found alive: members of the agent's group (the leader among them), and descendants outside it, with
 /// each one's pid and identity (`Row::id`) in `stray_ids`.
-struct Look { group: usize, jobs: Vec<Leftover>, strays: Vec<Leftover>, stray_ids: Vec<(i32, u64)> }
+struct Look { group: usize, jobs: Vec<Leftover>, strays: Vec<Leftover>, stray_ids: Vec<(i32, u64)>,
+    /// The strays that are not stopped, as (pid, identity, name).
+    running: Vec<(i32, u64, String)> }
 
 impl Lineage {
     const LEARNS: bool = cfg!(target_os = "macos");
@@ -772,7 +788,7 @@ impl Lineage {
             if self.known.len() == before { break; }
         }
         let me = std::process::id() as i32;
-        let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new(), stray_ids: Vec::new() };
+        let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new(), stray_ids: Vec::new(), running: Vec::new() };
         for row in rows.into_iter().filter(|row| row.pid != me) {
             if row.pgid == leader {
                 look.group += 1;
@@ -785,6 +801,7 @@ impl Lineage {
                 self.known.insert(row.id);
                 look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command) });
                 look.stray_ids.push((row.pid, row.id));
+                if !row.stopped { look.running.push((row.pid, row.id, display_command(&row.command))); }
             }
         }
         look.jobs.sort_unstable_by_key(|p| p.pid);

@@ -468,13 +468,14 @@ def _run_capture(lane, repo, base, inputs_path, directory, parent, strict_leaks,
         tmp = pathlib.Path(temporary_path)
         try:
             heavy = any(j in lane.HEAVY for j in selected)
+            # Wait for load before the lock, never while holding it (ov-1732).
+            if heavy and not os.environ.get("HEAVY_LOCK_HELD"):
+                lane.wait_for_load()
             with lane.machine_lock(repo, "v2 gate: " + ", ".join(selected)) if heavy else contextlib.nullcontext():
                 # Revalidate after waiting; a queued snapshot is not permission to run changed inputs.
                 require(scope_for(lane, repo, base, inputs_path, strict_leaks)[0] == scope,
                         "inputs changed while queued")
                 for job in selected:
-                    if job in lane.HEAVY:
-                        lane.wait_for_load()
                     env = dict(scope["environments"][job])
                     for i, step in enumerate(scope["plan"][job]):
                         print(f"v2 {job} step {i}: {step['run'].strip()}", flush=True)

@@ -25,9 +25,51 @@ fn stopped(child: &std::process::Child) -> bool { let s = states(child); s.len()
 fn running(child: &std::process::Child) -> bool { let s = states(child); s.len() >= 3 && s.iter().all(|s| !s.starts_with('T')) }
 fn end(mut child: std::process::Child) { unsafe { libc::killpg(child.id() as i32, libc::SIGKILL); } let _ = child.wait(); }
 
+/// ov-1732: the builder that holds the lock is paused with the rest, and the landing gate takes the lock from it.
 #[tokio::test]
-async fn a_landing_gate_runs_after_a_builder_releases_its_heavy_ticket() {
-    landing_after_heavy_builder(HeavyBuilder::Current).await;
+async fn a_builder_holding_the_heavy_lock_is_paused_and_the_landing_gate_passes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
+    let driver = r#"
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import heavy_lock as hl
+root = pathlib.Path(sys.argv[2])
+discover = hl.legacy_queues
+hl.legacy_queues = lambda queue: [q for q in discover(queue) if root.resolve() in q.parents]
+landing = sys.argv[3] == 'landing'
+with hl.machine_lock(str(root), sys.argv[3], path=root / 'lane-gate.lock', poll=0.02, landing=landing):
+    (root / sys.argv[3]).touch()
+    while not landing and not (root / 'release').exists():
+        hl.time.sleep(0.02)
+"#;
+    let command = |role: &str| {
+        let mut cmd = Command::new("python3");
+        cmd.args(["-c", driver]).arg(&scripts).arg(dir.path()).arg(role)
+            .env_remove("CI").env_remove("HEAVY_LOCK_HELD").process_group(0);
+        cmd
+    };
+    // A hang guard.
+    let appears = |name: &str| (0..3000).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        dir.path().join(name).exists()
+    });
+    let holder = command("builder").spawn().unwrap();
+    if !appears("builder") { end(holder); panic!("the builder did not acquire the lock"); }
+    // The lock's queue is the one the engine reads.
+    let y = Yielding::new(None, dir.path().join(heavy_queue::NAME), None);
+    let _builder = y.builder(group(&holder));
+    let gate = y.admit_gate().await;
+    let paused = crate::proc_table::process_state(holder.id() as i32) == crate::proc_table::ProcessState::Stopped;
+    let landing = command("landing").spawn().unwrap();
+    let landed = appears("landing");
+    let admitted = gate.is_ok();
+    drop(gate);
+    std::fs::write(dir.path().join("release"), "").unwrap();
+    end(landing);
+    end(holder);
+    assert!(admitted && paused, "admitted {admitted}, the holder paused {paused}");
+    assert!(landed, "the landing gate never passed the paused holder");
 }
 
 #[tokio::test]
@@ -40,12 +82,11 @@ async fn a_legacy_wrapper_launched_after_the_pause_snapshot_does_not_block_landi
     landing_after_heavy_builder(HeavyBuilder::LateLegacy).await;
 }
 
-enum HeavyBuilder { Current, Legacy, LateLegacy }
+enum HeavyBuilder { Legacy, LateLegacy }
 
 async fn landing_after_heavy_builder(builder: HeavyBuilder) {
     const HANG_GUARD: Duration = Duration::from_secs(30);
 
-    let legacy = !matches!(builder, HeavyBuilder::Current);
     let late = matches!(builder, HeavyBuilder::LateLegacy);
     let dir = tempfile::tempdir().unwrap();
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
@@ -82,7 +123,7 @@ runpy.run_path(sys.argv.pop(1), run_name='__main__')
             .current_dir(dir.path()).process_group(0);
         cmd
     };
-    let mut holder = command(legacy, late).args(["--", "/bin/sh", "-c", "touch ready; while [ ! -f release ]; do sleep 0.02; done"])
+    let mut holder = command(true, late).args(["--", "/bin/sh", "-c", "touch ready; while [ ! -f release ]; do sleep 0.02; done"])
         .spawn().unwrap();
     let wait_ready = || {
         let deadline = std::time::Instant::now() + HANG_GUARD;
@@ -410,10 +451,10 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
     std::fs::write(&ticket, "").unwrap();
     let target = Target::Hold(socket.clone());
     let builder = y.builder(target.clone());
-    assert!(manual_pause_latch(Some(&builder), &socket).is_err());
+    assert!(manual_pause_latch(Some(&builder), &socket).is_err(), "a hand pause would strand the heavy lock");
     let gate = y.admit_gate().await.unwrap();
-    assert!(matches!(crate::proc_table::process_state(group), crate::proc_table::ProcessState::Running),
-        "the native builder must be able to release its heavy ticket");
+    assert!(matches!(crate::proc_table::process_state(group), crate::proc_table::ProcessState::Stopped),
+        "a gate pauses a builder that holds a heavy ticket (ov-1732)");
     drop(gate);
     std::fs::remove_file(ticket).unwrap();
 
