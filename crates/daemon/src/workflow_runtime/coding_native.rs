@@ -424,6 +424,12 @@ impl Exec {
         };
         let mut claude_stop = None;
         let mut unheard_look = clock.now();
+        // An idle builder with its step unfinished is told to finish it, once while the engine watches it (ov-1730).
+        let mut told = false;
+        #[cfg(not(test))]
+        let nudge_after = super::native_messages::NUDGE_AFTER;
+        #[cfg(test)]
+        let nudge_after = super::native_messages::NUDGE_AFTER_FOR.get();
         let mut unread = PaneUnread::default();
         let mut exited_cleanly = false;
         loop {
@@ -501,20 +507,41 @@ impl Exec {
                                 claude_stop = None;
                                 unfinished = None;
                             }
+                            IdleDirection::Empty if !told && unfinished.is_some() && stop.idle_for(now) >= nudge_after => {
+                                if let Some(sent) = self.tell_to_finish(binding, &tree, &tmux, &owner.pane, &owner.tty).await? {
+                                    told = true;
+                                    if sent { claude_stop = None; unfinished = None; }
+                                }
+                            }
                             IdleDirection::Empty | IdleDirection::Waiting => {}
                         }
                         continue;
                     }
                     if agent == Agent::Claude && prompted && clock.now().saturating_sub(heard.max(unheard_look)) >= UNHEARD_QUIET {
                         unheard_look = clock.now();
-                        if matches!(self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, false).await?,
-                            IdleDirection::Submitted) {
-                            unfinished = None;
+                        match self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, false).await? {
+                            IdleDirection::Submitted => unfinished = None,
+                            // Idle with no `Stop` heard is idle all the same: such a build is told too (ov-1730).
+                            IdleDirection::Empty if building && !told && clock.now().saturating_sub(heard) >= nudge_after => {
+                                if let Some(sent) = self.tell_to_finish(binding, &tree, &tmux, &owner.pane, &owner.tty).await? {
+                                    told = true;
+                                    if sent { unfinished = None; }
+                                }
+                            }
+                            IdleDirection::Empty | IdleDirection::Waiting => {}
                         }
                     }
                     if verdict.is_some_and(|at: Duration| clock.now().saturating_sub(at.max(heard)) >= verdict_quiet) {
                         tracing::warn!(effect = %binding.effect.id, "the reviewer recorded its verdict and went quiet without its turn's end being heard; the verdict ends it");
                         return Ok((true, hooks, None));
+                    }
+                    // Codex and Cursor have no idle read like Claude's: their turn's end, then a quiet spell.
+                    if !told && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)
+                        && let Some(sent) = self.tell_to_finish(binding, &tree, &tmux, &owner.pane, &owner.tty).await? {
+                        told = true;
+                        // The step's quiet wait starts again from what it was just told.
+                        if sent { unfinished = Some(clock.now()); }
+                        continue;
                     }
                     if unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= unfinished_quiet) {
                         tracing::warn!(effect = %binding.effect.id, "the build ended its turn without committing and was quiet after; its turn is over");

@@ -11,8 +11,11 @@ use farcooler_store::models::Actor;
 struct AtPrompt { dir: tempfile::TempDir, runtime: Runtime, binding: Binding, command: CodingCommand,
     svc: std::sync::Arc<crate::service::Service>, _service_dir: crate::test_support::ScratchDir, task: String, workspace: Uuid }
 
-async fn at_prompt(agent: &str) -> AtPrompt {
-    let (dir, mut runtime, _fake) = tests::native("pass").await;
+async fn at_prompt(agent: &str) -> AtPrompt { at_prompt_of("claude", "shells", agent).await }
+
+/// `name` is the stand-in's agent and `mode` what its screen shows.
+async fn at_prompt_of(name: &str, mode: &str, agent: &str) -> AtPrompt {
+    let (dir, mut runtime, _fake) = tests::native_agent("pass", name).await;
     let (service_dir, svc, repo) = crate::test_support::fixture().await;
     runtime.store = svc.store.clone();
     let ws = svc.store.ensure_main_workspace(repo).unwrap();
@@ -29,8 +32,8 @@ async fn at_prompt(agent: &str) -> AtPrompt {
     assert!(runtime.store.workflow_admit_effect(&claim, 10).unwrap());
     let binding = Binding::new(&workspace, &effect, claim.resource_generation, state.items[&task.key].iteration, &base);
 
-    let claude = dir.path().join("claude");
-    std::fs::copy(farcooler_core::programs::find("perl").unwrap(), &claude).unwrap();
+    let program = dir.path().join(name);
+    std::fs::copy(farcooler_core::programs::find("perl").unwrap(), &program).unwrap();
     let stand_in = include_str!("../watch/answer_wake/stand_in.pl").replace(
         r#"logit("SUBMIT " . logged($sent));"#,
         r#"exec('/usr/bin/python3', $ENV{IDLE_AGENT}, $sent) or die $!;"#);
@@ -43,7 +46,7 @@ def hook(event, **extra):
         s.connect(os.environ['FARCOOLER_NATIVE_HOOK_SOCKET'])
         takes = ['followup'] if event == 'Stop' else []
         payload = dict(session_id=os.environ['FARCOOLER_NATIVE_SESSION'], cwd=os.getcwd(), **extra)
-        s.sendall((json.dumps(dict(agent='claude', event=event, takes=takes, payload=payload))+'\n').encode())
+        s.sendall((json.dumps(dict(agent='{name}', event=event, takes=takes, payload=payload))+'\n').encode())
         assert json.loads(s.makefile().readline()) == {{}}
 def commit(text):
     pathlib.Path('result.txt').write_text(text)
@@ -55,10 +58,10 @@ def at_prompt():
     (root / 'shell').write_text(str(shell.pid))
     hook('Stop')
     pathlib.Path(os.environ['STARTED']).touch()
-    os.execv(root / 'claude', [str(root / 'claude'), str(root / 'composer.pl'), 'claude', str(root / 'control'), str(root / 'composer.log')])
+    os.execv(root / '{name}', [str(root / '{name}'), str(root / 'composer.pl'), '{name}', str(root / 'control'), str(root / 'composer.log')])
 {agent}
 "#)).unwrap();
-    std::fs::write(dir.path().join("control"), "shells").unwrap();
+    std::fs::write(dir.path().join("control"), mode).unwrap();
     let config = dir.path().join("config");
     std::fs::create_dir(&config).unwrap();
     TEST_ARGV.with(|p| *p.borrow_mut() = Some(vec!["/usr/bin/python3".into(), script.to_string_lossy().into_owned()]));
@@ -190,4 +193,68 @@ async fn a_message_to_an_idle_claude_build_is_typed_whether_or_not_its_stop_was_
         assert_eq!(std::fs::read_to_string(runtime.tree(&binding).join("result.txt")).unwrap(), "steered candidate",
             "stop heard {stop_heard}: the message was never submitted at the prompt");
     }
+}
+
+/// What a builder that ends its turn with the work left for a person does, then what it does once told: `then` runs on
+/// the message, which is kept in `told` beside the stand-in.
+fn leaves_it_for_a_person(then: &str) -> String {
+    format!(r#"
+if len(sys.argv) > 1:
+    with open(root / 'told', 'a') as f: f.write(sys.argv[1] + '\n')
+    hook('UserPromptSubmit', prompt=sys.argv[1])
+{then}
+else:
+    hook('SessionStart')
+    prompt_file = os.environ.get('TEST_LAUNCHED_PROMPT_FILE')
+    hook('UserPromptSubmit', prompt=pathlib.Path(prompt_file).read_text() if prompt_file else os.environ['TEST_LAUNCHED_PROMPT'])
+    pathlib.Path('result.txt').write_text('still to do: test and commit')
+at_prompt()
+"#)
+}
+
+/// ov-1730: an idle builder with an unfinished step is told to finish it, and the step ends when it does.
+#[tokio::test]
+async fn an_idle_builder_with_an_unfinished_step_is_told_to_finish_it_and_does() {
+    for (name, mode, stop_heard) in [("claude", "shells", true), ("claude", "idle", true), ("claude", "idle", false),
+        ("codex", "idle", true)] {
+        let mut agent = leaves_it_for_a_person("    commit('finished when told')");
+        // A `Stop` lost on the way (ov-1729): the first turn ends at the prompt with none heard.
+        if !stop_heard {
+            agent = agent.replace("at_prompt()", "if len(sys.argv) > 1: at_prompt()\nos.execv(root / 'claude', \
+                [str(root / 'claude'), str(root / 'composer.pl'), 'claude', str(root / 'control'), str(root / 'composer.log')])");
+        }
+        let AtPrompt { dir, mut runtime, binding, command, _service_dir, .. } = at_prompt_of(name, mode, &agent).await;
+        super::super::native_messages::NUDGE_AFTER_FOR.set(Duration::from_secs(1));
+        // The long quiet wait, as in a real build: only being told can finish this one inside its time limit.
+        runtime.native_unfinished_waiting = Some(Default::default());
+        let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+        let completion = runtime.exec.run_native(&binding, &command, cancelled).await.unwrap();
+        let log = std::fs::read_to_string(runtime.process_log(&binding)).unwrap_or_default();
+        assert_eq!(completion.code, Some(0), "{name} {mode} {stop_heard}: {log}");
+        let told = std::fs::read_to_string(dir.path().join("told")).unwrap_or_default();
+        assert_eq!(told, format!("{}\n", super::super::native_messages::FINISH_STEP), "{name} {mode} {stop_heard}");
+        assert_eq!(std::fs::read_to_string(runtime.tree(&binding).join("result.txt")).unwrap(), "finished when told");
+    }
+}
+
+/// One that goes idle again, still unfinished, is not told a second time.
+#[tokio::test]
+async fn an_idle_builder_is_told_to_finish_only_once() {
+    let AtPrompt { dir, mut runtime, binding, command, _service_dir, .. } =
+        at_prompt(&leaves_it_for_a_person("    (root / 'again').touch()")).await;
+    super::super::native_messages::NUDGE_AFTER_FOR.set(Duration::from_secs(1));
+    runtime.native_unfinished_waiting = Some(Default::default());
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let watch = async {
+        let again = super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(15),
+            Duration::from_millis(20), || dir.path().join("again").exists()).await;
+        // Several times as long as it took to be told the first time.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        cancel.send_replace(true);
+        again
+    };
+    let (completion, again) = tokio::join!(runtime.exec.run_native(&binding, &command, cancelled), watch);
+    completion.unwrap();
+    assert!(again, "the builder was never told");
+    assert_eq!(std::fs::read_to_string(dir.path().join("told")).unwrap().lines().count(), 1);
 }

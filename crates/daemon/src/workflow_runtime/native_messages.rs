@@ -17,6 +17,11 @@ pub(super) struct ClaudeStop {
 }
 
 impl ClaudeStop {
+    /// How long the prompt has been idle at `now`, as of the last read.
+    pub(super) fn idle_for(&self, now: Duration) -> Duration {
+        self.idle.map_or(Duration::ZERO, |since| now.saturating_sub(since))
+    }
+
     /// Claude at its prompt after Stop: `None` while it works or is redrawing, else whether its turn may be taken as
     /// over. Background shells beside an idle main loop don't count as work (ov-1583): a message is typed in at once.
     /// They hold the turn's end, since Claude starts a new turn when one exits: for `shell_quiet` if given (a build;
@@ -53,6 +58,20 @@ impl ClaudeStop {
         (quiet >= Duration::from_millis(500)).then(|| background == Background::None || shell_quiet.is_some_and(|hold| quiet >= hold))
     }
 }
+
+/// How long a build may sit idle with its step unfinished before it is told to finish it (ov-1730). A builder that
+/// ended its turn listing the tests and the commit as still to do, for a person, held its step until it read Stalled.
+/// Short of two minutes, with room for the prompt to be read.
+pub(super) const NUDGE_AFTER: Duration = Duration::from_secs(90);
+const _: () = assert!(NUDGE_AFTER.as_secs() < 120);
+#[cfg(test)]
+thread_local! {
+    pub(super) static NUDGE_AFTER_FOR: std::cell::Cell<Duration> = const { std::cell::Cell::new(NUDGE_AFTER) };
+}
+/// What that build is told, once.
+pub(super) const FINISH_STEP: &str = "[Far Cooler] Your build step isn't finished: this worktree has no commit of your \
+    work, or has changes you haven't committed. Run its checks yourself, commit the work yourself, then end your turn to \
+    end the step. Leave none of it for a person. If a check is still running, wait for it in the foreground.";
 
 pub(super) enum IdleDirection {
     Empty,
@@ -156,7 +175,7 @@ impl Exec {
         pane: &str, tty: &str, closing: bool) -> Result<IdleDirection> {
         if self.native_direction(binding, QueueRead::Peek, closing)?.is_empty() { return Ok(IdleDirection::Empty); }
         let id = super::coding_native::terminal(binding);
-        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::claude(tmux, pane, id, tty).await
+        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of("claude", tmux, pane, id, tty).await
             else { return Ok(IdleDirection::Waiting) };
         let claimed = self.native_direction(binding, QueueRead::Claim, false)?;
         if claimed.is_empty() { return Ok(IdleDirection::Waiting); }
@@ -166,6 +185,20 @@ impl Exec {
         }
         if sent { Ok(IdleDirection::Submitted) }
         else { Err(Error::Refused("couldn't confirm Claude received direction after its background work")) }
+    }
+
+    /// Type [`FINISH_STEP`] into an idle builder's empty prompt. `None` when nothing was typed (the step is finished,
+    /// or no safe prompt is up: look again), else whether the agent is known to have it.
+    pub(super) async fn tell_to_finish(&self, binding: &Binding, tree: &Path, tmux: &farcooler_tmux::TmuxServer,
+        pane: &str, tty: &str) -> Result<Option<bool>> {
+        if self.unfinished_build(binding, tree).await.ok().flatten().is_none() { return Ok(None); }
+        let id = super::coding_native::terminal(binding);
+        let agent = self.native_agent(binding)?;
+        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), tmux, pane, id, tty).await
+            else { return Ok(None) };
+        let sent = matches!(prompt.submit(FINISH_STEP).await, Ok(true));
+        tracing::info!(effect = %binding.effect.id, sent, "told the idle builder to finish its step");
+        Ok(Some(sent))
     }
 
     fn native_direction(&self, binding: &Binding, read: QueueRead, closing: bool) -> Result<Vec<(PendingWake, String)>> {

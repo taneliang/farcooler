@@ -376,7 +376,7 @@ impl Exec {
                 If a review turned it back, the reviewer wrote what must change on the ticket: read its newest notes with \
                 `farcooler task show {item}`. Fix that, keep what was right, and commit."));
         }
-        format!("{brief}\n\n{}\n\n{NO_QUESTIONS}\n\n{prompt}", super::owned_directories::SCRATCH_PROMPT)
+        format!("{brief}\n\n{}\n\n{NO_QUESTIONS}\n\n{OWN_CHECKS}\n\n{prompt}", super::owned_directories::SCRATCH_PROMPT)
     }
     /// Context wins over command environment and is pinned in the process fact.
     pub(super) fn pin_context(&self, command: &mut CodingCommand, binding: &Binding, candidate: &str, receipt: &Path) -> Result<()> {
@@ -1195,6 +1195,9 @@ fn shown_changes(changed: &[String]) -> String {
 }
 /// The most of a send-back reason the launch command carries, so it stays inside what tmux takes in one command.
 pub(super) const MAX_BRIEF_REASON_BYTES: usize = 1500;
+/// Every build is told this, whatever prompt its workflow published (ov-1730).
+pub(super) const OWN_CHECKS: &str = "Run every check yourself and commit the work yourself before you end your turn. \
+    No one will run a check or make a commit for you, so never end your turn with either listed as still to do.";
 /// Every engine agent is told not to ask in its terminal (ov-1580): no one is watching it, and a question there
 /// holds the run until the orchestrator finds it. The engine still shows one that is asked (`engine_question`).
 pub(super) const NO_QUESTIONS: &str = "No one watches your terminal, so don't ask questions in it, and don't use a tool \

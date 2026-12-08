@@ -90,6 +90,8 @@ mod tests {
             assert!(brief.contains(super::super::owned_directories::SCRATCH_PROMPT));
             assert!(brief.contains(super::super::coding_execute::NO_QUESTIONS), "told not to ask in the terminal (ov-1580)");
             assert!(!brief.contains("`farcooler "), "all CLI commands have an installed path: {brief}");
+            assert_eq!(brief.contains("Run every check yourself and commit the work yourself before you end your turn."), !review,
+                "a build runs its own checks and commits (ov-1730): {brief}");
             if review {
                 assert!(brief.contains("Don't change, commit or stage anything here."));
                 assert!(brief.contains("Run builds and tests in the foreground, or keep your turn open until they finish."));

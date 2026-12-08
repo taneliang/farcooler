@@ -174,9 +174,9 @@ pub(crate) struct IdlePrompt<'a> {
 }
 
 impl<'a> IdlePrompt<'a> {
-    pub(crate) async fn claude(tmux: &'a farcooler_tmux::TmuxServer, pane: &'a str, terminal: uuid::Uuid,
+    pub(crate) async fn of(preset: &str, tmux: &'a farcooler_tmux::TmuxServer, pane: &'a str, terminal: uuid::Uuid,
         tty: &'a str) -> Result<Option<Self>, Held> {
-        let Some(agent @ ("claude", _)) = foreground(tty).await? else { return Ok(None) };
+        let Some(agent) = foreground(tty).await?.filter(|(front, _)| *front == preset) else { return Ok(None) };
         Self::read(tmux, pane, terminal, tty, agent).await
     }
 
