@@ -193,6 +193,7 @@ impl Exec {
         }
         if owner.hold {
             self.forget_hold_of_earlier_boot(owner)?;
+            self.forget_dead_hold(owner).await?;
             let socket = self.native_hold_socket(&owner.binding);
             let mut answer = native_hold::ask(&socket, if cancelled.is_some() { "end-now" } else { "end" }, END_WAIT).await;
             if answer == Answer::Said("unknown".into()) && cancelled.is_some() {
@@ -225,7 +226,7 @@ impl Exec {
                 Answer::Said(_) => return Err(Error::Refused("native hold did not end its agent")),
                 Answer::Silent => {
                     tracing::warn!(effect = %owner.binding.effect.id, "the native hold is not answering; refusing to settle");
-                    return Err(Error::Refused("native hold is not answering, so its agent cannot be proved ended"));
+                    return Err(Error::NativeLeftovers(native_hold::record::silent_reason(&socket)));
                 }
             }
             self.record_native_cleanup(&owner.binding, None);
@@ -247,6 +248,24 @@ impl Exec {
             }
         }
         Err(Error::Refused("native owner has no hold to end it"))
+    }
+
+    /// A hold that was killed proves nothing by itself (ov-1330), so the runner looks for what it left (ov-1734).
+    /// With nothing left, its socket is removed and the hold reads as gone, so the step can be settled, resolved or
+    /// cancelled. With something left, the refusal names the hold and the processes.
+    pub(super) async fn forget_dead_hold(&self, owner: &NativeOwner) -> Result<()> {
+        if !owner.hold { return Ok(()); }
+        let socket = self.native_hold_socket(&owner.binding);
+        let dead = tokio::task::spawn_blocking(move || native_hold::record::clear_dead(&socket)).await
+            .map_err(|_| Error::Refused("the runner could not look for the hold's processes"))??;
+        match dead {
+            native_hold::record::Dead::Waiting(reason) => Err(Error::NativeLeftovers(reason)),
+            native_hold::record::Dead::Cleared => {
+                tracing::info!(effect = %owner.binding.effect.id, "the agent's hold died and nothing of it is running, so it has exited");
+                Ok(())
+            }
+            native_hold::record::Dead::Unproved => Ok(()),
+        }
     }
 
     /// The hold has already proved the group empty. Wait without asking it

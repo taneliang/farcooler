@@ -321,7 +321,7 @@ impl Exec {
             }
             else if self.is_native_agent(binding) { self.native_ended(binding).await? }
             // A command build keeps no owner record: only one that never wrote its log provably never ran.
-            else if self.process_log(binding).try_exists()? { Some("its command may still be running, and the runner can't prove it ended") }
+            else if self.process_log(binding).try_exists()? { Some("its command may still be running, and the runner can't prove it ended".into()) }
             else { None };
         if let Some(running) = ended {
             return Err(refused(format!("{item_id} can't be resolved yet: {running}. Cancel it, or wait for it to end, then resolve again.")));

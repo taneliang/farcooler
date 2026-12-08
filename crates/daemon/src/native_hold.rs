@@ -20,6 +20,9 @@
 //! socket and exits with the agent's status. The socket is removed only after the group is empty, so a socket that
 //! is gone is a hold that finished its work.
 //!
+//! A hold that is killed leaves its socket behind. What it kept in [`record`] lets the runner look for what it left
+//! (ov-1734).
+//!
 //! A process that leaves the group (`setsid`, `setpgid`) is out of the hold's reach, and the hold never ends it. A
 //! landing gate's `stop` and `cont` do reach it ([`strays`], ov-1732): agents run their commands that way, and a gate
 //! gets no CPU while they run.
@@ -34,6 +37,7 @@
 //! Requests are answered one at a time, in the order their clients connected, so a `stop` asked before a `cont` is
 //! done before it even when its words arrive later (a landing gate tells and does not wait).
 
+pub(crate) mod record;
 mod strays;
 
 use std::collections::HashSet;
@@ -57,6 +61,8 @@ const FIXTURE_WAIT: Duration = Duration::from_secs(2);
 const FIXTURE_LOOK: Duration = Duration::from_millis(200);
 /// How often the hold learns its lineage while the agent runs. Only macOS learns: see [`Lineage`].
 const LEARN_EVERY: Duration = Duration::from_millis(100);
+/// How often a hold that need not learn looks, to keep its record of what left the group.
+const RECORD_EVERY: Duration = Duration::from_millis(500);
 const PAUSE_ACK: [u8; 1] = *b"1";
 
 /// `farcoolerd --native-hold <socket> -- <program> [args…]`, if that is how this process was started: run the hold
@@ -150,7 +156,7 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         Ok(listener) => listener,
         Err(error) => { eprintln!("{FLAG}: cannot listen on {}: {error}", socket.display()); return 125; }
     };
-    for extension in ["exit", "cleanup"] {
+    for extension in ["exit", "cleanup", "proc"] {
         let record = socket.with_extension(extension);
         if let Err(error) = std::fs::remove_file(&record) && error.kind() != std::io::ErrorKind::NotFound {
             eprintln!("{FLAG}: cannot clear {}: {error}", record.display());
@@ -171,7 +177,7 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         let _ = std::fs::remove_file(socket);
         return 125;
     };
-    let leader = match spawn(argv) {
+    let leader = match spawn(argv, socket) {
         Ok(pid) => pid,
         Err(error) => {
             eprintln!("{FLAG}: cannot start {}: {error}", argv[0]);
@@ -179,7 +185,10 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
             return 127;
         }
     };
-    lineage.look(leader);
+    // Written before anything is answered, so a launched agent always has a record.
+    let mut kept = record::Record::new(leader);
+    kept.write(socket);
+    if let Some(look) = lineage.look(leader) { kept.saw(socket, &look); }
     let held = Arc::new(Mutex::new(Held { leader: Leader(leader), reaped: None, lineage, gate_stop: false, strays: Default::default(),
         end_requested: false, reported_kill: false }));
     let socket: PathBuf = socket.to_path_buf();
@@ -203,13 +212,14 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
             }
             // Something that left the group is still alive. Keep the socket, so nobody takes its absence for an
             // ended agent, and look again.
+            if let Some(look) = lock(&held).lineage.look(leader) { kept.saw(&socket, &look); }
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
         #[cfg(target_os = "linux")]
         reap_orphans(leader);
-        if Lineage::LEARNS && learned.elapsed() >= LEARN_EVERY {
-            lock(&held).lineage.look(leader);
+        if learned.elapsed() >= if Lineage::LEARNS { LEARN_EVERY } else { RECORD_EVERY } {
+            if let Some(look) = lock(&held).lineage.look(leader) { kept.saw(&socket, &look); }
             learned = Instant::now();
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -319,6 +329,7 @@ fn finish(socket: &Path, code: i32, natural: bool, reply: Option<&UnixStream>) -
         eprintln!("{FLAG}: cannot save the agent's exit status: {error}");
     }
     let _ = std::fs::remove_file(socket);
+    let _ = std::fs::remove_file(socket.with_extension("proc"));
     if let Some(mut stream) = reply { let _ = stream.write_all(b"ended\n"); }
     std::process::exit(code)
 }
@@ -423,10 +434,13 @@ fn same_user(stream: &UnixStream) -> bool {
 }
 
 /// Start `argv` as the leader of a new process group, in the terminal's foreground.
-fn spawn(argv: &[String]) -> std::io::Result<i32> {
+fn spawn(argv: &[String], socket: &Path) -> std::io::Result<i32> {
     use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new(&argv[0]);
     command.args(&argv[1..]);
+    let mut holds = std::env::var_os(record::MARKER).map(|mut above| { above.push(":"); above }).unwrap_or_default();
+    holds.push(socket);
+    command.env(record::MARKER, holds);
     #[cfg(target_os = "macos")]
     command.env_remove(RELAYED);
     command.env_remove(BLIND);

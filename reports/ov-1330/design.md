@@ -63,6 +63,14 @@ prove nothing then (a command in a session of its own holds neither), so for a h
 Only an owner launched by an earlier engine (no hold) is still settled by observation: pane dead or gone, nothing on
 its tty. Neither path signals anything.
 
+Since ov-1734 the runner can still prove a *dead* hold's agent ended, by looking. Each hold writes `<socket>.proc`
+(its pid and start, the agent's group, and the descendants it last saw outside the group) and names its socket in the
+agent's environment. When the socket refuses connections and nothing in that record or carrying that name is alive,
+the runner removes the socket, so the hold reads as gone. Otherwise the refusal names the hold and what is left. A hold
+that wrote no record stays unproved. What can escape this look is a process that left the group, dropped the
+environment variable (or whose environment the kernel hides) and was never seen by the hold, or one a macOS system
+binary started in the last moments. Still nothing is signalled.
+
 ## What leaves the group: followed, never signalled (fix round 1)
 
 A process that leaves the agent's process group (`setsid`, or `setpgid` into a group of its own) is outside the

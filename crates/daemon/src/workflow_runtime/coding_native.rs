@@ -769,6 +769,8 @@ impl Exec {
             if owner.binding != *binding || owner.terminal != terminal(binding) || owner.tty.is_empty() {
                 return Err(Error::Refused("foreign interrupted native owner"));
             }
+            // Before the pane is captured, so a refusal here doesn't append to the log at every look.
+            self.forget_dead_hold(&owner).await?;
             let tmux = server(&self.root, binding);
             let life = tmux.pane_life(&owner.pane, owner.terminal).await
                 .map_err(|_| Error::Refused("native pane ownership unavailable"))?;
@@ -930,18 +932,27 @@ impl Exec {
 
     /// For the orchestrator's resolve (ov-1301): `None` when nothing of this native agent runs (its pane is gone or
     /// dead with nothing on its terminal, or it was never let out and its server is empty), else what still runs.
-    pub(super) async fn native_ended(&self, binding: &Binding) -> Result<Option<&'static str>> {
+    pub(super) async fn native_ended(&self, binding: &Binding) -> Result<Option<String>> {
         let Some(owner) = self.retained_native_owner(binding)? else {
-            return Ok((!self.native_server_empty(binding).await?).then_some("its agent's terminal is still open"));
+            return Ok((!self.native_server_empty(binding).await?).then(|| "its agent's terminal is still open".into()));
         };
         let life = server(&self.root, binding).pane_life(&owner.pane, owner.terminal).await
             .map_err(|_| Error::Refused("native pane ownership unavailable"))?;
-        if life == farcooler_tmux::PaneLife::Live { return Ok(Some("its agent is still running")); }
+        let socket = self.native_hold_socket(binding);
+        if life == farcooler_tmux::PaneLife::Live {
+            return Ok(Some(if owner.hold { format!("its agent is still running under {}", native_hold::record::name(&socket)) }
+                else { "its agent is still running".into() }));
+        }
         if owner.hold {
-            return Ok(self.native_hold_socket(binding).try_exists()?.then_some("its agent's hold has not confirmed exit"));
+            match self.forget_dead_hold(&owner).await {
+                Ok(()) => {}
+                Err(Error::NativeLeftovers(reason)) => return Ok(Some(reason.trim_end_matches('.').into())),
+                Err(error) => return Err(error),
+            }
+            return Ok(socket.try_exists()?.then(|| format!("{} has not confirmed exit", native_hold::record::name(&socket))));
         }
         let table = snapshot().await?;
-        Ok((!owner.processes(&table)?.is_empty()).then_some("processes are still running on its agent's terminal"))
+        Ok((!owner.processes(&table)?.is_empty()).then(|| "processes are still running on its agent's terminal".into()))
     }
 
 }
@@ -987,6 +998,10 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "coding_native_recovery_tests.rs"]
 mod recovery_tests;
+
+#[cfg(test)]
+#[path = "coding_native_dead_hold_tests.rs"]
+mod dead_hold_tests;
 
 #[cfg(test)]
 #[path = "coding_native_reboot_tests.rs"]
