@@ -17,7 +17,7 @@ export function Thread(props: { terminal: string; label: string }): ReactNode {
   const select = useCallback((state: Parameters<typeof threadRows>[0]) => threadRows(state, terminal), [terminal])
   const ids = useSelector(select, sameItems)
   const list = `thread:${terminal}`
-  const active = useSelector(state => state.ui.active[list] ?? -1)
+  const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const keyOf = useCallback((i: number) => ids[i], [ids])
   const row = useCallback((i: number, isActive: boolean) => <ThreadRow id={ids[i]} active={isActive} />, [ids])
   return (
@@ -31,8 +31,8 @@ export function Thread(props: { terminal: string; label: string }): ReactNode {
           row={row}
           estimate={44}
           anchor="bottom"
-          active={active}
-          onActive={index => actions.activate(list, index)}
+          activeKey={activeKey}
+          onActive={key => actions.activate(list, key)}
           onNearStart={() => void sync.older(topic)}
         />
       </div>

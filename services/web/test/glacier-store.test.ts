@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { Entity, Message } from '../src/client/glacier/protocol/messages'
+import { indexOfKey } from '../src/client/glacier/components/list/active'
 import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import { diff, PollingTransport } from '../src/client/glacier/protocol/polling'
 import { boardLines, boardTabs, threadRows } from '../src/client/glacier/select/board'
@@ -190,6 +191,74 @@ describe('Actions', () => {
     expect(await new Actions(store, runner).retry('1')).toBe(false)
     expect(store.read().server.ticket.byId.get('1')).not.toHaveProperty('pending')
     expect(store.read().ui.refused).toEqual([{ action: 'retry', error: 'the gate is busy' }])
+  })
+})
+
+describe('The keyboard row', () => {
+  // The list maps the stored key to an index each render, starting from
+  // where it was (VirtualList does exactly this with indexOfKey).
+  const at = (lines: readonly string[], key: string | null, hint: number) => indexOfKey(key, lines.length, i => lines[i], hint)
+
+  it('stays on its ticket when a ticket moves into a group above it, or is added or dropped there', () => {
+    const store = new Store()
+    store.apply({
+      group: { put: [group('needs', 'active', 0), group('progress', 'active', 1)] },
+      ticket: { put: [ticket('1', 'needs'), ticket('2', 'progress', 1, 0), ticket('3', 'progress', 1, 1)] },
+    })
+    const actions = new Actions(store, new MemoryRunner())
+    let lines = boardLines(store.read(), 'active')
+    actions.activate('board:active', lines[4])
+    expect(store.read().ui.active['board:active']).toBe('ticket:3')
+    let was = at(lines, 'ticket:3', -1)
+    expect(was).toBe(4)
+
+    // Ticket 2 moves up into Needs you: rows shift, the key doesn't.
+    store.apply({ ticket: { put: [ticket('2', 'needs', 2, 1)] } })
+    lines = boardLines(store.read(), 'active')
+    was = at(lines, store.read().ui.active['board:active'], was)
+    expect(lines[was]).toBe('ticket:3')
+
+    // A new ticket lands above it, then one above it is dropped.
+    store.apply({ ticket: { put: [ticket('4', 'needs', 1, -1)] } })
+    lines = boardLines(store.read(), 'active')
+    was = at(lines, store.read().ui.active['board:active'], was)
+    expect(lines[was]).toBe('ticket:3')
+    store.apply({ ticket: { drop: ['1', '4'] } })
+    lines = boardLines(store.read(), 'active')
+    was = at(lines, store.read().ui.active['board:active'], was)
+    expect(lines[was]).toBe('ticket:3')
+  })
+
+  it('stays on its row when history is paged in above it', async () => {
+    const runner = new MemoryRunner()
+    const thread = { kind: 'thread', terminal: 't' } as const
+    const row = (i: number): Entity<'row'> => ({ id: `r${i}`, v: 1, thread: 't', ord: i, kind: 'prose', text: '' })
+    runner.keepHistory(thread, 'row', Array.from({ length: 300 }, (_, i) => row(i)))
+    runner.push(thread, { row: { put: [row(300), row(301), row(302)] } })
+    const store = new Store()
+    const sync = new Sync(store, runner)
+    sync.want(thread)
+    await settle()
+    let ids = threadRows(store.read(), 't')
+    new Actions(store, runner).activate('thread:t', ids[1])
+    let was = at(ids, 'r301', -1)
+    expect(was).toBe(1)
+    await sync.older(thread)
+    ids = threadRows(store.read(), 't')
+    expect(ids.length).toBe(203)
+    was = at(ids, store.read().ui.active['thread:t'], was)
+    expect(was).toBe(201)
+    expect(ids[was]).toBe('r301')
+    sync.dispose()
+  })
+
+  it('falls back to the nearest row when its row is gone, and to none in an empty list', () => {
+    const lines = ['a', 'b', 'c']
+    expect(at(lines, 'gone', 1)).toBe(1)
+    expect(at(lines, 'gone', 7)).toBe(2)
+    expect(at(lines, 'gone', -1)).toBe(-1)
+    expect(at([], 'a', 0)).toBe(-1)
+    expect(at(lines, null, 1)).toBe(-1)
   })
 })
 

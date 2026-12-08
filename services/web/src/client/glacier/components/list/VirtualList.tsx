@@ -13,10 +13,13 @@
 /// - The keyboard: one tab stop. J / K (and the arrows, Home, End, Page Up,
 ///   Page Down) move the active row through all `count` rows, drawn or not;
 ///   the list scrolls to it and draws it, and `aria-activedescendant`
-///   names it. Enter opens it.
+///   names it. Enter opens it. The active row is held by its key
+///   (`activeKey`) and found again each render, so it stays on the same
+///   entity when rows are added, dropped or paged in above it.
 
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
+import { indexOfKey } from './active'
 import { Extent } from './extent'
 
 export interface VirtualListProps {
@@ -30,9 +33,9 @@ export interface VirtualListProps {
   /// A row's height until it is measured, when they don't.
   estimate?: number
   anchor?: 'top' | 'bottom'
-  /// The keyboard's row, or -1.
-  active: number
-  onActive(index: number): void
+  /// The keyboard's row, by its `keyOf` key, or null.
+  activeKey: string | null
+  onActive(key: string, index: number): void
   onOpen?(index: number): void
   /// The view is within a screen of the first row: page older rows in.
   onNearStart?(): void
@@ -55,7 +58,7 @@ const KEYS: Readonly<Record<string, (active: number, count: number, page: number
 })
 
 export function VirtualList(props: VirtualListProps): ReactNode {
-  const { count, keyOf, rowHeight, anchor = 'top', active, overscan = 400 } = props
+  const { count, keyOf, rowHeight, anchor = 'top', activeKey, overscan = 400 } = props
   const scroller = useRef<HTMLDivElement>(null)
   const extent = useMemo(() => new Extent(rowHeight ?? null, props.estimate ?? rowHeight ?? 40), [rowHeight, props.estimate])
   const [view, setView] = useState({ top: 0, height: 0 })
@@ -64,6 +67,10 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   const stuck = useRef(anchor === 'bottom')
   const first = useRef<{ key: string | null; count: number }>({ key: null, count: 0 })
   const placed = useRef(false)
+  /// Where the active row was last render: the first place to look for it,
+  /// and the fallback when its key has gone.
+  const lastActive = useRef(-1)
+  const active = indexOfKey(activeKey, count, keyOf, lastActive.current)
 
   // Rows added at the start since the last render (history paged in).
   let shift = 0
@@ -80,6 +87,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     const node = scroller.current
     if (!node) return
     first.current = { key: count ? keyOf(0) : null, count }
+    lastActive.current = active
     const height = node.clientHeight
     if (shift > 0 && !stuck.current) node.scrollTop += extent.offsetOf(shift)
     if (!placed.current && count > 0) {
@@ -145,7 +153,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     const top = extent.reveal(next, node.scrollTop, node.clientHeight)
     if (top !== node.scrollTop) node.scrollTop = top
     stuck.current = anchor === 'bottom' && next === count - 1
-    props.onActive(next)
+    props.onActive(keyOf(next), next)
   }
 
   const rows: ReactNode[] = []

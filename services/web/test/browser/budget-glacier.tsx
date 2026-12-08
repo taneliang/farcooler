@@ -40,7 +40,7 @@ function ContextBoard(props: { workspace: string; tab: string; age(ms: number): 
   return (
     <section className="g-screen"><div className="g-body">
       <VirtualList label="Tickets" idPrefix="g-board" count={lines.length} keyOf={keyOf} row={row} rowHeight={36}
-        active={state.ui.active[list] ?? -1} onActive={i => actions.activate(list, i)} />
+        activeKey={state.ui.active[list] ?? null} onActive={key => actions.activate(list, key)} />
     </div></section>
   )
 }
@@ -107,6 +107,16 @@ function render(): void {
       : <Board workspace={workspace} title="Board" label="Tickets" tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
     {threadOn && createPortal(<Thread terminal={terminal} label="Orchestrator" />, threadHost)}
   </>))
+}
+
+/// A new ticket at the top of the showing tab's first group, above every
+/// row: the keyboard's row must stay on its ticket (budget-check.mjs).
+;(window as unknown as { __insertTop(): void }).__insertTop = () => {
+  const first = (fixture.groups as Entity<'group'>[]).filter(g => g.tab === tab).sort((a, b) => a.order - b.order)[0]
+  const rank = Math.min(...[...tickets.values()].map(t => t.rank)) - 1
+  const ticket: Entity<'ticket'> = { ...tickets.values().next().value!, id: 'inserted', key: 'ov-inserted', v: 1, group: first.id, rank }
+  tickets.set(ticket.id, ticket)
+  runner.push(boardTopic, { ticket: { put: [ticket] } })
 }
 
 let edits = 0

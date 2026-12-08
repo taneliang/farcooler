@@ -175,6 +175,15 @@ if (client === 'glacier') {
     const row = id && document.getElementById(id)
     return { active: id, drawn: !!row, visible: !!row && row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1 }
   })
+  // A ticket pushed in above it: the keyboard's row stays on its ticket.
+  const activeTicket = () => page.evaluate(() => {
+    const id = document.querySelector('#board .v-list').getAttribute('aria-activedescendant')
+    return (id && document.getElementById(id)?.querySelector('[data-ticket]')?.dataset.ticket) || null
+  })
+  const before = await activeTicket()
+  await page.evaluate(() => { window.__insertTop() })
+  for (let i = 0; i < 2; i++) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))))
+  results.keyboard.kept = { before, after: await activeTicket() }
 }
 
 if (soak > 0) {
@@ -224,6 +233,10 @@ check('idle: bytes per minute', results.idle.bytesPerMinute, budget.idleBytesPer
 check('memory: JS heap after GC (MB)', results.memory.heapMB, budget.memory.heapMB)
 check('memory: DOM nodes', results.memory.domNodes, budget.memory.domNodes)
 if (results.keyboard) check('keyboard: End then K reaches an undrawn row and draws it', results.keyboard.drawn && results.keyboard.visible, true, results.keyboard.drawn && results.keyboard.visible)
+if (results.keyboard) {
+  const { before, after } = results.keyboard.kept
+  check(`keyboard: a ticket pushed in above keeps the row on its ticket (${before} -> ${after})`, after === before && before !== null, true, after === before && before !== null)
+}
 if (results.soak?.length > 1) {
   const growth = Math.round((results.soak.at(-1).heapMB - results.soak[0].heapMB) * 10) / 10
   check(`memory: heap growth over ${soak} s (MB, budget per 30 min)`, growth, budget.memory.growthMBPer30Min)

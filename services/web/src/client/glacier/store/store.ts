@@ -30,8 +30,10 @@ export type PaneMode = 'docked' | 'collapsed' | 'overlay' | 'takeover'
 
 /// What the screens share that isn't the runner's and isn't in the URL.
 export interface UiState {
-  /// The keyboard's row in each list, by list name: J and K move it.
-  readonly active: Readonly<Record<string, number>>
+  /// The keyboard's row in each list, by list name: the row's key (a line
+  /// or row id), never its index, so it stays on its entity when the list
+  /// changes around it. J and K move it.
+  readonly active: Readonly<Record<string, string>>
   readonly pane: PaneMode
   /// Writes that failed and were rolled back, newest last, for the toast:
   /// which action, and the runner's refusal for the core to word.

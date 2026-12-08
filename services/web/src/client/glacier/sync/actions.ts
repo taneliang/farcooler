@@ -34,11 +34,11 @@ export class Actions {
     return this.send({ action: 'retry', ticket }, shown)
   }
 
-  /// Move the keyboard's row in the list `list` to `index`.
-  activate(list: string, index: number): void {
+  /// Move the keyboard's row in the list `list` to the row keyed `key`.
+  activate(list: string, key: string): void {
     const active = this.store.read().ui.active
-    if (active[list] === index) return
-    this.store.ui({ active: { ...active, [list]: index } })
+    if (active[list] === key) return
+    this.store.ui({ active: { ...active, [list]: key } })
   }
 
   private async send(write: Write, shown: Changes): Promise<boolean> {

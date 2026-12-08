@@ -33,7 +33,7 @@ export function Board(props: BoardProps): ReactNode {
   const select = useCallback((state: Parameters<typeof boardLines>[0]) => boardLines(state, tab), [tab])
   const lines = useSelector(select, sameItems)
   const list = `board:${tab}`
-  const active = useSelector(state => state.ui.active[list] ?? -1)
+  const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const opening = useSelector(state => state.topics[`board:${workspace}`]?.status !== 'live')
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = useCallback(
@@ -60,8 +60,8 @@ export function Board(props: BoardProps): ReactNode {
           keyOf={keyOf}
           row={row}
           rowHeight={ROW_HEIGHT}
-          active={active}
-          onActive={index => actions.activate(list, index)}
+          activeKey={activeKey}
+          onActive={key => actions.activate(list, key)}
           onOpen={index => {
             const line = lines[index]
             if (line.startsWith('ticket:')) props.onOpen(line.slice('ticket:'.length))
