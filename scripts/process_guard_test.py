@@ -15,6 +15,7 @@ import unittest
 import process_guard
 
 SCRIPTS = Path(__file__).resolve().parent
+START_SECONDS = 60
 
 
 def load(name):
@@ -89,8 +90,12 @@ class ProcessGuardTests(unittest.TestCase):
                                              stdout=log, stderr=subprocess.STDOUT)
                 pids = []
                 try:
-                    self.assertTrue(until(lambda: (root / 'leaf').exists() and (root / 'leaf').read_text()),
-                                    'test never started')
+                    # Four Pythons start first; a landing gate's load can hold
+                    # that past 5 s (ov-1725). A dead owner ends the wait.
+                    started = lambda: (root / 'leaf').exists() and (root / 'leaf').read_text()
+                    until(lambda: started() or owner.poll() is not None, START_SECONDS)
+                    self.assertTrue(started(), f'test never started (owner exit {owner.poll()}): '
+                                               + (root / 'owner.log').read_text())
                     pids = [int((root / name).read_text()) for name in ('runner', 'leaf')]
                     if killed == 'runner':
                         os.kill(pids[0], signal.SIGKILL)
