@@ -836,7 +836,13 @@ chmod +x "$root/bin/wasm-bindgen"
     def test_a_build_that_failed_or_never_ran_does_not_leave_the_lints_waiting(self):
         self.assertIn("start lint", self._ordered_run(fail="wasm"), "the fixture after it never ran")
         self.assertIn("start lint", self._ordered_run(fail="archive"))
-        self.assertNotIn("start lint", self._ordered_run(fail="archive", fail_fast=True))
+        record = policy.record_timing
+        def slow(logdir, job, step, *rest):
+            if step.name == "archive":
+                time.sleep(0.5)  # the failed step's own bookkeeping, while the web builds end
+            record(logdir, job, step, *rest)
+        with patch.object(policy, "record_timing", slow):
+            self.assertNotIn("start lint", self._ordered_run(fail="archive", fail_fast=True))
 
     def test_the_web_builds_in_the_gates_target_reuse_the_archive_build(self):
         """ov-1744: read from ci.yml, so a changed web command fails here rather than rebuilding."""

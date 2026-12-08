@@ -1550,8 +1550,6 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             at_job_temp(s, ctx.get("runner.temp"), tmp), repo, env, logdir, tmp,
             getattr(args, "fail_fast", False), quick=quick, landing=getattr(args, "landing", False))
         rows.append((j, s.label(), result, f"{secs:.0f}", counts))
-        if s.done:
-            s.done.set()
         if getattr(args, "landing", False):
             landing_policy.record_timing(logdir, j, s, result, started, time.monotonic())
         if not ok:
@@ -1560,6 +1558,10 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             failed = True
             if stop_event:
                 stop_event.set()
+        # Only now: under fail-fast, a step this releases must already see the stop.
+        if s.done:
+            s.done.set()
+        if not ok:
             if log is None:
                 print(f"  FAILED before it ran: {output}")
             else:
