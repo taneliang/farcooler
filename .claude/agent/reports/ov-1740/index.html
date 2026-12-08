@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calm UI directions</title>
+<style>
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-strong: 600;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --r-pill: 999px;
+  --dur-1: 90ms;
+  --dur-2: 150ms;
+  --dur-3: 220ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --label-tracking: 0;
+  --label-case: none;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-body: 13px;
+  --fs-mono: 12px;
+  --fs-lg: 15px;
+  --fs-title: 20px;
+  --lh-body: 20px;
+  --row-h: 28px;
+  --row-h-list: 36px;
+  --control-h: 28px;
+  --control-h-sm: 24px;
+  --page-head-h: 44px;
+  --titlebar-h: 40px;
+  --sidebar-w: 224px;
+  --orch-w: 400px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 12px;
+  --win-radius: 10px;
+}
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #ECEEF1;
+  --bg-panel: #FFFFFF;
+  --bg-raised: #FFFFFF;
+  --bg-inset: #F5F6F8;
+  --bg-hover: rgb(20 30 50 / .055);
+  --bg-selected: rgb(20 30 50 / .085);
+  --border: #E2E5E9;
+  --border-strong: #CDD1D7;
+  --text: #15181D;
+  --text-muted: #535A66;
+  --text-faint: #767D89;
+  --accent: #0E7680;
+  --accent-hover: #0A6169;
+  --accent-text: #0B6B74;
+  --accent-soft: #E0F0F1;
+  --on-accent: #FFFFFF;
+  --ok: #1F8A55;
+  --ok-text: #16703F;
+  --ok-soft: #E1F2E8;
+  --warn: #C27A0E;
+  --warn-text: #8A5000;
+  --warn-soft: #FBEED8;
+  --warn-edge: #EBD1A4;
+  --danger: #C4372C;
+  --focus: #0E7680;
+  --scrim: rgb(15 20 30 / .28);
+  --bubble-me: #EDF0F3;
+  --bubble-me-text: #15181D;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --titlebar-bg: #ECEEF1;
+  --titlebar-rule: transparent;
+  --orch-bg: #FFFFFF;
+  --shadow-1: 0 1px 2px rgb(16 24 40 / .05);
+  --shadow-2: 0 4px 12px rgb(16 24 40 / .08), 0 1px 3px rgb(16 24 40 / .06);
+  --shadow-3: 0 16px 48px rgb(16 24 40 / .16), 0 2px 6px rgb(16 24 40 / .08);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  --bg-app: #0C0E11;
+  --bg-panel: #15181C;
+  --bg-raised: #1B1F24;
+  --bg-inset: #111418;
+  --bg-hover: rgb(220 230 245 / .06);
+  --bg-selected: rgb(220 230 245 / .095);
+  --border: #23282E;
+  --border-strong: #323840;
+  --text: #E4E7EB;
+  --text-muted: #A0A7B2;
+  --text-faint: #737A86;
+  --accent: #3AB3BC;
+  --accent-hover: #5CC6CE;
+  --accent-text: #5CC6CE;
+  --accent-soft: rgb(58 179 188 / .14);
+  --on-accent: #04282B;
+  --ok: #3DBE7C;
+  --ok-text: #62D497;
+  --ok-soft: rgb(61 190 124 / .13);
+  --warn: #E2A33E;
+  --warn-text: #EDB55A;
+  --warn-soft: rgb(226 163 62 / .14);
+  --warn-edge: rgb(226 163 62 / .35);
+  --danger: #F0786B;
+  --focus: #5CC6CE;
+  --scrim: rgb(0 0 0 / .5);
+  --bubble-me: #232830;
+  --bubble-me-text: #E4E7EB;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --titlebar-bg: #0C0E11;
+  --titlebar-rule: transparent;
+  --orch-bg: #15181C;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .03);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .04);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0C0E11;
+  --bg-panel: #15181C;
+  --bg-raised: #1B1F24;
+  --bg-inset: #111418;
+  --bg-hover: rgb(220 230 245 / .06);
+  --bg-selected: rgb(220 230 245 / .095);
+  --border: #23282E;
+  --border-strong: #323840;
+  --text: #E4E7EB;
+  --text-muted: #A0A7B2;
+  --text-faint: #737A86;
+  --accent: #3AB3BC;
+  --accent-hover: #5CC6CE;
+  --accent-text: #5CC6CE;
+  --accent-soft: rgb(58 179 188 / .14);
+  --on-accent: #04282B;
+  --ok: #3DBE7C;
+  --ok-text: #62D497;
+  --ok-soft: rgb(61 190 124 / .13);
+  --warn: #E2A33E;
+  --warn-text: #EDB55A;
+  --warn-soft: rgb(226 163 62 / .14);
+  --warn-edge: rgb(226 163 62 / .35);
+  --danger: #F0786B;
+  --focus: #5CC6CE;
+  --scrim: rgb(0 0 0 / .5);
+  --bubble-me: #232830;
+  --bubble-me-text: #E4E7EB;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --titlebar-bg: #0C0E11;
+  --titlebar-rule: transparent;
+  --orch-bg: #15181C;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .03);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .04);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg-app); color: var(--text); font: 14px/1.55 var(--font-ui); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent-text); }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 24px 16px 64px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 20px; }
+.top h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+.top .eyebrow { display: block; color: var(--text-faint); font-size: 12px; font-weight: 500; letter-spacing: .04em; }
+.top .spacer { flex: 1; }
+.toggle { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); }
+.toggle button, .tool { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font: 500 13px var(--font-ui); cursor: pointer; }
+.toggle button[aria-pressed="true"] { background: var(--bg-raised); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.tool { border: 1px solid var(--border); background: var(--bg-raised); }
+.tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
+.lede { max-width: 72ch; color: var(--text-muted); margin: 0 0 20px; }
+.stage { position: relative; width: 100%; }
+.stage > .win { transform-origin: top left; position: absolute; left: 0; top: 0; }
+.cols { display: grid; grid-template-columns: 410px minmax(0, 1fr); gap: 32px; margin-top: 32px; align-items: start; }
+.cols .stage.phone { width: 390px; }
+h2 { font-size: 15px; margin: 28px 0 10px; }
+h2:first-child { margin-top: 0; }
+.spec p, .spec li { color: var(--text-muted); }
+.spec ul { padding-left: 18px; margin: 6px 0; }
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sw div { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.sw i { width: 28px; height: 28px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(127 127 127 / .3); }
+.sw span { display: grid; min-width: 0; }
+.sw code { color: var(--text-faint); font: 11px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scale { display: grid; gap: 6px; }
+.scale div { display: flex; align-items: baseline; gap: 12px; }
+.scale code, .spec code { color: var(--text-faint); font: 11.5px var(--font-mono); }
+.bars { display: flex; align-items: end; gap: 10px; }
+.bars span { display: grid; gap: 4px; justify-items: center; font: 11px var(--font-mono); color: var(--text-faint); }
+.bars i { display: block; background: var(--accent-soft); border: 1px solid var(--accent); }
+.radii { display: flex; gap: 12px; }
+.radii i { width: 44px; height: 44px; border: 1.5px solid var(--border-strong); background: var(--bg-raised); display: block; }
+.elev { display: flex; gap: 16px; }
+.elev i { width: 90px; height: 56px; background: var(--bg-raised); border-radius: 8px; display: grid; place-items: center; font: 11px var(--font-mono); color: var(--text-faint); font-style: normal; }
+.verdict { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); }
+.verdict.rec { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.nav { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13px; }
+html.embed body { background: transparent; overflow: hidden; }
+html.embed .wrap > :not(.stage.desk) { display: none !important; }
+html.embed .wrap { padding: 0; max-width: none; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .cols .stage.phone { width: 100%; max-width: 390px; } }
+
+.cards { display: grid; gap: 24px; }
+.card { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 24px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-panel); }
+.card.rec { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.shot { display: block; position: relative; aspect-ratio: 1280 / 800; border-radius: 8px; overflow: hidden; background: var(--bg-inset); }
+.shot iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.card h2 { margin: 4px 0 2px; font-size: 18px; }
+.card h2 a { color: var(--text); text-decoration: none; }
+.card .tag { margin: 0 0 8px; color: var(--accent-text); font-weight: 500; }
+.card p { color: var(--text-muted); }
+.pill { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; vertical-align: middle; color: var(--on-accent); background: var(--accent); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 12px 0 0; font-size: 13px; }
+dt { color: var(--text-faint); } dd { margin: 0; }
+.ask { padding: 14px 16px; border-radius: 10px; background: var(--bg-raised); border: 1px solid var(--border); margin-bottom: 24px; max-width: 80ch; }
+.ask b { color: var(--text); }
+@media (max-width: 860px) { .card { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<script>
+(function () {
+  var root = document.documentElement, KEY = 'ov1740-theme';
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme');
+  if (!t) { try { t = localStorage.getItem(KEY); } catch (e) {} }
+  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  function frames() { return Array.prototype.slice.call(document.querySelectorAll('iframe')); }
+  function set(x, save) {
+    root.dataset.theme = x;
+    document.querySelectorAll('[data-set-theme]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.setTheme === x)); });
+    frames().forEach(function (f) { try { f.contentWindow.postMessage({ ov1740theme: x }, '*'); } catch (e) {} });
+    if (save) { try { localStorage.setItem(KEY, x); } catch (e) {} }
+    document.dispatchEvent(new CustomEvent('themechange'));
+  }
+  window.ov1740Theme = function () { return root.dataset.theme; };
+  set(t, false);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-set-theme]');
+    if (b) set(b.dataset.setTheme, true);
+  });
+  addEventListener('message', function (e) { if (e.data && e.data.ov1740theme) set(e.data.ov1740theme, false); });
+  addEventListener('load', function () { set(root.dataset.theme, false); });
+})();
+</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div><span class="eyebrow">ov-1740 · Far Cooler</span><h1>A calm design system: three directions</h1></div>
+    <span class="spacer"></span>
+    <div class="toggle" role="group" aria-label="Theme"><button data-set-theme="light">Light</button><button data-set-theme="dark">Dark</button></div>
+  </div>
+  <div class="ask">
+    <p style="margin:0 0 6px"><b>Owner decision:</b> pick a direction for the shell and the orchestrator pane. I recommend <b>A · Glacier</b>.</p>
+    <p style="margin:0;color:var(--text-muted)">Each page is the same window (title bar, sidebar, board, orchestrator pane with a question and a landing) drawn with that direction's tokens, at 1280 × 800 and at phone width, light and dark. Open one and press <kbd>⌘K</kbd> / <kbd>Ctrl K</kbd> for the command palette. These are static mockups, not the running app. The audit, recommended tokens, components, keyboard map, flows, Electron notes and build plan are in <code>README.md</code> beside this page; components are drawn in <a href="components.html">components.html</a>.</p>
+  </div>
+  <div class="cards">
+    <article class="card rec">
+      <a class="shot" href="a-glacier.html" aria-label="Open direction A, Glacier"><iframe src="a-glacier.html?embed" title="Glacier preview" loading="lazy" tabindex="-1"></iframe></a>
+      <div class="card-text">
+        <h2><a href="a-glacier.html">A · Glacier</a> <span class="pill">Recommended</span></h2>
+        <p class="tag">A quiet instrument panel</p>
+        <p>Cool neutral greys with one glacier-teal accent that only marks the next action and live work. The page and the orchestrator sit on two raised panels inset from the window, so the chrome recedes and the work is what you see. 13 px text, 28 px rows: dense, but never cramped.</p>
+        <dl><dt>Body</dt><dd>13 / 20 px</dd><dt>Rows</dt><dd>28 (lists 36) px</dd><dt>Board rows at 800 px</dt><dd>17</dd><dt>Radius</dt><dd>4 · 6 · 8 · 12</dd><dt>Accent</dt><dd>Glacier teal</dd></dl>
+      </div>
+    </article>
+    <article class="card">
+      <a class="shot" href="b-paper.html" aria-label="Open direction B, Paper"><iframe src="b-paper.html?embed" title="Paper preview" loading="lazy" tabindex="-1"></iframe></a>
+      <div class="card-text">
+        <h2><a href="b-paper.html">B · Paper</a></h2>
+        <p class="tag">A warm desk</p>
+        <p>Grows out of today&#x27;s warm canvas: off-white paper, ink-blue accent, small uppercase labels and flush panes divided by rules, like a well-set document. 14 px text and 32 px rows give the most room to read, at the cost of fewer rows on screen.</p>
+        <dl><dt>Body</dt><dd>14 / 21 px</dd><dt>Rows</dt><dd>32 (lists 40) px</dd><dt>Board rows at 800 px</dt><dd>14</dd><dt>Radius</dt><dd>5 · 8 · 10 · 14</dd><dt>Accent</dt><dd>Ink blue</dd></dl>
+      </div>
+    </article>
+    <article class="card">
+      <a class="shot" href="c-console.html" aria-label="Open direction C, Console"><iframe src="c-console.html?embed" title="Console preview" loading="lazy" tabindex="-1"></iframe></a>
+      <div class="card-text">
+        <h2><a href="c-console.html">C · Console</a></h2>
+        <p class="tag">A tiled workbench</p>
+        <p>Editor-like tiling: flat surfaces split by single lines, a tab strip that puts each agent one key away inside the pane, a status bar for the runner and the fleet, and monospace for ids, branches and times. Dark-first, with an ember accent. The densest and most keyboard-forward option.</p>
+        <dl><dt>Body</dt><dd>12.5 / 18 px</dd><dt>Rows</dt><dd>24 (lists 30) px</dd><dt>Board rows at 800 px</dt><dd>21</dd><dt>Radius</dt><dd>3 · 4 · 5 · 8</dd><dt>Accent</dt><dd>Ember</dd></dl>
+      </div>
+    </article></div>
+  <div class="nav"><a href="components.html">Recommended tokens and components</a><span style="color:var(--text-faint)">Built by src/build.py · no network, system fonts, own icons</span></div>
+</div>
+</body>
+</html>

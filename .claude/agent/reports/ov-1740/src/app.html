@@ -1,0 +1,165 @@
+<div class="win" id="win">
+  <header class="titlebar">
+    <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+    <button class="icon-btn" aria-label="Hide sidebar" title="Hide sidebar  ⌘\">[[side]]</button>
+    <div class="crumbs">
+      <button class="ws-switch" title="Switch workspace  ⌘O"><span class="ws-mark">B</span>Billing[[chev]]</button>
+      <span class="crumb-sep">/</span><span class="crumb-here">Board</span>
+    </div>
+    <button class="search-trigger" data-open-palette>[[search]]<span>Search or run a command</span><kbd>⌘K</kbd></button>
+    <div class="titlebar-end">
+      <span class="runner-chip" title="Connected directly to studio"><i class="dot ok"></i>studio</span>
+      <button class="icon-btn" aria-label="Hide orchestrator" title="Hide orchestrator  ⌘J">[[pane]]</button>
+    </div>
+  </header>
+
+  <div class="frame">
+    <nav class="sidebar" aria-label="Workspace">
+      <div class="sb-group">
+        <a class="sb-item" href="#">[[inbox]]<span class="sb-label">Needs you</span><span class="count attention">2</span></a>
+        <a class="sb-item" href="#" aria-current="page">[[board]]<span class="sb-label">Board</span><kbd class="sb-key">G B</kbd></a>
+        <a class="sb-item" href="#">[[plan]]<span class="sb-label">Plan</span><kbd class="sb-key">G P</kbd></a>
+        <a class="sb-item" href="#">[[term]]<span class="sb-label">Terminals</span><kbd class="sb-key">G T</kbd></a>
+      </div>
+      <div class="sb-heading"><span>Agents</span><button class="icon-btn sm" aria-label="Start work" title="Start work  S">[[plus]]</button></div>
+      <div class="sb-group">
+        <a class="sb-item" href="#"><i class="dot orch"></i><span class="sb-label">Orchestrator</span><span class="sb-meta">talking</span></a>
+        <a class="sb-item" href="#"><i class="dot working"></i><span class="sb-label">Builder</span><span class="sb-meta mono">bil-7</span></a>
+        <a class="sb-item" href="#"><i class="dot waiting"></i><span class="sb-label">Reviewer</span><span class="sb-meta mono">bil-6</span></a>
+        <a class="sb-item" href="#"><i class="dot idle"></i><span class="sb-label">Tester</span><span class="sb-meta">idle</span></a>
+      </div>
+      <div class="sb-heading"><span>Tools</span></div>
+      <div class="sb-group">
+        <a class="sb-item" href="#">[[runs]]<span class="sb-label">Workflow runs</span></a>
+        <a class="sb-item" href="#">[[cmd]]<span class="sb-label">Commands</span></a>
+      </div>
+      <div class="sb-foot">
+        <span class="avatar">OW</span><span class="sb-label">owner@example.com</span>
+        <button class="icon-btn sm" aria-label="Settings">[[gear]]</button>
+      </div>
+    </nav>
+
+    <main class="page">
+      <div class="page-head">
+        <h1>Board</h1>
+        <div class="seg" role="tablist" aria-label="Filter">
+          <button role="tab" aria-selected="true">Active</button>
+          <button role="tab" aria-selected="false">Backlog</button>
+          <button role="tab" aria-selected="false">Landed</button>
+        </div>
+        <span class="head-spacer"></span>
+        <button class="btn">[[plus]]New ticket<kbd>C</kbd></button>
+        <button class="btn primary">Start work<kbd>S</kbd></button>
+      </div>
+      <div class="list" role="list">
+        <div class="group-head">[[chev]]<i class="dot waiting"></i>Needs you<span class="group-count">2</span></div>
+        <a class="row focused" href="#" role="listitem"><span class="row-id">bil-6</span><span class="row-title">Credit notes on refunded invoices</span><span class="badge attention">Question</span><span class="row-agent"><i class="dot waiting"></i>Reviewer</span><span class="row-time">2m</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-9</span><span class="row-title">Run the invoice tests on the staging runner?</span><span class="badge attention">Asks to run</span><span class="row-agent"><i class="dot waiting"></i>Tester</span><span class="row-time">6m</span></a>
+        <div class="group-head">[[chev]]<i class="dot working"></i>Building<span class="group-count">2</span></div>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-7</span><span class="row-title">Invoice PDF export</span><span class="badge accent">Building</span><span class="row-agent"><i class="dot working"></i>Builder</span><span class="row-time">4m</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-8</span><span class="row-title">Currency rounding in line totals</span><span class="badge">Queued</span><span class="row-agent"><i class="dot idle"></i>—</span><span class="row-time">12m</span></a>
+        <div class="group-head">[[chev]]<i class="dot ok"></i>Landed today<span class="group-count">3</span></div>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-5</span><span class="row-title">Invoice numbering per account</span><span class="badge ok">Landed</span><span class="row-agent">[[branch]]main</span><span class="row-time">8m</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-4</span><span class="row-title">Tax lines show their rate</span><span class="badge ok">Landed</span><span class="row-agent">[[branch]]main</span><span class="row-time">1h</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-3</span><span class="row-title">Due dates follow the account's terms</span><span class="badge ok">Landed</span><span class="row-agent">[[branch]]main</span><span class="row-time">3h</span></a>
+      </div>
+    </main>
+
+    <aside class="orch" aria-label="Orchestrator">
+      <div class="orch-tabs" role="tablist" aria-label="Agents">
+        <button role="tab" aria-selected="true"><i class="dot orch"></i>Orchestrator</button>
+        <button role="tab" aria-selected="false"><i class="dot working"></i>Builder</button>
+        <button role="tab" aria-selected="false"><i class="dot waiting"></i>Reviewer</button>
+      </div>
+      <div class="orch-head">
+        <span class="orch-title">[[orch]]Orchestrator</span>
+        <span class="badge accent live"><i class="dot working"></i>Working</span>
+        <span class="head-spacer"></span>
+        <div class="seg small" role="tablist" aria-label="View">
+          <button role="tab" aria-selected="true">Chat</button>
+          <button role="tab" aria-selected="false">Terminal</button>
+        </div>
+        <button class="icon-btn sm" aria-label="More">[[dots]]</button>
+      </div>
+
+      <div class="agents-strip" aria-label="What agents are doing">
+        <div class="strip-row"><i class="dot working"></i><b>Builder</b><span class="strip-what">writing the PDF renderer</span><span class="mono strip-id">bil-7</span><span class="strip-time">4m</span></div>
+        <div class="strip-row"><i class="dot waiting"></i><b>Reviewer</b><span class="strip-what">waiting on your answer</span><span class="mono strip-id">bil-6</span><span class="strip-time">2m</span></div>
+        <div class="strip-row"><i class="dot idle"></i><b>Tester</b><span class="strip-what">idle</span><span class="mono strip-id"></span><span class="strip-time"></span></div>
+      </div>
+
+      <div class="thread" role="log" aria-label="Conversation">
+        <div class="day">Today</div>
+        <div class="msg me"><p>Start the invoice PDF export. CSV can wait until next week.</p></div>
+        <div class="msg them">
+          <p>Queued <span class="ref">bil-7 Invoice PDF export</span> and gave it to Builder in a fresh worktree. CSV is on the backlog as <span class="ref">bil-10</span>.</p>
+        </div>
+        <div class="card event">
+          <div class="card-head">[[agent]]<b>Builder</b> started <span class="ref">bil-7</span><span class="card-time">4m</span></div>
+          <div class="progress"><span style="width:38%"></span></div>
+          <div class="card-sub mono">[[branch]]bil-7-pdf-export · 3 of 8 steps</div>
+        </div>
+        <div class="card question" tabindex="0">
+          <div class="card-head">[[q]]<b>Reviewer</b> asks about <span class="ref">bil-6</span><span class="card-time">2m</span></div>
+          <p class="card-body">Should a credit note keep the original invoice number with a suffix, or get its own sequence?</p>
+          <div class="choices">
+            <button class="choice"><kbd>1</kbd>Suffix, like INV-204-C1</button>
+            <button class="choice"><kbd>2</kbd>Own sequence, CN-001</button>
+            <button class="choice ghost"><kbd>R</kbd>Reply…</button>
+          </div>
+        </div>
+        <div class="card landing">
+          <div class="card-head">[[land]]<b>Landed</b> <span class="ref">bil-5 Invoice numbering per account</span><span class="card-time">8m</span></div>
+          <div class="card-sub">on main · 3 commits · <span class="pos">+142</span> <span class="neg">−37</span> · checks passed</div>
+          <div class="card-actions"><button class="btn sm">[[diff]]View changes</button><button class="btn sm ghost">Open ticket</button></div>
+        </div>
+        <div class="msg them typing"><span></span><span></span><span></span></div>
+      </div>
+
+      <form class="composer" onsubmit="return false">
+        <div class="composer-box">
+          <textarea rows="2" placeholder="Ask the orchestrator, or @ a ticket…" aria-label="Message the orchestrator"></textarea>
+          <div class="composer-bar">
+            <button type="button" class="icon-btn sm" aria-label="Mention a ticket">[[at]]</button>
+            <button type="button" class="icon-btn sm" aria-label="Attach a file">[[attach]]</button>
+            <span class="composer-hint">↵ send · ⇧↵ new line</span>
+            <button type="submit" class="send" aria-label="Send">[[send]]</button>
+          </div>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <footer class="statusbar">
+    <span><i class="dot ok"></i>studio · direct</span>
+    <span>[[branch]]main</span>
+    <span class="head-spacer"></span>
+    <span><i class="dot working"></i>1 building</span>
+    <span><i class="dot waiting"></i>2 need you</span>
+    <span>⌘K</span>
+  </footer>
+
+  <nav class="phonebar" aria-label="Sections">
+    <a href="#">[[inbox]]<span>Needs you</span><span class="count attention">2</span></a>
+    <a href="#">[[board]]<span>Board</span></a>
+    <a href="#" aria-current="page">[[orch]]<span>Orchestrator</span></a>
+    <a href="#">[[agent]]<span>Agents</span></a>
+  </nav>
+
+  <div class="toast" role="status">[[land]]<span><b>bil-5</b> landed on main</span><button class="btn sm ghost">View</button></div>
+
+  <div class="scrim" data-close-palette>
+    <div class="palette" role="dialog" aria-label="Command palette" onclick="event.stopPropagation()">
+      <div class="palette-input">[[search]]<input value="ans" aria-label="Search" /><kbd>esc</kbd></div>
+      <div class="palette-list">
+        <div class="palette-group">Needs you</div>
+        <div class="palette-item active">[[q]]<span><b>Ans</b>wer Reviewer on bil-6</span><kbd>↵</kbd></div>
+        <div class="palette-item">[[q]]<span><b>Ans</b>wer Tester on bil-9</span></div>
+        <div class="palette-group">Commands</div>
+        <div class="palette-item">[[orch]]<span>Ask the orchestrator…</span><kbd>⌘J</kbd></div>
+        <div class="palette-item">[[plus]]<span>Start work</span><kbd>S</kbd></div>
+        <div class="palette-item">[[board]]<span>Go to Board</span><kbd>G B</kbd></div>
+      </div>
+    </div>
+  </div>
+</div>

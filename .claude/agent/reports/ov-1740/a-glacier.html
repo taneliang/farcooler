@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A · Glacier direction</title>
+<style>
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-strong: 600;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --r-pill: 999px;
+  --dur-1: 90ms;
+  --dur-2: 150ms;
+  --dur-3: 220ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --label-tracking: 0;
+  --label-case: none;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-body: 13px;
+  --fs-mono: 12px;
+  --fs-lg: 15px;
+  --fs-title: 20px;
+  --lh-body: 20px;
+  --row-h: 28px;
+  --row-h-list: 36px;
+  --control-h: 28px;
+  --control-h-sm: 24px;
+  --page-head-h: 44px;
+  --titlebar-h: 40px;
+  --sidebar-w: 224px;
+  --orch-w: 400px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 12px;
+  --win-radius: 10px;
+}
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #ECEEF1;
+  --bg-panel: #FFFFFF;
+  --bg-raised: #FFFFFF;
+  --bg-inset: #F5F6F8;
+  --bg-hover: rgb(20 30 50 / .055);
+  --bg-selected: rgb(20 30 50 / .085);
+  --border: #E2E5E9;
+  --border-strong: #CDD1D7;
+  --text: #15181D;
+  --text-muted: #535A66;
+  --text-faint: #767D89;
+  --accent: #0E7680;
+  --accent-hover: #0A6169;
+  --accent-text: #0B6B74;
+  --accent-soft: #E0F0F1;
+  --on-accent: #FFFFFF;
+  --ok: #1F8A55;
+  --ok-text: #16703F;
+  --ok-soft: #E1F2E8;
+  --warn: #C27A0E;
+  --warn-text: #8A5000;
+  --warn-soft: #FBEED8;
+  --warn-edge: #EBD1A4;
+  --danger: #C4372C;
+  --focus: #0E7680;
+  --scrim: rgb(15 20 30 / .28);
+  --bubble-me: #EDF0F3;
+  --bubble-me-text: #15181D;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --titlebar-bg: #ECEEF1;
+  --titlebar-rule: transparent;
+  --orch-bg: #FFFFFF;
+  --shadow-1: 0 1px 2px rgb(16 24 40 / .05);
+  --shadow-2: 0 4px 12px rgb(16 24 40 / .08), 0 1px 3px rgb(16 24 40 / .06);
+  --shadow-3: 0 16px 48px rgb(16 24 40 / .16), 0 2px 6px rgb(16 24 40 / .08);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  --bg-app: #0C0E11;
+  --bg-panel: #15181C;
+  --bg-raised: #1B1F24;
+  --bg-inset: #111418;
+  --bg-hover: rgb(220 230 245 / .06);
+  --bg-selected: rgb(220 230 245 / .095);
+  --border: #23282E;
+  --border-strong: #323840;
+  --text: #E4E7EB;
+  --text-muted: #A0A7B2;
+  --text-faint: #737A86;
+  --accent: #3AB3BC;
+  --accent-hover: #5CC6CE;
+  --accent-text: #5CC6CE;
+  --accent-soft: rgb(58 179 188 / .14);
+  --on-accent: #04282B;
+  --ok: #3DBE7C;
+  --ok-text: #62D497;
+  --ok-soft: rgb(61 190 124 / .13);
+  --warn: #E2A33E;
+  --warn-text: #EDB55A;
+  --warn-soft: rgb(226 163 62 / .14);
+  --warn-edge: rgb(226 163 62 / .35);
+  --danger: #F0786B;
+  --focus: #5CC6CE;
+  --scrim: rgb(0 0 0 / .5);
+  --bubble-me: #232830;
+  --bubble-me-text: #E4E7EB;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --titlebar-bg: #0C0E11;
+  --titlebar-rule: transparent;
+  --orch-bg: #15181C;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .03);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .04);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0C0E11;
+  --bg-panel: #15181C;
+  --bg-raised: #1B1F24;
+  --bg-inset: #111418;
+  --bg-hover: rgb(220 230 245 / .06);
+  --bg-selected: rgb(220 230 245 / .095);
+  --border: #23282E;
+  --border-strong: #323840;
+  --text: #E4E7EB;
+  --text-muted: #A0A7B2;
+  --text-faint: #737A86;
+  --accent: #3AB3BC;
+  --accent-hover: #5CC6CE;
+  --accent-text: #5CC6CE;
+  --accent-soft: rgb(58 179 188 / .14);
+  --on-accent: #04282B;
+  --ok: #3DBE7C;
+  --ok-text: #62D497;
+  --ok-soft: rgb(61 190 124 / .13);
+  --warn: #E2A33E;
+  --warn-text: #EDB55A;
+  --warn-soft: rgb(226 163 62 / .14);
+  --warn-edge: rgb(226 163 62 / .35);
+  --danger: #F0786B;
+  --focus: #5CC6CE;
+  --scrim: rgb(0 0 0 / .5);
+  --bubble-me: #232830;
+  --bubble-me-text: #E4E7EB;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --titlebar-bg: #0C0E11;
+  --titlebar-rule: transparent;
+  --orch-bg: #15181C;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .03);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .04);
+}
+/* Components shared by all three directions. Every value here is a token; each
+   direction's sheet sets the tokens and moves a few layout pieces. */
+
+.win, .win * { box-sizing: border-box; }
+.win {
+  position: relative; width: 1280px; height: 800px; overflow: hidden;
+  display: grid; grid-template-rows: var(--titlebar-h) minmax(0, 1fr) auto;
+  background: var(--bg-app); color: var(--text);
+  font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+  border-radius: var(--win-radius); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-3);
+  -webkit-font-smoothing: antialiased; user-select: none; cursor: default;
+}
+.win button, .win input, .win textarea { font: inherit; color: inherit; }
+.win a { color: inherit; text-decoration: none; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mono { font-family: var(--font-mono); font-size: var(--fs-mono); }
+.head-spacer { flex: 1; }
+kbd { font: var(--w-medium) var(--fs-xs) / 1 var(--font-ui); color: var(--text-faint); padding: 2px 4px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--bg-inset); letter-spacing: .02em; }
+
+/* Status dots: the one place color says state. */
+.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-faint); display: inline-block; }
+.dot.ok { background: var(--ok); }
+.dot.working { background: var(--accent); box-shadow: 0 0 0 0 var(--accent); animation: pulse 2.4s var(--ease-out) infinite; }
+.dot.waiting { background: var(--warn); }
+.dot.idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
+.dot.orch { background: var(--text-muted); }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
+@media (prefers-reduced-motion: reduce) { .dot.working, .typing span { animation: none !important; } }
+
+/* Title bar: the window's drag region. Only its controls take clicks. */
+.titlebar { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border-bottom: 1px solid var(--titlebar-rule); background: var(--titlebar-bg); }
+.traffic { display: flex; gap: 8px; padding: 0 var(--sp-2) 0 var(--sp-1); }
+.traffic i { width: 12px; height: 12px; border-radius: 50%; background: var(--border-strong); }
+.crumbs { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.ws-switch { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--control-h-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; font-weight: var(--w-strong); }
+.ws-switch:hover { background: var(--bg-hover); }
+.ws-mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+.crumb-sep { color: var(--text-faint); }
+.crumb-here { color: var(--text-muted); }
+.search-trigger { margin-left: auto; margin-right: auto; display: inline-flex; align-items: center; gap: var(--sp-2); width: 340px; height: var(--control-h-sm); padding: 0 var(--sp-2) 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-inset); color: var(--text-faint); text-align: start; }
+.search-trigger span { flex: 1; }
+.search-trigger:hover { border-color: var(--border-strong); color: var(--text-muted); }
+.titlebar-end { display: flex; align-items: center; gap: var(--sp-2); }
+.runner-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); padding: 0 var(--sp-2); }
+
+/* Buttons. */
+.icon-btn { display: inline-grid; place-items: center; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--text-muted); }
+.icon-btn.sm { width: 22px; height: 22px; border-radius: var(--r-sm); }
+.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: var(--control-h); padding: 0 var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-raised); color: var(--text); font-weight: var(--w-medium); box-shadow: var(--shadow-1); transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
+.btn:hover { background: var(--bg-hover); }
+.btn kbd { margin-left: 2px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.primary kbd { color: inherit; opacity: .75; background: transparent; border-color: color-mix(in srgb, var(--on-accent) 35%, transparent); }
+.btn.sm { height: var(--control-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.btn.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--text-muted); }
+.btn.ghost:hover { background: var(--bg-hover); color: var(--text); }
+.win :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* Segmented control (view switches, filters). */
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-md); background: var(--bg-inset); border: 1px solid var(--border); }
+.seg button { height: calc(var(--control-h) - 6px); padding: 0 var(--sp-3); border: 0; border-radius: calc(var(--r-md) - 2px); background: none; color: var(--text-muted); font-weight: var(--w-medium); }
+.seg button:hover { color: var(--text); }
+.seg button[aria-selected="true"] { background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-1); }
+.seg.small button { height: calc(var(--control-h-sm) - 6px); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+
+/* Badges and counts. */
+.badge { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: var(--w-medium); color: var(--text-muted); background: var(--bg-inset); border: 1px solid var(--border); white-space: nowrap; }
+.badge.accent { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
+.badge.attention { color: var(--warn-text); background: var(--warn-soft); border-color: transparent; }
+.badge.ok { color: var(--ok-text); background: var(--ok-soft); border-color: transparent; }
+.badge .dot { width: 6px; height: 6px; }
+.count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); display: inline-grid; place-items: center; font-size: var(--fs-xs); font-weight: var(--w-strong); font-variant-numeric: tabular-nums; color: var(--text-muted); background: var(--bg-hover); }
+.count.attention { color: var(--warn-text); background: var(--warn-soft); }
+
+/* Sidebar. */
+.sidebar { min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2); background: var(--sidebar-bg); border-right: 1px solid var(--sidebar-rule); overflow: auto; }
+.sb-group { display: grid; gap: 1px; }
+.sb-heading { display: flex; align-items: center; justify-content: space-between; margin-top: var(--sp-4); padding: 0 var(--sp-2) var(--sp-1) var(--sp-2); color: var(--text-faint); font-size: var(--fs-xs); font-weight: var(--w-medium); letter-spacing: var(--label-tracking); text-transform: var(--label-case); }
+.sb-item { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--text-muted); font-weight: var(--w-medium); transition: background var(--dur-1) var(--ease-out); }
+.sb-item .ic { color: var(--text-faint); }
+.sb-item:hover { background: var(--bg-hover); color: var(--text); }
+.sb-item[aria-current="page"] { background: var(--bg-selected); color: var(--text); }
+.sb-item[aria-current="page"] .ic { color: var(--accent-text); }
+.sb-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-meta { color: var(--text-faint); font-size: var(--fs-xs); }
+.sb-key { opacity: 0; transition: opacity var(--dur-1); }
+.sb-item:hover .sb-key { opacity: 1; }
+.sb-foot { margin-top: auto; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); }
+.avatar { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-selected); color: var(--text-muted); font-size: 10px; font-weight: 700; }
+
+/* The page. */
+.page { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-panel); }
+.page-head { display: flex; align-items: center; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--sp-5); border-bottom: 1px solid var(--border); flex: none; }
+.page-head h1 { margin: 0; font-size: var(--fs-lg); line-height: 1; font-weight: var(--w-strong); letter-spacing: -.01em; }
+.list { flex: 1; overflow: auto; padding: var(--sp-2) 0; }
+.group-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--sp-5); margin-top: var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.group-head .ic { color: var(--text-faint); margin-left: -4px; }
+.group-count { color: var(--text-faint); font-weight: var(--w-regular); }
+.row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto 112px 36px; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-5); border-left: 2px solid transparent; transition: background var(--dur-1) var(--ease-out); }
+.row:hover { background: var(--bg-hover); }
+.row.focused { background: var(--bg-selected); border-left-color: var(--accent); }
+.row-id { font: var(--fs-mono) var(--font-mono); color: var(--text-faint); }
+.row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.row-agent { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); }
+.row-agent .ic { width: 14px; height: 14px; color: var(--text-faint); }
+.row-time { color: var(--text-faint); font-size: var(--fs-sm); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* The orchestrator pane. */
+.orch { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--orch-bg); border-left: 1px solid var(--border); }
+.orch-tabs { display: none; }
+.orch-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--page-head-h); padding: 0 var(--sp-3) 0 var(--sp-4); border-bottom: 1px solid var(--border); flex: none; }
+.orch-title { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: var(--w-strong); }
+.orch-title .ic { color: var(--accent-text); }
+.agents-strip { flex: none; display: grid; gap: 0; padding: var(--sp-2) var(--sp-2); border-bottom: 1px solid var(--border); background: var(--bg-inset); }
+.strip-row { display: grid; grid-template-columns: 8px auto minmax(0, 1fr) auto 28px; align-items: center; gap: var(--sp-2); height: 26px; padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--text-muted); }
+.strip-row:hover { background: var(--bg-hover); }
+.strip-row b { color: var(--text); font-weight: var(--w-medium); }
+.strip-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip-id { color: var(--text-faint); }
+.strip-time { color: var(--text-faint); text-align: right; font-variant-numeric: tabular-nums; }
+.thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); user-select: text; cursor: auto; }
+.day { align-self: center; color: var(--text-faint); font-size: var(--fs-xs); font-weight: var(--w-medium); }
+.msg p { margin: 0; }
+.msg.me { align-self: flex-end; max-width: 85%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--bubble-me); color: var(--bubble-me-text); }
+.msg.them { max-width: 95%; color: var(--text); }
+.ref { color: var(--accent-text); font-weight: var(--w-medium); }
+.card { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-raised); padding: var(--sp-3); box-shadow: var(--shadow-1); display: grid; gap: var(--sp-2); }
+.card-head { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); }
+.card-head b { color: var(--text); font-weight: var(--w-strong); }
+.card-head .ic { color: var(--text-faint); }
+.card-time { margin-left: auto; color: var(--text-faint); font-size: var(--fs-xs); }
+.card-body { margin: 0; color: var(--text); }
+.card-sub { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); }
+.card-sub .ic { width: 14px; height: 14px; }
+.card-actions { display: flex; gap: var(--sp-1); }
+.pos { color: var(--ok-text); } .neg { color: var(--danger); }
+.progress { height: 4px; border-radius: var(--r-pill); background: var(--bg-inset); overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.card.question { border-color: var(--warn-edge); box-shadow: var(--shadow-1), inset 3px 0 0 var(--warn); }
+.card.question .card-head .ic { color: var(--warn); }
+.card.landing .card-head .ic { color: var(--ok); }
+.choices { display: grid; gap: var(--sp-1); }
+.choice { display: flex; align-items: center; gap: var(--sp-2); height: var(--control-h); padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel); text-align: start; transition: border-color var(--dur-1), background var(--dur-1); }
+.choice:hover { border-color: var(--accent); background: var(--accent-soft); }
+.choice.ghost { border-style: dashed; color: var(--text-muted); background: none; }
+.typing { display: flex; gap: 4px; padding: 4px 0; }
+.typing span { width: 5px; height: 5px; border-radius: 50%; background: var(--text-faint); animation: blink 1.4s infinite both; }
+.typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.composer { flex: none; padding: 0 var(--sp-3) var(--sp-3); }
+.composer-box { border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-1); transition: border-color var(--dur-1), box-shadow var(--dur-1); }
+.composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.composer textarea { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; padding: var(--sp-3) var(--sp-3) var(--sp-1); line-height: var(--lh-body); }
+.composer textarea::placeholder { color: var(--text-faint); }
+.composer-bar { display: flex; align-items: center; gap: 2px; padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+.composer-hint { margin-left: auto; margin-right: var(--sp-2); color: var(--text-faint); font-size: var(--fs-xs); }
+.send { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); }
+.send:hover { background: var(--accent-hover); }
+
+.statusbar { display: none; }
+.phonebar { display: none; }
+
+/* Toast: bottom-right, out of the way, one at a time. */
+.toast { position: absolute; right: calc(var(--orch-w) + 16px); bottom: 16px; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-2); font-size: var(--fs-sm); color: var(--text-muted); animation: toast-in var(--dur-3) var(--ease-out) both; animation-delay: .6s; }
+.toast b { color: var(--text); font-weight: var(--w-strong); }
+.toast > .ic { color: var(--ok); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* Command palette. */
+.scrim { position: absolute; inset: 0; display: none; place-items: start center; padding-top: 96px; background: var(--scrim); }
+.win[data-palette="on"] .scrim { display: grid; animation: fade var(--dur-2) var(--ease-out); }
+.palette { width: 560px; border: 1px solid var(--border-strong); border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-3); overflow: hidden; animation: pop var(--dur-2) var(--ease-out); }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: scale(.98) translateY(-4px); } }
+.palette-input { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-4); border-bottom: 1px solid var(--border); color: var(--text-faint); }
+.palette-input input { flex: 1; border: 0; outline: 0; background: none; font-size: var(--fs-lg); color: var(--text); }
+.palette-list { padding: var(--sp-2); }
+.palette-group { padding: var(--sp-2) var(--sp-2) var(--sp-1); color: var(--text-faint); font-size: var(--fs-xs); font-weight: var(--w-medium); letter-spacing: var(--label-tracking); text-transform: var(--label-case); }
+.palette-item { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--text-muted); }
+.palette-item span { flex: 1; } .palette-item b { color: var(--text); }
+.palette-item.active { background: var(--bg-selected); color: var(--text); }
+.palette-item.active .ic { color: var(--accent-text); }
+
+/* Phone width: the orchestrator is the screen; sections move to a bottom bar. */
+.win.phone { width: 390px; height: 844px; grid-template-rows: 52px minmax(0, 1fr) auto; border-radius: 28px; }
+.win.phone .traffic, .win.phone .titlebar-end, .win.phone .titlebar > .icon-btn, .win.phone .search-trigger span, .win.phone .search-trigger kbd, .win.phone .crumb-sep, .win.phone .crumb-here { display: none; }
+.win.phone .titlebar { padding-top: 6px; }
+.win.phone .search-trigger { width: 36px; height: 36px; margin-right: 0; justify-content: center; padding: 0; }
+.win.phone .ws-switch { height: 36px; font-size: var(--fs-lg); }
+.win.phone .frame { grid-template-columns: minmax(0, 1fr); display: grid; gap: 0; padding: 0; }
+.win.phone .sidebar, .win.phone .page, .win.phone .toast, .win.phone .statusbar, .win.phone .orch-tabs { display: none; }
+.win.phone .orch { border: 0; border-radius: 0; }
+.win.phone .orch-head { height: 44px; }
+.win.phone .agents-strip .strip-row:nth-child(3) { display: none; }
+.win.phone .choice, .win.phone .btn { min-height: 40px; }
+.win.phone .composer-hint { display: none; }
+.win.phone .phonebar { display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 8px 22px; border-top: 1px solid var(--border); background: var(--titlebar-bg); }
+.phonebar a { position: relative; display: grid; justify-items: center; gap: 3px; padding: 6px 0; color: var(--text-faint); font-size: 10.5px; font-weight: var(--w-medium); }
+.phonebar a .ic { width: 20px; height: 20px; }
+.phonebar a[aria-current="page"] { color: var(--accent-text); }
+.phonebar .count { position: absolute; top: 0; left: calc(50% + 6px); min-width: 16px; height: 16px; font-size: 10px; }
+
+.frame { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--orch-w); gap: 8px; padding: 0 8px 8px 0; min-height: 0; }
+.page, .orch { border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow: hidden; }
+.sidebar { padding-top: var(--sp-1); }
+.toast { right: calc(var(--orch-w) + 32px); bottom: 24px; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg-app); color: var(--text); font: 14px/1.55 var(--font-ui); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent-text); }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 24px 16px 64px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 20px; }
+.top h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+.top .eyebrow { display: block; color: var(--text-faint); font-size: 12px; font-weight: 500; letter-spacing: .04em; }
+.top .spacer { flex: 1; }
+.toggle { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); }
+.toggle button, .tool { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font: 500 13px var(--font-ui); cursor: pointer; }
+.toggle button[aria-pressed="true"] { background: var(--bg-raised); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.tool { border: 1px solid var(--border); background: var(--bg-raised); }
+.tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
+.lede { max-width: 72ch; color: var(--text-muted); margin: 0 0 20px; }
+.stage { position: relative; width: 100%; }
+.stage > .win { transform-origin: top left; position: absolute; left: 0; top: 0; }
+.cols { display: grid; grid-template-columns: 410px minmax(0, 1fr); gap: 32px; margin-top: 32px; align-items: start; }
+.cols .stage.phone { width: 390px; }
+h2 { font-size: 15px; margin: 28px 0 10px; }
+h2:first-child { margin-top: 0; }
+.spec p, .spec li { color: var(--text-muted); }
+.spec ul { padding-left: 18px; margin: 6px 0; }
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sw div { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.sw i { width: 28px; height: 28px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(127 127 127 / .3); }
+.sw span { display: grid; min-width: 0; }
+.sw code { color: var(--text-faint); font: 11px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scale { display: grid; gap: 6px; }
+.scale div { display: flex; align-items: baseline; gap: 12px; }
+.scale code, .spec code { color: var(--text-faint); font: 11.5px var(--font-mono); }
+.bars { display: flex; align-items: end; gap: 10px; }
+.bars span { display: grid; gap: 4px; justify-items: center; font: 11px var(--font-mono); color: var(--text-faint); }
+.bars i { display: block; background: var(--accent-soft); border: 1px solid var(--accent); }
+.radii { display: flex; gap: 12px; }
+.radii i { width: 44px; height: 44px; border: 1.5px solid var(--border-strong); background: var(--bg-raised); display: block; }
+.elev { display: flex; gap: 16px; }
+.elev i { width: 90px; height: 56px; background: var(--bg-raised); border-radius: 8px; display: grid; place-items: center; font: 11px var(--font-mono); color: var(--text-faint); font-style: normal; }
+.verdict { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); }
+.verdict.rec { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.nav { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13px; }
+html.embed body { background: transparent; overflow: hidden; }
+html.embed .wrap > :not(.stage.desk) { display: none !important; }
+html.embed .wrap { padding: 0; max-width: none; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .cols .stage.phone { width: 100%; max-width: 390px; } }
+</style>
+<script>
+(function () {
+  var root = document.documentElement, KEY = 'ov1740-theme';
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme');
+  if (!t) { try { t = localStorage.getItem(KEY); } catch (e) {} }
+  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  function frames() { return Array.prototype.slice.call(document.querySelectorAll('iframe')); }
+  function set(x, save) {
+    root.dataset.theme = x;
+    document.querySelectorAll('[data-set-theme]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.setTheme === x)); });
+    frames().forEach(function (f) { try { f.contentWindow.postMessage({ ov1740theme: x }, '*'); } catch (e) {} });
+    if (save) { try { localStorage.setItem(KEY, x); } catch (e) {} }
+    document.dispatchEvent(new CustomEvent('themechange'));
+  }
+  window.ov1740Theme = function () { return root.dataset.theme; };
+  set(t, false);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-set-theme]');
+    if (b) set(b.dataset.setTheme, true);
+  });
+  addEventListener('message', function (e) { if (e.data && e.data.ov1740theme) set(e.data.ov1740theme, false); });
+  addEventListener('load', function () { set(root.dataset.theme, false); });
+})();
+</script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Far Cooler's own line icons for the mock: 16px grid, 1.5px stroke, round caps. Drawn for this report, not taken from any icon set. -->
+  <symbol id="i-inbox" viewBox="0 0 16 16"><path d="M2.5 9.5 4 3.5h8l1.5 6v3h-11z M2.5 9.5h3.25l.75 1.5h3l.75-1.5h3.25"/></symbol>
+  <symbol id="i-board" viewBox="0 0 16 16"><path d="M2.5 3h11M2.5 6.5h11M2.5 10h7M2.5 13.5h9"/></symbol>
+  <symbol id="i-plan" viewBox="0 0 16 16"><path d="M3 3.5h3v3H3zM3 10h3v3H3zM8.5 5h5M8.5 11.5h5"/></symbol>
+  <symbol id="i-term" viewBox="0 0 16 16"><path d="M2.5 3h11v10h-11z M5 6.5l2 1.5-2 1.5 M8.5 10.5H11"/></symbol>
+  <symbol id="i-orch" viewBox="0 0 16 16"><path d="M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M4.2 4.2l1.8 1.8M10 10l1.8 1.8M4.2 11.8 6 10M10 6l1.8-1.8"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 16 16"><path d="M4 2.5v11M4 8h4.5a2 2 0 0 0 2-2V2.5M10.5 13.5V10"/><circle cx="10.5" cy="9" r="0.01"/></symbol>
+  <symbol id="i-cmd" viewBox="0 0 16 16"><path d="M5 3.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3v9a1.5 1.5 0 1 0 0-3H5a1.5 1.5 0 1 0 0 3z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-attach" viewBox="0 0 16 16"><path d="M12.5 7.5 8 12a3 3 0 0 1-4.2-4.2l4.6-4.6a2 2 0 0 1 2.8 2.8L6.6 10.6a1 1 0 0 1-1.4-1.4L9.5 5"/></symbol>
+  <symbol id="i-at" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.5"/><path d="M10.5 8v1a1.75 1.75 0 0 0 3.5 0V8a6 6 0 1 0-2.5 4.9"/></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="m5 6.5 3 3 3-3"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 16 16"><path d="m6.5 5 3 3-3 3"/></symbol>
+  <symbol id="i-land" viewBox="0 0 16 16"><path d="M8 2.5v7M5 6.5l3 3 3-3M3 13h10"/></symbol>
+  <symbol id="i-q" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M6.5 6.5a1.5 1.5 0 1 1 2 1.4c-.4.2-.5.5-.5.9v.4M8 11.2v.01"/></symbol>
+  <symbol id="i-side" viewBox="0 0 16 16"><path d="M2.5 3h11v10h-11zM6.5 3v10"/></symbol>
+  <symbol id="i-pane" viewBox="0 0 16 16"><path d="M2.5 3h11v10h-11zM9.5 3v10"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M3.8 12.2l1-1M11.2 4.8l1-1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-agent" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5a4.5 4.5 0 0 1 9 0"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="6" r="1.5"/><path d="M5 5v6M11 7.5c0 2-6 1.5-6 3.5"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 16 16"><path d="M4 8h.01M8 8h.01M12 8h.01"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 16 16"><path d="M5 2.5v6M2 5.5h6M8 12h6"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="top">
+    <div><span class="eyebrow">ov-1740 · Direction A</span><h1>Glacier: a quiet instrument panel</h1></div>
+    <span class="spacer"></span>
+    <button class="tool" id="palette-toggle" aria-pressed="false" title="Or press ⌘K / Ctrl+K">Command palette</button>
+    <div class="toggle" role="group" aria-label="Theme"><button data-set-theme="light">Light</button><button data-set-theme="dark">Dark</button></div>
+    <a href="index.html">All directions</a>
+  </div>
+  <p class="lede">Cool neutral greys with one glacier-teal accent that only marks the next action and live work. The page and the orchestrator sit on two raised panels inset from the window, so the chrome recedes and the work is what you see. 13 px text, 28 px rows: dense, but never cramped.</p>
+  <p class="verdict rec"><b>Recommended.</b> This is the direction the report builds on: tokens, components and the build plan in README.md use it.</p>
+  <div class="stage desk"><div class="win" id="win">
+  <header class="titlebar">
+    <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+    <button class="icon-btn" aria-label="Hide sidebar" title="Hide sidebar  ⌘\"><svg class="ic"><use href="#i-side"/></svg></button>
+    <div class="crumbs">
+      <button class="ws-switch" title="Switch workspace  ⌘O"><span class="ws-mark">B</span>Billing<svg class="ic"><use href="#i-chev"/></svg></button>
+      <span class="crumb-sep">/</span><span class="crumb-here">Board</span>
+    </div>
+    <button class="search-trigger" data-open-palette><svg class="ic"><use href="#i-search"/></svg><span>Search or run a command</span><kbd>⌘K</kbd></button>
+    <div class="titlebar-end">
+      <span class="runner-chip" title="Connected directly to studio"><i class="dot ok"></i>studio</span>
+      <button class="icon-btn" aria-label="Hide orchestrator" title="Hide orchestrator  ⌘J"><svg class="ic"><use href="#i-pane"/></svg></button>
+    </div>
+  </header>
+
+  <div class="frame">
+    <nav class="sidebar" aria-label="Workspace">
+      <div class="sb-group">
+        <a class="sb-item" href="#"><svg class="ic"><use href="#i-inbox"/></svg><span class="sb-label">Needs you</span><span class="count attention">2</span></a>
+        <a class="sb-item" href="#" aria-current="page"><svg class="ic"><use href="#i-board"/></svg><span class="sb-label">Board</span><kbd class="sb-key">G B</kbd></a>
+        <a class="sb-item" href="#"><svg class="ic"><use href="#i-plan"/></svg><span class="sb-label">Plan</span><kbd class="sb-key">G P</kbd></a>
+        <a class="sb-item" href="#"><svg class="ic"><use href="#i-term"/></svg><span class="sb-label">Terminals</span><kbd class="sb-key">G T</kbd></a>
+      </div>
+      <div class="sb-heading"><span>Agents</span><button class="icon-btn sm" aria-label="Start work" title="Start work  S"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+      <div class="sb-group">
+        <a class="sb-item" href="#"><i class="dot orch"></i><span class="sb-label">Orchestrator</span><span class="sb-meta">talking</span></a>
+        <a class="sb-item" href="#"><i class="dot working"></i><span class="sb-label">Builder</span><span class="sb-meta mono">bil-7</span></a>
+        <a class="sb-item" href="#"><i class="dot waiting"></i><span class="sb-label">Reviewer</span><span class="sb-meta mono">bil-6</span></a>
+        <a class="sb-item" href="#"><i class="dot idle"></i><span class="sb-label">Tester</span><span class="sb-meta">idle</span></a>
+      </div>
+      <div class="sb-heading"><span>Tools</span></div>
+      <div class="sb-group">
+        <a class="sb-item" href="#"><svg class="ic"><use href="#i-runs"/></svg><span class="sb-label">Workflow runs</span></a>
+        <a class="sb-item" href="#"><svg class="ic"><use href="#i-cmd"/></svg><span class="sb-label">Commands</span></a>
+      </div>
+      <div class="sb-foot">
+        <span class="avatar">OW</span><span class="sb-label">owner@example.com</span>
+        <button class="icon-btn sm" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
+      </div>
+    </nav>
+
+    <main class="page">
+      <div class="page-head">
+        <h1>Board</h1>
+        <div class="seg" role="tablist" aria-label="Filter">
+          <button role="tab" aria-selected="true">Active</button>
+          <button role="tab" aria-selected="false">Backlog</button>
+          <button role="tab" aria-selected="false">Landed</button>
+        </div>
+        <span class="head-spacer"></span>
+        <button class="btn"><svg class="ic"><use href="#i-plus"/></svg>New ticket<kbd>C</kbd></button>
+        <button class="btn primary">Start work<kbd>S</kbd></button>
+      </div>
+      <div class="list" role="list">
+        <div class="group-head"><svg class="ic"><use href="#i-chev"/></svg><i class="dot waiting"></i>Needs you<span class="group-count">2</span></div>
+        <a class="row focused" href="#" role="listitem"><span class="row-id">bil-6</span><span class="row-title">Credit notes on refunded invoices</span><span class="badge attention">Question</span><span class="row-agent"><i class="dot waiting"></i>Reviewer</span><span class="row-time">2m</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-9</span><span class="row-title">Run the invoice tests on the staging runner?</span><span class="badge attention">Asks to run</span><span class="row-agent"><i class="dot waiting"></i>Tester</span><span class="row-time">6m</span></a>
+        <div class="group-head"><svg class="ic"><use href="#i-chev"/></svg><i class="dot working"></i>Building<span class="group-count">2</span></div>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-7</span><span class="row-title">Invoice PDF export</span><span class="badge accent">Building</span><span class="row-agent"><i class="dot working"></i>Builder</span><span class="row-time">4m</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-8</span><span class="row-title">Currency rounding in line totals</span><span class="badge">Queued</span><span class="row-agent"><i class="dot idle"></i>—</span><span class="row-time">12m</span></a>
+        <div class="group-head"><svg class="ic"><use href="#i-chev"/></svg><i class="dot ok"></i>Landed today<span class="group-count">3</span></div>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-5</span><span class="row-title">Invoice numbering per account</span><span class="badge ok">Landed</span><span class="row-agent"><svg class="ic"><use href="#i-branch"/></svg>main</span><span class="row-time">8m</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-4</span><span class="row-title">Tax lines show their rate</span><span class="badge ok">Landed</span><span class="row-agent"><svg class="ic"><use href="#i-branch"/></svg>main</span><span class="row-time">1h</span></a>
+        <a class="row" href="#" role="listitem"><span class="row-id">bil-3</span><span class="row-title">Due dates follow the account's terms</span><span class="badge ok">Landed</span><span class="row-agent"><svg class="ic"><use href="#i-branch"/></svg>main</span><span class="row-time">3h</span></a>
+      </div>
+    </main>
+
+    <aside class="orch" aria-label="Orchestrator">
+      <div class="orch-tabs" role="tablist" aria-label="Agents">
+        <button role="tab" aria-selected="true"><i class="dot orch"></i>Orchestrator</button>
+        <button role="tab" aria-selected="false"><i class="dot working"></i>Builder</button>
+        <button role="tab" aria-selected="false"><i class="dot waiting"></i>Reviewer</button>
+      </div>
+      <div class="orch-head">
+        <span class="orch-title"><svg class="ic"><use href="#i-orch"/></svg>Orchestrator</span>
+        <span class="badge accent live"><i class="dot working"></i>Working</span>
+        <span class="head-spacer"></span>
+        <div class="seg small" role="tablist" aria-label="View">
+          <button role="tab" aria-selected="true">Chat</button>
+          <button role="tab" aria-selected="false">Terminal</button>
+        </div>
+        <button class="icon-btn sm" aria-label="More"><svg class="ic"><use href="#i-dots"/></svg></button>
+      </div>
+
+      <div class="agents-strip" aria-label="What agents are doing">
+        <div class="strip-row"><i class="dot working"></i><b>Builder</b><span class="strip-what">writing the PDF renderer</span><span class="mono strip-id">bil-7</span><span class="strip-time">4m</span></div>
+        <div class="strip-row"><i class="dot waiting"></i><b>Reviewer</b><span class="strip-what">waiting on your answer</span><span class="mono strip-id">bil-6</span><span class="strip-time">2m</span></div>
+        <div class="strip-row"><i class="dot idle"></i><b>Tester</b><span class="strip-what">idle</span><span class="mono strip-id"></span><span class="strip-time"></span></div>
+      </div>
+
+      <div class="thread" role="log" aria-label="Conversation">
+        <div class="day">Today</div>
+        <div class="msg me"><p>Start the invoice PDF export. CSV can wait until next week.</p></div>
+        <div class="msg them">
+          <p>Queued <span class="ref">bil-7 Invoice PDF export</span> and gave it to Builder in a fresh worktree. CSV is on the backlog as <span class="ref">bil-10</span>.</p>
+        </div>
+        <div class="card event">
+          <div class="card-head"><svg class="ic"><use href="#i-agent"/></svg><b>Builder</b> started <span class="ref">bil-7</span><span class="card-time">4m</span></div>
+          <div class="progress"><span style="width:38%"></span></div>
+          <div class="card-sub mono"><svg class="ic"><use href="#i-branch"/></svg>bil-7-pdf-export · 3 of 8 steps</div>
+        </div>
+        <div class="card question" tabindex="0">
+          <div class="card-head"><svg class="ic"><use href="#i-q"/></svg><b>Reviewer</b> asks about <span class="ref">bil-6</span><span class="card-time">2m</span></div>
+          <p class="card-body">Should a credit note keep the original invoice number with a suffix, or get its own sequence?</p>
+          <div class="choices">
+            <button class="choice"><kbd>1</kbd>Suffix, like INV-204-C1</button>
+            <button class="choice"><kbd>2</kbd>Own sequence, CN-001</button>
+            <button class="choice ghost"><kbd>R</kbd>Reply…</button>
+          </div>
+        </div>
+        <div class="card landing">
+          <div class="card-head"><svg class="ic"><use href="#i-land"/></svg><b>Landed</b> <span class="ref">bil-5 Invoice numbering per account</span><span class="card-time">8m</span></div>
+          <div class="card-sub">on main · 3 commits · <span class="pos">+142</span> <span class="neg">−37</span> · checks passed</div>
+          <div class="card-actions"><button class="btn sm"><svg class="ic"><use href="#i-diff"/></svg>View changes</button><button class="btn sm ghost">Open ticket</button></div>
+        </div>
+        <div class="msg them typing"><span></span><span></span><span></span></div>
+      </div>
+
+      <form class="composer" onsubmit="return false">
+        <div class="composer-box">
+          <textarea rows="2" placeholder="Ask the orchestrator, or @ a ticket…" aria-label="Message the orchestrator"></textarea>
+          <div class="composer-bar">
+            <button type="button" class="icon-btn sm" aria-label="Mention a ticket"><svg class="ic"><use href="#i-at"/></svg></button>
+            <button type="button" class="icon-btn sm" aria-label="Attach a file"><svg class="ic"><use href="#i-attach"/></svg></button>
+            <span class="composer-hint">↵ send · ⇧↵ new line</span>
+            <button type="submit" class="send" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button>
+          </div>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <footer class="statusbar">
+    <span><i class="dot ok"></i>studio · direct</span>
+    <span><svg class="ic"><use href="#i-branch"/></svg>main</span>
+    <span class="head-spacer"></span>
+    <span><i class="dot working"></i>1 building</span>
+    <span><i class="dot waiting"></i>2 need you</span>
+    <span>⌘K</span>
+  </footer>
+
+  <nav class="phonebar" aria-label="Sections">
+    <a href="#"><svg class="ic"><use href="#i-inbox"/></svg><span>Needs you</span><span class="count attention">2</span></a>
+    <a href="#"><svg class="ic"><use href="#i-board"/></svg><span>Board</span></a>
+    <a href="#" aria-current="page"><svg class="ic"><use href="#i-orch"/></svg><span>Orchestrator</span></a>
+    <a href="#"><svg class="ic"><use href="#i-agent"/></svg><span>Agents</span></a>
+  </nav>
+
+  <div class="toast" role="status"><svg class="ic"><use href="#i-land"/></svg><span><b>bil-5</b> landed on main</span><button class="btn sm ghost">View</button></div>
+
+  <div class="scrim" data-close-palette>
+    <div class="palette" role="dialog" aria-label="Command palette" onclick="event.stopPropagation()">
+      <div class="palette-input"><svg class="ic"><use href="#i-search"/></svg><input value="ans" aria-label="Search" /><kbd>esc</kbd></div>
+      <div class="palette-list">
+        <div class="palette-group">Needs you</div>
+        <div class="palette-item active"><svg class="ic"><use href="#i-q"/></svg><span><b>Ans</b>wer Reviewer on bil-6</span><kbd>↵</kbd></div>
+        <div class="palette-item"><svg class="ic"><use href="#i-q"/></svg><span><b>Ans</b>wer Tester on bil-9</span></div>
+        <div class="palette-group">Commands</div>
+        <div class="palette-item"><svg class="ic"><use href="#i-orch"/></svg><span>Ask the orchestrator…</span><kbd>⌘J</kbd></div>
+        <div class="palette-item"><svg class="ic"><use href="#i-plus"/></svg><span>Start work</span><kbd>S</kbd></div>
+        <div class="palette-item"><svg class="ic"><use href="#i-board"/></svg><span>Go to Board</span><kbd>G B</kbd></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+  <div class="cols">
+    <div><h2>Phone, 390 px: the orchestrator is the screen</h2><div class="stage phone"></div></div>
+    <div class="spec">
+      <h2>Palette <small style="color:var(--text-faint);font-weight:400">(live values for the current theme)</small></h2>
+      <div class="sw"><div data-token="bg-app"><i style="background:var(--bg-app)"></i><span>bg-app<code></code></span></div><div data-token="bg-panel"><i style="background:var(--bg-panel)"></i><span>bg-panel<code></code></span></div><div data-token="bg-raised"><i style="background:var(--bg-raised)"></i><span>bg-raised<code></code></span></div><div data-token="bg-inset"><i style="background:var(--bg-inset)"></i><span>bg-inset<code></code></span></div><div data-token="border"><i style="background:var(--border)"></i><span>border<code></code></span></div><div data-token="border-strong"><i style="background:var(--border-strong)"></i><span>border-strong<code></code></span></div><div data-token="text"><i style="background:var(--text)"></i><span>text<code></code></span></div><div data-token="text-muted"><i style="background:var(--text-muted)"></i><span>text-muted<code></code></span></div><div data-token="text-faint"><i style="background:var(--text-faint)"></i><span>text-faint<code></code></span></div><div data-token="accent"><i style="background:var(--accent)"></i><span>accent<code></code></span></div><div data-token="accent-text"><i style="background:var(--accent-text)"></i><span>accent-text<code></code></span></div><div data-token="accent-soft"><i style="background:var(--accent-soft)"></i><span>accent-soft<code></code></span></div><div data-token="ok"><i style="background:var(--ok)"></i><span>ok<code></code></span></div><div data-token="warn"><i style="background:var(--warn)"></i><span>warn<code></code></span></div><div data-token="danger"><i style="background:var(--danger)"></i><span>danger<code></code></span></div><div data-token="focus"><i style="background:var(--focus)"></i><span>focus<code></code></span></div></div>
+      <h2>Type scale</h2>
+      <div class="scale"><div><span style="font-size:20px;font-weight:600">Page title</span><code>--fs-title 20px</code></div><div><span style="font-size:15px;font-weight:600">Section, palette input</span><code>--fs-lg 15px</code></div><div><span style="font-size:13px;font-weight:400">Body and list rows</span><code>--fs-body 13px</code></div><div><span style="font-size:12px;font-weight:400">Secondary, metadata</span><code>--fs-sm 12px</code></div><div><span style="font-size:11px;font-weight:500">Labels, keys, counts</span><code>--fs-xs 11px</code></div></div>
+      <p>System UI faces (SF Pro on macOS, Segoe UI Variable on Windows), so text renders like the OS in Electron. Monospace for ids, branches and diffs.</p>
+      <h2>Spacing</h2><div class="bars"><span><i style="width:4px;height:4px"></i>4px</span><span><i style="width:8px;height:8px"></i>8px</span><span><i style="width:12px;height:12px"></i>12px</span><span><i style="width:16px;height:16px"></i>16px</span><span><i style="width:20px;height:20px"></i>20px</span><span><i style="width:24px;height:24px"></i>24px</span><span><i style="width:32px;height:32px"></i>32px</span></div>
+      <h2>Radius</h2><div class="radii"><span><i style="border-radius:4px"></i><code>r-sm 4px</code></span><span><i style="border-radius:6px"></i><code>r-md 6px</code></span><span><i style="border-radius:8px"></i><code>r-lg 8px</code></span><span><i style="border-radius:12px"></i><code>r-xl 12px</code></span></div>
+      <h2>Elevation</h2>
+      <div class="elev"><i style="box-shadow:var(--shadow-1);border:1px solid var(--border)">shadow-1</i><i style="box-shadow:var(--shadow-2)">shadow-2</i><i style="box-shadow:var(--shadow-3)">shadow-3</i></div>
+      <p>Three steps, almost all by surface colour: window (app), panels (1 px border + hairline shadow), popovers and the palette (soft shadow). No shadow is darker than 16% in light.</p>
+      <h2>Motion</h2><p>90 ms hover fades, 150 ms popovers and the palette (fade + 4 px lift), 220 ms toasts. One ease-out curve. The working dot breathes every 2.4 s; reduced-motion stops it.</p>
+      <h2>Density</h2><p>Comfortable-dense. Sidebar rows 28 px, list rows 36 px, controls 28 px (24 px small). 17 board rows fit at 800 px tall.</p>
+      <h2>Icon style</h2><p>Own 16 px line set, 1.5 px stroke, round caps, drawn on a 16 grid. Icons sit in faint grey and pick up the accent only when their row is current.</p>
+      <h2>Why this one</h2><ul><li>Densest direction that still reads comfortably in a long orchestrator conversation (13/20 body).</li><li>Inset panels on a tinted window are how current macOS and Windows 11 apps look, so it feels native in Electron with no fake chrome.</li><li>Teal is far from today&#x27;s blue and from the red/amber/green state colours, so &#x27;working&#x27; never reads as &#x27;warning&#x27;.</li></ul>
+      <h2>What it costs</h2><ul><li>Panel-on-window needs care in dark: three surface steps (app, panel, raised) must stay distinct at 1.1:1 or more.</li><li>The 8 px gutter costs 16 px of width; under 1100 px the orchestrator pane folds to an overlay (see README, Layout).</li></ul>
+    </div>
+  </div>
+  <div class="nav"><a href="index.html">All directions</a> <a href="b-paper.html">B · Paper</a> · <a href="c-console.html">C · Console</a> <a href="components.html">Recommended components</a></div>
+</div>
+<script>
+(function () {
+  var embed = new URLSearchParams(location.search).has('embed');
+  if (embed) document.documentElement.classList.add('embed');
+  // Fit each mock window to its stage without reflowing it.
+  function fit() {
+    document.querySelectorAll('.stage').forEach(function (stage) {
+      var win = stage.firstElementChild; if (!win) return;
+      var w = win.offsetWidth, h = win.offsetHeight;
+      var avail = stage.clientWidth;
+      var s = Math.min(1, avail / w);
+      if (embed) s = Math.min(innerWidth / w, innerHeight / h);
+      win.style.transform = 'scale(' + s + ')';
+      stage.style.height = (h * s) + 'px';
+    });
+  }
+  addEventListener('resize', fit); addEventListener('load', fit); fit();
+  // The phone is the same markup at phone width.
+  var desk = document.querySelector('.stage.desk .win');
+  var phoneStage = document.querySelector('.stage.phone');
+  if (desk && phoneStage) {
+    var p = desk.cloneNode(true); p.id = 'phone-win'; p.classList.add('phone');
+    phoneStage.appendChild(p); fit();
+  }
+  // A conversation opens at its newest message.
+  function bottom() { document.querySelectorAll('.thread').forEach(function (t) { t.scrollTop = t.scrollHeight; }); }
+  addEventListener('load', bottom); bottom();
+  // Command palette: ⌘K / Ctrl+K opens it in the desktop mock; Esc closes.
+  function palette(on) { if (desk) desk.dataset.palette = on ? 'on' : 'off'; var b = document.getElementById('palette-toggle'); if (b) b.setAttribute('aria-pressed', String(on)); if (on && desk) { var i = desk.querySelector('.palette input'); i && i.focus({ preventScroll: true }); } }
+  document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(!(desk && desk.dataset.palette === 'on')); }
+    if (e.key === 'Escape') palette(false);
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-open-palette]') || e.target.closest('#palette-toggle')) { palette(!(desk && desk.dataset.palette === 'on')); return; }
+    if (e.target.closest('[data-close-palette]')) palette(false);
+    if (e.target.closest('.win a')) e.preventDefault();
+  });
+  // Live swatches: read the tokens the mock is drawn with, in the current theme.
+  function swatches() {
+    var cs = getComputedStyle(document.documentElement);
+    document.querySelectorAll('[data-token]').forEach(function (el) {
+      var v = cs.getPropertyValue('--' + el.dataset.token).trim();
+      var out = el.querySelector('code'); if (out) out.textContent = v;
+    });
+  }
+  document.addEventListener('themechange', swatches); swatches();
+})();
+</script>
+</body>
+</html>
