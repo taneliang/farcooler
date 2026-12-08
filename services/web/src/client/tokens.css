@@ -98,6 +98,8 @@
   --box: 14px;
   --spinner: 12px;
   --send: 32px;
+  /* Centers one line of the composer beside its buttons. */
+  --composer-pad-y: max(var(--sp-1), calc((var(--send) - var(--lh-prose) * 1em) / 2));
   --thumb: 56px;
   --thumb-remove: 20px;
   --mark: 28px;

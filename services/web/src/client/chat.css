@@ -106,7 +106,7 @@
 .chat-problem { margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--bg-card); border: var(--hairline) solid var(--bad); font-size: var(--fs-body); }
 .chat-field { display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); border: var(--hairline) solid transparent; }
 .chat-field:focus-within { border-color: var(--run); }
-.chat-input { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: inherit; line-height: var(--lh-prose); padding: var(--sp-1) 0; max-height: var(--max-composer-h); }
+.chat-input { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: inherit; line-height: var(--lh-prose); padding: var(--composer-pad-y) 0; max-height: var(--max-composer-h); }
 .chat-input::placeholder { color: var(--text-muted); }
 .chat-send { flex: none; width: var(--send); height: var(--send); padding: 0; border-radius: 50%; display: grid; place-items: center; }
 .chat-send:disabled { background: var(--border); cursor: default; }
