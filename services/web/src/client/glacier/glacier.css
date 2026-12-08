@@ -9,6 +9,9 @@
   height: 100%;
   /* The list's size never depends on its rows: layout stays inside it. */
   contain: strict;
+  /* VirtualList keeps the view in place itself; the browser's own anchoring
+     would move it a second time. */
+  overflow-anchor: none;
 }
 .v-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .v-space { position: relative; width: 100%; }

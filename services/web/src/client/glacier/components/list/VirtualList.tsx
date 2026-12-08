@@ -100,6 +100,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       let moved = false
       let above = 0
       for (const entry of entries) {
+        // A row scrolled out was unmounted: the observer reports it as 0 px.
+        if (!entry.target.isConnected) continue
         const index = Number((entry.target as HTMLElement).dataset.index)
         const was = extent.heightOf(index)
         const height = entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).offsetHeight
@@ -114,7 +116,9 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   }, [rowHeight, extent])
   useLayoutEffect(() => () => observer?.disconnect(), [observer])
   const measure = useCallback((node: HTMLDivElement | null) => {
-    if (node && observer) observer.observe(node)
+    if (!node || !observer) return
+    observer.observe(node)
+    return () => observer.unobserve(node)
   }, [observer])
 
   const onScroll = (): void => {

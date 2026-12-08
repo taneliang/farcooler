@@ -1,0 +1,37 @@
+{
+  "_": "The Glacier client's performance budget (ov-1754). Each number's reason is in services/web/src/client/ARCHITECTURE.md, 'The budget'. budget-check.mjs fails when a measurement passes its limit, except the wall-clock frame numbers (framesP95Ms, droppedFramesPct, oneTicketWorkMs), which a shared machine moves and which it reports; frameCpuMs, the main thread's CPU per frame, is their gate.",
+  "board": {
+    "firstRowColdMs": 250,
+    "firstRowWarmMs": 100,
+    "frameCpuMs": 8,
+    "framesP95Ms": 25,
+    "droppedFramesPct": 5,
+    "longTasks": 1,
+    "longestTaskMs": 100,
+    "domRowsMax": 120
+  },
+  "thread": {
+    "firstRowColdMs": 250,
+    "frameCpuMs": 8,
+    "framesP95Ms": 25,
+    "droppedFramesPct": 5,
+    "longTasks": 1,
+    "longestTaskMs": 100,
+    "domRowsMax": 120,
+    "pageInCpuMsPer1000Rows": 165,
+    "staysAtBottom": true
+  },
+  "update": {
+    "oneTicketCpuMs": 8,
+    "oneTicketWorkMs": 8,
+    "oneTicketToFrameMs": 33,
+    "oneTicketMutationsMax": 12,
+    "hundredTicketsCpuMs": 16
+  },
+  "idleBytesPerMinute": 2048,
+  "memory": {
+    "heapMB": 60,
+    "domNodes": 5000,
+    "growthMBPer30Min": 5
+  }
+}
