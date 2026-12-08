@@ -7,3 +7,54 @@ soak 300 s: 4.7 MB, 355 nodes
 soak 360 s: 4.7 MB, 355 nodes
 soak 420 s: 4.7 MB, 355 nodes
 soak 480 s: 4.7 MB, 355 nodes
+soak 540 s: 4.7 MB, 355 nodes
+soak 600 s: 4.7 MB, 355 nodes
+soak 660 s: 4.7 MB, 355 nodes
+soak 720 s: 4.7 MB, 355 nodes
+soak 780 s: 4.7 MB, 355 nodes
+soak 841 s: 4.7 MB, 355 nodes
+soak 901 s: 4.7 MB, 355 nodes
+soak 961 s: 4.7 MB, 355 nodes
+soak 1021 s: 4.7 MB, 355 nodes
+soak 1081 s: 4.7 MB, 355 nodes
+soak 1141 s: 4.7 MB, 355 nodes
+soak 1201 s: 4.7 MB, 355 nodes
+soak 1261 s: 4.7 MB, 355 nodes
+soak 1321 s: 4.7 MB, 355 nodes
+soak 1381 s: 4.7 MB, 355 nodes
+soak 1441 s: 4.7 MB, 355 nodes
+soak 1501 s: 4.7 MB, 355 nodes
+soak 1561 s: 4.7 MB, 355 nodes
+soak 1621 s: 4.7 MB, 355 nodes
+soak 1681 s: 4.7 MB, 355 nodes
+soak 1741 s: 4.7 MB, 355 nodes
+soak 1800 s: 4.7 MB, 355 nodes
+ok   board: first row, cold (ms): 36 (budget 250)
+ok   board: first row, switched back (ms): 17 (budget 100)
+ok   board: main-thread CPU per frame while sweeping (ms): 2.8 (budget 8)
+ok   board: sweep frames p95 (ms): 17.2 (budget 25; wall clock, reported)
+ok   board: sweep frames dropped (%): 0 (budget 5; wall clock, reported)
+ok   board: long tasks while sweeping: 0 (budget 1)
+ok   board: longest task while sweeping (ms): 0 (budget 100)
+ok   board: rows in the DOM: 33 (budget 120)
+ok   thread: first row, cold (ms): 31 (budget 250)
+ok   thread: main-thread CPU per frame while sweeping (ms): 1.7 (budget 8)
+ok   thread: sweep frames p95 (ms): 16.9 (budget 25; wall clock, reported)
+ok   thread: sweep frames dropped (%): 0 (budget 5; wall clock, reported)
+ok   thread: long tasks while sweeping: 0 (budget 1)
+ok   thread: longest task while sweeping (ms): 0 (budget 100)
+ok   thread: rows in the DOM: 22 (budget 120)
+ok   thread: paging in history (CPU ms per 1,000 rows): 14 (budget 165)
+ok   thread: a new row keeps it at the bottom: true (budget true)
+ok   update: one ticket (main-thread CPU ms): 2.5 (budget 8)
+ok   update: one ticket, message to DOM (ms): 1.4 (budget 8; wall clock, reported)
+ok   update: one ticket, message to painted frame (ms): 14.4 (budget 33)
+ok   update: one ticket (DOM nodes added, removed or changed): 1 (budget 12)
+ok   update: a hundred tickets (main-thread CPU ms): 2.9 (budget 16)
+ok   idle: bytes per minute: 0 (budget 2048)
+ok   memory: JS heap after GC (MB): 4.1 (budget 60)
+ok   memory: DOM nodes: 346 (budget 5000)
+ok   keyboard: End then K reaches an undrawn row and draws it: true (budget true)
+ok   memory: heap growth over 1800 s (MB, budget per 30 min): 0 (budget 5)
+ok   no page errors or CSP violations: 0 (budget 0)
+budget: within budget in 1812 s

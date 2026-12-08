@@ -1,0 +1,294 @@
+{
+  "client": "glacier",
+  "tickets": 1761,
+  "done": 1606,
+  "threadRows": 1882,
+  "board": {
+    "first": {
+      "ms": 36,
+      "longTasks": [],
+      "cpuMs": 23.5
+    },
+    "warm": {
+      "ms": 17,
+      "longTasks": [],
+      "cpuMs": 7.4,
+      "tries": 1
+    },
+    "domRowsAtRest": 33,
+    "sweep": {
+      "px": 57098,
+      "frames": {
+        "n": 152,
+        "median": 16.9,
+        "p95": 17.2,
+        "max": 17.8
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 33,
+      "cpuMs": 428,
+      "frameCpuMs": 2.8,
+      "tries": 1
+    }
+  },
+  "update": {
+    "one": {
+      "workMs": 1.4,
+      "ms": 14.4,
+      "mutations": 1,
+      "bytes": 310,
+      "longTasks": [],
+      "cpuMs": 2.5,
+      "tries": 1
+    },
+    "hundred": {
+      "workMs": 1.2,
+      "ms": 14.8,
+      "mutations": 18,
+      "bytes": 19382,
+      "longTasks": [],
+      "cpuMs": 2.9,
+      "tries": 1
+    }
+  },
+  "thread": {
+    "first": {
+      "ms": 31,
+      "longTasks": [],
+      "cpuMs": 8.3
+    },
+    "pageIn": {
+      "rows": 1882,
+      "ms": 24,
+      "cpuMs": 26.4,
+      "cpuMsPer1000": 14
+    },
+    "sweep": {
+      "px": 83480,
+      "frames": {
+        "n": 210,
+        "median": 16.7,
+        "p95": 16.9,
+        "max": 17.6
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 22,
+      "cpuMs": 350.4,
+      "frameCpuMs": 1.7,
+      "tries": 1
+    },
+    "append": {
+      "atBottom": true,
+      "from": 0,
+      "cpuMs": 7.6
+    }
+  },
+  "idle": {
+    "bytes": 0,
+    "ms": 5000,
+    "cpuMs": 1,
+    "bytesPerMinute": 0
+  },
+  "memory": {
+    "heapMB": 4.1,
+    "domNodes": 346
+  },
+  "keyboard": {
+    "active": "g-board-1605",
+    "drawn": true,
+    "visible": true
+  },
+  "soak": [
+    {
+      "s": 0,
+      "heapMB": 4.7,
+      "domNodes": 614
+    },
+    {
+      "s": 60,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 828006
+    },
+    {
+      "s": 120,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 828276
+    },
+    {
+      "s": 180,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 828546
+    },
+    {
+      "s": 240,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 828816
+    },
+    {
+      "s": 300,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 829086
+    },
+    {
+      "s": 360,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 829356
+    },
+    {
+      "s": 420,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 829627
+    },
+    {
+      "s": 480,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 829900
+    },
+    {
+      "s": 540,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 830173
+    },
+    {
+      "s": 600,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 830446
+    },
+    {
+      "s": 660,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 830719
+    },
+    {
+      "s": 720,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 830992
+    },
+    {
+      "s": 780,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 831265
+    },
+    {
+      "s": 841,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 831538
+    },
+    {
+      "s": 901,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 831811
+    },
+    {
+      "s": 961,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 832084
+    },
+    {
+      "s": 1021,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 832357
+    },
+    {
+      "s": 1081,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 832630
+    },
+    {
+      "s": 1141,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 832903
+    },
+    {
+      "s": 1201,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 833176
+    },
+    {
+      "s": 1261,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 833449
+    },
+    {
+      "s": 1321,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 833722
+    },
+    {
+      "s": 1381,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 833995
+    },
+    {
+      "s": 1441,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 834268
+    },
+    {
+      "s": 1501,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 834541
+    },
+    {
+      "s": 1561,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 834814
+    },
+    {
+      "s": 1621,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 835087
+    },
+    {
+      "s": 1681,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 835360
+    },
+    {
+      "s": 1741,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 835633
+    },
+    {
+      "s": 1800,
+      "heapMB": 4.7,
+      "domNodes": 355,
+      "bytes": 835906
+    }
+  ],
+  "seconds": 1812,
+  "failures": []
+}

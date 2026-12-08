@@ -1,0 +1,299 @@
+{
+  "client": "today",
+  "tickets": 1761,
+  "done": 1606,
+  "threadRows": 1882,
+  "board": {
+    "first": {
+      "ms": 108,
+      "longTasks": [
+        94
+      ],
+      "cpuMs": 93.8
+    },
+    "warm": {
+      "ms": 98,
+      "longTasks": [
+        79
+      ],
+      "cpuMs": 102,
+      "tries": 1
+    },
+    "domRowsAtRest": 1761,
+    "sweep": {
+      "px": 158454,
+      "frames": {
+        "n": 456,
+        "median": 16.7,
+        "p95": 16.8,
+        "max": 18
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 1761,
+      "cpuMs": 487,
+      "frameCpuMs": 1.1,
+      "tries": 1
+    }
+  },
+  "update": {
+    "one": {
+      "workMs": 16.7,
+      "ms": 78.1,
+      "mutations": 14144,
+      "bytes": 202540,
+      "longTasks": [],
+      "cpuMs": 78.6,
+      "tries": 3
+    },
+    "hundred": {
+      "workMs": 66.6,
+      "ms": 66.7,
+      "mutations": 14144,
+      "bytes": 203431,
+      "longTasks": [],
+      "cpuMs": 72.7,
+      "tries": 3
+    }
+  },
+  "thread": {
+    "first": {
+      "ms": 38,
+      "longTasks": [],
+      "cpuMs": 26.6
+    },
+    "pageIn": {
+      "rows": 1459,
+      "ms": 318,
+      "cpuMs": 315.7,
+      "cpuMsPer1000": 216
+    },
+    "sweep": {
+      "px": 116096,
+      "frames": {
+        "n": 318,
+        "median": 16.7,
+        "p95": 16.9,
+        "max": 17.6
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 1459,
+      "cpuMs": 1143.6,
+      "frameCpuMs": 3.6,
+      "tries": 1
+    },
+    "append": null
+  },
+  "idle": {
+    "bytes": 610293,
+    "ms": 15000,
+    "cpuMs": 14.1,
+    "bytesPerMinute": 2441172
+  },
+  "memory": {
+    "heapMB": 10.6,
+    "domNodes": 27281
+  },
+  "soak": [
+    {
+      "s": 0,
+      "heapMB": 10.6,
+      "domNodes": 27281
+    },
+    {
+      "s": 60,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 6918668
+    },
+    {
+      "s": 120,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 9563369
+    },
+    {
+      "s": 181,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 12208119
+    },
+    {
+      "s": 241,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 15056253
+    },
+    {
+      "s": 301,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 17700967
+    },
+    {
+      "s": 362,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 20345730
+    },
+    {
+      "s": 422,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 22990444
+    },
+    {
+      "s": 482,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 25635207
+    },
+    {
+      "s": 543,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 28279921
+    },
+    {
+      "s": 603,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 30924635
+    },
+    {
+      "s": 663,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 33569398
+    },
+    {
+      "s": 724,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 36214112
+    },
+    {
+      "s": 784,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 38858875
+    },
+    {
+      "s": 844,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 41503589
+    },
+    {
+      "s": 904,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 44148303
+    },
+    {
+      "s": 964,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 46793066
+    },
+    {
+      "s": 1025,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 49437780
+    },
+    {
+      "s": 1085,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 52082543
+    },
+    {
+      "s": 1145,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 54727257
+    },
+    {
+      "s": 1206,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 57372020
+    },
+    {
+      "s": 1266,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 60220166
+    },
+    {
+      "s": 1326,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 62864880
+    },
+    {
+      "s": 1387,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 65509643
+    },
+    {
+      "s": 1447,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 68154357
+    },
+    {
+      "s": 1507,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 70799120
+    },
+    {
+      "s": 1567,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 73443834
+    },
+    {
+      "s": 1628,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 76088548
+    },
+    {
+      "s": 1688,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 78733311
+    },
+    {
+      "s": 1748,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 81378025
+    },
+    {
+      "s": 1801,
+      "heapMB": 10.7,
+      "domNodes": 27281,
+      "bytes": 83615875
+    }
+  ],
+  "seconds": 1857,
+  "failures": [
+    "board: rows in the DOM",
+    "thread: rows in the DOM",
+    "thread: paging in history (CPU ms per 1,000 rows)",
+    "update: one ticket (main-thread CPU ms)",
+    "update: one ticket, message to painted frame (ms)",
+    "update: one ticket (DOM nodes added, removed or changed)",
+    "update: a hundred tickets (main-thread CPU ms)",
+    "idle: bytes per minute",
+    "memory: DOM nodes"
+  ]
+}

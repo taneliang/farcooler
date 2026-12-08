@@ -46,12 +46,12 @@ So the Board, left open and idle, costs **24 MB a minute**, and Plan costs 23 MB
 
 **Memory over 30 minutes.** The harness held the Board (polling every 5 s) and the thread open on the real runner's data for 30 minutes, with a ticket changing each minute (`data/soak-*.txt`):
 
-| | Start | After 30 min | Growth |
-|---|---|---|---|
-| Today | SOAK_TODAY_START | SOAK_TODAY_END | SOAK_TODAY_GROWTH |
-| Glacier skeleton | SOAK_GLACIER_START | SOAK_GLACIER_END | SOAK_GLACIER_GROWTH |
+| | JS heap at start | After 30 min | DOM nodes throughout | JSON handed to the page over the 30 min |
+|---|---|---|---|---|
+| Today | 10.6 MB | 10.7 MB | 27,281 | 76.7 MB (2.6 MB/min) |
+| Glacier skeleton | 4.7 MB | 4.7 MB | 355 | 7.9 KB: the 30 changed tickets, about 270 B each |
 
-Today's heap doesn't leak. Its cost is the size it holds from the start, mostly DOM. The harness holds the Board and the thread only. The real app also runs every other poll in `app.ts`, so its numbers are larger than these.
+Neither leaks. Today's cost is the size it holds from the start, mostly DOM, and the bytes it pulls whether anything changed or not. The bytes are the projected JSON; on the wire the Board's poll is 1.95 MB of protobuf each time (above). The harness holds the Board and the thread only. The real app also runs every other poll in `app.ts`, so its numbers are larger than these.
 
 **Seen failing on today's client.** The budget check fails today on 9 of its lines with the real data and 10 with the fixture. They are rows in the DOM (Board and thread), update cost (CPU, time to frame and DOM nodes), thread paging, idle bytes, and DOM nodes. The fixture run also fails on thread CPU per frame. Glacier's skeleton passes every line on both inputs.
 
