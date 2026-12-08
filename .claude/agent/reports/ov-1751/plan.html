@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan · Glacier layouts</title>
+<style>
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --w-regular: 400;
+  --w-strong: 600;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --dur-1: 90ms;
+  --dur-2: 150ms;
+  --dur-3: 220ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --head-tracking: -0.01em;
+  --fs-sm: 12px;
+  --fs-body: 13px;
+  --fs-lg: 15px;
+  --fs-mono: 12px;
+  --lh-body: 20px;
+  --row-h: 28px;
+  --row-h-list: 36px;
+  --control-h: 28px;
+  --page-head-h: 48px;
+  --sidebar-w: 232px;
+  --orch-w: 456px;
+  --id-w: 56px;
+  --frame-gap: 8px;
+  --page-pad: 24px;
+  --list-inset: 8px;
+  --thread-pad: 24px;
+  --thread-gap: 20px;
+  --composer-inset: 12px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 12px;
+  --row-r: 6px;
+  --panel-radius: 8px;
+  --win-radius: 16px;
+}
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #EDEFF2;
+  --bg-panel: #FFFFFF;
+  --bg-raised: #FFFFFF;
+  --bg-card: #F4F5F7;
+  --bg-hover: rgb(16 24 36 / .045);
+  --bg-selected: rgb(16 24 36 / .07);
+  --bg-pressed: rgb(16 24 36 / .1);
+  --bg-on-card: rgb(16 24 36 / .07);
+  --border: #E5E7EB;
+  --border-strong: #D3D7DC;
+  --control-edge: #8A919C;
+  --text: #15181C;
+  --text-muted: #545B65;
+  --text-faint: #656C76;
+  --accent: #0E7480;
+  --accent-hover: #0A5F69;
+  --accent-text: #0B6A75;
+  --accent-soft: rgb(14 116 128 / .16);
+  --on-accent: #FFFFFF;
+  --ok: #23895A;
+  --ok-text: #18703F;
+  --warn: #C47D12;
+  --warn-text: #8A5000;
+  --danger: #C93A2F;
+  --on-status: #FFFFFF;
+  --focus: #0E7480;
+  --scrim: rgb(15 20 30 / .24);
+  --bubble-me: #F1F3F5;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --head-rule: transparent;
+  --orch-bg: transparent;
+  --composer-edge: transparent;
+  --traffic: #D3D7DC;
+  --win-edge: rgb(16 24 40 / .14);
+  --panel-edge: 0 0 0 1px rgb(16 24 40 / .05), 0 1px 2px rgb(16 24 40 / .05);
+  --shadow-1: 0 1px 2px rgb(16 24 40 / .05);
+  --shadow-2: 0 4px 12px rgb(16 24 40 / .08), 0 0 0 1px rgb(16 24 40 / .06);
+  --shadow-3: 0 16px 48px rgb(16 24 40 / .16), 0 0 0 1px rgb(16 24 40 / .06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  --bg-app: #0E1012;
+  --bg-panel: #16181B;
+  --bg-raised: #1F2226;
+  --bg-card: #1D2024;
+  --bg-hover: rgb(230 236 245 / .05);
+  --bg-selected: rgb(230 236 245 / .08);
+  --bg-pressed: rgb(230 236 245 / .11);
+  --bg-on-card: rgb(230 236 245 / .08);
+  --border: #24272B;
+  --border-strong: #30343A;
+  --control-edge: #646C78;
+  --text: #E5E7EA;
+  --text-muted: #A2A8B0;
+  --text-faint: #868C95;
+  --accent: #3DB0B9;
+  --accent-hover: #5AC2CA;
+  --accent-text: #5AC2CA;
+  --accent-soft: rgb(61 176 185 / .24);
+  --on-accent: #04282B;
+  --ok: #3DBE7C;
+  --ok-text: #62D497;
+  --warn: #E0A23F;
+  --warn-text: #EDB55A;
+  --danger: #EE7A6D;
+  --on-status: #0E1012;
+  --focus: #5AC2CA;
+  --scrim: rgb(0 0 0 / .5);
+  --bubble-me: #202327;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --head-rule: transparent;
+  --orch-bg: transparent;
+  --composer-edge: transparent;
+  --traffic: #2E3237;
+  --win-edge: rgb(255 255 255 / .1);
+  --panel-edge: 0 0 0 1px rgb(255 255 255 / .04);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .05);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .06);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0E1012;
+  --bg-panel: #16181B;
+  --bg-raised: #1F2226;
+  --bg-card: #1D2024;
+  --bg-hover: rgb(230 236 245 / .05);
+  --bg-selected: rgb(230 236 245 / .08);
+  --bg-pressed: rgb(230 236 245 / .11);
+  --bg-on-card: rgb(230 236 245 / .08);
+  --border: #24272B;
+  --border-strong: #30343A;
+  --control-edge: #646C78;
+  --text: #E5E7EA;
+  --text-muted: #A2A8B0;
+  --text-faint: #868C95;
+  --accent: #3DB0B9;
+  --accent-hover: #5AC2CA;
+  --accent-text: #5AC2CA;
+  --accent-soft: rgb(61 176 185 / .24);
+  --on-accent: #04282B;
+  --ok: #3DBE7C;
+  --ok-text: #62D497;
+  --warn: #E0A23F;
+  --warn-text: #EDB55A;
+  --danger: #EE7A6D;
+  --on-status: #0E1012;
+  --focus: #5AC2CA;
+  --scrim: rgb(0 0 0 / .5);
+  --bubble-me: #202327;
+  --sidebar-bg: transparent;
+  --sidebar-rule: transparent;
+  --head-rule: transparent;
+  --orch-bg: transparent;
+  --composer-edge: transparent;
+  --traffic: #2E3237;
+  --win-edge: rgb(255 255 255 / .1);
+  --panel-edge: 0 0 0 1px rgb(255 255 255 / .04);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .05);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .06);
+}
+
+:root {
+  --sidebar-rail-w: 72px;
+  --pane-rail-w: 48px;
+  --terminal: #151b1c;
+  --terminal-text: #e1e9e3;
+  --terminal-positive: #98dfb0;
+}
+/* Components shared by all three directions (v2). Every value is a token; each
+   direction sets the tokens and moves a few layout pieces in directions.py.
+
+   Rules this sheet keeps (critique.md says why):
+   - One state encoding per row: the status glyph at the left. Text stays neutral.
+   - Two weights: regular, and semibold for headings and names. Three sizes: sm, body, lg.
+   - The accent fills one thing per screen (the primary action) and draws focus.
+   - Shortcuts live in tooltips (title) and the palette, never inline.
+   - Left edges land on the 4 px grid; nested radii are concentric (inner = outer - inset). */
+
+.win, .win * { box-sizing: border-box; }
+.win {
+  position: relative; width: 1280px; height: 800px; overflow: hidden;
+  display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--bg-app); color: var(--text);
+  font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+  border-radius: var(--win-radius); box-shadow: 0 0 0 1px var(--win-edge), var(--shadow-3);
+  -webkit-font-smoothing: antialiased; user-select: none; cursor: default;
+}
+.win button, .win input, .win textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+.win a { color: inherit; text-decoration: none; }
+.win h1, .win h2 { margin: 0; }
+.win ::selection { background: var(--accent-soft); }
+.win :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.head-spacer { flex: 1; }
+time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tabular-nums; }
+
+/* Status glyph: the only place a row says its state, by shape first and colour second.
+   todo = ring, run = ring filling like a clock (--p is progress), ask = ring with a
+   solid centre, done = filled disc with a tick, fail = filled disc with a cross. */
+.st { position: relative; width: 14px; height: 14px; margin: 1px; flex: none; display: inline-grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--text-faint); }
+.st.run { border-color: var(--text-muted); }
+.st.run::after { content: ""; position: absolute; inset: 1.5px; border-radius: 50%; background: conic-gradient(var(--text-muted) var(--p, 0%), transparent 0); }
+.st.ask { border-color: var(--warn); }
+.st.ask::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+.st.done { border: 0; background: var(--ok); color: var(--on-status); }
+.st.fail { border: 0; background: var(--danger); color: var(--on-status); }
+.st .ic { width: 10px; height: 10px; stroke-width: 3.5; }
+
+/* Buttons: secondary is a quiet fill, no border, no shadow. Primary is the one accent fill. */
+.btn { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; height: var(--control-h); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--bg-selected); color: var(--text); transition: background var(--dur-1) var(--ease-out); }
+.btn:hover { background: var(--bg-pressed); }
+.btn .ic { margin-left: -2px; color: var(--text-muted); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.ghost { background: none; color: var(--text-muted); padding: 0 var(--sp-2); }
+.btn.ghost:hover { background: var(--bg-hover); color: var(--text); }
+.icon-btn { display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--text-faint); transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+/* A ghost control at the end of a row hangs into the padding so its glyph, not its
+   hover box, lines up with the content edge. */
+.flush-end { margin-right: calc(-1 * var(--sp-2)); }
+.icon-btn.flush-end { margin-right: calc((16px - var(--control-h)) / 2); }
+
+/* Sidebar: sits on the window surface, no rule, no fill. */
+.sidebar { grid-row: 1 / -1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-2); background: var(--sidebar-bg); border-right: 1px solid var(--sidebar-rule); }
+.sb-top { flex: none; display: flex; align-items: center; justify-content: space-between; height: calc(var(--page-head-h) + var(--frame-gap)); padding: var(--frame-gap) 0 0 var(--sp-2); }
+.traffic { display: flex; gap: 8px; }
+.traffic i { width: 12px; height: 12px; border-radius: 50%; background: var(--traffic); }
+.ws-switch { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: var(--row-h); margin-bottom: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; font-weight: var(--w-strong); text-align: start; }
+.ws-switch .ic { width: 14px; height: 14px; color: var(--text-faint); }
+.ws-switch:hover { background: var(--bg-hover); }
+.sb-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.sb-heading { display: flex; align-items: center; height: var(--row-h); margin-top: var(--sp-4); padding: 0 var(--sp-2); color: var(--text-faint); font-size: var(--fs-sm); }
+.sb-item { min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--text-muted); transition: background var(--dur-1) var(--ease-out); }
+.sb-item > .ic { color: var(--text-faint); }
+.sb-item:hover { background: var(--bg-hover); color: var(--text); }
+.sb-item[aria-current="page"] { background: var(--bg-selected); color: var(--text); }
+.sb-item[aria-current="page"] > .ic { color: var(--text); }
+.sb-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-count { color: var(--text-faint); font-size: var(--fs-sm); }
+.sb-foot { margin-top: auto; display: flex; align-items: center; gap: var(--sp-1); }
+.sb-foot .sb-item { flex: 1; min-width: 0; }
+
+/* The panel holds the page and the orchestrator: one surface, one hairline between. */
+.panel { min-width: 0; min-height: 0; margin: var(--frame-gap) var(--frame-gap) var(--frame-gap) 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--orch-w); background: var(--bg-panel); border-radius: var(--panel-radius); box-shadow: var(--panel-edge); overflow: hidden; }
+.page { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.page-head, .orch-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--page-pad); border-bottom: 1px solid var(--head-rule); }
+.head-line { display: flex; align-items: baseline; gap: var(--sp-4); }
+.page-head h1, .orch-title { font-size: var(--fs-lg); line-height: var(--control-h); font-weight: var(--w-strong); letter-spacing: var(--head-tracking); }
+.tabs { display: flex; gap: var(--sp-1); }
+.tabs button { height: var(--control-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text-muted); }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { color: var(--text); background: var(--bg-selected); }
+.tabs button:first-child { margin-left: 0; }
+
+.list { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1) var(--list-inset) var(--sp-4); }
+.group-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); margin-top: var(--sp-4); padding: 0 calc(var(--page-pad) - var(--list-inset)); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.group-head:first-child { margin-top: 0; }
+.group-count { color: var(--text-faint); font-weight: var(--w-regular); }
+.row { display: grid; grid-template-columns: 16px var(--id-w) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 calc(var(--page-pad) - var(--list-inset)); border-radius: var(--row-r); transition: background var(--dur-1) var(--ease-out); }
+.row:hover { background: var(--bg-hover); }
+.row[aria-current="true"] { background: var(--bg-selected); }
+.row-id { font: var(--fs-mono) / 1 var(--font-mono); color: var(--text-faint); }
+.row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-time { min-width: 28px; color: var(--text-faint); font-size: var(--fs-sm); text-align: right; }
+
+/* The orchestrator. Sized to the measure of its thread, not to fill space. */
+.orch { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--orch-bg); }
+/* The hairline is drawn over the edge, not beside it, so the pane's content edge stays on the grid. */
+.orch::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--border); z-index: 1; }
+.orch-head { padding: 0 var(--thread-pad); }
+.orch-tabs { display: none; }
+.thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--thread-gap); padding: var(--sp-4) var(--thread-pad) var(--sp-5); user-select: text; cursor: auto; }
+.thread p { margin: 0; }
+.thread > :first-child { margin-top: auto; }
+.msg.me { align-self: flex-end; max-width: 80%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-xl); background: var(--bubble-me); }
+.msg.them { max-width: 64ch; }
+.ref { white-space: nowrap; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color var(--dur-1); }
+.ref:hover { text-decoration-color: currentColor; }
+.event { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: start; color: var(--text-muted); }
+.event .st { margin-top: calc((var(--lh-body) - 14px) / 2); }
+.event .ref { color: var(--text); }
+.event-sub { display: block; color: var(--text-faint); font-size: var(--fs-sm); }
+.event time, .q-head time { color: var(--text-faint); font-size: var(--fs-sm); }
+/* The question is the screen's focal point: the one filled card, the one accent button.
+   It hangs into the gutter by its own padding, so its text keeps the thread's edge. */
+.question { margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); display: grid; gap: var(--sp-2); }
+.q-head { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--fs-sm); }
+.q-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
+.question .btn:not(.primary):not(.ghost) { background: var(--bg-on-card); }
+.aside, .day { color: var(--text-faint); font-size: var(--fs-sm); }
+
+.composer { flex: none; padding: 0 var(--composer-inset) var(--composer-inset); }
+.composer-box { border-radius: var(--r-xl); background: var(--bg-card); box-shadow: inset 0 0 0 1px var(--composer-edge); transition: box-shadow var(--dur-1) var(--ease-out); }
+.composer-box:focus-within { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--accent-soft); }
+.composer textarea { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; padding: var(--sp-3) calc(var(--thread-pad) - var(--composer-inset)) 0; line-height: var(--lh-body); }
+.composer textarea::placeholder { color: var(--text-faint); }
+/* Inner controls sit 6 px in from the box: radius 12 - 6 = 6. */
+.composer-bar { display: flex; align-items: center; gap: 0; padding: 6px; padding-left: calc(var(--thread-pad) - var(--composer-inset) - (var(--control-h) - 16px) / 2); }
+.send { margin-left: auto; display: grid; place-items: center; width: var(--control-h); height: var(--control-h); border: 0; border-radius: calc(var(--r-xl) - 6px); background: var(--bg-selected); color: var(--text-faint); }
+.send:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+
+.statusbar, .phonetop, .phonebar { display: none; }
+
+/* Command palette. Items sit 8 px in from a 12 px corner: radius 4. */
+.scrim { position: absolute; inset: 0; display: none; place-items: start center; padding-top: 120px; background: var(--scrim); z-index: 5; }
+.win[data-palette="on"] .scrim { display: grid; animation: fade var(--dur-2) var(--ease-out); }
+.palette { width: 560px; border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-3); overflow: hidden; animation: pop var(--dur-2) var(--ease-out); }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
+.palette-input { display: flex; align-items: center; gap: var(--sp-3); height: 48px; padding: 0 var(--sp-4); border-bottom: 1px solid var(--border); color: var(--text-faint); }
+.palette-input input { flex: 1; border: 0; outline: 0; background: none; font-size: var(--fs-lg); color: var(--text); }
+.palette-input input:focus-visible { outline: none; }
+.palette-list { padding: var(--sp-2); }
+.palette-group { display: flex; align-items: center; height: 28px; padding: 0 var(--sp-2); color: var(--text-faint); font-size: var(--fs-sm); }
+.palette-item + .palette-group { margin-top: var(--sp-1); }
+.palette-item { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-2); border-radius: calc(var(--r-xl) - var(--sp-2)); color: var(--text-muted); }
+.palette-item .ic { color: var(--text-faint); }
+.palette-item span { flex: 1; }
+.palette-item b { color: var(--text); font-weight: var(--w-strong); }
+.palette-item.active { background: var(--bg-selected); color: var(--text); }
+.pk { flex: none !important; color: var(--text-faint); font-size: var(--fs-sm); }
+
+/* Phone width: the orchestrator is the screen; sections move to a bottom bar. */
+.win.phone { width: 390px; height: 844px; display: flex; flex-direction: column; border-radius: 32px; }
+.win.phone .sidebar, .win.phone .page, .win.phone .statusbar, .win.phone .orch-head, .win.phone .orch-tabs { display: none; }
+.win.phone .phonetop { order: 0; display: flex; align-items: center; justify-content: space-between; height: 96px; padding: 48px 12px 0 8px; flex: none; }
+.win.phone .phonetop .ws-switch { margin: 0; height: 40px; font-size: var(--fs-lg); }
+.win.phone .phonetop .icon-btn { width: 40px; height: 40px; }
+.win.phone .phonetop .ic { width: 20px; height: 20px; }
+.win.phone .panel { order: 1; flex: 1; margin: 0; display: flex; border-radius: 0; box-shadow: none; background: var(--orch-bg); }
+.win.phone .orch { flex: 1; }
+.win.phone .orch::before { display: none; }
+.win.phone .thread { padding: var(--sp-2) 16px var(--sp-5); }
+.win.phone .composer { padding: 0 8px 8px; }
+.win.phone .composer textarea { padding-left: 8px; padding-right: 8px; }
+.win.phone .composer-bar { padding-left: 2px; }
+.win.phone .thread > :nth-child(-n+2) { display: none; }
+.win.phone .thread > :nth-child(3) { margin-top: auto; }
+.win.phone .btn { height: 40px; }
+.win.phone .phonebar { order: 2; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px 8px 28px; border-top: 1px solid var(--border); background: var(--bg-app); flex: none; }
+.phonebar a { position: relative; display: grid; justify-items: center; gap: 2px; padding: 6px 0; color: var(--text-faint); font-size: var(--fs-sm); }
+.phonebar a .ic { width: 22px; height: 22px; }
+.phonebar a[aria-current="page"] { color: var(--text); }
+.phone-count { position: absolute; top: 2px; left: calc(50% + 8px); color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+
+@media (prefers-reduced-motion: reduce) { .win *, .win *::after { animation: none !important; transition: none !important; } }
+/* ov-1751: the key screens' layouts, on top of ov-1746's base.css (Glacier).
+   Every value is one of ov-1746's tokens, except the three this ticket adds
+   (README, "Tokens this needed"): --sidebar-rail-w, --pane-rail-w, --terminal*. */
+
+/* ---- Frame sizes and the two sidebar modes ---- */
+.win { width: var(--fw, 1280px); height: var(--fh, 800px); }
+.win.sb-rail { grid-template-columns: var(--sidebar-rail-w) minmax(0, 1fr); }
+.sb-rail .sb-top { justify-content: center; padding: var(--frame-gap) 0 0; }
+.sb-rail .sb-top .icon-btn, .sb-rail .sb-label, .sb-rail .sb-count, .sb-rail .ws-name, .sb-rail .sb-heading span { display: none; }
+.sb-rail .ws-switch, .sb-rail .sb-item { justify-content: center; padding: 0; }
+.sb-rail .sb-heading { height: var(--sp-4); margin-top: var(--sp-2); }
+.sb-rail .sb-foot { flex-direction: column; gap: 2px; }
+.sb-rail .sb-foot .sb-item, .sb-rail .sb-foot .icon-btn { width: 100%; }
+.sb-rail .sb-item .sb-rail-count { display: inline; }
+.sb-rail-count { display: none; color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; margin-left: -4px; }
+.ws-switch .ic { margin-left: 2px; }
+.sb-agents { min-height: 0; overflow: hidden; }
+
+/* ---- The panel's columns: pane docked, collapsed to a rail, overlaid, hidden, or the whole panel ---- */
+.panel { position: relative; }
+.panel.pane-rail { grid-template-columns: minmax(0, 1fr) var(--pane-rail-w); }
+.panel.pane-none { grid-template-columns: minmax(0, 1fr); }
+.panel.pane-only { grid-template-columns: minmax(0, 1fr); }
+.panel.pane-only .page { display: none; }
+.panel.pane-overlay { grid-template-columns: minmax(0, 1fr) var(--pane-rail-w); }
+.panel.pane-overlay > .orch.sheet { position: absolute; top: 0; right: 0; bottom: 0; width: var(--orch-w); background: var(--bg-raised); box-shadow: var(--shadow-3); border-radius: var(--panel-radius); z-index: 3; }
+.panel.pane-overlay > .orch.sheet::before { display: none; }
+.panel.pane-overlay > .page { position: relative; }
+.panel.pane-overlay > .page::after { content: ""; position: absolute; inset: 0; background: var(--scrim); opacity: .5; }
+
+/* The collapsed pane: the toggle, and the orchestrator's one most urgent glyph. */
+.orch-rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding-top: calc((var(--page-head-h) - var(--control-h)) / 2); }
+.orch-rail::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.orch-rail .icon-btn { position: relative; }
+.orch-rail .st { position: absolute; right: 2px; top: 2px; width: 10px; height: 10px; margin: 0; border-width: 1.5px; }
+.orch-rail .st.ask::after { width: 4px; height: 4px; }
+
+/* The pane taking over the panel (first run, and the phone): the thread keeps its measure. */
+.pane-only .orch::before { display: none; }
+.pane-only .orch { align-items: center; }
+.pane-only .orch-head { align-self: stretch; }
+.pane-only .thread, .pane-only .composer { width: min(100%, var(--orch-w)); }
+
+/* ---- Page heads and the pieces pages share ---- */
+.page-head .head-line { min-width: 0; }
+.head-actions { display: flex; align-items: center; gap: var(--sp-2); }
+.page-head .crumb { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-lg); line-height: var(--control-h); }
+.crumb a { color: var(--text-muted); font-weight: var(--w-regular); }
+.crumb .sep { color: var(--text-faint); }
+.crumb h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scroll { flex: 1; min-height: 0; overflow: auto; }
+.faint { color: var(--text-faint); }
+.muted { color: var(--text-muted); }
+.mono { font: var(--fs-mono) / var(--lh-body) var(--font-mono); }
+.num { font-variant-numeric: tabular-nums; }
+.sm { font-size: var(--fs-sm); }
+.strong { font-weight: var(--w-strong); }
+.row .row-meta { display: flex; gap: var(--sp-3); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row.wide { grid-template-columns: 16px var(--id-w) minmax(0, 1fr) auto auto; }
+.row-agent { color: var(--text-faint); font-size: var(--fs-sm); white-space: nowrap; }
+.section-gap { height: var(--sp-4); }
+
+/* ---- Needs you: rows, one of them open ---- */
+.ask { border-radius: var(--row-r); }
+.ask-open { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-3) 0 var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); }
+.ask-open .row { height: var(--row-h); }
+.ask-open .row:hover { background: none; }
+.ask-body { display: grid; gap: var(--sp-3); padding: var(--sp-1) calc(var(--page-pad) - var(--list-inset)) 0 calc(var(--page-pad) - var(--list-inset) + 16px + var(--sp-3)); }
+.ask-body p { margin: 0; }
+.ask-body .q-actions { margin-top: 0; }
+.ask-open .btn:not(.primary):not(.ghost) { background: var(--bg-on-card); }
+.cmd { display: block; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--bg-on-card); font: var(--fs-mono) / var(--lh-body) var(--font-mono); white-space: pre-wrap; user-select: text; }
+.ask-why { color: var(--text-muted); }
+
+/* ---- Ticket ---- */
+.ticket { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.t-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) var(--page-pad) 0; color: var(--text-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.t-meta .st { margin: 0; }
+.t-meta .state { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--text); font-size: var(--fs-body); }
+.t-tabs { padding: var(--sp-3) calc(var(--page-pad) - var(--sp-2)) var(--sp-2); }
+.t-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.t-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.t-split > * + * { border-left: 1px solid var(--border); }
+.brief { padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; user-select: text; cursor: auto; max-width: 72ch; }
+.brief h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--w-strong); }
+.brief h3:first-child { margin-top: var(--sp-2); }
+.brief p, .brief ul { margin: 0 0 var(--sp-2); color: var(--text); }
+.brief ul { padding-left: 18px; }
+.brief li + li { margin-top: 2px; }
+.activity { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) var(--page-pad) var(--sp-4); user-select: text; cursor: auto; }
+.activity > :first-child { margin-top: auto; }
+.activity p { margin: 0; }
+.act { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--sp-3); align-items: start; }
+.act > .st, .act > .ic { margin-top: calc((var(--lh-body) - 16px) / 2); }
+.act > .ic { color: var(--text-faint); }
+.act > .st { margin-top: calc((var(--lh-body) - 14px) / 2); margin-left: 1px; }
+.act time { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.act .tool { color: var(--text-muted); }
+.act .tool code { font: var(--fs-mono) var(--font-mono); color: var(--text); }
+.act-out { margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--bg-card); font: var(--fs-mono) / 18px var(--font-mono); color: var(--text-muted); white-space: pre; overflow: hidden; }
+.say { padding-left: calc(16px + var(--sp-3)); }
+.t-composer { flex: none; padding: 0 var(--composer-inset) var(--composer-inset); }
+.t-composer .composer-box textarea { padding-left: calc(var(--page-pad) - var(--composer-inset)); }
+.t-composer .composer-bar { padding-left: calc(var(--page-pad) - var(--composer-inset) - (var(--control-h) - 16px) / 2); }
+.ask-inline { margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); display: grid; gap: var(--sp-2); }
+
+/* The terminal is dark in both themes (today's --terminal tokens, kept). It is the
+   page's one inset surface, so it sits flush with the page, not boxed inside it. */
+.term { flex: 1; min-height: 0; margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: calc(var(--panel-radius) - 2px); background: var(--terminal); color: var(--terminal-text); font: 12px / 18px var(--font-mono); white-space: pre; overflow: hidden; user-select: text; cursor: text; }
+.term .g { color: var(--terminal-positive); }
+.term .cur { display: inline-block; width: 7px; height: 14px; vertical-align: -2px; background: var(--terminal-text); }
+.term-bar { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--page-pad); color: var(--text-faint); font-size: var(--fs-sm); }
+.term-bar .head-spacer { flex: 1; }
+
+/* ---- Plan ---- */
+.plan { padding: 0 var(--list-inset) var(--sp-6); }
+.lane-head { display: flex; align-items: baseline; gap: var(--sp-2); height: var(--row-h); margin-top: var(--sp-4); padding: 0 calc(var(--page-pad) - var(--list-inset)); font-size: var(--fs-sm); font-weight: var(--w-strong); color: var(--text-muted); }
+.lane-head:first-child { margin-top: var(--sp-1); }
+.lane-head .faint { font-weight: var(--w-regular); }
+.slot { display: grid; grid-template-columns: 16px var(--id-w) minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; min-height: var(--row-h-list); padding: 0 calc(var(--page-pad) - var(--list-inset)); border-radius: var(--row-r); }
+.slot .sub { display: block; color: var(--text-faint); font-size: var(--fs-sm); line-height: 16px; }
+.slot.two { padding-top: var(--sp-2); padding-bottom: var(--sp-2); align-items: start; }
+.slot.two > .st { margin-top: 3px; }
+.slot.two > .row-id { line-height: var(--lh-body); }
+.slot .row-time { align-self: start; line-height: var(--lh-body); }
+.after { display: grid; grid-template-columns: 16px var(--id-w) minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; height: var(--row-h-list); padding: 0 calc(var(--page-pad) - var(--list-inset)); border-radius: var(--row-r); }
+.after .wait { color: var(--text-faint); font-size: var(--fs-sm); white-space: nowrap; }
+.tick { width: 16px; display: grid; place-items: center; color: var(--text-faint); }
+.tick .ic { width: 14px; height: 14px; }
+.capacity { display: flex; gap: var(--sp-4); padding: 0 calc(var(--page-pad) - var(--list-inset)); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* ---- Landings ---- */
+.gate { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-3) 0; border-radius: var(--r-xl); background: var(--bg-card); }
+.gate .slot { min-height: var(--row-h); }
+.gate-steps { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); padding: var(--sp-1) calc(var(--page-pad) - var(--list-inset)) 0 calc(var(--page-pad) - var(--list-inset) + 16px + var(--sp-3) + var(--id-w) + var(--sp-3)); color: var(--text-faint); font-size: var(--fs-sm); }
+.gate-steps span { display: inline-flex; align-items: center; gap: 6px; }
+.gate-steps .on { color: var(--text); }
+.gate-steps .st { width: 10px; height: 10px; margin: 0; border-width: 1.5px; }
+.gate-steps .st .ic { width: 7px; height: 7px; }
+.landing-open { margin: 0 0 var(--sp-2); padding-bottom: var(--sp-2); border-radius: var(--r-lg); background: var(--bg-selected); }
+.landing-open .row { background: none; }
+.commits { display: grid; gap: 0; padding: 0 calc(var(--page-pad) - var(--list-inset)) 0 calc(var(--page-pad) - var(--list-inset) + 16px + var(--sp-3) + var(--id-w) + var(--sp-3)); }
+.commits div { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--sp-3); height: var(--row-h); align-items: center; color: var(--text-muted); }
+.commits code { font: var(--fs-mono) var(--font-mono); color: var(--text-faint); }
+.commits span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commits .acts { display: flex; gap: var(--sp-2); padding-top: var(--sp-1); height: auto; grid-template-columns: none; }
+
+/* ---- The orchestrator: states ---- */
+.first { display: grid; gap: var(--sp-3); }
+.first h2 { font-size: var(--fs-lg); letter-spacing: var(--head-tracking); font-weight: var(--w-strong); }
+.first p { color: var(--text-muted); }
+.suggest { display: grid; gap: var(--sp-1); margin: var(--sp-1) calc(-1 * var(--sp-2)) 0; }
+.suggest button { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h-list); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; text-align: start; color: var(--text); }
+.suggest button:hover { background: var(--bg-hover); }
+.suggest .ic { color: var(--text-faint); }
+.event.live .event-sub { color: var(--text-muted); }
+.composer-box.draft textarea { color: var(--text); }
+.typing { color: var(--text); }
+.typing::after { content: ""; display: inline-block; width: 1px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--focus); }
+
+/* ---- Annotations for the window and focus drawings (not part of the app) ---- */
+.win .anno { position: absolute; z-index: 9; pointer-events: none; border-radius: var(--r-lg); box-shadow: inset 0 0 0 2px var(--focus); }
+.win .anno b { position: absolute; top: 6px; left: 6px; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--focus); color: var(--on-accent); font: var(--w-strong) 12px/22px var(--font-ui); white-space: nowrap; }
+.win .anno.end b { left: auto; right: 6px; }
+.win .anno.bottom b { top: auto; bottom: 6px; }
+.focus-ring { outline: 2px solid var(--focus); outline-offset: 2px; }
+.row.focus-ring { outline-offset: -2px; }
+
+/* ---- Phone ---- */
+.win.ph { width: 390px; height: 844px; display: flex; flex-direction: column; border-radius: 32px; }
+.win.ph .sidebar { display: none; }
+.win.ph .phonetop { order: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); height: 96px; padding: 48px 12px 0 8px; flex: none; }
+.win.ph .phonetop .ws-switch { margin: 0; height: 40px; font-size: var(--fs-lg); }
+.win.ph .phonetop .crumb { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); }
+.win.ph .phonetop .crumb .icon-btn { margin-right: 0; }
+.win.ph .phonetop .crumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win.ph .phonetop .icon-btn { width: 40px; height: 40px; }
+.win.ph .phonetop .ic { width: 20px; height: 20px; }
+.win.ph .panel { order: 1; flex: 1; margin: 0; display: flex; flex-direction: column; border-radius: 0; box-shadow: none; }
+.win.ph .page { flex: 1; }
+.win.ph .page-head { display: none; }
+.win.ph .orch { flex: 1; }
+.win.ph .orch-head { display: none; }
+.win.ph .orch::before { display: none; }
+.win.ph .thread { padding: var(--sp-2) 16px var(--sp-5); }
+.win.ph .composer { padding: 0 8px 8px; }
+.win.ph .composer textarea { padding-left: 8px; padding-right: 8px; }
+.win.ph .composer-bar { padding-left: 2px; }
+.win.ph .btn { height: 40px; }
+.win.ph .row { height: 48px; }
+.win.ph .list, .win.ph .plan { padding-left: 0; padding-right: 0; }
+.win.ph { --page-pad: 16px; --list-inset: 0px; }
+.win.ph .ask-open { border-radius: 0; }
+.win.ph .t-tabs { padding: var(--sp-2) 8px; }
+.win.ph .tabs button { height: 36px; padding: 0 12px; }
+.win.ph .term { margin: 0; border-radius: 0; font-size: 11px; line-height: 16px; padding: 12px; }
+.win.ph .phonebar { order: 2; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px 8px 28px; border-top: 1px solid var(--border); background: var(--bg-app); flex: none; }
+.win.ph .row-time { min-width: 24px; }
+.win.ph .row .row-id { display: none; }
+.win.ph .row { grid-template-columns: 16px minmax(0, 1fr) auto; }
+.win.ph .ask-body { padding-left: calc(16px + 16px + var(--sp-3)); padding-right: 16px; }
+.win.ph .gate-steps, .win.ph .commits { padding-left: calc(16px + 16px + var(--sp-3)); }
+.win.ph .slot, .win.ph .after { grid-template-columns: 16px minmax(0, 1fr) auto; }
+.win.ph .slot > .row-id, .win.ph .after > .row-id { display: none; }
+
+/* ---- Additions found while building ---- */
+.t-title { padding: var(--sp-4) var(--page-pad) 0; font-size: var(--fs-lg); line-height: 24px; font-weight: var(--w-strong); letter-spacing: var(--head-tracking); }
+.composer .ta { padding: var(--sp-3) calc(var(--thread-pad) - var(--composer-inset)) 0; min-height: 52px; }
+.thread code, .say code { font: var(--fs-mono) var(--font-mono); }
+.ref.open-ref { background: var(--bg-selected); border-radius: var(--r-sm); box-shadow: 0 0 0 3px var(--bg-selected); }
+.send.stop { background: var(--bg-selected); color: var(--text); }
+.send.stop .ic { width: 12px; height: 12px; fill: currentColor; }
+.ask-open .row[aria-current="true"] { background: none; }
+.win.ph .diff { display: none; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg-app); color: var(--text); font: 14px/1.6 var(--font-ui); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.wrap { max-width: 1312px; margin: 0 auto; padding: 32px 16px 64px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 16px; }
+.top h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.015em; }
+.top h1 span { color: var(--text-muted); font-weight: 400; }
+.top .spacer { flex: 1; }
+.toggle { display: inline-flex; gap: 2px; }
+.toggle button, .tool { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font: 13px var(--font-ui); cursor: pointer; }
+.toggle button:hover, .tool:hover { color: var(--text); background: var(--bg-hover); }
+.toggle button[aria-pressed="true"], .tool[aria-pressed="true"] { background: var(--bg-selected); color: var(--text); }
+.lede { max-width: 68ch; color: var(--text-muted); margin: 0 0 8px; }
+.note { max-width: 68ch; color: var(--text-faint); margin: 0 0 24px; font-size: 13px; }
+.stage { position: relative; width: 100%; }
+.stage > .win { transform-origin: top left; position: absolute; left: 0; top: 0; }
+.cols { display: grid; grid-template-columns: 410px minmax(0, 1fr); gap: 48px; margin-top: 48px; align-items: start; }
+.cols .stage.phone { width: 390px; }
+h2 { font-size: 15px; font-weight: 600; margin: 32px 0 8px; }
+h2:first-child { margin-top: 0; }
+h2 small { color: var(--text-faint); font-weight: 400; font-size: 13px; }
+.spec { max-width: 72ch; }
+.spec p, .spec li { color: var(--text-muted); }
+.spec ul { padding-left: 18px; margin: 4px 0; }
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 8px 12px; }
+.sw div { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.sw i { width: 28px; height: 28px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(127 127 127 / .25); }
+.sw span { display: grid; min-width: 0; line-height: 1.4; }
+.sw code { color: var(--text-faint); font: 11px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scale { display: grid; gap: 8px; }
+.scale div { display: flex; align-items: baseline; gap: 16px; }
+.scale code, .spec code { color: var(--text-faint); font: 12px var(--font-mono); }
+.bars { display: flex; align-items: end; gap: 12px; }
+.bars span { display: grid; gap: 4px; justify-items: center; font: 11px var(--font-mono); color: var(--text-faint); }
+.bars i { display: block; background: var(--bg-selected); }
+.radii { display: flex; gap: 16px; flex-wrap: wrap; }
+.radii span { display: grid; gap: 6px; justify-items: center; }
+.radii i { width: 48px; height: 48px; background: var(--bg-panel); box-shadow: inset 0 0 0 1px var(--border-strong); display: block; }
+.elev { display: flex; gap: 16px; flex-wrap: wrap; }
+.elev i { width: 96px; height: 56px; border-radius: 8px; display: grid; place-items: center; font: 11px var(--font-mono); color: var(--text-faint); font-style: normal; }
+.nav { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-muted); }
+html.embed body { background: transparent; overflow: hidden; }
+html.embed .wrap > :not(.stage.desk) { display: none !important; }
+html.embed .wrap { padding: 0; max-width: none; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .cols .stage.phone { width: 100%; max-width: 390px; } }
+
+.wrap { max-width: 1360px; }
+.frames { display: grid; gap: 40px; margin-top: 32px; }
+figure { margin: 0; }
+figcaption { margin: 0 0 12px; max-width: 80ch; font-size: 13px; color: var(--text-muted); }
+figcaption b { color: var(--text); font-weight: 600; }
+.duo { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 24px; align-items: start; }
+.stage { position: relative; width: 100%; }
+.stage > .win { transform-origin: top left; position: absolute; left: 0; top: 0; }
+dl.spec { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 8px 24px; max-width: 1040px; margin: 8px 0 0; font-size: 14px; }
+dl.spec dt { color: var(--text-faint); }
+dl.spec dd { margin: 0; color: var(--text); }
+dl.spec ul { margin: 0; padding-left: 18px; }
+.win.strip-pane { display: flex; }
+.win.strip-pane .panel { flex: 1; margin: 8px; display: flex; }
+.win.strip-pane .orch { flex: 1; }
+.win.strip-pane .orch::before { display: none; }
+@media (max-width: 960px) { .duo { grid-template-columns: minmax(0, 1fr); } dl.spec { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<script>
+(function () {
+  var root = document.documentElement, KEY = 'ov1740-theme';
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme');
+  if (!t) { try { t = localStorage.getItem(KEY); } catch (e) {} }
+  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  function frames() { return Array.prototype.slice.call(document.querySelectorAll('iframe')); }
+  function set(x, save) {
+    root.dataset.theme = x;
+    document.querySelectorAll('[data-set-theme]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.setTheme === x)); });
+    frames().forEach(function (f) { try { f.contentWindow.postMessage({ ov1740theme: x }, '*'); } catch (e) {} });
+    if (save) { try { localStorage.setItem(KEY, x); } catch (e) {} }
+    document.dispatchEvent(new CustomEvent('themechange'));
+  }
+  window.ov1740Theme = function () { return root.dataset.theme; };
+  set(t, false);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-set-theme]');
+    if (b) set(b.dataset.setTheme, true);
+  });
+  addEventListener('message', function (e) { if (e.data && e.data.ov1740theme) set(e.data.ov1740theme, false); });
+  addEventListener('load', function () { set(root.dataset.theme, false); });
+})();
+</script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Icons: a subset of Lucide (https://lucide.dev), ISC licence, Copyright (c) Lucide Contributors.
+       24 px grid, 2 px stroke (1.33 px when drawn at 16 px), round caps and joins, inlined so the page
+       makes no network fetch. Paths were transcribed by hand for this mock; the build ticket imports
+       them from the lucide-static package instead. Symbol ids are Lucide's names. -->
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-kanban" viewBox="0 0 24 24"><path d="M6 5v11"/><path d="M12 5v6"/><path d="M18 5v14"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+  <symbol id="i-git-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
+  <symbol id="i-git-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
+  <symbol id="i-message-square" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-at-sign" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+  <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <!-- ov-1751 additions, also Lucide (ISC), transcribed the same way. -->
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="top">
+    <h1>Plan <span>Glacier layouts, ov-1751</span></h1>
+    <span class="spacer"></span>
+    <div class="toggle" role="group" aria-label="Theme"><button data-set-theme="light">Light</button><button data-set-theme="dark">Dark</button></div>
+  </div>
+  <p class="lede">The line: what is running, what runs next and what it waits on, and what was decided for you.</p>
+  <dl class="spec"><dt>What it's for</dt><dd>Seeing and changing the order of work: what runs now, what runs next, and why each thing is waiting.</dd><dt>The eye lands on</dt><dd>Running now, at the top: the agent slots in use and the step each is on.</dd><dt>Left off</dt><dd><ul><li>Landing cards and groups: they have their own page now.</li><li>The Needs You section and the facts line: the sidebar count and Needs you say it once.</li><li>The Agents roster as a separate block. An agent is a slot in Running now; its role is the first word of its line.</li><li>The pipeline's four stages: the Board says state, and the Plan says order.</li><li>The three footer lists (Waiting for a builder, Not started, Done). The Board's tabs and Next, in order show them.</li><li>Role glyphs and per-agent cards.</li></ul></dd><dt>The orchestrator</dt><dd><b>Shown.</b> Order is easiest to change by saying it (“put ov-1738 ahead of ov-1739”), so the pane is the Plan's editor. Reorder opens today's drag dialog for doing it by hand.</dd><dt>From today's client</dt><dd><ul><li><b>Merges in:</b> the Engine's capacity line (“3 of 4 agent slots”) and its Stations (now the Running now rows); the Agents roster.</li><li><b>Moves:</b> Initiatives keep their progress and “Next:” line, without the meter: the count says it. Decided for you stays last, two at a time, with Keep all.</li><li><b>Goes:</b> landings (to Landings), the Needs You list and facts (to Needs you), the pipeline (to the Board).</li></ul></dd></dl>
+  <div class="frames">
+    <div class="duo">
+      <figure><figcaption><b>1280 × 800.</b> Use the Light / Dark switch above for the other theme.</figcaption><div class="stage"><div class="win  " style="--fw:1280px;--fh:800px">
+  <nav class="sidebar" aria-label="Workspace">
+    <div class="sb-top">
+      <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+      <button class="icon-btn" aria-label="Hide sidebar" title="Collapse sidebar (⌘\)"><svg class="ic" aria-hidden="true"><use href="#i-panel-left"/></svg></button>
+    </div>
+    <button class="ws-switch" title="Switch workspace (⌘O)"><span class="ws-name">Far Cooler</span><svg class="ic" aria-hidden="true"><use href="#i-chevrons-up-down"/></svg></button>
+    <div class="sb-group"><a class="sb-item" href="#" title="Search or run a command (⌘K)"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="sb-label">Search</span></a><a class="sb-item" href="#" title="Needs you (G then I)"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span class="sb-label">Needs you</span><span class="sb-count">4</span><span class="sb-rail-count">4</span></a><a class="sb-item" href="#" title="Board (G then B)"><svg class="ic" aria-hidden="true"><use href="#i-kanban"/></svg><span class="sb-label">Board</span></a><a class="sb-item" href="#" aria-current="page" title="Plan (G then P)"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg><span class="sb-label">Plan</span></a><a class="sb-item" href="#" title="Landings (G then L)"><svg class="ic" aria-hidden="true"><use href="#i-git-merge"/></svg><span class="sb-label">Landings</span></a></div>
+    <div class="sb-agents">
+      <div class="sb-heading"><span>Agents</span></div>
+      <div class="sb-group"><a class="sb-item" href="#" title="Orchestrator (⌘J)"><svg class="ic" aria-hidden="true"><use href="#i-message-square"/></svg><span class="sb-label">Orchestrator</span></a><a class="sb-item" href="#" title="ov-1744 · Lander · ov-1744"><i class="st run" style="--p:60%"></i><span class="sb-label">Lander · ov-1744</span></a><a class="sb-item" href="#" title="ov-1747 · Dead-hold test flake"><i class="st ask"></i><span class="sb-label">Dead-hold test flake</span></a><a class="sb-item" href="#" title="ov-1742 · The Glacier shell"><i class="st ask"></i><span class="sb-label">The Glacier shell</span></a><a class="sb-item" href="#" title="ov-1743 · The orchestrator pane"><i class="st run" style="--p:38%"></i><span class="sb-label">The orchestrator pane</span></a><a class="sb-item" href="#" title="ov-1751 · Key screen layouts"><i class="st run" style="--p:75%"></i><span class="sb-label">Key screen layouts</span></a><a class="sb-item" href="#" title="Shell on main"><svg class="ic" aria-hidden="true"><use href="#i-square-terminal"/></svg><span class="sb-label">Shell · main</span></a></div>
+    </div>
+    <div class="sb-foot">
+      <a class="sb-item" href="#" title="Runner studio, connected directly"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg><span class="sb-label">studio</span></a>
+      <button class="icon-btn" aria-label="Settings" title="Settings, devices, account (⌘,)"><svg class="ic" aria-hidden="true"><use href="#i-settings-2"/></svg></button>
+    </div>
+  </nav>
+  <div class="panel">
+    <main class="page">
+      <header class="page-head">
+        <div class="head-line"><h1>Plan</h1></div>
+        <button class="btn ghost flush-end" title="Reorder the line">Reorder</button>
+      </header>
+      <div class="scroll plan">
+        <div class="lane-head">Running now <span class="faint">3 of 4 agent slots</span></div>
+        <div class="slot two"><i class="st run" style="--p:60%"></i><span class="row-id">ov-1744</span><span>Gate: one compile serves the binaries and the tests<span class="sub">Lander · in the gate, CI on the candidate · 14m in this step</span></span><span class="row-time">22m</span></div>
+        <div class="slot two"><i class="st run" style="--p:38%"></i><span class="row-id">ov-1743</span><span>Web: the orchestrator pane, its questions and landings<span class="sub">Builder · step 3 of 8, drawing the question card</span></span><span class="row-time">38m</span></div>
+        <div class="slot two"><i class="st run" style="--p:75%"></i><span class="row-id">ov-1751</span><span>Design: the layout of the key screens and the orchestrator<span class="sub">Designer · step 6 of 8, the critique pass</span></span><span class="row-time">1h</span></div>
+        <div class="lane-head">Next, in order <span class="faint">5</span></div>
+        <div class="slot two"><i class="st ask"></i><span class="row-id">ov-1747</span><span>Tests: the dead-hold test stops flaking on a loaded host<span class="sub">Waits on you: run the test 50 times?</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st ask"></i><span class="row-id">ov-1741</span><span>Web: Glacier tokens and components<span class="sub">Waits on your review, then lands</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st todo"></i><span class="row-id">ov-1742</span><span>Web: the Glacier shell, sidebar and keyboard map<span class="sub">Starts when ov-1741 lands</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st todo"></i><span class="row-id">ov-1738</span><span>Engine: give the long-board test the gate's ten minutes<span class="sub">Starts when a slot frees</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st todo"></i><span class="row-id">ov-1739</span><span>Web: a long typed message arrives as typed, not as a paste<span class="sub">Starts when a slot frees</span></span><span class="row-time"></span></div>
+        <div class="lane-head">Initiatives <span class="faint">2</span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg></span><span class="row-id">4 of 9</span><span>Calm UI<span class="sub">Next: ov-1742, the shell</span></span><span class="row-time"></span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg></span><span class="row-id">7 of 10</span><span>The gate under load<span class="sub">Waiting on you: ov-1747's test run</span></span><span class="row-time"></span></div>
+        <div class="lane-head">Decided for you <span class="faint">2 since yesterday · Keep all</span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="row-id">ov-1748</span><span>Not reverting ov-1745: the flake is ov-1734's test<span class="sub">Kept in 6e7f20a86</span></span><span class="row-time">4h</span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="row-id">ov-1746</span><span>Lucide for icons: ISC, not tied to a product<span class="sub">Kept in 759a6744a</span></span><span class="row-time">10h</span></div>
+      </div>
+    </main>
+    <aside class="orch" aria-label="Orchestrator">
+      <header class="orch-head">
+        <h2 class="orch-title">Orchestrator</h2>
+        <button class="icon-btn flush-end" aria-label="Collapse the orchestrator" title="Collapse (⌘⇧J)"><svg class="ic" aria-hidden="true"><use href="#i-panel-right"/></svg></button>
+      </header>
+      <div class="thread" role="log" aria-label="Conversation">
+        <p class="day">Today, 09:12</p>
+        <div class="msg me"><p>Morning. What happened overnight?</p></div>
+        <div class="msg them"><p>Four tickets landed: <a class="ref" href="#">ov-1745</a>, <a class="ref" href="#">ov-1731</a>, <a class="ref" href="#">ov-1737</a> and <a class="ref" href="#">ov-1748</a>. Main went red at 03:20 on a dead-hold test flake; <a class="ref" href="#">ov-1748</a> traced it to <a class="ref" href="#">ov-1734</a>, not <a class="ref" href="#">ov-1745</a>, and main is green again. <a class="ref" href="#">ov-1744</a> is in the gate now.</p></div>
+        <div class="event">
+          <i class="st done"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></i>
+          <p><a class="ref" href="#">ov-1748</a> landed on main<span class="event-sub">1 commit · 2 files · +85 −1 · checks passed</span></p>
+          <time>05:08</time>
+        </div>
+        <div class="msg me"><p>Good. Start the shell once the tokens land.</p></div>
+        <div class="msg them"><p><a class="ref" href="#">ov-1742</a> starts when <a class="ref" href="#">ov-1741</a> lands, and <a class="ref" href="#">ov-1741</a> is waiting for your review. That's the first thing on your list.</p></div>
+        <section class="question" aria-label="Question from ov-1747's agent">
+          <header class="q-head"><span>ov-1747's agent asks</span><time>6m</time></header>
+          <p>Run the dead-hold test 50 times on studio to confirm the fix? It takes about 25 minutes and holds the gate runner, so <span class="ref">ov-1744</span>'s landing waits.</p>
+          <div class="q-actions">
+            <button class="btn primary">Run 50 times</button>
+            <button class="btn">Run 10</button>
+            <button class="btn">Skip</button>
+            <button class="btn ghost">Reply…</button>
+          </div>
+        </section>
+        <p class="aside">Reading the gate log for ov-1744…</p>
+      </div>
+      <form class="composer" onsubmit="return false">
+        <div class="composer-box">
+          <textarea rows="2" placeholder="Message the orchestrator" aria-label="Message the orchestrator"></textarea>
+          <div class="composer-bar">
+            <button type="button" class="icon-btn" aria-label="Mention a ticket" title="Mention a ticket (@)"><svg class="ic" aria-hidden="true"><use href="#i-at-sign"/></svg></button>
+            <button type="button" class="icon-btn" aria-label="Attach a file" title="Attach a file"><svg class="ic" aria-hidden="true"><use href="#i-paperclip"/></svg></button>
+            <button type="submit" class="send" aria-label="Send" title="Send (↵)" disabled><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+          </div>
+        </div>
+      </form>
+    </aside>
+  </div>
+</div></div></figure>
+      <figure><figcaption><b>Phone, 390 px.</b> The same list. It's for reading the line on the go; Reorder is desktop only.</figcaption><div class="stage"><div class="win ph">
+  <header class="phonetop"><div class="crumb"><span>Plan</span></div><button class="icon-btn" aria-label="Search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button></header>
+  <div class="panel">
+    <main class="page">
+      <header class="page-head">
+        <div class="head-line"><h1>Plan</h1></div>
+        <button class="btn ghost flush-end" title="Reorder the line">Reorder</button>
+      </header>
+      <div class="scroll plan">
+        <div class="lane-head">Running now <span class="faint">3 of 4 agent slots</span></div>
+        <div class="slot two"><i class="st run" style="--p:60%"></i><span class="row-id">ov-1744</span><span>Gate: one compile serves the binaries and the tests<span class="sub">Lander · in the gate, CI on the candidate · 14m in this step</span></span><span class="row-time">22m</span></div>
+        <div class="slot two"><i class="st run" style="--p:38%"></i><span class="row-id">ov-1743</span><span>Web: the orchestrator pane, its questions and landings<span class="sub">Builder · step 3 of 8, drawing the question card</span></span><span class="row-time">38m</span></div>
+        <div class="slot two"><i class="st run" style="--p:75%"></i><span class="row-id">ov-1751</span><span>Design: the layout of the key screens and the orchestrator<span class="sub">Designer · step 6 of 8, the critique pass</span></span><span class="row-time">1h</span></div>
+        <div class="lane-head">Next, in order <span class="faint">5</span></div>
+        <div class="slot two"><i class="st ask"></i><span class="row-id">ov-1747</span><span>Tests: the dead-hold test stops flaking on a loaded host<span class="sub">Waits on you: run the test 50 times?</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st ask"></i><span class="row-id">ov-1741</span><span>Web: Glacier tokens and components<span class="sub">Waits on your review, then lands</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st todo"></i><span class="row-id">ov-1742</span><span>Web: the Glacier shell, sidebar and keyboard map<span class="sub">Starts when ov-1741 lands</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st todo"></i><span class="row-id">ov-1738</span><span>Engine: give the long-board test the gate's ten minutes<span class="sub">Starts when a slot frees</span></span><span class="row-time"></span></div>
+        <div class="slot two"><i class="st todo"></i><span class="row-id">ov-1739</span><span>Web: a long typed message arrives as typed, not as a paste<span class="sub">Starts when a slot frees</span></span><span class="row-time"></span></div>
+        <div class="lane-head">Initiatives <span class="faint">2</span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg></span><span class="row-id">4 of 9</span><span>Calm UI<span class="sub">Next: ov-1742, the shell</span></span><span class="row-time"></span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg></span><span class="row-id">7 of 10</span><span>The gate under load<span class="sub">Waiting on you: ov-1747's test run</span></span><span class="row-time"></span></div>
+        <div class="lane-head">Decided for you <span class="faint">2 since yesterday · Keep all</span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="row-id">ov-1748</span><span>Not reverting ov-1745: the flake is ov-1734's test<span class="sub">Kept in 6e7f20a86</span></span><span class="row-time">4h</span></div>
+        <div class="slot two"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="row-id">ov-1746</span><span>Lucide for icons: ISC, not tied to a product<span class="sub">Kept in 759a6744a</span></span><span class="row-time">10h</span></div>
+      </div>
+    </main></div>
+  <nav class="phonebar" aria-label="Sections"><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span>Needs you</span><span class="phone-count">4</span></a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-kanban"/></svg><span>Board</span></a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-message-square"/></svg><span>Orchestrator</span></a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-git-merge"/></svg><span>Landings</span></a></nav>
+</div></div></figure>
+    </div>
+    
+  </div>
+  <div class="nav"><a href="index.html">Overview</a><a href="needs.html">Needs you</a><a href="board.html">Board</a><a href="ticket.html">A ticket</a><a href="plan.html" aria-current="page">Plan</a><a href="landings.html">Landings</a><a href="orchestrator.html">Orchestrator pane</a><a href="window.html">Window and focus</a><a href="README.md">Report</a></div>
+</div>
+<script>
+(function () {
+  // ?frame=N shows only the Nth mock window at 1:1 (for screenshots and review).
+  var q = new URLSearchParams(location.search), only = q.get('frame');
+  if (only !== null) {
+    var wins = document.querySelectorAll('.stage > .win'), win = wins[+only];
+    var sprite = document.querySelector('body > svg'); if (win) { document.body.innerHTML = ''; document.body.appendChild(sprite); document.body.appendChild(win); document.body.style.cssText = 'margin:0;padding:0;background:var(--bg-app)'; win.style.borderRadius = '0'; win.style.boxShadow = 'none'; }
+  }
+  function fit() {
+    document.querySelectorAll('.stage').forEach(function (stage) {
+      var win = stage.firstElementChild; if (!win) return;
+      var w = win.offsetWidth, h = win.offsetHeight;
+      var s = Math.min(1, stage.clientWidth / w);
+      win.style.transform = 'scale(' + s + ')';
+      stage.style.height = (h * s) + 'px';
+    });
+  }
+  function bottom() { document.querySelectorAll('.thread, .activity').forEach(function (t) { t.scrollTop = t.scrollHeight; }); }
+  addEventListener('resize', fit); addEventListener('load', function () { fit(); bottom(); }); fit(); bottom();
+  document.addEventListener('click', function (e) { if (e.target.closest('.win a')) e.preventDefault(); });
+})();
+</script>
+</body>
+</html>
