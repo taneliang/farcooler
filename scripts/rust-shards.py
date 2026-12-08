@@ -8,6 +8,7 @@ duplicated, or unexpected runnable test fails closed.
 CI's Linux archive job runs this once, before it uploads the archive, so a red
 proof stops every shard (ov-1725). The Mac's shards still run it each. The
 archive is extracted once, and the partition inventories read that extraction.
+Linux shards run that extraction, repacked by scripts/ci-test-bundle.py.
 """
 import argparse
 from collections import Counter
@@ -138,7 +139,13 @@ class CoverageTests(unittest.TestCase):
         build, tests = jobs['rust-build'], jobs['rust-tests']
         proof = 'python3 scripts/rust-shards.py --archive target/rust-tests.tar.zst'
         self.assertIn(proof, build)
-        self.assertLess(build.index(proof), build.index('uses: actions/upload-artifact'))
+        # The shards get what the proof extracted, and nothing else.
+        pack = 'ci-test-bundle.py pack --from "$RUNNER_TEMP/proof"'
+        self.assertIn('--extract-to "$RUNNER_TEMP/proof"', build)
+        self.assertLess(build.index(proof), build.index(pack))
+        self.assertLess(build.index(pack), build.index('name: rust-tests'))
+        self.assertIn('ci-test-bundle.py fetch --name rust-tests --into .', tests)
+        self.assertNotIn('--archive-file', tests)
         self.assertNotIn('continue-on-error', build)
         self.assertNotIn('rust-shards.py', tests)
         self.assertIn('needs: [changes, rust-build]', tests)

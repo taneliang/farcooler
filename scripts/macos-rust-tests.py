@@ -244,7 +244,7 @@ def workflow_errors(ci, macos, nightly):
         found = re.search(rf'^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)', text, re.M | re.S)
         return found[1] if found else ''
     linux = section(ci, 'rust-tests')
-    if ('cargo nextest run --profile ci --no-fail-fast --archive-file' not in linux
+    if ('cargo nextest run --profile ci --no-fail-fast --binaries-metadata' not in linux
             or ' -E ' in linux or '--partition hash:${{ matrix.shard }}/4' not in linux
             or 'shard: [1, 2, 3, 4]' not in linux or 'needs: [changes, rust-build]' not in linux
             or "needs.rust-build.result == 'success'" not in linux
@@ -334,7 +334,7 @@ def self_test():
     assert scope(Path('src/bin/mac.rs')) == ('packages', None)
     ci, macos, nightly = workflows()
     assert not workflow_errors(ci, macos, nightly)
-    assert workflow_errors(ci.replace('--no-fail-fast --archive-file', '-p farcooler-cli --archive-file'), macos, nightly)
+    assert workflow_errors(ci.replace('--no-fail-fast --binaries-metadata', '-p farcooler-cli --binaries-metadata'), macos, nightly)
     assert workflow_errors(ci.replace('scripts/rust-shards.py --archive target/rust-tests', 'true target/rust-tests'), macos, nightly)
     assert workflow_errors(ci + '\n  back:\n    runs-on: macos-latest\n', macos, nightly)
     assert workflow_errors(ci, macos, nightly.replace('--workspace --no-fail-fast', '-p farcooler-cli'))

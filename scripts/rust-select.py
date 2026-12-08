@@ -152,7 +152,7 @@ NO_READER = (
     actionlint.sh canary-baseline-test.sh canary-baseline.sh canary-gate.py canary-plan.py
     canary-shipped.py ci-concurrency-test.py ci-flake-tally-test.sh ci-flake-tally.py
     ci-flake-tally.sh ci-macos-capacity.py ci-runner-retry-test.py ci-runner-retry.py
-    ci-web-bundle-and-browsers-test.sh ci-web-bundle-and-browsers.sh ci-yield-to-main.py
+    ci-test-bundle.py ci-web-bundle-and-browsers-test.sh ci-web-bundle-and-browsers.sh ci-yield-to-main.py
     claude-prices.py copy-lint.py daemon-layer-check daemon-layers-counts.txt dependency-seed.py
     device-keys-readiness.py doc-comment-check.py engine-gate-test.py engine-gate.py
     file-size-budget.txt gate-evidence-mutation-test.py gate-evidence-test.py

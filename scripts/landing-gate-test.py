@@ -813,7 +813,11 @@ class LandingTests(unittest.TestCase):
                 f"  {j}:\n    steps:\n      - run: exit 92\n"
                 for j in lane.WEB_CI_JOBS if j != "web-bundles"
             # The browser walks' module and canary build, which a planted web file plans in.
-            ) + "  web-bundles:\n    steps:\n      - run: ./test-module.sh; exit 92\n      - run: ./build.sh --channel canary --build; exit 92\n" + "  rust-build:\n    steps:\n      - name: Build the runtime binaries and test archive\n        run: ./scripts/rust-archive.sh x.tar.zst\n  rust-tests:\n    steps:\n      - name: Full Rust workspace shard\n        run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file x.tar.zst --partition hash:${{ matrix.shard }}/4\n")
+            ) + "  web-bundles:\n    steps:\n      - run: ./test-module.sh; exit 92\n      - run: ./build.sh --channel canary --build; exit 92\n" + "  rust-build:\n    steps:\n      - name: Build the runtime binaries and test archive\n        run: ./scripts/rust-archive.sh x.tar.zst\n"
+                '      - run: python3 scripts/rust-shards.py --archive x.tar.zst --out target/shard-inventories --extract-to "$RUNNER_TEMP/proof"\n'
+                '      - run: python3 scripts/ci-test-bundle.py pack --from "$RUNNER_TEMP/proof" --out bundle\n'
+                "  rust-tests:\n    steps:\n      - run: python3 scripts/ci-test-bundle.py fetch --name rust-tests --into .\n"
+                "      - name: Full Rust workspace shard\n        run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --binaries-metadata " + lane.SHARD_REUSE + " --partition hash:${{ matrix.shard }}/4\n")
             git("add", ".")
             git("commit", "-qm", "base")
             base = git("rev-parse", "HEAD")

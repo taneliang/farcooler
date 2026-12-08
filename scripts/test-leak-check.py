@@ -266,7 +266,7 @@ def lint_rust(root):
 
 
 WIRING = (
-    (".github/workflows/ci.yml", re.compile(r"test-leak-check\.py -- .*cargo (test|nextest run( --profile \S+)?) (?:--workspace|--no-fail-fast --archive-file)"), "the Rust workspace test"),
+    (".github/workflows/ci.yml", re.compile(r"test-leak-check\.py -- .*cargo (test|nextest run( --profile \S+)?) (?:--workspace|--no-fail-fast --binaries-metadata)"), "the Rust workspace test"),
 
 )
 

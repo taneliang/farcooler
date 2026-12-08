@@ -124,6 +124,9 @@ CI_JOBS_NOT_RUN = {
     "linux-runner": "needs Ubuntu with real systemd, passwordless sudo and lingering, sshd and a user agent; CI-only (ov-1659)",
 }
 
+# How CI's shards name the unpacked build, after `--binaries-metadata`.
+SHARD_REUSE = ('target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json '
+               '--target-dir-remap target --workspace-remap "$PWD"')
 # Steps that set up a CI runner rather than check anything.
 RUST_INSTALL = "rustup toolchain install"
 RUST_TARGET_ADD = "rustup target add "
@@ -378,22 +381,30 @@ def steps_for(job, workflows, ctx):
         if len(full) != 1:
             raise ValueError("CI must define exactly one full Rust workspace shard command")
         _name, run, wd, env = full[0]
-        prefix, sep, archive = run.partition(" --archive-file ")
+        prefix, sep, reuse = run.partition(" --binaries-metadata ")
         match = re.fullmatch(
             r"(\./scripts/test-leak-check\.py -- \./scripts/tmux-leak-check\.py -- (?:python3 scripts/quarantine\.py run -- )?cargo nextest run --profile \S+) --no-fail-fast",
             prefix.strip())
         if not sep or not match:
             raise ValueError("cannot derive an unfiltered local Rust suite from CI's shard command")
-        archive, partitions = re.subn(r" --partition hash:\$\{\{ matrix\.shard \}\}/\d+$", "", archive.strip())
-        if partitions != 1 or " -E " in f" {archive} ":
-            raise ValueError(f"CI's Rust shard command must end in exactly one --partition and no filter: {archive!r}")
-        build = [p for p in parse_steps(job_block(text, "rust-build") or [])
-                 if p[0] == "Build the runtime binaries and test archive"]
+        reuse, partitions = re.subn(r" --partition hash:\$\{\{ matrix\.shard \}\}/\d+$", "", reuse.strip())
+        if partitions != 1 or " -E " in f" {reuse} ":
+            raise ValueError(f"CI's Rust shard command must end in exactly one --partition and no filter: {reuse!r}")
+        build_steps = parse_steps(job_block(text, "rust-build") or [])
+        build = [p for p in build_steps if p[0] == "Build the runtime binaries and test archive"]
         if len(build) != 1 or not re.fullmatch(r"\./scripts/rust-archive\.sh (\S+)\n?", build[0][1]):
             raise ValueError("CI's Rust archive job must run scripts/rust-archive.sh and nothing else")
         archive_file = build[0][1].split()[1]
-        if archive != archive_file and not archive.startswith(archive_file + " "):
+        # CI's shards run that archive unpacked: proven and extracted to one
+        # folder, packed from it, and fetched into the workspace (ov-1725).
+        script = "\n".join(p[1] for p in build_steps)
+        if (reuse != SHARD_REUSE
+                or f'rust-shards.py --archive {archive_file} --out target/shard-inventories --extract-to "$RUNNER_TEMP/proof"' not in script
+                or 'ci-test-bundle.py pack --from "$RUNNER_TEMP/proof" ' not in script
+                or not any("ci-test-bundle.py fetch --name rust-tests --into .\n" in p[1] + "\n"
+                           for p in parse_steps(shard))):
             raise ValueError("CI's Rust shards must run the archive its build job produces")
+        archive = archive_file + ' --extract-to . --extract-overwrite --workspace-remap "$PWD"'
         produce = Step(job, "Rust test archive (local)", build[0][1], build[0][2], build[0][3])
         aliases = ('for name in farcooler-local farcooler-preview farcooler-canary; do\n'
                    '  ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"\n'
@@ -1572,7 +1583,7 @@ def _self_test():
         "python3 scripts/gate-flaky.py run -- python3 scripts/quarantine.py run -- cargo nextest run --profile gate" in s.run
         and not s.skip for s in plans["rust"]), 1)
     expect("CI on main keeps its strict profile and never reruns (ov-1285)", (
-        "gate-flaky" in text, "--profile gate" in text, "--profile ci --no-fail-fast --archive-file" in text), (False, False, True))
+        "gate-flaky" in text, "--profile gate" in text, "--profile ci --no-fail-fast --binaries-metadata" in text), (False, False, True))
     native = parse_steps(job_block((ROOT / ".github/workflows/macos.yml").read_text(), "rust-macos-tests") or [])
     expect("CI retains its filtered Mac native tests", sum(
         name == "macOS native Rust tests" and "--partition" in run and "-E" in run
@@ -1596,7 +1607,7 @@ def _self_test():
     expect("local Rust runs every partition's worth: no partition or filter", any(
         "--partition" in step.run or " -E " in step.run
         for step in plans["rust"] if not step.skip), False)
-    narrowed = dict(wf, ci=text.replace("--no-fail-fast --archive-file", "-E package(farcooler-cli) --no-fail-fast --archive-file", 1))
+    narrowed = dict(wf, ci=text.replace("--no-fail-fast --binaries-metadata", "-E package(farcooler-cli) --no-fail-fast --binaries-metadata", 1))
     try:
         steps_for("rust", narrowed, ctx)
     except ValueError:
@@ -1606,8 +1617,8 @@ def _self_test():
     for label, bad in [
             ("an inlined archive build", text.replace("./scripts/rust-archive.sh target/rust-tests.tar.zst",
                                                       "cargo nextest archive --locked --profile ci --workspace --archive-file target/rust-tests.tar.zst", 1)),
-            ("shards on another archive", text.replace("--archive-file target/rust-tests.tar.zst",
-                                                       "--archive-file target/other.tar.zst", 1))]:
+            ("shards on another build", text.replace("--target-dir-remap target ", "--target-dir-remap other ")),
+            ("a bundle packed from elsewhere", text.replace('pack --from "$RUNNER_TEMP/proof"', 'pack --from target'))]:
         try:
             steps_for("rust", dict(wf, ci=bad), ctx)
         except ValueError:
