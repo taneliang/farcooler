@@ -1,0 +1,51 @@
+# ov-1744: one compile for the binaries and the tests
+
+## Result
+
+| Acceptance item | State |
+|---|---|
+| A full Rust landing gate compiles each crate once, shown by cargo timings | Partly. True of the gate's `target/`. Not true of the lint target |
+| Full gate time on carson drops by at least 2 min, median of 3 | Not met. Expected saving is about 25 s; three full gates were not run |
+
+ov-1724 (landed Dec 7) had already made one build produce both the runtime
+binaries and the tests, locally and in CI's archive job. What was left in the
+gate's `target/` was the doc test step: it lacked the archive step's
+`CARGO_PROFILE_{DEV,TEST}_STRIP=symbols` (from ov-1725), so it built every
+workspace crate a second time.
+
+## Cargo timings
+
+carson, same tree, dependencies warm, workspace crates removed before each run,
+`CARGO_BUILD_JOBS=4`.
+
+| Step | Units before | Units after | Seconds before | Seconds after |
+|---|---|---|---|---|
+| Archive build | 216 | 216 | 186 | 137 |
+| Doc tests | 19 (18 compiles, 1 build script run) | 0 | 35 | 9 |
+
+The archive command is the same in both runs, so its 49 s difference is host
+load, not this change. In recorded landing gates the doc test step took 5 s in
+earlier runs and 26-28 s in the latest ones.
+
+## Where the time is
+
+Medians of the six recorded full gates after ov-1724: whole gate 1064 s,
+archive build 390 s, test run 520 s. The lints finish inside the archive build.
+
+## What is left
+
+- Clippy and `cargo check --workspace --bins` build in `target/rust-lints`
+  (ov-1656), so build scripts and proc macros are built there again. A run to
+  measure that cost was stopped before it finished. Sharing `target/` would make
+  the lints wait for the archive build and then run beside the timed tests.
+- Untested lead for the 2 minutes: the archive build ran with
+  `CARGO_BUILD_JOBS=4` on a 12-core host (the machine default). A cold build
+  took 447 s for 1621 summed unit seconds, so more jobs in the landing gate
+  may shorten it. That changes machine limits, so it is not done here.
+
+## Tests
+
+Passed: `lane-gate.py --self-test`, `landing-policy-test.py`,
+`landing-gate-test.py`, `gate-evidence-test.py`, `rust-select-test.py`,
+`lane-gate-lifetime-test.py`. The last one failed twice first; the run whose log
+was read showed `Disk quota exceeded` on `/tmp`.
