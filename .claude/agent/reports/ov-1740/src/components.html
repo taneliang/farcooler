@@ -1,0 +1,161 @@
+<div class="kit win-flat">
+  <section id="button">
+    <h2>Button</h2>
+    <p class="note">One filled button per view. Secondary is the default; ghost lives in toolbars and cards. Every button that has a key shows it.</p>
+    <div class="line">
+      <button class="btn primary">Start work<kbd>S</kbd></button>
+      <button class="btn">[[plus]]New ticket<kbd>C</kbd></button>
+      <button class="btn ghost">Open ticket</button>
+      <button class="icon-btn" aria-label="Settings">[[gear]]</button>
+      <button class="btn sm">[[diff]]View changes</button>
+    </div>
+    <div class="line states">
+      <span><button class="btn">Rest</button><em>rest</em></span>
+      <span><button class="btn is-hover">Hover</button><em>hover · bg-hover, 90 ms</em></span>
+      <span><button class="btn is-focus">Focus</button><em>focus · 2 px ring, offset 1</em></span>
+      <span><button class="btn is-active">Pressed</button><em>pressed · bg-selected</em></span>
+      <span><button class="btn" disabled>Disabled</button><em>disabled · 50%, no hover</em></span>
+      <span><button class="btn primary busy"><i class="spin"></i>Starting…</button><em>busy · keeps width</em></span>
+    </div>
+  </section>
+
+  <section id="input">
+    <h2>Input</h2>
+    <p class="note">Fields use <code>--control-edge</code> (3:1 against the panel), so a field is visible without a focus ring. Labels sit above; errors sit below and name the fix.</p>
+    <div class="grid2">
+      <label class="field"><span>Ticket title</span><input value="Invoice PDF export"></label>
+      <label class="field"><span>Branch</span><input class="is-focus mono" value="bil-7-pdf-export"><small>New worktree from main.</small></label>
+      <label class="field bad"><span>Name</span><input value="" placeholder="Name this workspace"><small>A workspace needs a name. Type one, or press Esc to cancel.</small></label>
+      <label class="field"><span>Model</span><span class="select">Default for this runner[[chev]]</span></label>
+    </div>
+  </section>
+
+  <section id="menu">
+    <h2>Menu</h2>
+    <p class="note">Opens on click or Enter/Space, never on hover. Arrow keys move; type-ahead jumps; shortcuts right-aligned; destructive items last, after a separator.</p>
+    <div class="line top">
+      <button class="btn is-active">Builder[[chev]]</button>
+      <div class="menu" role="menu">
+        <div class="menu-item">[[orch]]<span>Open conversation</span><kbd>↵</kbd></div>
+        <div class="menu-item active">[[term]]<span>Show terminal</span><kbd>T</kbd></div>
+        <div class="menu-item">[[check]]<span>Follow output</span><span class="tick">[[check]]</span></div>
+        <div class="menu-sep"></div>
+        <div class="menu-item">[[side]]<span>Rename…</span><kbd>F2</kbd></div>
+        <div class="menu-item danger">[[x]]<span>Stop agent</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="list-row">
+    <h2>List row</h2>
+    <p class="note">36 px. Keyboard focus is a 2 px accent edge plus the selected fill, so it survives the pointer moving elsewhere. j/k or arrows move it, Enter opens, x selects.</p>
+    <div class="list-demo">
+      <a class="row"><span class="row-id">bil-8</span><span class="row-title">Currency rounding in line totals</span><span class="badge">Queued</span><span class="row-agent">—</span><span class="row-time">12m</span></a>
+      <a class="row is-hover"><span class="row-id">bil-7</span><span class="row-title">Invoice PDF export · hover</span><span class="badge accent">Building</span><span class="row-agent"><i class="dot working"></i>Builder</span><span class="row-time">4m</span></a>
+      <a class="row focused"><span class="row-id">bil-6</span><span class="row-title">Credit notes on refunded invoices · keyboard focus</span><span class="badge attention">Question</span><span class="row-agent"><i class="dot waiting"></i>Reviewer</span><span class="row-time">2m</span></a>
+      <a class="row"><span class="row-id">bil-5</span><span class="row-title">Invoice numbering per account</span><span class="badge ok">Landed</span><span class="row-agent">[[branch]]main</span><span class="row-time">8m</span></a>
+    </div>
+  </section>
+
+  <section id="tabs">
+    <h2>Tabs</h2>
+    <p class="note">Segmented for two to four views of the same thing (Chat / Terminal, Active / Backlog / Landed). Underlined for peers (agents in the pane). ⌘1–⌘9 jump; arrows move inside the strip.</p>
+    <div class="line">
+      <div class="seg" role="tablist"><button role="tab" aria-selected="true">Chat</button><button role="tab" aria-selected="false">Terminal</button></div>
+      <div class="utabs" role="tablist"><button role="tab" aria-selected="true"><i class="dot orch"></i>Orchestrator</button><button role="tab"><i class="dot working"></i>Builder</button><button role="tab"><i class="dot waiting"></i>Reviewer<span class="count attention">1</span></button></div>
+    </div>
+  </section>
+
+  <section id="dialog">
+    <h2>Dialog</h2>
+    <p class="note">Centered, 480 px, one primary at the bottom right, Esc and the scrim close it, focus starts on the first field and returns to the opener. Fields stack; no tabs inside dialogs.</p>
+    <div class="dialog-demo">
+      <div class="dialog" role="dialog" aria-label="Start work">
+        <div class="dialog-head"><b>Start work</b><button class="icon-btn sm" aria-label="Close">[[x]]</button></div>
+        <div class="dialog-body">
+          <label class="field"><span>Ticket</span><span class="select"><span class="mono">bil-8</span>&nbsp;Currency rounding in line totals[[chev]]</span></label>
+          <label class="field"><span>Agent</span><span class="select">Builder · default model[[chev]]</span></label>
+          <label class="check"><i class="box on">[[check]]</i>Ask me before it lands</label>
+        </div>
+        <div class="dialog-foot"><span class="hint">⌘↵ to start</span><button class="btn ghost">Cancel</button><button class="btn primary">Start work</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="toast">
+    <h2>Toast</h2>
+    <p class="note">Bottom right, above the status of the page, one at a time (new ones replace). Success leaves after 5 s unless hovered; errors stay until dismissed and always carry the fix.</p>
+    <div class="line">
+      <div class="toast static">[[land]]<span><b>bil-5</b> landed on main</span><button class="btn sm ghost">View</button></div>
+      <div class="toast static err">[[x]]<span>Lost the runner. <b>Reconnecting…</b></span><button class="btn sm ghost">Retry now</button></div>
+    </div>
+  </section>
+
+  <section id="palette">
+    <h2>Command palette</h2>
+    <p class="note">⌘K / Ctrl+K anywhere (Alt+Shift+K inside a terminal, which keeps Ctrl+K). Fuzzy over commands, tickets, agents and workspaces; questions that need you rank first. ↑↓ move, ↵ runs, ⌘↵ runs in the other pane, Esc closes. Recent commands show before typing.</p>
+    <div class="palette static">
+      <div class="palette-input">[[search]]<input value="ans" aria-label="Search"><kbd>esc</kbd></div>
+      <div class="palette-list">
+        <div class="palette-group">Needs you</div>
+        <div class="palette-item active">[[q]]<span><b>Ans</b>wer Reviewer on bil-6</span><kbd>↵</kbd></div>
+        <div class="palette-item">[[q]]<span><b>Ans</b>wer Tester on bil-9</span></div>
+        <div class="palette-group">Commands</div>
+        <div class="palette-item">[[orch]]<span>Ask the orchestrator…</span><kbd>⌘J</kbd></div>
+        <div class="palette-item">[[board]]<span>Go to Board</span><kbd>G B</kbd></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sidebar-item">
+    <h2>Sidebar item</h2>
+    <p class="note">28 px, icon or status dot, label, then a count or a key hint that shows on hover. Collapsed (⌘\) keeps icons and dots with the label as a tooltip.</p>
+    <div class="line top">
+      <div class="sb-demo">
+        <a class="sb-item">[[inbox]]<span class="sb-label">Needs you</span><span class="count attention">2</span></a>
+        <a class="sb-item" aria-current="page">[[board]]<span class="sb-label">Board · current</span></a>
+        <a class="sb-item is-hover">[[plan]]<span class="sb-label">Plan · hover</span><kbd class="sb-key">G P</kbd></a>
+        <a class="sb-item"><i class="dot working"></i><span class="sb-label">Builder</span><span class="sb-meta mono">bil-7</span></a>
+        <a class="sb-item"><i class="dot idle"></i><span class="sb-label">Tester</span><span class="sb-meta">idle</span></a>
+      </div>
+      <div class="sb-demo narrow">
+        <a class="sb-item">[[inbox]]<span class="count attention">2</span></a>
+        <a class="sb-item" aria-current="page">[[board]]</a>
+        <a class="sb-item">[[plan]]</a>
+        <a class="sb-item"><i class="dot working"></i></a>
+      </div>
+    </div>
+  </section>
+
+  <section id="status-badge">
+    <h2>Status badge</h2>
+    <p class="note">Five states, each one colour, always with a word (never colour alone). The dot is the compact form for rows and tabs; only Working moves.</p>
+    <div class="line">
+      <span class="badge accent"><i class="dot working"></i>Working</span>
+      <span class="badge attention"><i class="dot waiting"></i>Needs you</span>
+      <span class="badge ok"><i class="dot ok"></i>Landed</span>
+      <span class="badge"><i class="dot idle"></i>Queued</span>
+      <span class="badge danger"><i class="dot bad"></i>Failed</span>
+      <span class="badge"><i class="dot off"></i>Offline</span>
+    </div>
+  </section>
+
+  <section id="empty-state">
+    <h2>Empty and loading states</h2>
+    <p class="note">An empty state says what will appear here and offers the one action that fills it, with its key. Loading keeps the layout: skeleton rows for lists, a quiet line for the pane, never a full-page spinner.</p>
+    <div class="grid2">
+      <div class="empty">
+        <span class="empty-ic">[[inbox]]</span>
+        <b>Nothing needs you</b>
+        <p>Questions and approvals from agents show up here and in the orchestrator pane.</p>
+        <button class="btn">[[orch]]Ask the orchestrator<kbd>⌘J</kbd></button>
+      </div>
+      <div class="loading">
+        <div class="skel"><i style="width:40px"></i><i style="width:58%"></i><i style="width:60px"></i></div>
+        <div class="skel"><i style="width:40px"></i><i style="width:44%"></i><i style="width:60px"></i></div>
+        <div class="skel"><i style="width:40px"></i><i style="width:66%"></i><i style="width:60px"></i></div>
+        <div class="pane-wait"><i class="spin"></i>Connecting to studio… <span>direct</span></div>
+      </div>
+    </div>
+  </section>
+</div>

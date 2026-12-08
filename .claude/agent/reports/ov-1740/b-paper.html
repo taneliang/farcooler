@@ -56,9 +56,10 @@
   --bg-selected: rgb(60 50 30 / .09);
   --border: #E5E0D6;
   --border-strong: #D0C9BC;
+  --control-edge: #958E80;
   --text: #23211D;
   --text-muted: #5F5A51;
-  --text-faint: #827C70;
+  --text-faint: #6E685E;
   --accent: #3552B0;
   --accent-hover: #2B4494;
   --accent-text: #3150AA;
@@ -96,9 +97,10 @@
   --bg-selected: rgb(255 245 225 / .09);
   --border: #302E29;
   --border-strong: #423F38;
+  --control-edge: #78726A;
   --text: #ECE8E0;
   --text-muted: #ABA597;
-  --text-faint: #7F796E;
+  --text-faint: #8E887C;
   --accent: #9CB0F0;
   --accent-hover: #B6C5F5;
   --accent-text: #A9BBF3;
@@ -136,9 +138,10 @@
   --bg-selected: rgb(255 245 225 / .09);
   --border: #302E29;
   --border-strong: #423F38;
+  --control-edge: #78726A;
   --text: #ECE8E0;
   --text-muted: #ABA597;
-  --text-faint: #7F796E;
+  --text-faint: #8E887C;
   --accent: #9CB0F0;
   --accent-hover: #B6C5F5;
   --accent-text: #A9BBF3;
@@ -317,7 +320,7 @@ kbd { font: var(--w-medium) var(--fs-xs) / 1 var(--font-ui); color: var(--text-f
 .typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 .composer { flex: none; padding: 0 var(--sp-3) var(--sp-3); }
-.composer-box { border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-1); transition: border-color var(--dur-1), box-shadow var(--dur-1); }
+.composer-box { border: 1px solid var(--control-edge); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-1); transition: border-color var(--dur-1), box-shadow var(--dur-1); }
 .composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer textarea { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; padding: var(--sp-3) var(--sp-3) var(--sp-1); line-height: var(--lh-body); }
 .composer textarea::placeholder { color: var(--text-faint); }
