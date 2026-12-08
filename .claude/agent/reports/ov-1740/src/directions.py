@@ -34,7 +34,7 @@ DIRECTIONS = [
             "Panel-on-window needs care in dark: three surface steps (app, panel, raised) must stay distinct at 1.1:1 or more.",
             "The 8 px gutter costs 16 px of width; under 1100 px the orchestrator pane folds to an overlay (see README, Layout).",
         ],
-        "numbers": {"body": "13 / 20", "row": "28 (lists 36)", "radius": "4 · 6 · 8 · 12", "accent": "Glacier teal", "rows": "17"},
+        "numbers": {"body": "13 / 20", "row": "28 (lists 36)", "radius": "4 · 6 · 8 · 12", "accent": "Glacier teal", "rows": "19"},
         "tokens": {
             "fs-xs": "11px", "fs-sm": "12px", "fs-body": "13px", "fs-mono": "12px", "fs-lg": "15px", "fs-title": "20px", "lh-body": "20px",
             "row-h": "28px", "row-h-list": "36px", "control-h": "28px", "control-h-sm": "24px",
@@ -77,7 +77,7 @@ DIRECTIONS = [
 .sidebar { padding-top: var(--sp-1); }
 .toast { right: calc(var(--orch-w) + 32px); bottom: 24px; }
 """,
-        "density": "Comfortable-dense. Sidebar rows 28 px, list rows 36 px, controls 28 px (24 px small). 17 board rows fit at 800 px tall.",
+        "density": "Comfortable-dense. Sidebar rows 28 px, list rows 36 px, controls 28 px (24 px small). 19 list rows fit in an 800 px window.",
         "motion": "90 ms hover fades, 150 ms popovers and the palette (fade + 4 px lift), 220 ms toasts. One ease-out curve. The working dot breathes every 2.4 s; reduced-motion stops it.",
         "elevation": "Three steps, almost all by surface colour: window (app), panels (1 px border + hairline shadow), popovers and the palette (soft shadow). No shadow is darker than 16% in light.",
         "icons": "Own 16 px line set, 1.5 px stroke, round caps, drawn on a 16 grid. Icons sit in faint grey and pick up the accent only when their row is current.",
@@ -96,11 +96,11 @@ DIRECTIONS = [
             "Most readable for long orchestrator replies and for the phone.",
         ],
         "tradeoffs": [
-            "Least dense: about 25% fewer rows than A; feels more like a document app than a tool.",
+            "Least dense: about 10% fewer rows than A and 25% fewer than C; feels more like a document app than a tool.",
             "Warm off-whites can look yellow next to native window chrome on Windows.",
             "Keeps a blue accent close to the one the owner already called fugly in context.",
         ],
-        "numbers": {"body": "14 / 21", "row": "32 (lists 40)", "radius": "5 · 8 · 10 · 14", "accent": "Ink blue", "rows": "14"},
+        "numbers": {"body": "14 / 21", "row": "32 (lists 40)", "radius": "5 · 8 · 10 · 14", "accent": "Ink blue", "rows": "17"},
         "tokens": {
             "fs-xs": "11.5px", "fs-sm": "12.5px", "fs-body": "14px", "fs-mono": "12.5px", "fs-lg": "17px", "fs-title": "22px", "lh-body": "21px",
             "row-h": "32px", "row-h-list": "40px", "control-h": "32px", "control-h-sm": "26px",
@@ -146,7 +146,7 @@ DIRECTIONS = [
 .agents-strip { background: transparent; }
 .card { box-shadow: none; }
 """,
-        "density": "Relaxed. Sidebar rows 32 px, list rows 40 px, controls 32 px. 14 board rows fit at 800 px tall.",
+        "density": "Relaxed. Sidebar rows 32 px, list rows 40 px, controls 32 px. 17 list rows fit in an 800 px window.",
         "motion": "Same three durations as A, slightly slower toasts (240 ms). No lift on popovers: fade only, like paper sliding.",
         "elevation": "Flat panes split by warm rules. Only popovers, the palette and dialogs float; cards in the thread are bordered, not shadowed.",
         "icons": "Same line set at 1.5 px; labels are uppercase small caps-style, so icons carry less of the navigation.",
@@ -169,7 +169,7 @@ DIRECTIONS = [
             "Flat tiling gives weak hierarchy in light; the theme is clearly built dark-first.",
             "A status bar and tab strip do not translate to phone; the phone layout diverges most from desktop.",
         ],
-        "numbers": {"body": "12.5 / 18", "row": "24 (lists 30)", "radius": "3 · 4 · 5 · 8", "accent": "Ember", "rows": "21"},
+        "numbers": {"body": "12.5 / 18", "row": "24 (lists 30)", "radius": "3 · 4 · 5 · 8", "accent": "Ember", "rows": "22"},
         "tokens": {
             "fs-xs": "11px", "fs-sm": "11.5px", "fs-body": "12.5px", "fs-mono": "11.5px", "fs-lg": "14px", "fs-title": "16px", "lh-body": "18px",
             "row-h": "24px", "row-h-list": "30px", "control-h": "26px", "control-h-sm": "22px",
@@ -229,7 +229,7 @@ DIRECTIONS = [
 .toast { bottom: 36px; }
 .win.phone { grid-template-rows: 52px minmax(0, 1fr) auto; }
 """,
-        "density": "Dense. Sidebar rows 24 px, list rows 30 px, controls 26 px (22 px small). 21 board rows fit at 800 px tall.",
+        "density": "Dense. Sidebar rows 24 px, list rows 30 px, controls 26 px (22 px small). 22 list rows fit in an 800 px window.",
         "motion": "Fastest: 80 ms hovers, 120 ms popovers, no lift. Tabs switch instantly. The working dot is the only thing that moves on its own.",
         "elevation": "Flat. Surfaces split by 1 px lines; no shadow below popovers. Selected tabs join the surface under them.",
         "icons": "Same line set, drawn at 14 px in the status bar; ids, branches and times are monospace instead of iconised.",

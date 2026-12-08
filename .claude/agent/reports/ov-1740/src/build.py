@@ -253,7 +253,7 @@ def index_page():
         <h2><a href="{d['slug']}.html">{d['letter']} · {d['name']}</a>{' <span class="pill">Recommended</span>' if d['recommended'] else ''}</h2>
         <p class="tag">{html.escape(d['tagline'])}</p>
         <p>{html.escape(d['pitch'])}</p>
-        <dl><dt>Body</dt><dd>{n['body']} px</dd><dt>Rows</dt><dd>{n['row']} px</dd><dt>Board rows at 800 px</dt><dd>{n['rows']}</dd><dt>Radius</dt><dd>{n['radius']}</dd><dt>Accent</dt><dd>{n['accent']}</dd></dl>
+        <dl><dt>Body</dt><dd>{n['body']} px</dd><dt>Rows</dt><dd>{n['row']} px</dd><dt>List rows in 800 px</dt><dd>{n['rows']}</dd><dt>Radius</dt><dd>{n['radius']}</dd><dt>Accent</dt><dd>{n['accent']}</dd></dl>
       </div>
     </article>""")
     # The index wears the recommended direction's tokens.
