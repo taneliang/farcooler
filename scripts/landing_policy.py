@@ -609,6 +609,23 @@ def pin_build_stamp(env, repo):
     env["FARCOOLER_BUILD_STAMP"] = sha + ("-dirty" if dirty else "")
 
 
+# What a landing gate may run where the machine's default is lower (ov-1744, the
+# owner's charter): carson's 12 threads and 30 GiB default to four, and every
+# landing builds from a cold target/. A smaller machine keeps its default; more
+# than six is the owner's to give.
+LANDING_BUILD_JOBS = 6
+LANDING_BUILD_JOBS_CPUS = 12
+
+
+def landing_build_jobs(env):
+    """The landing gate's compiler jobs; the workflow's or caller's CARGO_BUILD_JOBS still wins."""
+    cpus = os.cpu_count() or 1
+    jobs, source = machine_limits.limit(machine_limits.BUILD_JOBS_ENV, "build_jobs", int, env)
+    if source == "machine default" and cpus >= LANDING_BUILD_JOBS_CPUS:
+        jobs = max(jobs, LANDING_BUILD_JOBS)
+    return min(jobs, cpus)
+
+
 def budget_worker(env, workers):
     """Share the host between families instead of each builder taking every CPU.
 
@@ -623,9 +640,9 @@ def budget_worker(env, workers):
     share = max(1, (os.cpu_count() or 1) // workers)
     # Cargo serializes writers to a shared profile. A per-family fraction
     # leaves that single active compiler underfed while other families test.
-    # Cap it at the machine's build jobs (four on the 10-core Mac, ov-1662), retaining room for other
-    # families and explicit user limits.
-    env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(machine_limits.build_jobs(env), os.cpu_count() or 1))))
+    # Cap it at the landing's build jobs (four on the 10-core Mac, ov-1662; six on
+    # a 12-thread host), retaining room for other families and explicit user limits.
+    env.setdefault("CARGO_BUILD_JOBS", str(max(share, landing_build_jobs(env))))
     env.setdefault("GOMAXPROCS", str(share))
     # Most integration tests wait on I/O. Dividing this pool between compiler
     # families serializes those waits. Sixteen, not nextest.toml's six (ov-1656):
@@ -865,12 +882,64 @@ def beside_target(repo, name):
     rust-features: feature tests build their package's binaries, and Cargo
     copies those to target/debug. The archive run executes target/debug/farcoolerd,
     so a tailcat-helper farcoolerd there would replace it mid-run.
-    rust-lints: Clippy and `cargo check` share no artifacts with the test-profile
-    archive build, and in the main target they queue for its Cargo lock, so
-    they could only run before the archive (delaying it) or after it.
     """
     base = os.environ.get("CARGO_TARGET_DIR") or "target"
     return str((Path(repo) / base) / name)
+
+
+# The web job's two builds in the gate's target, widened to the archive's package
+# selection. Cargo resolves features over the packages selected, so `-p` alone
+# built the daemon's dependency tree a second time (ov-1744). Only --lib and one
+# --example are built: neither writes the binaries the running tests spawn.
+WEB_ARCHIVE_BUILDS = (
+    ("-p farcooler-daemon --lib ov1486_a_board", "--workspace --lib ov1486_a_board"),
+    ("-p farcooler-client --example work_view_bin", "--workspace --example work_view_bin"),
+)
+WEB_WASM_CHECK = "cargo check --locked -p farcooler-client "
+WEB_FIXTURE = "ov1486_a_board"
+
+
+def is_archive_build(step):
+    return step.run.lstrip().startswith("./scripts/rust-archive.sh ")
+
+
+def web_shares_archive_build(steps, profile):
+    """The web job's builds in target/, made to reuse what the archive build compiled (ov-1744)."""
+    for step in steps:
+        run = step.run
+        for narrow, wide in WEB_ARCHIVE_BUILDS:
+            run = run.replace(narrow, wide)
+        if run != step.run or run.startswith(WEB_WASM_CHECK):
+            step.run, step.env = run, {**step.env, **profile}
+
+
+def lints_follow_the_builds(plans, chosen):
+    """Clippy and `cargo check` wait for what they would otherwise hold up (ov-1744).
+
+    They build in the gate's target/, so each build script and proc macro is
+    compiled once, by the archive build. Cargo's lock lets one build in at a
+    time, so they start after the archive build, and after the web job's wasm
+    check and engine fixture, which are on that job's longer path. They then
+    run beside the tests.
+    """
+    waits = []
+    gates = [("rust", is_archive_build)]
+    if "web" in chosen:
+        gates += [("web", lambda s: s.run.startswith(WEB_WASM_CHECK)),
+                  ("web", lambda s: WEB_FIXTURE in s.run)]
+    for job, wanted in gates:
+        for step in plans.get(job, ()):
+            if wanted(step):
+                step.done = threading.Event()
+                waits.append(step.done)
+    return waits
+
+
+def wait_for_steps(step, stop_event, poll=1):
+    for event in step.after:
+        while not event.wait(poll):
+            if stop_event and stop_event.is_set():
+                return
 
 
 def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
@@ -891,6 +960,11 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             except Exception as exc:
                 own_rows.append((job, "family runner", f"FAIL: {type(exc).__name__}: {exc}", "", ""))
                 failed = True
+            finally:
+                # A step that never ran (an earlier one failed) must not be waited for.
+                for step in plans.get(job, ()):
+                    if getattr(step, "done", None):
+                        step.done.set()
             if failed and args.stop_event:
                 args.stop_event.set()
         return failed, own_rows
@@ -898,10 +972,9 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     # The archive build and the full test run after it set the Rust plan's
     # length. Clippy, the feature checks and tests never read the archive or
     # the PATH its setup exports, so they run on their own threads rather than
-    # family workers, from the start, each group in a target of its own so none
-    # waits on the archive's Cargo lock (ov-1656). Lints run niced (LINT_NICE).
-    # Before, all of them ran or held the Cargo lock ahead of the archive and
-    # the plan took 24-27 minutes end to end.
+    # family workers (ov-1656). Feature tests start at once in a target of
+    # their own. Lints run niced (LINT_NICE) in the gate's target, after the
+    # builds they would hold up (lints_follow_the_builds, ov-1744).
     chosen, plans = list(chosen), dict(plans)
     beside = []
     if "rust" in chosen:
@@ -912,12 +985,12 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             plans[job] = [copy.copy(step) for step in steps]
             for step in plans[job]:
                 step.job = job
-                if step.run.lstrip().startswith("cargo "):
-                    step.env = {**step.env, "CARGO_TARGET_DIR": beside_target(repo, job)}
                 if job == "rust-lints":
                     step.nice = LINT_NICE
+                elif step.run.lstrip().startswith("cargo "):
+                    step.env = {**step.env, "CARGO_TARGET_DIR": beside_target(repo, job)}
             beside.append(job)
-        plans["rust"] = [s for s in plans["rust"] if s not in lints + features]
+        plans["rust"] = [copy.copy(s) for s in plans["rust"] if s not in lints + features]
     if "web" in chosen:
         # Its own target: in the web job's it would hold that target's Cargo
         # lock while the web steps after it wait to build. Niced like the
@@ -932,6 +1005,15 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
                 step.nice = LINT_NICE
             beside.append("web-wasm")
             plans["web"] = [s for s in plans["web"] if s not in wasm]
+    if "rust" in chosen:
+        archive = next((s for s in plans["rust"] if is_archive_build(s)), None)
+        if archive:
+            if "web" in chosen:
+                plans["web"] = [copy.copy(s) for s in plans["web"]]
+                web_shares_archive_build(plans["web"], {
+                    k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")})
+            if lints:
+                plans["rust-lints"][0].after = lints_follow_the_builds(plans, chosen)
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \
             ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:

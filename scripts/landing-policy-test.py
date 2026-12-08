@@ -309,6 +309,17 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(env["NEXTEST_TEST_THREADS"], "1")
             self.assertEqual(env["GOFLAGS"], "-mod=readonly -p=2")
 
+    def test_a_twelve_thread_landing_builds_with_six_jobs_unless_told_otherwise(self):
+        """ov-1744: carson's default is four; the charter allows the landing six, no more."""
+        for size, given, want in (((12, 30, 228), None, "6"), ((10, 24, 926), None, "4"),
+                                  ((16, 64, 1863), None, "6"), ((64, 256, 1863), None, "25"),
+                                  ((12, 30, 228), "2", "2")):
+            env = {} if given is None else {"CARGO_BUILD_JOBS": given}
+            with patch.object(policy.os, "cpu_count", return_value=size[0]), \
+                    patch.object(policy.machine_limits, "machine_size", return_value=size):
+                policy.budget_worker(env, 4)
+            self.assertEqual(env["CARGO_BUILD_JOBS"], want, (size, given))
+
     def test_git_reads_keep_the_watched_index_stable_and_real_writes_work(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary)
@@ -676,21 +687,21 @@ class LandingTests(unittest.TestCase):
         self.assertFalse(any(" --features " in s.run or s.run.startswith(("cargo clippy", "cargo check"))
                              for s in steps if s not in moved), kept)
 
-    def test_lints_and_feature_tests_start_at_once_beside_the_archive_in_their_own_targets(self):
-        """ov-1656: side threads hold no family worker; lints and feature tests start while the
-        archive builds, each group in a target of its own, and the lints run niced."""
+    def test_lints_and_feature_tests_leave_the_family_workers(self):
+        """ov-1656, ov-1744: side threads hold no family worker; feature tests start while the
+        archive builds, in a target of their own; lints share the gate's target, niced."""
         plan = [lane.Step("rust", "lint", "cargo clippy --workspace --all-targets -- -D warnings\n"),
                 lane.Step("rust", "quarantine", "python3 scripts/quarantine-test.py\n"),
                 lane.Step("rust", "feature", "cargo nextest run --profile ci -p farcooler-tailcat --features helper\n"),
                 lane.Step("rust", "archive", "./scripts/rust-archive.sh target/rust-tests.tar.zst\n"),
                 lane.Step("rust", "run", "cargo nextest run --profile gate --archive-file x\n")]
-        all_three = threading.Barrier(3, timeout=10)  # none of them waits for another
+        both = threading.Barrier(2, timeout=10)  # neither waits for the other
         seen = {}
         def job(j, plans, rows, repo, tmp, ctx, logdir, args):
             seen[j] = plans[j]
             for step in plans[j]:
-                if step.name in {"lint", "feature", "archive"}:
-                    all_three.wait()
+                if step.name in {"feature", "archive"}:
+                    both.wait()
             rows.append((j, "steps", "pass", "0", ""))
             return False
         with tempfile.TemporaryDirectory() as t, patch.dict(os.environ, {"CARGO_TARGET_DIR": ""}):
@@ -702,7 +713,7 @@ class LandingTests(unittest.TestCase):
         self.assertEqual([s.name for s in seen["rust-lints"]], ["lint", "quarantine"])
         self.assertEqual([s.name for s in seen["rust-features"]], ["feature"])
         lint, quarantine = seen["rust-lints"]
-        self.assertEqual(lint.env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-lints"))
+        self.assertIsNone(lint.env.get("CARGO_TARGET_DIR"), "one target, so host units compile once")
         self.assertIsNone(quarantine.env.get("CARGO_TARGET_DIR"), "its fixture crates keep their own targets")
         self.assertEqual([lint.nice, quarantine.nice], [policy.LINT_NICE] * 2)
         self.assertGreater(policy.LINT_NICE, 0)
@@ -711,7 +722,8 @@ class LandingTests(unittest.TestCase):
         self.assertEqual(feature.nice, 0)
         self.assertEqual([s.nice for s in seen["rust"]], [0, 0], "the critical path keeps full priority")
         self.assertEqual([s.job for s in plan], ["rust"] * 5, "the caller's plan is not rewritten")
-        self.assertEqual([s.nice for s in plan], [0] * 5, "the caller's steps are not reniced")
+        self.assertEqual([(s.nice, s.after, s.done) for s in plan], [(0, (), None)] * 5,
+                         "the caller's steps are not changed")
         self.assertEqual(sorted(r[0] for r in rows), ["landing", "rust", "rust-features", "rust-lints"])
 
     def test_the_wasm_check_leaves_the_head_of_the_web_job_for_a_family_of_its_own(self):
@@ -792,6 +804,53 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertEqual(build("0.2.129", 4), "0.2.129")
             self.assertEqual(len(log.read_text().splitlines()), 2, "the old version stays cached")
             self.assertEqual(list((t / "target/tools").iterdir()), [], "the build folder is removed")
+
+    def _ordered_run(self, fail=None, fail_fast=False):
+        """The real run_one_job over stand-in steps: the order they started and ended in."""
+        plans = {"rust": [lane.Step("rust", "lint", "cargo clippy --workspace\n"),
+                          lane.Step("rust", "archive", "./scripts/rust-archive.sh x.tar.zst\n"),
+                          lane.Step("rust", "tests", "cargo nextest run --archive-file x\n")],
+                 "web": [lane.Step("web", "wasm", policy.WEB_WASM_CHECK + "--target wasm32\n"),
+                         lane.Step("web", "fixture", f"cargo test -p farcooler-daemon --lib {policy.WEB_FIXTURE}\n")]}
+        order = []
+        def step(s, *a, **k):
+            order.append("start " + s.name)
+            time.sleep(0.2 if s.name in {"archive", "fixture"} else 0)
+            order.append("end " + s.name)
+            ok = s.name != fail
+            return ("pass" if ok else "FAIL"), 0, "", ok, None, ""
+        args = argparse.Namespace(workers=2, strict_leaks=False, no_load_wait=True, landing=True,
+                                  fail_fast=fail_fast)
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()), \
+                patch.object(lane, "run_step_safely", step):
+            t = Path(t)
+            policy.run(["rust", "web"], plans, [], ROOT, t, lane.make_ctx(ROOT, t, "HEAD"), t, args,
+                       lane.run_one_job)
+        return order
+
+    def test_lints_start_after_the_archive_build_and_the_web_builds_in_its_target(self):
+        order = self._ordered_run()
+        for before in ("end archive", "end wasm", "end fixture"):
+            self.assertLess(order.index(before), order.index("start lint"), order)
+
+    def test_a_build_that_failed_or_never_ran_does_not_leave_the_lints_waiting(self):
+        self.assertIn("start lint", self._ordered_run(fail="wasm"), "the fixture after it never ran")
+        self.assertIn("start lint", self._ordered_run(fail="archive"))
+        self.assertNotIn("start lint", self._ordered_run(fail="archive", fail_fast=True))
+
+    def test_the_web_builds_in_the_gates_target_reuse_the_archive_build(self):
+        """ov-1744: read from ci.yml, so a changed web command fails here rather than rebuilding."""
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1744-plan"), "HEAD")
+        steps = lane.steps_for("web", {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}, ctx)
+        for narrow, _ in policy.WEB_ARCHIVE_BUILDS:
+            self.assertEqual(sum(s.run.count(narrow) for s in steps if not s.skip), 1, narrow)
+        profile = {"CARGO_PROFILE_DEV_STRIP": "symbols"}
+        policy.web_shares_archive_build(steps, profile)
+        shared = [s for s in steps if s.env.get("CARGO_PROFILE_DEV_STRIP") == "symbols"]
+        self.assertEqual(len(shared), 3, [s.label() for s in shared])
+        for _, wide in policy.WEB_ARCHIVE_BUILDS:
+            self.assertEqual(sum(wide in s.run for s in shared), 1, wide)
+        self.assertTrue(any(s.run.startswith(policy.WEB_WASM_CHECK) for s in shared))
 
     def test_a_niced_step_runs_at_that_niceness(self):
         """ov-1656: run_step starts a step with Step.nice under nice(1); others inherit the gate's."""
