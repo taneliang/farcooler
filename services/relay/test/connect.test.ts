@@ -272,7 +272,8 @@ describe('farcooler runner connect (ov-1612)', () => {
     const statuses = answers.map(a => a.status)
     expect(statuses.filter(s => s === 404).length).toBe(5)
     expect(statuses.filter(s => s === 429).length).toBe(45)
-  })
+    // About 3.4 s of requests on carson, too near vitest's 5 s beside the gate's other families (ov-1726).
+  }, 30_000)
 
   it('refuses an expired code on confirm and on finish', async () => {
     await signedIn(ALICE)
