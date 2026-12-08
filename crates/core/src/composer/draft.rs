@@ -22,7 +22,7 @@
 //! than a row. Widths are counted in characters, so a row of wide characters
 //! may read a line break as a space, or the other way: the words are kept.
 
-use super::{cells_with_reverse, claude_box_at};
+use super::{cells_with_reverse, claude_box_at, claude_scrolled};
 
 /// What claude's box holds, for Bring Here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,7 +72,8 @@ fn squeezed(s: &str) -> String {
 pub fn claude(screen: &str, columns: u32) -> Draft {
     let full: Vec<Vec<(char, bool, bool)>> = screen.lines().map(cells_with_reverse).collect();
     let plain: Vec<Vec<(char, bool)>> = full.iter().map(|row| row.iter().map(|&(c, dim, _)| (c, dim)).collect()).collect();
-    let Some((start, end)) = claude_box_at(&plain) else { return Draft::Unrecognized };
+    // A scrolled box shows only part of a draft: never the whole of it.
+    let Some((start, end)) = claude_box_at(&plain).filter(|_| !claude_scrolled(screen)) else { return Draft::Unrecognized };
     let width = (columns as usize).saturating_sub(4).max(1);
     // Each row's typed characters after its two columns of prefix, and
     // where claude's cursor is, if it's drawn there.

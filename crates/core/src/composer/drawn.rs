@@ -176,8 +176,10 @@ impl Expected {
         }
         let Composer::Holds(held) = &held else { return false };
         let pane_rows = u32::try_from(screen.lines().count()).unwrap_or(u32::MAX);
+        // claude 2.1.339 says it scrolled; before it, only the height does.
         preset.split(':').next() == Some("claude")
-            && super::claude_rows(screen).is_some_and(|rows| rows >= TAIL_FROM_ROWS && rows == tallest(pane_rows))
+            && super::claude_rows(screen)
+                .is_some_and(|rows| rows >= TAIL_FROM_ROWS && (super::claude_scrolled(screen) || rows == tallest(pane_rows)))
             && self.tail_shown_by(held)
     }
 

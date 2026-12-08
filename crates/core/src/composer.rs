@@ -40,6 +40,7 @@ pub mod cursor;
 pub mod draft;
 pub mod drawn;
 mod suggestion;
+pub mod typed;
 #[cfg(test)]
 mod scrolled_tests;
 #[cfg(test)]
@@ -281,17 +282,40 @@ pub(crate) fn claude_agent_rows(screen: &str) -> bool {
     claude_box_at(&lines).is_some_and(|(_, end)| lines.iter().skip(end + 2).any(|row| text(row).starts_with("  ◯ ")))
 }
 
-/// Where claude's box sits in `lines`: the prompt line and the row of the
-/// rule that closes it.
+/// Whether a printed row is the rule claude 2.1.339 draws above a box that
+/// has scrolled, `─── ↑ 17 more ───…`: the rows above are out of sight, and
+/// no `❯` is drawn (`claude-2.1.339-typed-scrolled-80x23-e.txt`, ov-1739).
+pub(crate) fn is_scrolled_rule_text(row: &str) -> bool {
+    let Some(rest) = row.trim_end().strip_prefix("─── ↑ ") else { return false };
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    let tail = rest[digits..].strip_prefix(" more ");
+    digits > 0 && tail.is_some_and(|t| !t.is_empty() && t.chars().all(|c| c == '─'))
+}
+
+/// Whether `screen`'s box is one claude says has scrolled
+/// (`is_scrolled_rule_text`).
+pub(crate) fn claude_scrolled(screen: &str) -> bool {
+    let lines: Vec<Vec<(char, bool)>> = screen.lines().map(cells).collect();
+    claude_box_at(&lines).is_some_and(|(start, _)| start > 0 && is_scrolled_rule_text(&text(&lines[start - 1])))
+}
+
+/// Where claude's box sits in `lines`: its first row (the prompt line, or
+/// in a scrolled box the first row shown) and the row of the rule that
+/// closes it.
 fn claude_box_at(lines: &[Vec<(char, bool)>]) -> Option<(usize, usize)> {
-    // The last prompt line on the screen: the box is drawn below everything.
-    let start = lines.iter().rposition(|row| {
+    // The last prompt line or scrolled box's rule on the screen: the box is
+    // drawn below everything.
+    let prompt = lines.iter().rposition(|row| {
         row.first().map(|c| c.0) == Some('❯') && matches!(row.get(1).map(|c| c.0), None | Some(' ' | '\u{a0}'))
-    })?;
-    if start == 0 || !is_rule(&lines[start - 1]) {
-        return None;
-    }
-    let mut end = start + 1;
+    });
+    let scrolled = lines.iter().rposition(|row| is_scrolled_rule_text(&text(row)));
+    let start = match (prompt, scrolled) {
+        (prompt, Some(rule)) if prompt.is_none_or(|p| p < rule) => rule + 1,
+        (Some(p), _) if p > 0 && is_rule(&lines[p - 1]) => p,
+        _ => return None,
+    };
+    // A scrolled box's first row is indented like any other.
+    let mut end = if prompt == Some(start) { start + 1 } else { start };
     while end < lines.len() && !is_rule(&lines[end]) {
         if !indented(&lines[end]) && !text(&lines[end]).trim().is_empty() {
             return None;

@@ -26,13 +26,17 @@ pub(super) fn spinning(rules: &AgentRules, screen: &str) -> bool {
     while lines.last().is_some_and(|l| l.is_empty()) {
         lines.pop();
     }
-    // The last prompt line: the box is drawn below everything.
-    let Some(prompt) = lines.iter().rposition(|l| l.starts_with('❯')) else { return false };
-    if prompt == 0 || !crate::composer::is_rule_text(lines[prompt - 1]) {
-        return false;
-    }
+    // The last prompt line: the box is drawn below everything. A scrolled
+    // box has none, only its own rule (ov-1739).
+    let prompt = lines.iter().rposition(|l| l.starts_with('❯'));
+    let scrolled = lines.iter().rposition(|l| crate::composer::is_scrolled_rule_text(l));
+    let rule = match (prompt, scrolled) {
+        (prompt, Some(rule)) if prompt.is_none_or(|p| p < rule) => rule,
+        (Some(p), _) if p > 0 && crate::composer::is_rule_text(lines[p - 1]) => p - 1,
+        _ => return false,
+    };
     let mut blank = false;
-    for row in (0..prompt - 1).rev().take(SEARCH_ROWS) {
+    for row in (0..rule).rev().take(SEARCH_ROWS) {
         let line = lines[row];
         if line.is_empty() {
             if std::mem::replace(&mut blank, true) {
