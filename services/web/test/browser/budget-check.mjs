@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The Glacier client's performance budget, in headless Chrome (ov-1754).
 //
-//   node test/browser/budget-check.mjs [--client glacier|today] [--board FILE] [--rows FILE]
-//                                      [--out FILE] [--soak SECONDS]
+//   node test/browser/budget-check.mjs [--client glacier|today [--wasm DIR]] [--board FILE] [--rows FILE]
+//                                      [--variant context|all|cv] [--out FILE] [--soak SECONDS]
 //
 // Over a 1,560-ticket board (1,500 of them Done) and a 10,000-row
 // orchestrator thread (budget-fixture.mjs), it measures what budget.json
@@ -16,12 +16,14 @@
 // - the JS heap and DOM nodes with all of it open, after a GC.
 //
 // `--client glacier`, the default and what the landing gate runs, measures
-// Glacier's skeleton (src/client/glacier). `--client today` measures today's
-// Board and chat (board-screen.ts, chat.ts) and needs WEB_WASM_DIR; it fails
+// Glacier's skeleton (src/client/glacier) and reads no wasm. `--client today`
+// measures today's Board and chat (board-screen.ts, chat.ts) and needs
+// `--wasm`, a built crates/web wasm directory, for the chat; it fails
 // on today's client, which is the point (ov-1754's report). `--board` and
 // `--rows` take a real runner's output (glacier_wire_probe --write-board,
-// --write-rows). `--soak N` keeps the page open N seconds, polling as the
-// client does, and reports the heap each minute.
+// --write-rows). `--variant` swaps Glacier's Board for an alternative the
+// report compares (budget-glacier.tsx). `--soak N` keeps the page open N
+// seconds, polling as the client does, and reports the heap each minute.
 
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -55,8 +57,8 @@ const done = boardJson.tasks.filter(t => t.status === 'done' || t.status === 'ca
 console.log(`budget: ${client}${variant ? ` (${variant})` : ''}, ${boardJson.tasks.length} tickets (${done} done), ${rowsJson.length} thread rows`)
 
 // The page.
-const wasmDir = process.env.WEB_WASM_DIR
-if (client === 'today' && !wasmDir) throw new Error('--client today needs WEB_WASM_DIR, the built crates/web wasm directory')
+const wasmDir = client === 'today' ? flag('--wasm') : null
+if (client === 'today' && !wasmDir) throw new Error('--client today needs --wasm DIR, the built crates/web wasm directory')
 const bundle = await build({
   entryPoints: [client === 'today' ? 'test/browser/budget-today.ts' : 'test/browser/budget-glacier.tsx'],
   bundle: true, format: 'esm', target: 'es2022', write: false, jsx: 'automatic',

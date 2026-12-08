@@ -908,6 +908,10 @@ jobs:
           /usr/sbin/sshd -V 2>&1 | head -1
       - run: cargo test --locked --manifest-path ../../crates/web/Cargo.toml
       - run: npx tsc --noEmit -p tsconfig.client.json
+      # The client's import layers, and no new module-level state or
+      # setInterval (ov-1754, src/client/ARCHITECTURE.md). About 2 s.
+      - run: node scripts/glacier-lint.mjs --self-test
+      - run: node scripts/glacier-lint.mjs
       # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
       # Its presses answer from a stand-in session, not a runner. It reads no
       # bundle, so it runs here, beside the bundles job, instead of after it
@@ -925,6 +929,12 @@ jobs:
           rm -f "$fixture"
           FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
           node test/browser/engine-check.mjs "$fixture"
+      # The Glacier client's performance budget (ov-1754): its store, sync
+      # layer and lists over a 1,560-ticket board and a 10,000-row thread in
+      # Chrome, against test/browser/budget.json. About 20 s; it reads no
+      # bundle and no wasm.
+      - name: Check the Glacier performance budget in Chrome
+        run: node test/browser/budget-check.mjs
 
   # The web client's two bundles, built once (ov-1654). The check jobs below
   # download the canary build: dist/ for the walks that serve it, and the wasm

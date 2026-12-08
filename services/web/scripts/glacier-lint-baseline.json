@@ -1,0 +1,109 @@
+{
+  "_": "Module-level mutable bindings and setInterval calls in each file of the old client (ov-1754). scripts/glacier-lint.mjs fails when a file has more than this; a file not listed has none. Counts only go down: run it with --update-baseline after removing some.",
+  "files": {
+    "app.ts": {
+      "state": 32,
+      "intervals": 1
+    },
+    "attachments.ts": {
+      "state": 2,
+      "intervals": 0
+    },
+    "board-screen.ts": {
+      "state": 0,
+      "intervals": 1
+    },
+    "chat-copy.ts": {
+      "state": 2,
+      "intervals": 0
+    },
+    "chat-files.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "chat-rows.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "chat-text.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "core-phrases.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "detail-view.ts": {
+      "state": 0,
+      "intervals": 1
+    },
+    "device-name.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "engine-view.ts": {
+      "state": 0,
+      "intervals": 1
+    },
+    "needs-present.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "needs.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "passkey-prompt.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "plan-list.ts": {
+      "state": 1,
+      "intervals": 1
+    },
+    "plan-tab.ts": {
+      "state": 0,
+      "intervals": 1
+    },
+    "plan-view.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "plan.ts": {
+      "state": 3,
+      "intervals": 0
+    },
+    "reconnect.ts": {
+      "state": 4,
+      "intervals": 0
+    },
+    "shell/shell.tsx": {
+      "state": 3,
+      "intervals": 0
+    },
+    "shell/store.ts": {
+      "state": 3,
+      "intervals": 0
+    },
+    "start.ts": {
+      "state": 3,
+      "intervals": 1
+    },
+    "tunnel.ts": {
+      "state": 0,
+      "intervals": 1
+    },
+    "web-push.ts": {
+      "state": 1,
+      "intervals": 0
+    },
+    "workflow-view.ts": {
+      "state": 4,
+      "intervals": 0
+    },
+    "workspace-panes.ts": {
+      "state": 1,
+      "intervals": 0
+    }
+  }
+}
