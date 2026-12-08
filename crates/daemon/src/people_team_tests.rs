@@ -89,7 +89,7 @@ pub(super) fn on_logins_of(svc: &Service, pane: Uuid, handle: &str) {
 fn acting_on(pane: Uuid) -> Vec<Request> {
     let id = || id_bytes(pane);
     let text = vec![pb::AgentPromptBlock { content: Some(pb::agent_prompt_block::Content::Text("ship it".into())) }];
-    let prompt = || Some(request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id(), blocks: text.clone(), hold_behind_dialog: false }));
+    let prompt = || Some(request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id(), blocks: text.clone(), hold_behind_dialog: false, pastes: None }));
     let key = || Some(request::Payload::AgentCancel(pb::AgentCancel { terminal_id: id() }));
     let call = |method: &str, payload| Request { method: method.into(), target_resource_id: Some(id()), payload, ..Default::default() };
     vec![

@@ -430,6 +430,7 @@ async fn tell_refuses_a_worker_and_compose_takes_it_to_the_gate() {
             terminal_id: terminal.id.clone(),
             blocks: vec![pb::AgentPromptBlock { content: Some(pb::agent_prompt_block::Content::Text("carry on".into())) }],
             hold_behind_dialog: false,
+            pastes: None,
         }));
         let client = &client;
         async move {

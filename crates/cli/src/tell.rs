@@ -20,6 +20,7 @@ pub(crate) async fn run(runner: Option<&str>, terminal: &str, text: String) -> R
                 terminal_id: id_bytes(id),
                 blocks: vec![pb::AgentPromptBlock { content: Some(Content::Text(text)) }],
                 hold_behind_dialog: false,
+                pastes: None,
             }),
         ))
         .await

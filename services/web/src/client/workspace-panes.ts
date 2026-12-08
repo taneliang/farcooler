@@ -59,6 +59,8 @@ export class WorkspacePanes {
       const chat = model.agent ? new ChatView(host(), label, undefined, {
         load: () => readLocal(`${key}:draft`),
         save: text => writeLocal(`${key}:draft`, text),
+        pastes: () => readLocal(`${key}:draft-pastes`),
+        savePastes: value => writeLocal(`${key}:draft-pastes`, value),
         position: () => readLocal(`${key}:chat-scroll`),
         savePosition: value => writeLocal(`${key}:chat-scroll`, value),
       }) : null

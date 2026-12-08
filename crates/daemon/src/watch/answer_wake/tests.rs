@@ -1427,3 +1427,5 @@ mod route_tests;
 mod seat_tests;
 #[path = "queued_tests.rs"]
 mod queued_tests;
+#[path = "compose_live_tests.rs"]
+mod compose_live_tests;

@@ -133,7 +133,7 @@ where
     }
     let mut ask = with(
         req("terminal.compose"),
-        request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id_bytes(id), blocks, hold_behind_dialog: false }),
+        request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id_bytes(id), blocks, hold_behind_dialog: false, pastes: None }),
     );
     ask.required_capabilities = required;
     // Targeted, as the apps' compose is: its order kept against the pane's

@@ -69,6 +69,12 @@ mod shape;
 pub use shape::AskShape;
 #[cfg(test)]
 pub(crate) use shape::whole_notes_for;
+/// A prompt as it's matched: whitespace and claude's paste tags aside
+/// (`composer::typed::unmarked`, ov-1739).
+fn squeezed(prompt: &str) -> String {
+    farcooler_core::composer::typed::unmarked(prompt).chars().filter(|c| !c.is_whitespace()).collect()
+}
+
 #[cfg(test)]
 mod delivery_tests;
 
@@ -380,7 +386,7 @@ impl HookAsks {
         if heard.prompts.len() >= PROMPTS_KEPT {
             heard.prompts.pop_front();
         }
-        heard.prompts.push_back((Instant::now(), prompt.chars().filter(|c| !c.is_whitespace()).collect(), queued));
+        heard.prompts.push_back((Instant::now(), squeezed(prompt), queued));
         queued
     }
 
@@ -388,7 +394,7 @@ impl HookAsks {
     /// or after `since`: `Some(false)` as its next turn, `Some(true)` into its
     /// queue (`prompted`), `None` not at all.
     pub fn prompted_since(&self, session: &str, since: Instant, prompt: &str) -> Option<bool> {
-        let want: String = prompt.chars().filter(|c| !c.is_whitespace()).collect();
+        let want = squeezed(prompt);
         let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         let heard = sessions.get(session)?;
         heard.prompts.iter().rev().find(|(at, said, _)| *at >= since && *said == want).map(|(_, _, queued)| *queued)

@@ -783,9 +783,9 @@ impl WebRunner {
 
     /// Send `text` to an agent as the person's message. True when the agent
     /// was busy and the message waits in its queue.
-    pub async fn compose(&self, terminal: String, text: String) -> Result<bool, JsValue> {
+    pub async fn compose(&self, terminal: String, text: String, pasted: Vec<String>) -> Result<bool, JsValue> {
         let id = Uuid::parse_str(&terminal).map_err(|e| failure("protocol", &e.to_string()))?;
-        self.0.compose(id, &text).await.map_err(web_failure)
+        self.0.compose(id, &text, &pasted).await.map_err(web_failure)
     }
 
     /// Send `text` and `images` to an agent as the person's message. `images`
@@ -793,7 +793,7 @@ impl WebRunner {
     /// agent was busy and it waits in its queue. A refusal for size rejects
     /// with `refused` and `what` of `image_too_large` or `images_too_large`.
     #[wasm_bindgen(js_name = composeImages)]
-    pub async fn compose_images(&self, terminal: String, text: String, images: js_sys::Array) -> Result<bool, JsValue> {
+    pub async fn compose_images(&self, terminal: String, text: String, images: js_sys::Array, pasted: Vec<String>) -> Result<bool, JsValue> {
         let id = Uuid::parse_str(&terminal).map_err(|e| failure("protocol", &e.to_string()))?;
         let mut parsed = Vec::with_capacity(images.length() as usize);
         for image in images.iter() {
@@ -802,7 +802,7 @@ impl WebRunner {
             let (Some(mime), Some(data)) = (mime, data) else { return Err(failure("protocol", "an image is {mime, data}")) };
             parsed.push((mime, Uint8Array::from(data).to_vec()));
         }
-        self.0.compose_images(id, &text, &parsed).await.map_err(web_failure)
+        self.0.compose_images(id, &text, &parsed, &pasted).await.map_err(web_failure)
     }
 
     /// What the composer may send, as JSON: `{images, each, total}`.

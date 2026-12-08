@@ -11,6 +11,7 @@
 
 import { composerInput, type WebRunner } from 'fc-web'
 
+import { isPaste, Pasted, type Selection } from './chat-pasted'
 import { admit, filesOf, IMAGE_TYPES, IMAGE_WORDS, parseLimits, type Picked, readImages } from './attachments'
 import { chatTrouble, isWorking, transcriptWords } from './chat-copy'
 import { Outbox } from './chat-send'
@@ -74,6 +75,8 @@ export class ChatView implements Pane<WebRunner> {
   /// Images waiting to go with the next message (attachments.ts), and their
   /// thumbnails' object URLs.
   private images: Picked[] = []
+  /// What of the box's words were pasted.
+  private pasted = new Pasted()
   private nextImage = 1
   private readonly thumbs = new Map<number, string>()
   private readonly strip = el('ul', 'chat-attachments')
@@ -84,7 +87,14 @@ export class ChatView implements Pane<WebRunner> {
     private readonly host: HTMLElement,
     private readonly runnerLabel: string,
     private readonly agentId?: string,
-    private readonly local?: { load(): string; save(text: string): void; position: () => string; savePosition(value: string): void },
+    private readonly local?: {
+      load(): string
+      save(text: string): void
+      pastes(): string
+      savePastes(value: string): void
+      position: () => string
+      savePosition(value: string): void
+    },
   ) {
     host.classList.add('chat-host')
     this.scroller.setAttribute('role', 'log')
@@ -150,7 +160,15 @@ export class ChatView implements Pane<WebRunner> {
       void this.submit()
     })
     this.box.value = local?.load() ?? ''
-    this.box.addEventListener('input', () => this.draftChanged())
+    this.pasted = new Pasted(this.box.value, local?.pastes())
+    let from: Selection | undefined
+    this.box.addEventListener('beforeinput', () => {
+      from = { start: this.box.selectionStart, end: this.box.selectionEnd }
+    })
+    this.box.addEventListener('input', event => {
+      this.draftChanged(from, isPaste((event as InputEvent).inputType ?? ''))
+      from = undefined
+    })
     this.attachButton.onclick = () => this.chooser.click()
     this.chooser.addEventListener('change', () => {
       const files = [...(this.chooser.files ?? [])]
@@ -416,8 +434,10 @@ export class ChatView implements Pane<WebRunner> {
     this.latest.hidden = true
   }
 
-  private draftChanged(): void {
+  private draftChanged(from?: Selection, paste = false): void {
+    this.pasted.edited(this.box.value, from, paste)
     this.local?.save(this.box.value)
+    this.local?.savePastes(this.pasted.save())
     this.sizeBox()
   }
 
@@ -523,7 +543,7 @@ export class ChatView implements Pane<WebRunner> {
     const text = this.box.value
     const sent = this.images
     this.say('')
-    const sending = outbox.send(text, sent)
+    const sending = outbox.send(text, sent, this.pasted.standing())
     this.paint()
     const done = await sending
     if (this.blockedSend) this.say('')

@@ -516,6 +516,8 @@ pub(super) fn recorded_as(path: &Path, from: u64, text: &str, queued_before: boo
         .map(|(kind, _)| kind)
 }
 
+/// What a record says, for matching against what was sent: whitespace and
+/// claude's paste tags aside (`composer::typed::unmarked`).
 fn squeeze(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).collect()
+    farcooler_core::composer::typed::unmarked(s).chars().filter(|c| !c.is_whitespace()).collect()
 }

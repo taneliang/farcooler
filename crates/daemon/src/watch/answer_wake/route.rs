@@ -153,22 +153,24 @@ pub(crate) struct Delivery {
     pub(crate) author: Author,
     pub(crate) body: String,
     pub(crate) parts: Vec<Part>,
+    /// A composer's Prompt that says what of `body` was pasted (ov-1739).
+    pub(crate) pasted: Option<Vec<String>>,
 }
 
 impl Delivery {
     /// A person's own words.
     pub(crate) fn prompt(body: &str) -> Self {
-        Delivery { kind: Kind::Prompt, author: Author::Person, body: body.into(), parts: Vec::new() }
+        Delivery { kind: Kind::Prompt, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None }
     }
 
     /// A person's draft, left in the box.
     pub(crate) fn draft(body: &str, hold: bool) -> Self {
-        Delivery { kind: Kind::Draft { hold }, author: Author::Person, body: body.into(), parts: Vec::new() }
+        Delivery { kind: Kind::Draft { hold }, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None }
     }
 
     /// A person's key.
     pub(crate) fn key(press: Press) -> Self {
-        Delivery { kind: Kind::Key(press), author: Author::Person, body: String::new(), parts: Vec::new() }
+        Delivery { kind: Kind::Key(press), author: Author::Person, body: String::new(), parts: Vec::new(), pasted: None }
     }
 }
 
@@ -255,7 +257,7 @@ impl Watcher {
                     }
                 }
                 let plain = images.is_empty() && files.is_empty();
-                match self.compose_files_into(pane, &d.body, &images, &files).await {
+                match self.compose_marked_into(pane, &d.body, &images, &files, d.pasted.as_deref()).await {
                     // Plain text codex can't be typed now goes by its queue,
                     // the same role:user turn (`queued`, ov-627).
                     Err(e) if plain && super::queued::queueable(&e) => self.queue_prompt(pane, &d.body).await.unwrap_or(Err(e)),

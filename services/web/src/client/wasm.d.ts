@@ -205,11 +205,12 @@ declare module 'fc-web' {
     agentFile(terminal: string, row: string, index: number, agent?: string): Promise<Uint8Array>
     agentImage(terminal: string, row: string, index: number): Promise<Uint8Array>
     /// Send a message as the person's; true when the agent was busy and it waits.
-    compose(terminal: string, text: string): Promise<boolean>
+    /// `pasted` is what of `text` they pasted; the rest arrives as typed.
+    compose(terminal: string, text: string, pasted: string[]): Promise<boolean>
     /// `compose`, with images (`{mime, data}`) typed into the agent's box
     /// too. A refusal for size rejects with message `refused` and `what` of
     /// `image_too_large` or `images_too_large`.
-    composeImages(terminal: string, text: string, images: { mime: string; data: Uint8Array }[]): Promise<boolean>
+    composeImages(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[]): Promise<boolean>
     /// What the composer may send, as `{images, each, total}` JSON.
     composeLimits(): string
     /// One task with its record (`farcooler task show --json`), as JSON.

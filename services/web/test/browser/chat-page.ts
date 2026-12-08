@@ -101,7 +101,7 @@ export class FakeRunner {
     return JSON.stringify(this.limits)
   }
 
-  async composeImages(_t: string, text: string, images: { mime: string; data: Uint8Array }[]): Promise<boolean> {
+  async composeImages(_t: string, text: string, images: { mime: string; data: Uint8Array }[], _pasted: string[] = []): Promise<boolean> {
     if (this.failing) throw Object.assign(new Error(this.failing), this.failingWhat ? { what: this.failingWhat } : {})
     this.composed.push(text)
     this.composedImages.push(images.map(i => `${i.mime}:${i.data.length}`))

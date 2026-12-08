@@ -124,18 +124,25 @@ impl Tellers {
 impl Watcher {
     /// `compose_checked`, or, when it says to wait or messages are already
     /// held for `id`, the message held and answered Queued (`Turn::During`).
-    pub(super) async fn compose_or_hold(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf]) -> Result<Turn> {
+    pub(super) async fn compose_or_hold(
+        &self,
+        id: Uuid,
+        raw: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[PathBuf],
+        pasted: Option<&[String]>,
+    ) -> Result<Turn> {
         let _slot = self.compose_slot(id).await;
         if self.service.store.holds_compose(id)? || self.enter_pending(id) {
             self.compose_request(id, raw, images, files)?;
-            self.hold_composed(id, raw, images, files)?;
+            self.hold_composed(id, raw, images, files, pasted)?;
             return Ok(Turn::During);
         }
-        match self.compose_checked(id, raw, images, files).await {
+        match self.compose_checked(id, raw, images, files, pasted).await {
             Err(DomainError::Conflict { what: HOLD | TORN | SLOW_READ }) => {
                 #[cfg(test)]
                 self.pause_before_hold_for_tests().await;
-                self.hold_composed(id, raw, images, files)?;
+                self.hold_composed(id, raw, images, files, pasted)?;
                 Ok(Turn::During)
             }
             other => other,
@@ -172,9 +179,9 @@ impl Watcher {
 
     /// Hold a message for `id`, behind any held already, show it on the
     /// pane's rows, and start its teller if none runs.
-    fn hold_composed(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf]) -> Result<()> {
+    fn hold_composed(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf], pasted: Option<&[String]>) -> Result<()> {
         let files: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
-        let hold = self.service.store.hold_compose(id, raw, images, &files)?;
+        let hold = self.service.store.hold_compose_marked(id, raw, images, &files, pasted)?;
         show_held(&hold);
         self.start_teller(id);
         Ok(())
@@ -240,7 +247,7 @@ impl Watcher {
                 return true;
             }
             let files: Vec<PathBuf> = hold.files.iter().map(PathBuf::from).collect();
-            let mut tried = self.compose_checked(id, &hold.text, &hold.images, &files).await;
+            let mut tried = self.compose_checked(id, &hold.text, &hold.images, &files, hold.pasted.as_deref()).await;
             // A registry caught mid-write passes on its own: tried again for
             // `torn_cap`, then given up as `unconfirmable`. A slow process
             // read (`SLOW_READ`) is only held: a busy runner's `ps` answers

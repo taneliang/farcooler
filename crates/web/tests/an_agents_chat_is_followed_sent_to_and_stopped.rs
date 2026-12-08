@@ -111,10 +111,12 @@ async fn a_message_is_composed_and_stop_is_an_interrupt() {
     tokio::task::LocalSet::new()
         .run_until(async {
             let (runner, seen) = connect().await;
-            assert!(!runner.compose(TERMINAL, "Run the tests too").await.expect("terminal.compose"));
+            assert!(!runner.compose(TERMINAL, "Run the tests too", &[]).await.expect("terminal.compose"));
             seen.busy.store(true, Ordering::SeqCst);
-            assert!(runner.compose(TERMINAL, "and lint").await.unwrap(), "a busy agent queues it");
+            assert!(runner.compose(TERMINAL, "and lint", &["lint".into()]).await.unwrap(), "a busy agent queues it");
             assert_eq!(*seen.composed.lock().await, ["Run the tests too", "and lint"]);
+            // Said even when empty: the runner types what wasn't pasted.
+            assert_eq!(*seen.composed_pastes.lock().await, [Some(vec![]), Some(vec!["lint".to_string()])]);
             assert!(seen.typed.lock().await.is_empty(), "a message is not keystrokes");
 
             runner.interrupt(TERMINAL).await.expect("terminal.interrupt");

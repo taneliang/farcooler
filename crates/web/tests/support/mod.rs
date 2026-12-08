@@ -166,6 +166,8 @@ pub struct Seen {
     pub row_agents: Mutex<Vec<String>>,
     /// What `terminal.compose` carried, as the text of its first block.
     pub composed: Mutex<Vec<String>>,
+    /// What each `terminal.compose` said was pasted; `None` when unsaid.
+    pub composed_pastes: Mutex<Vec<Option<Vec<String>>>>,
     /// The images of each `terminal.compose` as `(MIME type, byte count)`.
     pub composed_images: Mutex<Vec<(String, usize)>>,
     /// The task `task.get` answers with, when a test sets it.
@@ -428,6 +430,7 @@ async fn fake_daemon(channel: Channel<Msg>, seen: Arc<Seen>) {
                             }
                         }
                         seen.composed.lock().await.push(text.unwrap_or_default());
+                        seen.composed_pastes.lock().await.push(p.pastes.map(|p| p.text));
                         let queued = seen.busy.load(Ordering::SeqCst);
                         answer(&req, result::Value::TerminalTold(farcooler_protocol::v1::TerminalTold { queued }))
                     }

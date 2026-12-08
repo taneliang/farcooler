@@ -57,17 +57,18 @@ impl Runner {
         Ok(self.session.agent_image(terminal, row, index).await?.1)
     }
 
-    /// Send `text` to the agent as the person's message. True when the agent
-    /// was busy and the message waits in its queue.
-    pub async fn compose(&self, terminal: Uuid, text: &str) -> Result<bool, WebError> {
-        Ok(self.session.compose_with_files(terminal, text, &[], &[]).await?)
+    /// Send `text` to the agent as the person's message, `pasted` being what
+    /// of it they pasted (ov-1739): the rest reaches the agent as typed. True
+    /// when the agent was busy and the message waits in its queue.
+    pub async fn compose(&self, terminal: Uuid, text: &str, pasted: &[String]) -> Result<bool, WebError> {
+        Ok(self.session.compose_marked(terminal, text, &[], &[], Some(pasted)).await?)
     }
 
     /// `compose`, with `images` (MIME type and bytes) typed into the agent's
     /// box too, as the apps' composers send them. The session refuses images
     /// past the limits (`compose_limits`) before anything is sent.
-    pub async fn compose_images(&self, terminal: Uuid, text: &str, images: &[(String, Vec<u8>)]) -> Result<bool, WebError> {
-        Ok(self.session.compose(terminal, text, images).await?)
+    pub async fn compose_images(&self, terminal: Uuid, text: &str, images: &[(String, Vec<u8>)], pasted: &[String]) -> Result<bool, WebError> {
+        Ok(self.session.compose_marked(terminal, text, images, &[], Some(pasted)).await?)
     }
 
     /// What the runner takes from the composer: whether it takes images at

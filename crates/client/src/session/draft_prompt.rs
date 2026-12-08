@@ -30,6 +30,7 @@ impl Session {
             terminal_id: bytes::Bytes::copy_from_slice(terminal.as_bytes()),
             blocks: vec![pb::AgentPromptBlock { content: Some(Content::Text(text.to_string())) }],
             hold_behind_dialog: hold,
+            pastes: None,
         });
         // Named, so a runner that lost the capability refuses rather than
         // dropping the flag and refusing for the dialog with no word why.
@@ -83,6 +84,21 @@ impl Session {
         images: &[(String, Vec<u8>)],
         files: &[(String, Vec<u8>)],
     ) -> Result<bool, SessionError> {
+        self.compose_marked(terminal, text, images, files, None).await
+    }
+
+    /// `compose_with_files`, saying with `pasted` what of `text` the person
+    /// pasted (ov-1739): the runner types the rest, so claude takes it as
+    /// typed. `None` from a composer that can't tell, and the runner pastes
+    /// the whole text.
+    pub async fn compose_marked(
+        &self,
+        terminal: Uuid,
+        text: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[(String, Vec<u8>)],
+        pasted: Option<&[String]>,
+    ) -> Result<bool, SessionError> {
         use farcooler_protocol::capability::{AGENT_COMPOSE, COMPOSE, COMPOSE_FILES, COMPOSE_UPLOAD};
         require(self.capabilities(), AGENT_COMPOSE, "terminal.compose")?;
         if !images.is_empty() || text.trim_end().contains(['\n', '\r']) {
@@ -113,6 +129,7 @@ impl Session {
             terminal_id: bytes::Bytes::copy_from_slice(terminal.as_bytes()),
             blocks,
             hold_behind_dialog: false,
+            pastes: pasted.map(|text| pb::ComposerPastes { text: text.to_vec() }),
         });
         // Named, so a runner that lost `compose_upload` refuses rather than
         // dropping the images it can't read.

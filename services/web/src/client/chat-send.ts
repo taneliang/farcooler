@@ -11,8 +11,8 @@ import { sendFailure } from './chat-copy'
 
 /// The calls on a connected runner.
 export interface Speaker {
-  compose(terminal: string, text: string): Promise<boolean>
-  composeImages(terminal: string, text: string, images: { mime: string; data: Uint8Array }[]): Promise<boolean>
+  compose(terminal: string, text: string, pasted: string[]): Promise<boolean>
+  composeImages(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[]): Promise<boolean>
   interrupt(terminal: string): Promise<void>
 }
 
@@ -37,14 +37,15 @@ export class Outbox {
 
   /// Send `text`, trimmed, and `images` with it (a message may be only
   /// images). One at a time: a second send while the first is out is ignored,
-  /// so a double press can't send twice.
-  async send(text: string, images: Picked[] = []): Promise<Outcome> {
+  /// so a double press can't send twice. `pasted` is what of `text` was
+  /// pasted (`chat-pasted`); the agent takes the rest as typed.
+  async send(text: string, images: Picked[] = [], pasted: string[] = []): Promise<Outcome> {
     const words = text.trim()
     const runner = this.runner()
     if ((!words && images.length === 0) || this.sending || !runner) return { ok: false, message: '', ignored: true }
     this.sending = true
     try {
-      const queued = images.length ? await runner.composeImages(this.terminal, words, images.map(i => ({ mime: i.mime, data: i.data }))) : await runner.compose(this.terminal, words)
+      const queued = images.length ? await runner.composeImages(this.terminal, words, images.map(i => ({ mime: i.mime, data: i.data })), pasted) : await runner.compose(this.terminal, words, pasted)
       return { ok: true, queued }
     } catch (e) {
       return { ok: false, message: sendFailure((e as Error).message, this.label, 'send', (e as { what?: string }).what ?? '') }

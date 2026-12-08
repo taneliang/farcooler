@@ -44,6 +44,9 @@ pub(crate) fn migration_0045_compose_holds(tx: &rusqlite::Transaction) -> rusqli
     )
 }
 
+/// The `ord` of the row that keeps what was pasted: below every image's.
+const PASTED_ORD: i64 = -1;
+
 /// One held message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComposeHold {
@@ -54,6 +57,11 @@ pub struct ComposeHold {
     pub images: Vec<(String, Vec<u8>)>,
     /// The files written on the runner, by path.
     pub files: Vec<String>,
+    /// What the composer said was pasted (ov-1739); `None` when it can't
+    /// tell. Kept as a row of `compose_hold_images` with a negative `ord`,
+    /// so no schema changes: a build from before reads it as an image that
+    /// isn't one and gives that held message up, saying so.
+    pub pasted: Option<Vec<String>>,
     /// Unix milliseconds.
     pub enqueued_at: i64,
     /// When typing it began, if it did: it may have reached the agent.
@@ -63,6 +71,18 @@ pub struct ComposeHold {
 impl Store {
     /// Hold a message for `terminal`, behind any held already.
     pub fn hold_compose(&self, terminal: Uuid, text: &str, images: &[(String, Vec<u8>)], files: &[String]) -> Result<ComposeHold> {
+        self.hold_compose_marked(terminal, text, images, files, None)
+    }
+
+    /// `hold_compose`, with what was pasted (`ComposeHold::pasted`).
+    pub fn hold_compose_marked(
+        &self,
+        terminal: Uuid,
+        text: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[String],
+        pasted: Option<&[String]>,
+    ) -> Result<ComposeHold> {
         let id = Uuid::now_v7();
         let at = now_millis();
         let files_json = serde_json::to_string(files).unwrap_or_else(|_| "[]".into());
@@ -81,6 +101,14 @@ impl Store {
             )
             .map_err(map_err)?;
         }
+        if let Some(pasted) = pasted {
+            let json = serde_json::to_vec(pasted).unwrap_or_else(|_| b"[]".to_vec());
+            tx.execute(
+                "INSERT INTO compose_hold_images (hold_seq, ord, mime, bytes) VALUES (?1, ?2, ?3, ?4)",
+                params![seq, PASTED_ORD, "application/json", json],
+            )
+            .map_err(map_err)?;
+        }
         tx.commit().map_err(map_err)?;
         Ok(ComposeHold {
             id,
@@ -88,6 +116,7 @@ impl Store {
             text: text.to_string(),
             images: images.to_vec(),
             files: files.to_vec(),
+            pasted: pasted.map(<[String]>::to_vec),
             enqueued_at: at,
             claimed_at: None,
         })
@@ -109,14 +138,19 @@ impl Store {
             .optional()
             .map_err(map_err)?;
         let Some((seq, id, text, files, enqueued_at, claimed_at)) = head else { return Ok(None) };
-        let mut stmt = conn.prepare("SELECT mime, bytes FROM compose_hold_images WHERE hold_seq = ?1 ORDER BY ord").map_err(map_err)?;
+        let mut stmt = conn.prepare("SELECT mime, bytes FROM compose_hold_images WHERE hold_seq = ?1 AND ord >= 0 ORDER BY ord").map_err(map_err)?;
         let images = stmt
             .query_map(params![seq], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
             .map_err(map_err)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(map_err)?;
         let files = serde_json::from_str(&files).unwrap_or_default();
-        Ok(Some(ComposeHold { id, terminal, text, images, files, enqueued_at, claimed_at }))
+        let pasted: Option<Vec<u8>> = conn
+            .query_row("SELECT bytes FROM compose_hold_images WHERE hold_seq = ?1 AND ord = ?2", params![seq, PASTED_ORD], |r| r.get(0))
+            .optional()
+            .map_err(map_err)?;
+        let pasted = pasted.map(|json| serde_json::from_slice(&json).unwrap_or_default());
+        Ok(Some(ComposeHold { id, terminal, text, images, files, pasted, enqueued_at, claimed_at }))
     }
 
     /// Whether any message is held for `terminal`.
@@ -167,17 +201,19 @@ mod tests {
         assert_eq!(store.first_compose_hold(terminal).unwrap(), None);
         let png = ("image/png".to_string(), vec![1u8, 2, 3]);
         let first = store.hold_compose(terminal, "first", std::slice::from_ref(&png), &["/r/a.txt".into()]).unwrap();
-        store.hold_compose(terminal, "second", &[], &[]).unwrap();
+        store.hold_compose_marked(terminal, "second", &[], &[], Some(&["sec".to_string()])).unwrap();
         assert!(store.holds_compose(terminal).unwrap());
         assert_eq!(store.compose_hold_terminals().unwrap(), [terminal]);
         let head = store.first_compose_hold(terminal).unwrap().unwrap();
         assert_eq!((head.text.as_str(), head.images, head.files), ("first", vec![png], vec!["/r/a.txt".to_string()]));
+        assert_eq!(head.pasted, None);
         store.claim_compose_hold(first.id, true).unwrap();
         assert!(store.first_compose_hold(terminal).unwrap().unwrap().claimed_at.is_some());
         store.claim_compose_hold(first.id, false).unwrap();
         assert!(store.first_compose_hold(terminal).unwrap().unwrap().claimed_at.is_none());
         store.drop_compose_hold(first.id).unwrap();
-        assert_eq!(store.first_compose_hold(terminal).unwrap().unwrap().text, "second");
+        let second = store.first_compose_hold(terminal).unwrap().unwrap();
+        assert_eq!((second.text.as_str(), second.images.len(), second.pasted), ("second", 0, Some(vec!["sec".to_string()])));
         store.delete_terminal(terminal, pane.resource_version).unwrap();
         assert!(!store.holds_compose(terminal).unwrap());
         let images: i64 = store.conn().query_row("SELECT count(*) FROM compose_hold_images", [], |r| r.get(0)).unwrap();

@@ -72,7 +72,7 @@ fn acting_on(pane: Uuid) -> Vec<Request> {
 fn typing_into(pane: Uuid) -> Vec<Request> {
     let id = || id_bytes(pane);
     let text = vec![pb::AgentPromptBlock { content: Some(pb::agent_prompt_block::Content::Text("ship it".into())) }];
-    let prompt = || Some(request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id(), blocks: text.clone(), hold_behind_dialog: false }));
+    let prompt = || Some(request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id(), blocks: text.clone(), hold_behind_dialog: false, pastes: None }));
     let call = |method: &str, payload| Request {
         method: method.into(),
         target_resource_id: Some(id()),

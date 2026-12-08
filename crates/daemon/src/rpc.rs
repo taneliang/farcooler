@@ -1782,7 +1782,8 @@ impl Rpc {
                         let files = crate::pastes::staged::files(svc.root_dir(), &p.blocks).await?;
                         let mut parts: Vec<Part> = images.into_iter().map(|(mime, bytes)| Part::Image(mime, bytes)).collect();
                         parts.extend(files.into_iter().map(Part::File));
-                        self.watcher.deliver(id, Delivery { parts, author, ..Delivery::prompt(&text) }).await?
+                        let pasted = p.pastes.map(|p| p.text);
+                        self.watcher.deliver(id, Delivery { parts, author, pasted, ..Delivery::prompt(&text) }).await?
                     }
                 };
                 match said {

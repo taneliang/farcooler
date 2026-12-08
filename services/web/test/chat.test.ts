@@ -378,6 +378,16 @@ describe('sending and stopping', () => {
     }
   }
 
+  it('what was pasted goes with the words, so the rest arrives as typed (ov-1739)', async () => {
+    const s = speaker()
+    const asked: unknown[] = []
+    s.runner.compose = async (_t, text, pasted) => (asked.push([text, pasted]), false)
+    const box = new Outbox(() => s.runner, 't-1', 'studio')
+    await box.send('typed only')
+    await box.send('see\nA\nB', [], ['A\nB'])
+    expect(asked).toEqual([['typed only', []], ['see\nA\nB', ['A\nB']]])
+  })
+
   it('a message reaches the agent as one compose with the person’s words, trimmed', async () => {
     const s = speaker()
     const box = new Outbox(() => s.runner, 't-1', 'studio')

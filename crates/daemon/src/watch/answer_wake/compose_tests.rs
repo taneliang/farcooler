@@ -244,7 +244,7 @@ fn a_composition_is_checked_before_anything_is_typed() {
     assert_eq!(normalized("\n \nfix\r\nit\u{1b}[31m\u{202e}\t \n\n"), "fix\nit\\u{1b}[31m\\u{202e}");
     assert_eq!(normalized("  indented\nkept"), "  indented\nkept");
     let init = composition("/init focus\non tests", &[]).unwrap();
-    assert_eq!(init, Composition { text: " focus\non tests".into(), command: Some("/init".into()), images: vec![] });
+    assert_eq!(init, Composition { text: " focus\non tests".into(), command: Some("/init".into()), images: vec![], pasted: None });
     // Behind leading spaces, still a command or a shell escape.
     assert_eq!(composition("  /init focus", &[]).unwrap().command.as_deref(), Some("/init"));
     assert_eq!(composition(" /model", &[]).unwrap_err().what(), "handoff");

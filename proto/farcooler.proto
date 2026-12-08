@@ -870,6 +870,17 @@ message AgentPrompt {
   // `required_capabilities`, so an older runner refuses rather than dropping
   // it.
   bool hold_behind_dialog = 3;
+  // `terminal.compose` only (ov-1739): set by a composer that knows what its
+  // person pasted, so the rest of the text is typed into claude's box and
+  // arrives as typed. Unset, the text goes in as one paste, which claude
+  // marks as pasted when it's long. An older runner ignores it.
+  ComposerPastes pastes = 4;
+}
+
+// What a composer's person pasted: each text as it still stands in the
+// message, to go in as a paste. Empty means they typed all of it.
+message ComposerPastes {
+  repeated string text = 1;
 }
 
 message AgentAnswer {

@@ -136,6 +136,9 @@ pub(crate) struct Composition {
     pub(crate) command: Option<String>,
     /// Each image's bytes and extension.
     pub(crate) images: Vec<(Vec<u8>, &'static str)>,
+    /// What the composer said was pasted, each normalized as `text` is
+    /// (ov-1739): the rest is typed. `None` when it can't tell.
+    pub(crate) pasted: Option<Vec<String>>,
 }
 
 impl Composition {
@@ -202,7 +205,7 @@ pub(crate) fn composition_with(raw: &str, images: &[(String, Vec<u8>)], files: &
     }
     let Some(rest) = lead.strip_prefix('/') else {
         let text = if files.is_empty() { text } else { crate::pastes::staged::with_files(files, &text) };
-        return Ok(Composition { text, command: None, images: kept });
+        return Ok(Composition { text, command: None, images: kept, pasted: None });
     };
     let name: String = rest.chars().take_while(|c| !c.is_whitespace()).collect();
     let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'));
@@ -219,7 +222,7 @@ pub(crate) fn composition_with(raw: &str, images: &[(String, Vec<u8>)], files: &
         return Err(DomainError::InvalidArgument { what: "files" });
     }
     let args = rest[name.len()..].to_string();
-    Ok(Composition { text: args, command: Some(format!("/{name}")), images: kept })
+    Ok(Composition { text: args, command: Some(format!("/{name}")), images: kept, pasted: None })
 }
 
 /// `raw` as it's typed: CR LF and CR as LF, each one break to claude as to
@@ -266,7 +269,20 @@ impl Watcher {
     /// typed, the files go at once; once it may have been, the sweep takes
     /// them with the composed images.
     pub(crate) async fn compose_files_into(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf]) -> Result<Turn> {
-        let composed = self.compose_or_hold(id, raw, images, files).await;
+        self.compose_marked_into(id, raw, images, files, None).await
+    }
+
+    /// `compose_files_into`, with what of `raw` was pasted (ov-1739,
+    /// `Composition::pasted`).
+    pub(crate) async fn compose_marked_into(
+        &self,
+        id: Uuid,
+        raw: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[PathBuf],
+        pasted: Option<&[String]>,
+    ) -> Result<Turn> {
+        let composed = self.compose_or_hold(id, raw, images, files, pasted).await;
         if let Err(e) = &composed
             && !matches!(e, DomainError::Conflict { what: "unconfirmed" })
         {
@@ -279,8 +295,16 @@ impl Watcher {
 
     /// `compose_files_into` past what becomes of its files and whether it's
     /// held (`held`): `held::HOLD` for a send to wait.
-    async fn compose_checked(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf]) -> Result<Turn> {
-        let (to, composed) = self.compose_request(id, raw, images, files)?;
+    async fn compose_checked(
+        &self,
+        id: Uuid,
+        raw: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[PathBuf],
+        pasted: Option<&[String]>,
+    ) -> Result<Turn> {
+        let (to, mut composed) = self.compose_request(id, raw, images, files)?;
+        composed.pasted = pasted.map(|pasted| pasted.iter().map(|p| normalized(p).trim().to_string()).collect());
         // Nothing else types into this box, an answer, a draft or another
         // send, from the gate's first check through the confirmation
         // (`Watcher::typing`, ov-372).
@@ -410,10 +434,24 @@ impl Watcher {
         }
         if !composed.text.is_empty() {
             let text = if paths.is_empty() { composed.text.clone() } else { format!(" {}", composed.text) };
-            paste(text.clone()).await?;
-            expected = expected.then_paste(&text);
-            pastes.push(text);
-            self.shown(to, &proven, started, &expected, None).await.left(&proven.tty, preset).await?;
+            // Typed text goes in as runs claude keeps as text, each read
+            // back before the next, so none join into one it would collapse
+            // (`composer::typed`, ov-1739). A composer that can't say what
+            // was pasted, or a pane too short, gets the one paste.
+            let breaks = match &composed.pasted {
+                Some(_) => composer::typed::breaks_that_stay(self.service.screen(to.id).await?.2),
+                None => None,
+            };
+            let pieces = match (&composed.pasted, breaks) {
+                (Some(pasted), Some(breaks)) => composer::typed::pieces(&text, pasted, breaks),
+                _ => vec![text],
+            };
+            for piece in pieces {
+                paste(piece.clone()).await?;
+                expected = expected.then_paste(&piece);
+                pastes.push(piece);
+                self.shown(to, &proven, started, &expected, None).await.left(&proven.tty, preset).await?;
+            }
         }
         let submitted = composed.submitted(&placeholders);
         let since = Instant::now();

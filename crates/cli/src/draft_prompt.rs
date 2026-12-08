@@ -28,6 +28,7 @@ pub(crate) async fn run(
             terminal_id: id_bytes(id),
             blocks: vec![pb::AgentPromptBlock { content: Some(Content::Text(text)) }],
             hold_behind_dialog: can_hold,
+            pastes: None,
         }),
     );
     if can_hold {
