@@ -231,3 +231,18 @@ async fn a_build_at_a_first_run_prompt_names_it() {
         assert_eq!(listed("ov-t")[0].question, trust, "Needs You");
     }).await;
 }
+
+/// The trust report sends the owner to a folder whose trust reaches the build: the workflow root over a private tree,
+/// or a named worktree itself. Never the project's repository, which a private tree is not under (ov-1705).
+#[test]
+fn the_trust_remedy_names_a_folder_that_covers_the_build() {
+    const NEW_TRUST: &str = include_str!("../../core/captures/claude-trust-gate-2026-12.txt");
+    const ASKED: &str = "/tmp/farcooler-scratch-16440cc22ef9fddd/probe"; // tmp-exempt: recorded in the capture
+    let report = |folder: &str| first_run_report("claude", &NEW_TRUST.replace(ASKED, folder)).expect("the trust prompt");
+    let private = report("/home/o/.local/share/farcooler/workflow/tree-wf1-781877f1");
+    assert!(private.contains("Run `claude` on this runner in /home/o/.local/share/farcooler/workflow (the workflow root"), "{private}");
+    assert!(private.contains("(/home/o/.local/share/farcooler/workflow/tree-wf1-781877f1)"), "{private}");
+    let named = report("/home/o/lanes/ov-1705");
+    assert!(named.contains("Run `claude` on this runner in /home/o/lanes/ov-1705, trust it"), "{named}");
+    assert!(!private.contains("repository") && !named.contains("repository"), "{private}\n{named}");
+}

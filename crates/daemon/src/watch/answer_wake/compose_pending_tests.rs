@@ -13,8 +13,10 @@
 use super::*;
 use crate::watch::answer_wake::interrupt::Key;
 
-/// How long a turn begun is waited out here (`Timing::left_kept`; it never parks first).
-const WAIT: Duration = Duration::from_millis(1_500);
+/// How long a turn begun is waited out here (`Timing::left_kept`; it never parks first). Longer than a send takes
+/// on a loaded machine, which `compose_promptly` holds it under: at 1.5 s, nine sends took 1.5-2.5 s in a parallel
+/// run and read as having waited out the turn (ov-1705).
+const WAIT: Duration = Duration::from_secs(6);
 
 /// Sends spaced sooner, a turn begun waited out for `WAIT`, and every fenced
 /// Enter said to `si`.
@@ -823,7 +825,8 @@ async fn a_resumed_wait_keeps_the_deadline_it_was_queued_with() {
     let resumed = std::time::Instant::now();
     b.watcher.spawn_pumps();
     waits_over(&b).await;
-    assert!(resumed.elapsed() < Duration::from_secs(5), "waited {:?} past the restart", resumed.elapsed());
+    // Counted from the restart it would be ten seconds; five left too little for a loaded machine (ov-1705).
+    assert!(resumed.elapsed() < Duration::from_secs(8), "waited {:?} past the restart", resumed.elapsed());
     assert!(enters(&si).is_empty(), "{}", si.log());
     assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude stayed busy, so it’s still in Claude’s box."]);
 }

@@ -126,7 +126,9 @@ impl Board {
             // leaves its shell's error on a dead pane, which no sample follows.
             let alive = self.svc.inventory_snapshot().claimants(terminal).iter().any(|p| p.proves_life());
             let screen = self.svc.screen(terminal).await.map(|s| s.0).unwrap_or_default();
-            panic!("the sample never followed the pane (alive: {alive}): {screen}");
+            // Following runs `farcoolerd --fanout`, which a `--lib` test run doesn't build (ov-1705).
+            let daemon = crate::test_binary::daemon_binary();
+            panic!("the sample never followed the pane (alive: {alive}, farcoolerd: {daemon:?}): {screen}");
         }
     }
 

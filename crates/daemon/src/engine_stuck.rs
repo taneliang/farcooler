@@ -42,13 +42,28 @@ pub(crate) fn first_run_report(command: &str, screen: &str) -> Option<String> {
     if command != "claude" { return None; }
     Some(match first_run::kind(screen)? {
         first_run::Kind::Trust => {
-            let folder = trust::read(screen).and_then(|p| p.folder).map_or_else(String::new, |f| format!(" ({f})"));
-            format!("{FIRST_RUN_PREFIX} Folder trust: “{}” it asks of the build's folder{folder}. Only you can \
-                answer it. Run `claude` on this runner in the project's repository, answer, then retry the run.", trust::QUESTION)
+            let folder = trust::read(screen).and_then(|p| p.folder);
+            let asked = folder.as_ref().map_or_else(String::new, |f| format!(" ({f})"));
+            format!("{FIRST_RUN_PREFIX} Folder trust: “{}” it asks of the build's folder{asked}. Only you can \
+                answer it. Run `claude` on this runner in {}, trust it, then retry the run.", trust::QUESTION,
+                folder_to_trust(folder.as_deref()))
         }
         first_run::Kind::Chrome => format!("{FIRST_RUN_PREFIX} Claude in Chrome: it asks whether to use your Chrome \
             browser. Only you can answer it. Run `claude` once on this runner, answer, then retry the run."),
     })
+}
+
+/// Where the owner answers the trust prompt for a build asking about `folder`. Trust covers a folder and those under
+/// it. A build's private tree (`<workflow root>/tree-wf1-…`) is outside the project's repository, so trusting the
+/// repository does nothing: the workflow root covers every build. A worktree named at Start is named itself.
+fn folder_to_trust(folder: Option<&str>) -> String {
+    let Some(folder) = folder else { return "the folder the prompt names".into() };
+    let path = std::path::Path::new(folder);
+    let private = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("tree-wf1"));
+    match path.parent().filter(|_| private) {
+        Some(root) => format!("{} (the workflow root, which covers every build's folder)", root.display()),
+        None => folder.into(),
+    }
 }
 
 /// How long a build may print nothing and use no CPU before it is reported stalled (ov-1515): long enough for

@@ -514,8 +514,10 @@ async fn a_persons_send_holds_three_seconds_after_a_key() {
     std::fs::write(&mark, (now_millis() - 1_000).to_string()).unwrap();
     assert_eq!(refused(b.watcher.compose_into(agent.id, "now", &[]).await), "typing");
     nothing_typed(&si);
-    std::fs::write(&mark, (now_millis() - 4_000).to_string()).unwrap();
+    let keyed = now_millis() - 4_000;
+    std::fs::write(&mark, keyed.to_string()).unwrap();
     assert_eq!(b.watcher.compose_into(agent.id, "now", &[]).await.expect("queued"), Turn::During);
-    // The automatic path keeps its window.
-    assert!(b.watcher.typed_lately(agent.id, now_millis()), "an answer wake still waits");
+    // The automatic path keeps its window. Asked as of four seconds after the key: by now a loaded runner's send
+    // may have taken the mark past it (ov-1705).
+    assert!(b.watcher.typed_lately(agent.id, keyed + 4_000), "an answer wake still waits");
 }
