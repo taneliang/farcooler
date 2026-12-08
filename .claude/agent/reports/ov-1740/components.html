@@ -9,7 +9,6 @@
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --w-regular: 400;
-  --w-medium: 500;
   --w-strong: 600;
   --sp-1: 4px;
   --sp-2: 8px;
@@ -18,485 +17,460 @@
   --sp-5: 20px;
   --sp-6: 24px;
   --sp-8: 32px;
-  --r-pill: 999px;
   --dur-1: 90ms;
   --dur-2: 150ms;
   --dur-3: 220ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
-  --label-tracking: 0;
-  --label-case: none;
-  --fs-xs: 11px;
+  --head-tracking: -0.01em;
   --fs-sm: 12px;
   --fs-body: 13px;
-  --fs-mono: 12px;
   --fs-lg: 15px;
-  --fs-title: 20px;
+  --fs-mono: 12px;
   --lh-body: 20px;
   --row-h: 28px;
   --row-h-list: 36px;
   --control-h: 28px;
-  --control-h-sm: 24px;
-  --page-head-h: 44px;
-  --titlebar-h: 40px;
-  --sidebar-w: 224px;
-  --orch-w: 400px;
+  --page-head-h: 48px;
+  --sidebar-w: 232px;
+  --orch-w: 456px;
+  --id-w: 56px;
+  --frame-gap: 8px;
+  --page-pad: 24px;
+  --list-inset: 8px;
+  --thread-pad: 24px;
+  --thread-gap: 20px;
+  --composer-inset: 12px;
   --r-sm: 4px;
   --r-md: 6px;
   --r-lg: 8px;
   --r-xl: 12px;
-  --win-radius: 10px;
+  --row-r: 6px;
+  --panel-radius: 8px;
+  --win-radius: 16px;
 }
 :root, :root[data-theme="light"] {
   color-scheme: light;
-  --bg-app: #ECEEF1;
+  --bg-app: #EDEFF2;
   --bg-panel: #FFFFFF;
   --bg-raised: #FFFFFF;
-  --bg-inset: #F5F6F8;
-  --bg-hover: rgb(20 30 50 / .055);
-  --bg-selected: rgb(20 30 50 / .085);
-  --border: #E2E5E9;
-  --border-strong: #CDD1D7;
+  --bg-card: #F4F5F7;
+  --bg-hover: rgb(16 24 36 / .045);
+  --bg-selected: rgb(16 24 36 / .07);
+  --bg-pressed: rgb(16 24 36 / .1);
+  --bg-on-card: rgb(16 24 36 / .07);
+  --border: #E5E7EB;
+  --border-strong: #D3D7DC;
   --control-edge: #8A919C;
-  --text: #15181D;
-  --text-muted: #535A66;
-  --text-faint: #646B77;
-  --accent: #0E7680;
-  --accent-hover: #0A6169;
-  --accent-text: #0B6B74;
-  --accent-soft: #E0F0F1;
+  --text: #15181C;
+  --text-muted: #545B65;
+  --text-faint: #656C76;
+  --accent: #0E7480;
+  --accent-hover: #0A5F69;
+  --accent-text: #0B6A75;
+  --accent-soft: rgb(14 116 128 / .16);
   --on-accent: #FFFFFF;
-  --ok: #1F8A55;
-  --ok-text: #16703F;
-  --ok-soft: #E1F2E8;
-  --warn: #C27A0E;
+  --ok: #23895A;
+  --ok-text: #18703F;
+  --warn: #C47D12;
   --warn-text: #8A5000;
-  --warn-soft: #FBEED8;
-  --warn-edge: #EBD1A4;
-  --danger: #C4372C;
-  --focus: #0E7680;
-  --scrim: rgb(15 20 30 / .28);
-  --bubble-me: #EDF0F3;
-  --bubble-me-text: #15181D;
+  --danger: #C93A2F;
+  --on-status: #FFFFFF;
+  --focus: #0E7480;
+  --scrim: rgb(15 20 30 / .24);
+  --bubble-me: #F1F3F5;
   --sidebar-bg: transparent;
   --sidebar-rule: transparent;
-  --titlebar-bg: #ECEEF1;
-  --titlebar-rule: transparent;
-  --orch-bg: #FFFFFF;
+  --head-rule: transparent;
+  --orch-bg: transparent;
+  --composer-edge: transparent;
+  --traffic: #D3D7DC;
+  --win-edge: rgb(16 24 40 / .14);
+  --panel-edge: 0 0 0 1px rgb(16 24 40 / .05), 0 1px 2px rgb(16 24 40 / .05);
   --shadow-1: 0 1px 2px rgb(16 24 40 / .05);
-  --shadow-2: 0 4px 12px rgb(16 24 40 / .08), 0 1px 3px rgb(16 24 40 / .06);
-  --shadow-3: 0 16px 48px rgb(16 24 40 / .16), 0 2px 6px rgb(16 24 40 / .08);
+  --shadow-2: 0 4px 12px rgb(16 24 40 / .08), 0 0 0 1px rgb(16 24 40 / .06);
+  --shadow-3: 0 16px 48px rgb(16 24 40 / .16), 0 0 0 1px rgb(16 24 40 / .06);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-  --bg-app: #0C0E11;
-  --bg-panel: #15181C;
-  --bg-raised: #1B1F24;
-  --bg-inset: #111418;
-  --bg-hover: rgb(220 230 245 / .06);
-  --bg-selected: rgb(220 230 245 / .095);
-  --border: #23282E;
-  --border-strong: #323840;
+  --bg-app: #0E1012;
+  --bg-panel: #16181B;
+  --bg-raised: #1F2226;
+  --bg-card: #1D2024;
+  --bg-hover: rgb(230 236 245 / .05);
+  --bg-selected: rgb(230 236 245 / .08);
+  --bg-pressed: rgb(230 236 245 / .11);
+  --bg-on-card: rgb(230 236 245 / .08);
+  --border: #24272B;
+  --border-strong: #30343A;
   --control-edge: #646C78;
-  --text: #E4E7EB;
-  --text-muted: #A0A7B2;
-  --text-faint: #828995;
-  --accent: #3AB3BC;
-  --accent-hover: #5CC6CE;
-  --accent-text: #5CC6CE;
-  --accent-soft: rgb(58 179 188 / .14);
+  --text: #E5E7EA;
+  --text-muted: #A2A8B0;
+  --text-faint: #80868F;
+  --accent: #3DB0B9;
+  --accent-hover: #5AC2CA;
+  --accent-text: #5AC2CA;
+  --accent-soft: rgb(61 176 185 / .24);
   --on-accent: #04282B;
   --ok: #3DBE7C;
   --ok-text: #62D497;
-  --ok-soft: rgb(61 190 124 / .13);
-  --warn: #E2A33E;
+  --warn: #E0A23F;
   --warn-text: #EDB55A;
-  --warn-soft: rgb(226 163 62 / .14);
-  --warn-edge: rgb(226 163 62 / .35);
-  --danger: #F0786B;
-  --focus: #5CC6CE;
+  --danger: #EE7A6D;
+  --on-status: #0E1012;
+  --focus: #5AC2CA;
   --scrim: rgb(0 0 0 / .5);
-  --bubble-me: #232830;
-  --bubble-me-text: #E4E7EB;
+  --bubble-me: #202327;
   --sidebar-bg: transparent;
   --sidebar-rule: transparent;
-  --titlebar-bg: #0C0E11;
-  --titlebar-rule: transparent;
-  --orch-bg: #15181C;
+  --head-rule: transparent;
+  --orch-bg: transparent;
+  --composer-edge: transparent;
+  --traffic: #2E3237;
+  --win-edge: rgb(255 255 255 / .1);
+  --panel-edge: 0 0 0 1px rgb(255 255 255 / .04);
   --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
-  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .03);
-  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .04);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .05);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .06);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-app: #0C0E11;
-  --bg-panel: #15181C;
-  --bg-raised: #1B1F24;
-  --bg-inset: #111418;
-  --bg-hover: rgb(220 230 245 / .06);
-  --bg-selected: rgb(220 230 245 / .095);
-  --border: #23282E;
-  --border-strong: #323840;
+  --bg-app: #0E1012;
+  --bg-panel: #16181B;
+  --bg-raised: #1F2226;
+  --bg-card: #1D2024;
+  --bg-hover: rgb(230 236 245 / .05);
+  --bg-selected: rgb(230 236 245 / .08);
+  --bg-pressed: rgb(230 236 245 / .11);
+  --bg-on-card: rgb(230 236 245 / .08);
+  --border: #24272B;
+  --border-strong: #30343A;
   --control-edge: #646C78;
-  --text: #E4E7EB;
-  --text-muted: #A0A7B2;
-  --text-faint: #828995;
-  --accent: #3AB3BC;
-  --accent-hover: #5CC6CE;
-  --accent-text: #5CC6CE;
-  --accent-soft: rgb(58 179 188 / .14);
+  --text: #E5E7EA;
+  --text-muted: #A2A8B0;
+  --text-faint: #80868F;
+  --accent: #3DB0B9;
+  --accent-hover: #5AC2CA;
+  --accent-text: #5AC2CA;
+  --accent-soft: rgb(61 176 185 / .24);
   --on-accent: #04282B;
   --ok: #3DBE7C;
   --ok-text: #62D497;
-  --ok-soft: rgb(61 190 124 / .13);
-  --warn: #E2A33E;
+  --warn: #E0A23F;
   --warn-text: #EDB55A;
-  --warn-soft: rgb(226 163 62 / .14);
-  --warn-edge: rgb(226 163 62 / .35);
-  --danger: #F0786B;
-  --focus: #5CC6CE;
+  --danger: #EE7A6D;
+  --on-status: #0E1012;
+  --focus: #5AC2CA;
   --scrim: rgb(0 0 0 / .5);
-  --bubble-me: #232830;
-  --bubble-me-text: #E4E7EB;
+  --bubble-me: #202327;
   --sidebar-bg: transparent;
   --sidebar-rule: transparent;
-  --titlebar-bg: #0C0E11;
-  --titlebar-rule: transparent;
-  --orch-bg: #15181C;
+  --head-rule: transparent;
+  --orch-bg: transparent;
+  --composer-edge: transparent;
+  --traffic: #2E3237;
+  --win-edge: rgb(255 255 255 / .1);
+  --panel-edge: 0 0 0 1px rgb(255 255 255 / .04);
   --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
-  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .03);
-  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .04);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .05);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .06);
 }
-/* Components shared by all three directions. Every value here is a token; each
-   direction's sheet sets the tokens and moves a few layout pieces. */
+/* Components shared by all three directions (v2). Every value is a token; each
+   direction sets the tokens and moves a few layout pieces in directions.py.
+
+   Rules this sheet keeps (critique.md says why):
+   - One state encoding per row: the status glyph at the left. Text stays neutral.
+   - Two weights: regular, and semibold for headings and names. Three sizes: sm, body, lg.
+   - The accent fills one thing per screen (the primary action) and draws focus.
+   - Shortcuts live in tooltips (title) and the palette, never inline.
+   - Left edges land on the 4 px grid; nested radii are concentric (inner = outer - inset). */
 
 .win, .win * { box-sizing: border-box; }
 .win {
   position: relative; width: 1280px; height: 800px; overflow: hidden;
-  display: grid; grid-template-rows: var(--titlebar-h) minmax(0, 1fr) auto;
+  display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
   background: var(--bg-app); color: var(--text);
   font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
-  border-radius: var(--win-radius); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-3);
+  border-radius: var(--win-radius); box-shadow: 0 0 0 1px var(--win-edge), var(--shadow-3);
   -webkit-font-smoothing: antialiased; user-select: none; cursor: default;
 }
-.win button, .win input, .win textarea { font: inherit; color: inherit; }
+.win button, .win input, .win textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 .win a { color: inherit; text-decoration: none; }
-.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.mono { font-family: var(--font-mono); font-size: var(--fs-mono); }
+.win h1, .win h2 { margin: 0; }
+.win ::selection { background: var(--accent-soft); }
+.win :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .head-spacer { flex: 1; }
-kbd { font: var(--w-medium) var(--fs-xs) / 1 var(--font-ui); color: var(--text-faint); padding: 2px 4px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--bg-inset); letter-spacing: .02em; }
+time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tabular-nums; }
 
-/* Status dots: the one place color says state. */
-.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-faint); display: inline-block; }
-.dot.ok { background: var(--ok); }
-.dot.working { background: var(--accent); box-shadow: 0 0 0 0 var(--accent); animation: pulse 2.4s var(--ease-out) infinite; }
-.dot.waiting { background: var(--warn); }
-.dot.idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); }
-.dot.orch { background: var(--text-muted); }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
-@media (prefers-reduced-motion: reduce) { .dot.working, .typing span { animation: none !important; } }
+/* Status glyph: the only place a row says its state, by shape first and colour second.
+   todo = ring, run = ring filling like a clock (--p is progress), ask = ring with a
+   solid centre, done = filled disc with a tick, fail = filled disc with a cross. */
+.st { position: relative; width: 14px; height: 14px; margin: 1px; flex: none; display: inline-grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--text-faint); }
+.st.run { border-color: var(--text-muted); }
+.st.run::after { content: ""; position: absolute; inset: 1.5px; border-radius: 50%; background: conic-gradient(var(--text-muted) var(--p, 0%), transparent 0); }
+.st.ask { border-color: var(--warn); }
+.st.ask::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+.st.done { border: 0; background: var(--ok); color: var(--on-status); }
+.st.fail { border: 0; background: var(--danger); color: var(--on-status); }
+.st .ic { width: 10px; height: 10px; stroke-width: 3.5; }
 
-/* Title bar: the window's drag region. Only its controls take clicks. */
-.titlebar { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); border-bottom: 1px solid var(--titlebar-rule); background: var(--titlebar-bg); }
-.traffic { display: flex; gap: 8px; padding: 0 var(--sp-2) 0 var(--sp-1); }
-.traffic i { width: 12px; height: 12px; border-radius: 50%; background: var(--border-strong); }
-.crumbs { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.ws-switch { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--control-h-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; font-weight: var(--w-strong); }
-.ws-switch:hover { background: var(--bg-hover); }
-.ws-mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
-.crumb-sep { color: var(--text-faint); }
-.crumb-here { color: var(--text-muted); }
-.search-trigger { margin-left: auto; margin-right: auto; display: inline-flex; align-items: center; gap: var(--sp-2); width: 340px; height: var(--control-h-sm); padding: 0 var(--sp-2) 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-inset); color: var(--text-faint); text-align: start; }
-.search-trigger span { flex: 1; }
-.search-trigger:hover { border-color: var(--border-strong); color: var(--text-muted); }
-.titlebar-end { display: flex; align-items: center; gap: var(--sp-2); }
-.runner-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); padding: 0 var(--sp-2); }
-
-/* Buttons. */
-.icon-btn { display: inline-grid; place-items: center; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--text-muted); }
-.icon-btn.sm { width: 22px; height: 22px; border-radius: var(--r-sm); }
-.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
-.btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: var(--control-h); padding: 0 var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-raised); color: var(--text); font-weight: var(--w-medium); box-shadow: var(--shadow-1); transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
-.btn:hover { background: var(--bg-hover); }
-.btn kbd { margin-left: 2px; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-.btn.primary kbd { color: inherit; opacity: .75; background: transparent; border-color: color-mix(in srgb, var(--on-accent) 35%, transparent); }
-.btn.sm { height: var(--control-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
-.btn.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--text-muted); }
+/* Buttons: secondary is a quiet fill, no border, no shadow. Primary is the one accent fill. */
+.btn { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; height: var(--control-h); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--bg-selected); color: var(--text); transition: background var(--dur-1) var(--ease-out); }
+.btn:hover { background: var(--bg-pressed); }
+.btn .ic { margin-left: -2px; color: var(--text-muted); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.ghost { background: none; color: var(--text-muted); padding: 0 var(--sp-2); }
 .btn.ghost:hover { background: var(--bg-hover); color: var(--text); }
-.win :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.icon-btn { display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--text-faint); transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+/* A ghost control at the end of a row hangs into the padding so its glyph, not its
+   hover box, lines up with the content edge. */
+.flush-end { margin-right: calc(-1 * var(--sp-2)); }
+.icon-btn.flush-end { margin-right: calc((16px - var(--control-h)) / 2); }
 
-/* Segmented control (view switches, filters). */
-.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-md); background: var(--bg-inset); border: 1px solid var(--border); }
-.seg button { height: calc(var(--control-h) - 6px); padding: 0 var(--sp-3); border: 0; border-radius: calc(var(--r-md) - 2px); background: none; color: var(--text-muted); font-weight: var(--w-medium); }
-.seg button:hover { color: var(--text); }
-.seg button[aria-selected="true"] { background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-1); }
-.seg.small button { height: calc(var(--control-h-sm) - 6px); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
-
-/* Badges and counts. */
-.badge { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: var(--w-medium); color: var(--text-muted); background: var(--bg-inset); border: 1px solid var(--border); white-space: nowrap; }
-.badge.accent { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
-.badge.attention { color: var(--warn-text); background: var(--warn-soft); border-color: transparent; }
-.badge.ok { color: var(--ok-text); background: var(--ok-soft); border-color: transparent; }
-.badge .dot { width: 6px; height: 6px; }
-.count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); display: inline-grid; place-items: center; font-size: var(--fs-xs); font-weight: var(--w-strong); font-variant-numeric: tabular-nums; color: var(--text-muted); background: var(--bg-hover); }
-.count.attention { color: var(--warn-text); background: var(--warn-soft); }
-
-/* Sidebar. */
-.sidebar { min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2); background: var(--sidebar-bg); border-right: 1px solid var(--sidebar-rule); overflow: auto; }
-.sb-group { display: grid; gap: 1px; }
-.sb-heading { display: flex; align-items: center; justify-content: space-between; margin-top: var(--sp-4); padding: 0 var(--sp-2) var(--sp-1) var(--sp-2); color: var(--text-faint); font-size: var(--fs-xs); font-weight: var(--w-medium); letter-spacing: var(--label-tracking); text-transform: var(--label-case); }
-.sb-item { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--text-muted); font-weight: var(--w-medium); transition: background var(--dur-1) var(--ease-out); }
-.sb-item .ic { color: var(--text-faint); }
+/* Sidebar: sits on the window surface, no rule, no fill. */
+.sidebar { grid-row: 1 / -1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-2); background: var(--sidebar-bg); border-right: 1px solid var(--sidebar-rule); }
+.sb-top { flex: none; display: flex; align-items: center; justify-content: space-between; height: calc(var(--page-head-h) + var(--frame-gap)); padding: var(--frame-gap) 0 0 var(--sp-2); }
+.traffic { display: flex; gap: 8px; }
+.traffic i { width: 12px; height: 12px; border-radius: 50%; background: var(--traffic); }
+.ws-switch { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: var(--row-h); margin-bottom: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; font-weight: var(--w-strong); text-align: start; }
+.ws-switch .ic { width: 14px; height: 14px; color: var(--text-faint); }
+.ws-switch:hover { background: var(--bg-hover); }
+.sb-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.sb-heading { display: flex; align-items: center; height: var(--row-h); margin-top: var(--sp-4); padding: 0 var(--sp-2); color: var(--text-faint); font-size: var(--fs-sm); }
+.sb-item { min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--text-muted); transition: background var(--dur-1) var(--ease-out); }
+.sb-item > .ic { color: var(--text-faint); }
 .sb-item:hover { background: var(--bg-hover); color: var(--text); }
 .sb-item[aria-current="page"] { background: var(--bg-selected); color: var(--text); }
-.sb-item[aria-current="page"] .ic { color: var(--accent-text); }
+.sb-item[aria-current="page"] > .ic { color: var(--text); }
 .sb-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-meta { color: var(--text-faint); font-size: var(--fs-xs); }
-.sb-key { opacity: 0; transition: opacity var(--dur-1); }
-.sb-item:hover .sb-key { opacity: 1; }
-.sb-foot { margin-top: auto; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); }
-.avatar { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-selected); color: var(--text-muted); font-size: 10px; font-weight: 700; }
+.sb-count { color: var(--text-faint); font-size: var(--fs-sm); }
+.sb-foot { margin-top: auto; display: flex; align-items: center; gap: var(--sp-1); }
+.sb-foot .sb-item { flex: 1; min-width: 0; }
 
-/* The page. */
-.page { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-panel); }
-.page-head { display: flex; align-items: center; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--sp-5); border-bottom: 1px solid var(--border); flex: none; }
-.page-head h1 { margin: 0; font-size: var(--fs-lg); line-height: 1; font-weight: var(--w-strong); letter-spacing: -.01em; }
-.list { flex: 1; overflow: auto; padding: var(--sp-2) 0; }
-.group-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--sp-5); margin-top: var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
-.group-head .ic { color: var(--text-faint); margin-left: -4px; }
+/* The panel holds the page and the orchestrator: one surface, one hairline between. */
+.panel { min-width: 0; min-height: 0; margin: var(--frame-gap) var(--frame-gap) var(--frame-gap) 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--orch-w); background: var(--bg-panel); border-radius: var(--panel-radius); box-shadow: var(--panel-edge); overflow: hidden; }
+.page { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.page-head, .orch-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--page-pad); border-bottom: 1px solid var(--head-rule); }
+.head-line { display: flex; align-items: baseline; gap: var(--sp-4); }
+.page-head h1, .orch-title { font-size: var(--fs-lg); line-height: var(--control-h); font-weight: var(--w-strong); letter-spacing: var(--head-tracking); }
+.tabs { display: flex; gap: var(--sp-1); }
+.tabs button { height: var(--control-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text-muted); }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { color: var(--text); background: var(--bg-selected); }
+.tabs button:first-child { margin-left: 0; }
+
+.list { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1) var(--list-inset) var(--sp-4); }
+.group-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); margin-top: var(--sp-4); padding: 0 calc(var(--page-pad) - var(--list-inset)); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.group-head:first-child { margin-top: 0; }
 .group-count { color: var(--text-faint); font-weight: var(--w-regular); }
-.row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto 112px 36px; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-5); border-left: 2px solid transparent; transition: background var(--dur-1) var(--ease-out); }
+.row { display: grid; grid-template-columns: 16px var(--id-w) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 calc(var(--page-pad) - var(--list-inset)); border-radius: var(--row-r); transition: background var(--dur-1) var(--ease-out); }
 .row:hover { background: var(--bg-hover); }
-.row.focused { background: var(--bg-selected); border-left-color: var(--accent); }
-.row-id { font: var(--fs-mono) var(--font-mono); color: var(--text-faint); }
-.row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.row-agent { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); }
-.row-agent .ic { width: 14px; height: 14px; color: var(--text-faint); }
-.row-time { color: var(--text-faint); font-size: var(--fs-sm); text-align: right; font-variant-numeric: tabular-nums; }
+.row[aria-current="true"] { background: var(--bg-selected); }
+.row-id { font: var(--fs-mono) / 1 var(--font-mono); color: var(--text-faint); }
+.row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-time { min-width: 28px; color: var(--text-faint); font-size: var(--fs-sm); text-align: right; }
 
-/* The orchestrator pane. */
-.orch { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--orch-bg); border-left: 1px solid var(--border); }
+/* The orchestrator. Sized to the measure of its thread, not to fill space. */
+.orch { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--orch-bg); }
+/* The hairline is drawn over the edge, not beside it, so the pane's content edge stays on the grid. */
+.orch::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--border); z-index: 1; }
+.orch-head { padding: 0 var(--thread-pad); }
 .orch-tabs { display: none; }
-.orch-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--page-head-h); padding: 0 var(--sp-3) 0 var(--sp-4); border-bottom: 1px solid var(--border); flex: none; }
-.orch-title { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: var(--w-strong); }
-.orch-title .ic { color: var(--accent-text); }
-.agents-strip { flex: none; display: grid; gap: 0; padding: var(--sp-2) var(--sp-2); border-bottom: 1px solid var(--border); background: var(--bg-inset); }
-.strip-row { display: grid; grid-template-columns: 8px auto minmax(0, 1fr) auto 28px; align-items: center; gap: var(--sp-2); height: 26px; padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--text-muted); }
-.strip-row:hover { background: var(--bg-hover); }
-.strip-row b { color: var(--text); font-weight: var(--w-medium); }
-.strip-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.strip-id { color: var(--text-faint); }
-.strip-time { color: var(--text-faint); text-align: right; font-variant-numeric: tabular-nums; }
-.thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); user-select: text; cursor: auto; }
-.day { align-self: center; color: var(--text-faint); font-size: var(--fs-xs); font-weight: var(--w-medium); }
-.msg p { margin: 0; }
-.msg.me { align-self: flex-end; max-width: 85%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--bubble-me); color: var(--bubble-me-text); }
-.msg.them { max-width: 95%; color: var(--text); }
-.ref { color: var(--accent-text); font-weight: var(--w-medium); }
-.card { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-raised); padding: var(--sp-3); box-shadow: var(--shadow-1); display: grid; gap: var(--sp-2); }
-.card-head { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); }
-.card-head b { color: var(--text); font-weight: var(--w-strong); }
-.card-head .ic { color: var(--text-faint); }
-.card-time { margin-left: auto; color: var(--text-faint); font-size: var(--fs-xs); }
-.card-body { margin: 0; color: var(--text); }
-.card-sub { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-sm); }
-.card-sub .ic { width: 14px; height: 14px; }
-.card-actions { display: flex; gap: var(--sp-1); }
-.pos { color: var(--ok-text); } .neg { color: var(--danger); }
-.progress { height: 4px; border-radius: var(--r-pill); background: var(--bg-inset); overflow: hidden; }
-.progress span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
-.card.question { border-color: var(--warn-edge); box-shadow: var(--shadow-1), inset 3px 0 0 var(--warn); }
-.card.question .card-head .ic { color: var(--warn); }
-.card.landing .card-head .ic { color: var(--ok); }
-.choices { display: grid; gap: var(--sp-1); }
-.choice { display: flex; align-items: center; gap: var(--sp-2); height: var(--control-h); padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel); text-align: start; transition: border-color var(--dur-1), background var(--dur-1); }
-.choice:hover { border-color: var(--accent); background: var(--accent-soft); }
-.choice.ghost { border-style: dashed; color: var(--text-muted); background: none; }
-.typing { display: flex; gap: 4px; padding: 4px 0; }
-.typing span { width: 5px; height: 5px; border-radius: 50%; background: var(--text-faint); animation: blink 1.4s infinite both; }
-.typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
-@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
-.composer { flex: none; padding: 0 var(--sp-3) var(--sp-3); }
-.composer-box { border: 1px solid var(--control-edge); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-1); transition: border-color var(--dur-1), box-shadow var(--dur-1); }
-.composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.composer textarea { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; padding: var(--sp-3) var(--sp-3) var(--sp-1); line-height: var(--lh-body); }
+.thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--thread-gap); padding: var(--sp-4) var(--thread-pad) var(--sp-5); user-select: text; cursor: auto; }
+.thread p { margin: 0; }
+.thread > :first-child { margin-top: auto; }
+.msg.me { align-self: flex-end; max-width: 80%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-xl); background: var(--bubble-me); }
+.msg.them { max-width: 64ch; }
+.ref { white-space: nowrap; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color var(--dur-1); }
+.ref:hover { text-decoration-color: currentColor; }
+.event { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: start; color: var(--text-muted); }
+.event .st { margin-top: calc((var(--lh-body) - 14px) / 2); }
+.event .ref { color: var(--text); }
+.event-sub { display: block; color: var(--text-faint); font-size: var(--fs-sm); }
+.event time, .q-head time { color: var(--text-faint); font-size: var(--fs-sm); }
+/* The question is the screen's focal point: the one filled card, the one accent button.
+   It hangs into the gutter by its own padding, so its text keeps the thread's edge. */
+.question { margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); display: grid; gap: var(--sp-2); }
+.q-head { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--fs-sm); }
+.q-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
+.question .btn:not(.primary):not(.ghost) { background: var(--bg-on-card); }
+.aside, .day { color: var(--text-faint); font-size: var(--fs-sm); }
+
+.composer { flex: none; padding: 0 var(--composer-inset) var(--composer-inset); }
+.composer-box { border-radius: var(--r-xl); background: var(--bg-card); box-shadow: inset 0 0 0 1px var(--composer-edge); transition: box-shadow var(--dur-1) var(--ease-out); }
+.composer-box:focus-within { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--accent-soft); }
+.composer textarea { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; padding: var(--sp-3) calc(var(--thread-pad) - var(--composer-inset)) 0; line-height: var(--lh-body); }
 .composer textarea::placeholder { color: var(--text-faint); }
-.composer-bar { display: flex; align-items: center; gap: 2px; padding: var(--sp-1) var(--sp-2) var(--sp-2); }
-.composer-hint { margin-left: auto; margin-right: var(--sp-2); color: var(--text-faint); font-size: var(--fs-xs); }
-.send { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); }
-.send:hover { background: var(--accent-hover); }
+/* Inner controls sit 6 px in from the box: radius 12 - 6 = 6. */
+.composer-bar { display: flex; align-items: center; gap: 0; padding: 6px; padding-left: calc(var(--thread-pad) - var(--composer-inset) - (var(--control-h) - 16px) / 2); }
+.send { margin-left: auto; display: grid; place-items: center; width: var(--control-h); height: var(--control-h); border: 0; border-radius: calc(var(--r-xl) - 6px); background: var(--bg-selected); color: var(--text-faint); }
+.send:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 
-.statusbar { display: none; }
-.phonebar { display: none; }
+.statusbar, .phonetop, .phonebar { display: none; }
 
-/* Toast: bottom-right, out of the way, one at a time. */
-.toast { position: absolute; right: calc(var(--orch-w) + 16px); bottom: 16px; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-2); font-size: var(--fs-sm); color: var(--text-muted); animation: toast-in var(--dur-3) var(--ease-out) both; animation-delay: .6s; }
-.toast b { color: var(--text); font-weight: var(--w-strong); }
-.toast > .ic { color: var(--ok); }
-@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
-
-/* Command palette. */
-.scrim { position: absolute; inset: 0; display: none; place-items: start center; padding-top: 96px; background: var(--scrim); }
+/* Command palette. Items sit 8 px in from a 12 px corner: radius 4. */
+.scrim { position: absolute; inset: 0; display: none; place-items: start center; padding-top: 120px; background: var(--scrim); z-index: 5; }
 .win[data-palette="on"] .scrim { display: grid; animation: fade var(--dur-2) var(--ease-out); }
-.palette { width: 560px; border: 1px solid var(--border-strong); border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-3); overflow: hidden; animation: pop var(--dur-2) var(--ease-out); }
+.palette { width: 560px; border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-3); overflow: hidden; animation: pop var(--dur-2) var(--ease-out); }
 @keyframes fade { from { opacity: 0; } }
-@keyframes pop { from { opacity: 0; transform: scale(.98) translateY(-4px); } }
-.palette-input { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-4); border-bottom: 1px solid var(--border); color: var(--text-faint); }
+@keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
+.palette-input { display: flex; align-items: center; gap: var(--sp-3); height: 48px; padding: 0 var(--sp-4); border-bottom: 1px solid var(--border); color: var(--text-faint); }
 .palette-input input { flex: 1; border: 0; outline: 0; background: none; font-size: var(--fs-lg); color: var(--text); }
+.palette-input input:focus-visible { outline: none; }
 .palette-list { padding: var(--sp-2); }
-.palette-group { padding: var(--sp-2) var(--sp-2) var(--sp-1); color: var(--text-faint); font-size: var(--fs-xs); font-weight: var(--w-medium); letter-spacing: var(--label-tracking); text-transform: var(--label-case); }
-.palette-item { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--text-muted); }
-.palette-item span { flex: 1; } .palette-item b { color: var(--text); }
+.palette-group { display: flex; align-items: center; height: 28px; padding: 0 var(--sp-2); color: var(--text-faint); font-size: var(--fs-sm); }
+.palette-item { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-2); border-radius: calc(var(--r-xl) - var(--sp-2)); color: var(--text-muted); }
+.palette-item .ic { color: var(--text-faint); }
+.palette-item span { flex: 1; }
+.palette-item b { color: var(--text); font-weight: var(--w-strong); }
 .palette-item.active { background: var(--bg-selected); color: var(--text); }
-.palette-item.active .ic { color: var(--accent-text); }
+.pk { flex: none !important; color: var(--text-faint); font-size: var(--fs-sm); }
 
 /* Phone width: the orchestrator is the screen; sections move to a bottom bar. */
-.win.phone { width: 390px; height: 844px; grid-template-rows: 52px minmax(0, 1fr) auto; border-radius: 28px; }
-.win.phone .traffic, .win.phone .titlebar-end, .win.phone .titlebar > .icon-btn, .win.phone .search-trigger span, .win.phone .search-trigger kbd, .win.phone .crumb-sep, .win.phone .crumb-here { display: none; }
-.win.phone .titlebar { padding-top: 6px; }
-.win.phone .search-trigger { width: 36px; height: 36px; margin-right: 0; justify-content: center; padding: 0; }
-.win.phone .ws-switch { height: 36px; font-size: var(--fs-lg); }
-.win.phone .frame { grid-template-columns: minmax(0, 1fr); display: grid; gap: 0; padding: 0; }
-.win.phone .sidebar, .win.phone .page, .win.phone .toast, .win.phone .statusbar, .win.phone .orch-tabs { display: none; }
-.win.phone .orch { border: 0; border-radius: 0; }
-.win.phone .orch-head { height: 44px; }
-.win.phone .agents-strip .strip-row:nth-child(3) { display: none; }
-.win.phone .choice, .win.phone .btn { min-height: 40px; }
-.win.phone .composer-hint { display: none; }
-.win.phone .phonebar { display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 8px 22px; border-top: 1px solid var(--border); background: var(--titlebar-bg); }
-.phonebar a { position: relative; display: grid; justify-items: center; gap: 3px; padding: 6px 0; color: var(--text-faint); font-size: 10.5px; font-weight: var(--w-medium); }
-.phonebar a .ic { width: 20px; height: 20px; }
-.phonebar a[aria-current="page"] { color: var(--accent-text); }
-.phonebar .count { position: absolute; top: 0; left: calc(50% + 6px); min-width: 16px; height: 16px; font-size: 10px; }
+.win.phone { width: 390px; height: 844px; display: flex; flex-direction: column; border-radius: 32px; }
+.win.phone .sidebar, .win.phone .page, .win.phone .statusbar, .win.phone .orch-head, .win.phone .orch-tabs { display: none; }
+.win.phone .phonetop { order: 0; display: flex; align-items: center; justify-content: space-between; height: 96px; padding: 48px 12px 0 8px; flex: none; }
+.win.phone .phonetop .ws-switch { margin: 0; height: 40px; font-size: var(--fs-lg); }
+.win.phone .phonetop .icon-btn { width: 40px; height: 40px; }
+.win.phone .phonetop .ic { width: 20px; height: 20px; }
+.win.phone .panel { order: 1; flex: 1; margin: 0; display: flex; border-radius: 0; box-shadow: none; background: var(--orch-bg); }
+.win.phone .orch { flex: 1; }
+.win.phone .orch::before { display: none; }
+.win.phone .thread { padding: var(--sp-2) 16px var(--sp-5); }
+.win.phone .composer { padding: 0 8px 8px; }
+.win.phone .composer textarea { padding-left: 8px; padding-right: 8px; }
+.win.phone .composer-bar { padding-left: 2px; }
+.win.phone .thread > :nth-child(-n+3) { display: none; }
+.win.phone .thread > :nth-child(4) { margin-top: auto; }
+.win.phone .btn { height: 40px; }
+.win.phone .phonebar { order: 2; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px 8px 28px; border-top: 1px solid var(--border); background: var(--bg-app); flex: none; }
+.phonebar a { position: relative; display: grid; justify-items: center; gap: 2px; padding: 6px 0; color: var(--text-faint); font-size: var(--fs-sm); }
+.phonebar a .ic { width: 22px; height: 22px; }
+.phonebar a[aria-current="page"] { color: var(--text); }
+.phone-count { position: absolute; top: 2px; left: calc(50% + 8px); color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+
+@media (prefers-reduced-motion: reduce) { .win *, .win *::after { animation: none !important; transition: none !important; } }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--bg-app); color: var(--text); font: 14px/1.55 var(--font-ui); -webkit-font-smoothing: antialiased; }
-a { color: var(--accent-text); }
-.wrap { max-width: 1320px; margin: 0 auto; padding: 24px 16px 64px; }
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 20px; }
-.top h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
-.top .eyebrow { display: block; color: var(--text-faint); font-size: 12px; font-weight: 500; letter-spacing: .04em; }
+body { background: var(--bg-app); color: var(--text); font: 14px/1.6 var(--font-ui); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.wrap { max-width: 1312px; margin: 0 auto; padding: 32px 16px 64px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 16px; }
+.top h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.015em; }
+.top h1 span { color: var(--text-muted); font-weight: 400; }
 .top .spacer { flex: 1; }
-.toggle { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); }
-.toggle button, .tool { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font: 500 13px var(--font-ui); cursor: pointer; }
-.toggle button[aria-pressed="true"] { background: var(--bg-raised); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
-.tool { border: 1px solid var(--border); background: var(--bg-raised); }
-.tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
-.lede { max-width: 72ch; color: var(--text-muted); margin: 0 0 20px; }
+.toggle { display: inline-flex; gap: 2px; }
+.toggle button, .tool { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font: 13px var(--font-ui); cursor: pointer; }
+.toggle button:hover, .tool:hover { color: var(--text); background: var(--bg-hover); }
+.toggle button[aria-pressed="true"], .tool[aria-pressed="true"] { background: var(--bg-selected); color: var(--text); }
+.lede { max-width: 68ch; color: var(--text-muted); margin: 0 0 8px; }
+.note { max-width: 68ch; color: var(--text-faint); margin: 0 0 24px; font-size: 13px; }
 .stage { position: relative; width: 100%; }
 .stage > .win { transform-origin: top left; position: absolute; left: 0; top: 0; }
-.cols { display: grid; grid-template-columns: 410px minmax(0, 1fr); gap: 32px; margin-top: 32px; align-items: start; }
+.cols { display: grid; grid-template-columns: 410px minmax(0, 1fr); gap: 48px; margin-top: 48px; align-items: start; }
 .cols .stage.phone { width: 390px; }
-h2 { font-size: 15px; margin: 28px 0 10px; }
+h2 { font-size: 15px; font-weight: 600; margin: 32px 0 8px; }
 h2:first-child { margin-top: 0; }
+h2 small { color: var(--text-faint); font-weight: 400; font-size: 13px; }
+.spec { max-width: 72ch; }
 .spec p, .spec li { color: var(--text-muted); }
-.spec ul { padding-left: 18px; margin: 6px 0; }
-.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.spec ul { padding-left: 18px; margin: 4px 0; }
+.sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 8px 12px; }
 .sw div { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
-.sw i { width: 28px; height: 28px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(127 127 127 / .3); }
-.sw span { display: grid; min-width: 0; }
+.sw i { width: 28px; height: 28px; flex: none; border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(127 127 127 / .25); }
+.sw span { display: grid; min-width: 0; line-height: 1.4; }
 .sw code { color: var(--text-faint); font: 11px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scale { display: grid; gap: 6px; }
-.scale div { display: flex; align-items: baseline; gap: 12px; }
-.scale code, .spec code { color: var(--text-faint); font: 11.5px var(--font-mono); }
-.bars { display: flex; align-items: end; gap: 10px; }
+.scale { display: grid; gap: 8px; }
+.scale div { display: flex; align-items: baseline; gap: 16px; }
+.scale code, .spec code { color: var(--text-faint); font: 12px var(--font-mono); }
+.bars { display: flex; align-items: end; gap: 12px; }
 .bars span { display: grid; gap: 4px; justify-items: center; font: 11px var(--font-mono); color: var(--text-faint); }
-.bars i { display: block; background: var(--accent-soft); border: 1px solid var(--accent); }
-.radii { display: flex; gap: 12px; }
-.radii i { width: 44px; height: 44px; border: 1.5px solid var(--border-strong); background: var(--bg-raised); display: block; }
-.elev { display: flex; gap: 16px; }
-.elev i { width: 90px; height: 56px; background: var(--bg-raised); border-radius: 8px; display: grid; place-items: center; font: 11px var(--font-mono); color: var(--text-faint); font-style: normal; }
-.verdict { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); }
-.verdict.rec { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-.nav { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13px; }
+.bars i { display: block; background: var(--bg-selected); }
+.radii { display: flex; gap: 16px; flex-wrap: wrap; }
+.radii span { display: grid; gap: 6px; justify-items: center; }
+.radii i { width: 48px; height: 48px; background: var(--bg-panel); box-shadow: inset 0 0 0 1px var(--border-strong); display: block; }
+.elev { display: flex; gap: 16px; flex-wrap: wrap; }
+.elev i { width: 96px; height: 56px; border-radius: 8px; display: grid; place-items: center; font: 11px var(--font-mono); color: var(--text-faint); font-style: normal; }
+.nav { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-muted); }
 html.embed body { background: transparent; overflow: hidden; }
 html.embed .wrap > :not(.stage.desk) { display: none !important; }
 html.embed .wrap { padding: 0; max-width: none; }
 @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } .cols .stage.phone { width: 100%; max-width: 390px; } }
-/* The components page: the kit drawn with the recommended tokens. */
-.kit { display: grid; gap: 8px; font: var(--fs-body) / var(--lh-body) var(--font-ui); color: var(--text); }
+/* The components page: the kit drawn with the recommended tokens (v2). */
+.kit { display: grid; gap: 56px; margin-top: 40px; font: var(--fs-body) / var(--lh-body) var(--font-ui); color: var(--text); }
 .kit * { box-sizing: border-box; }
 .kit button, .kit input { font: inherit; color: inherit; }
-.kit section { padding: 20px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); }
-.kit h2 { margin: 0 0 4px; font-size: var(--fs-lg); }
-.kit .note { margin: 0 0 16px; color: var(--text-muted); max-width: 90ch; }
-.kit .note code { font: var(--fs-mono) var(--font-mono); }
+.kit section { max-width: 880px; }
+.kit h2 { margin: 0 0 4px; font-size: var(--fs-lg); letter-spacing: var(--head-tracking); }
+.kit .note { margin: 0 0 20px; color: var(--text-muted); font-size: var(--fs-body); max-width: 68ch; }
+.kit code { font: var(--fs-mono) var(--font-mono); }
+.mono { font-family: var(--font-mono); font-size: var(--fs-mono); }
+.toc { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.line.top { align-items: flex-start; }
-.states { margin-top: 16px; align-items: flex-start; }
+.line.top { align-items: flex-start; gap: 24px; }
+.states { margin-top: 20px; align-items: flex-start; gap: 20px; }
 .states > span { display: grid; gap: 6px; justify-items: start; }
-.states em { font-style: normal; color: var(--text-faint); font-size: var(--fs-xs); }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-.btn.is-hover, .row.is-hover, .sb-item.is-hover { background: var(--bg-hover); color: var(--text); }
-.btn.is-focus, input.is-focus { outline: 2px solid var(--focus); outline-offset: 1px; }
-.btn.is-active { background: var(--bg-selected); }
-.btn:disabled { opacity: .5; box-shadow: none; }
-.btn:disabled:hover { background: var(--bg-raised); }
-.busy { gap: 8px; }
+.states em { font-style: normal; color: var(--text-faint); font-size: var(--fs-sm); }
+.glyphs { gap: 24px; }
+.glyphs span { display: inline-flex; align-items: center; gap: 8px; color: var(--text-muted); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+.btn.is-hover, .sb-item.is-hover { background: var(--bg-pressed); color: var(--text); }
+.row.is-hover { background: var(--bg-hover); }
+.btn.is-focus, input.is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+.btn:disabled { opacity: .45; }
 .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; display: inline-block; flex: none; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
 .field { display: grid; gap: 6px; align-content: start; }
-.field > span:first-child { color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-medium); }
-.field input, .select { height: var(--control-h); padding: 0 10px; border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-raised); outline-offset: 1px; display: flex; align-items: center; gap: 4px; }
-.select { justify-content: space-between; }
+.field > span:first-child { color: var(--text-muted); font-size: var(--fs-sm); }
+.field input, .select { height: var(--control-h); padding: 0 10px; border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); display: flex; align-items: center; gap: 4px; min-width: 0; }
+.select { justify-content: space-between; white-space: nowrap; overflow: hidden; }
 .select .ic { color: var(--text-faint); margin-left: auto; }
 .field input::placeholder { color: var(--text-faint); }
-.field small { color: var(--text-faint); font-size: var(--fs-xs); }
+.field small { color: var(--text-faint); font-size: var(--fs-sm); }
 .field.bad input { border-color: var(--danger); }
 .field.bad small { color: var(--danger); }
-.menu { width: 240px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-2); }
-.menu-item { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--r-sm); color: var(--text); }
+.menu { width: 240px; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-2); }
+.menu-item { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: calc(var(--r-lg) - 4px); color: var(--text); }
 .menu-item .ic { color: var(--text-faint); }
 .menu-item span { flex: 1; }
 .menu-item.active { background: var(--bg-selected); }
 .menu-item.danger, .menu-item.danger .ic { color: var(--danger); }
-.menu-item .tick { flex: none; color: var(--accent-text); display: inline-flex; }
-.menu-item .tick .ic { color: inherit; }
-.menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
-.list-demo { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--bg-panel); }
-.utabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
-.utabs button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; background: none; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: var(--w-medium); }
-.utabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
-.dialog-demo { display: grid; place-items: center; padding: 32px 16px; border-radius: var(--r-md); background: var(--scrim); }
-.dialog { width: min(480px, 100%); border: 1px solid var(--border-strong); border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-3); }
-.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 6px; font-size: var(--fs-lg); }
-.dialog-body { display: grid; gap: 14px; padding: 10px 16px 16px; }
-.dialog-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--border); }
-.dialog-foot .hint { margin-right: auto; color: var(--text-faint); font-size: var(--fs-xs); }
+.menu-sep { height: 1px; margin: 4px 8px; background: var(--border); }
+.list-demo { padding: 8px; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--panel-edge); --page-pad: 24px; --list-inset: 8px; }
+.dialog-demo { display: grid; place-items: center; padding: 40px 16px; border-radius: var(--r-lg); background: var(--scrim); }
+.dialog { width: min(480px, 100%); border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-3); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 4px 16px; font-size: var(--fs-lg); }
+.dialog-head b { font-weight: var(--w-strong); letter-spacing: var(--head-tracking); }
+.dialog-body { display: grid; gap: 16px; padding: 12px 16px 16px; }
+.dialog-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 0 6px 6px; }
+.dialog-foot .btn { border-radius: calc(var(--r-xl) - 6px); }
 .check { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .box { width: 16px; height: 16px; border-radius: var(--r-sm); display: grid; place-items: center; border: 1px solid var(--control-edge); }
 .box.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.box .ic { width: 12px; height: 12px; stroke-width: 2; }
-.toast.static { position: static; animation: none; }
-.toast.err > .ic { color: var(--danger); }
-.toast.err { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+.box .ic { width: 12px; height: 12px; stroke-width: 3; }
+.toast { display: inline-flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: var(--r-xl); background: var(--bg-raised); box-shadow: var(--shadow-2); color: var(--text); }
+.toast .btn { border-radius: calc(var(--r-xl) - 6px); }
 .palette.static { animation: none; max-width: 100%; }
-.sb-demo { width: 240px; padding: 8px; border-radius: var(--r-md); background: var(--bg-app); display: grid; gap: 1px; }
-.sb-demo.narrow { width: 48px; padding: 8px 6px; }
-.sb-demo.narrow .sb-item { justify-content: center; padding: 0; position: relative; }
-.sb-demo.narrow .count { position: absolute; top: -2px; right: -4px; min-width: 15px; height: 15px; font-size: 9.5px; }
-.sb-item.is-hover .sb-key { opacity: 1; }
-.badge.danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); border-color: transparent; }
-.dot.bad { background: var(--danger); }
-.dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-faint); opacity: .6; }
-.empty { display: grid; justify-items: center; gap: 6px; padding: 32px 16px; text-align: center; border: 1px dashed var(--border-strong); border-radius: var(--r-lg); }
-.empty p { margin: 0 0 8px; color: var(--text-muted); max-width: 36ch; }
-.empty-ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--bg-inset); color: var(--text-faint); margin-bottom: 4px; }
-.loading { display: grid; gap: 2px; align-content: start; padding: 8px 0; border: 1px solid var(--border); border-radius: var(--r-lg); }
-.skel { display: flex; gap: 16px; align-items: center; height: 36px; padding: 0 16px; }
-.skel i { display: block; height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--bg-selected), var(--bg-hover), var(--bg-selected)); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
-.skel i:nth-child(2) { flex: none; }
-.skel i:last-child { margin-left: auto; }
-@keyframes shimmer { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .skel i { animation: none; } }
-.pane-wait { display: flex; align-items: center; gap: 8px; margin: 12px 16px 6px; color: var(--text-muted); font-size: var(--fs-sm); }
-.pane-wait span { color: var(--text-faint); }
-.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 16px; font-size: 13px; }
+.sb-demo { width: 240px; padding: 8px; border-radius: var(--r-lg); background: var(--bg-app); display: grid; gap: 2px; }
+.sb-demo.narrow { width: 44px; padding: 8px 6px; }
+.sb-demo.narrow .sb-item { justify-content: center; padding: 0; }
+.tip { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--r-md); background: var(--bg-raised); box-shadow: var(--shadow-2); font-size: var(--fs-sm); }
+.empty { display: grid; justify-items: center; align-content: center; gap: 4px; padding: 32px 16px; text-align: center; border-radius: var(--r-lg); background: var(--bg-card); }
+.empty b { font-weight: var(--w-strong); }
+.empty p { margin: 0 0 12px; color: var(--text-muted); max-width: 36ch; }
+.loading { display: grid; gap: 0; align-content: start; padding: 8px 0; border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--panel-edge); }
+.skel { display: flex; gap: 12px; align-items: center; height: 36px; padding: 0 16px; }
+.skel i { display: block; height: 10px; border-radius: 5px; background: var(--bg-selected); }
+.skel i:first-child { height: 14px; }
+.pane-wait { margin: 8px 16px 4px; color: var(--text-faint); font-size: var(--fs-sm); }
 </style>
 <script>
 (function () {
@@ -526,200 +500,196 @@ html.embed .wrap { padding: 0; max-width: none; }
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
-  <!-- Far Cooler's own line icons for the mock: 16px grid, 1.5px stroke, round caps. Drawn for this report, not taken from any icon set. -->
-  <symbol id="i-inbox" viewBox="0 0 16 16"><path d="M2.5 9.5 4 3.5h8l1.5 6v3h-11z M2.5 9.5h3.25l.75 1.5h3l.75-1.5h3.25"/></symbol>
-  <symbol id="i-board" viewBox="0 0 16 16"><path d="M2.5 3h11M2.5 6.5h11M2.5 10h7M2.5 13.5h9"/></symbol>
-  <symbol id="i-plan" viewBox="0 0 16 16"><path d="M3 3.5h3v3H3zM3 10h3v3H3zM8.5 5h5M8.5 11.5h5"/></symbol>
-  <symbol id="i-term" viewBox="0 0 16 16"><path d="M2.5 3h11v10h-11z M5 6.5l2 1.5-2 1.5 M8.5 10.5H11"/></symbol>
-  <symbol id="i-orch" viewBox="0 0 16 16"><path d="M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M4.2 4.2l1.8 1.8M10 10l1.8 1.8M4.2 11.8 6 10M10 6l1.8-1.8"/></symbol>
-  <symbol id="i-runs" viewBox="0 0 16 16"><path d="M4 2.5v11M4 8h4.5a2 2 0 0 0 2-2V2.5M10.5 13.5V10"/><circle cx="10.5" cy="9" r="0.01"/></symbol>
-  <symbol id="i-cmd" viewBox="0 0 16 16"><path d="M5 3.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3v9a1.5 1.5 0 1 0 0-3H5a1.5 1.5 0 1 0 0 3z"/></symbol>
-  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
-  <symbol id="i-attach" viewBox="0 0 16 16"><path d="M12.5 7.5 8 12a3 3 0 0 1-4.2-4.2l4.6-4.6a2 2 0 0 1 2.8 2.8L6.6 10.6a1 1 0 0 1-1.4-1.4L9.5 5"/></symbol>
-  <symbol id="i-at" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.5"/><path d="M10.5 8v1a1.75 1.75 0 0 0 3.5 0V8a6 6 0 1 0-2.5 4.9"/></symbol>
-  <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></symbol>
-  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
-  <symbol id="i-chev" viewBox="0 0 16 16"><path d="m5 6.5 3 3 3-3"/></symbol>
-  <symbol id="i-chev-r" viewBox="0 0 16 16"><path d="m6.5 5 3 3-3 3"/></symbol>
-  <symbol id="i-land" viewBox="0 0 16 16"><path d="M8 2.5v7M5 6.5l3 3 3-3M3 13h10"/></symbol>
-  <symbol id="i-q" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M6.5 6.5a1.5 1.5 0 1 1 2 1.4c-.4.2-.5.5-.5.9v.4M8 11.2v.01"/></symbol>
-  <symbol id="i-side" viewBox="0 0 16 16"><path d="M2.5 3h11v10h-11zM6.5 3v10"/></symbol>
-  <symbol id="i-pane" viewBox="0 0 16 16"><path d="M2.5 3h11v10h-11zM9.5 3v10"/></symbol>
-  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M3.8 12.2l1-1M11.2 4.8l1-1"/></symbol>
-  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
-  <symbol id="i-agent" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5a4.5 4.5 0 0 1 9 0"/></symbol>
-  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="6" r="1.5"/><path d="M5 5v6M11 7.5c0 2-6 1.5-6 3.5"/></symbol>
-  <symbol id="i-dots" viewBox="0 0 16 16"><path d="M4 8h.01M8 8h.01M12 8h.01"/></symbol>
-  <symbol id="i-diff" viewBox="0 0 16 16"><path d="M5 2.5v6M2 5.5h6M8 12h6"/></symbol>
+  <!-- Icons: a subset of Lucide (https://lucide.dev), ISC licence, Copyright (c) Lucide Contributors.
+       24 px grid, 2 px stroke (1.33 px when drawn at 16 px), round caps and joins, inlined so the page
+       makes no network fetch. Paths were transcribed by hand for this mock; the build ticket imports
+       them from the lucide-static package instead. Symbol ids are Lucide's names. -->
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-kanban" viewBox="0 0 24 24"><path d="M6 5v11"/><path d="M12 5v6"/><path d="M18 5v14"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+  <symbol id="i-git-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
+  <symbol id="i-git-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
+  <symbol id="i-message-square" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-at-sign" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+  <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
 </svg>
 
 <div class="wrap">
   <div class="top">
-    <div><span class="eyebrow">ov-1740 · Direction A · Glacier</span><h1>Recommended components</h1></div>
+    <h1>Components <span>in A · Glacier</span></h1>
     <span class="spacer"></span>
     <div class="toggle" role="group" aria-label="Theme"><button data-set-theme="light">Light</button><button data-set-theme="dark">Dark</button></div>
     <a href="index.html">All directions</a>
   </div>
-  <p class="lede">The eleven components the shell and the orchestrator pane are built from, with their states, drawn from <code>tokens.css</code>. Hover, focus and pressed are pinned here so they can be compared; the real ones respond to the pointer and the keyboard.</p>
-  <nav class="toc"><a href="#button">Button</a> <a href="#input">Input</a> <a href="#menu">Menu</a> <a href="#list-row">List row</a> <a href="#tabs">Tabs</a> <a href="#dialog">Dialog</a> <a href="#toast">Toast</a> <a href="#palette">Command palette</a> <a href="#sidebar-item">Sidebar item</a> <a href="#status-badge">Status badge</a> <a href="#empty-state">Empty and loading</a></nav>
-  <div class="kit win-flat">
+  <p class="lede">The components the shell and the orchestrator pane are built from, with their states, drawn from <code>tokens.css</code>. Hover, focus and pressed are pinned here so they can be compared; the real ones respond to the pointer and the keyboard.</p>
+  <nav class="toc"><a href="#button">Button</a><a href="#input">Input</a><a href="#menu">Menu</a><a href="#list-row">List row</a><a href="#tabs">Tabs</a><a href="#dialog">Dialog</a><a href="#toast">Toast</a><a href="#palette">Command palette</a><a href="#sidebar-item">Sidebar item</a><a href="#status">Status glyph</a><a href="#tooltip">Tooltip</a><a href="#empty-state">Empty and loading</a></nav>
+  <div class="kit">
   <section id="button">
     <h2>Button</h2>
-    <p class="note">One filled button per view. Secondary is the default; ghost lives in toolbars and cards. Every button that has a key shows it.</p>
+    <p class="note">One accent fill per screen, for the action the screen exists for. Secondary is a quiet fill with no border or shadow; ghost lives in toolbars and heads. Shortcuts are in the tooltip, not on the button.</p>
     <div class="line">
-      <button class="btn primary">Start work<kbd>S</kbd></button>
-      <button class="btn"><svg class="ic"><use href="#i-plus"/></svg>New ticket<kbd>C</kbd></button>
-      <button class="btn ghost">Open ticket</button>
-      <button class="icon-btn" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
-      <button class="btn sm"><svg class="ic"><use href="#i-diff"/></svg>View changes</button>
+      <button class="btn primary">Glacier</button>
+      <button class="btn">Paper</button>
+      <button class="btn ghost"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New ticket</button>
+      <button class="icon-btn" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="#i-settings-2"/></svg></button>
     </div>
     <div class="line states">
       <span><button class="btn">Rest</button><em>rest</em></span>
-      <span><button class="btn is-hover">Hover</button><em>hover · bg-hover, 90 ms</em></span>
-      <span><button class="btn is-focus">Focus</button><em>focus · 2 px ring, offset 1</em></span>
-      <span><button class="btn is-active">Pressed</button><em>pressed · bg-selected</em></span>
-      <span><button class="btn" disabled>Disabled</button><em>disabled · 50%, no hover</em></span>
-      <span><button class="btn primary busy"><i class="spin"></i>Starting…</button><em>busy · keeps width</em></span>
+      <span><button class="btn is-hover">Hover</button><em>hover · bg-pressed, 90 ms</em></span>
+      <span><button class="btn is-focus">Focus</button><em>focus · 2 px ring, offset 2</em></span>
+      <span><button class="btn" disabled>Disabled</button><em>disabled · 45%</em></span>
+      <span><button class="btn primary busy"><i class="spin"></i>Starting</button><em>busy · keeps its width</em></span>
     </div>
   </section>
 
   <section id="input">
     <h2>Input</h2>
-    <p class="note">Fields use <code>--control-edge</code> (3:1 against the panel), so a field is visible without a focus ring. Labels sit above; errors sit below and name the fix.</p>
+    <p class="note">Form fields keep a <code>--control-edge</code> line (3:1 against the panel) so a field is visible without focus. Labels above; errors below, naming the fix. The composer is the exception: a filled well at the foot of the pane, found by place and placeholder.</p>
     <div class="grid2">
-      <label class="field"><span>Ticket title</span><input value="Invoice PDF export"></label>
-      <label class="field"><span>Branch</span><input class="is-focus mono" value="bil-7-pdf-export"><small>New worktree from main.</small></label>
+      <label class="field"><span>Ticket title</span><input value="Gate: one compile serves the binaries and the tests"></label>
+      <label class="field"><span>Branch</span><input class="is-focus mono" value="ov-1744-one-compile"><small>New worktree from main.</small></label>
       <label class="field bad"><span>Name</span><input value="" placeholder="Name this workspace"><small>A workspace needs a name. Type one, or press Esc to cancel.</small></label>
-      <label class="field"><span>Model</span><span class="select">Default for this runner<svg class="ic"><use href="#i-chev"/></svg></span></label>
+      <label class="field"><span>Model</span><span class="select">Default for this runner<svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></label>
     </div>
   </section>
 
   <section id="menu">
     <h2>Menu</h2>
-    <p class="note">Opens on click or Enter/Space, never on hover. Arrow keys move; type-ahead jumps; shortcuts right-aligned; destructive items last, after a separator.</p>
+    <p class="note">Opens on click or Enter, never on hover. Arrows move, type-ahead jumps. Destructive items last, after a separator. Shortcuts right-aligned as plain faint text.</p>
     <div class="line top">
-      <button class="btn is-active">Builder<svg class="ic"><use href="#i-chev"/></svg></button>
       <div class="menu" role="menu">
-        <div class="menu-item"><svg class="ic"><use href="#i-orch"/></svg><span>Open conversation</span><kbd>↵</kbd></div>
-        <div class="menu-item active"><svg class="ic"><use href="#i-term"/></svg><span>Show terminal</span><kbd>T</kbd></div>
-        <div class="menu-item"><svg class="ic"><use href="#i-check"/></svg><span>Follow output</span><span class="tick"><svg class="ic"><use href="#i-check"/></svg></span></div>
+        <div class="menu-item"><svg class="ic" aria-hidden="true"><use href="#i-message-square"/></svg><span>Open conversation</span><span class="pk">↵</span></div>
+        <div class="menu-item active"><svg class="ic" aria-hidden="true"><use href="#i-square-terminal"/></svg><span>Show terminal</span><span class="pk">T</span></div>
+        <div class="menu-item"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg><span>Rename…</span><span class="pk">F2</span></div>
         <div class="menu-sep"></div>
-        <div class="menu-item"><svg class="ic"><use href="#i-side"/></svg><span>Rename…</span><kbd>F2</kbd></div>
-        <div class="menu-item danger"><svg class="ic"><use href="#i-x"/></svg><span>Stop agent</span></div>
+        <div class="menu-item danger"><svg class="ic" aria-hidden="true"><use href="#i-square"/></svg><span>Stop agent</span></div>
       </div>
     </div>
   </section>
 
   <section id="list-row">
     <h2>List row</h2>
-    <p class="note">36 px. Keyboard focus is a 2 px accent edge plus the selected fill, so it survives the pointer moving elsewhere. j/k or arrows move it, Enter opens, x selects.</p>
+    <p class="note">36 px: status glyph, id, title, age. Nothing else says the state. Hover is <code>--bg-hover</code>; the current row is <code>--bg-selected</code> and stays put when the pointer leaves. j/k or arrows move it, Enter opens.</p>
     <div class="list-demo">
-      <a class="row"><span class="row-id">bil-8</span><span class="row-title">Currency rounding in line totals</span><span class="badge">Queued</span><span class="row-agent">—</span><span class="row-time">12m</span></a>
-      <a class="row is-hover"><span class="row-id">bil-7</span><span class="row-title">Invoice PDF export · hover</span><span class="badge accent">Building</span><span class="row-agent"><i class="dot working"></i>Builder</span><span class="row-time">4m</span></a>
-      <a class="row focused"><span class="row-id">bil-6</span><span class="row-title">Credit notes on refunded invoices · keyboard focus</span><span class="badge attention">Question</span><span class="row-agent"><i class="dot waiting"></i>Reviewer</span><span class="row-time">2m</span></a>
-      <a class="row"><span class="row-id">bil-5</span><span class="row-title">Invoice numbering per account</span><span class="badge ok">Landed</span><span class="row-agent"><svg class="ic"><use href="#i-branch"/></svg>main</span><span class="row-time">8m</span></a>
+      <a class="row" aria-current="true"><i class="st ask"></i><span class="row-id">ov-1740</span><span class="row-title">Design: a calm design system, shell and orchestrator pane</span><span class="row-time">2m</span></a>
+      <a class="row is-hover"><i class="st run" style="--p:62%"></i><span class="row-id">ov-1731</span><span class="row-title">Tests: native-hold reaps adopted tmux servers</span><span class="row-time">9m</span></a>
+      <a class="row"><i class="st todo"></i><span class="row-id">ov-1744</span><span class="row-title">Gate: one compile serves the binaries and the tests</span><span class="row-time">32m</span></a>
+      <a class="row"><i class="st done"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></i><span class="row-id">ov-1732</span><span class="row-title">Engine: a waiting landing gate gets the CPU</span><span class="row-time">6h</span></a>
     </div>
   </section>
 
   <section id="tabs">
     <h2>Tabs</h2>
-    <p class="note">Segmented for two to four views of the same thing (Chat / Terminal, Active / Backlog / Landed). Underlined for peers (agents in the pane). ⌘1–⌘9 jump; arrows move inside the strip.</p>
-    <div class="line">
-      <div class="seg" role="tablist"><button role="tab" aria-selected="true">Chat</button><button role="tab" aria-selected="false">Terminal</button></div>
-      <div class="utabs" role="tablist"><button role="tab" aria-selected="true"><i class="dot orch"></i>Orchestrator</button><button role="tab"><i class="dot working"></i>Builder</button><button role="tab"><i class="dot waiting"></i>Reviewer<span class="count attention">1</span></button></div>
-    </div>
+    <p class="note">Text tabs for two to four views of the same thing: the current one is a quiet fill, the rest are plain text. Console's agent tabs are the only strip, and they join the surface below.</p>
+    <div class="line"><div class="tabs" role="tablist"><button role="tab" aria-selected="true">Active</button><button role="tab" aria-selected="false">Backlog</button><button role="tab" aria-selected="false">Done</button></div></div>
   </section>
 
   <section id="dialog">
     <h2>Dialog</h2>
-    <p class="note">Centered, 480 px, one primary at the bottom right, Esc and the scrim close it, focus starts on the first field and returns to the opener. Fields stack; no tabs inside dialogs.</p>
+    <p class="note">480 px, one primary at the bottom right, ⌘↵ submits, Esc and the scrim close it. Focus starts on the first field and returns to the opener. Inner corners follow the dialog's: 12 px outside, 6 px for controls 6 px in.</p>
     <div class="dialog-demo">
       <div class="dialog" role="dialog" aria-label="Start work">
-        <div class="dialog-head"><b>Start work</b><button class="icon-btn sm" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+        <div class="dialog-head"><b>Start work</b><button class="icon-btn" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
         <div class="dialog-body">
-          <label class="field"><span>Ticket</span><span class="select"><span class="mono">bil-8</span>&nbsp;Currency rounding in line totals<svg class="ic"><use href="#i-chev"/></svg></span></label>
-          <label class="field"><span>Agent</span><span class="select">Builder · default model<svg class="ic"><use href="#i-chev"/></svg></span></label>
-          <label class="check"><i class="box on"><svg class="ic"><use href="#i-check"/></svg></i>Ask me before it lands</label>
+          <label class="field"><span>Ticket</span><span class="select"><span class="mono">ov-1744</span>&nbsp;Gate: one compile serves the binaries and the tests<svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></label>
+          <label class="check"><i class="box on"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></i>Ask me before it lands</label>
         </div>
-        <div class="dialog-foot"><span class="hint">⌘↵ to start</span><button class="btn ghost">Cancel</button><button class="btn primary">Start work</button></div>
+        <div class="dialog-foot"><button class="btn ghost">Cancel</button><button class="btn primary">Start work</button></div>
       </div>
     </div>
   </section>
 
   <section id="toast">
     <h2>Toast</h2>
-    <p class="note">Bottom right, above the status of the page, one at a time (new ones replace). Success leaves after 5 s unless hovered; errors stay until dismissed and always carry the fix.</p>
+    <p class="note">Only for what isn't already on screen: a landing is in the thread, so it gets no toast. Bottom right of the page, one at a time. Errors stay and carry their fix.</p>
     <div class="line">
-      <div class="toast static"><svg class="ic"><use href="#i-land"/></svg><span><b>bil-5</b> landed on main</span><button class="btn sm ghost">View</button></div>
-      <div class="toast static err"><svg class="ic"><use href="#i-x"/></svg><span>Lost the runner. <b>Reconnecting…</b></span><button class="btn sm ghost">Retry now</button></div>
+      <div class="toast"><i class="st fail"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></i><span>Lost the runner. Reconnecting…</span><button class="btn ghost">Retry now</button></div>
     </div>
   </section>
 
   <section id="palette">
     <h2>Command palette</h2>
-    <p class="note">⌘K / Ctrl+K anywhere (Alt+Shift+K inside a terminal, which keeps Ctrl+K). Fuzzy over commands, tickets, agents and workspaces; questions that need you rank first. ↑↓ move, ↵ runs, ⌘↵ runs in the other pane, Esc closes. Recent commands show before typing.</p>
+    <p class="note">⌘K or Ctrl+K anywhere (Alt+Shift+K inside a terminal). Fuzzy over commands, tickets, agents and workspaces; what needs you ranks first. This is where shortcuts are taught.</p>
     <div class="palette static">
-      <div class="palette-input"><svg class="ic"><use href="#i-search"/></svg><input value="ans" aria-label="Search"><kbd>esc</kbd></div>
+      <div class="palette-input"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input value="ans" aria-label="Search"></div>
       <div class="palette-list">
         <div class="palette-group">Needs you</div>
-        <div class="palette-item active"><svg class="ic"><use href="#i-q"/></svg><span><b>Ans</b>wer Reviewer on bil-6</span><kbd>↵</kbd></div>
-        <div class="palette-item"><svg class="ic"><use href="#i-q"/></svg><span><b>Ans</b>wer Tester on bil-9</span></div>
+        <div class="palette-item active"><i class="st ask"></i><span><b>Ans</b>wer the design agent on ov-1740</span></div>
+        <div class="palette-item"><i class="st ask"></i><span><b>Ans</b>wer the review on ov-1736</span></div>
         <div class="palette-group">Commands</div>
-        <div class="palette-item"><svg class="ic"><use href="#i-orch"/></svg><span>Ask the orchestrator…</span><kbd>⌘J</kbd></div>
-        <div class="palette-item"><svg class="ic"><use href="#i-board"/></svg><span>Go to Board</span><kbd>G B</kbd></div>
+        <div class="palette-item"><svg class="ic" aria-hidden="true"><use href="#i-message-square"/></svg><span>Ask the orchestrator…</span><span class="pk">⌘J</span></div>
+        <div class="palette-item"><svg class="ic" aria-hidden="true"><use href="#i-kanban"/></svg><span>Go to Board</span><span class="pk">G B</span></div>
       </div>
     </div>
   </section>
 
   <section id="sidebar-item">
     <h2>Sidebar item</h2>
-    <p class="note">28 px, icon or status dot, label, then a count or a key hint that shows on hover. Collapsed (⌘\) keeps icons and dots with the label as a tooltip.</p>
+    <p class="note">28 px: icon or status glyph, label, optional count in faint text. Current is a neutral fill. Collapsed (⌘\) keeps the icons, with the label as a tooltip.</p>
     <div class="line top">
       <div class="sb-demo">
-        <a class="sb-item"><svg class="ic"><use href="#i-inbox"/></svg><span class="sb-label">Needs you</span><span class="count attention">2</span></a>
-        <a class="sb-item" aria-current="page"><svg class="ic"><use href="#i-board"/></svg><span class="sb-label">Board · current</span></a>
-        <a class="sb-item is-hover"><svg class="ic"><use href="#i-plan"/></svg><span class="sb-label">Plan · hover</span><kbd class="sb-key">G P</kbd></a>
-        <a class="sb-item"><i class="dot working"></i><span class="sb-label">Builder</span><span class="sb-meta mono">bil-7</span></a>
-        <a class="sb-item"><i class="dot idle"></i><span class="sb-label">Tester</span><span class="sb-meta">idle</span></a>
+        <a class="sb-item"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span class="sb-label">Needs you</span><span class="sb-count">2</span></a>
+        <a class="sb-item" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-kanban"/></svg><span class="sb-label">Board</span></a>
+        <a class="sb-item is-hover"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg><span class="sb-label">Plan</span></a>
+        <a class="sb-item"><i class="st run" style="--p:62%"></i><span class="sb-label">Native-hold reaps tmux servers</span></a>
       </div>
       <div class="sb-demo narrow">
-        <a class="sb-item"><svg class="ic"><use href="#i-inbox"/></svg><span class="count attention">2</span></a>
-        <a class="sb-item" aria-current="page"><svg class="ic"><use href="#i-board"/></svg></a>
-        <a class="sb-item"><svg class="ic"><use href="#i-plan"/></svg></a>
-        <a class="sb-item"><i class="dot working"></i></a>
+        <a class="sb-item"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg></a>
+        <a class="sb-item" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-kanban"/></svg></a>
+        <a class="sb-item"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg></a>
+        <a class="sb-item"><i class="st run" style="--p:62%"></i></a>
       </div>
     </div>
   </section>
 
-  <section id="status-badge">
-    <h2>Status badge</h2>
-    <p class="note">Five states, each one colour, always with a word (never colour alone). The dot is the compact form for rows and tabs; only Working moves.</p>
-    <div class="line">
-      <span class="badge accent"><i class="dot working"></i>Working</span>
-      <span class="badge attention"><i class="dot waiting"></i>Needs you</span>
-      <span class="badge ok"><i class="dot ok"></i>Landed</span>
-      <span class="badge"><i class="dot idle"></i>Queued</span>
-      <span class="badge danger"><i class="dot bad"></i>Failed</span>
-      <span class="badge"><i class="dot off"></i>Offline</span>
+  <section id="status">
+    <h2>Status glyph</h2>
+    <p class="note">Replaces v1's badges and dots. Shape carries the state, so it survives colour blindness and greyscale; colour only for the two states that ask for attention or report an outcome. The word is in the tooltip and the group heading. Nothing pulses.</p>
+    <div class="line glyphs">
+      <span><i class="st todo"></i>Up next</span>
+      <span><i class="st run" style="--p:25%"></i>Building, 2 of 8</span>
+      <span><i class="st run" style="--p:62%"></i>Building, 5 of 8</span>
+      <span><i class="st ask"></i>Needs you</span>
+      <span><i class="st done"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></i>Landed</span>
+      <span><i class="st fail"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></i>Failed</span>
     </div>
+  </section>
+
+  <section id="tooltip">
+    <h2>Tooltip</h2>
+    <p class="note">Where shortcuts live. Shows after 500 ms of hover or at once on keyboard focus; name first, keys after in faint text.</p>
+    <div class="line"><span class="tip">Hide orchestrator <span class="pk">⌘⇧J</span></span><span class="tip">New ticket <span class="pk">C</span></span></div>
   </section>
 
   <section id="empty-state">
-    <h2>Empty and loading states</h2>
-    <p class="note">An empty state says what will appear here and offers the one action that fills it, with its key. Loading keeps the layout: skeleton rows for lists, a quiet line for the pane, never a full-page spinner.</p>
+    <h2>Empty and loading</h2>
+    <p class="note">An empty state says what will appear and offers the one action that fills it. Loading keeps the layout: skeleton rows for lists, one quiet line in the pane, never a full-page spinner.</p>
     <div class="grid2">
       <div class="empty">
-        <span class="empty-ic"><svg class="ic"><use href="#i-inbox"/></svg></span>
         <b>Nothing needs you</b>
-        <p>Questions and approvals from agents show up here and in the orchestrator pane.</p>
-        <button class="btn"><svg class="ic"><use href="#i-orch"/></svg>Ask the orchestrator<kbd>⌘J</kbd></button>
+        <p>Questions and reviews from agents land here and in the orchestrator's thread.</p>
+        <button class="btn">Ask the orchestrator</button>
       </div>
       <div class="loading">
-        <div class="skel"><i style="width:40px"></i><i style="width:58%"></i><i style="width:60px"></i></div>
-        <div class="skel"><i style="width:40px"></i><i style="width:44%"></i><i style="width:60px"></i></div>
-        <div class="skel"><i style="width:40px"></i><i style="width:66%"></i><i style="width:60px"></i></div>
-        <div class="pane-wait"><i class="spin"></i>Connecting to studio… <span>direct</span></div>
+        <div class="skel"><i style="width:14px;border-radius:50%"></i><i style="width:48px"></i><i style="width:58%"></i></div>
+        <div class="skel"><i style="width:14px;border-radius:50%"></i><i style="width:48px"></i><i style="width:44%"></i></div>
+        <div class="skel"><i style="width:14px;border-radius:50%"></i><i style="width:48px"></i><i style="width:66%"></i></div>
+        <p class="pane-wait">Connecting to studio…</p>
       </div>
     </div>
   </section>
