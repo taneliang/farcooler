@@ -1,0 +1,121 @@
+{
+  "client": "glacier",
+  "variant": "all",
+  "tickets": 1560,
+  "done": 1500,
+  "threadRows": 10000,
+  "board": {
+    "first": {
+      "ms": 166,
+      "longTasks": [
+        95
+      ],
+      "cpuMs": 120.2
+    },
+    "warm": {
+      "ms": 60,
+      "longTasks": [],
+      "cpuMs": 72.1,
+      "tries": 3
+    },
+    "domRowsAtRest": 1501,
+    "sweep": {
+      "px": 53236,
+      "frames": {
+        "n": 134,
+        "median": 16.7,
+        "p95": 18.8,
+        "max": 28.7
+      },
+      "longTasks": 0,
+      "droppedPct": 0.7,
+      "longestTask": 0,
+      "domRows": 1501,
+      "cpuMs": 651.2,
+      "frameCpuMs": 4.9,
+      "tries": 1
+    }
+  },
+  "update": {
+    "one": {
+      "workMs": 13.7,
+      "ms": 19.9,
+      "mutations": 1,
+      "bytes": 300,
+      "longTasks": [],
+      "cpuMs": 19.1,
+      "tries": 3
+    },
+    "hundred": {
+      "workMs": 10.2,
+      "ms": 18.8,
+      "mutations": 100,
+      "bytes": 20114,
+      "longTasks": [],
+      "cpuMs": 17.4,
+      "tries": 3
+    }
+  },
+  "thread": {
+    "first": {
+      "ms": 48,
+      "longTasks": [],
+      "cpuMs": 47.7
+    },
+    "pageIn": {
+      "rows": 10000,
+      "ms": 789,
+      "cpuMs": 724.9,
+      "cpuMsPer1000": 72
+    },
+    "sweep": {
+      "px": 439097,
+      "frames": {
+        "n": 600,
+        "median": 16.7,
+        "p95": 19.1,
+        "max": 28.7
+      },
+      "longTasks": 0,
+      "droppedPct": 0.5,
+      "longestTask": 0,
+      "domRows": 14,
+      "cpuMs": 2750.7,
+      "frameCpuMs": 4.6,
+      "tries": 1
+    },
+    "append": {
+      "atBottom": true,
+      "from": 0,
+      "cpuMs": 26.7
+    }
+  },
+  "idle": {
+    "bytes": 0,
+    "ms": 5000,
+    "cpuMs": 1.2,
+    "bytesPerMinute": 0
+  },
+  "memory": {
+    "heapMB": 10.9,
+    "domNodes": 12118
+  },
+  "churn": {
+    "n": 50,
+    "ms": 1725,
+    "cpuMs": 1582.8
+  },
+  "keyboard": {
+    "active": null,
+    "drawn": false,
+    "visible": false
+  },
+  "seconds": 22,
+  "failures": [
+    "board: rows in the DOM",
+    "update: one ticket (main-thread CPU ms)",
+    "update: a hundred tickets (main-thread CPU ms)",
+    "memory: DOM nodes",
+    "keyboard: End then K reaches an undrawn row and draws it"
+  ]
+}

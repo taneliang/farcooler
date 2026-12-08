@@ -38,6 +38,7 @@ const flag = name => (args.includes(name) ? args[args.indexOf(name) + 1] : null)
 const client = flag('--client') ?? 'glacier'
 if (!['glacier', 'today'].includes(client)) throw new Error('--client is glacier or today')
 const soak = Number(flag('--soak') ?? 0)
+const variant = flag('--variant')
 const budget = JSON.parse(readFileSync(new URL('./budget.json', import.meta.url), 'utf8'))
 const began = Date.now()
 
@@ -51,7 +52,7 @@ const fixture = {
   ...(client === 'today' ? { board: boardJson, agentRows: rowsJson } : {}),
 }
 const done = boardJson.tasks.filter(t => t.status === 'done' || t.status === 'cancelled').length
-console.log(`budget: ${client}, ${boardJson.tasks.length} tickets (${done} done), ${rowsJson.length} thread rows`)
+console.log(`budget: ${client}${variant ? ` (${variant})` : ''}, ${boardJson.tasks.length} tickets (${done} done), ${rowsJson.length} thread rows`)
 
 // The page.
 const wasmDir = process.env.WEB_WASM_DIR
@@ -84,7 +85,7 @@ const files = {
 // The shell's own policy (src/headers.ts), Trusted Types included.
 const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; require-trusted-types-for 'script'; trusted-types fc"
 const server = createServer((req, res) => {
-  const hit = files[req.url]
+  const hit = files[new URL(req.url, 'http://budget').pathname]
   if (!hit) return void res.writeHead(404).end()
   res.writeHead(200, { 'content-type': hit[1], 'content-security-policy': csp }).end(hit[0])
 }).listen(0, '127.0.0.1')
@@ -96,7 +97,7 @@ const errors = []
 page.on('pageerror', error => errors.push(error.message))
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
 await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`)))
-await page.goto(`http://127.0.0.1:${server.address().port}/`)
+await page.goto(`http://127.0.0.1:${server.address().port}/${variant ? `?variant=${variant}` : ''}`)
 await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
 const cdp = await page.context().newCDPSession(page)
 await cdp.send('Performance.enable')
@@ -138,7 +139,7 @@ const swept = which => best(async () => {
 }, r => r.frameCpuMs <= budget[which].frameCpuMs && r.longTasks <= budget[which].longTasks && r.longestTask <= budget[which].longestTaskMs,
 r => r.longestTask * 1e4 + r.frameCpuMs)
 
-const results = { client, tickets: boardJson.tasks.length, done, threadRows: rowsJson.length }
+const results = { client, variant: variant ?? 'selectors', tickets: boardJson.tasks.length, done, threadRows: rowsJson.length }
 results.board = { first: await run('firstRow', 'board') }
 results.board.warm = await best(() => run('switchBack', 'board'), r => r.ms <= budget.board.firstRowWarmMs, r => r.ms)
 results.board.domRowsAtRest = await run('rows', 'board')
@@ -156,6 +157,7 @@ const idleMs = client === 'glacier' ? 5000 : 15_000
 const idle = await run('idle', idleMs)
 results.idle = { ...idle, bytesPerMinute: Math.round((idle.bytes * 60_000) / idleMs) }
 results.memory = await memory()
+if (client === 'glacier') results.churn = await run('churn', 50)
 
 // J / K through rows that aren't drawn: End from the top reaches the last
 // ticket, and the list names it.
@@ -213,7 +215,7 @@ if (results.thread.append) check('thread: a new row keeps it at the bottom', res
 check('update: one ticket (main-thread CPU ms)', results.update.one.cpuMs, budget.update.oneTicketCpuMs)
 note('update: one ticket, message to DOM (ms)', results.update.one.workMs, budget.update.oneTicketWorkMs)
 check('update: one ticket, message to painted frame (ms)', results.update.one.ms, budget.update.oneTicketToFrameMs)
-check('update: one ticket (DOM changes)', results.update.one.mutations, budget.update.oneTicketMutationsMax)
+check('update: one ticket (DOM nodes added, removed or changed)', results.update.one.mutations, budget.update.oneTicketMutationsMax)
 check('update: a hundred tickets (main-thread CPU ms)', results.update.hundred.cpuMs, budget.update.hundredTicketsCpuMs)
 check('idle: bytes per minute', results.idle.bytesPerMinute, budget.idleBytesPerMinute)
 check('memory: JS heap after GC (MB)', results.memory.heapMB, budget.memory.heapMB)

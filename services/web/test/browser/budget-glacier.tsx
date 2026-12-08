@@ -4,11 +4,75 @@
 /// same calls exist on today's client's page (budget-today.ts), so one
 /// check measures both.
 
+import { memo, useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
 import { Board, MemoryRunner, mountGlacier, Thread } from '../../src/client/glacier/app'
+import { VirtualList } from '../../src/client/glacier/components/list/VirtualList'
+import { boardLines, groupTitle, ticketOf } from '../../src/client/glacier/select/board'
+import { useGlacier, useSelector, useTopic } from '../../src/client/glacier/select/hooks'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 import { budgetPage, type Fixture } from './budget-page'
+
+/// The state model under test: Glacier's selectors (the default), or
+/// `?variant=context`, the alternative of one subscription at the screen's
+/// top that renders the screen and every drawn row on any change, as a
+/// React context or a top-level useState holding the whole store would.
+const variant = new URL(location.href).searchParams.get('variant') ?? 'selectors'
+
+function ContextBoard(props: { workspace: string; tab: 'active' | 'backlog' | 'done'; age(ms: number): string }): ReactNode {
+  const { store, actions } = useGlacier()
+  useTopic({ kind: 'board', workspace: props.workspace })
+  const state = useSyncExternalStore(store.subscribe, store.read)
+  const lines = useMemo(() => boardLines(state, props.tab), [state, props.tab])
+  const list = `board:${props.tab}`
+  const keyOf = useCallback((i: number) => lines[i], [lines])
+  const row = (i: number, active: boolean) => {
+    const line = lines[i]
+    if (line.startsWith('head:')) return <div className="g-line g-head-line">{groupTitle(props.tab, line.slice(5))}</div>
+    const ticket = state.server.ticket.byId.get(line.slice(7))!
+    return (
+      <div className="g-line" data-active={active} data-ticket={ticket.key}>
+        <span className="g-key">{ticket.key}</span><span className="g-title">{ticket.title}</span><span className="g-age">{props.age(ticket.since)}</span>
+      </div>
+    )
+  }
+  return (
+    <section className="g-screen"><div className="g-body">
+      <VirtualList label="Tickets" idPrefix="g-board" count={lines.length} keyOf={keyOf} row={row} rowHeight={36}
+        active={state.ui.active[list] ?? -1} onActive={i => actions.activate(list, i)} />
+    </div></section>
+  )
+}
+
+/// `?variant=all` and `?variant=cv`: the list alternatives. Every line in
+/// the DOM, plain or with `content-visibility: auto` (the browser skips
+/// rendering off-screen rows but keeps their nodes), with the same
+/// selectors, so only the list differs.
+function AllRowsBoard(props: { workspace: string; tab: 'active' | 'backlog' | 'done'; age(ms: number): string; skip: boolean }): ReactNode {
+  const { store } = useGlacier()
+  useTopic({ kind: 'board', workspace: props.workspace })
+  const state = useSyncExternalStore(store.subscribe, store.read)
+  const lines = useMemo(() => boardLines(state, props.tab), [state.server.ticket, props.tab])
+  const style = props.skip ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 36px', height: 36 } as const : { height: 36 }
+  return (
+    <section className="g-screen"><div className="g-body"><div className="v-list" role="listbox" aria-label="Tickets" tabIndex={0}>
+      {lines.map(line => line.startsWith('head:')
+        ? <div key={line} className="v-row-all" style={style}><div className="g-line g-head-line">{groupTitle(props.tab, line.slice(5))}</div></div>
+        : <AllRow key={line} id={line.slice(7)} style={style} age={props.age} />)}
+    </div></div></section>
+  )
+}
+
+const AllRow = memo(function AllRow(props: { id: string; style: object; age(ms: number): string }): ReactNode {
+  const select = useCallback(ticketOf(props.id), [props.id])
+  const ticket = useSelector(select)!
+  return (
+    <div className="v-row-all" style={props.style}>
+      <div className="g-line" data-ticket={ticket.key}><span className="g-key">{ticket.key}</span><span className="g-title">{ticket.title}</span><span className="g-age">{props.age(ticket.since)}</span></div>
+    </div>
+  )
+})
 
 const fixture: Fixture = await (await fetch('/fixture.json')).json()
 const workspace = 'w'
@@ -36,7 +100,11 @@ const glacier = mountGlacier(document.getElementById('root')!, runner, { linger:
 
 function render(): void {
   flushSync(() => glacier.render(<>
-    {boardOn && createPortal(<Board workspace={workspace} tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
+    {boardOn && createPortal(variant === 'context'
+      ? <ContextBoard workspace={workspace} tab={tab} age={age} />
+      : variant === 'all' || variant === 'cv'
+      ? <AllRowsBoard workspace={workspace} tab={tab} age={age} skip={variant === 'cv'} />
+      : <Board workspace={workspace} tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
     {threadOn && createPortal(<Thread terminal={terminal} label="Orchestrator" />, threadHost)}
   </>))
 }
@@ -44,12 +112,13 @@ function render(): void {
 let edits = 0
 budgetPage({
   client: 'glacier',
+  variant,
   board: {
     show: () => { boardOn = true; render() },
     hide: () => { boardOn = false; render() },
     firstRow: '.g-line[data-ticket]',
     scroller: '#board .v-list',
-    rows: () => document.querySelectorAll('#board .v-row').length,
+    rows: () => document.querySelectorAll('#board .v-row, #board .v-row-all').length,
     lineCount: () => glacier.store.read().server.ticket.byId.size,
   },
   thread: {

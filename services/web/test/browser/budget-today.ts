@@ -71,7 +71,7 @@ budgetPage({
     show: () => screen.show(true, 'w', 'r'),
     hide: () => screen.show(false),
     firstRow: '.board-column li',
-    scroller: '#board',
+    scroller: '#board .board-columns',
     rows: () => document.querySelectorAll('#board li').length,
     lineCount: () => board.tasks.length,
   },

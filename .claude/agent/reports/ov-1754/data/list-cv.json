@@ -1,0 +1,120 @@
+{
+  "client": "glacier",
+  "variant": "cv",
+  "tickets": 1560,
+  "done": 1500,
+  "threadRows": 10000,
+  "board": {
+    "first": {
+      "ms": 95,
+      "longTasks": [],
+      "cpuMs": 77.1
+    },
+    "warm": {
+      "ms": 64,
+      "longTasks": [],
+      "cpuMs": 57.7,
+      "tries": 1
+    },
+    "domRowsAtRest": 1501,
+    "sweep": {
+      "px": 53236,
+      "frames": {
+        "n": 134,
+        "median": 16.7,
+        "p95": 17.7,
+        "max": 21
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 1501,
+      "cpuMs": 1140.5,
+      "frameCpuMs": 8.5,
+      "tries": 3
+    }
+  },
+  "update": {
+    "one": {
+      "workMs": 22.4,
+      "ms": 25.4,
+      "mutations": 1,
+      "bytes": 300,
+      "longTasks": [],
+      "cpuMs": 22.2,
+      "tries": 3
+    },
+    "hundred": {
+      "workMs": 10.8,
+      "ms": 14.7,
+      "mutations": 100,
+      "bytes": 20114,
+      "longTasks": [],
+      "cpuMs": 15.2,
+      "tries": 1
+    }
+  },
+  "thread": {
+    "first": {
+      "ms": 65,
+      "longTasks": [],
+      "cpuMs": 70.4
+    },
+    "pageIn": {
+      "rows": 10000,
+      "ms": 741,
+      "cpuMs": 687.9,
+      "cpuMsPer1000": 69
+    },
+    "sweep": {
+      "px": 593230,
+      "frames": {
+        "n": 600,
+        "median": 16.7,
+        "p95": 24.5,
+        "max": 58.9
+      },
+      "longTasks": 0,
+      "droppedPct": 4.8,
+      "longestTask": 0,
+      "domRows": 14,
+      "cpuMs": 5438.8,
+      "frameCpuMs": 9.1,
+      "tries": 3
+    },
+    "append": {
+      "atBottom": true,
+      "from": 0,
+      "cpuMs": 47.9
+    }
+  },
+  "idle": {
+    "bytes": 0,
+    "ms": 5000,
+    "cpuMs": 1.2,
+    "bytesPerMinute": 0
+  },
+  "memory": {
+    "heapMB": 10.6,
+    "domNodes": 12118
+  },
+  "churn": {
+    "n": 50,
+    "ms": 3856,
+    "cpuMs": 2162.3
+  },
+  "keyboard": {
+    "active": null,
+    "drawn": false,
+    "visible": false
+  },
+  "seconds": 50,
+  "failures": [
+    "board: main-thread CPU per frame while sweeping (ms)",
+    "board: rows in the DOM",
+    "thread: main-thread CPU per frame while sweeping (ms)",
+    "update: one ticket (main-thread CPU ms)",
+    "memory: DOM nodes",
+    "keyboard: End then K reaches an undrawn row and draws it"
+  ]
+}

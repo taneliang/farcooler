@@ -1,0 +1,9 @@
+budget: glacier, 1761 tickets (1606 done), 1882 thread rows
+soak 60 s: 4.7 MB, 355 nodes
+soak 120 s: 4.7 MB, 355 nodes
+soak 180 s: 4.7 MB, 355 nodes
+soak 240 s: 4.7 MB, 355 nodes
+soak 300 s: 4.7 MB, 355 nodes
+soak 360 s: 4.7 MB, 355 nodes
+soak 420 s: 4.7 MB, 355 nodes
+soak 480 s: 4.7 MB, 355 nodes

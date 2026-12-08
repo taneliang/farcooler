@@ -1,0 +1,113 @@
+{
+  "client": "glacier",
+  "variant": "context",
+  "tickets": 1560,
+  "done": 1500,
+  "threadRows": 10000,
+  "board": {
+    "first": {
+      "ms": 33,
+      "longTasks": [],
+      "cpuMs": 21.2
+    },
+    "warm": {
+      "ms": 13,
+      "longTasks": [],
+      "cpuMs": 9,
+      "tries": 1
+    },
+    "domRowsAtRest": 34,
+    "sweep": {
+      "px": 53236,
+      "frames": {
+        "n": 134,
+        "median": 16.7,
+        "p95": 17.6,
+        "max": 20.9
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 34,
+      "cpuMs": 469.8,
+      "frameCpuMs": 3.5,
+      "tries": 1
+    }
+  },
+  "update": {
+    "one": {
+      "workMs": 1.7,
+      "ms": 13.2,
+      "mutations": 1,
+      "bytes": 311,
+      "longTasks": [],
+      "cpuMs": 2.9,
+      "tries": 1
+    },
+    "hundred": {
+      "workMs": 2.6,
+      "ms": 13.1,
+      "mutations": 2,
+      "bytes": 20114,
+      "longTasks": [],
+      "cpuMs": 3.2,
+      "tries": 1
+    }
+  },
+  "thread": {
+    "first": {
+      "ms": 31,
+      "longTasks": [],
+      "cpuMs": 13.6
+    },
+    "pageIn": {
+      "rows": 10000,
+      "ms": 222,
+      "cpuMs": 215.9,
+      "cpuMsPer1000": 22
+    },
+    "sweep": {
+      "px": 439097,
+      "frames": {
+        "n": 600,
+        "median": 16.7,
+        "p95": 19.9,
+        "max": 27.1
+      },
+      "longTasks": 0,
+      "droppedPct": 0.3,
+      "longestTask": 0,
+      "domRows": 14,
+      "cpuMs": 1736.6,
+      "frameCpuMs": 2.9,
+      "tries": 1
+    },
+    "append": {
+      "atBottom": true,
+      "from": 0,
+      "cpuMs": 11.4
+    }
+  },
+  "idle": {
+    "bytes": 0,
+    "ms": 5000,
+    "cpuMs": 1.2,
+    "bytesPerMinute": 0
+  },
+  "memory": {
+    "heapMB": 5.8,
+    "domNodes": 383
+  },
+  "churn": {
+    "n": 50,
+    "ms": 1647,
+    "cpuMs": 421.5
+  },
+  "keyboard": {
+    "active": "g-board-1499",
+    "drawn": true,
+    "visible": true
+  },
+  "seconds": 20,
+  "failures": []
+}

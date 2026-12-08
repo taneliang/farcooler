@@ -31,6 +31,7 @@ interface Surface {
 
 export interface Harness {
   client: 'today' | 'glacier'
+  variant?: string
   board: Surface & { lineCount(): number }
   thread: Surface & { loadAll(): Promise<number> }
   edit(n: number): void
@@ -130,11 +131,19 @@ export function budgetPage(harness: Harness): void {
     },
 
     /// The runner changes `n` tickets: the time to the frame that shows it,
-    /// and how many DOM changes it took.
+    /// and how many DOM nodes it added, removed or changed.
     async edit(n: number) {
       const root = document.querySelector(surface('board').scroller) ?? document.body
       let mutations = 0
-      const observer = new MutationObserver(records => { mutations += records.length })
+      // Nodes added or removed (with everything inside them), and texts and
+      // attributes changed.
+      const observer = new MutationObserver(records => {
+        const size = (node: Node) => 1 + (node instanceof Element ? node.getElementsByTagName('*').length : 0)
+        for (const record of records) {
+          if (record.type !== 'childList') mutations++
+          else for (const node of [...record.addedNodes, ...record.removedNodes]) mutations += size(node)
+        }
+      })
       observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true })
       const before = harness.bytes()
       const start = performance.now()
@@ -162,6 +171,20 @@ export function budgetPage(harness: Harness): void {
       for (let i = 0; i < 4; i++) await painted()
       const from = Math.round(node.scrollHeight - node.clientHeight - node.scrollTop)
       return { atBottom: from < 4, from }
+    },
+
+    /// A working minute, compressed: `n` single-ticket changes and `n` new
+    /// thread rows, alternating, each to its painted frame. For comparing
+    /// state models (--variant), not budgeted.
+    async churn(n: number) {
+      const start = performance.now()
+      for (let i = 0; i < n; i++) {
+        harness.edit(1)
+        await painted()
+        harness.append()
+        await painted()
+      }
+      return { n, ms: Math.round(performance.now() - start) }
     },
 
     /// Idle for `ms` with everything open: the bytes the runner sent.

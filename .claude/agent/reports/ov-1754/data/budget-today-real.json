@@ -1,0 +1,112 @@
+{
+  "client": "today",
+  "tickets": 1761,
+  "done": 1606,
+  "threadRows": 1882,
+  "board": {
+    "first": {
+      "ms": 116,
+      "longTasks": [
+        99
+      ],
+      "cpuMs": 98.3
+    },
+    "warm": {
+      "ms": 100,
+      "longTasks": [
+        78
+      ],
+      "cpuMs": 104.6,
+      "tries": 1
+    },
+    "domRowsAtRest": 1761,
+    "sweep": {
+      "px": 158454,
+      "frames": {
+        "n": 456,
+        "median": 16.7,
+        "p95": 16.9,
+        "max": 19.3
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 1761,
+      "cpuMs": 505.1,
+      "frameCpuMs": 1.1,
+      "tries": 1
+    }
+  },
+  "update": {
+    "one": {
+      "workMs": 17.7,
+      "ms": 83.8,
+      "mutations": 14144,
+      "bytes": 202540,
+      "longTasks": [],
+      "cpuMs": 85.2,
+      "tries": 3
+    },
+    "hundred": {
+      "workMs": 70.1,
+      "ms": 72.4,
+      "mutations": 14144,
+      "bytes": 203431,
+      "longTasks": [],
+      "cpuMs": 78.5,
+      "tries": 3
+    }
+  },
+  "thread": {
+    "first": {
+      "ms": 39,
+      "longTasks": [],
+      "cpuMs": 26.7
+    },
+    "pageIn": {
+      "rows": 1459,
+      "ms": 343,
+      "cpuMs": 338.5,
+      "cpuMsPer1000": 232
+    },
+    "sweep": {
+      "px": 116096,
+      "frames": {
+        "n": 318,
+        "median": 16.7,
+        "p95": 16.9,
+        "max": 17.9
+      },
+      "longTasks": 0,
+      "droppedPct": 0,
+      "longestTask": 0,
+      "domRows": 1459,
+      "cpuMs": 1251.3,
+      "frameCpuMs": 3.9,
+      "tries": 1
+    },
+    "append": null
+  },
+  "idle": {
+    "bytes": 610293,
+    "ms": 15000,
+    "cpuMs": 15.3,
+    "bytesPerMinute": 2441172
+  },
+  "memory": {
+    "heapMB": 10.6,
+    "domNodes": 27281
+  },
+  "seconds": 30,
+  "failures": [
+    "board: rows in the DOM",
+    "thread: rows in the DOM",
+    "thread: paging in history (CPU ms per 1,000 rows)",
+    "update: one ticket (main-thread CPU ms)",
+    "update: one ticket, message to painted frame (ms)",
+    "update: one ticket (DOM nodes added, removed or changed)",
+    "update: a hundred tickets (main-thread CPU ms)",
+    "idle: bytes per minute",
+    "memory: DOM nodes"
+  ]
+}

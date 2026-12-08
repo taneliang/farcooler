@@ -1,0 +1,9 @@
+budget: today, 1761 tickets (1606 done), 1882 thread rows
+soak 60 s: 10.7 MB, 27281 nodes
+soak 120 s: 10.7 MB, 27281 nodes
+soak 181 s: 10.7 MB, 27281 nodes
+soak 241 s: 10.7 MB, 27281 nodes
+soak 301 s: 10.7 MB, 27281 nodes
+soak 362 s: 10.7 MB, 27281 nodes
+soak 422 s: 10.7 MB, 27281 nodes
+soak 482 s: 10.7 MB, 27281 nodes
