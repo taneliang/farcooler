@@ -11,9 +11,13 @@ fn alive(pid: i32) -> bool { unsafe { libc::kill(pid, 0) == 0 } }
 struct Reap(i32);
 impl Drop for Reap { fn drop(&mut self) { unsafe { libc::kill(self.0, libc::SIGKILL); } } }
 
+/// How long a wait may go before it fails. Every wait here is for an event, so this only bounds a failure, and it is
+/// set for a host at load 40 (ov-1747).
+const PATIENCE: Duration = Duration::from_secs(30);
+
 async fn until(what: &str, done: impl FnMut() -> bool) {
-    assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
-        Duration::from_millis(10), done).await, "{what}");
+    assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + PATIENCE, Duration::from_millis(10), done)
+        .await, "{what}");
 }
 
 async fn pid_in(dir: &Path, name: &str) -> i32 {
@@ -64,6 +68,20 @@ async fn kill(pid: i32) {
     assert!(died, "the process died: {}", described(pid));
 }
 
+/// Kills the hold and waits until its tmux server has reaped it: until then its pane reads as live, and resolve says
+/// the agent is still running. tmux 3.4, CI's, can lose the wakeup for a pane process's exit and leave it a zombie,
+/// which `alive` still finds, until some other child of the server exits (`nudge_reap`). Waiting alone ran out of
+/// 10 s on main CI (ov-1747), so the wait makes that exit happen, as the runner's own stop does.
+async fn kill_hold(host: &Host, pid: i32) {
+    unsafe { libc::kill(pid, libc::SIGKILL); }
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while alive(pid) {
+        assert!(tokio::time::Instant::now() < deadline, "the hold was reaped");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        host.0.nudge_reap().await;
+    }
+}
+
 async fn resolve(runtime: &Runtime) -> serde_json::Value {
     let state = runtime.state("w").unwrap().unwrap();
     let item = &state.items["one"];
@@ -82,10 +100,10 @@ async fn uncertain_build() -> (tempfile::TempDir, Runtime, super::tests::Fake, B
 #[tokio::test]
 async fn resolve_closes_a_build_whose_hold_was_killed_and_left_nothing() {
     let (dir, mut runtime, _fake, binding) = uncertain_build().await;
-    let (_host, hold) = running_agent(dir.path(), &runtime, &binding, "echo $$ > agent; exec /bin/sleep 600").await;
+    let (host, hold) = running_agent(dir.path(), &runtime, &binding, "echo $$ > agent; exec /bin/sleep 600").await;
     let agent = pid_in(dir.path(), "agent").await;
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 3).unwrap();
-    kill(hold).await;
+    kill_hold(&host, hold).await;
     // The pane hangs up the group on its terminal; this is for the case where it doesn't.
     unsafe { libc::kill(agent, libc::SIGKILL); }
     until("the agent died", || !alive(agent)).await;
@@ -102,13 +120,13 @@ async fn resolve_closes_a_build_whose_hold_was_killed_and_left_nothing() {
 #[tokio::test]
 async fn resolve_names_the_hold_and_waits_for_what_it_left() {
     let (dir, runtime, _fake, binding) = uncertain_build().await;
-    let (_host, hold) = running_agent(dir.path(), &runtime, &binding,
+    let (host, hold) = running_agent(dir.path(), &runtime, &binding,
         "perl -MPOSIX -e 'setsid; open(STDIN, q(</dev/null)); open(STDOUT, q(>/dev/null)); open(STDERR, q(>/dev/null)); \
          open(F, q(>left)); print F $$; close F; sleep 600' & exec /bin/sleep 600").await;
     let left = pid_in(dir.path(), "left").await;
     let _reap = Reap(left);
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 3).unwrap();
-    kill(hold).await;
+    kill_hold(&host, hold).await;
     let socket = runtime.native_hold_socket(&binding);
     let mut why = String::new();
     // The agent's own group takes a moment to hang up; what stays named is the process that left it.
@@ -131,10 +149,10 @@ async fn resolve_names_the_hold_and_waits_for_what_it_left() {
 async fn a_cancel_ends_a_run_whose_hold_was_killed() {
     let (dir, mut runtime, _fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
-    let (_host, hold) = running_agent(dir.path(), &runtime, &binding, "echo $$ > agent; exec /bin/sleep 600").await;
+    let (host, hold) = running_agent(dir.path(), &runtime, &binding, "echo $$ > agent; exec /bin/sleep 600").await;
     let agent = pid_in(dir.path(), "agent").await;
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 200).unwrap();
-    kill(hold).await;
+    kill_hold(&host, hold).await;
     unsafe { libc::kill(agent, libc::SIGKILL); }
     until("the agent died", || !alive(agent)).await;
     let state = runtime.state("w").unwrap().unwrap();
