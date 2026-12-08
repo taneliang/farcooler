@@ -26,7 +26,10 @@ Left:
 - No green full gate yet, and no "before" gate: neither median exists.
   after-1 failed (a race in the new code, since fixed, and a relay test,
   `pulse-turns`, "Network connection lost"). after-2 exited 1 after 2924 s,
-  much of it apparently paused for other landing gates; cause not diagnosed.
+  much of it apparently paused for other landing gates. The failed step was the
+  full Rust test run (2282 s, 7863 tests, 56 flaky that passed on rerun). Which
+  tests failed, and whether the lints running beside them contributed, is
+  **not diagnosed** (`logs/after-2/rust-44322865.log`).
 - Run 3 green gates a side on a quiet host and discard paused runs.
 - Check the `rustc` logs for compiles across a whole gate.
 - Benchmark kit: `~/.cache/fc-tmp/b1744/` (`series.sh`, `gate.sh`, logs).
