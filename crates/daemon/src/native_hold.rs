@@ -211,7 +211,9 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
                 }
             }
             // Something that left the group is still alive. Keep the socket, so nobody takes its absence for an
-            // ended agent, and look again.
+            // ended agent, and look again. What it has adopted and what has exited is still reaped (ov-1731).
+            #[cfg(target_os = "linux")]
+            reap_orphans(leader);
             if let Some(look) = lock(&held).lineage.look(leader) { kept.saw(&socket, &look); }
             std::thread::sleep(Duration::from_millis(250));
             continue;
@@ -463,10 +465,10 @@ fn spawn(argv: &[String], socket: &Path) -> std::io::Result<i32> {
     Ok(child.id() as i32)
 }
 
-/// Reap the orphans the kernel gave the hold as their subreaper, while the agent runs (ov-1712). Left as zombies they
-/// keep their process group in being, so the agent's own commands could never see a group they had killed go: the
-/// engine's tests failed under a hold for that. The leader is left unreaped, which pins its pid and group id; it is
-/// the one child the hold starts itself, so every other one is adopted. Once the leader has exited `end` takes over.
+/// Reap the orphans the kernel gave the hold as their subreaper, for as long as it holds (ov-1712, ov-1731). Left as
+/// zombies they still answer `kill(pid, 0)` and keep their process group in being, so nothing could see a process or
+/// group it had killed go: the engine's tests failed under a hold for that. The leader is left unreaped, which pins
+/// its pid and group id; it is the one child the hold starts itself, so every other one is adopted.
 #[cfg(target_os = "linux")]
 fn reap_orphans(leader: i32) {
     loop {
@@ -475,9 +477,27 @@ fn reap_orphans(leader: i32) {
         if unsafe { libc::waitid(libc::P_ALL, 0, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) } != 0 { return; }
         // SAFETY: waitid succeeded, so the child fields are initialized or still zero.
         let pid = unsafe { info.si_pid() };
-        if pid <= 0 || pid == leader { return; }
+        if pid <= 0 { return; }
+        // An exited leader is answered first every time, hiding every child behind it.
+        if pid == leader { return reap_behind(leader); }
         // SAFETY: a null status is allowed. `pid` is an exited child that is not the leader.
         if unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } != pid { return; }
+    }
+}
+
+/// [`reap_orphans`] once the leader has exited: find the other exited children in the process table.
+#[cfg(target_os = "linux")]
+fn reap_behind(leader: i32) {
+    let me = std::process::id().to_string();
+    let Ok(entries) = std::fs::read_dir("/proc") else { return };
+    for pid in entries.flatten().filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok()) {
+        if pid == leader { continue; }
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
+        let Some((_, rest)) = stat.rsplit_once(')') else { continue };
+        let mut fields = rest.split_whitespace();
+        if fields.next() != Some("Z") || fields.next() != Some(me.as_str()) { continue; }
+        // SAFETY: a null status is allowed. `waitpid` reaps only a child of ours, and this one is not the leader.
+        unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG); }
     }
 }
 

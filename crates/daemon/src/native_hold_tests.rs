@@ -128,6 +128,54 @@ fn a_hold_reaps_the_orphans_it_adopts_while_its_agent_runs() {
     assert_eq!(ask_blocking(&h.socket, "ready", Duration::from_secs(5)), Answer::Said("ready".into()), "the agent still runs");
 }
 
+/// Ends the tmux server on this socket when the test does, however it does.
+#[cfg(target_os = "linux")]
+struct Server(String);
+#[cfg(target_os = "linux")]
+impl Drop for Server { fn drop(&mut self) { farcooler_tmux::reap::reap_server(&self.0); } }
+
+/// ov-1731: a tmux server daemonizes, so one a held test starts is reparented to the hold. Once it exits the hold must
+/// reap it, or the test's teardown reads the zombie as a server that survived SIGKILL.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hold_reaps_a_reparented_tmux_server() {
+    let Some(tmux) = farcooler_core::programs::find("tmux") else { return };
+    let server = Server(format!("hold-reap-{}", std::process::id()));
+    let start = format!("{} -L {} -f /dev/null", farcooler_core::shell::shell_quote(&tmux.to_string_lossy()), server.0);
+    let h = hold(&format!("{start} new-session -d 'sleep 60' && {start} display-message -p '#{{pid}}' > server; sleep 30"));
+    let pid = pid_in(h.dir.path(), "server");
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let parent = stat.rsplit_once(')').unwrap().1.split_whitespace().nth(1).unwrap();
+    assert_eq!(parent, h.child.id().to_string(), "the server was reparented to the hold");
+    farcooler_tmux::reap::reap_server(&server.0);
+    assert!(!alive(pid), "the tmux server {pid} is still a zombie under the hold");
+}
+
+/// ov-1731: the same once the agent has exited, while the hold waits on what left its group. The exited leader stays
+/// unreaped, and must not keep the hold from reaping the others.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hold_reaps_the_orphans_it_adopts_after_its_agent_exits() {
+    // The stray outlives the agent. Its inner shell exits at once, leaving that shell's job to the hold.
+    let h = hold("setsid /bin/sh -c 'echo $$ > stray; while [ ! -e go ]; do sleep 0.02; done; \
+        /bin/sh -c \"/bin/sleep 0.2 & echo \\$! > orphan\"; exec sleep 30' & while [ ! -s stray ]; do sleep 0.02; done");
+    let stray = Stray(pid_in(h.dir.path(), "stray"));
+    let leader: i32 = match ask_blocking(&h.socket, "group", Duration::from_secs(5)) {
+        Answer::Said(group) => group.parse().unwrap(),
+        other => panic!("no group: {other:?}"),
+    };
+    wait_for_exit(leader);
+    std::fs::write(h.dir.path().join("go"), "").unwrap();
+    let orphan = pid_in(h.dir.path(), "orphan");
+    for _ in 0..1500 {
+        if !alive(orphan) { break; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!alive(orphan), "the orphan {orphan} is still a zombie under the hold");
+    assert!(alive(leader), "the leader stays unreaped, pinning its group id");
+    drop(stray);
+}
+
 /// The agent exiting by itself ends what it left in its group, and the hold exits with its status, so the pane dies
 /// as it did before the hold existed.
 #[test]
