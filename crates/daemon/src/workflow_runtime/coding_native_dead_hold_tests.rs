@@ -38,9 +38,30 @@ async fn running_agent(dir: &Path, runtime: &Runtime, binding: &Binding, script:
     (host, hold)
 }
 
+/// `pid`'s state and parent from `/proc`, and the parent's, for a failure message.
+fn described(pid: i32) -> String {
+    let stat = |pid: i32| -> Option<(String, String, i32)> {
+        let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        let (head, rest) = text.rsplit_once(')')?;
+        let name = head.split_once('(')?.1.to_owned();
+        let mut fields = rest.split_whitespace();
+        Some((name, fields.next()?.to_owned(), fields.next()?.parse().ok()?))
+    };
+    match stat(pid) {
+        None => format!("PID {pid}: no /proc entry"),
+        Some((name, state, parent)) => {
+            let above = stat(parent).map_or("unknown".into(), |(name, state, _)| format!("{name}, state {state}"));
+            format!("PID {pid} ({name}) state {state}, parent {parent} ({above})")
+        }
+    }
+}
+
 async fn kill(pid: i32) {
     unsafe { libc::kill(pid, libc::SIGKILL); }
-    until("the process died", || !alive(pid)).await;
+    // ov-1748: on CI this wait sometimes runs out; say what is left of the process and who should reap it.
+    let died = crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
+        Duration::from_millis(10), || !alive(pid)).await;
+    assert!(died, "the process died: {}", described(pid));
 }
 
 async fn resolve(runtime: &Runtime) -> serde_json::Value {
