@@ -1,6 +1,8 @@
 # A calm design system, shell and orchestrator pane · ov-1740
 
-**Owner decision.** Pick one of three directions for the shell and the orchestrator pane. I recommend **A · Glacier**: cool neutral greys, one glacier-teal accent, the page and the orchestrator on two raised panels inset from the window, 13 px text and 28 px rows. Everything below (tokens, components, keyboard map, flows, build plan) assumes A. If you pick B or C, the token *names*, components, keys, flows and tickets stay the same; only the values in `tokens.css` and two layout rules change.
+**Owner decision.** Pick one of three directions for the shell and the orchestrator pane. I recommend **A · Glacier**: cool neutral greys; the board and the orchestrator on one white panel inset from the window; one status glyph per row; teal only on the one primary action and on focus; 13 px text and 36 px rows. Everything below (tokens, components, keyboard map, flows, build plan) assumes A. If you pick B or C, the token *names*, components, keys, flows and tickets stay the same; only the values in `tokens.css` and a few layout rules change.
+
+**v2 (ov-1746).** The owner found v1 "quite AI". [critique.md](critique.md) lists every flaw found in v1, including the orchestrator's ten points, with what changed and why. The pages, `tokens.css` and the sections of this report that described v1's chrome (inline key hints, badges, the agents strip, the title-bar search, toasts for landings) are updated to match. The audit (section 1) is unchanged.
 
 Open **[index.html](index.html)** in a browser. Each direction page has a Light/Dark toggle, a phone-width version, and a working command palette (⌘K / Ctrl+K). The mockups are static, self-contained HTML. On the owner's instruction they were not screenshots of the running app, and the app was not run. `python3 -I src/build.py` rebuilds every page offline from `src/`.
 
@@ -8,9 +10,10 @@ Open **[index.html](index.html)** in a browser. Each direction page has a Light/
 |---|---|
 | [index.html](index.html) | The three directions side by side, with the pitch and the recommendation |
 | [a-glacier.html](a-glacier.html) · [b-paper.html](b-paper.html) · [c-console.html](c-console.html) | One direction each: the shell and the orchestrator pane at 1280 × 800 and 390 px, light and dark, plus its palette, type, spacing, radius, elevation, motion, density and icons |
-| [components.html](components.html) | The 11 recommended components and their states, in A's tokens |
+| [components.html](components.html) | The recommended components and their states, in A's tokens |
+| [critique.md](critique.md) | v2: every flaw found in v1, what changed and why, and the measured alignment grid |
 | [tokens.css](tokens.css) | The recommended token set, ready to replace `services/web/src/client/tokens.css` |
-| `src/` | The source: shared markup (`app.html`), components (`base.css`, `components.*`), token values (`directions.py`), the icon set (`icons.svg`) and `build.py` |
+| `src/` | The source: shared markup (`app.html`), components (`base.css`, `components.*`), token values (`directions.py`), the icons (`icons.svg`, a Lucide subset, ISC) and `build.py` |
 
 ## 1 · Audit of today's web client
 
@@ -56,22 +59,23 @@ Each cell is a count from the 1280 px light capture unless stated otherwise. *Ed
 
 ## 2 · Three directions
 
-Each page draws the same window: a title bar with the workspace switcher and the command palette, the sidebar (views, agents, tools), the Board, and the orchestrator pane. The pane shows the agents strip, a conversation, an agent's progress card, a question with keyed answers, a landing card and the composer. Each direction is shown at 1280 × 800 and at 390 px, light and dark.
+Each page draws the same window. The sidebar holds the traffic lights, the workspace switcher, search (which opens the palette), the views, the agents and the runner. The Board shows status glyphs, ids, titles and ages. The orchestrator pane shows a conversation, a landing, a question with answer buttons, and the composer. Each direction is shown at 1280 × 800 and at 390 px, light and dark.
 
 | | A · Glacier (recommended) | B · Paper | C · Console |
 |---|---|---|---|
 | Mood | A quiet instrument panel | A warm desk | A tiled workbench |
-| Body / rows | 13/20 · 28 (lists 36) | 14/21 · 32 (lists 40) | 12.5/18 · 24 (lists 30) |
-| List rows that fit in an 800 px window | 19 | 17 | 22 |
-| Radius | 4 · 6 · 8 · 12 | 5 · 8 · 10 · 14 | 3 · 4 · 5 · 8 |
-| Accent | Glacier teal `#0E7680` / `#3AB3BC` | Ink blue `#3552B0` / `#9CB0F0` | Ember `#B8501A` / `#FF8A4C` |
-| Elevation | Panels inset on a tinted window, hairline shadows | Flat panes and warm rules; only popovers float | Flat tiles and 1 px lines; status bar |
-| Pane | Agents strip, then the conversation | Same, roomier | Agent tabs, then the strip and conversation |
-| Cost | Needs three distinct dark surfaces | Fewest rows; closest to today | Reads as an IDE; small type for long replies; phone diverges |
+| Type sizes / body / rows | 12 · 13 · 15, body 13/20, rows 28 (lists 36) | 12 · 14 · 17, body 14/22, rows 32 (lists 40) | 11.5 · 12.5 · 14, body 12.5/18, rows 24 (lists 28) |
+| List rows that fit in an 800 px window | about 20 | about 18 | about 26 |
+| Radius | 6 · 8 · 12, window 16, panel 8 (concentric with its 8 px gutter) | 6 · 8 · 12, window 12, flush panes | 4 · 6 · 8, window 10, flush tiles |
+| Accent (one primary, focus, selection) | Glacier teal `#0E7480` / `#3DB0B9` | Ink blue `#3552B0` / `#9CB0F0` | Ember `#B8501A` / `#FF8A4C` |
+| Elevation | One white panel on a tinted window, one hairline inside it | Flat panes and warm rules; only popovers float | Flat tiles and 1 px lines; status bar |
+| Columns at 1280 | 232 / 584 / 456 | 240 / 560 / 480 | 208 / 632 / 440 |
+| Agents | Sidebar list | Sidebar list | Tabs in the pane (the sidebar drops its list) |
+| Cost | Needs a distinct dark surface step | Fewest rows; long titles truncate; closest to today | Reads as an IDE; small type for long replies; phone diverges |
 
-**Why A.** It is the densest direction that still reads well in a long conversation. Inset panels on a tinted window are how current macOS and Windows 11 apps look, so it feels native in Electron without fake chrome. Teal is far from both today's blue and the state colours (amber means it needs you, green means it landed, red means it failed), so "working" never reads as "warning". It also borrows C's monospace ids and the idea that agent status lives in the pane.
+**Why A.** It has the clearest hierarchy of the three: one panel, one filled card, one accent fill, so the eye lands on the question first. It is the densest direction that still reads well in a long conversation: the thread is set to about 62 characters a line. A panel inset on a tinted window is how current macOS and Windows 11 apps are built, so it feels native in Electron without fake chrome. Teal sits far from the state colours (amber means it needs you, green that it landed, red that it failed), and it appears only on the action you're asked to take.
 
-All three keep Far Cooler's own identity: its own name, app icon, accent and icon set (16 px line icons drawn for this report, `src/icons.svg`). Their layouts are built from Far Cooler's own objects: runner, workspace, agents, tickets, landings. No logos, names, brand colours, icons or copy come from Linear or Zed, and no screen is laid out after one of theirs.
+All three keep Far Cooler's own identity: its own name, accent and content (its real tickets, runner and agents). Icons are a subset of Lucide (ISC licence), an open set not tied to any product, inlined so the pages make no fetch. No logos, names, brand colours, icons or copy come from Linear or Zed, and no screen is laid out after one of theirs.
 
 ## 3 · Recommended tokens and components
 
@@ -81,33 +85,32 @@ All three keep Far Cooler's own identity: its own name, app icon, accent and ico
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg-app` | `#ECEEF1` | `#0C0E11` | Window, title bar, sidebar |
-| `--bg-panel` | `#FFFFFF` | `#15181C` | Page and orchestrator panels |
-| `--bg-raised` | `#FFFFFF` | `#1B1F24` | Cards, buttons, popovers, dialogs |
-| `--bg-inset` | `#F5F6F8` | `#111418` | Wells: agents strip, search field, segmented track, keys |
-| `--bg-hover` / `--bg-selected` | ink 5.5% / 8.5% | white 6% / 9.5% | Translucent, so they work on any surface |
-| `--border` / `--border-strong` | `#E2E5E9` / `#CDD1D7` | `#23282E` / `#323840` | Dividers / popovers and outlined buttons |
-| `--control-edge` | `#8A919C` | `#646C78` | Field edges, 3:1 against the panel |
-| `--text` / `--text-muted` / `--text-faint` | `#15181D` / `#535A66` / `#646B77` | `#E4E7EB` / `#A0A7B2` / `#828995` | 17.8 / 7.0 / 5.4 : 1 on the panel in light |
-| `--accent` / `--accent-hover` / `--accent-text` / `--accent-soft` / `--on-accent` | `#0E7680` / `#0A6169` / `#0B6B74` / `#E0F0F1` / `#FFF` | `#3AB3BC` / `#5CC6CE` / `#5CC6CE` / teal 14% / `#04282B` | Primary action, working, current item, links |
-| `--ok` / `-text` / `-soft` | `#1F8A55` / `#16703F` / `#E1F2E8` | `#3DBE7C` / `#62D497` / green 13% | Landed, passed |
-| `--warn` / `-text` / `-soft` / `-edge` | `#C27A0E` / `#8A5000` / `#FBEED8` / `#EBD1A4` | `#E2A33E` / `#EDB55A` / amber 14% / 35% | Needs you, questions |
-| `--danger` | `#C4372C` | `#F0786B` | Failed, destructive |
-| `--focus` | `= accent` | `= accent-text` | 2 px ring, 1 px offset |
-| `--shadow-1/2/3` | hairline / popover / dialog | darker, plus a 3–4% white edge | Elevation |
-| `--font-ui` | system UI: SF Pro, Segoe UI Variable, Roboto | | Native text in Electron |
-| `--font-mono` | ui-monospace, SF Mono, Cascadia Mono, Menlo | | Ids, branches, diffs |
-| `--fs-xs/sm/body/lg/title` | 11 / 12 / 13 / 15 / 20 px; `--fs-mono` 12; `--lh-body` 20 | | Type scale |
-| `--w-regular/medium/strong` | 400 / 500 / 600 | | No 700 except the workspace mark |
+| `--bg-app` | `#EDEFF2` | `#0E1012` | Window and sidebar |
+| `--bg-panel` | `#FFFFFF` | `#16181B` | The one panel: page and orchestrator |
+| `--bg-card` | `#F4F5F7` | `#1D2024` | Filled cards in the thread (the question), the composer, the user's bubble family |
+| `--bg-raised` | `#FFFFFF` | `#1F2226` | Popovers, the palette, dialogs, toasts |
+| `--bg-hover` / `--bg-selected` / `--bg-pressed` | ink 4.5% / 7% / 10% | white 5% / 8% / 11% | Translucent, so they work on any surface; selected is also the secondary button fill |
+| `--border` / `--border-strong` | `#E5E7EB` / `#D3D7DC` | `#24272B` / `#30343A` | The pane hairline, separators / the window edge |
+| `--control-edge` | `#8A919C` | `#646C78` | Form field edges, 3:1 against the panel |
+| `--text` / `--text-muted` / `--text-faint` | `#15181C` / `#545B65` / `#656C76` | `#E5E7EA` / `#A2A8B0` / `#868C95` | Faint is at least 4.6:1 on every surface it sits on |
+| `--accent` / `--accent-hover` / `--accent-soft` / `--on-accent` | `#0E7480` / `#0A5F69` / teal 16% / `#FFF` | `#3DB0B9` / `#5AC2CA` / teal 24% / `#04282B` | The one primary action; text selection |
+| `--focus` | `#0E7480` | `#5AC2CA` | 2 px ring, 2 px offset |
+| `--ok` / `--warn` / `--danger` (+ `-text`) | `#23895A` / `#C47D12` / `#C93A2F` | `#3DBE7C` / `#E0A23F` / `#EE7A6D` | Status glyphs only: landed, needs you, failed |
+| `--panel-edge`, `--shadow-1/2/3` | hairline / menus / palette and dialogs | 4% white ring / darker | Only floating things get a real shadow |
+| `--font-ui` / `--font-mono` | system UI (SF Pro, Segoe UI Variable, Roboto) / ui-monospace, SF Mono, Cascadia Mono | | Native text in Electron; mono only for ids |
+| `--fs-sm/body/lg`, `--fs-mono`, `--lh-body` | 12 / 13 / 15 px; mono 12; line 20 | | Three sizes |
+| `--w-regular/strong` | 400 / 600 | | Two weights: 600 only for headings and names |
+| `--head-tracking` | −0.01em | | On 15 px titles |
 | `--sp-1…8` | 4 / 8 / 12 / 16 / 20 / 24 / 32 px | | Spacing |
-| `--r-sm/md/lg/xl/pill` | 4 / 6 / 8 / 12 / 999 px | | Radius |
-| `--row-h` / `--row-h-list` / `--control-h` / `--control-h-sm` | 28 / 36 / 28 / 24 px (44 px targets at phone width) | | Density |
-| `--titlebar-h` / `--page-head-h` / `--sidebar-w` / `--orch-w` | 40 / 44 / 224 / 400 px | | Layout |
-| `--dur-1/2/3`, `--ease-out` | 90 / 150 / 220 ms, `cubic-bezier(.2,.8,.2,1)` | | Motion; all off under reduced motion except state changes |
+| `--r-sm/md/lg/xl`, `--row-r`, `--panel-radius`, `--win-radius` | 4 / 6 / 8 / 12, rows 6, panel 8, window 16 | | Nested radii: inner = outer − inset |
+| `--row-h` / `--row-h-list` / `--control-h` | 28 / 36 / 28 px (40–44 px targets at phone width) | | Density |
+| `--page-head-h` / `--sidebar-w` / `--orch-w` / `--frame-gap` | 48 / 232 / 456 / 8 px | | Layout |
+| `--page-pad` / `--list-inset` / `--thread-pad` / `--thread-gap` / `--composer-inset` / `--id-w` | 24 / 8 / 24 / 20 / 12 / 56 px | | Edges that keep the 4 px grid (critique.md §13) |
+| `--dur-1/2/3`, `--ease-out` | 90 / 150 / 220 ms, `cubic-bezier(.2,.8,.2,1)` | | Motion; nothing moves on its own; all off under reduced motion |
 
 **Contrast.** Every text pair is at least 4.5:1 in both themes, and the focus ring and field edges are at least 3:1. Computed for all three directions; the pairs `scripts/contrast.mjs` checks today keep their roles.
 
-**Migration from today's names.** `--canvas → --bg-app`, `--surface → --bg-panel`, `--rail → --bg-app`, `--muted → --text-muted`, `--rule → --border`, `--control-edge` stays, `--selected → --bg-selected`, `--selected-text → --text`, `--good → --ok-text`, `--good-bg → --ok-soft`, `--attention → --warn-text`, `--attention-bg → --warn-soft`, `--radius-small/control/panel → --r-sm/md/lg`, `--s1…s12 → --sp-*`, `--type-* → --fs-*`. The terminal stays dark in both themes (`--terminal*` unchanged). The old alias block (`--bg`, `--card`, `--chip`, …) keeps working until the views that read it are rewritten. Every other screen is restyled only through this mapping, as the constraint asks.
+**Migration from today's names.** (v2 drops `--bg-inset`, `--w-medium`, `--fs-xs` and `--fs-title`, and adds `--bg-card`.) `--canvas → --bg-app`, `--surface → --bg-panel`, `--rail → --bg-app`, `--muted → --text-muted`, `--rule → --border`, `--control-edge` stays, `--selected → --bg-selected`, `--selected-text → --text`, `--good → --ok-text`, `--good-bg → --ok-soft`, `--attention → --warn-text`, `--attention-bg → --warn-soft`, `--radius-small/control/panel → --r-sm/md/lg`, `--s1…s12 → --sp-*`, `--type-* → --fs-*`. The terminal stays dark in both themes (`--terminal*` unchanged). The old alias block (`--bg`, `--card`, `--chip`, …) keeps working until the views that read it are rewritten. Every other screen is restyled only through this mapping, as the constraint asks.
 
 ### Components
 
@@ -115,17 +118,18 @@ Drawn with their states in [components.html](components.html):
 
 | Component | Rules |
 |---|---|
-| **Button** | Primary (one per view), secondary (default), ghost (toolbars, cards), icon. 28 px, 24 px small. Shows its key. Busy keeps its width. Disabled is 50% with no hover. |
-| **Input** | Label above, hint or error below (the error names the fix). 28 px, `--control-edge` border, accent ring on focus. Select uses the same box. |
-| **Menu** | Opens on click or Enter/Space, never on hover. 30 px items, shortcut right-aligned, checked items with a tick, destructive items last after a separator. Type-ahead. |
-| **List row** | 36 px: id (mono, faint), title, badge, agent, age. Hover is `--bg-hover`. Keyboard focus is `--bg-selected` plus a 2 px accent edge, and it stays put when the pointer moves. |
-| **Tabs** | Segmented for 2–4 views of one thing (Chat/Terminal, Active/Backlog/Landed). Underlined for peers (agents). Arrows move inside the strip. |
+| **Button** | Primary (one per screen, the only accent fill), secondary (a quiet translucent fill, no border or shadow), ghost (heads and toolbars), icon. 28 px. Shortcuts in the tooltip, never on the button. Busy keeps its width. Disabled is 45%. |
+| **Input** | Label above, hint or error below (the error names the fix). 28 px, `--control-edge` border, focus ring. Select uses the same box. The composer is a filled well instead. |
+| **Menu** | Opens on click or Enter, never on hover. 28 px items, radius concentric with the menu, shortcut right-aligned as faint text, destructive items last after a separator. Type-ahead. |
+| **List row** | 36 px: status glyph, id (mono, faint), title, age (tabular). The glyph is the only state. Hover is `--bg-hover`; the current row is `--bg-selected` and stays put when the pointer moves. |
+| **Tabs** | Text tabs for 2–4 views of one thing (Active / Backlog / Done): the current one is a fill. Console's agent tabs join the surface below. |
 | **Dialog** | 480 px, one primary at the bottom right, ⌘↵ submits, Esc and the scrim close it. Focus goes to the first field and returns to the opener. |
-| **Toast** | Bottom right of the page panel, one at a time. Success leaves after 5 s unless hovered. Errors stay and carry their fix. |
-| **Command palette** | 560 px, fuzzy over commands, tickets, agents and workspaces. Needs-you items rank first. Recent commands show before typing. |
-| **Sidebar item** | 28 px: icon or status dot, label, count or key hint (the hint shows on hover and when the sidebar has focus). Collapsed shows icons and dots, with the label as a tooltip. |
-| **Status badge** | Working (teal, the dot breathes), Needs you (amber), Landed (green), Queued (outline), Failed (red), Offline (faint outline). Always a word as well as a colour. |
-| **Empty state** | Says what will appear and offers the one action that fills it, with its key. Loading uses skeleton rows for lists and a quiet "Connecting…" line in the pane; no full-page spinners. |
+| **Toast** | Only for what isn't on screen (a lost runner, a failed action). One at a time; errors stay and carry their fix. Landings don't toast: they're in the thread. |
+| **Command palette** | 560 px, fuzzy over commands, tickets, agents and workspaces. Needs-you items rank first. Shows each command's shortcut: this is where keys are taught. |
+| **Sidebar item** | 28 px: icon or status glyph, label, optional faint count. Current is a neutral fill. Collapsed shows icons and glyphs, with the label as a tooltip. |
+| **Status glyph** | Replaces v1's status badge and dots. Up next (ring), building (ring filling with progress), needs you (amber ring with a centre), landed (green disc and tick), failed (red disc and cross). Shape first, colour second; the word is in the tooltip. Nothing pulses. |
+| **Tooltip** | After 500 ms of hover, or at once on keyboard focus. Name, then keys in faint text. |
+| **Empty state** | Says what will appear and offers the one action that fills it. Loading uses static skeleton rows for lists and one faint "Connecting…" line in the pane; no spinners, no shimmer. |
 
 ## 4 · Interaction design
 
@@ -155,22 +159,22 @@ Drawn with their states in [components.html](components.html):
 
 Today's rebinding stays: the core's bindings table holds both layers, and the palette shows the current key next to each command.
 
-**Focus order.** Title bar (sidebar toggle, workspace switcher, search, pane toggle) → sidebar (one tab stop; arrows move inside it) → page head (filters, then actions) → page content (one tab stop for a list; J/K inside) → orchestrator pane (agent tabs, the Chat/Terminal switch, the thread as one stop with arrows between cards, then the composer). F6 and ⇧F6 cycle the four regions (title bar, sidebar, page, pane), as native apps do. A skip link to the page is the first stop. On load, focus starts in the page. When a dialog closes, focus goes back to the control that opened it.
+**Focus order.** Sidebar (sidebar toggle, workspace switcher, then the items as one tab stop; arrows move inside it) → page head (filters, then actions) → page content (one tab stop for a list; J/K inside) → orchestrator pane (pane toggle, or Console's agent tabs; the thread as one stop with arrows between cards; then the composer). F6 and ⇧F6 cycle the three regions (sidebar, page, pane), as native apps do. A skip link to the page is the first stop. On load, focus starts in the page. When a dialog closes, focus goes back to the control that opened it.
 
 ### Hover and focus
 
-- Hover changes only the background (`--bg-hover`) or a border, over 90 ms. It never shows a control that the keyboard can't reach, and never one that is the only way to act. Key hints in the sidebar show on hover *and* while the sidebar has focus.
-- Focus is a 2 px `--focus` ring with a 1 px offset, and only for `:focus-visible`. List focus is the selected fill plus the accent edge, so it shows without a ring. Clicking a row does not draw a ring.
-- Pressed is `--bg-selected`. There is no scale or translate on press, which keeps it native-feeling.
+- Hover changes only the background (`--bg-hover`) or a border, over 90 ms. It never shows a control that the keyboard can't reach, and never one that is the only way to act. Shortcuts are never drawn inline: they are in each control's tooltip (shown on hover after 500 ms and at once on keyboard focus) and in the palette.
+- Focus is a 2 px `--focus` ring with a 2 px offset, and only for `:focus-visible`. List focus is the selected fill, so it shows without a ring and moves no content. Clicking a row does not draw a ring.
+- Pressed is `--bg-pressed`. There is no scale or translate on press, which keeps it native-feeling.
 
 ### Loading and empty
 
 | Place | Loading | Empty |
 |---|---|---|
 | App start | The window frame and sidebar draw at once; the page shows skeleton rows; the pane says "Connecting to studio… direct" | — |
-| Lists (Board, Needs you) | Skeleton rows at real row height, never a spinner | One line on what appears here, and the one action with its key ("Nothing needs you · Ask the orchestrator ⌘J") |
-| Orchestrator pane | The typing dots under the last message; the agents strip keeps the last known state, dimmed while stale | First run: three suggested asks ("Plan this week", "Start the next ticket", "What landed today?") |
-| Lost runner | The status dot in the title bar turns amber, an error toast with **Retry now** appears, and the page stays readable (marked stale) | — |
+| Lists (Board, Needs you) | Skeleton rows at real row height, never a spinner | One line on what appears here, and the one action that fills it ("Nothing needs you · Ask the orchestrator") |
+| Orchestrator pane | One faint line at the end of the thread saying what it is doing ("Reading the gate log for ov-1731…"); sidebar glyphs keep the last known state, dimmed while stale | First run: three suggested asks ("Plan this week", "Start the next ticket", "What landed today?") |
+| Lost runner | The runner row in the sidebar foot (C: the status bar) turns amber, an error toast with **Retry now** appears, and the page stays readable (marked stale) | — |
 
 ### Happy paths, step counts before and after
 
@@ -178,20 +182,20 @@ A *step* is one click, one key chord or one submitted message. Each count starts
 
 | Flow | Before | After (mouse) | After (keys) | What changes |
 |---|---|---|---|---|
-| **Open a workspace** | **3**: open the workspace picker, choose, then pick a terminal in the sidebar to see work (switching runner also reloads the page) | **2**: the title bar switcher, then choose | **2**: ⌘O, type and ↵ | The switcher lives in the title bar, so it is in the same place on every page. The last workspace reopens on launch (0 steps). No reloads. |
+| **Open a workspace** | **3**: open the workspace picker, choose, then pick a terminal in the sidebar to see work (switching runner also reloads the page) | **2**: the workspace switcher at the top of the sidebar, then choose | **2**: ⌘O, type and ↵ | The switcher sits at the top of the sidebar, so it is in the same place on every page. The last workspace reopens on launch (0 steps). No reloads. |
 | **Talk to the orchestrator** | **4**: Orchestrator (opens the split), switch to Chat if Raw Terminal shows, click the message box, send | **2**: click the composer, send | **2**: ⌘J, type and ↵ | The pane is always there at 1100 px and wider, and opens in Chat. |
-| **See what agents are doing** | **3+**: go to Plan, scroll to Agents, then open each agent's terminal from the sidebar to see its state (+1 per agent) | **0**: the agents strip and the sidebar dots are always visible; **1** to open an agent | **1**: ⌘2… for an agent's tab | Status moves to where you already look. |
-| **Answer a question** | **3**: notice the footer count, go to Needs You, click an answer; **+2** to read Details and come back | **1**: click the answer in the question card in the pane | **2**: ⌘K, "ans" and ↵ (or J/K to the card, then 1) | Questions arrive in the conversation that caused them, with numbered answers. Needs you stays as the list of all of them. |
-| **See a landing** | **4**: Board, scroll the lanes to Done, open the ticket, open the review | **1**: "View changes" on the landing card or the toast | **1**: E on the focused landing card | Landings post to the pane and show a toast. |
+| **See what agents are doing** | **3+**: go to Plan, scroll to Agents, then open each agent's terminal from the sidebar to see its state (+1 per agent) | **0**: the sidebar's agent glyphs (C: the pane's tabs) are always visible; **1** to open an agent | **1**: ⌘2… for an agent's tab | Status moves to where you already look. |
+| **Answer a question** | **3**: notice the footer count, go to Needs You, click an answer; **+2** to read Details and come back | **1**: click the answer in the question card in the pane | **2**: ⌘K, "ans" and ↵ (or J/K to the card, then 1) | Questions arrive in the conversation that caused them, with answer buttons; the recommended one is the screen's primary. Needs you stays as the list of all of them. |
+| **See a landing** | **4**: Board, scroll the lanes to Done, open the ticket, open the review | **1**: the landing line in the thread, which opens its changes | **1**: E on the focused landing line | Landings post to the pane. No toast: it would repeat the thread. |
 
 Total for the five: **17+ before → 6 by mouse, 8 by keys**, with no page reloads.
 
 ## 5 · Desktop-native notes for an Electron shell
 
-- **Title bar.** Use `titleBarStyle: 'hiddenInset'` on macOS (traffic lights over our 40 px bar, with 76 px left padding reserved) and `titleBarOverlay` on Windows and Linux (native caption buttons on the right, coloured from `--bg-app`, with the overlay height set to `--titlebar-h`). The bar is `-webkit-app-region: drag`. Every control in it (switcher, search, toggles, runner chip) is `no-drag`, and double-clicking the empty bar zooms, as in other native apps. On the web the same bar is a plain header. The mockups already reserve the traffic-light space.
+- **Title bar.** Use `titleBarStyle: 'hiddenInset'` on macOS (traffic lights at the top of the sidebar, centred on the 48 px column heads, with 76 px reserved) and `titleBarOverlay` on Windows and Linux (native caption buttons on the right, coloured from `--bg-app`, with the overlay height set to `--page-head-h` plus `--frame-gap`). The sidebar's top row and each column head are `-webkit-app-region: drag`. Every control in them (toggles, filters, buttons) is `no-drag`, and double-clicking an empty head zooms, as in other native apps. On the web the same heads are plain headers. The mockups already reserve the traffic-light space.
 - **Window and vibrancy.** The tinted `--bg-app` stands in for the window material. Optionally `vibrancy: 'sidebar'` on macOS and `backgroundMaterial: 'mica'` on Windows 11, with `--bg-app` made transparent in the desktop build only. `backgroundColor` is set to `--bg-app` so there is no white flash on open. Remember the window's size and position.
 - **Scrolling.** Each region scrolls on its own (sidebar, list, thread); the window never scrolls. Use `overscroll-behavior: contain` on each, so nothing rubber-bands the whole page. Thin overlay scrollbars that show only while scrolling. The thread stays pinned to the bottom unless you scroll up, and then a "Latest ↓" pill appears (today's Latest button, restyled). Avoid `scroll-behavior: smooth` for keyboard moves, so J/K feel instant.
-- **Selection.** Chrome is `user-select: none`: title bar, sidebar, headers, buttons, badges, tabs. Content stays selectable: messages, ticket text, ids, diffs, terminal. Today nothing sets `user-select` except one command block, so labels like "Needs You (2)" select on drag. The I-beam shows only over selectable text; chrome keeps the default arrow cursor, as native apps do, so there are no pointer hands on sidebar rows.
+- **Selection.** Chrome is `user-select: none`: sidebar, headers, buttons, glyphs, tabs. Content stays selectable: messages, ticket text, ids, diffs, terminal. Today nothing sets `user-select` except one command block, so labels like "Needs You (2)" select on drag. The I-beam shows only over selectable text; chrome keeps the default arrow cursor, as native apps do, so there are no pointer hands on sidebar rows.
 - **No web-only affordances.**
   - No hover-only controls (none ship today; keep it that way).
   - No underline-on-hover links in chrome (3 rules today: `.need-link`, `.plan-count-link`, board cards).
@@ -206,9 +210,9 @@ Total for the five: **17+ before → 6 by mouse, 8 by keys**, with no page reloa
 
 ## 6 · Layout rules for the shell
 
-- **1100 px and wider:** title bar / sidebar (224) | page | orchestrator (400, resizable 320–560, remembered).
-- **760–1099 px:** sidebar collapses to icons (48). The orchestrator becomes an overlay sheet from the right, opened with ⌘J or the title bar toggle; the page keeps its width.
-- **Under 760 px (phone):** the orchestrator is the home screen, as in the phone mock. A bottom bar holds Needs you / Board / Orchestrator / Agents. The workspace switcher and search sit in the top bar. Targets are 44 px. Today's 300 px header becomes a 52 px top bar and a 64 px bottom bar.
+- **1100 px and wider:** sidebar (232) | one panel: page | orchestrator (456, sized to a 60–70 ch thread; resizable 360–560, remembered). Extra width goes to the page.
+- **760–1099 px:** sidebar collapses to icons (48). The orchestrator becomes an overlay sheet from the right, opened with ⌘J or the pane toggle; the page keeps its width.
+- **Under 760 px (phone):** the orchestrator is the home screen, as in the phone mock. A bottom bar holds Needs you / Board / Orchestrator / Terminals. The workspace switcher and search sit in the top bar. Targets are 44 px. Today's 300 px header becomes a 52 px top bar and a 64 px bottom bar.
 
 ## 7 · Build plan
 
@@ -216,27 +220,26 @@ Each ticket lands on its own and leaves every screen working. Only the design sy
 
 1. **Tokens and components** (`services/web/src/client`)
    - Replace `tokens.css` with this report's `tokens.css`, keeping the alias block mapped (section 3), and update `scripts/contrast.mjs` pairs to the new names.
-   - Add the components as React + Base UI parts with our CSS: `Button`, `IconButton`, `Field`/`Select`, `Menu`, `ListRow`, `Tabs`/`Segmented`, `Dialog`, `Toast`, `CommandPalette` (empty, wired to the existing commands list), `SidebarItem`, `StatusBadge`/`Dot`, `EmptyState`, `Skeleton`. Add the icon sprite from `src/icons.svg`.
+   - Add the components as React + Base UI parts with our CSS: `Button`, `IconButton`, `Field`/`Select`, `Menu`, `ListRow`, `Tabs`, `Dialog`, `Toast`, `CommandPalette` (empty, wired to the existing commands list), `SidebarItem`, `StatusGlyph`, `Tooltip`, `EmptyState`, `Skeleton`. Icons from `lucide-static` (ISC), the subset in `src/icons.svg`.
    - Done when `shell-check.mjs` passes in both themes at 320, 768 and 1280 px, contrast passes, and the bundle stays within the asset gate.
 2. **Layout shell**
-   - Title bar (workspace switcher, search trigger, runner chip, pane toggle, drag region).
-   - Sidebar: views, agents with status dots, tools, account in the footer; one tab stop.
-   - Page head at 44 px, with one primary.
+   - Sidebar: traffic-light row and drag region, workspace switcher, Search (opens the palette), views, agents with status glyphs, the runner in the footer; one tab stop.
+   - One panel for the page and the pane; page head at 48 px with no more than one primary on screen.
    - The three breakpoints from section 6, and a resizable pane.
    - The keyboard map from section 4: the palette at ⌘K with Alt+Shift+K kept, G-sequences, J/K lists, F6 regions, `?` help. The new bindings go in the core's `workspace_layout.rs` table so they stay rebindable.
    - Remove the in-session page reloads.
    - Done when the browser checks cover focus order, the palette, and each breakpoint in both themes; the old screens still mount through `LegacyView`; and the step counts for "Open a workspace" match section 4.
 3. **Orchestrator pane**
-   - Pane header with the agent tabs and the Chat/Terminal switch.
-   - Agents strip from the runner's workflow read (who, what, ticket, age).
-   - Thread with three new cards made by the core: agent progress, a question with numbered answers, and a landing with "View changes".
-   - Composer with @ticket mentions and attachments; toasts for landings; the empty and connecting states.
+   - Pane head with the title and the pane toggle.
+   - Thread anchored to the newest message, with two new items made by the core: a question with answer buttons (the recommended one primary), and a landing line with its commit, line and check counts. Agent progress shows as the run glyph, not a card.
+   - Composer with @ticket mentions and attachments; the empty and connecting states. No toasts for anything already in the thread.
    - Done when the five flows in section 4 run at the "after" step counts in a browser check, and the core tests cover the card models.
 4. **Desktop shell (follow-up, after 1–3):** Electron wrapper with the title bar, menu, window state, updater and link handling from section 5. This is separate from the refresh; listed so nothing in 1–3 blocks it.
 
 ## Decisions taken without asking
 
 - **The directions are HTML mockups, not screenshots of the running app,** per the owner's change on this ticket. The audit uses the existing ov-1510 captures instead of new ones. They are ten days old, and I checked the shell's structure and the stylesheets they show against today's code.
+- **v2 keeps the owner's three directions and the recommendation,** and redoes A in full. B and C get the shared fixes plus their own (critique.md). Lucide was chosen as the open-licence icon set because it is ISC licensed, has the 2 px round-stroke style the tokens assume, and is not tied to any product's brand.
 - **A is recommended** for the reasons in section 2. If the owner picks B or C, only `tokens.css` values and two layout rules change; the plan stands.
 - **System fonts, not a bundled typeface,** because the brief asks for a native feel in Electron and the CSP stays simple. If the owner wants one face on every OS, a bundled open-licence variable face is a drop-in change to `--font-ui`.
 - **Ctrl+K, Ctrl+J and Ctrl+O are not taken inside terminals.** The Alt+Shift layer stays as the way out of a terminal, as it is today.

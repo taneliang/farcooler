@@ -167,8 +167,8 @@ time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tab
 .win.phone .composer { padding: 0 8px 8px; }
 .win.phone .composer textarea { padding-left: 8px; padding-right: 8px; }
 .win.phone .composer-bar { padding-left: 2px; }
-.win.phone .thread > :nth-child(-n+3) { display: none; }
-.win.phone .thread > :nth-child(4) { margin-top: auto; }
+.win.phone .thread > :nth-child(-n+2) { display: none; }
+.win.phone .thread > :nth-child(3) { margin-top: auto; }
 .win.phone .btn { height: 40px; }
 .win.phone .phonebar { order: 2; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px 8px 28px; border-top: 1px solid var(--border); background: var(--bg-app); flex: none; }
 .phonebar a { position: relative; display: grid; justify-items: center; gap: 2px; padding: 6px 0; color: var(--text-faint); font-size: var(--fs-sm); }
