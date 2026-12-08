@@ -103,14 +103,29 @@ export function rows(n = 10_000, seed = 1500) {
   return out
 }
 
-const STATUS_RANK = { needs_decision: 0, in_progress: 1, in_review: 2, todo: 3, backlog: 4, done: 5, cancelled: 6 }
+// What the shared core will send as the Board's groups (ov-1751's layout;
+// ov-1742 adds the real projection to crates/client): the harness stands in
+// for it, so the words here are the fixture's, not the client's.
+const GROUPS = [
+  { id: 'needs', title: 'Needs you', tab: 'active', tabTitle: 'Active', statuses: ['needs_decision'] },
+  { id: 'progress', title: 'In progress', tab: 'active', tabTitle: 'Active', statuses: ['in_progress', 'in_review'] },
+  { id: 'next', title: 'Up next', tab: 'active', tabTitle: 'Active', statuses: ['todo'] },
+  { id: 'backlog', title: 'Backlog', tab: 'backlog', tabTitle: 'Backlog', statuses: ['backlog'] },
+  { id: 'done', title: 'Done', tab: 'done', tabTitle: 'Done', statuses: ['done', 'cancelled'] },
+]
+
+/// The Board's groups as Glacier's group entities.
+export function groups() {
+  return GROUPS.map(({ statuses, ...group }, order) => ({ ...group, v: 1, order }))
+}
 
 /// The board as Glacier's ticket entities: the summary only.
 export function tickets(boardJson) {
-  return boardJson.tasks.map((task, rank) => ({
+  const groupOf = new Map(GROUPS.flatMap(group => group.statuses.map(status => [status, group.id])))
+  return boardJson.tasks.filter(task => groupOf.has(task.status)).map((task, rank) => ({
     id: task.id, v: task.resource_version * 1e13 + task.updated_at, key: task.key, title: task.title,
-    status: task.status, since: task.status_since, rank,
-  })).filter(t => t.status in STATUS_RANK)
+    group: groupOf.get(task.status), since: task.status_since, rank,
+  }))
 }
 
 /// A thread's rows as Glacier's row entities.

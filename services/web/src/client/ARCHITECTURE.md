@@ -1,0 +1,197 @@
+# The web client's architecture
+
+This is how the Glacier client is built (ov-1754). It covers the layers and what each may import, the one rendering model, where each kind of state lives, how writes roll back, the lists, the performance budget, what each key screen fetches, and how the old screens move over. The measurements behind every choice are in `.claude/agent/reports/ov-1754/README.md`.
+
+Today the client is written in two styles. One is a small React shell (`shell/`). The other is about 80 imperative DOM modules. Their state lives in module-level variables: 68 bindings, 32 of them in `app.ts`. Each screen polls on its own timer, 8 `setInterval`s in all. On the ov board (1,761 tickets) the Board reads 1.95 MB every 5 s and redraws all 1,761 rows. Plan reads 562 KB every 1.5 s. Every new screen is written the way this document describes. `scripts/glacier-lint.mjs` enforces the rules that a parser can check.
+
+## Layers
+
+All the code is in `glacier/`. Each directory there is one layer. A module may import only from the layers its row allows.
+
+| Layer | What it holds | Values from | Types also from | Packages |
+|---|---|---|---|---|
+| `protocol/` | The messages (`messages.ts`: entities, topics, snapshot, delta, reset, page). `Transport`, the one seam to a runner. `MemoryRunner`, used by tests and the budget check. `PollingTransport`, the bridge for runners that don't push yet | — | — | — |
+| `store/` | `Store`: entities normalized by kind and id, UI state, each topic's sync state, and optimistic layers | protocol | — | — |
+| `sync/` | `Sync`, the subscription layer, and `Actions`, the writes and their optimistic patches. The only code that talks to a `Transport`, and the only code with a timer | protocol, store | — | — |
+| `select/` | `useSelector`, `useTopic`, `GlacierContext`, and the selectors themselves (pure functions of `State`) | protocol, store | — | react |
+| `route/` | URL state: `parseRoute` and `routeUrl` | — | — | — |
+| `components/` | Presentational pieces that know nothing of the store. `VirtualList` and `Extent` | — | — | react |
+| `screens/` | One component per screen or pane. They read through selectors, write through actions, and draw with components | select, components, route | store, protocol, sync | react |
+| `app.tsx` | `mountGlacier`: makes the store, sync and actions for a transport, and renders screens in `GlacierContext` | everything | everything | react, react-dom |
+
+Two more rules:
+
+- The rest of the client may import only `glacier/app.tsx`.
+- Nothing in `glacier/` imports the rest of the client. Anything it needs from there is moved into a layer.
+
+A screen never calls the runner. It never reads `Store` except through a selector. It gets `sync` and `actions` from `useGlacier()`, so it names their types and never imports their code.
+
+## Copy and decisions come from the core
+
+Ruling R-112 holds here as in the rest of the client, and `scripts/shared-core-lint.py` checks it: the web client doesn't map a runner's words to copy or decide what they mean. So entities are view models made by the shared core (`crates/client`, through the wasm module), not the runner's records:
+
+- A ticket names its `group`. The client never switches on a status word.
+- Each `group` entity carries its title, its tab, the tab's name and its order. The Board lays out what it is sent.
+- A screen's title and list label are props, in the core's words.
+- A refused write is stored as `{ action, error }`. The core words the toast.
+
+ov-1742 adds these projections to `crates/client`. Until then, the budget check's fixture stands in for the core (`test/browser/budget-fixture.mjs`, `groups()` and `tickets()`).
+
+## One rendering model
+
+Every new screen is a React function component.
+
+- A component reads with `useSelector(selector, equal)`, which is `useSyncExternalStore` plus a selector step. It renders again only when its selector's result changes by `equal`.
+- A list selector returns ids, compared with `sameItems`. A row component selects its own entity by id and is wrapped in `memo`.
+- So when the runner changes one ticket, the store replaces that ticket's object and keeps every other one. One row renders. The list doesn't render, and neither do the other screens.
+- Every list of rows (Board, Needs you, Plan, Landings, a thread, a ticket's Activity) is a `VirtualList`. No screen puts an unbounded number of rows into the DOM.
+- No component touches the DOM directly, except `VirtualList` for its own scroll position and measurements.
+- The shell's `ShellStore` is the same `useSyncExternalStore` pattern without the selector step. The shell moves onto this store with ov-1742.
+
+## Where state lives
+
+| State | Where | Why there |
+|---|---|---|
+| Server data: tickets, the Board's groups, thread rows, Needs you items, and later landings, plan entries and notes | `store.server`, one collection per kind, keyed by id, each entity with a version `v` | One copy, whichever screens show it. A patch with an older `v` is dropped |
+| Each topic's sync state: opening, live or resyncing; its cursor; where older history starts | `store.topics` | Screens show loading and "load older" from it. The sync layer resumes from it |
+| What is open: the screen, the workspace, the ticket open on top, the Board's tab (by the core's id) | The URL (`route/route.ts`) | A reload, a link and Back all land on the same thing. The store never copies it |
+| The keyboard's row in each list (the J / K "selection") | `store.ui.active[list]` | It survives the list scrolling the row out of the DOM and a screen switch and back |
+| The pane's mode: docked, collapsed, overlay, takeover | `store.ui.pane`. The app layer saves it in `localStorage` as a per-viewer convenience (ov-1742 adds that) | ov-1751: "⌘⇧J, remembered" |
+| Writes the runner refused | `store.ui.refused`, for the one toast | A rollback has to say why |
+| A composer's draft, a menu that is open, a hover | Component state (`useState`) | Nothing else reads it |
+
+Nothing is kept in a module-level variable. The lint fails on a top-level `let` or `var` in `glacier/`. It also fails on a top-level `const` that holds a new object, array, `Map`, `Set` or instance, unless the value is `Object.freeze`d.
+
+## Sync: one subscription layer
+
+A screen says what it reads with `useTopic({ kind: 'board', workspace })`. `Sync`:
+
+- **Opens each topic once**, however many screens read it. When the last reader goes, the topic stays open for `linger` (30 s by default), so switching away and back costs nothing.
+- **Snapshot**: replaces what the topic held. Entities that were only in that topic and are missing from the snapshot are dropped.
+- **Delta**: applied when its `from` is the cursor the layer holds. Otherwise something was lost in between, and the layer opens the topic again from a snapshot.
+- **Reset**: covers a runner restart, `events_missed` and a new projection epoch. The layer reads the topic again.
+- **Batches**: messages that arrive in the same task are applied in one store batch, so subscribers are told once.
+- **History**: `sync.older(topic)` asks for the page before the topic's `more` cursor. Calls made while that page is on its way share it.
+
+Until the runner pushes, `PollingTransport` reads each open topic whole on one shared clock (5 s, and nothing while the page is hidden). It diffs each read against the last one and hands `Sync` a delta. Screens are written against deltas from the start, and the store's work is already in proportion to the change. The bytes are not, and that is what the data plan's runner tickets fix (ov-1762 to ov-1766). Once ov-1762 gives the browser the runner's event stream, a push transport replaces `PollingTransport` and no screen changes.
+
+## Optimistic writes
+
+`Actions` owns every write (`answer`, `approve`, `retry`, and later move and reorder). Each write comes with the smallest patch that will certainly be true afterwards. An answered item leaves Needs you. A retried ticket is marked `pending: 'retry'` until the runner says where it went; the client doesn't guess its new group.
+
+1. `store.optimistic(patch)` adds a layer. What the screens see is the server's state with every pending layer applied in order. The patch shows at once.
+2. Server patches that arrive meanwhile apply under the layers, so a layer never hides a change it didn't make.
+3. When the runner takes the write, `store.settle(token, answer)` drops the layer and applies the runner's answer to the truth, with one notification, so the screen doesn't flicker.
+4. When the runner refuses, or the link drops, `store.rollback(token, why)` drops the layer. The screen shows the truth again, and `ui.refused` records which action failed and the runner's refusal. The toast's sentence is the core's (below).
+
+The tests in `test/glacier-store.test.ts` cover a layer surviving a server patch, rollback, and settle.
+
+## Lists
+
+`components/list/VirtualList.tsx` is the one list. `extent.ts` does its geometry and has no DOM.
+
+- **Fixed rows**: Board, Needs you, Plan and Landings rows are 36 px on desktop and 48 px on the phone (ov-1751). With a fixed height, positions are arithmetic and nothing is measured.
+- **Measured rows**: thread and Activity rows vary in height. Each is drawn at an estimate and then measured by one `ResizeObserver`. A prefix sum is rebuilt from the first row that changed. A row measured above the view moves the scroll position by the same amount, so the text you are reading doesn't jump. Rows that scroll out are unobserved. Without that, the observer reports them as 0 px and the thread's height collapses; the budget check caught this.
+- **Bottom anchoring**: a thread opens at its newest row. It stays at the bottom while rows arrive, unless you have scrolled up. Older rows paged in at the top (`onNearStart`) keep the view where it was.
+- **Keyboard**: the list is one tab stop (`role="listbox"`). J / K, the arrows, Home, End, Page Up and Page Down move the active row through all rows, drawn or not. The list scrolls to the active row and always draws it, and `aria-activedescendant` names it. Enter opens it.
+- **Overscan**: 400 px above and below the view. That is about 11 fixed rows each way, enough for a flick between two frames.
+
+## The budget
+
+`services/web/test/browser/budget.json` holds the limits. `test/browser/budget-check.mjs` measures them in headless Chrome over a 1,560-ticket board (1,500 Done) and a 10,000-row thread, and fails when one is broken. CI's web-tests job runs it, so the landing gate does too. It takes about 20 s.
+
+| Budget | Limit | Reason |
+|---|---|---|
+| Screen switch to first rows, data held (warm) | ≤ 100 ms | About 100 ms is where a response stops feeling instant (RAIL's "response" target). The data is in the store, so only rendering is left |
+| Screen switch to first rows, cold, excluding the network | ≤ 250 ms | Applying one snapshot and drawing one screen of rows. The network part is limited by bytes instead: a screen's first page is at most 64 KB (data plan) |
+| Frame while scrolling 1,500 rows and a 10,000-row thread: the main thread's CPU per frame | ≤ 8 ms | Half of a 60 Hz frame, which leaves the rest for style, compositing and the OS. This is the gate, because CPU time doesn't change when the machine is busy |
+| The same, by the wall clock: p95 frame, frames dropped | ≤ 25 ms; ≤ 5% | p95 within one vsync of 16.7 ms; at most 1 in 20 frames late. Reported but not gated: on a shared machine at load 20 to 27, identical runs moved from 17 to 32 ms |
+| Long tasks while scrolling | ≤ 1, none over 100 ms | A task over 50 ms is a stutter you can see. One is allowed for a GC or compile; over 100 ms is a hitch every time |
+| Rows in the DOM | ≤ 120 | The view and its overscan at 36 px, with room to spare. It doesn't grow with the list, which is what keeps memory and style cost flat |
+| Update cost: one ticket changes | ≤ 8 ms main-thread CPU, ≤ 12 DOM nodes changed, painted within 33 ms | In proportion to the change: one row's text, not the list. Within two frames of the message |
+| Update cost: a hundred tickets change | ≤ 16 ms CPU | One frame's worth. Off-screen tickets cost a store write and nothing in the DOM |
+| Paging thread history | ≤ 165 ms CPU per 1,000 rows | A 200-row page applies within two frames (33 ms) |
+| A new row while at the bottom | Stays at the bottom | ov-1751: the thread is anchored at the newest line |
+| Bytes per minute while idle | ≤ 2 KB | Nothing changed, so nothing should cross. Heartbeats only. Today it is 0.7 MB/min on any page and 24 MB/min on the Board |
+| Memory | JS heap ≤ 60 MB and ≤ 5,000 DOM nodes with Board and thread open; growth ≤ 5 MB over 30 minutes | Leaves room for xterm, the wasm module and the shell in a tab that stays light. Flat over a working session: the store holds only open topics |
+
+## Data plan per key screen
+
+A **topic** is what a screen keeps open. **First** is what opening the screen reads. **Then** is how updates arrive. **History** is how older entries arrive. Today's bytes were measured on the ov workspace's runner (report, §1).
+
+| Screen | Topic | First | Then | History | Today | Runner change |
+|---|---|---|---|---|---|---|
+| Needs you | `needs` | `needs_you.list` (32 KB, 56 items) | `needs_you_changed`, which already exists and is debounced to 250 ms; then re-read the list. It is ranked as a whole and small | None | Polled every 5 s on every page, with host health and the inventory: 58 KB per 5 s | ov-1762 (the browser hears events) |
+| Board | `board:<ws>` | The summary form of `task.list`: id, key, title, status, since, rank, agent. Under 400 KB for 1,761 tickets, then Done a page at a time | `task_changed` with the board revision; `task.list since=<rev>` | Done and Backlog paged on scroll | `task.list` whole every 5 s: 1.95 MB, which is 23 MB/min | ov-1762, ov-1763 |
+| A ticket | `ticket:<id>` and `thread:<agent terminal>` | The brief; the newest notes; the agent's newest 100 rows (`agent.rows`, already paged) | `task_changed` says brief, status or notes; `agent.rows_follow` (exists) | Notes and rows before a cursor | `task.get`, `terminal.list` and `worktree.list` every 5 s (29 KB), with every note | ov-1762, ov-1766 |
+| Plan | `plan:<ws>` | `plan.get` | `plan_changed` with a revision; `plan.get since=<rev>` | None (Decided for you shows two at a time) | `plan.get` every 1.5 s: 562 KB, which is 22 MB/min | ov-1764 |
+| Landings | `landings:<ws>` | The gate and today's landings (≤ 64 KB) | `landing_changed` carries the landing | Older days before a cursor | No page yet. Parts are in `plan.get` and `workflow.get` | ov-1765 |
+| The orchestrator pane | `thread:<seat>` | Newest 100 rows (86 KB on the ov orchestrator) | `agent.rows_follow`, held open up to 25 s (79 B when nothing changed) | `agent.rows` before the first `ord`, 200 at a time, as you scroll up | The same reads, but every page stays in the DOM: 1,459 nodes for 1,882 rows | None: the runner already pages and follows |
+
+Every topic resumes from its cursor after a reconnect, and reads again on `events_missed`.
+
+## Adding a screen or an entity
+
+**A new entity.** Add its fields to `Entities` in `protocol/messages.ts` and its name to `KINDS` beside it. That is the one place. The store, the sync layer and optimistic writes handle every kind the same way. Then add its selectors in `select/`. If its source is new, add a `Topic` variant and its `topicKey` case in the same file, and give the transports a reader for it.
+
+**A new screen.** Write `screens/<Name>.tsx`. It calls `useTopic` for what it reads, uses `useSelector` with selectors from `select/`, writes through `useGlacier().actions`, and draws its rows with `VirtualList`. If it has its own URL, add its name to `Screen` in `route/route.ts`. It needs no timer, fetch or module state, and the lint rejects all three.
+
+**A new write.** Add a method to `Actions` with its optimistic patch, and a variant to `Write` in `protocol/transport.ts`.
+
+## Chosen against
+
+**State.** Measured with the budget check's `--variant` flag on the 1,560-ticket board and 10,000-row thread (report, §3). All variants used the same list and the same selector functions, so only the state model differed.
+
+| Model | One ticket changes (CPU) | 50 ticket changes + 50 new rows (CPU) | Scrolling (CPU per frame, Board / thread) | Trade-offs |
+|---|---|---|---|---|
+| **Store + selectors (chosen)** | 2.4–2.8 ms | 290–345 ms | 2.7–2.8 / 2.2–2.3 ms | One copy of each entity. A row renders only for its own entity. No dependency: it is the shell's `useSyncExternalStore` pattern plus a selector step |
+| One subscription at the screen's top: a React context, or `useState` holding the store | 2.9–3.7 ms | 351–422 ms (20% more) | 3.5 / 2.6–2.9 ms (25% more) | Simpler to write. Every change renders the screen and every drawn row, including a thread row arriving while the Board is open. The cost grows with what is on screen and with how many screens share the store |
+| Today: imperative modules, module-level state, a timer per screen | 72–85 ms | — | 1.0 ms (the DOM is static; each update rebuilds it) | No framework. Each poll redraws the whole list (14,144 DOM nodes for one changed ticket). State can't be shared or tested without the DOM, and each screen fetches its own copy |
+
+Libraries were judged from what they do, not measured.
+
+- **Zustand**: its `useStore(selector)` is `useSyncExternalStore` with a selector. That is the same runtime as ours, so there is nothing to gain from adding it.
+- **Redux Toolkit**: the same subscription model, plus reducers, actions and Immer (about 13 KB). RTK Query caches by request, not by entity.
+- **TanStack Query**: caches per request and is built around refetching, which is the per-screen polling being removed here. It has no normalized entities, so a ticket shown on Needs you and on the Board would be two copies.
+- **Signals and atoms** (Preact Signals, Jotai): fine-grained, but a second reactive model beside React's.
+
+None beat the comparison above by enough to add a dependency. The ticket asked for exactly that test.
+
+**Lists.** Measured the same way on the Board, with the same selectors:
+
+| List | First row, cold | DOM nodes | One ticket changes (CPU) | Scrolling (CPU per frame) | J / K through every row |
+|---|---|---|---|---|---|
+| **VirtualList (chosen)** | 29 ms | 385 | 2.6 ms | 2.6 ms | Yes, rows not drawn included |
+| Every row in the DOM | 166 ms | 12,118 | 19.1 ms | 4.9 ms | Only through drawn rows: they all are, at that cost |
+| Every row with `content-visibility: auto` | 95 ms | 12,118 | 22.2 ms | 8.5 ms | As above |
+
+`content-visibility` saves the first paint, but not the DOM, the memory, the reconciliation of 1,500 children on each update, or the cost of style recalculation while scrolling. Libraries such as react-window and TanStack Virtual do what `VirtualList` does. Neither anchors a thread at the bottom while keeping the view in place as history pages in at the top, and that is the hard part. The list is about 300 lines with tests and no dependency.
+
+## Migration from the old screens
+
+ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`) holds each old file's count of module-level mutable bindings and `setInterval`s. A count can only go down, so the old client shrinks as screens move and never grows back.
+
+**Replaced by Glacier screens.** The old module is deleted when its Glacier screen ships, and its baseline entry goes with it.
+
+| Old | Replaced by | Ticket |
+|---|---|---|
+| `shell/shell.tsx`, `shell/store.ts`, the sidebar, page head and nav from `app.ts` | Glacier's shell on this store | ov-1742 |
+| The orchestrator side pane, `chat*.ts` as the pane, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Thread.tsx` in the pane | ov-1743 |
+| `needs.ts`, `needs-view.ts`, `needs-present.ts`, Needs You's part of `app.ts` (`NEEDS_POLL_MS`, `fleet`, `drawNeeds`) | Needs you | ov-1755 |
+| `board-screen.ts`, `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`screens/Board.tsx`) | ov-1756 |
+| `detail.ts`, `detail-view.ts`, the ticket half of `board-screen.ts` | A ticket's page (Activity, Terminal, Brief, Changes) | ov-1757 |
+| `work-screen.ts` as the Terminals view, `terminal-writer.ts`'s list of terminals | Agents in the sidebar; each agent's terminal is its ticket's Terminal tab | ov-1760 (with ov-1757) |
+| `plan.ts`, `plan-tab.ts`, `plan-view.ts`, `plan-list.ts`, `plan-column.ts`, `plan-present.ts` | Plan | ov-1758 |
+| The Plan's landing cards, `engine-view.ts`'s landing groups and earlier landings | Landings | ov-1759 |
+| The rest of `engine-view.ts`: capacity, stations, drafts | Plan's Running now; Needs you. Then the Engine sheet goes | ov-1760 (after ov-1755, ov-1758, ov-1759) |
+
+**Moved onto the store later.** These keep their DOM and work as they are, and become store-backed when they are next changed. Until then the lint stops them from adding state.
+
+| Old | Moves how |
+|---|---|
+| `reconnect.ts`, `tunnel.ts`, `runner-dial.ts`, `connect.ts`, `session.ts` (the connection) | Stays outside the store. It produces the `Transport` that `mountGlacier` takes. Connection health becomes one `ui` field that the shell reads |
+| `terminal.ts`, `terminal-writer.ts` (xterm) | Stays imperative inside one component. xterm owns its own DOM. The Terminal tab mounts it in a `useEffect` |
+| `review-screen.ts`, `changes-view.ts` (Changes) | Becomes the ticket's Changes tab and keeps its layout. Its file list moves to `VirtualList` when it is next changed |
+| `workflow.ts`, `workflow-view.ts`, `workflow-session.ts` (Workflow runs) | Moves into the ticket's ⋯ menu as a dialog that reads a `workflow:<ticket>` topic |
+| `account.ts`, `devices.ts`, `saved-copies.ts`, `vault.ts`, `enrolling.ts`, `register-screen.ts`, `add-runner.ts`, `invitations.ts` (dialogs and onboarding) | Rarely open and not on the budget's paths. They become Settings dialogs with component state when they are redesigned. They don't need the store |
+| `app.ts` | Shrinks as each screen above moves. What remains is boot: sign-in, choosing a runner, and `mountGlacier` |

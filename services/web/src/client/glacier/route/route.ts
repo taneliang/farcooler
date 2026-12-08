@@ -10,22 +10,20 @@ export interface Route {
   screen: Screen
   /// The ticket open on top of the screen.
   ticket: string | null
-  /// The Board's tab.
-  tab: 'active' | 'backlog' | 'done'
+  /// The Board's tab, by the core's id; null for its first.
+  tab: string | null
 }
 
 const SCREENS: readonly Screen[] = Object.freeze(['needs', 'board', 'plan', 'landings'] as const)
-const TABS: readonly Route['tab'][] = Object.freeze(['active', 'backlog', 'done'] as const)
 
 export function parseRoute(url: URL): Route {
   const params = url.searchParams
   const screen = params.get('view') as Screen | null
-  const tab = params.get('tab') as Route['tab'] | null
   return {
     workspace: params.get('workspace'),
     screen: screen && SCREENS.includes(screen) ? screen : 'board',
     ticket: params.get('ticket'),
-    tab: tab && TABS.includes(tab) ? tab : 'active',
+    tab: params.get('tab'),
   }
 }
 
@@ -33,13 +31,13 @@ export function parseRoute(url: URL): Route {
 export function routeUrl(base: URL, route: Route): URL {
   const url = new URL(base.href)
   const params = url.searchParams
-  const set = (name: string, value: string | null, fallback?: string) => {
-    if (value === null || value === fallback) params.delete(name)
+  const set = (name: string, value: string | null) => {
+    if (value === null) params.delete(name)
     else params.set(name, value)
   }
   set('workspace', route.workspace)
   set('view', route.screen)
   set('ticket', route.ticket)
-  set('tab', route.tab, 'active')
+  set('tab', route.tab)
   return url
 }

@@ -49,6 +49,7 @@ const boardJson = flag('--board') ? JSON.parse(readFileSync(flag('--board'), 'ut
 const rowsJson = flag('--rows') ? JSON.parse(readFileSync(flag('--rows'), 'utf8')) : make.rows(10_000)
 const fixture = {
   now: Math.max(...boardJson.tasks.map(t => t.status_since ?? 0)),
+  groups: make.groups(),
   tickets: make.tickets(boardJson),
   rows: make.threadRows(rowsJson, 'seat'),
   ...(client === 'today' ? { board: boardJson, agentRows: rowsJson } : {}),

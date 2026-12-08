@@ -27,7 +27,8 @@ export const GlacierContext = createContext<Glacier | null>(null)
 
 export function useGlacier(): Glacier {
   const glacier = useContext(GlacierContext)
-  if (!glacier) throw new Error('A Glacier screen rendered outside GlacierContext')
+  // A programming error, never shown: a screen outside mountGlacier's root.
+  if (!glacier) throw new Error('glacier-context-missing')
   return glacier
 }
 

@@ -18,20 +18,43 @@
 /// Every kind of entity the store holds, and its fields. A new entity is
 /// added here and in `KINDS` and nowhere else (ARCHITECTURE.md, "Adding an
 /// entity").
+///
+/// They are view models, made by the shared core (crates/client, through
+/// the wasm module) from the runner's records, as ruling R-112 has it: the
+/// client never maps a status word to a group or a title, it shows what the
+/// core says. So a ticket names its group, and a group carries its title,
+/// its tab and its place.
 export interface Entities {
   /// A ticket as a row on the Board, Needs you and Plan: the summary, never
-  /// the whole record (intent, acceptance and notes are `brief`'s).
+  /// the whole record (intent, acceptance and notes are the brief's read).
   ticket: {
     id: string
     v: number
     key: string
     title: string
-    status: TicketStatus
-    /// Milliseconds since the epoch.
+    /// The `group` it is drawn under on the Board.
+    group: string
+    /// Milliseconds since the epoch, for its age.
     since: number
-    /// The board's order within its group, lowest first.
+    /// Its place within its group, lowest first, as the core orders it.
     rank: number
     agent?: string
+    /// A write on it is on its way to the runner (set only by an optimistic
+    /// layer): which action, so the row can say so in the core's words.
+    pending?: string
+  }
+  /// One of the Board's groups (ov-1751: Needs you, In progress, Up next,
+  /// Landed today; Backlog and Done as tabs), as the core names and orders
+  /// them.
+  group: {
+    id: string
+    v: number
+    title: string
+    /// The tab it is on, and that tab's name.
+    tab: string
+    tabTitle: string
+    /// Its place among all groups: tabs in the order of their first group.
+    order: number
   }
   /// One row of an agent's thread (the runner's `agent.rows`), by row id.
   row: {
@@ -41,6 +64,7 @@ export interface Entities {
     thread: string
     /// Its place, never renumbered: the history cursor.
     ord: number
+    /// How it is drawn; the words are the core's.
     kind: 'turn' | 'prose' | 'tool' | 'ask' | 'notice'
     text: string
   }
@@ -57,10 +81,7 @@ export interface Entities {
 
 export type Kind = keyof Entities
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'row', 'need'] as const)
-
-export type TicketStatus =
-  | 'needs_decision' | 'in_progress' | 'in_review' | 'todo' | 'backlog' | 'done' | 'cancelled'
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }

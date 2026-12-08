@@ -9,7 +9,7 @@ import { createPortal, flushSync } from 'react-dom'
 
 import { Board, MemoryRunner, mountGlacier, Thread } from '../../src/client/glacier/app'
 import { VirtualList } from '../../src/client/glacier/components/list/VirtualList'
-import { boardLines, groupTitle, ticketOf } from '../../src/client/glacier/select/board'
+import { boardLines, groupOf, ticketOf } from '../../src/client/glacier/select/board'
 import { useGlacier, useSelector, useTopic } from '../../src/client/glacier/select/hooks'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 import { budgetPage, type Fixture } from './budget-page'
@@ -20,7 +20,7 @@ import { budgetPage, type Fixture } from './budget-page'
 /// React context or a top-level useState holding the whole store would.
 const variant = new URL(location.href).searchParams.get('variant') ?? 'selectors'
 
-function ContextBoard(props: { workspace: string; tab: 'active' | 'backlog' | 'done'; age(ms: number): string }): ReactNode {
+function ContextBoard(props: { workspace: string; tab: string; age(ms: number): string }): ReactNode {
   const { store, actions } = useGlacier()
   useTopic({ kind: 'board', workspace: props.workspace })
   const state = useSyncExternalStore(store.subscribe, store.read)
@@ -29,7 +29,7 @@ function ContextBoard(props: { workspace: string; tab: 'active' | 'backlog' | 'd
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = (i: number, active: boolean) => {
     const line = lines[i]
-    if (line.startsWith('head:')) return <div className="g-line g-head-line">{groupTitle(props.tab, line.slice(5))}</div>
+    if (line.startsWith('head:')) return <div className="g-line g-head-line">{groupOf(line.slice(5))(state)?.title}</div>
     const ticket = state.server.ticket.byId.get(line.slice(7))!
     return (
       <div className="g-line" data-active={active} data-ticket={ticket.key}>
@@ -49,16 +49,16 @@ function ContextBoard(props: { workspace: string; tab: 'active' | 'backlog' | 'd
 /// the DOM, plain or with `content-visibility: auto` (the browser skips
 /// rendering off-screen rows but keeps their nodes), with the same
 /// selectors, so only the list differs.
-function AllRowsBoard(props: { workspace: string; tab: 'active' | 'backlog' | 'done'; age(ms: number): string; skip: boolean }): ReactNode {
+function AllRowsBoard(props: { workspace: string; tab: string; age(ms: number): string; skip: boolean }): ReactNode {
   const { store } = useGlacier()
   useTopic({ kind: 'board', workspace: props.workspace })
   const state = useSyncExternalStore(store.subscribe, store.read)
-  const lines = useMemo(() => boardLines(state, props.tab), [state.server.ticket, props.tab])
+  const lines = useMemo(() => boardLines(state, props.tab), [state.server.ticket, state.server.group, props.tab])
   const style = props.skip ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 36px', height: 36 } as const : { height: 36 }
   return (
     <section className="g-screen"><div className="g-body"><div className="v-list" role="listbox" aria-label="Tickets" tabIndex={0}>
       {lines.map(line => line.startsWith('head:')
-        ? <div key={line} className="v-row-all" style={style}><div className="g-line g-head-line">{groupTitle(props.tab, line.slice(5))}</div></div>
+        ? <div key={line} className="v-row-all" style={style}><div className="g-line g-head-line">{groupOf(line.slice(5))(state)?.title}</div></div>
         : <AllRow key={line} id={line.slice(7)} style={style} age={props.age} />)}
     </div></div></section>
   )
@@ -83,7 +83,7 @@ const threadTopic = { kind: 'thread', terminal } as const
 const runner = new MemoryRunner()
 const tickets = new Map<string, Entity<'ticket'>>()
 for (const ticket of fixture.tickets as Entity<'ticket'>[]) tickets.set(ticket.id, ticket)
-runner.push(boardTopic, { ticket: { put: [...tickets.values()] } })
+runner.push(boardTopic, { group: { put: fixture.groups as Entity<'group'>[] }, ticket: { put: [...tickets.values()] } })
 const rows = fixture.rows as Entity<'row'>[]
 // The newest page comes with the thread; the rest is history, paged in.
 runner.keepHistory(threadTopic, 'row', rows.slice(0, -200))
@@ -92,7 +92,7 @@ runner.push(threadTopic, { row: { put: rows.slice(-200) } })
 const boardHost = document.getElementById('board')!
 const threadHost = document.getElementById('thread')!
 const age = (ms: number) => `${Math.max(0, Math.round((fixture.now - ms) / 86_400_000))}d`
-let tab: 'active' | 'backlog' | 'done' = 'done'
+let tab = 'done'
 let boardOn = false
 let threadOn = false
 // One root, as the app will have: both screens read the same store.
@@ -104,7 +104,7 @@ function render(): void {
       ? <ContextBoard workspace={workspace} tab={tab} age={age} />
       : variant === 'all' || variant === 'cv'
       ? <AllRowsBoard workspace={workspace} tab={tab} age={age} skip={variant === 'cv'} />
-      : <Board workspace={workspace} tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
+      : <Board workspace={workspace} title="Board" label="Tickets" tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
     {threadOn && createPortal(<Thread terminal={terminal} label="Orchestrator" />, threadHost)}
   </>))
 }

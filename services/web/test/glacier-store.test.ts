@@ -7,13 +7,16 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Entity, Message } from '../src/client/glacier/protocol/messages'
 import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import { diff, PollingTransport } from '../src/client/glacier/protocol/polling'
-import { boardLines, threadRows } from '../src/client/glacier/select/board'
+import { boardLines, boardTabs, threadRows } from '../src/client/glacier/select/board'
 import { applyChanges, initialState, Store } from '../src/client/glacier/store/store'
 import { Actions } from '../src/client/glacier/sync/actions'
 import { Sync } from '../src/client/glacier/sync/sync'
 
-const ticket = (id: string, status: Entity<'ticket'>['status'] = 'in_progress', v = 1, rank = 0): Entity<'ticket'> =>
-  ({ id, v, key: `ov-${id}`, title: `Ticket ${id}`, status, since: 1000 + Number(id), rank })
+const ticket = (id: string, group = 'progress', v = 1, rank = 0): Entity<'ticket'> =>
+  ({ id, v, key: `ov-${id}`, title: `Ticket ${id}`, group, since: 1000 + Number(id), rank })
+/// Groups as the core sends them: titles, tabs and order are its words.
+const group = (id: string, tab: string, order: number): Entity<'group'> =>
+  ({ id, v: 1, title: `Group ${id}`, tab, tabTitle: `Tab ${tab}`, order })
 const board = { kind: 'board', workspace: 'w' } as const
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 /// Microtasks only, for a test whose timers are fake.
@@ -24,14 +27,14 @@ describe('applyChanges', () => {
     const a = applyChanges(initialState().server, { ticket: { put: [ticket('1'), ticket('2')] } })
     const b = applyChanges(a, { ticket: { put: [{ ...ticket('2', 'done', 2) }] } })
     expect(b.ticket.byId.get('1')).toBe(a.ticket.byId.get('1'))
-    expect(b.ticket.byId.get('2')!.status).toBe('done')
+    expect(b.ticket.byId.get('2')!.group).toBe('done')
     expect(b.row).toBe(a.row)
     expect(applyChanges(b, { ticket: { put: [ticket('1')] } })).toBe(b)
   })
 
   it('drops a stale version', () => {
     const a = applyChanges(initialState().server, { ticket: { put: [ticket('1', 'done', 5)] } })
-    expect(applyChanges(a, { ticket: { put: [ticket('1', 'todo', 4)] } })).toBe(a)
+    expect(applyChanges(a, { ticket: { put: [ticket('1', 'next', 4)] } })).toBe(a)
   })
 })
 
@@ -61,22 +64,26 @@ describe('Store', () => {
 
   it('an optimistic layer shows at once, survives a server patch under it, and rolls back', () => {
     const store = new Store()
-    store.apply({ ticket: { put: [ticket('1', 'needs_decision')] } })
-    const token = store.optimistic({ ticket: { put: [{ ...ticket('1', 'in_progress') }] } })
-    expect(store.read().server.ticket.byId.get('1')!.status).toBe('in_progress')
-    store.apply({ ticket: { put: [{ ...ticket('1', 'needs_decision', 2), title: 'Renamed' }] } })
-    expect(store.read().server.ticket.byId.get('1')!.status).toBe('in_progress')
-    store.rollback(token, 'refused')
-    expect(store.read().server.ticket.byId.get('1')).toMatchObject({ status: 'needs_decision', title: 'Renamed' })
-    expect(store.read().ui.refused).toEqual(['refused'])
+    store.apply({ ticket: { put: [ticket('1', 'needs')] } })
+    const token = store.optimistic({ ticket: { put: [{ ...ticket('1', 'progress') }] } })
+    expect(store.read().server.ticket.byId.get('1')!.group).toBe('progress')
+    store.apply({ ticket: { put: [{ ...ticket('1', 'needs', 2), title: 'Renamed' }] } })
+    expect(store.read().server.ticket.byId.get('1')!.group).toBe('progress')
+    store.rollback(token, { action: 'retry', error: 'refused' })
+    expect(store.read().server.ticket.byId.get('1')).toMatchObject({ group: 'needs', title: 'Renamed' })
+    expect(store.read().ui.refused).toEqual([{ action: 'retry', error: 'refused' }])
     expect(store.pending).toBe(0)
   })
 })
 
 describe('selectors', () => {
-  it('groups the Board in the order you act on it, with tabs', () => {
+  it('lays out the Board in the groups, order and tabs the core sends', () => {
     const store = new Store()
-    store.apply({ ticket: { put: [ticket('1', 'todo', 1, 2), ticket('2', 'needs_decision'), ticket('3', 'in_review'), ticket('4', 'todo', 1, 1), ticket('5', 'done')] } })
+    store.apply({
+      group: { put: [group('next', 'active', 2), group('done', 'done', 4), group('needs', 'active', 0), group('backlog', 'backlog', 3), group('progress', 'active', 1)] },
+      ticket: { put: [ticket('1', 'next', 1, 2), ticket('2', 'needs'), ticket('3', 'progress'), ticket('4', 'next', 1, 1), ticket('5', 'done'), ticket('6', 'gone')] },
+    })
+    expect(boardTabs(store.read())).toEqual([{ id: 'active', title: 'Tab active' }, { id: 'backlog', title: 'Tab backlog' }, { id: 'done', title: 'Tab done' }])
     expect(boardLines(store.read(), 'active')).toEqual(['head:needs', 'ticket:2', 'head:progress', 'ticket:3', 'head:next', 'ticket:4', 'ticket:1'])
     expect(boardLines(store.read(), 'done')).toEqual(['head:done', 'ticket:5'])
     expect(boardLines(store.read(), 'backlog')).toEqual([])
@@ -178,11 +185,11 @@ describe('Actions', () => {
   it('a refused write rolls back and says why', async () => {
     const runner = new MemoryRunner()
     const store = new Store()
-    store.apply({ ticket: { put: [ticket('1', 'needs_decision')] } })
+    store.apply({ ticket: { put: [ticket('1', 'needs')] } })
     runner.onWrite = async () => { throw new Error('the gate is busy') }
     expect(await new Actions(store, runner).retry('1')).toBe(false)
-    expect(store.read().server.ticket.byId.get('1')!.status).toBe('needs_decision')
-    expect(store.read().ui.refused).toEqual(['Couldn’t retry: the gate is busy'])
+    expect(store.read().server.ticket.byId.get('1')).not.toHaveProperty('pending')
+    expect(store.read().ui.refused).toEqual([{ action: 'retry', error: 'the gate is busy' }])
   })
 })
 
@@ -205,7 +212,7 @@ describe('PollingTransport', () => {
     tick!()
     await settle()
     expect(heard.map(m => m.type)).toEqual(['snapshot', 'delta'])
-    expect(heard[1]).toMatchObject({ from: '0', cursor: '1', changes: { ticket: { put: [{ id: '2', status: 'done' }] } } })
+    expect(heard[1]).toMatchObject({ from: '0', cursor: '1', changes: { ticket: { put: [{ id: '2', group: 'done' }] } } })
     close()
     expect(tick).toBeNull()
   })

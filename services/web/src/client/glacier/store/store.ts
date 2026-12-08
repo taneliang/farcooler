@@ -33,8 +33,14 @@ export interface UiState {
   /// The keyboard's row in each list, by list name: J and K move it.
   readonly active: Readonly<Record<string, number>>
   readonly pane: PaneMode
-  /// Writes that failed and were rolled back, newest last, for the toast.
-  readonly refused: readonly string[]
+  /// Writes that failed and were rolled back, newest last, for the toast:
+  /// which action, and the runner's refusal for the core to word.
+  readonly refused: readonly Refusal[]
+}
+
+export interface Refusal {
+  readonly action: string
+  readonly error: string
 }
 
 export interface TopicState {
@@ -204,7 +210,7 @@ export class Store {
   }
 
   /// The runner refused: the layer goes, and the screen shows the truth again.
-  rollback(token: number, why?: string): void {
+  rollback(token: number, why?: Refusal): void {
     this.layers = this.layers.filter(layer => layer.token !== token)
     if (why) this.state = { ...this.state, ui: { ...this.state.ui, refused: [...this.state.ui.refused, why] } }
     this.recompute(true)

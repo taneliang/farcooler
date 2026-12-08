@@ -28,6 +28,16 @@ one stylesheet, both served from `/a/` under the strict CSP.
 - **Icon.** `src/client/icons/app-icon-1024.png` is the master of the app icon.
   The sizes beside it feed the favicon, the sidebar, the touch icon and
   `app.webmanifest`.
+- **Glacier.** New screens are written in `src/client/glacier/`, to
+  [`src/client/ARCHITECTURE.md`](src/client/ARCHITECTURE.md): one store,
+  one subscription layer, selectors, and one virtual list (ov-1754).
+  `scripts/glacier-lint.mjs` checks its import layers and that no module
+  gains module-level state or a `setInterval`.
+
+`test/browser/budget-check.mjs` holds Glacier to its performance budget
+(`test/browser/budget.json`) over a 1,560-ticket board and a 10,000-row
+thread in Chrome, in about 20 s. `--client today --wasm DIR` runs it on
+today's Board and chat for comparison.
 
 `test/browser/shell-check.mjs` covers keyboard focus order, the pickers and
 dialogs, filled buttons and contrast at 320, 768 and 1280 px in both themes.

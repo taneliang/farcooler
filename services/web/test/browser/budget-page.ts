@@ -10,6 +10,7 @@
 
 export interface Fixture {
   now: number
+  groups: unknown[]
   tickets: unknown[]
   rows: unknown[]
   /// Today's inputs: the board's `task.list` JSON and the rows as the
