@@ -260,11 +260,12 @@ describe('farcooler runner connect (ov-1612)', () => {
     const users = Array.from({ length: 10 }, (_, i) => `connect-racer-${i}`)
     for (const user of users) await signedIn(user)
     // Five short of the address's day, then fifty at once from ten accounts.
-    for (let i = 0; i < MISSES_PER_ADDRESS_DAY - 5; i++) {
-      expect((await call('/v1/connect/look', { code: WRONG }, { user: users[i % users.length], address: '192.0.2.77' })).status).toBe(404)
-      // Each account's burst would stop the fill first; this test is about the address.
-      if (i % users.length === users.length - 1) await env.DB.prepare(`DELETE FROM connect_misses WHERE key LIKE 'account-%'`).run()
-    }
+    // One real miss makes the address's row and its count is then set: 95
+    // requests one by one took the test past 6 s on a busy machine, where the
+    // pool's storage reset after it fails with "Network connection lost" (ov-1737).
+    expect((await call('/v1/connect/look', { code: WRONG }, { user: users[0], address: '192.0.2.77' })).status).toBe(404)
+    const filled = await env.DB.prepare(`UPDATE connect_misses SET misses = ? WHERE key LIKE 'address-day:%'`).bind(MISSES_PER_ADDRESS_DAY - 5).run()
+    expect(filled.meta.changes).toBe(1)
     await env.DB.prepare(`DELETE FROM connect_misses WHERE key LIKE 'account-%'`).run()
     const answers = await Promise.all(
       Array.from({ length: 50 }, (_, i) => call('/v1/connect/look', { code: WRONG }, { user: users[i % users.length], address: '192.0.2.77' })),
@@ -272,8 +273,8 @@ describe('farcooler runner connect (ov-1612)', () => {
     const statuses = answers.map(a => a.status)
     expect(statuses.filter(s => s === 404).length).toBe(5)
     expect(statuses.filter(s => s === 429).length).toBe(45)
-    // About 3.4 s of requests on carson, too near vitest's 5 s beside the gate's other families (ov-1726).
-  }, 30_000)
+    // 1.8–2.8 s over 20 runs at load 30–35 on 12 cores (ov-1737); about five times the slowest.
+  }, 15_000)
 
   it('refuses an expired code on confirm and on finish', async () => {
     await signedIn(ALICE)
