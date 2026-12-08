@@ -1,0 +1,34 @@
+/* Glacier's list and its first screens (ov-1754). Tokens only (tokens.css).
+   ov-1742 adds this file to scripts/styles.mjs when the first Glacier screen
+   ships; until then the budget check serves it. */
+
+.v-list {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  height: 100%;
+  /* The list's size never depends on its rows: layout stays inside it. */
+  contain: strict;
+}
+.v-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.v-space { position: relative; width: 100%; }
+.v-row { position: absolute; top: 0; left: 0; right: 0; contain: layout style; }
+
+.g-screen { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--text, inherit); font: var(--normal, 14px) var(--sans, system-ui); }
+.g-head { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--rule); }
+.g-head h1 { font-size: 16px; margin: 0; flex: 1; }
+.g-tabs { display: flex; gap: var(--s2); }
+.g-tabs button[aria-pressed="true"] { background: var(--selected); color: var(--selected-text); }
+.g-body { flex: 1; min-height: 0; }
+
+.g-line { display: flex; align-items: center; gap: var(--s3); height: 100%; padding: 0 var(--s4); white-space: nowrap; overflow: hidden; }
+.g-line[data-active="true"] { background: var(--selected); color: var(--selected-text); }
+.g-head-line { font-weight: 600; color: var(--muted); }
+.g-key { font-family: var(--mono); color: var(--muted); width: 64px; flex: none; }
+.g-title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.g-age { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.g-thread-row { padding: var(--s2) var(--s4); white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-thread-row[data-kind="turn"] { font-weight: 600; }
+.g-thread-row[data-kind="tool"] { color: var(--muted); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-thread-row[data-active="true"] { background: var(--selected); }

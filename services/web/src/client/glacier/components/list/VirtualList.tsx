@@ -1,0 +1,183 @@
+/// The one list for rows, threads and activity (ARCHITECTURE.md, "Lists"):
+/// only the rows in view and `overscan` px around them are in the DOM.
+///
+/// - `rowHeight` set: every row is that tall (Board, Needs you, Plan,
+///   Landings rows: 36 px on desktop by ov-1751). Nothing is measured.
+/// - `rowHeight` unset: rows are drawn at `estimate`, measured by one
+///   ResizeObserver, and the rows below move. A row measured above the view
+///   moves the scroll position by the same amount, so the rows you read
+///   don't jump.
+/// - `anchor="bottom"` (threads): opens at the newest row and stays there
+///   while new rows arrive, unless you scrolled up; rows paged in at the
+///   start (`onNearStart`) keep the view where it was.
+/// - The keyboard: one tab stop. J / K (and the arrows, Home, End, Page Up,
+///   Page Down) move the active row through all `count` rows, drawn or not;
+///   the list scrolls to it and draws it, and `aria-activedescendant`
+///   names it. Enter opens it.
+
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+
+import { Extent } from './extent'
+
+export interface VirtualListProps {
+  /// The list's accessible name.
+  label: string
+  count: number
+  keyOf(index: number): string
+  row(index: number, active: boolean): ReactNode
+  /// Rows' one height in px, when they have one.
+  rowHeight?: number
+  /// A row's height until it is measured, when they don't.
+  estimate?: number
+  anchor?: 'top' | 'bottom'
+  /// The keyboard's row, or -1.
+  active: number
+  onActive(index: number): void
+  onOpen?(index: number): void
+  /// The view is within a screen of the first row: page older rows in.
+  onNearStart?(): void
+  /// Rows drawn beyond each edge of the view, in px.
+  overscan?: number
+  className?: string
+  /// For the rows' element ids, which `aria-activedescendant` names.
+  idPrefix: string
+}
+
+const KEYS: Readonly<Record<string, (active: number, count: number, page: number) => number>> = Object.freeze({
+  j: (a, n) => Math.min(n - 1, a + 1),
+  ArrowDown: (a, n) => Math.min(n - 1, a + 1),
+  k: a => Math.max(0, a - 1),
+  ArrowUp: a => Math.max(0, a - 1),
+  Home: () => 0,
+  End: (_a, n) => n - 1,
+  PageDown: (a, n, page) => Math.min(n - 1, a + page),
+  PageUp: (a, _n, page) => Math.max(0, a - page),
+})
+
+export function VirtualList(props: VirtualListProps): ReactNode {
+  const { count, keyOf, rowHeight, anchor = 'top', active, overscan = 400 } = props
+  const scroller = useRef<HTMLDivElement>(null)
+  const extent = useMemo(() => new Extent(rowHeight ?? null, props.estimate ?? rowHeight ?? 40), [rowHeight, props.estimate])
+  const [view, setView] = useState({ top: 0, height: 0 })
+  const [, remeasured] = useReducer((n: number) => n + 1, 0)
+  /// Bottom-anchored and at the bottom: new rows keep it there.
+  const stuck = useRef(anchor === 'bottom')
+  const first = useRef<{ key: string | null; count: number }>({ key: null, count: 0 })
+  const placed = useRef(false)
+
+  // Rows added at the start since the last render (history paged in).
+  let shift = 0
+  const was = first.current
+  if (was.key !== null && count > was.count && count > 0 && keyOf(0) !== was.key) {
+    const at = count - was.count
+    if (at > 0 && at < count && keyOf(at) === was.key) shift = at
+  }
+  if (extent.length !== count) extent.resize(count, shift)
+
+  const { start, end } = extent.window(view.top, view.height, overscan)
+
+  useLayoutEffect(() => {
+    const node = scroller.current
+    if (!node) return
+    first.current = { key: count ? keyOf(0) : null, count }
+    const height = node.clientHeight
+    if (shift > 0 && !stuck.current) node.scrollTop += extent.offsetOf(shift)
+    if (!placed.current && count > 0) {
+      placed.current = true
+      if (anchor === 'bottom') node.scrollTop = extent.total
+    }
+    if (stuck.current) node.scrollTop = extent.total - height
+    if (height !== view.height || node.scrollTop !== view.top) setView({ top: node.scrollTop, height })
+  })
+
+  // One observer for every drawn row of a measured list.
+  const observer = useMemo(() => {
+    if (rowHeight !== undefined || typeof ResizeObserver === 'undefined') return null
+    return new ResizeObserver(entries => {
+      const node = scroller.current
+      if (!node) return
+      const topRow = extent.indexAt(node.scrollTop)
+      let moved = false
+      let above = 0
+      for (const entry of entries) {
+        const index = Number((entry.target as HTMLElement).dataset.index)
+        const was = extent.heightOf(index)
+        const height = entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).offsetHeight
+        if (!extent.measure(index, height)) continue
+        moved = true
+        if (index < topRow) above += height - was
+      }
+      if (!moved) return
+      if (above && !stuck.current) node.scrollTop += above
+      remeasured()
+    })
+  }, [rowHeight, extent])
+  useLayoutEffect(() => () => observer?.disconnect(), [observer])
+  const measure = useCallback((node: HTMLDivElement | null) => {
+    if (node && observer) observer.observe(node)
+  }, [observer])
+
+  const onScroll = (): void => {
+    const node = scroller.current!
+    const top = node.scrollTop
+    stuck.current = anchor === 'bottom' && top + node.clientHeight >= extent.total - 2
+    setView(view => (view.top === top && view.height === node.clientHeight ? view : { top, height: node.clientHeight }))
+    if (props.onNearStart && extent.indexAt(top) < 20) props.onNearStart()
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.metaKey || event.ctrlKey || event.altKey || !count) return
+    if (event.key === 'Enter' && active >= 0) {
+      props.onOpen?.(active)
+      event.preventDefault()
+      return
+    }
+    const move = KEYS[event.key]
+    if (!move) return
+    event.preventDefault()
+    const node = scroller.current!
+    const page = Math.max(1, Math.floor(node.clientHeight / (rowHeight ?? props.estimate ?? 40)))
+    const next = move(Math.max(0, active), count, page)
+    const top = extent.reveal(next, node.scrollTop, node.clientHeight)
+    if (top !== node.scrollTop) node.scrollTop = top
+    stuck.current = anchor === 'bottom' && next === count - 1
+    props.onActive(next)
+  }
+
+  const rows: ReactNode[] = []
+  const draw = (index: number): void => {
+    rows.push(
+      <div
+        key={keyOf(index)}
+        id={`${props.idPrefix}-${index}`}
+        role="option"
+        aria-selected={index === active}
+        data-index={index}
+        className="v-row"
+        ref={rowHeight === undefined ? measure : undefined}
+        style={{ transform: `translateY(${extent.offsetOf(index)}px)`, height: rowHeight }}
+      >
+        {props.row(index, index === active)}
+      </div>,
+    )
+  }
+  // The active row is always drawn, so the name the list gives it exists.
+  if (active >= 0 && active < start) draw(active)
+  for (let i = start; i < end; i++) draw(i)
+  if (active >= end && active < count) draw(active)
+
+  return (
+    <div
+      ref={scroller}
+      className={['v-list', props.className].filter(Boolean).join(' ')}
+      role="listbox"
+      aria-label={props.label}
+      aria-activedescendant={active >= 0 && active < count ? `${props.idPrefix}-${active}` : undefined}
+      tabIndex={0}
+      onScroll={onScroll}
+      onKeyDown={onKeyDown}
+    >
+      <div className="v-space" style={{ height: extent.total }}>{rows}</div>
+    </div>
+  )
+}

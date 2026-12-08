@@ -1,0 +1,220 @@
+// Glacier's store, sync layer, actions and polling bridge (ov-1754), with
+// the in-memory runner. No DOM: the list's rendering is the budget check's
+// (test/browser/budget-check.mjs).
+
+import { describe, expect, it, vi } from 'vitest'
+
+import type { Entity, Message } from '../src/client/glacier/protocol/messages'
+import { MemoryRunner } from '../src/client/glacier/protocol/memory'
+import { diff, PollingTransport } from '../src/client/glacier/protocol/polling'
+import { boardLines, threadRows } from '../src/client/glacier/select/board'
+import { applyChanges, initialState, Store } from '../src/client/glacier/store/store'
+import { Actions } from '../src/client/glacier/sync/actions'
+import { Sync } from '../src/client/glacier/sync/sync'
+
+const ticket = (id: string, status: Entity<'ticket'>['status'] = 'in_progress', v = 1, rank = 0): Entity<'ticket'> =>
+  ({ id, v, key: `ov-${id}`, title: `Ticket ${id}`, status, since: 1000 + Number(id), rank })
+const board = { kind: 'board', workspace: 'w' } as const
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+/// Microtasks only, for a test whose timers are fake.
+const micro = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+
+describe('applyChanges', () => {
+  it('keeps every unchanged object, and the state itself when nothing changed', () => {
+    const a = applyChanges(initialState().server, { ticket: { put: [ticket('1'), ticket('2')] } })
+    const b = applyChanges(a, { ticket: { put: [{ ...ticket('2', 'done', 2) }] } })
+    expect(b.ticket.byId.get('1')).toBe(a.ticket.byId.get('1'))
+    expect(b.ticket.byId.get('2')!.status).toBe('done')
+    expect(b.row).toBe(a.row)
+    expect(applyChanges(b, { ticket: { put: [ticket('1')] } })).toBe(b)
+  })
+
+  it('drops a stale version', () => {
+    const a = applyChanges(initialState().server, { ticket: { put: [ticket('1', 'done', 5)] } })
+    expect(applyChanges(a, { ticket: { put: [ticket('1', 'todo', 4)] } })).toBe(a)
+  })
+})
+
+describe('Store', () => {
+  it('tells subscribers once per batch, and not at all for nothing', () => {
+    const store = new Store()
+    const heard = vi.fn()
+    store.subscribe(heard)
+    store.batch(() => {
+      store.apply({ ticket: { put: [ticket('1')] } })
+      store.apply({ ticket: { put: [ticket('2')] } })
+    })
+    expect(heard).toHaveBeenCalledTimes(1)
+    store.apply({ ticket: { put: [ticket('1')] } })
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('a snapshot drops what its topic no longer has, but not what another topic holds', () => {
+    const store = new Store()
+    store.replace('board:w', { ticket: { put: [ticket('1'), ticket('2')] } })
+    store.replace('needs', { ticket: { put: [ticket('2')] } })
+    store.replace('board:w', { ticket: { put: [ticket('1')] } })
+    expect([...store.read().server.ticket.byId.keys()].sort()).toEqual(['1', '2'])
+    store.release('needs')
+    expect([...store.read().server.ticket.byId.keys()]).toEqual(['1'])
+  })
+
+  it('an optimistic layer shows at once, survives a server patch under it, and rolls back', () => {
+    const store = new Store()
+    store.apply({ ticket: { put: [ticket('1', 'needs_decision')] } })
+    const token = store.optimistic({ ticket: { put: [{ ...ticket('1', 'in_progress') }] } })
+    expect(store.read().server.ticket.byId.get('1')!.status).toBe('in_progress')
+    store.apply({ ticket: { put: [{ ...ticket('1', 'needs_decision', 2), title: 'Renamed' }] } })
+    expect(store.read().server.ticket.byId.get('1')!.status).toBe('in_progress')
+    store.rollback(token, 'refused')
+    expect(store.read().server.ticket.byId.get('1')).toMatchObject({ status: 'needs_decision', title: 'Renamed' })
+    expect(store.read().ui.refused).toEqual(['refused'])
+    expect(store.pending).toBe(0)
+  })
+})
+
+describe('selectors', () => {
+  it('groups the Board in the order you act on it, with tabs', () => {
+    const store = new Store()
+    store.apply({ ticket: { put: [ticket('1', 'todo', 1, 2), ticket('2', 'needs_decision'), ticket('3', 'in_review'), ticket('4', 'todo', 1, 1), ticket('5', 'done')] } })
+    expect(boardLines(store.read(), 'active')).toEqual(['head:needs', 'ticket:2', 'head:progress', 'ticket:3', 'head:next', 'ticket:4', 'ticket:1'])
+    expect(boardLines(store.read(), 'done')).toEqual(['head:done', 'ticket:5'])
+    expect(boardLines(store.read(), 'backlog')).toEqual([])
+  })
+
+  it('orders a thread by ord', () => {
+    const store = new Store()
+    const row = (id: string, ord: number, thread = 't'): Entity<'row'> => ({ id, v: 1, thread, ord, kind: 'prose', text: id })
+    store.apply({ row: { put: [row('b', 2), row('a', 1), row('x', 0, 'other')] } })
+    expect(threadRows(store.read(), 't')).toEqual(['a', 'b'])
+  })
+})
+
+describe('Sync', () => {
+  it('opens a topic once for two readers, applies deltas, and closes after the last', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const runner = new MemoryRunner()
+      runner.push(board, { ticket: { put: [ticket('1')] } })
+      const store = new Store()
+      const sync = new Sync(store, runner, { linger: 1000 })
+      const one = sync.want(board)
+      const two = sync.want(board)
+      await micro()
+      expect(runner.opens).toBe(1)
+      expect(store.read().topics['board:w']).toMatchObject({ status: 'live', cursor: '1' })
+      runner.push(board, { ticket: { put: [ticket('2')] } })
+      await micro()
+      expect(store.read().server.ticket.byId.size).toBe(2)
+      one()
+      two()
+      vi.advanceTimersByTime(999)
+      expect(store.read().server.ticket.byId.size).toBe(2)
+      vi.advanceTimersByTime(1)
+      expect(store.read().server.ticket.byId.size).toBe(0)
+      expect(store.read().topics['board:w']).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('re-reads on a gap and on a reset', async () => {
+    const runner = new MemoryRunner()
+    runner.push(board, { ticket: { put: [ticket('1')] } })
+    const store = new Store()
+    const sync = new Sync(store, runner)
+    sync.want(board)
+    await settle()
+    expect(runner.opens).toBe(1)
+    // A delta from a cursor we don't hold: something was lost.
+    const deliver = (runner as unknown as { topics: Map<string, { listeners: Set<(m: Message) => void> }> })
+      .topics.get('board:w')!.listeners
+    for (const listener of deliver) listener({ type: 'delta', topic: 'board:w', from: '7', cursor: '8', changes: {} })
+    await settle()
+    expect(runner.opens).toBe(2)
+    runner.reset(board)
+    await settle()
+    expect(runner.opens).toBe(3)
+    expect(store.read().topics['board:w'].status).toBe('live')
+    sync.dispose()
+  })
+
+  it('pages history in, once per page however often it is asked', async () => {
+    const runner = new MemoryRunner()
+    const thread = { kind: 'thread', terminal: 't' } as const
+    const row = (i: number): Entity<'row'> => ({ id: `r${i}`, v: 1, thread: 't', ord: i, kind: 'prose', text: '' })
+    runner.keepHistory(thread, 'row', Array.from({ length: 300 }, (_, i) => row(i)))
+    runner.push(thread, { row: { put: [row(300)] } })
+    const store = new Store()
+    const sync = new Sync(store, runner)
+    sync.want(thread)
+    await settle()
+    expect(store.read().topics['thread:t'].more).toBe('300')
+    await Promise.all([sync.older(thread), sync.older(thread)])
+    expect(threadRows(store.read(), 't').length).toBe(201)
+    await sync.older(thread)
+    expect(threadRows(store.read(), 't').length).toBe(301)
+    expect(store.read().topics['thread:t'].more).toBeNull()
+    sync.dispose()
+  })
+})
+
+describe('Actions', () => {
+  it('answer takes the item off at once and settles with the runner', async () => {
+    const runner = new MemoryRunner()
+    const store = new Store()
+    store.apply({ need: { put: [{ id: 'n', v: 1, kind: 'ask', text: '?', since: 0 }] } })
+    const actions = new Actions(store, runner)
+    let answer!: () => void
+    runner.onWrite = () => new Promise(resolve => { answer = () => resolve(null) })
+    const done = actions.answer('n', 'yes')
+    expect(store.read().server.need.byId.size).toBe(0)
+    answer()
+    expect(await done).toBe(true)
+    expect(store.pending).toBe(0)
+    expect(runner.writes).toEqual([{ action: 'answer', need: 'n', option: 'yes' }])
+  })
+
+  it('a refused write rolls back and says why', async () => {
+    const runner = new MemoryRunner()
+    const store = new Store()
+    store.apply({ ticket: { put: [ticket('1', 'needs_decision')] } })
+    runner.onWrite = async () => { throw new Error('the gate is busy') }
+    expect(await new Actions(store, runner).retry('1')).toBe(false)
+    expect(store.read().server.ticket.byId.get('1')!.status).toBe('needs_decision')
+    expect(store.read().ui.refused).toEqual(['Couldn’t retry: the gate is busy'])
+  })
+})
+
+describe('PollingTransport', () => {
+  it('turns whole reads into one snapshot and then only what changed, on one clock', async () => {
+    let tick: (() => void) | null = null
+    let now = [ticket('1'), ticket('2')]
+    const clock = { every: (run: () => void) => (tick = run), stop: () => (tick = null), visible: () => true }
+    const transport = new PollingTransport({
+      read: async () => ({ ticket: { put: now } }),
+      older: async () => ({ changes: {}, more: null }),
+      write: async () => {},
+    }, clock)
+    const heard: Message[] = []
+    const close = transport.open(board, null, message => heard.push(message))
+    await settle()
+    tick!()
+    await settle()
+    now = [ticket('1'), ticket('2', 'done', 2)]
+    tick!()
+    await settle()
+    expect(heard.map(m => m.type)).toEqual(['snapshot', 'delta'])
+    expect(heard[1]).toMatchObject({ from: '0', cursor: '1', changes: { ticket: { put: [{ id: '2', status: 'done' }] } } })
+    close()
+    expect(tick).toBeNull()
+  })
+
+  it('diff says what was added, changed and removed, or nothing', () => {
+    const map = (...ts: Entity<'ticket'>[]) => new Map([['ticket' as const, new Map(ts.map(t => [t.id, t]))]])
+    expect(diff(map(ticket('1')), map(ticket('1')))).toBeNull()
+    expect(diff(map(ticket('1'), ticket('2')), map(ticket('1', 'done', 2), ticket('3')))).toEqual({
+      ticket: { put: [ticket('1', 'done', 2), ticket('3')], drop: ['2'] },
+    })
+  })
+})

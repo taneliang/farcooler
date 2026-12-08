@@ -1,0 +1,251 @@
+/// The one store (ARCHITECTURE.md, "The store"): server entities normalized
+/// by kind and id, the UI state the screens share, and each topic's sync
+/// state. Read with `useSelector` (select/hooks.ts); written only by the sync
+/// layer (server data) and by actions (UI state, optimistic writes).
+///
+/// Every write makes a new immutable `State` and tells each subscriber once.
+/// Writes share structure: a patch that changes one ticket makes a new ticket
+/// collection and a new object for that ticket, and keeps every other
+/// ticket's object, so a selector over an unchanged ticket returns the same
+/// object and its row does not render. A patch that changes nothing (the
+/// same `v` again) returns the same `State` and tells no one.
+///
+/// Optimistic writes are layers over the server's truth: the visible state
+/// is the server's state with each pending layer applied in order. Settling
+/// a layer drops it and applies the runner's answer to the truth; rolling
+/// one back only drops it. A server patch that arrives meanwhile lands
+/// under the layers, so a layer never hides a change it didn't make.
+
+import type { Changes, Entity, Kind } from '../protocol/messages'
+import { KINDS } from '../protocol/messages'
+
+export interface Collection<E> {
+  readonly byId: ReadonlyMap<string, E>
+}
+
+export type ServerState = { readonly [K in Kind]: Collection<Entity<K>> }
+
+/// Where the orchestrator pane is (ov-1751 §2).
+export type PaneMode = 'docked' | 'collapsed' | 'overlay' | 'takeover'
+
+/// What the screens share that isn't the runner's and isn't in the URL.
+export interface UiState {
+  /// The keyboard's row in each list, by list name: J and K move it.
+  readonly active: Readonly<Record<string, number>>
+  readonly pane: PaneMode
+  /// Writes that failed and were rolled back, newest last, for the toast.
+  readonly refused: readonly string[]
+}
+
+export interface TopicState {
+  readonly status: 'opening' | 'live' | 'resyncing'
+  readonly cursor: string | null
+  /// Where older history starts, or null when it is all here.
+  readonly more: string | null
+}
+
+export interface State {
+  readonly server: ServerState
+  readonly ui: UiState
+  readonly topics: Readonly<Record<string, TopicState>>
+}
+
+export function initialState(): State {
+  const server = {} as Record<Kind, Collection<unknown>>
+  for (const kind of KINDS) server[kind] = { byId: new Map() }
+  return {
+    server: server as ServerState,
+    ui: { active: {}, pane: 'docked', refused: [] },
+    topics: {},
+  }
+}
+
+/// `changes` applied to `server`. Without `force`, an entity whose `v` is
+/// below the held one is stale and dropped, and one with the same `v` is
+/// the same entity and kept as the held object. Returns `server` itself
+/// when nothing changed.
+export function applyChanges(server: ServerState, changes: Changes, force = false): ServerState {
+  let next: Record<string, Collection<{ id: string; v: number }>> | null = null
+  for (const kind of Object.keys(changes) as Kind[]) {
+    const change = changes[kind] as { put?: { id: string; v: number }[]; drop?: string[] } | undefined
+    if (!change) continue
+    const held = server[kind].byId as ReadonlyMap<string, { id: string; v: number }>
+    let byId: Map<string, { id: string; v: number }> | null = null
+    for (const entity of change.put ?? []) {
+      const was = held.get(entity.id)
+      if (was && !force && was.v >= entity.v) continue
+      byId ??= new Map(held)
+      byId.set(entity.id, entity)
+    }
+    for (const id of change.drop ?? []) {
+      if (!(byId ?? held).has(id)) continue
+      byId ??= new Map(held)
+      byId.delete(id)
+    }
+    if (!byId) continue
+    next ??= { ...(server as unknown as Record<string, Collection<{ id: string; v: number }>>) }
+    next[kind] = { byId }
+  }
+  return next ? (next as unknown as ServerState) : server
+}
+
+interface Layer {
+  readonly token: number
+  readonly changes: Changes
+}
+
+export class Store {
+  private truth: ServerState
+  private layers: Layer[] = []
+  private state: State
+  private readonly listeners = new Set<() => void>()
+  private batching = 0
+  private dirty = false
+  private nextToken = 1
+  /// Which entities each topic's snapshot brought, so the next snapshot can
+  /// drop the ones it no longer has.
+  private readonly owned = new Map<string, Map<Kind, Set<string>>>()
+
+  constructor(initial: State = initialState()) {
+    this.state = initial
+    this.truth = initial.server
+  }
+
+  readonly read = (): State => this.state
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  /// Run `writes` with one notification at the end, however many there are.
+  batch(writes: () => void): void {
+    this.batching++
+    try {
+      writes()
+    } finally {
+      if (--this.batching === 0 && this.dirty) this.tell()
+    }
+  }
+
+  /// The runner's changes, from a delta or a page.
+  apply(changes: Changes, topic?: string): void {
+    if (topic) this.own(topic, changes, false)
+    const truth = applyChanges(this.truth, changes)
+    if (truth === this.truth) return
+    this.truth = truth
+    this.recompute()
+  }
+
+  /// A topic's snapshot: its entities as they are now. Those the topic held
+  /// before and no longer has are dropped, unless another topic holds them.
+  replace(topic: string, changes: Changes): void {
+    const before = this.owned.get(topic)
+    this.own(topic, changes, true)
+    const after = this.owned.get(topic)!
+    const drops: Changes = {}
+    for (const [kind, ids] of before ?? []) {
+      const still = after.get(kind) ?? new Set<string>()
+      const gone = [...ids].filter(id => !still.has(id) && !this.heldElsewhere(topic, kind, id))
+      if (gone.length) (drops as Record<string, unknown>)[kind] = { drop: gone }
+    }
+    let truth = applyChanges(this.truth, drops)
+    truth = applyChanges(truth, changes)
+    if (truth === this.truth) return
+    this.truth = truth
+    this.recompute()
+  }
+
+  /// Forget a topic nobody reads any more, and the entities only it held.
+  release(topic: string): void {
+    const held = this.owned.get(topic)
+    this.owned.delete(topic)
+    const drops: Changes = {}
+    for (const [kind, ids] of held ?? []) {
+      const gone = [...ids].filter(id => !this.heldElsewhere(topic, kind, id))
+      if (gone.length) (drops as Record<string, unknown>)[kind] = { drop: gone }
+    }
+    const { [topic]: _, ...topics } = this.state.topics
+    this.truth = applyChanges(this.truth, drops)
+    this.state = { ...this.state, topics }
+    this.recompute(true)
+  }
+
+  topic(key: string, change: Partial<TopicState>): void {
+    const was = this.state.topics[key] ?? { status: 'opening', cursor: null, more: null }
+    const next = { ...was, ...change }
+    if (was.status === next.status && was.cursor === next.cursor && was.more === next.more && this.state.topics[key]) return
+    this.state = { ...this.state, topics: { ...this.state.topics, [key]: next } }
+    this.changed()
+  }
+
+  ui(change: Partial<UiState>): void {
+    const was = this.state.ui
+    if ((Object.keys(change) as (keyof UiState)[]).every(key => was[key] === change[key])) return
+    this.state = { ...this.state, ui: { ...was, ...change } }
+    this.changed()
+  }
+
+  /// Show `changes` now, ahead of the runner. Returns the token that
+  /// settles or rolls back exactly this write.
+  optimistic(changes: Changes): number {
+    const token = this.nextToken++
+    this.layers = [...this.layers, { token, changes }]
+    this.recompute()
+    return token
+  }
+
+  /// The runner took the write: its answer becomes the truth and the layer
+  /// goes, in one notification.
+  settle(token: number, truth: Changes | null): void {
+    this.layers = this.layers.filter(layer => layer.token !== token)
+    if (truth) this.truth = applyChanges(this.truth, truth)
+    this.recompute()
+  }
+
+  /// The runner refused: the layer goes, and the screen shows the truth again.
+  rollback(token: number, why?: string): void {
+    this.layers = this.layers.filter(layer => layer.token !== token)
+    if (why) this.state = { ...this.state, ui: { ...this.state.ui, refused: [...this.state.ui.refused, why] } }
+    this.recompute(true)
+  }
+
+  get pending(): number {
+    return this.layers.length
+  }
+
+  private recompute(force = false): void {
+    let server = this.truth
+    for (const layer of this.layers) server = applyChanges(server, layer.changes, true)
+    if (server === this.state.server && !force) return
+    this.state = { ...this.state, server }
+    this.changed()
+  }
+
+  private own(topic: string, changes: Changes, fresh: boolean): void {
+    let held = this.owned.get(topic)
+    if (!held || fresh) this.owned.set(topic, (held = new Map()))
+    for (const kind of Object.keys(changes) as Kind[]) {
+      const change = changes[kind] as { put?: { id: string }[]; drop?: string[] } | undefined
+      let ids = held.get(kind)
+      if (!ids) held.set(kind, (ids = new Set()))
+      for (const entity of change?.put ?? []) ids.add(entity.id)
+      for (const id of change?.drop ?? []) ids.delete(id)
+    }
+  }
+
+  private heldElsewhere(topic: string, kind: Kind, id: string): boolean {
+    for (const [other, held] of this.owned) if (other !== topic && held.get(kind)?.has(id)) return true
+    return false
+  }
+
+  private changed(): void {
+    if (this.batching) this.dirty = true
+    else this.tell()
+  }
+
+  private tell(): void {
+    this.dirty = false
+    for (const listener of [...this.listeners]) listener()
+  }
+}
