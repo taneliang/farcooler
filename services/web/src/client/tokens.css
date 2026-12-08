@@ -194,8 +194,10 @@
   --min-text-h-sm: 70px;
 }
 
+/* Under a finger, a plain control stays as tall as it was before these
+   tokens; the ui components go to --touch-h (components.css). */
 @media (pointer: coarse) {
-  :root { --fs-input: 16px; }
+  :root { --fs-input: 16px; --control-h: 36px; }
 }
 
 /* Color and elevation, light. */
