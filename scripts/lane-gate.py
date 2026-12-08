@@ -321,6 +321,19 @@ def archive_builds_the_binaries(steps):
             return
 
 
+def share_archive_profile(steps, produce):
+    """Give every local Rust step the archive build's CARGO_PROFILE_* (ov-1744).
+
+    CI's archive job has a runner to itself and strips symbols (ov-1725); its
+    doc tests run elsewhere. Here they share one target/, and Cargo counts a
+    different profile as a different build: the doc tests compiled every
+    workspace crate again after the archive build had.
+    """
+    shared = {k: v for k, v in produce.env.items() if k.startswith("CARGO_PROFILE_")}
+    for step in steps:
+        step.env = {**step.env, **shared}
+
+
 def web_asset_skips(steps):
     """Carry only the web asset producer's deliberate skip to its dry-run.
 
@@ -424,6 +437,7 @@ def steps_for(job, workflows, ctx):
                            if step.run.strip() == "cargo test --workspace --doc"), len(steps))
         steps[before_doc:before_doc] = [produce, local]
         archive_builds_the_binaries(steps)
+        share_archive_profile(steps, produce)
     if job == "web":
         web_asset_skips(steps)
         web_test_modules(steps)
@@ -1833,6 +1847,10 @@ def _self_test():
         sum(s.run == "cargo check --workspace --bins\n" and not s.skip for s in plans["rust"]),
         sum("mkdir -p target/debug\nfor name in farcooler-local" in s.run and "GITHUB_PATH" in s.run
             and not s.skip for s in plans["rust"])), ([], 1, 1))
+    profiles = {tuple(sorted((k, v) for k, v in s.env.items() if k.startswith("CARGO_PROFILE_")))
+                for s in plans["rust"] if not s.skip}
+    expect("every local Rust step builds with the archive's profile, so no crate is built twice (ov-1744)",
+           (len(profiles), ("CARGO_PROFILE_DEV_STRIP", "symbols") in next(iter(profiles))), (1, True))
     expect("local Rust runs every partition's worth: no partition or filter", any(
         "--partition" in step.run or " -E " in step.run
         for step in plans["rust"] if not step.skip), False)
