@@ -1,6 +1,32 @@
 # ov-1744: one compile for the binaries and the tests
 
-## State on Dec 8, second round (supersedes the sections below)
+## State on Dec 8, third round (supersedes the sections below)
+
+**Not finished. Do not land on this evidence.** Gate series in progress.
+
+### Why gate after-2 of the second round failed
+
+59 tests failed the first run; 56 passed on rerun and 3 failed twice.
+
+- The 3 (`people::...a_caller_detached_under_a_claude...`,
+  `seat_tests::outside_the_runner_an_agent_is_still_an_agent`,
+  `a_cutover_survives_every_crash::a_person_takes_a_real_runner...`) come from
+  where the benchmark ran, not from this change. They walk the caller's process
+  ancestors, and a builder's gate has a Claude pane with a terminal above it.
+  Checked with one build: all 3 fail under the pane and pass under
+  `bwrap --unshare-pid`. The benchmark now runs the gate that way.
+- Most of the 56 hung or timed out in one block starting 10:23:46. Another
+  landing gate on carson started at 10:23:49, and two more ran during after-2
+  (10:17-10:46, 10:31-10:58, from their `*-timings.jsonl`). So after-2 was not
+  a quiet run. Whether the lints beside the tests added to it cannot be told
+  from that run.
+
+### `work_view_bin` took 92 s in after-2
+
+It did not compile: cargo finished in 1.42 s. The rest of the step is the two
+browser checks it runs (`work-check.mjs`, `board-check.mjs`).
+
+## Second round
 
 **Not finished. Do not land on this evidence.** The run hit its usage limit.
 
