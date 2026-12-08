@@ -19,7 +19,7 @@ export interface Glacier {
     answer(need: string, option: string): Promise<boolean>
     approve(need: string): Promise<boolean>
     retry(ticket: string): Promise<boolean>
-    activate(list: string, index: number): void
+    activate(list: string, key: string): void
   }
 }
 
