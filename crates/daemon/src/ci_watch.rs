@@ -196,7 +196,8 @@ impl RetryRead {
 
 /// GitHub reports each attempt as completed even while our retry workflow is
 /// being scheduled or submitting the rerun. Follow that workflow by source
-/// run ID and attempt, then follow the active rerun on main.
+/// run ID and attempt, then follow the active rerun on main or on a landing
+/// group's candidate branch (`landing/<id>`), the branches the controller retries.
 pub(crate) async fn retry_pending<F, Fut>(
     run: &GhRun,
     attempt: Option<u64>,
@@ -251,7 +252,8 @@ where
             .filter(|s| s.id == run.id && s.head_sha == run.head_sha)
     };
     let Some(current) = source().await else { return true };
-    if current.head_branch != "main" { return false; }
+    let candidate = current.head_branch.strip_prefix("landing/").is_some_and(|id| !id.is_empty());
+    if current.head_branch != "main" && !candidate { return false; }
     if active || current.status != "completed" || current.conclusion != run.conclusion
         || attempt.is_some_and(|n| current.run_attempt != n)
         || (!run.updated_at.is_empty() && !current.updated_at.is_empty() && current.updated_at != run.updated_at) {

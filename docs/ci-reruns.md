@@ -62,8 +62,34 @@ commit, workflow and event. If GitHub cannot confirm the send, the effect stays
 `Uncertain`, with its count spent. Replaying the event log reads the recorded
 CI facts and reproduces the same decisions without contacting GitHub.
 
-A group's CI rejection still fails the group. In the push templates CI runs on
-the group's candidate branch before the push (ov-1269), so a rejection there
-lands nothing and the tickets go back to their builds. As with other CI
+A group's CI rejection fails the group unless the step routes it elsewhere. In
+the push templates CI runs on the group's candidate branch before the push
+(ov-1269), so a rejection there lands nothing and the tickets go back to their
+builds. As with other CI
 failures after a push, tickets keep the commit that already landed; rerunning
 CI cannot undo a push or send those commits back through landing.
+
+## Candidate branches
+
+The repository's retry controller (`scripts/ci-runner-retry.py`) and the CI
+wait's controller follower treat a `landing/<id>` run like a main run: one retry
+of failed jobs, and retries of runner acquisition. A candidate's run is the
+verdict main reuses, so without them a flaky test would send a whole group back.
+A candidate whose branch has moved on or is gone is not rerun: its rerun would
+cancel the newer candidate's run.
+
+## Changing a published workflow to candidate-first
+
+A workflow published before ov-1269 pushes the target and then waits for CI, and
+no engine update changes it. It has no `candidate` step, so no `landing/` branch
+is ever pushed. To change it, export the bundle, put `candidate` after `fold`,
+move `ci` before `push`, and publish the result as a draft for approval:
+
+```sh
+farcooler workflow bundle <workspace> |
+  jq -f .claude/agent/reports/ov-1745/candidate.jq > bundle.json
+farcooler workspace workflow-draft <workspace> --file bundle.json
+```
+
+The engine refuses a group that has a `candidate` step and a path into `push`
+without a passed CI wait.

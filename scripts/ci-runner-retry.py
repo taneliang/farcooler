@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Retry main CI test failures once and retry hosted runner acquisition."""
+"""Retry CI test failures once and retry hosted runner acquisition.
+
+On main, and on a landing group's candidate branch (`landing/<id>`, ov-1269):
+a candidate's run is the verdict main reuses, so it gets main's retries.
+"""
 import html
 import json
 import os
@@ -16,6 +20,24 @@ MAX_ATTEMPTS = 8
 SUBMISSION_TRIES = 3
 RECONCILE_DELAY = 10
 REQUEST_TIMEOUT = 20
+
+
+def retried_branch(branch):
+    """main, or a landing group's candidate branch."""
+    return branch == "main" or (branch.startswith("landing/") and len(branch) > len("landing/"))
+
+
+def replaced(run, get):
+    """Whether a candidate branch has moved off this run's commit, or is gone.
+
+    Its runs share one concurrency group that cancels (ci.yml), so rerunning a
+    replaced candidate would cancel the run of the one that replaced it.
+    """
+    branch = run["head_branch"]
+    if branch == "main":
+        return False
+    return not any(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["sha"] == run["head_sha"]
+                   for ref in get(f"git/matching-refs/heads/{branch}"))
 
 
 def failed_tests(log):
@@ -35,7 +57,7 @@ def failed_tests(log):
 
 def failed_retry(event, api):
     run = event["workflow_run"]
-    if (run["head_branch"] != "main" or run["event"] != "push"
+    if (not retried_branch(run["head_branch"]) or run["event"] != "push"
             or run["conclusion"] != "failure" or run["run_attempt"] != 1):
         return None
     jobs = api(f"actions/runs/{run['id']}/attempts/1/jobs?per_page=100")["jobs"]
@@ -49,7 +71,7 @@ def unassigned(job):
 
 def retry_job(event, api):
     run = event["workflow_run"]
-    if (run["head_branch"] != "main" or run["event"] != "push"
+    if (not retried_branch(run["head_branch"]) or run["event"] != "push"
             or run["conclusion"] not in ("failure", "cancelled")
             or run["run_attempt"] >= MAX_ATTEMPTS):
         return None
@@ -143,7 +165,7 @@ def main():
     if rerun_started(run, attempt):
         print("A newer attempt has already been requested")
         return
-    if (run["name"] not in WORKFLOWS or run["event"] != "push" or run["head_branch"] != "main"
+    if (run["name"] not in WORKFLOWS or run["event"] != "push" or not retried_branch(run["head_branch"])
             or run["conclusion"] not in ("failure", "cancelled")):
         return
     if attempt >= MAX_ATTEMPTS:
@@ -160,6 +182,10 @@ def main():
         return
     if current["run_attempt"] != attempt:
         raise RuntimeError("GitHub has not published the completed CI attempt yet")
+
+    if replaced(run, get):
+        print("The candidate branch has moved on; its replaced run is not retried")
+        return
 
     source_event = {"workflow_run": run}
     failures = failed_retry(source_event, api)

@@ -115,6 +115,31 @@ async fn the_retry_controller_keeps_only_its_own_attempt_pending() {
     }
 }
 
+/// A landing group's candidate run is retried like main's (ov-1745), so its wait follows the controller too.
+#[tokio::test]
+async fn a_candidate_branch_run_waits_for_its_retry() {
+    let run = parse_run(br#"{
+        "id":45191956221,"name":"CI","head_sha":"6a02832c7","event":"push",
+        "html_url":"","created_at":"2026-11-23T14:13:54Z","updated_at":"2026-11-23T14:54:35Z",
+        "status":"completed","conclusion":"failure"
+    }"#).unwrap();
+    let finished = crate::ci_canary::epoch_secs(&run.updated_at).unwrap();
+    for (branch, pending) in [("landing/0123456789abcdef", true), ("main", true), ("landing/", false), ("feature", false)] {
+        let run = &run;
+        let observed = retry_pending(run, Some(1), finished + 10, |path| {
+            let value = if path.starts_with("actions/workflows/") {
+                serde_json::json!({"workflow_runs":[{"id":2,"display_title":"Retry CI 45191956221 attempt 1",
+                    "status":"queued","conclusion":null}]})
+            } else {
+                serde_json::json!({"id":run.id,"head_sha":run.head_sha,"status":"completed",
+                    "head_branch":branch,"conclusion":"failure","run_attempt":1})
+            };
+            std::future::ready(RetryRead::Data(serde_json::to_vec(&value).unwrap()))
+        }).await;
+        assert_eq!(observed, pending, "{branch}");
+    }
+}
+
 #[tokio::test]
 async fn failed_submission_waits_for_recovery_or_exhaustion() {
     let run = parse_run(br#"{

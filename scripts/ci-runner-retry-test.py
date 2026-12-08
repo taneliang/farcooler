@@ -63,6 +63,50 @@ class RetryTest(unittest.TestCase):
             self.assertIsNone(retry.failed_retry(self.event, self.api))
             self.event['workflow_run'][key] = old
 
+    def test_landing_candidates_are_retried_like_main(self):
+        self.event['workflow_run'].update(head_branch='landing/0123456789abcdef', run_attempt=1)
+        self.attempts[1] = [dict(self.shards[0], conclusion='failure')]
+        self.assertEqual([job['id'] for job in retry.failed_retry(self.event, self.api)], [456])
+        self.assertEqual(retry.retry_job(dict(workflow_run=dict(self.event['workflow_run'], run_attempt=2)), self.api), 456)
+        for branch in ('landing/', 'landing', 'feature/landing/x'):
+            self.event['workflow_run']['head_branch'] = branch
+            self.assertIsNone(retry.failed_retry(self.event, self.api))
+
+    def test_a_replaced_or_deleted_candidate_is_not_rerun(self):
+        branch = 'landing/0123456789abcdef'
+        self.event['workflow_run'].update(head_branch=branch, head_sha='a' * 40, run_attempt=1)
+        job = dict(self.shards[0], conclusion='failure')
+        for tip, expected in [('a' * 40, 1), ('b' * 40, 0), (None, 0)]:
+            with self.subTest(tip=tip), tempfile.TemporaryDirectory() as d:
+                root = pathlib.Path(d)
+                (root / 'event').write_text(json.dumps(self.event))
+                env = {'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_EVENT_PATH': str(root / 'event'),
+                       'GITHUB_STEP_SUMMARY': str(root / 'summary')}
+                current = self.event['workflow_run'].copy()
+                posts = []
+
+                def gh(args, **kwargs):
+                    path = args[-1]
+                    if path.endswith('/runs/123'):
+                        return json.dumps(current).encode()
+                    if path.endswith(f'/git/matching-refs/heads/{branch}'):
+                        # A longer branch with the same prefix is another group's.
+                        refs = [{'ref': f'refs/heads/{branch}0', 'object': {'sha': 'a' * 40}}]
+                        if tip:
+                            refs.append({'ref': f'refs/heads/{branch}', 'object': {'sha': tip}})
+                        return json.dumps(refs).encode()
+                    if path.endswith('/logs'):
+                        return 'test example::broken ... FAILED\n'
+                    if '--method' in args:
+                        posts.append(path)
+                        current.update(run_attempt=2, status='queued', conclusion=None)
+                        return b''
+                    return json.dumps([{'jobs': [job]}]).encode()
+
+                with mock.patch.dict(os.environ, env), mock.patch.object(retry.subprocess, 'check_output', side_effect=gh), mock.patch.object(retry.time, 'sleep'):
+                    retry.main()
+                self.assertEqual(len(posts), expected)
+
     def test_summary_and_second_failure(self):
         self.event['workflow_run']['run_attempt'] = 1
         job = dict(self.shards[0], conclusion='failure')
