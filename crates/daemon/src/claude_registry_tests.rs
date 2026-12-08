@@ -114,6 +114,21 @@ fn an_unreadable_proc_start_is_refused_rather_than_trusted() {
     assert!(!is_live(&entry, &Table([(5, (STARTED, None))].into())));
 }
 
+/// Claude on Linux writes `procStart` as clock ticks since boot, not a date (ov-1729): this process's own entry is
+/// live, and one a second of ticks either way off a reused pid's start is not.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_linux_proc_start_in_clock_ticks_is_the_same_process() {
+    let me = std::process::id() as i32;
+    let ticks: i64 = crate::process_reads::linux_stat(me).unwrap()[19].parse().unwrap();
+    let entry = parse(file(me, "s", &ticks.to_string()).as_bytes()).unwrap();
+    assert!(is_live(&entry, &Kernel), "{entry:?}");
+    // SAFETY: sysconf has no preconditions.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let reused = parse(file(me, "s", &(ticks + 10 * hz).to_string()).as_bytes()).unwrap();
+    assert!(!is_live(&reused, &Kernel), "{reused:?}");
+}
+
 #[test]
 fn a_missing_file_or_directory_is_nothing_and_a_file_written_later_is_found() {
     let dir = Dir::new("missing");

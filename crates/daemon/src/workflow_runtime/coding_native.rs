@@ -45,6 +45,15 @@ pub(super) const SHELL_QUIET: Duration = Duration::from_secs(10 * 60);
 #[cfg(test)]
 pub(super) const SHELL_QUIET: Duration = Duration::from_secs(4);
 
+/// How long a Claude agent's hooks are quiet before its prompt is read for waiting direction though no `Stop` was
+/// heard, and how often after (ov-1729). A `Stop` lost on the way, or one from a directory outside the worktree, left
+/// nothing reading the prompt, and a message waited there until the step ended. Under half a minute, so one is typed
+/// within a minute. The prompt is still proven idle and its box empty before anything is typed.
+#[cfg(not(test))]
+const UNHEARD_QUIET: Duration = Duration::from_secs(20);
+#[cfg(test)]
+const UNHEARD_QUIET: Duration = Duration::from_secs(1);
+
 const FIRST_TOKENS_WITHIN: Duration = Duration::from_secs(3 * 60);
 pub(super) const BUILD_STARTUP_TIMEOUT: &str = "The builder produced no tokens within 3 minutes of launch.";
 
@@ -408,6 +417,7 @@ impl Exec {
             Duration::from_secs(2)
         };
         let mut claude_stop = None;
+        let mut unheard_look = clock.now();
         let mut unread = PaneUnread::default();
         let mut exited_cleanly = false;
         loop {
@@ -486,6 +496,13 @@ impl Exec {
                             IdleDirection::Empty | IdleDirection::Waiting => {}
                         }
                         continue;
+                    }
+                    if agent == Agent::Claude && prompted && clock.now().saturating_sub(heard.max(unheard_look)) >= UNHEARD_QUIET {
+                        unheard_look = clock.now();
+                        if matches!(self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, false).await?,
+                            IdleDirection::Submitted) {
+                            unfinished = None;
+                        }
                     }
                     if verdict.is_some_and(|at: Duration| clock.now().saturating_sub(at.max(heard)) >= verdict_quiet) {
                         tracing::warn!(effect = %binding.effect.id, "the reviewer recorded its verdict and went quiet without its turn's end being heard; the verdict ends it");

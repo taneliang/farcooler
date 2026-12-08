@@ -106,9 +106,17 @@ my @commands = (["/init", "", "Initialize a new CLAUDE.md file"], ["/usage", "co
 my ($transcript, $registry, $registry_cwd);
 my ($rollout, $turns, @images) = (undef, 0);
 open_rollout() if $agent eq 'codex' && ($ENV{STAND_IN_ROLLOUT} // '') ne '' && !$ENV{STAND_IN_ROLLOUT_LATE};
-# This process's start in UTC, as claude writes `procStart`.
-my $started = `TZ=UTC ps -o lstart= -p $$`;
-$started =~ s/^\s+|\s+$//g;
+# This process's start, as claude writes `procStart`: a UTC date on macOS; on
+# Linux, clock ticks since boot, field 22 of its stat (ov-1729).
+my $started;
+if ($^O eq 'linux') {
+    open(my $stat, '<', "/proc/$$/stat") or die;
+    (my $fields = <$stat>) =~ s/^.*\)\s+//s;
+    $started = (split ' ', $fields)[19];
+} else {
+    $started = `TZ=UTC ps -o lstart= -p $$`;
+    $started =~ s/^\s+|\s+$//g;
+}
 if ($agent eq 'claude' && ($ENV{CLAUDE_CONFIG_DIR} // '') ne '') {
     use Cwd qw(getcwd);
     my ($config, $cwd) = ($ENV{CLAUDE_CONFIG_DIR}, getcwd());

@@ -134,3 +134,60 @@ at_prompt()
     let shell: i32 = std::fs::read_to_string(dir.path().join("shell")).unwrap().trim().parse().unwrap();
     assert!(!alive(shell), "the background shell (PID {shell}) outlived the build");
 }
+
+/// What the agent does with a typed message, then its first turn: nothing committed, then `IDLE`.
+const STEERED_FROM_IDLE: &str = r#"
+if len(sys.argv) > 1:
+    assert 'Use the new API' in sys.argv[1], sys.argv[1]
+    hook('UserPromptSubmit', prompt=sys.argv[1])
+    commit('steered candidate')
+    hook('Stop')
+    time.sleep(30)
+prompt_file = os.environ.get('TEST_LAUNCHED_PROMPT_FILE')
+hook('UserPromptSubmit', prompt=pathlib.Path(prompt_file).read_text() if prompt_file else os.environ['TEST_LAUNCHED_PROMPT'])
+pathlib.Path('result.txt').write_text('started, not committed')
+IDLE
+"#;
+
+/// A builder that finished a turn and sits at an empty prompt, nothing running beside it, gets a message typed
+/// (ov-1729). Three on carson waited over 30 minutes: Claude on Linux writes its registry's `procStart` as clock
+/// ticks, which read as a stale file, so the prompt was never proven idle. The stand-in writes it as Claude does.
+/// And one whose `Stop` was never heard gets it too.
+#[tokio::test]
+async fn a_message_to_an_idle_claude_build_is_typed_whether_or_not_its_stop_was_heard() {
+    for stop_heard in [true, false] {
+        let idle = if stop_heard { "hook('Stop')\n" } else { "" };
+        let idle = format!("{idle}os.execv(root / 'claude', [str(root / 'claude'), str(root / 'composer.pl'), 'claude', \
+            str(root / 'control'), str(root / 'composer.log')])");
+        let AtPrompt { dir, runtime, binding, mut command, svc, _service_dir, task, workspace } =
+            at_prompt(&STEERED_FROM_IDLE.replace("IDLE", &idle)).await;
+        std::fs::write(dir.path().join("control"), "idle").unwrap();
+        command.timeout_ms = 60_000;
+        let watcher = crate::watch::Watcher::new(svc.clone());
+        let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+        let steer = async {
+            let log = dir.path().join("composer.log");
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while !std::fs::read_to_string(&log).unwrap_or_default().contains("MODE idle") {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }).await.expect("the builder never drew its empty prompt");
+            watcher.message_send(pb::Request { method: "message.send".into(),
+                payload: Some(request::Payload::MessageSend(pb::MessageSend {
+                    to: task.clone(), text: "Use the new API".into(), actor: "manager".into(),
+                    workspace_id: workspace.as_bytes().to_vec().into(), ..Default::default()
+                })), ..Default::default()
+            }, crate::people::Person::Owner).await.unwrap();
+            let sent = tokio::time::Instant::now();
+            while !svc.store.pending_message_wakes().unwrap().is_empty() {
+                assert!(sent.elapsed() < Duration::from_secs(20), "stop heard {stop_heard}: the message stayed queued");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let (completion, ()) = tokio::join!(runtime.exec.run_native(&binding, &command, cancelled), steer);
+        let log = std::fs::read_to_string(runtime.process_log(&binding)).unwrap_or_default();
+        assert_eq!(completion.unwrap().code, Some(0), "stop heard {stop_heard}: {log}");
+        assert_eq!(std::fs::read_to_string(runtime.tree(&binding).join("result.txt")).unwrap(), "steered candidate",
+            "stop heard {stop_heard}: the message was never submitted at the prompt");
+    }
+}

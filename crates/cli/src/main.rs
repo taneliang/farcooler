@@ -2702,15 +2702,21 @@ async fn terminal(runner: Option<&str>, cmd: TerminalCmd, json: bool) -> Fallibl
             println!("restarted {} as epoch {}", short_bytes(&t.id), t.epoch);
         }
 
-        TerminalCmd::Send { terminal, data, if_empty } => match send_route(if_empty, runner.is_some()) {
-            SendRoute::Compose => compose::run(runner, &terminal, data, Vec::new(), Vec::new(), json).await?,
-            SendRoute::Proxy | SendRoute::Local => {
-                let (mut link, id) = terminal_by_record(runner, &terminal).await?;
-                let size = data.len();
-                terminal_input::send(&mut link, id, data.into_bytes(), None).await?;
-                println!("sent {size} bytes");
+        TerminalCmd::Send { terminal, data, if_empty } => {
+            let sent = match send_route(if_empty, runner.is_some()) {
+                SendRoute::Compose => compose::run(runner, &terminal, data, Vec::new(), Vec::new(), json).await,
+                SendRoute::Proxy | SendRoute::Local => async {
+                    let (mut link, id) = terminal_by_record(runner, &terminal).await?;
+                    let size = data.len();
+                    terminal_input::send(&mut link, id, data.into_bytes(), None).await?;
+                    println!("sent {size} bytes");
+                    Ok(())
+                }.await,
+            };
+            if let Err(error) = sent {
+                return Err(send_route::explain(runner, &terminal, error).await);
             }
-        },
+        }
         TerminalCmd::Stream { terminal, sizes } if runner.is_some() => {
             // Forwarded only when asked for, so a stream without it still runs
             // against a runner whose CLI predates the flag.

@@ -85,6 +85,26 @@ fn a_resolve_miss_carries_not_found_under_json() {
     assert!(error_code_lines(ambiguous.as_ref(), true).is_empty());
 }
 
+/// `terminal send` to an id `terminal screen` reads says why it can't, not that there's no such terminal (ov-1729).
+#[tokio::test]
+async fn a_send_to_a_readable_id_says_why_not() {
+    let missing = || -> Box<dyn std::error::Error> { Box::new(Unresolved::Missing("no terminal matching \"x\"".into())) };
+    let engine = Uuid::from_u128(0xabc).to_string();
+    let mut reads = Answering { capabilities: Vec::new(), answer: Ok(Default::default()), sent: Vec::new() };
+    let said = send_route::why_not(&mut reads, &engine, false, missing()).await.to_string();
+    assert!(said.contains("engine agent's terminal") && said.contains("farcooler message <ticket>"), "{said}");
+    assert_eq!(reads.sent[0].method, "terminal.screen");
+    let said = send_route::why_not(&mut reads, "0abc", true, missing()).await.to_string();
+    assert!(said.contains("no terminal record"), "{said}");
+    // Nothing `screen` would read either: the lookup's own words.
+    let said = send_route::why_not(&mut reads, "0abc", false, missing()).await.to_string();
+    assert_eq!(said, "no terminal matching \"x\"");
+    let mut nothing = Answering { capabilities: Vec::new(), sent: Vec::new(), answer: Err(farcooler_transport::ClientError::Daemon {
+        code: farcooler_protocol::v1::ErrorCode::NotFound as i32, retryable: false, message: String::new(), what: String::new(),
+    }) };
+    assert_eq!(send_route::why_not(&mut nothing, &engine, false, missing()).await.to_string(), "no terminal matching \"x\"");
+}
+
 /// A runner that answers every call with `answer`, and records them.
 struct Answering {
     capabilities: Vec<String>,

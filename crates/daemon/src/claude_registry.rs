@@ -16,7 +16,7 @@
 //!
 //! - `procStart` is UTC. `ps -o lstart=` prints the same instant in local time
 //!   (`Sun Oct  4 11:06:13` here for `Sun Oct  4 18:06:13` in the file, at
-//!   UTC-7).
+//!   UTC-7). On Linux it is not a date but clock ticks since boot (`started_at`).
 //! - `status` is `busy`, `idle`, or `shell` (running a `!` command), not only
 //!   the two the design names; and `waiting` while a permission dialog is up
 //!   (2.1.290, ov-368).
@@ -108,6 +108,29 @@ pub fn parse_proc_start(text: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * 86_400 + h * 3600 + m * 60 + s)
 }
 
+/// `procStart` as seconds since the epoch. macOS writes a UTC date (`parse_proc_start`). Linux writes the process's
+/// start in clock ticks since boot, field 22 of `/proc/<pid>/stat` (seen on 2.1.337, ov-1729): read as a date it was
+/// nothing, so every live claude on Linux counted as a stale file and none was ever typed into at its prompt.
+fn started_at(text: &str) -> Option<i64> {
+    #[cfg(target_os = "linux")]
+    if let Ok(ticks) = text.parse::<i64>() {
+        return since_boot(ticks);
+    }
+    parse_proc_start(text)
+}
+
+/// When a process that started `ticks` clock ticks after boot did, in seconds since the epoch.
+#[cfg(target_os = "linux")]
+fn since_boot(ticks: i64) -> Option<i64> {
+    let boot: i64 = std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
+    // SAFETY: sysconf has no preconditions.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    (hz > 0 && ticks >= 0).then(|| boot + ticks / hz)
+}
+
 /// One registry file, or `None` when it names no pid or no session.
 pub fn parse(bytes: &[u8]) -> Option<Entry> {
     let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
@@ -125,7 +148,7 @@ pub fn parse(bytes: &[u8]) -> Option<Entry> {
         },
         tmux: text("tmux").and_then(parse_tmux),
         messaging_socket: text("messagingSocketPath").map(PathBuf::from),
-        started: text("procStart").and_then(parse_proc_start),
+        started: text("procStart").and_then(started_at),
     })
 }
 
@@ -184,14 +207,7 @@ impl Processes for Kernel {
     #[cfg(target_os = "linux")]
     fn started(&self, pid: i32) -> Option<i64> {
         // Field 22, start time in clock ticks since boot, plus boot time.
-        let ticks: i64 = crate::process_reads::linux_stat(pid)?.get(19)?.parse().ok()?;
-        let boot: i64 = std::fs::read_to_string("/proc/stat")
-            .ok()?
-            .lines()
-            .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
-        // SAFETY: sysconf has no preconditions.
-        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-        (hz > 0).then(|| boot + ticks / hz)
+        since_boot(crate::process_reads::linux_stat(pid)?.get(19)?.parse().ok()?)
     }
 
     #[cfg(target_os = "linux")]
