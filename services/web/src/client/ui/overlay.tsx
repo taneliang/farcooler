@@ -1,0 +1,149 @@
+/// The floating parts (ov-1741): Menu, Dialog, Tooltip and Toast. Base UI
+/// gives them focus, dismissal and placement; the looks are components.css.
+/// Render under `CSPProvider disableStyleElements`, as the shell does.
+
+import { Dialog as BaseDialog } from '@base-ui/react/dialog'
+import { Menu as BaseMenu } from '@base-ui/react/menu'
+import { Toast as BaseToast } from '@base-ui/react/toast'
+import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
+import { X, type LucideIcon } from 'lucide-react'
+import type { FormEvent, KeyboardEvent, ReactElement, ReactNode } from 'react'
+
+import { Button, IconButton } from './button'
+import { Icon, Spinner, StatusGlyph } from './states'
+
+export type MenuEntry =
+  | { separator: true; id: string }
+  | { separator?: false; id: string; label: string; icon?: LucideIcon; keys?: string; disabled?: boolean; loading?: boolean; danger?: boolean }
+
+/// Opens on click or Enter, never on hover. Destructive entries go last,
+/// after a separator.
+export function Menu({ trigger, entries, onSelect, open, defaultOpen }: {
+  trigger: ReactElement<Record<string, unknown>>
+  entries: MenuEntry[]
+  onSelect: (id: string) => void
+  open?: boolean
+  defaultOpen?: boolean
+}) {
+  return <BaseMenu.Root open={open} defaultOpen={defaultOpen}>
+    <BaseMenu.Trigger render={trigger} />
+    <BaseMenu.Portal>
+      <BaseMenu.Positioner className="ui-position" align="start" sideOffset={4}>
+        <BaseMenu.Popup className="ui-menu">
+          {entries.map(entry => entry.separator
+            ? <BaseMenu.Separator key={entry.id} className="ui-menu-separator" />
+            : <BaseMenu.Item key={entry.id} className="ui-menu-item" label={entry.label}
+              disabled={entry.disabled || entry.loading} data-loading={entry.loading || undefined}
+              aria-busy={entry.loading || undefined} data-danger={entry.danger || undefined} onClick={() => onSelect(entry.id)}>
+              {entry.loading ? <Spinner /> : entry.icon && <Icon of={entry.icon} />}
+              <span className="ui-menu-label">{entry.label}</span>
+              {entry.keys && <span className="ui-keys">{entry.keys}</span>}
+            </BaseMenu.Item>)}
+        </BaseMenu.Popup>
+      </BaseMenu.Positioner>
+    </BaseMenu.Portal>
+  </BaseMenu.Root>
+}
+
+/// One primary action at the bottom right. Ctrl or Command with Enter submits,
+/// Escape and the scrim close, and focus goes back to the opener.
+export function Dialog({ title, open, onClose, children, primary, onSubmit, busy = false, disabled = false }: {
+  title: string
+  open: boolean
+  onClose: () => void
+  children: ReactNode
+  primary: string
+  onSubmit: () => void
+  busy?: boolean
+  disabled?: boolean
+}) {
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault()
+    if (!busy && !disabled) onSubmit()
+  }
+  const keys = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit(event)
+  }
+  return <BaseDialog.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
+    <BaseDialog.Portal>
+      <BaseDialog.Backdrop className="ui-scrim" />
+      <BaseDialog.Popup className="ui-dialog" onKeyDown={keys} aria-busy={busy || undefined}>
+        <header className="ui-dialog-head">
+          <BaseDialog.Title className="ui-dialog-title">{title}</BaseDialog.Title>
+          <BaseDialog.Close render={<IconButton icon={X} label="Close" />} />
+        </header>
+        <form onSubmit={submit}>
+          <div className="ui-dialog-body">{children}</div>
+          <footer className="ui-dialog-foot">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="primary" type="submit" loading={busy} disabled={disabled}>{primary}</Button>
+          </footer>
+        </form>
+      </BaseDialog.Popup>
+    </BaseDialog.Portal>
+  </BaseDialog.Root>
+}
+
+/// How long the pointer rests before a tooltip shows. Keyboard focus shows it
+/// at once.
+export const TOOLTIP_DELAY_MS = 500
+
+/// Where shortcuts live: the name, then the keys. `children` is the control it
+/// describes, which keeps its own accessible name.
+export function Tooltip({ name, keys, children, open }: {
+  name: string; keys?: string; children: ReactElement<Record<string, unknown>>; open?: boolean
+}) {
+  return <BaseTooltip.Provider delay={TOOLTIP_DELAY_MS}>
+    <BaseTooltip.Root open={open}>
+      <BaseTooltip.Trigger render={children} />
+      <BaseTooltip.Portal>
+        <BaseTooltip.Positioner className="ui-position" sideOffset={4}>
+          <BaseTooltip.Popup className="ui-tooltip" role="tooltip">
+            {name}
+            {keys && <span className="ui-keys">{keys}</span>}
+          </BaseTooltip.Popup>
+        </BaseTooltip.Positioner>
+      </BaseTooltip.Portal>
+    </BaseTooltip.Root>
+  </BaseTooltip.Provider>
+}
+
+export type Notice = { title: string; kind?: 'info' | 'error' | 'loading'; action?: { label: string; run: () => void } }
+
+/// A toast is only for what isn't already on screen. One at a time; an error
+/// stays until dismissed and carries its fix.
+export const toasts = BaseToast.createToastManager()
+
+export function notify({ title, kind = 'info', action }: Notice): string {
+  return toasts.add({
+    title,
+    type: kind,
+    timeout: kind === 'info' ? undefined : 0,
+    priority: kind === 'error' ? 'high' : 'low',
+    actionProps: action ? { children: action.label, onClick: action.run } : undefined,
+  })
+}
+
+function ToastList() {
+  const { toasts: shown } = BaseToast.useToastManager()
+  return shown.map(toast => <BaseToast.Root key={toast.id} toast={toast} className="ui-toast">
+    <BaseToast.Content className="ui-toast-content">
+      {toast.type === 'loading' && <Spinner />}
+      {toast.type === 'error' && <StatusGlyph status="fail" />}
+      <BaseToast.Title className="ui-toast-title" />
+      {toast.actionProps && <BaseToast.Action render={<Button variant="ghost" />} />}
+      <BaseToast.Close render={<IconButton icon={X} label="Dismiss" />} />
+    </BaseToast.Content>
+  </BaseToast.Root>)
+}
+
+/// Mount once, near the root.
+export function Toasts() {
+  return <BaseToast.Provider toastManager={toasts} limit={1}>
+    <BaseToast.Portal>
+      <BaseToast.Viewport className="ui-toasts">
+        <ToastList />
+      </BaseToast.Viewport>
+    </BaseToast.Portal>
+  </BaseToast.Provider>
+}

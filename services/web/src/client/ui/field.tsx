@@ -1,0 +1,57 @@
+/// Input and Select (ov-1741): the label above, the hint or the error below.
+/// An error names the fix.
+
+import { Field as Base } from '@base-ui/react/field'
+import { Select as BaseSelect } from '@base-ui/react/select'
+import { Check, ChevronDown } from 'lucide-react'
+import type { ComponentPropsWithRef } from 'react'
+
+import { Icon, Spinner } from './states'
+
+type Shared = { label: string; hint?: string; error?: string; loading?: boolean }
+
+export function Field({ label, hint, error, loading = false, disabled, className, ...input }:
+  Shared & Omit<ComponentPropsWithRef<'input'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string }) {
+  return <Base.Root className={className ? `ui-field ${className}` : 'ui-field'} disabled={disabled} invalid={!!error}>
+    <Base.Label className="ui-field-label">{label}</Base.Label>
+    <span className="ui-field-box">
+      <Base.Control {...input} className="ui-input" data-ui="input" aria-busy={loading || undefined}
+        data-loading={loading || undefined} readOnly={loading || input.readOnly} />
+      {loading && <Spinner />}
+    </span>
+    {error
+      ? <Base.Error className="ui-field-error" match>{error}</Base.Error>
+      : hint && <Base.Description className="ui-field-hint">{hint}</Base.Description>}
+  </Base.Root>
+}
+
+export type SelectItem = { id: string; label: string; disabled?: boolean }
+
+export function Select({ label, hint, error, loading = false, disabled, items, value, onChange }:
+  Shared & { items: SelectItem[]; value: string | null; disabled?: boolean; onChange?: (id: string) => void }) {
+  return <Base.Root className="ui-field" disabled={disabled} invalid={!!error}>
+    <BaseSelect.Root items={items.map(item => ({ value: item.id, label: item.label }))} value={value} disabled={disabled}
+      readOnly={loading} onValueChange={next => { if (typeof next === 'string') onChange?.(next) }}>
+      <BaseSelect.Label className="ui-field-label">{label}</BaseSelect.Label>
+      <BaseSelect.Trigger className="ui-select" data-ui="select" aria-busy={loading || undefined} data-loading={loading || undefined}>
+        <BaseSelect.Value className="ui-select-value" />
+        {loading ? <Spinner /> : <BaseSelect.Icon className="ui-select-icon"><Icon of={ChevronDown} /></BaseSelect.Icon>}
+      </BaseSelect.Trigger>
+      <BaseSelect.Portal>
+        <BaseSelect.Positioner className="ui-position" align="start" sideOffset={4} alignItemWithTrigger={false}>
+          <BaseSelect.Popup className="ui-menu">
+            <BaseSelect.List>
+              {items.map(item => <BaseSelect.Item key={item.id} value={item.id} disabled={item.disabled} className="ui-menu-item">
+                <BaseSelect.ItemText className="ui-menu-label">{item.label}</BaseSelect.ItemText>
+                <BaseSelect.ItemIndicator><Icon of={Check} /></BaseSelect.ItemIndicator>
+              </BaseSelect.Item>)}
+            </BaseSelect.List>
+          </BaseSelect.Popup>
+        </BaseSelect.Positioner>
+      </BaseSelect.Portal>
+    </BaseSelect.Root>
+    {error
+      ? <Base.Error className="ui-field-error" match>{error}</Base.Error>
+      : hint && <Base.Description className="ui-field-hint">{hint}</Base.Description>}
+  </Base.Root>
+}

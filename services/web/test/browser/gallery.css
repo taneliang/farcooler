@@ -1,0 +1,23 @@
+/* The gallery page's own layout (gallery-harness.tsx). Not part of the app. */
+body { margin: 0; background: var(--bg-app); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
+.g { box-sizing: border-box; max-width: var(--column-wide); margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
+.g h1 { margin: 0 0 var(--sp-1); font-size: var(--fs-xl); letter-spacing: var(--head-tracking); }
+.g-lead { margin: 0 0 var(--sp-8); color: var(--text-muted); }
+.g-section { margin-bottom: var(--sp-8); padding: var(--sp-4); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--panel-edge); }
+.g-section > h2 { margin: 0; font-size: var(--fs-lg); letter-spacing: var(--head-tracking); }
+.g-section > p { margin: var(--sp-1) 0 var(--sp-4); max-width: var(--measure); color: var(--text-muted); }
+.g-states { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--column-files), 1fr)); gap: var(--sp-4) var(--sp-3); margin-bottom: var(--sp-4); }
+.g-specimen { display: grid; justify-items: start; align-content: end; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-1); }
+.g-specimen > :not(figcaption) { max-width: 100%; }
+.g-specimen:has(.ui-row, .ui-sidebar-item, .ui-field) { justify-items: stretch; }
+.g-specimen figcaption { color: var(--text-faint); font-size: var(--fs-sm); }
+.g-specimen .ui-row { grid-template-columns: var(--glyph) minmax(0, 1fr); padding: 0 var(--sp-2); gap: var(--sp-2); }
+.g-specimen .ui-row-id, .g-specimen .ui-row-age { display: none; }
+.g-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-4); }
+.g-room { padding: var(--sp-8) 0 0; }
+.g-panel { margin-top: var(--sp-2); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--panel-edge); }
+.g-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--column-enroll-steps), 1fr)); gap: var(--sp-4); align-items: start; }
+.g-rail { display: grid; gap: var(--sp-0); width: var(--menu-w); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--bg-app); }
+.g-rail-narrow { width: auto; justify-items: center; }
+.g-glyph { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--text-muted); }
+.g-ran { min-height: var(--lh-body); color: var(--text-muted); }
