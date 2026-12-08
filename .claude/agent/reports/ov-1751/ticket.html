@@ -445,7 +445,7 @@ time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tab
 .t-tabs { padding: var(--sp-3) calc(var(--page-pad) - var(--sp-2)) var(--sp-2); }
 .t-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .t-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.t-split > * + * { border-left: 1px solid var(--border); }
+.t-split > * + * { box-shadow: inset 1px 0 0 var(--border); }
 .brief { padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; user-select: text; cursor: auto; max-width: 72ch; }
 .brief h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--w-strong); }
 .brief h3:first-child { margin-top: var(--sp-2); }
@@ -578,6 +578,20 @@ time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tab
 .ask-open .row[aria-current="true"] { background: none; }
 .win.ph .diff { display: none; }
 
+/* ---- Critique-pass fixes (README, "Critique") ---- */
+.orch-rail .st { position: static; width: 14px; height: 14px; }
+.orch-rail .st.ask::after { width: 5px; height: 5px; }
+.sb-rail .ws-switch { display: none; }
+.composer-box.one-line { display: flex; align-items: center; }
+.composer-box.one-line textarea { flex: 1; padding-top: 0; padding-bottom: 0; height: 20px; overflow: hidden; }
+.composer-box.one-line .composer-bar { padding: 6px; }
+.after .wait { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.after .wait .btn { height: 24px; }
+/* Faint text on --bg-selected is 4.31:1 in dark; inside the open landing it steps up to muted. */
+.landing-open .row-id, .landing-open .row-meta, .landing-open .row-time, .landing-open .commits code, .landing-open .commits span { color: var(--text-muted); }
+.ask-body .ref { white-space: normal; }
+.pane-only .orch-head { display: none; }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg-app); color: var(--text); font: 14px/1.6 var(--font-ui); -webkit-font-smoothing: antialiased; }
@@ -705,6 +719,7 @@ dl.spec ul { margin: 0; padding-left: 18px; }
   <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
   <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
   <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
 </svg>
 
 <div class="wrap">
@@ -739,14 +754,13 @@ dl.spec ul { margin: 0; padding-left: 18px; }
       <header class="page-head">
         <div class="crumb"><a href="#" title="Back (⌘[)">Board</a><span class="sep">/</span><h1>ov-1743</h1></div>
         <div class="head-actions">
-          <button class="btn ghost" title="Stop the agent"><svg class="ic" aria-hidden="true"><use href="#i-square"/></svg>Stop</button>
+          <button class="btn ghost" title="Stop the agent">Stop</button>
           <button class="icon-btn flush-end" aria-label="More" title="Open worktree, browse files, workflow runs, copy link"><svg class="ic" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
         </div>
       </header>
       <h2 class="t-title">Web: the orchestrator pane, its questions and landings</h2>
       <div class="t-meta">
-        <span class="state"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span>
-        <span>Claude Code · Opus 5.5</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
+        <span class="state" title="Claude Code · Opus 5.5"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
       </div>
       <div class="t-tabs"><div class="tabs" role="tablist" aria-label="Ticket"><button role="tab" aria-selected="true">Activity</button><button role="tab" aria-selected="false">Terminal</button><button role="tab" aria-selected="false">Brief</button><button role="tab" aria-selected="false">Changes 6</button></div></div>
       <div class="activity">
@@ -759,7 +773,7 @@ dl.spec ul { margin: 0; padding-left: 18px; }
         <p class="say">One layout test fails: with four answers the row wraps at 456 px. I'll let "Reply…" wrap to its own line rather than shrink the buttons.</p>
         <p class="aside">Editing chat.css…</p></div>
       <form class="composer t-composer" onsubmit="return false">
-        <div class="composer-box">
+        <div class="composer-box one-line">
           <textarea rows="1" placeholder="Message ov-1743's agent" aria-label="Message ov-1743's agent"></textarea>
           <div class="composer-bar">
             <button type="button" class="icon-btn" aria-label="Attach a file" title="Attach a file"><svg class="ic" aria-hidden="true"><use href="#i-paperclip"/></svg></button>
@@ -816,14 +830,13 @@ dl.spec ul { margin: 0; padding-left: 18px; }
       <header class="page-head">
         <div class="crumb"><a href="#" title="Back (⌘[)">Board</a><span class="sep">/</span><h1>ov-1743</h1></div>
         <div class="head-actions">
-          <button class="btn ghost" title="Stop the agent"><svg class="ic" aria-hidden="true"><use href="#i-square"/></svg>Stop</button>
+          <button class="btn ghost" title="Stop the agent">Stop</button>
           <button class="icon-btn flush-end" aria-label="More" title="Open worktree, browse files, workflow runs, copy link"><svg class="ic" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
         </div>
       </header>
       <h2 class="t-title">Web: the orchestrator pane, its questions and landings</h2>
       <div class="t-meta">
-        <span class="state"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span>
-        <span>Claude Code · Opus 5.5</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
+        <span class="state" title="Claude Code · Opus 5.5"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
       </div>
       <div class="t-tabs"><div class="tabs" role="tablist" aria-label="Ticket"><button role="tab" aria-selected="true">Activity</button><button role="tab" aria-selected="false">Terminal</button><button role="tab" aria-selected="false">Brief</button><button role="tab" aria-selected="false">Changes 6</button></div></div>
       <div class="activity">
@@ -836,7 +849,7 @@ dl.spec ul { margin: 0; padding-left: 18px; }
         <p class="say">One layout test fails: with four answers the row wraps at 456 px. I'll let "Reply…" wrap to its own line rather than shrink the buttons.</p>
         <p class="aside">Editing chat.css…</p></div>
       <form class="composer t-composer" onsubmit="return false">
-        <div class="composer-box">
+        <div class="composer-box one-line">
           <textarea rows="1" placeholder="Message ov-1743's agent" aria-label="Message ov-1743's agent"></textarea>
           <div class="composer-bar">
             <button type="button" class="icon-btn" aria-label="Attach a file" title="Attach a file"><svg class="ic" aria-hidden="true"><use href="#i-paperclip"/></svg></button>
@@ -871,14 +884,13 @@ dl.spec ul { margin: 0; padding-left: 18px; }
       <header class="page-head">
         <div class="crumb"><a href="#" title="Back (⌘[)">Board</a><span class="sep">/</span><h1>ov-1743</h1></div>
         <div class="head-actions">
-          <button class="btn ghost" title="Stop the agent"><svg class="ic" aria-hidden="true"><use href="#i-square"/></svg>Stop</button>
+          <button class="btn ghost" title="Stop the agent">Stop</button>
           <button class="icon-btn flush-end" aria-label="More" title="Open worktree, browse files, workflow runs, copy link"><svg class="ic" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
         </div>
       </header>
       <h2 class="t-title">Web: the orchestrator pane, its questions and landings</h2>
       <div class="t-meta">
-        <span class="state"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span>
-        <span>Claude Code · Opus 5.5</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
+        <span class="state" title="Claude Code · Opus 5.5"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
       </div>
       <div class="t-tabs"><div class="tabs" role="tablist" aria-label="Ticket"><button role="tab" aria-selected="false">Activity</button><button role="tab" aria-selected="true">Terminal</button><button role="tab" aria-selected="false">Brief</button><button role="tab" aria-selected="false">Changes 6</button></div></div>
       
@@ -907,7 +919,8 @@ Time:   3.84 s
 > <span class="cur"></span></div>
     </main>
     <aside class="orch-rail" aria-label="Orchestrator, collapsed">
-      <button class="icon-btn" aria-label="Open the orchestrator, 1 question" title="Orchestrator, 1 question (⌘J opens, ⌘⇧J docks)"><svg class="ic" aria-hidden="true"><use href="#i-message-square"/></svg><i class="st ask"></i></button>
+      <button class="icon-btn" aria-label="Open the orchestrator" title="Orchestrator (⌘J opens, ⌘⇧J docks)"><svg class="ic" aria-hidden="true"><use href="#i-message-square"/></svg></button>
+      <button class="icon-btn" aria-label="1 question waiting" title="ov-1747's agent asks a question"><i class="st ask"></i></button>
     </aside>
   </div>
 </div></div></figure>
@@ -918,14 +931,13 @@ Time:   3.84 s
       <header class="page-head">
         <div class="crumb"><a href="#" title="Back (⌘[)">Board</a><span class="sep">/</span><h1>ov-1743</h1></div>
         <div class="head-actions">
-          <button class="btn ghost" title="Stop the agent"><svg class="ic" aria-hidden="true"><use href="#i-square"/></svg>Stop</button>
+          <button class="btn ghost" title="Stop the agent">Stop</button>
           <button class="icon-btn flush-end" aria-label="More" title="Open worktree, browse files, workflow runs, copy link"><svg class="ic" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
         </div>
       </header>
       <h2 class="t-title">Web: the orchestrator pane, its questions and landings</h2>
       <div class="t-meta">
-        <span class="state"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span>
-        <span>Claude Code · Opus 5.5</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
+        <span class="state" title="Claude Code · Opus 5.5"><i class="st run" style="--p:38%"></i>Building · step 3 of 8</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
       </div>
       <div class="t-tabs"><div class="tabs" role="tablist" aria-label="Ticket"><button role="tab" aria-selected="false">Activity</button><button role="tab" aria-selected="true">Terminal</button><button role="tab" aria-selected="false">Brief</button><button role="tab" aria-selected="false">Changes 6</button></div></div>
       
@@ -967,6 +979,13 @@ Time:   3.84 s
     var wins = document.querySelectorAll('.stage > .win'), win = wins[+only];
     var sprite = document.querySelector('body > svg'); if (win) { document.body.innerHTML = ''; document.body.appendChild(sprite); document.body.appendChild(win); document.body.style.cssText = 'margin:0;padding:0;background:var(--bg-app)'; win.style.borderRadius = '0'; win.style.boxShadow = 'none'; }
   }
+  if (q.has('measure')) addEventListener('load', function () {
+    // Left text edges of the pieces this ticket adds, for the 4 px grid check (README, Critique).
+    var sel = ['.page-head h1', '.crumb', '.group-head', '.row .st', '.row .row-id', '.row .row-title', '.ask-body p', '.t-title', '.t-meta', '.t-tabs .tabs button', '.act', '.say', '.term', '.term-bar', '.lane-head', '.slot .st', '.slot > span:nth-child(3)', '.gate-steps', '.commits code', '.orch-title', '.msg.them p', '.question p', '.first p', '.brief h3', '.t-composer textarea'];
+    var out = {};
+    sel.forEach(function (s) { var e = document.querySelector(s); if (!e) return; var r = e.getBoundingClientRect(), cs = getComputedStyle(e); out[s] = Math.round((r.left + parseFloat(cs.paddingLeft || 0)) * 10) / 10; });
+    var pre = document.createElement('pre'); pre.id = 'measure'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+  });
   function fit() {
     document.querySelectorAll('.stage').forEach(function (stage) {
       var win = stage.firstElementChild; if (!win) return;

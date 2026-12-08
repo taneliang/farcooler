@@ -15,11 +15,11 @@ SCREENS = {
         "off": [
             "The kind as an eyebrow on every card (“ASKS TO RUN”, “DECISION”). Rows say it in their own words (“Asks to run npm …”, “Ready for review: …”); the open item names its kind once, in faint text.",
             "The “where” line (workspace · key · title): the row's id says it, and the open item's faint line gives the title.",
-            "A Details button on every card: Enter opens the ticket, and the open item has an Open ticket ghost button.",
+            "A Details button on every card: Enter opens the ticket, and the open item's faint line links to it.",
             "The runner's name on each item while there is only one runner. Items that belong to the runner, not a ticket (Claude sign-in), group under Runner.",
             "A border and a frame around every card. Only the open item is filled.",
         ],
-        "pane": "<b>Shown.</b> A question the page shows also sits in the thread where it was asked; while the page has an item open, the thread's copy drops to secondary buttons, so the window keeps one primary. Answering in either place clears both.",
+        "pane": "<b>Shown.</b> A question also sits in the thread where it was asked. While the page has it open, the thread's copy shrinks to one line (“… · Open on Needs you”), so the window has one card and one primary. Answering in either place clears both.",
         "today": [
             "<b>Moves:</b> cards become 36 px rows with one open at a time (J / K move it, 1–9 answer it, R replies). “Yours”, “Everyone else” and “On other runners” stay as group heads, shown only when the list splits.",
             "<b>Merges in:</b> the Engine's “Drafts waiting for approval” (they need you, so they belong here, with Approve as the primary); the detail sheet's “Waiting on you” row (now the ticket's own question, drawn inline in its Activity).",

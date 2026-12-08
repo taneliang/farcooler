@@ -78,6 +78,13 @@ PAGE_JS = r"""
     var wins = document.querySelectorAll('.stage > .win'), win = wins[+only];
     var sprite = document.querySelector('body > svg'); if (win) { document.body.innerHTML = ''; document.body.appendChild(sprite); document.body.appendChild(win); document.body.style.cssText = 'margin:0;padding:0;background:var(--bg-app)'; win.style.borderRadius = '0'; win.style.boxShadow = 'none'; }
   }
+  if (q.has('measure')) addEventListener('load', function () {
+    // Left text edges of the pieces this ticket adds, for the 4 px grid check (README, Critique).
+    var sel = ['.page-head h1', '.crumb', '.group-head', '.row .st', '.row .row-id', '.row .row-title', '.ask-body p', '.t-title', '.t-meta', '.t-tabs .tabs button', '.act', '.say', '.term', '.term-bar', '.lane-head', '.slot .st', '.slot > span:nth-child(3)', '.gate-steps', '.commits code', '.orch-title', '.msg.them p', '.question p', '.first p', '.brief h3', '.t-composer textarea'];
+    var out = {};
+    sel.forEach(function (s) { var e = document.querySelector(s); if (!e) return; var r = e.getBoundingClientRect(), cs = getComputedStyle(e); out[s] = Math.round((r.left + parseFloat(cs.paddingLeft || 0)) * 10) / 10; });
+    var pre = document.createElement('pre'); pre.id = 'measure'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+  });
   function fit() {
     document.querySelectorAll('.stage').forEach(function (stage) {
       var win = stage.firstElementChild; if (!win) return;
@@ -206,7 +213,7 @@ def build():
         strip_pane("land", "<b>A landing.</b> One line per landing or failed gate, with counts; it opens the landing on the Landings page. No toast."),
         strip_pane("first", "<b>Empty, first run.</b> What it does in two sentences, and three asks that fill the workspace."),
     ])
-    first = m.window("", "board", pane_mode="only", first_run=True, pane_html=m.pane("first"))
+    first = m.window("", None, pane_mode="only", first_run=True, pane_html=m.pane("first"))
     phone_home = m.phone(m.pane("ask"), "orch")
     body = spec_dl(s) + f"""
   <div class="frames">

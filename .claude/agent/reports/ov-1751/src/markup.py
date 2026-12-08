@@ -90,7 +90,15 @@ def composer(text="", focused=False, placeholder="Message the orchestrator", wor
 
 
 def question(primary=True):
-    p = "primary" if primary else ""
+    if not primary:
+        # The page has this question open (Needs you): the thread keeps one line, not a second card.
+        return f"""
+        <div class="event">
+          {st('ask')}
+          <p>ov-1747's agent asks: run the dead-hold test 50 times?<span class="event-sub">Open on Needs you</span></p>
+          <time>6m</time>
+        </div>"""
+    p = "primary"
     return f"""
         <section class="question" aria-label="Question from ov-1747's agent">
           <header class="q-head"><span>ov-1747's agent asks</span><time>6m</time></header>
@@ -126,7 +134,6 @@ def thread(state, primary=True, highlight=None):
     if state == "first":
         return """
         <div class="first">
-          <h2>Far Cooler</h2>
           <p>I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes. Ask me anything, or start with one of these.</p>
           <div class="suggest">
             <button>[[route]]Plan this week from the open tickets</button>
@@ -188,7 +195,8 @@ def pane(state="beside", primary=True, draft="", focused=False, highlight=None, 
 def pane_rail(glyph="ask"):
     return f"""
     <aside class="orch-rail" aria-label="Orchestrator, collapsed">
-      <button class="icon-btn" aria-label="Open the orchestrator, 1 question" title="Orchestrator, 1 question (⌘J opens, ⌘⇧J docks)">[[message-square]]{st(glyph)}</button>
+      <button class="icon-btn" aria-label="Open the orchestrator" title="Orchestrator (⌘J opens, ⌘⇧J docks)">[[message-square]]</button>
+      <button class="icon-btn" aria-label="1 question waiting" title="ov-1747's agent asks a question">{st(glyph)}</button>
     </aside>"""
 
 
@@ -224,15 +232,13 @@ def page_needs(primary=True):
         <div class="ask-open">
           <a class="row" href="#" role="listitem" aria-current="true">{st('ask')}<span class="row-id">ov-1747</span><span class="row-title">Run the dead-hold test 50 times on studio?</span><span class="row-time">6m</span></a>
           <div class="ask-body">
-            <p class="muted sm">Decision · {T['ov-1747'][0]}</p>
+            <p class="muted sm">Decision on <a class="ref" href="#" title="Open the ticket (↵)">ov-1747 · {T['ov-1747'][0]}</a></p>
             <p>The fix makes the hold wait for tmux to reap its child before the test checks it. On a loaded host the old test failed about one run in eight, so 50 clean runs would show the fix holds. It takes about 25 minutes on studio and holds the gate runner, so <span class="ref">ov-1744</span>'s landing waits.</p>
             <div class="q-actions">
               <button class="btn {p}">Run 50 times</button>
               <button class="btn">Run 10</button>
               <button class="btn">Skip</button>
               <button class="btn ghost">Reply…</button>
-              <span class="head-spacer"></span>
-              <button class="btn ghost flush-end" title="Open the ticket (↵)">Open ticket</button>
             </div>
           </div>
         </div>"""
@@ -271,14 +277,13 @@ def ticket_head(cur_tab="Activity", wide=False):
       <header class="page-head">
         <div class="crumb"><a href="#" title="Back (⌘[)">Board</a><span class="sep">/</span><h1>ov-1743</h1></div>
         <div class="head-actions">
-          <button class="btn ghost" title="Stop the agent">[[square]]Stop</button>
+          <button class="btn ghost" title="Stop the agent">Stop</button>
           <button class="icon-btn flush-end" aria-label="More" title="Open worktree, browse files, workflow runs, copy link">[[ellipsis]]</button>
         </div>
       </header>
       {TICKET_TITLE}
       <div class="t-meta">
-        <span class="state">{st('run', 38)}Building · step 3 of 8</span>
-        <span>Claude Code · Opus 5.5</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
+        <span class="state" title="Claude Code · Opus 5.5">{st('run', 38)}Building · step 3 of 8</span><span>ov-1743-orch-pane</span><span>started 38m ago</span>
       </div>
       <div class="t-tabs"><div class="tabs" role="tablist" aria-label="Ticket">{tab_html}</div></div>"""
 
@@ -337,7 +342,7 @@ Time:   3.84 s
 def ticket_composer():
     return """
       <form class="composer t-composer" onsubmit="return false">
-        <div class="composer-box">
+        <div class="composer-box one-line">
           <textarea rows="1" placeholder="Message ov-1743's agent" aria-label="Message ov-1743's agent"></textarea>
           <div class="composer-bar">
             <button type="button" class="icon-btn" aria-label="Attach a file" title="Attach a file">[[paperclip]]</button>
@@ -381,8 +386,8 @@ def page_plan():
         <div class="slot two">{st('todo')}<span class="row-id">ov-1738</span><span>{T['ov-1738'][0]}<span class="sub">Starts when a slot frees</span></span><span class="row-time"></span></div>
         <div class="slot two">{st('todo')}<span class="row-id">ov-1739</span><span>{T['ov-1739'][0]}<span class="sub">Starts when a slot frees</span></span><span class="row-time"></span></div>
         <div class="lane-head">Initiatives <span class="faint">2</span></div>
-        <div class="slot two"><span class="tick">[[route]]</span><span class="row-id">4 of 9</span><span>Calm UI<span class="sub">Next: ov-1742, the shell</span></span><span class="row-time"></span></div>
-        <div class="slot two"><span class="tick">[[route]]</span><span class="row-id">7 of 10</span><span>The gate under load<span class="sub">Waiting on you: ov-1747's test run</span></span><span class="row-time"></span></div>
+        <div class="slot two"><span class="tick">[[route]]</span><span class="row-id"></span><span>Calm UI<span class="sub">Next: ov-1742, the shell</span></span><span class="row-time">4 of 9</span></div>
+        <div class="slot two"><span class="tick">[[route]]</span><span class="row-id"></span><span>The gate under load<span class="sub">Waiting on you: ov-1747's test run</span></span><span class="row-time">7 of 10</span></div>
         <div class="lane-head">Decided for you <span class="faint">2 since yesterday · Keep all</span></div>
         <div class="slot two"><span class="tick">[[check]]</span><span class="row-id">ov-1748</span><span>Not reverting ov-1745: the flake is ov-1734's test<span class="sub">Kept in 6e7f20a86</span></span><span class="row-time">4h</span></div>
         <div class="slot two"><span class="tick">[[check]]</span><span class="row-id">ov-1746</span><span>Lucide for icons: ISC, not tied to a product<span class="sub">Kept in 759a6744a</span></span><span class="row-time">10h</span></div>
@@ -420,7 +425,7 @@ def page_landings():
         <div class="group-head">Waiting to land<span class="group-count">1</span></div>
         <div class="after">{st('ask')}<span class="row-id">ov-1741</span><span class="row-title">{T['ov-1741'][0]}</span><span class="wait">after your review</span></div>
         <div class="group-head">Failed<span class="group-count">1</span></div>
-        <div class="after">{st('fail')}<span class="row-id">ov-1736</span><span class="row-title">{T['ov-1736'][0]}</span><span class="wait">rust-tests timed out · <a class="ref" href="#">Retry</a></span></div>
+        <div class="after">{st('fail')}<span class="row-id">ov-1736</span><span class="row-title">{T['ov-1736'][0]}</span><span class="wait">rust-tests timed out <button class="btn ghost flush-end" title="Retry the landing">[[rotate-ccw]]Retry</button></span></div>
         <div class="group-head">Today<span class="group-count">4</span></div>
         {''.join(landed_row(*x) for x in LANDED_TODAY)}
         <div class="group-head">Yesterday<span class="group-count">3</span></div>

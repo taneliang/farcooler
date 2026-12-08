@@ -445,7 +445,7 @@ time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tab
 .t-tabs { padding: var(--sp-3) calc(var(--page-pad) - var(--sp-2)) var(--sp-2); }
 .t-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .t-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.t-split > * + * { border-left: 1px solid var(--border); }
+.t-split > * + * { box-shadow: inset 1px 0 0 var(--border); }
 .brief { padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; user-select: text; cursor: auto; max-width: 72ch; }
 .brief h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--w-strong); }
 .brief h3:first-child { margin-top: var(--sp-2); }
@@ -578,6 +578,20 @@ time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tab
 .ask-open .row[aria-current="true"] { background: none; }
 .win.ph .diff { display: none; }
 
+/* ---- Critique-pass fixes (README, "Critique") ---- */
+.orch-rail .st { position: static; width: 14px; height: 14px; }
+.orch-rail .st.ask::after { width: 5px; height: 5px; }
+.sb-rail .ws-switch { display: none; }
+.composer-box.one-line { display: flex; align-items: center; }
+.composer-box.one-line textarea { flex: 1; padding-top: 0; padding-bottom: 0; height: 20px; overflow: hidden; }
+.composer-box.one-line .composer-bar { padding: 6px; }
+.after .wait { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.after .wait .btn { height: 24px; }
+/* Faint text on --bg-selected is 4.31:1 in dark; inside the open landing it steps up to muted. */
+.landing-open .row-id, .landing-open .row-meta, .landing-open .row-time, .landing-open .commits code, .landing-open .commits span { color: var(--text-muted); }
+.ask-body .ref { white-space: normal; }
+.pane-only .orch-head { display: none; }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg-app); color: var(--text); font: 14px/1.6 var(--font-ui); -webkit-font-smoothing: antialiased; }
@@ -705,6 +719,7 @@ dl.spec ul { margin: 0; padding-left: 18px; }
   <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
   <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
   <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
 </svg>
 
 <div class="wrap">
@@ -714,7 +729,7 @@ dl.spec ul { margin: 0; padding-left: 18px; }
     <div class="toggle" role="group" aria-label="Theme"><button data-set-theme="light">Light</button><button data-set-theme="dark">Dark</button></div>
   </div>
   <p class="lede">Everything an agent is blocked on, answered without leaving the page.</p>
-  <dl class="spec"><dt>What it's for</dt><dd>Answering what blocks the agents, oldest first, one after another, without opening anything.</dd><dt>The eye lands on</dt><dd>The open item's recommended answer: the window's one accent fill, inside the page's one filled card.</dd><dt>Left off</dt><dd><ul><li>The kind as an eyebrow on every card (“ASKS TO RUN”, “DECISION”). Rows say it in their own words (“Asks to run npm …”, “Ready for review: …”); the open item names its kind once, in faint text.</li><li>The “where” line (workspace · key · title): the row's id says it, and the open item's faint line gives the title.</li><li>A Details button on every card: Enter opens the ticket, and the open item has an Open ticket ghost button.</li><li>The runner's name on each item while there is only one runner. Items that belong to the runner, not a ticket (Claude sign-in), group under Runner.</li><li>A border and a frame around every card. Only the open item is filled.</li></ul></dd><dt>The orchestrator</dt><dd><b>Shown.</b> A question the page shows also sits in the thread where it was asked; while the page has an item open, the thread's copy drops to secondary buttons, so the window keeps one primary. Answering in either place clears both.</dd><dt>From today's client</dt><dd><ul><li><b>Moves:</b> cards become 36 px rows with one open at a time (J / K move it, 1–9 answer it, R replies). “Yours”, “Everyone else” and “On other runners” stay as group heads, shown only when the list splits.</li><li><b>Merges in:</b> the Engine's “Drafts waiting for approval” (they need you, so they belong here, with Approve as the primary); the detail sheet's “Waiting on you” row (now the ticket's own question, drawn inline in its Activity).</li><li><b>Goes:</b> the Plan's Needs You section and its two counts (“N need you”, “N tickets need you”), which quoted an item to the orchestrator instead of answering it; the footer's count button. The count stays on the sidebar item and in the tab title.</li></ul></dd></dl>
+  <dl class="spec"><dt>What it's for</dt><dd>Answering what blocks the agents, oldest first, one after another, without opening anything.</dd><dt>The eye lands on</dt><dd>The open item's recommended answer: the window's one accent fill, inside the page's one filled card.</dd><dt>Left off</dt><dd><ul><li>The kind as an eyebrow on every card (“ASKS TO RUN”, “DECISION”). Rows say it in their own words (“Asks to run npm …”, “Ready for review: …”); the open item names its kind once, in faint text.</li><li>The “where” line (workspace · key · title): the row's id says it, and the open item's faint line gives the title.</li><li>A Details button on every card: Enter opens the ticket, and the open item's faint line links to it.</li><li>The runner's name on each item while there is only one runner. Items that belong to the runner, not a ticket (Claude sign-in), group under Runner.</li><li>A border and a frame around every card. Only the open item is filled.</li></ul></dd><dt>The orchestrator</dt><dd><b>Shown.</b> A question also sits in the thread where it was asked. While the page has it open, the thread's copy shrinks to one line (“… · Open on Needs you”), so the window has one card and one primary. Answering in either place clears both.</dd><dt>From today's client</dt><dd><ul><li><b>Moves:</b> cards become 36 px rows with one open at a time (J / K move it, 1–9 answer it, R replies). “Yours”, “Everyone else” and “On other runners” stay as group heads, shown only when the list splits.</li><li><b>Merges in:</b> the Engine's “Drafts waiting for approval” (they need you, so they belong here, with Approve as the primary); the detail sheet's “Waiting on you” row (now the ticket's own question, drawn inline in its Activity).</li><li><b>Goes:</b> the Plan's Needs You section and its two counts (“N need you”, “N tickets need you”), which quoted an item to the orchestrator instead of answering it; the footer's count button. The count stays on the sidebar item and in the tab title.</li></ul></dd></dl>
   <div class="frames">
     <div class="duo">
       <figure><figcaption><b>1280 × 800.</b> Use the Light / Dark switch above for the other theme.</figcaption><div class="stage"><div class="win  " style="--fw:1280px;--fh:800px">
@@ -745,15 +760,13 @@ dl.spec ul { margin: 0; padding-left: 18px; }
         <div class="ask-open">
           <a class="row" href="#" role="listitem" aria-current="true"><i class="st ask"></i><span class="row-id">ov-1747</span><span class="row-title">Run the dead-hold test 50 times on studio?</span><span class="row-time">6m</span></a>
           <div class="ask-body">
-            <p class="muted sm">Decision · Tests: the dead-hold test stops flaking on a loaded host</p>
+            <p class="muted sm">Decision on <a class="ref" href="#" title="Open the ticket (↵)">ov-1747 · Tests: the dead-hold test stops flaking on a loaded host</a></p>
             <p>The fix makes the hold wait for tmux to reap its child before the test checks it. On a loaded host the old test failed about one run in eight, so 50 clean runs would show the fix holds. It takes about 25 minutes on studio and holds the gate runner, so <span class="ref">ov-1744</span>'s landing waits.</p>
             <div class="q-actions">
               <button class="btn primary">Run 50 times</button>
               <button class="btn">Run 10</button>
               <button class="btn">Skip</button>
               <button class="btn ghost">Reply…</button>
-              <span class="head-spacer"></span>
-              <button class="btn ghost flush-end" title="Open the ticket (↵)">Open ticket</button>
             </div>
           </div>
         </div>
@@ -778,16 +791,11 @@ dl.spec ul { margin: 0; padding-left: 18px; }
         </div>
         <div class="msg me"><p>Good. Start the shell once the tokens land.</p></div>
         <div class="msg them"><p><a class="ref" href="#">ov-1742</a> starts when <a class="ref" href="#">ov-1741</a> lands, and <a class="ref" href="#">ov-1741</a> is waiting for your review. That's the first thing on your list.</p></div>
-        <section class="question" aria-label="Question from ov-1747's agent">
-          <header class="q-head"><span>ov-1747's agent asks</span><time>6m</time></header>
-          <p>Run the dead-hold test 50 times on studio to confirm the fix? It takes about 25 minutes and holds the gate runner, so <span class="ref">ov-1744</span>'s landing waits.</p>
-          <div class="q-actions">
-            <button class="btn ">Run 50 times</button>
-            <button class="btn">Run 10</button>
-            <button class="btn">Skip</button>
-            <button class="btn ghost">Reply…</button>
-          </div>
-        </section>
+        <div class="event">
+          <i class="st ask"></i>
+          <p>ov-1747's agent asks: run the dead-hold test 50 times?<span class="event-sub">Open on Needs you</span></p>
+          <time>6m</time>
+        </div>
         <p class="aside">Reading the gate log for ov-1744…</p>
       </div>
       <form class="composer" onsubmit="return false">
@@ -816,15 +824,13 @@ dl.spec ul { margin: 0; padding-left: 18px; }
         <div class="ask-open">
           <a class="row" href="#" role="listitem" aria-current="true"><i class="st ask"></i><span class="row-id">ov-1747</span><span class="row-title">Run the dead-hold test 50 times on studio?</span><span class="row-time">6m</span></a>
           <div class="ask-body">
-            <p class="muted sm">Decision · Tests: the dead-hold test stops flaking on a loaded host</p>
+            <p class="muted sm">Decision on <a class="ref" href="#" title="Open the ticket (↵)">ov-1747 · Tests: the dead-hold test stops flaking on a loaded host</a></p>
             <p>The fix makes the hold wait for tmux to reap its child before the test checks it. On a loaded host the old test failed about one run in eight, so 50 clean runs would show the fix holds. It takes about 25 minutes on studio and holds the gate runner, so <span class="ref">ov-1744</span>'s landing waits.</p>
             <div class="q-actions">
               <button class="btn primary">Run 50 times</button>
               <button class="btn">Run 10</button>
               <button class="btn">Skip</button>
               <button class="btn ghost">Reply…</button>
-              <span class="head-spacer"></span>
-              <button class="btn ghost flush-end" title="Open the ticket (↵)">Open ticket</button>
             </div>
           </div>
         </div>
@@ -848,6 +854,13 @@ dl.spec ul { margin: 0; padding-left: 18px; }
     var wins = document.querySelectorAll('.stage > .win'), win = wins[+only];
     var sprite = document.querySelector('body > svg'); if (win) { document.body.innerHTML = ''; document.body.appendChild(sprite); document.body.appendChild(win); document.body.style.cssText = 'margin:0;padding:0;background:var(--bg-app)'; win.style.borderRadius = '0'; win.style.boxShadow = 'none'; }
   }
+  if (q.has('measure')) addEventListener('load', function () {
+    // Left text edges of the pieces this ticket adds, for the 4 px grid check (README, Critique).
+    var sel = ['.page-head h1', '.crumb', '.group-head', '.row .st', '.row .row-id', '.row .row-title', '.ask-body p', '.t-title', '.t-meta', '.t-tabs .tabs button', '.act', '.say', '.term', '.term-bar', '.lane-head', '.slot .st', '.slot > span:nth-child(3)', '.gate-steps', '.commits code', '.orch-title', '.msg.them p', '.question p', '.first p', '.brief h3', '.t-composer textarea'];
+    var out = {};
+    sel.forEach(function (s) { var e = document.querySelector(s); if (!e) return; var r = e.getBoundingClientRect(), cs = getComputedStyle(e); out[s] = Math.round((r.left + parseFloat(cs.paddingLeft || 0)) * 10) / 10; });
+    var pre = document.createElement('pre'); pre.id = 'measure'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+  });
   function fit() {
     document.querySelectorAll('.stage').forEach(function (stage) {
       var win = stage.firstElementChild; if (!win) return;

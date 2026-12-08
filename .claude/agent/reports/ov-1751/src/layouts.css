@@ -80,7 +80,7 @@
 .t-tabs { padding: var(--sp-3) calc(var(--page-pad) - var(--sp-2)) var(--sp-2); }
 .t-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .t-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.t-split > * + * { border-left: 1px solid var(--border); }
+.t-split > * + * { box-shadow: inset 1px 0 0 var(--border); }
 .brief { padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; user-select: text; cursor: auto; max-width: 72ch; }
 .brief h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--w-strong); }
 .brief h3:first-child { margin-top: var(--sp-2); }
@@ -212,3 +212,17 @@
 .send.stop .ic { width: 12px; height: 12px; fill: currentColor; }
 .ask-open .row[aria-current="true"] { background: none; }
 .win.ph .diff { display: none; }
+
+/* ---- Critique-pass fixes (README, "Critique") ---- */
+.orch-rail .st { position: static; width: 14px; height: 14px; }
+.orch-rail .st.ask::after { width: 5px; height: 5px; }
+.sb-rail .ws-switch { display: none; }
+.composer-box.one-line { display: flex; align-items: center; }
+.composer-box.one-line textarea { flex: 1; padding-top: 0; padding-bottom: 0; height: 20px; overflow: hidden; }
+.composer-box.one-line .composer-bar { padding: 6px; }
+.after .wait { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.after .wait .btn { height: 24px; }
+/* Faint text on --bg-selected is 4.31:1 in dark; inside the open landing it steps up to muted. */
+.landing-open .row-id, .landing-open .row-meta, .landing-open .row-time, .landing-open .commits code, .landing-open .commits span { color: var(--text-muted); }
+.ask-body .ref { white-space: normal; }
+.pane-only .orch-head { display: none; }
