@@ -25,6 +25,11 @@ time, so nothing in a run noticed. This notices.
 It only reports. It never deletes anything, and it never looks at a file that
 was there before the run.
 
+It also fails a run that leaves an entry in the machine's heavy-job lock
+(`/tmp/lane-gate.lock*`, ov-1736): a new ticket or light slot that names a
+fixture or a worktree under the run's TMPDIR, or whose process has its TMPDIR
+there. Another lane's entry is none of those.
+
   ./scripts/test-leak-check.py -- cargo test -p farcooler-core
   ./scripts/test-leak-check.py --lint
   ./scripts/test-leak-check.py --self-test
@@ -45,12 +50,15 @@ own rules) says so with `// tmp-exempt: <reason>`.
 """
 
 import contextlib
+import glob
 import io
 import os
 import platform
 import re
 import shutil
+import subprocess
 import process_guard
+import heavy_lock
 import sys
 import tempfile
 import time
@@ -347,8 +355,44 @@ def temp_root(mounts="/proc/mounts"):
     return root
 
 
-def run(command, grace=GRACE_SECONDS):
+def lock_entries(lock=None):
+    """The tickets and light slots now in the machine's heavy-job lock, whichever folder of it."""
+    pattern = glob.escape(str(lock or heavy_lock.MACHINE_LOCK_PATH)) + "*"
+    return {path for folder in glob.glob(pattern) for kind in ("*.ticket", "*.slot")
+            for path in glob.glob(os.path.join(glob.escape(folder), kind))}
+
+
+def entry_of_run(path, base):
+    """What shows the lock entry at `path` to be this run's, or None when nothing does."""
+    inside = os.path.realpath(base) + os.sep
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(4096).strip()
+    except OSError:
+        return None  # released while we looked
+    if text.startswith(heavy_lock.FIXTURE_HOLDER):
+        return text
+    worktree = re.match(r"worktree (.+?), PID \d+,", text)
+    if worktree and (os.path.realpath(worktree[1]) + os.sep).startswith(inside):
+        return text
+    name = os.path.basename(path)
+    pid = re.match(r"\d+-(\d+)\.ticket$", name) or re.match(r"(\d+)-\d+\.slot$", name)
+    if not pid:
+        return None
+    try:
+        environment = heavy_lock._process_environment(int(pid[1]))
+    except OSError:
+        return None
+    for entry in environment:
+        key, _, value = entry.partition(b"=")
+        if key == b"TMPDIR" and (os.path.realpath(os.fsdecode(value)) + os.sep).startswith(inside):
+            return text
+    return None
+
+
+def run(command, grace=GRACE_SECONDS, lock=None):
     root = temp_root()
+    held_before = lock_entries(lock)
     base = tempfile.mkdtemp(prefix="fcl-", dir=root)
     # A trailing slash, as the system's own temporary directory has: code that
     # joins with `NSTemporaryDirectory() + "name"` relies on it.
@@ -371,6 +415,12 @@ def run(command, grace=GRACE_SECONDS):
         # notice this outer wrapper dying while that checker is still alive.
         rc = process_guard.run(command, env=env, check_leaks=True).returncode
         temp = leaks(base, grace, owners)
+        # After the grace, which gives an ending process time to give its place up; before `base` goes.
+        entries = [(path, text) for path in sorted(lock_entries(lock) - held_before)
+                   if (text := entry_of_run(path, base)) is not None]
+        for path, text in entries:
+            print(f"test-leak-check: FAILED: the run left an entry in the machine's heavy-job lock: {path}: {text}. "
+                  "A test takes a temp lock path of its own (scripts/heavy_lock.py).", file=sys.stderr)
         # What it let pass as a tool's own scratch, so the next CI log shows
         # which of the NOISE patterns match anything and the broad ones
         # (`clang`, `*.lock`) can be tightened to what they match.
@@ -379,7 +429,7 @@ def run(command, grace=GRACE_SECONDS):
             print(f"test-leak-check: note: ignored {len(passed)} entries as a build tool's scratch: {', '.join(passed[:40])}{' ...' if len(passed) > 40 else ''}")
         if temp:
             report(temp, attributing=bool(own_folders(owners)))
-            if rc == 0:
+            if rc == 0 and not entries:
                 # Last, so it is what a reader of a failed step sees: a FLAKY line above reads as the cause (ov-1517).
                 print(
                     "test-leak-check: FAILED on leftovers alone: the command passed (exit 0). If a test above is "
@@ -388,7 +438,7 @@ def run(command, grace=GRACE_SECONDS):
                 )
             return rc or 1
         print("test-leak-check: the run left nothing in TMPDIR.")
-        return rc
+        return rc or (1 if entries else 0)
     finally:
         shutil.rmtree(base, ignore_errors=True)
         shutil.rmtree(meta, ignore_errors=True)
@@ -504,6 +554,39 @@ def self_test():
          f"import os; open(os.path.join(os.environ['TMPDIR'],{conf!r}),'w').close()", 1)
     case("an unrelated temp file",
          "import os; open(os.path.join(os.environ['TMPDIR'],'clang-cache'),'w').close()", 0)
+    # An entry left in the heavy-job lock fails the run (ov-1736). A stand-in lock: never the machine's.
+    lock = os.path.join(scratch, "test-gate.lock")
+    os.makedirs(lock + ".queue")
+    write = "import os; open({!r}, 'w').write({})"
+    for name, ticket, text, want in (
+        ("a fixture's ticket", "1-999999999.ticket", "'worktree /fixture/x, PID 1, running t'", True),
+        ("a ticket for a worktree in the run's TMPDIR", "2-999999999.ticket",
+         "'worktree ' + os.environ['TMPDIR'] + 'wt, PID 1, running t'", True),
+        ("another lane's ticket", "3-999999999.ticket", "'worktree /srv/lane, PID 1, running t'", False),
+    ):
+        path = os.path.join(lock + ".queue", ticket)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
+            rc = run([sys.executable, "-c", write.format(path, text)], grace=0.5, lock=lock)
+        if (rc != 0) != want or ("heavy-job lock" in said.getvalue()) != want:
+            failures.append(f"{name}: exit {rc}, said {said.getvalue()!r}")
+        os.unlink(path)
+    # By the process: one with the run's TMPDIR, whatever its ticket names.
+    base = tempfile.mkdtemp(dir=scratch)
+    child = subprocess.Popen([sys.executable, "-c", "print(flush=True); import time; time.sleep(30)"],
+                             env=dict(os.environ, TMPDIR=base), stdout=subprocess.PIPE)
+    try:
+        child.stdout.readline()
+        path = os.path.join(lock + ".queue", f"4-{child.pid}.ticket")
+        with open(path, "w") as f:
+            f.write("worktree /srv/lane, PID 1, running t")
+        if not entry_of_run(path, base) or entry_of_run(path, os.path.join(scratch, "elsewhere")):
+            failures.append("a ticket was not attributed by its process's TMPDIR alone")
+    finally:
+        child.kill()
+        child.wait()
+        child.stdout.close()
+
     # The command's own failure must come through even when it leaks nothing.
     if run([sys.executable, "-c", "raise SystemExit(3)"], grace=0.5) != 3:
         failures.append("a failing command's exit status was lost")

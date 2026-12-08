@@ -1803,7 +1803,7 @@ def _self_test():
     import threading
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
-        lock = t / "lane-gate.lock"
+        lock = t / "test-gate.lock"  # never the real lock's name (ov-1736, scripts/heavy_lock.py)
 
         # Through run_jobs: two fake heavy jobs at once do not overlap, but a light job does not wait,
         # and the lock is let go between a gate's jobs so the other gate's job slips in.

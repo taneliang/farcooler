@@ -38,7 +38,7 @@ root = pathlib.Path(sys.argv[2])
 discover = hl.legacy_queues
 hl.legacy_queues = lambda queue: [q for q in discover(queue) if root.resolve() in q.parents]
 landing = sys.argv[3] == 'landing'
-with hl.machine_lock(str(root), sys.argv[3], path=root / 'lane-gate.lock', poll=0.02, landing=landing):
+with hl.machine_lock(str(root), sys.argv[3], path=root / 'test-gate.lock', poll=0.02, landing=landing):
     (root / sys.argv[3]).touch()
     while not landing and not (root / 'release').exists():
         hl.time.sleep(0.02)
@@ -87,12 +87,14 @@ enum HeavyBuilder { Legacy, LateLegacy }
 async fn landing_after_heavy_builder(builder: HeavyBuilder) {
     const HANG_GUARD: Duration = Duration::from_secs(30);
 
+    // The drivers' lock paths and the engine's queue are one queue.
+    assert_eq!(heavy_queue::NAME, "test-gate.lock.queue");
     let late = matches!(builder, HeavyBuilder::LateLegacy);
     let dir = tempfile::tempdir().unwrap();
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
     let old_tmp = dir.path().join("old temp");
     std::fs::create_dir(&old_tmp).unwrap();
-    let lock = dir.path().join("lane-gate.lock");
+    let lock = dir.path().join("test-gate.lock");
     let driver = r#"
 import pathlib, runpy, sys
 sys.path.insert(0, sys.argv.pop(1))
@@ -116,7 +118,7 @@ runpy.run_path(sys.argv.pop(1), run_name='__main__')
             shell.stdin(Stdio::piped());
             shell
         } else { Command::new("python3") };
-        cmd.args(["-c", driver]).arg(&scripts).arg(if old { old_tmp.join("lane-gate.lock") } else { lock.clone() })
+        cmd.args(["-c", driver]).arg(&scripts).arg(if old { old_tmp.join("test-gate.lock") } else { lock.clone() })
             .arg(if old { "legacy" } else { "current" }).arg(scripts.join("heavy"));
         cmd.env_remove("CI").env_remove("HEAVY_LOCK_HELD").env_remove("FARCOOLER_OPERATION_BINDING")
             .env("TMPDIR", if old && !delayed { &old_tmp } else { dir.path() }).env("HEAVY_LOAD_LIMIT", "100000").env("HEAVY_POLL", "0.02")

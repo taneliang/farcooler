@@ -3,13 +3,15 @@
 //! A gate that shares ten cores with four builders and their compilers ran 40 minutes at load 40. Niceness can't
 //! be taken back without privilege, so a builder is paused with SIGSTOP and resumed with SIGCONT instead. The
 //! engine records each builder's process group (or its native agent's hold) while it runs, and each landing gate
-//! while it runs. A builder yields even while it holds or waits for the machine-wide heavy-job lock: a landing
-//! gate passes a stopped holder (`scripts/heavy_lock.py`, ov-1732). Only a ticket in an older temp-folder queue,
+//! while it runs. A builder yields even while it holds or waits for the machine-wide heavy-job lock: whoever
+//! waits passes a stopped holder (`scripts/heavy_lock.py`, ov-1732, ov-1736). Only a ticket in an older temp-folder queue,
 //! which the gate may not see as stopped, keeps its builder running.
 //! The builder for the marked red-main fix keeps running.
 //! When the last gate ends every automatically paused builder is continued. A pause is written to disk, so
 //! a daemon that died mid-gate continues what it had stopped when it starts again.
 mod heavy_queue;
+#[cfg(test)]
+pub(crate) use heavy_queue::NAME as TEST_QUEUE_NAME;
 
 use std::collections::BTreeMap;
 use std::fs::File;

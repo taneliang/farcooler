@@ -1,4 +1,19 @@
 use super::*;
+use crate::yielding::TEST_QUEUE_NAME;
+
+/// A holder this test stops must not outlive it: a stopped process never ends by itself (ov-1736).
+fn dies_with_the_test(command: &mut tokio::process::Command) -> &mut tokio::process::Command {
+    command.kill_on_drop(true);
+    #[cfg(target_os = "linux")]
+    // SAFETY: `prctl` is async-signal-safe and touches only the child.
+    unsafe {
+        command.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    command
+}
 
 #[tokio::test]
 async fn workflow_get_names_the_paused_holder_after_five_minutes_in_the_heavy_queue() {
@@ -12,16 +27,16 @@ async fn workflow_get_names_a_paused_legacy_holder_when_landing_is_first_in_the_
 
 async fn workflow_get_names_paused_heavy_holder(legacy: bool) {
     let (dir, mut runtime) = lander("gate-slow").await;
-    let queue = runtime.root.join("lane-gate.lock.queue");
+    let queue = runtime.root.join(TEST_QUEUE_NAME);
     std::fs::create_dir(&queue).unwrap();
     let legacy_tmp = runtime.root.join("old temp");
     let (holder_dir, mut holder) = if legacy {
-        let holder_dir = legacy_tmp.join("lane-gate.lock.queue");
+        let holder_dir = legacy_tmp.join(TEST_QUEUE_NAME);
         std::fs::create_dir_all(&holder_dir).unwrap();
         let ready = legacy_tmp.join("ready");
-        let child = tokio::process::Command::new("python3")
+        let child = dies_with_the_test(&mut tokio::process::Command::new("python3"))
             .args(["-c", "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"])
-            .arg(&ready).env("TMPDIR", &legacy_tmp).kill_on_drop(true).spawn().unwrap();
+            .arg(&ready).env("TMPDIR", &legacy_tmp).spawn().unwrap();
         // The system Python launcher can still be replacing itself after spawn returns.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         while !ready.exists() {
@@ -30,7 +45,7 @@ async fn workflow_get_names_paused_heavy_holder(legacy: bool) {
         }
         (holder_dir, child)
     } else {
-        let child = tokio::process::Command::new("/bin/sleep").arg("60").kill_on_drop(true).spawn().unwrap();
+        let child = dies_with_the_test(&mut tokio::process::Command::new("/bin/sleep")).arg("60").spawn().unwrap();
         (queue.clone(), child)
     };
     let pid = holder.id().unwrap();

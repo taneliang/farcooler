@@ -9,10 +9,18 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(crate) const NAME: &str = "lane-gate.lock.queue";
+/// A test's queues are named apart: the real lock finds a queue by this name under any Python process's temp
+/// folder, so a fixture ticket under it holds up the machine (ov-1736).
+pub(crate) const NAME: &str = if cfg!(test) { "test-gate.lock.queue" } else { "lane-gate.lock.queue" };
 const REPORT_AFTER: Duration = Duration::from_secs(300);
 
+#[cfg(not(test))]
 pub(super) fn machine() -> PathBuf { Path::new("/tmp").join(NAME) } // tmp-exempt: one queue for the machine, shared with scripts/heavy_lock.py
+#[cfg(test)]
+pub(super) fn machine() -> PathBuf {
+    static QUEUE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    QUEUE.get_or_init(|| farcooler_core::scratch::dir("machine").join(NAME)).clone()
+}
 
 pub(super) fn group_stopped(group: i32) -> bool {
     snapshot().is_some_and(|raw| crate::foreground::parse(&raw).in_group(group).all(stopped_or_gone))

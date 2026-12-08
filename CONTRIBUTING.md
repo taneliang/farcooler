@@ -79,8 +79,11 @@ server or a binary name with an installed canary runner.
 While a landing gate (a `Run` step of a landing group) is running, the workflow
 engine pauses builders and their compilers and tests with SIGSTOP, including
 the commands an agent started in sessions of their own, and a builder that holds
-the heavy-job lock. A landing gate takes the lock from a paused holder; every
-other job still waits for it. A pause lands on whatever is running, so a command
+the heavy-job lock. A waiting job passes a holder that is stopped or a test
+fixture, and says so; a landing gate passes it ahead of other waiters. A test of
+this lock names its own `test-gate.lock` in a temp folder, never
+`lane-gate.lock`, and `scripts/test-leak-check.py` fails a run that leaves an
+entry in the real one. A pause lands on whatever is running, so a command
 with its own wall-clock limit can time out once it continues. A builder with a
 ticket in an older temp-directory queue keeps running until it releases it. A
 builder never waits for load while it holds the lock. Paused builders continue

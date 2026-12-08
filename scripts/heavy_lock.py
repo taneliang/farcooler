@@ -5,7 +5,12 @@ Several lanes share one Mac. Two builds or test suites at once push the load pas
 100 and make timing tests fail for no reason, so anything heavy takes the lock on
 /tmp/lane-gate.lock first: a first-come, first-served queue of ticket files in
 /tmp/lane-gate.lock.queue/. The oldest live ticket runs; a waiter says who holds it (worktree,
-PID, start time, what it runs) and how many are ahead. A holder that dies loses its place.
+PID, start time, what it runs) and how many are ahead. A holder that dies loses its place. A holder that
+is stopped, or is a test fixture, is passed with a line saying so (ov-1736).
+
+A test of this lock or of paused builders names its lock `test-gate.lock`, never `lane-gate.lock`: the real
+lock looks for `lane-gate.lock.queue` in the temp folder of every Python process (`legacy_queues`), so a
+test queue by that name is part of the real lock wherever it is.
 
     scripts/heavy_lock.py --self-test
 
@@ -31,6 +36,8 @@ LOCK_POLL = 5  # seconds between a waiter's tries
 LOAD_LIMIT = machine_limits.load_limit()
 HELD_ENV = "HEAVY_LOCK_HELD"  # set in the child of scripts/heavy: nested takers do not queue behind their own parent
 MACHINE_LOCK_PATH = pathlib.Path("/tmp/lane-gate.lock")
+FIXTURE_HOLDER = "worktree /fixture/"  # how a test's made-up ticket begins; no real worktree is there
+FRONT = f"{0:020d}-"  # a ticket that passed others: it runs, or did until it was stopped
 
 
 class _Survivor:
@@ -366,23 +373,53 @@ def read_holder(path):
     return held[0][1] if held else "an unknown holder"
 
 
-def _pass_stopped(qd, ticket, machine):
-    """Move a landing gate's `ticket` to the front when whatever could be running ahead of it is stopped; its new
-    path, or None (ov-1732).
+def _why_passed(pair):
+    """Why nothing waits for this (ticket, text): its job is not running, or never was one. None for a real job."""
+    ticket, text = pair
+    if text.startswith(FIXTURE_HOLDER):
+        return "is a test fixture"
+    return "is stopped" if pid_stopped(_ticket_pid(ticket)) else None
 
-    The engine pauses builders for a landing check, the holder of this lock among them. Only the oldest ticket of a
-    queue can be running, so when that one is stopped nothing is using the lock. At the front, this gate is the
-    holder every other taker sees: a second landing gate waits for it, as does a waiter if the paused one is cancelled.
+
+def _in_the_way(qd, ticket, machine, landing):
+    """The (why, text) of each ticket `ticket` must pass to run now; None when one of them may be running.
+
+    A landing gate looks at what could be running: the oldest ticket of each queue, and any that passed others.
+    Anyone else keeps their turn, so every ticket ahead of theirs counts, plus the oldest of each older queue.
     """
-    with open(qd / ".enter", "a+") as enter:  # one gate at a time looks and moves
+    queue = live_tickets(qd)
+    if landing:
+        ahead = [pair for i, pair in enumerate(queue) if i == 0 or pair[0].name.startswith(FRONT)]
+    else:
+        names = [t for t, _ in queue]
+        ahead = queue[:names.index(ticket)] if ticket in names else queue
+    found = [(_why_passed(pair), pair[1]) for pair in ahead if pair[0] != ticket]
+    if any(why is None for why, _ in found):
+        return None  # before the older queues, which take a look at every Python process to find
+    for old in legacy_queues(qd) if machine else []:
+        for pair in live_tickets(old)[:1]:
+            found.append((_why_passed(pair), pair[1]))
+    return None if any(why is None for why, _ in found) else found
+
+
+def _pass_idle(qd, ticket, machine, landing):
+    """Move `ticket` to the front when whatever is in its way is stopped or a fixture: (new path, what it
+    passed), else None (ov-1732, ov-1736).
+
+    The engine pauses builders for a landing check, the holder of this lock among them, and a stopped job uses
+    nothing. At the front, this taker is the holder every other one sees: a stopped waiter that is continued
+    waits for it, as does anyone else.
+    """
+    if not _in_the_way(qd, ticket, machine, landing):
+        return None  # a real job is ahead; don't touch the latch the engine takes to pause builders
+    with open(qd / ".enter", "a+") as enter:  # one taker at a time looks and moves
         fcntl.flock(enter, fcntl.LOCK_EX)
-        queues = [qd] + (legacy_queues(qd) if machine else [])
-        running = [pairs[0][0] for pairs in map(live_tickets, queues) if pairs and pairs[0][0] != ticket]
-        if not all(pid_stopped(int(t.name.split(".")[0].split("-")[1])) for t in running):
+        passed = _in_the_way(qd, ticket, machine, landing)
+        if not passed:
             return None
-        front = qd / f"{0:020d}-{os.getpid()}.ticket"
+        front = qd / f"{FRONT}{os.getpid()}.ticket"
         os.rename(ticket, front)
-        return front
+        return front, passed
 
 
 @contextlib.contextmanager
@@ -392,8 +429,8 @@ def machine_lock(worktree, job, path=None, poll=LOCK_POLL, announce=60, say=prin
     A ticket file named by arrival time and PID is the place in line; the oldest ticket whose
     process is alive runs, and a ticket left by a dead process is deleted. A flock is not a
     queue (the releaser retakes it before a waiter polls), which is why this is tickets.
-    A waiter names the holder and how many are ahead. A `landing` gate also takes the lock when what
-    it waits behind is stopped (`_pass_stopped`).
+    A waiter names the holder and how many are ahead. A holder that is stopped or a test fixture is passed
+    (`_pass_idle`); a `landing` gate passes it ahead of other waiters too.
     """
     if os.environ.get(HELD_ENV):  # an ancestor (scripts/heavy) already holds the place; waiting on ourselves would deadlock
         yield
@@ -418,16 +455,17 @@ def machine_lock(worktree, job, path=None, poll=LOCK_POLL, announce=60, say=prin
                 # Old wrappers already in flight hold tickets in their own
                 # temp roots. Let those queues drain before admitting this head.
                 legacy = min((pair for old in legacy_queues(qd) for pair in live_tickets(old)),
-                             key=lambda pair: pair[0].name, default=None) if machine else None
+                             key=lambda pair: (_why_passed(pair) is not None, pair[0].name),
+                             default=None) if machine else None
                 if not legacy:
                     break
                 queue.insert(0, legacy)
-            if landing:
-                front = _pass_stopped(qd, ticket, machine)
-                if front:
-                    ticket = front
-                    say(f"  the heavy-job lock's holder is paused for this landing check; running {job} now", flush=True)
-                    break
+            moved = _pass_idle(qd, ticket, machine, landing)
+            if moved:
+                ticket, passed = moved
+                for why, holder in passed:
+                    say(f"  passing a heavy-job lock holder that {why}: {holder}; running {job} now", flush=True)
+                break
             if time.time() - started >= (announced + 1) * announce:
                 announced += 1
                 ahead = [i for i, (t, _) in enumerate(queue) if t == ticket]
@@ -626,7 +664,7 @@ def _self_test():
     here = pathlib.Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
-        lock = t / "lane-gate.lock"
+        lock = t / "test-gate.lock"  # not the real lock's name, which it would find through any TMPDIR here
         heavy = str(t / "heavy")
         pathlib.Path(heavy).write_text(
             f"#!{sys.executable}\n"
@@ -714,6 +752,85 @@ def _self_test():
             holder.wait()
         expect("the second landing gate ran after the first", order, ["first gate", "second gate"])
         held_ticket.unlink(missing_ok=True)
+
+        # Any taker passes a holder that is stopped, or a test's, and says so; never a running one (ov-1736).
+        for what, note, stop, why in (("stopped", "worktree /wt/builder", True, "is stopped"),
+                                      ("fixture", "worktree /fixture/paused-builder", False, "is a test fixture")):
+            holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            held_ticket = queue_dir(lock) / f"{1:020d}-{holder.pid}.ticket"
+            held_ticket.write_text(f"{note}, PID {holder.pid}, started now, running tests\n")
+            try:
+                if stop:
+                    os.kill(holder.pid, signal.SIGSTOP)
+                    deadline = time.time() + 10
+                    while not pid_stopped(holder.pid) and time.time() < deadline:
+                        time.sleep(0.01)
+                told, ran = [], []
+
+                def plain():
+                    with machine_lock("/wt/plain", "x", path=lock, poll=0.01, say=lambda m, **k: told.append(m)):
+                        ran.append("ran")
+
+                th = threading.Thread(target=plain, daemon=True)
+                th.start()
+                th.join(10)
+                expect(f"a taker passes a {what} holder", ran, ["ran"])
+                expect(f"... and the line names the {what} holder and why",
+                       any(why in line and note in line for line in told), True)
+            finally:
+                holder.kill()
+                holder.wait()
+                th.join(10)
+                held_ticket.unlink(missing_ok=True)
+
+        # A running ticket behind a stopped one still has its turn first.
+        stopped, running = (subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) for _ in range(2))
+        tickets = []
+        try:
+            for number, proc in ((1, stopped), (2, running)):
+                tickets.append(queue_dir(lock) / f"{number:020d}-{proc.pid}.ticket")
+                tickets[-1].write_text(f"worktree /wt/{number}, PID {proc.pid}, started now, running tests\n")
+            os.kill(stopped.pid, signal.SIGSTOP)
+            ran = []
+
+            def behind():
+                with machine_lock("/wt/behind", "x", path=lock, poll=0.01, say=lambda *a, **k: None):
+                    ran.append("ran")
+
+            th = threading.Thread(target=behind, daemon=True)
+            th.start()
+            time.sleep(0.3)
+            expect("a taker waits for a running ticket behind a stopped one", ran, [])
+            tickets[1].unlink()
+            th.join(10)
+            expect("... and passes the stopped one once that is gone", ran, ["ran"])
+        finally:
+            for proc in (stopped, running):
+                proc.kill()
+                proc.wait()
+            for held_ticket in tickets:
+                held_ticket.unlink(missing_ok=True)
+
+        # The same for an older temp-folder queue, which only the machine lock looks for: the Dec 7 leak.
+        old_tmp = t / "stopped temp"
+        old_queue = queue_dir(old_tmp / lock.name)
+        old_queue.mkdir(parents=True)
+        holder = subprocess.Popen([sys.executable, "-c", "import time; print(flush=True); time.sleep(60)"],
+                                  env={**env, "TMPDIR": str(old_tmp)}, stdout=subprocess.PIPE)
+        try:
+            holder.stdout.readline()
+            (old_queue / f"{1:020d}-{holder.pid}.ticket").write_text(
+                f"worktree /fixture/paused-builder, PID {holder.pid}, started earlier, running tests\n")
+            os.kill(holder.pid, signal.SIGSTOP)
+            done = subprocess.run([heavy, "--", "echo", "passed"], env=env, capture_output=True, text=True, timeout=20)
+            expect("a wrapper passes a stopped fixture in an older queue, and says so",
+                   (done.stdout.strip(), "passing a heavy-job lock holder" in done.stderr
+                    and f"PID {holder.pid}" in done.stderr), ("passed", True))
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
+            shutil.rmtree(old_tmp)
 
         # First come, first served: five takers arrive 0.1s apart while the first holds; they run in arrival order.
         # (A bare flock would let whichever polled first win.)
