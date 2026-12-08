@@ -39,6 +39,7 @@
       "workflow_runtime::build_cleanup_tests": "Drives build_cleanup.rs, whose lsof path is macOS cfg.",
       "workflow_runtime::machine_limits": "macOS cfg in machine_limits.rs.",
       "workflow_runtime::dependency_seed": "macOS cfg in dependency_seed.rs (APFS clones).",
+      "workflow_runtime::scratch_sweep": "macOS cfg in scratch_sweep.rs (ps -E reads what Linux reads from /proc).",
       "workflow_runtime::coding_native::recovery_tests": "macOS cfg tests; covers coding_native.rs's quarantine retention.",
       "workflow_runtime::coding_native::delivery_tests": "macOS cfg tests; covers coding_native.rs's peer uid, launch receipt and quarantine refusal.",
       "watch::answer_wake::tests::compose_tests": "macOS cfg in compose_tests.rs; pane delivery while ps is stalled.",

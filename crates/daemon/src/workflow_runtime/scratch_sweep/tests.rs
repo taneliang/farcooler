@@ -105,7 +105,11 @@ async fn a_folder_a_process_names_stays_until_the_process_ends() {
     let [environment, argument] = ['a', 'b'].map(|fill| folder(&base, &scratch_name(fill)));
     std::fs::write(environment.join("output"), "").unwrap();
     let holders = (
-        Holder(std::process::Command::new("/bin/sleep").arg("600").env("FARCOOLER_SCRATCH", &environment).spawn().unwrap()),
+        // This test program, not `/bin/sleep`: macOS hides the environment of its own programs.
+        Holder(std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "workflow_runtime::scratch_sweep::tests::hold_for_the_sweep"])
+            .env(HOLD, "1").env("FARCOOLER_SCRATCH", &environment)
+            .stdout(std::process::Stdio::null()).spawn().unwrap()),
         Holder(std::process::Command::new("/bin/sh").args(["-c", "sleep 600; :"]).arg(&argument)
             .process_group(0).spawn().unwrap()),
     );
@@ -113,6 +117,14 @@ async fn a_folder_a_process_names_stays_until_the_process_ends() {
     assert!(environment.exists() && argument.exists());
     drop(holders);
     assert_eq!(runtime.sweep_unowned_scratch(&BTreeSet::new(), later()).await.unwrap(), 2);
+}
+
+const HOLD: &str = "FARCOOLER_SWEEP_TEST_HOLD";
+
+/// The process the test above starts. In an ordinary run it returns at once.
+#[test]
+fn hold_for_the_sweep() {
+    if std::env::var_os(HOLD).is_some() { std::thread::sleep(Duration::from_secs(600)); }
 }
 
 #[tokio::test]

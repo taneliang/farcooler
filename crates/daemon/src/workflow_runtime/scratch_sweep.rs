@@ -162,7 +162,8 @@ async fn named_by_processes(paths: Vec<PathBuf>) -> std::io::Result<BTreeSet<Pat
 
 #[cfg(not(target_os = "linux"))]
 async fn named_by_processes(paths: Vec<PathBuf>) -> std::io::Result<BTreeSet<PathBuf>> {
-    // `-E` adds each process's environment on macOS.
+    // `-E` adds each process's environment on macOS, though not that of Apple's own protected programs:
+    // those are seen by their command line, working directory or open files.
     let output = tokio::process::Command::new("/bin/ps").args(["-axEww", "-o", "command="]).kill_on_drop(true).output();
     let output = tokio::time::timeout(Duration::from_secs(60), output).await.map_err(std::io::Error::other)??;
     if !output.status.success() { return Err(std::io::Error::other("ps failed")); }
