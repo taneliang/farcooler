@@ -169,7 +169,7 @@ mod tests {
     use farcooler_protocol::v1::AgentActivity;
 
     /// Not a capture: the Chrome prompt drawn from the 2.1.337 binary's strings, in the trust prompt's layout.
-    const CHROME: &str = include_str!("chrome_prompt_reconstructed.txt");
+    const CHROME: &str = include_str!("../../fixtures/chrome_prompt_reconstructed.txt");
 
     /// The Chrome prompt is a block with its own question, however the pane's process is named, and each answer is
     /// found where the screen has it.

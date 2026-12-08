@@ -60,8 +60,8 @@ confirmed.
 
 Claude's second first-run prompt, `Claude in Chrome extension detected`, has no
 capture here: it shows only to a signed-in account that hasn't answered it, and
-no such account was used. the tests use
-`src/activity/chrome_prompt_reconstructed.txt`, drawn from the strings in the
+no such account was used. The tests use
+`../fixtures/chrome_prompt_reconstructed.txt`, drawn from the strings in the
 2.1.337 binary. Capture it when it next appears.
 
 ## The one that started it

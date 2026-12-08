@@ -10,7 +10,7 @@ const GATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude
 /// claude 2.1.337's own bytes (ov-1705): its first draw, and what a Down wrote.
 const GATE_BYTES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude-trust-gate-2026-12.bytes");
 const GATE_DOWN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude-trust-gate-2026-12-down.bytes");
-const CHROME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/src/activity/chrome_prompt_reconstructed.txt");
+const CHROME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/fixtures/chrome_prompt_reconstructed.txt");
 
 impl Board {
     /// A claude pane opened as a builder on the task, titled `title`, as an

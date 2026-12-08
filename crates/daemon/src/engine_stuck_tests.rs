@@ -215,7 +215,7 @@ async fn a_builder_silent_for_sixty_seconds_after_start_is_stalled_and_one_that_
 #[tokio::test(start_paused = true)]
 async fn a_build_at_a_first_run_prompt_names_it() {
     const NEW_TRUST: &str = include_str!("../../core/captures/claude-trust-gate-2026-12.txt");
-    const CHROME: &str = include_str!("../../core/src/activity/chrome_prompt_reconstructed.txt");
+    const CHROME: &str = include_str!("../../core/fixtures/chrome_prompt_reconstructed.txt");
     let trust = first_run_report("claude", NEW_TRUST).expect("the trust prompt");
     let chrome = first_run_report("claude", CHROME).expect("the Chrome prompt");
     assert!(trust.starts_with(FIRST_RUN_PREFIX) && trust.contains("Folder trust") && trust.contains("/probe"), "{trust}");
