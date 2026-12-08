@@ -1,5 +1,40 @@
 # ov-1744: one compile for the binaries and the tests
 
+## State on Dec 8, second round (supersedes the sections below)
+
+**Not finished. Do not land on this evidence.** The run hit its usage limit.
+
+Done:
+- Lints build in `target/` after the archive build; the web job's engine fixture
+  and `work_view_bin` builds reuse it; 6 build jobs on a 12-thread host.
+- Manager's ruling on the ticket: 6 jobs yes (not more); Clippy in `target/` yes
+  only if before/after gate timings show a net gain and the disk floor holds.
+
+Cargo timings, carson, one target, cold:
+
+| Step | Codegen units already compiled by the archive, before | after |
+|---|---|---|
+| Clippy + check | 134 | 1 (`farcooler-protocol` build script under Clippy) |
+| Web engine fixture | 18 (81 s wall) | 0 (under 1 s) |
+| Web `work_view_bin` | 50 (48 s wall) | 0 (under 1 s) |
+
+The "after" figures for the web builds come from `--lib --no-run` and
+`--example work_view_bin`. In gate after-2 the `work_view_bin` step still took
+92 s; whether it compiled or was paused or locked out is **not checked**.
+
+Left:
+- No green full gate yet, and no "before" gate: neither median exists.
+  after-1 failed (a race in the new code, since fixed, and a relay test,
+  `pulse-turns`, "Network connection lost"). after-2 exited 1 after 2924 s,
+  much of it apparently paused for other landing gates; cause not diagnosed.
+- Run 3 green gates a side on a quiet host and discard paused runs.
+- Check the `rustc` logs for compiles across a whole gate.
+- Benchmark kit: `~/.cache/fc-tmp/b1744/` (`series.sh`, `gate.sh`, logs).
+  Its worktrees were under the session scratchpad and may need recreating
+  (`git worktree prune`). Delete the folder when done.
+
+## First round
+
 ## Result
 
 | Acceptance item | State |
