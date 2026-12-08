@@ -54,13 +54,13 @@ async fn images_go_with_the_message_and_the_limits_are_the_runners() {
             assert_eq!((limits.each, limits.total), (900 * 1024, 900 * 1024));
 
             let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
-            runner.compose_images(TERMINAL, "what is this?", &[("image/png".into(), png.clone()), ("image/jpeg".into(), vec![0xff, 0xd8])]).await.expect("terminal.compose");
+            runner.compose_images(TERMINAL, "what is this?", &[("image/png".into(), png.clone()), ("image/jpeg".into(), vec![0xff, 0xd8])], &[]).await.expect("terminal.compose");
             assert_eq!(*seen.composed.lock().await, ["what is this?"]);
             assert_eq!(*seen.composed_images.lock().await, [("image/png".to_string(), png.len()), ("image/jpeg".to_string(), 2)]);
 
             // Past the cap nothing is sent, and the refusal carries the word the page words.
             let big = vec![0u8; 901 * 1024];
-            let refused = runner.compose_images(TERMINAL, "too big", &[("image/png".into(), big)]).await.unwrap_err();
+            let refused = runner.compose_images(TERMINAL, "too big", &[("image/png".into(), big)], &[]).await.unwrap_err();
             assert_eq!(refused.refusal().map(|(_, what)| what), Some("images_too_large"));
             assert_eq!(seen.composed.lock().await.len(), 1, "nothing went");
         })
