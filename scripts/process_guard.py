@@ -126,7 +126,13 @@ def describe(pid):
             # The name in parentheses may hold spaces; the parent is the
             # second field after it.
             parent = stat[stat.rindex(')') + 2:].split()[1]
-            raw = Path(f'/proc/{pid}/cmdline').read_bytes().rstrip(b'\0')
+            # A process just exec'd reads as an empty command line until the
+            # kernel has set up its arguments (ov-1741). A zombie's stays empty.
+            cmdline = Path(f'/proc/{pid}/cmdline')
+            deadline = time.monotonic() + 1
+            while (not (raw := cmdline.read_bytes().rstrip(b'\0'))
+                   and stat[stat.rindex(')') + 2] != 'Z' and time.monotonic() < deadline):
+                time.sleep(0.01)
             command = shlex.join(arg.decode(errors='replace') for arg in raw.split(b'\0')) if raw else ''
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         pass
