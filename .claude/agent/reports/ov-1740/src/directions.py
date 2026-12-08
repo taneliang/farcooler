@@ -62,7 +62,7 @@ DIRECTIONS = [
             "bg-app": "#0E1012", "bg-panel": "#16181B", "bg-raised": "#1F2226", "bg-card": "#1D2024",
             "bg-hover": "rgb(230 236 245 / .05)", "bg-selected": "rgb(230 236 245 / .08)", "bg-pressed": "rgb(230 236 245 / .11)", "bg-on-card": "rgb(230 236 245 / .08)",
             "border": "#24272B", "border-strong": "#30343A", "control-edge": "#646C78",
-            "text": "#E5E7EA", "text-muted": "#A2A8B0", "text-faint": "#80868F",
+            "text": "#E5E7EA", "text-muted": "#A2A8B0", "text-faint": "#868C95",
             "accent": "#3DB0B9", "accent-hover": "#5AC2CA", "accent-text": "#5AC2CA", "accent-soft": "rgb(61 176 185 / .24)", "on-accent": "#04282B",
             "ok": "#3DBE7C", "ok-text": "#62D497", "warn": "#E0A23F", "warn-text": "#EDB55A", "danger": "#EE7A6D", "on-status": "#0E1012",
             "focus": "#5AC2CA", "scrim": "rgb(0 0 0 / .5)", "bubble-me": "#202327",

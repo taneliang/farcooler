@@ -106,7 +106,7 @@
   --control-edge: #646C78;
   --text: #E5E7EA;
   --text-muted: #A2A8B0;
-  --text-faint: #80868F;
+  --text-faint: #868C95;
   --accent: #3DB0B9;
   --accent-hover: #5AC2CA;
   --accent-text: #5AC2CA;
@@ -149,7 +149,7 @@
   --control-edge: #646C78;
   --text: #E5E7EA;
   --text-muted: #A2A8B0;
-  --text-faint: #80868F;
+  --text-faint: #868C95;
   --accent: #3DB0B9;
   --accent-hover: #5AC2CA;
   --accent-text: #5AC2CA;
@@ -323,6 +323,7 @@ time, .sb-count, .group-count, .row-time, .event-sub { font-variant-numeric: tab
 .palette-input input:focus-visible { outline: none; }
 .palette-list { padding: var(--sp-2); }
 .palette-group { display: flex; align-items: center; height: 28px; padding: 0 var(--sp-2); color: var(--text-faint); font-size: var(--fs-sm); }
+.palette-item + .palette-group { margin-top: var(--sp-1); }
 .palette-item { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-2); border-radius: calc(var(--r-xl) - var(--sp-2)); color: var(--text-muted); }
 .palette-item .ic { color: var(--text-faint); }
 .palette-item span { flex: 1; }
@@ -471,6 +472,7 @@ html.embed .wrap { padding: 0; max-width: none; }
 .skel i { display: block; height: 10px; border-radius: 5px; background: var(--bg-selected); }
 .skel i:first-child { height: 14px; }
 .pane-wait { margin: 8px 16px 4px; color: var(--text-faint); font-size: var(--fs-sm); }
+.kit a { color: inherit; text-decoration: none; }
 </style>
 <script>
 (function () {
