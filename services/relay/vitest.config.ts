@@ -36,6 +36,9 @@ export async function relayTestConfig({ isolated }: { isolated: boolean }) {
     test: {
       ...(isolated ? { exclude: [...configDefaults.exclude, SIGNAL_SUITE] } : { include: [SIGNAL_SUITE] }),
       setupFiles: ['./test/migrations.ts'],
+      // vitest's 5 s caught load, not hangs: on a busy runner a different test
+      // that does a few seconds of real requests went over it each time (ov-1726).
+      testTimeout: 30_000,
       poolOptions: {
         workers: {
           singleWorker: true,
