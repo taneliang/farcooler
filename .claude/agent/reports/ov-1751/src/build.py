@@ -186,10 +186,10 @@ def build():
 
     pages["ticket"] = screen_page(
         "ticket",
-        m.window(m.page_ticket("Activity"), "board", agent="ov-1743"),
+        m.window(m.page_ticket("Activity"), None, agent="ov-1743"),
         m.phone(m.page_ticket("Activity"), "board", m.phone_ticket()),
         extra=f"""<div class="duo">
-      {frame(m.window(m.page_ticket("Terminal"), "board", pane_mode="rail", agent="ov-1743"),
+      {frame(m.window(m.page_ticket("Terminal"), None, pane_mode="rail", agent="ov-1743"),
              '<b>The Terminal tab, 1280.</b> The pane folds to its 48 px rail so the terminal gets 110 columns; the amber dot says a question is waiting. ⌘J opens the pane over the terminal as a sheet; leaving the tab docks it again.')}
       {frame(m.phone(m.page_ticket("Terminal"), "board", m.phone_ticket()),
              '<b>Phone, Terminal tab.</b> Full width, 50 columns at 11 px; the agent is better read on Activity here.')}
@@ -247,13 +247,13 @@ def window_body():
          "<b>1100 px.</b> Below 1280 the sidebar folds to a 72 px rail (icons, agent glyphs, the Needs you count) and the pane stays docked at 456. The page keeps 564 px, close to its 584 at 1280. ⌘\\ opens the full sidebar over the page."),
         (m.window(m.page_board(), "board"),
          "<b>1280 px, the reference.</b> Sidebar 232, page 584, pane 456. Every screen page is drawn at this size."),
-        (m.window(m.page_ticket(wide=True), "board", w=1600, agent="ov-1743"),
+        (m.window(m.page_ticket(wide=True), None, w=1600, agent="ov-1743"),
          "<b>1600 px.</b> Extra width goes to the page, never the pane (its thread keeps its 62-character measure). Above 1440 a ticket puts its Brief beside its Activity, so the Brief tab goes away."),
         (m.window(m.page_board(), "board", pane_mode="rail"),
          "<b>Pane collapsed, 1280.</b> ⌘⇧J folds the pane to a 48 px rail with one glyph: the orchestrator’s most urgent state (a question here). The page takes the width: 992 px. The choice is remembered."),
-        (m.window(m.page_ticket("Activity"), "board", w=1100, rail=True, pane_mode="overlay", pane_html=m.pane(sheet=True), agent="ov-1743"),
+        (m.window(m.page_ticket("Activity"), None, w=1100, rail=True, pane_mode="overlay", pane_html=m.pane(sheet=True), agent="ov-1743"),
          "<b>Pane overlaid, 1100 px.</b> From the rail, ⌘J or a click opens the pane over the page as a sheet: same width, a real shadow because it floats, the page dimmed but not blocked. Esc or a click on the page closes it; the dock button pins it."),
-        (m.window(m.page_ticket("Activity"), "board", agent="ov-1743", pane_html=m.pane("work", highlight="ov-1743")),
+        (m.window(m.page_ticket("Activity"), None, agent="ov-1743", pane_html=m.pane("work", highlight="ov-1743")),
          "<b>A ticket opened alongside the orchestrator, 1280.</b> Clicking ov-1743 in the thread opens the ticket in the page; the pane stays as it was, scrolled where you were, and marks the ref you came from. ⌘[ goes back to the Board. The sidebar marks the ticket’s agent, not Board."),
         (m.window(m.page_board(focus_row="ov-1747"), "board", extra=focus_extra),
          "<b>Keyboard focus.</b> Tab order and F6 regions, drawn over the Board. F6 / ⇧F6 cycle sidebar → page → pane; inside each, Tab walks the stops in the numbered order. Each list is one stop with J / K inside. ⌘J jumps to the composer from anywhere and back again."),
