@@ -265,10 +265,15 @@ def setUpModule():
     global disk_probe_patch
     disk_probe_patch = patch.object(shutil, "disk_usage", return_value=shutil._ntuple_diskusage(100 * 1024**3, 0, 100 * 1024**3))
     disk_probe_patch.start()
+    global quota_probe_patch
+    import gate_disk
+    quota_probe_patch = patch.object(gate_disk, "quota_left", return_value=None)
+    quota_probe_patch.start()
 
 
 def tearDownModule():
     disk_probe_patch.stop()
+    quota_probe_patch.stop()
 
 
 class DiskTests(unittest.TestCase):
@@ -389,6 +394,31 @@ sys.addaudithook(audit)
                     self.assertIn(f"{budget} GB gate budget + 25 GB daemon reserve", done.stdout)
                     self.assertNotIn("UNEXPECTED", done.stdout + done.stderr)
                     self.assertEqual(sentinel.read_text(), "keep")
+
+    def test_landing_refuses_to_start_when_tmp_has_under_4_gb(self):
+        import gate_disk as disk
+        room = lambda free: shutil._ntuple_diskusage(100 * disk.GIB, 0, free)
+        # (filesystem free, quota left) in /tmp: either one can be what runs out.
+        for free, left, refused in ((4 * disk.GIB, None, False), (4 * disk.GIB - 1, None, True),
+                                    (8 * disk.GIB, 4 * disk.GIB - 1, True), (8 * disk.GIB, 0, True),
+                                    (8 * disk.GIB, 4 * disk.GIB, False)):
+            usage = lambda path: room(free if str(path) == "/tmp" else 100 * disk.GIB)
+            with self.subTest(free=free, left=left), patch.object(disk.shutil, "disk_usage", side_effect=usage), \
+                    patch.object(disk, "quota_left", return_value=left):
+                if refused:
+                    with self.assertRaisesRegex(disk.ResourceRefusal, r"not enough room in /tmp: .* needs 4 GB"):
+                        disk.admit(ROOT, ["rust"], say=lambda *a, **k: None)
+                else:
+                    disk.admit(ROOT, ["rust"], say=lambda *a, **k: None)
+        with patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith("FARCOOLER_")}, clear=True), \
+                patch.object(disk.shutil, "disk_usage", return_value=room(100 * disk.GIB)), \
+                patch.object(disk, "quota_left", return_value=0), \
+                patch.object(lane, "run_quick") as checks, patch.object(lane, "run_jobs") as builds, \
+                redirect_stdout(io.StringIO()) as report:
+            self.assertEqual(lane.main(["--landing", "--base", "HEAD", "--only", "wire"]), 75)
+        self.assertIn("lane-gate: resource hold: not enough room in /tmp: 0.00 GB free", report.getvalue())
+        checks.assert_not_called()
+        builds.assert_not_called()
 
     def test_admission_boundary(self):
         import gate_disk as disk
@@ -836,6 +866,8 @@ class LandingTests(unittest.TestCase):
             (stub / "sitecustomize.py").write_text(
                 "import shutil\n"
                 "shutil.disk_usage = lambda path: shutil._ntuple_diskusage(100 * 1024**3, 0, 100 * 1024**3)\n"
+                f"import sys; sys.dont_write_bytecode = True; sys.path.append({str(repo / 'scripts')!r})\n"
+                "import gate_disk; gate_disk.quota_left = lambda path: None; sys.path.pop()\n"
             )
             logs = repo / ".git" / "managed-gate-logs"
             logs.mkdir()

@@ -1,7 +1,10 @@
 """Landing disk refusal and removal of the run's extracted nextest archive (ov-1327)."""
 from pathlib import Path
+import ctypes
+import os
 import shutil
 import subprocess
+import sys
 
 RESOURCE_REFUSAL = 75
 
@@ -16,6 +19,46 @@ DAEMON_RESERVE = 25 * GIB
 # The doctest tail is unmeasured; these are admission budgets, not reservations.
 RUST_GATE_BUDGET = 36 * GIB
 OTHER_GATE_BUDGET = 8 * GIB
+# A gate writes here whatever its checkout's disk. One failed midway with "Disk quota exceeded" (ov-1738).
+TMP = "/tmp"
+TMP_NEEDED = 4 * GIB
+
+
+class _Quota(ctypes.Structure):
+    """`struct if_dqblk`; limits are in 1 KiB blocks, use is in bytes."""
+    _fields_ = [(name, ctypes.c_uint64) for name in
+                ("hard", "soft", "used", "inode_hard", "inode_soft", "inodes", "block_time", "inode_time")]
+    _fields_ += [("valid", ctypes.c_uint32)]
+
+
+def quota_left(path):
+    """Bytes left in this user's quota on `path`'s filesystem, or None with no limit to read.
+
+    A tmpfs mounted with `usrquota` (systemd's /tmp) runs out for one user while it still has room.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    quota = _Quota()
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        # quotactl_fd(2), Q_GETQUOTA for users; 443 on every architecture.
+        failed = ctypes.CDLL(None).syscall(443, fd, ctypes.c_uint(0x800007 << 8), os.getuid(), ctypes.byref(quota))
+    finally:
+        os.close(fd)
+    limits = [limit * 1024 for limit in (quota.hard, quota.soft) if limit]
+    if failed or not limits:
+        return None
+    return max(0, min(limits) - quota.used)
+
+
+def admit_tmp(say=print):
+    free = shutil.disk_usage(TMP).free
+    left = quota_left(TMP)
+    free = free if left is None else min(free, left)
+    if free < TMP_NEEDED:
+        raise ResourceRefusal(f"not enough room in {TMP}: {free / GIB:.2f} GB free; "
+                              f"a landing gate needs {TMP_NEEDED / GIB:.0f} GB; free space there or retry later")
+    say(f"lane-gate: disk admission: {TMP} has {free / GIB:.2f} GB free", flush=True)
 
 
 def admit(repo, chosen, say=print):
@@ -28,6 +71,7 @@ def admit(repo, chosen, say=print):
     say(f"lane-gate: disk admission: {message}", flush=True)
     if free < needed:
         raise ResourceRefusal(f"insufficient disk: {message}; free space manually or retry later")
+    admit_tmp(say)
 
 
 def extract_archive(repo, command, say=print):

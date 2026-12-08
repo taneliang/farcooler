@@ -322,6 +322,7 @@ pub struct Runtime {
     orphan_cleanup_retries: BTreeMap<PathBuf, tokio::time::Instant>,
     /// Frequent build retries and messages do not move this maintenance deadline.
     next_process_log_prune: Option<tokio::time::Instant>,
+    next_scratch_sweep: Option<tokio::time::Instant>,
     continuous: bool,
     #[cfg(test)]
     sweeps: usize,
@@ -435,7 +436,7 @@ impl Runtime {
         let (send, inbox) = mpsc::channel(32);
         let store = std::sync::Arc::new(store);
         let size = machine_limits::this_machine(&root);
-        let runtime = Self { inbox, send, next_lease: None, next_cleanup: None, orphan_cleanup_retries: BTreeMap::new(), next_process_log_prune: None, continuous: false,
+        let runtime = Self { inbox, send, next_lease: None, next_cleanup: None, orphan_cleanup_retries: BTreeMap::new(), next_process_log_prune: None, next_scratch_sweep: None, continuous: false,
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
             exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
                 seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, #[cfg(test)] boot: None, open_file_checks: None },
@@ -675,7 +676,11 @@ impl Runtime {
                     if prune_logs {
                         self.next_process_log_prune = Some(at + build_cleanup::CLEANUP_MAINTENANCE_INTERVAL);
                     }
-                    let mut task = BackgroundTask::new(exec.cleanup_round(prune_logs, recover_trees, orphans));
+                    let sweep = self.next_scratch_sweep.is_none_or(|due| at >= due);
+                    if sweep {
+                        self.next_scratch_sweep = Some(at + scratch_sweep::SWEEP_INTERVAL);
+                    }
+                    let mut task = BackgroundTask::new(exec.cleanup_round(prune_logs, sweep, recover_trees, orphans));
                     task.start();
                     cleanup = Some(task);
                     cleanup_requested = false;
@@ -712,7 +717,7 @@ impl Runtime {
                     let (deadline, orphans) = result?;
                     self.orphan_cleanup_retries = orphans;
                     self.next_cleanup = deadline.into_iter().chain(self.orphan_cleanup_retries.values().copied())
-                        .chain(self.next_process_log_prune.filter(|_| continuous)).min();
+                        .chain(self.next_process_log_prune.into_iter().chain(self.next_scratch_sweep).filter(|_| continuous)).min();
                     // A pending effect may have been waiting for cleanup to release its tree.
                     scan = self.continuous && !stopping;
                 }

@@ -180,7 +180,7 @@ fn owned_identity(path: &Path, directory: &OwnedDirectory) -> std::io::Result<bo
     }
 }
 
-fn output_bytes(path: &Path, device: u64) -> std::io::Result<u64> {
+pub(super) fn output_bytes(path: &Path, device: u64) -> std::io::Result<u64> {
     let metadata = path.symlink_metadata()?;
     if metadata.dev() != device { return Err(std::io::Error::other("output crosses a filesystem boundary")); }
     if !metadata.is_dir() { return Ok(metadata.len()); }

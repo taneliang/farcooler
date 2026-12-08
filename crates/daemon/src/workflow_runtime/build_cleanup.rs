@@ -54,7 +54,7 @@ pub(super) struct CleanupFences {
 impl Exec {
     /// One round of cleanup, run off the dispatch loop: releases build output and sweeps what is due. Returns
     /// when the next release is due, and the legacy trees still to retry.
-    pub(super) async fn cleanup_round(self, prune_logs: bool, recover_trees: bool, mut orphans: BTreeMap<PathBuf, Instant>)
+    pub(super) async fn cleanup_round(self, prune_logs: bool, sweep_scratch: bool, recover_trees: bool, mut orphans: BTreeMap<PathBuf, Instant>)
         -> Result<(Option<Instant>, BTreeMap<PathBuf, Instant>)>
     {
         if prune_logs {
@@ -67,12 +67,12 @@ impl Exec {
         }
         let workspaces = self.store.workflow_workspaces()?;
         let deadline = self.release_builds(&workspaces).await?;
-        // At runner start and hourly, as logs are pruned (ov-1528).
-        if prune_logs && self.service_mode {
+        // At runner start and then often enough that an unowned folder goes within the hour (ov-1738).
+        if sweep_scratch && self.service_mode {
             match self.sweep_scratch().await {
                 Ok(0) => {}
-                Ok(removed) => tracing::info!(removed, "swept empty scratch folders"),
-                Err(error) => tracing::warn!(%error, "could not sweep empty scratch folders"),
+                Ok(removed) => tracing::info!(removed, "swept unowned scratch folders"),
+                Err(error) => tracing::warn!(%error, "could not sweep unowned scratch folders"),
             }
         }
         let now = Instant::now();
@@ -202,6 +202,11 @@ impl OpenFileChecks {
 impl Exec {
     pub(super) async fn check_open_files(&self, path: &Path) -> std::result::Result<(), String> {
         self.probe_open_files(path, CLEANUP_MAINTENANCE_INTERVAL).await.map_err(|retry| retry.reason)
+    }
+
+    /// Backs off less than a sweep apart, so a folder that is let go still goes within the hour (ov-1738).
+    pub(super) async fn scratch_open_files(&self, path: &Path) -> std::result::Result<(), String> {
+        self.probe_open_files(path, super::scratch_sweep::SWEEP_INTERVAL / 2).await.map_err(|retry| retry.reason)
     }
 
     pub(super) async fn landing_open_file_hold(&self, path: &Path, tree: RetainedTree) -> Option<CleanupResult> {
