@@ -51,6 +51,7 @@ LEAK = re.compile(r"LEAKED ([A-Za-z][\w.-]*(?: [A-Za-z][\w.-]*)*?)(?= \d|$| \()"
 # Ordered: the first match names the cause. "Not acquired" and "lost" come from
 # annotations, the rest also show in logs.
 INFRA = [
+    ("browser provisioning", r"INFRASTRUCTURE: browser provisioning failed"),
     ("not acquired by Runner", r"not acquired by Runner|No runner matching|waiting for a runner"),
     ("runner lost", r"lost communication with the server|runner has received a shutdown signal|The hosted runner encountered an error"),
     ("job timed out", r"exceeded the maximum execution time"),

@@ -64,6 +64,9 @@ check "a leaked tmux server is named without its pid or socket" \
 check "a DNS error with no test is infrastructure" \
   "infra${tab}DNS error" \
   "$($TALLY --parse-log $FX/dns-crates-io.log)"
+check "browser provisioning giving up is infrastructure (ov-1753)" \
+  "infra${tab}browser provisioning" \
+  "$($TALLY --parse-log /dev/null --annotations <(echo "INFRASTRUCTURE: browser provisioning failed (system packages); no test ran."))"
 check "a runner never acquired is infrastructure (annotation)" \
   "infra${tab}not acquired by Runner" \
   "$($TALLY --parse-log /dev/null --annotations $FX/annotation-not-acquired.txt)"

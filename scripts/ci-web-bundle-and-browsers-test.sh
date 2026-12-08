@@ -21,6 +21,7 @@ run() {
   out=$(env BUNDLE_LIMIT=2 DEPS_LIMIT=2 SHELLS_LIMIT=2 RETRY_WAIT=0 KILL_AFTER=1 \
     WEB_BUNDLE_CMD='true' BROWSER_DEPS_CMD='true' BROWSER_SHELLS_CMD='true' \
     BROWSER_DEPS_CLEANUP="touch $WORK/cleaned" \
+    BROWSER_DEPS_MIRROR="touch $WORK/mirrored" \
     "$@" "$SCRIPT" ${ARGS[@]+"${ARGS[@]}"} 2>&1)
   st=$?
 }
@@ -50,6 +51,7 @@ expect "nothing is retried" '! has "second try"'
 run WEB_BUNDLE_CMD='sleep 30'
 expect "a stalled bundle fails the step" '[ "$st" = 1 ]'
 expect "it is named as the bundle half" 'has "::error title=Web bundle step::The bundle half (crates/web/build.sh, then ./build.sh) did not finish in 2 s."'
+expect "a stalled build is not called infrastructure" '! has "INFRASTRUCTURE"'
 expect "the bundle is not retried" '! has "bundle: build (second try)"'
 expect "the browsers still finish" 'has "browsers: browser builds (Playwright CDN): done in"'
 
@@ -58,11 +60,14 @@ run BROWSER_DEPS_CMD="$(flaky deps 'sleep 30')"
 expect "an apt stall that clears on the second try passes" '[ "$st" = 0 ]'
 expect "the stall names the browsers half and apt" 'has "::warning title=Web bundle step::The browsers half'"'"'s system packages (apt) did not finish in 2 s; trying once more."'
 expect "the leftover apt is cleaned up before the retry" '[ -e "$WORK/cleaned" ]'
+expect "the second try uses the other mirror" '[ -e "$WORK/mirrored" ]'
+expect "a retry that passes is not called infrastructure" '! has "INFRASTRUCTURE"'
 expect "the second try is logged" 'has "browsers: system packages (apt) (second try): done in"'
 
 run BROWSER_DEPS_CMD='sleep 30'
 expect "apt stalling twice fails the step" '[ "$st" = 1 ]'
 expect "and says so as an error" 'has "::error title=Web bundle step::The browsers half'"'"'s system packages (apt) did not finish in 2 s twice."'
+expect "it is reported as infrastructure" 'has "::error title=Infrastructure failure::INFRASTRUCTURE: browser provisioning failed (system packages); no test ran."'
 expect "the CDN part is not started after apt gave up" '! has "browser builds (Playwright CDN): starting"'
 expect "the bundle half is unaffected" 'has "bundle: build: done in"'
 
@@ -73,6 +78,7 @@ expect "the failure gives its status" 'has "browser builds (Playwright CDN) fail
 
 run BROWSER_SHELLS_CMD='exit 3'
 expect "a CDN failure twice fails the step" '[ "$st" = 1 ]'
+expect "a CDN failure is infrastructure too" 'has "browser provisioning failed (browser builds)"'
 expect "with an error naming the part" 'has "::error title=Web bundle step::The browsers half'"'"'s browser builds (Playwright CDN) failed (status 3) twice."'
 
 run WEB_BUNDLE_CMD='trap "" TERM; sleep 30'

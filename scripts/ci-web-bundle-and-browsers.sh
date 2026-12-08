@@ -101,9 +101,22 @@ describe() {
 # which timeout cannot signal) and hold the dpkg lock, or leave dpkg half done.
 APT_CLEANUP=${BROWSER_DEPS_CLEANUP:-'sudo pkill -TERM -x apt-get; sleep 2; sudo pkill -KILL -x apt-get; sudo dpkg --configure -a'}
 
+# apt's second try uses another mirror (ov-1753): a slow mirror never fails, so
+# apt's own mirror list does not move off it. Covers the runner image's mirror
+# list and plain sources.
+APT_MIRROR=${BROWSER_DEPS_MIRROR:-'sudo find /etc/apt -type f \( -name apt-mirrors.txt -o -name "*.list" -o -name "*.sources" \) -exec sed -i "s#//azure\.archive\.ubuntu\.com#//archive.ubuntu.com#g" {} +'}
+
+# Said apart from a test failure: no check has run when provisioning gives up.
+# ci-flake-tally.py reads this line.
+infrastructure() {
+  echo "::error title=Infrastructure failure::INFRASTRUCTURE: browser provisioning failed ($1); no test ran."
+}
+
 browsers() {
-  download_part browsers "system packages (apt)" "$DEPS_LIMIT" "$DEPS_CMD" "$APT_CLEANUP" || return 1
-  download_part browsers "browser builds (Playwright CDN)" "$SHELLS_LIMIT" "$SHELLS_CMD" || return 1
+  download_part browsers "system packages (apt)" "$DEPS_LIMIT" "$DEPS_CMD" "$APT_CLEANUP; $APT_MIRROR" ||
+    { infrastructure "system packages"; return 1; }
+  download_part browsers "browser builds (Playwright CDN)" "$SHELLS_LIMIT" "$SHELLS_CMD" ||
+    { infrastructure "browser builds"; return 1; }
 }
 
 bundle() {
