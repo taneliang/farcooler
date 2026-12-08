@@ -13,9 +13,14 @@ reach their runners from here.
 one stylesheet, both served from `/a/` under the strict CSP.
 
 - **Styling.** `src/client/tokens.css` is the one source of type, color (light,
-  plus dark by `prefers-color-scheme` or `data-theme`), spacing and corners.
-  Other stylesheets use its variables, not literal values (`scripts/styles.mjs`
-  lists them in order).
+  plus dark by `prefers-color-scheme` or `data-theme`), spacing, radius,
+  elevation, motion and size. Nothing else writes a value:
+  `scripts/token-lint.mjs` (`npm run lint:tokens`, part of `npm test`) fails on
+  one. The Worker's own pages take the tokens through `src/page-tokens.ts`
+  (`node scripts/page-tokens.mjs` after a token change).
+- **Components.** `src/client/ui/` and `components.css`. Icons come from one
+  sprite (`node scripts/sprite.mjs` writes it from lucide-static).
+  `test/browser/gallery-check.mjs [dir]` draws every component with its states.
 - **Shell.** `src/client/shell/` renders the sidebar, page header and
   orchestrator pane with React, Base UI and React Router. It shows
   `ShellStore` (`store.ts`), which `app.ts` and `work-screen.ts` write; feature
@@ -23,8 +28,9 @@ one stylesheet, both served from `/a/` under the strict CSP.
 - **Views.** The board, plan, chat and terminals are still DOM code in
   `index.html`'s `#legacy` holder. The shell mounts each into place through a
   `LegacyView` (mount, update, dispose).
-- **Actions.** A plain button is outlined, and `.primary` is the filled accent.
-  Each view has at most one filled button; lists use `.prominent`.
+- **Actions.** A plain button is secondary, `.primary` is the filled accent and
+  `aria-busy` is loading, the same looks as the `ui` buttons. Each view has at
+  most one filled button; lists use `.prominent`.
 - **Icon.** `src/client/icons/app-icon-1024.png` is the master of the app icon.
   The sizes beside it feed the favicon, the sidebar, the touch icon and
   `app.webmanifest`.

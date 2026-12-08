@@ -20,6 +20,7 @@ import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 import { styles } from '../../scripts/styles.mjs'
+import { SPRITE } from '../../scripts/sprite.mjs'
 
 const args = process.argv.slice(2)
 const at = args.indexOf('--html')
@@ -34,7 +35,7 @@ const bundle = await build({
 const script = bundle.outputFiles[0].text
 // The app's stylesheet, then the page's own layout.
 const css = `${styles()}\n${readFileSync('test/browser/gallery.css', 'utf8')}`
-const page_ = (head, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler components</title>${head}</head><body><div id="gallery"></div>${body}</body></html>`
+const page_ = (head, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler components</title>${head}</head><body>${readFileSync(SPRITE, 'utf8')}<div id="gallery"></div>${body}</body></html>`
 if (htmlOut) {
   writeFileSync(htmlOut, page_(`<style>${css}\n:root, body { height: auto; } body { display: block; }</style>`,
     `<script type="module">${script.replaceAll('</script', '<\\/script')}</script>`))
@@ -218,6 +219,8 @@ await test('Tooltip shows at once on keyboard focus and after a rest of the poin
   await page.keyboard.press('Escape')
   await tip.waitFor({ state: 'detached' })
   await page.evaluate(() => document.activeElement.blur())
+  // Past the moment in which a tooltip just closed opens again at once.
+  await page.waitForTimeout(600)
   await target.hover()
   await page.waitForTimeout(150)
   assert.equal(await tip.count(), 0, 'it showed before the pointer rested')
@@ -233,7 +236,9 @@ await test('Toast shows one at a time, an error stays and carries its fix', asyn
   await error.waitFor()
   assert.equal(await page.locator('.ui-toast:visible').count(), 1)
   if (out) await page.screenshot({ path: join(out, 'toast-error.png') })
-  await error.getByRole('button', { name: 'Retry now' }).click()
+  // A high-priority toast is announced through its own live region, so its
+  // box is hidden from the accessibility tree until focus is in it.
+  await error.locator('button', { hasText: 'Retry now' }).click()
   assert.equal(await page.textContent('.g-ran'), 'Ran: retry')
 })
 

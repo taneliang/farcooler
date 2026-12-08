@@ -22,8 +22,10 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { OUT as PAGE_TOKENS_FILE, pageTokens } from './page-tokens.mjs'
+import { names, NAMES, sprite, SPRITE } from './sprite.mjs'
 
 const TOKENS = 'src/client/tokens.css'
 /// Set by a library at run time, so no stylesheet defines them.
@@ -151,7 +153,8 @@ export function lintStylesheet(file, css, defined) {
 export function lintSource(file, text) {
   const faults = []
   text.split('\n').forEach((raw, i) => {
-    if (/token-lint: allow \S/.test(raw)) return
+    // The page's theme colors can't use var(); lintThemeColor holds them.
+    if (/token-lint: allow \S/.test(raw) || /<meta name="theme-color"/.test(raw)) return
     const line = raw.replace(/^\s*\/\/.*$/, '')
     const at = `${file}:${i + 1}`
     const color = line.match(/(['"`])(#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4}))\1/i) ?? line.match(/(['"`])((?:rgba?|hsla?|oklch|oklab)\([^'"`]*)\1/i)
@@ -236,6 +239,9 @@ export function lintTree() {
   else faults.push(...lintStylesheet('src/pages.ts (STYLE)', style.replace(/\$\{PAGE_TOKENS\}/g, ''), defined))
   faults.push(...lintSource('src/pages.ts', pages.replace(/const STYLE = `[\s\S]*?`/, '')))
   if (read(PAGE_TOKENS_FILE) !== pageTokens(tokens)) faults.push(`${PAGE_TOKENS_FILE} is out of date: run node scripts/page-tokens.mjs`)
+  for (const [file, want] of [[SPRITE, sprite()], [NAMES, names()]]) {
+    if (read(file) !== want) faults.push(`${file} is out of date: run node scripts/sprite.mjs`)
+  }
   faults.push(...lintThemeColor('src/client/index.html', read('src/client/index.html'), tokens))
   return faults
 }
@@ -281,7 +287,8 @@ function selfTest() {
   console.log(`token-lint self-test: ${fails.length + passes.length} stylesheets and the rest passed`)
 }
 
-if (process.argv.includes('--self-test')) selfTest()
+if (import.meta.url !== pathToFileURL(process.argv[1] ?? '').href) { /* imported */ }
+else if (process.argv.includes('--self-test')) selfTest()
 else {
   const faults = lintTree()
   if (faults.length) {

@@ -11,18 +11,21 @@
 /// parked nodes, moved into place on mount and back on dispose, so code that
 /// finds them by id finds the same nodes wherever the shell has put them.
 ///
-/// Base UI provides the pickers. Its styles are ours (shell.css), never
-/// injected: `CSPProvider disableStyleElements` keeps the strict `style-src
+/// The controls are the design system's (ov-1741, ../ui). Base UI's styles
+/// are ours (components.css), never injected: `CSPProvider disableStyleElements` keeps the strict `style-src
 /// 'self'` intact. React Router supplies the navigation context; the routes
 /// themselves stay with WorkspaceHistory, which owns the URL.
 
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { Link, Route, Router, Routes, type Navigator } from 'react-router'
+import { Route, Router, Routes, type Navigator } from 'react-router'
 import { CSPProvider } from '@base-ui/react/csp-provider'
-import { Select } from '@base-ui/react/select'
 
+import { Button } from '../ui/button'
+import { Select } from '../ui/field'
+import { SidebarItem } from '../ui/list'
+import { Icon, type IconName } from '../ui/states'
 import { shell as defaultStore, type Choice, type ShellPage, type ShellState, type ShellStore, type ShellTab, type ShellTool } from './store'
 
 declare const __ICONS__: { mark: string } | undefined
@@ -76,6 +79,10 @@ function Legacy({ view, state, className }: { view: LegacyView; state: ShellStat
 
 const TABS: ShellTab[] = ['terminals', 'needs', 'board', 'plan']
 const TOOLS: ShellTool[] = ['orchestrator', 'engine', 'workflow', 'commands']
+const ICONS: Record<ShellTab | ShellTool, IconName> = {
+  terminals: 'square-terminal', needs: 'inbox', board: 'kanban', plan: 'route',
+  orchestrator: 'message-square', engine: 'gauge', workflow: 'workflow', commands: 'command',
+}
 
 /// A page's heading. Needs You's nav label carries its count; the heading
 /// doesn't.
@@ -85,34 +92,6 @@ function titleOf(page: ShellPage, state: ShellState): string {
   if (page === 'workflow') return state.tools.workflow.label
   if (page === 'ticket') return titleOf(state.nav.board.disabled ? 'needs' : 'board', state)
   return state.nav[page].label
-}
-
-function Picker({ id, label, items, value, disabled, change }: {
-  id: string; label: string; items: Choice[]; value: string | null; disabled?: boolean; change: (id: string) => void
-}) {
-  const chosen = items.find(item => item.id === value)
-  return <Select.Root
-    items={items.map(item => ({ value: item.id, label: item.label }))}
-    value={value ?? null}
-    disabled={disabled}
-    onValueChange={next => { if (typeof next === 'string' && next !== value) change(next) }}>
-    <Select.Trigger id={id} className="control picker" aria-label={label} data-value={value ?? ''} title={chosen?.label}>
-      <Select.Value className="picker-value" />
-      <Select.Icon className="picker-icon" aria-hidden>⌄</Select.Icon>
-    </Select.Trigger>
-    <Select.Portal>
-      <Select.Positioner className="select-position" align="start" sideOffset={6} alignItemWithTrigger={false}>
-        <Select.Popup className="select-popup">
-          <Select.List>
-            {items.map(item => <Select.Item key={item.id} value={item.id} disabled={item.disabled} className="select-item">
-              <Select.ItemText>{item.label}</Select.ItemText>
-              <Select.ItemIndicator className="select-check" aria-hidden>✓</Select.ItemIndicator>
-            </Select.Item>)}
-          </Select.List>
-        </Select.Popup>
-      </Select.Positioner>
-    </Select.Portal>
-  </Select.Root>
 }
 
 function Sidebar({ state, store }: { state: ShellState; store: ShellStore }) {
@@ -129,48 +108,50 @@ function Sidebar({ state, store }: { state: ShellState; store: ShellStore }) {
     <div className="brand">
       {MARK ? <img className="brand-mark" src={MARK} alt="" width={28} height={28} /> : <span className="brand-mark" aria-hidden />}
       <span>Far Cooler</span>
-      {work && <button id="rail-more" className="control rail-more" type="button" aria-expanded={more}
+      {work && <Button id="rail-more" className="control rail-more" aria-expanded={more}
         aria-controls="rail-runner rail-tools" aria-label={`${state.runner.label}, Runner and Tools`}
         onClick={() => setMore(open => !open)}>
         <span className="picker-value">{state.runner.label}</span>
-        <span className="picker-icon" aria-hidden>⌄</span>
-      </button>}
+        <Icon of="chevron-down" />
+      </Button>}
     </div>
     {work && <div className="rail-body" data-more={more || undefined}>
       <section className="rail-group" id="rail-runner">
         <h2 className="meta">Runner</h2>
         {state.runners.length > 1
-          ? <Picker id="runner-picker" label="Switch Runner" items={state.runners} value={state.runner.id} change={id => store.handlers.pickRunner(id)} />
+          ? <Select id="runner-picker" label="Switch Runner" hideLabel items={state.runners} value={state.runner.id}
+            onChange={id => { if (id !== state.runner.id) store.handlers.pickRunner(id) }} />
           : <p className="runner-name" id="runner-name">{state.runner.label}</p>}
         <p className="runner-health">
           <span id="runner-health" role="status">{state.runner.health}</span>
           {state.runner.runtime && <span id="runtime-health">{state.runner.runtime}</span>}
         </p>
         {!state.local && <div className="runner-tools">
-          <button className="quiet link" id="add-runner" type="button" onClick={() => store.handlers.addRunner()}>Add Runner</button>
-          <button className="quiet link" id="show-devices" type="button" aria-haspopup="dialog" onClick={() => store.handlers.devices()}>Devices</button>
+          <Button variant="ghost" id="add-runner" onClick={() => store.handlers.addRunner()}>Add Runner</Button>
+          <Button variant="ghost" id="show-devices" aria-haspopup="dialog" onClick={() => store.handlers.devices()}>Devices</Button>
         </div>}
         <Legacy view={VIEWS.unenrolled} state={state} />
       </section>
       {state.spaces.length > 0 && <section className="rail-group">
         <h2 className="meta">Workspace</h2>
-        <Picker id="space-picker" label="Workspace" items={state.spaces} value={state.space} disabled={state.busy} change={id => store.handlers.pickSpace(id)} />
+        <Select id="space-picker" label="Workspace" hideLabel items={state.spaces} value={state.space} disabled={state.busy}
+          onChange={id => { if (id !== state.space) store.handlers.pickSpace(id) }} />
       </section>}
       <nav className="views" aria-label="Views">
         {TABS.map(tab => {
           const item = state.nav[tab]
           const current = state.page === tab || (state.page === 'ticket' && tab === 'board' && !item.disabled)
           if (item.disabled) return <span key={tab} id={`show-${tab}`} className="view-link" aria-disabled="true">{item.label}</span>
-          return <Link key={tab} id={`show-${tab}`} className="view-link" to={state.hrefs[tab] ?? '#'}
-            aria-current={current ? 'page' : undefined} aria-keyshortcuts={item.keys} onClick={go(tab)}>{item.label}</Link>
+          return <SidebarItem key={tab} id={`show-${tab}`} className="view-link" icon={ICONS[tab]} label={item.label}
+            href={state.hrefs[tab] ?? '#'} current={current} aria-keyshortcuts={item.keys} onClick={go(tab)} />
         })}
       </nav>
       <div className="tools" id="rail-tools" role="group" aria-label="Workspace tools">
         {TOOLS.map(tool => {
           const item = state.tools[tool]
-          return <button key={tool} id={`show-${tool}`} className="quiet tool" type="button" disabled={item.disabled}
+          return <SidebarItem key={tool} id={`show-${tool}`} className="tool" icon={ICONS[tool]} label={item.label} disabled={item.disabled}
             aria-keyshortcuts={item.keys} aria-haspopup={tool === 'commands' ? 'dialog' : undefined}
-            onClick={() => store.handlers.tool(tool)}>{item.label}</button>
+            onClick={() => store.handlers.tool(tool)} />
         })}
       </div>
       <Legacy view={VIEWS.terminals} state={state} className="rail-terminals" />
@@ -182,8 +163,8 @@ function PageHead({ state, store }: { state: ShellState; store: ShellStore }) {
   const offered = state.startWork && (state.page === 'terminals' || state.page === 'board')
   const recovering = state.linkLost || (state.page === 'terminals' && state.terminalLost)
   const action = offered
-    ? <button id="show-start-work" className={recovering ? 'control' : 'control primary'} type="button"
-      aria-haspopup="dialog" onClick={() => store.handlers.startWork()}>{state.startWork}</button>
+    ? <Button id="show-start-work" className="control" variant={recovering ? 'secondary' : 'primary'}
+      aria-haspopup="dialog" onClick={() => store.handlers.startWork()}>{state.startWork}</Button>
     : null
   const head = (page: ShellPage): ReactNode => <header className="page-head" data-page={page}>
     <p className="crumb">{[state.runner.label, state.repository].filter(Boolean).join(' · ')}</p>

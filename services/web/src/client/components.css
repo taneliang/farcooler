@@ -12,7 +12,9 @@
   outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset);
 }
 
-.ui-icon { flex: none; width: var(--icon); height: var(--icon); }
+.ui-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+/* Lucide draws on a 24 unit grid with a 2 unit round stroke. */
+.ui-icon { flex: none; width: var(--icon); height: var(--icon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ui-spinner { flex: none; display: inline-block; width: var(--spinner); height: var(--spinner); border: var(--stroke) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--dur-spin) linear infinite; }
 @keyframes ui-spin { to { transform: rotate(1turn); } }
 .ui-keys { flex: none; color: var(--text-faint); font-size: var(--fs-sm); }
@@ -33,6 +35,30 @@
 :is(.ui-button, .ui-icon-button):disabled:not([data-loading]), :is(.ui-button, .ui-icon-button)[data-disabled]:not([data-loading]) { opacity: var(--opacity-disabled); }
 :is(.ui-button, .ui-icon-button)[data-loading] { cursor: progress; }
 
+/* The views not rewritten yet build their own buttons and fields. They are the
+   same components: a plain `button` is secondary, `.primary` the one accent
+   fill, `.link` a ghost, and `aria-busy` is loading. `:where` keeps these as
+   weak as an element selector, so a view's own class still places and sizes
+   its button. One filled button per view (ov-1510). */
+button:where(:not([data-ui])) { box-sizing: border-box; min-height: var(--control-h); padding: var(--sp-1) var(--sp-3); border: var(--hairline) solid transparent; border-radius: var(--r-md); background: var(--bg-selected); color: var(--text); font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui); cursor: pointer; transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
+button:where(:not([data-ui])):hover:not(:disabled) { background: var(--bg-pressed); }
+button:where(:not([data-ui])):active:not(:disabled) { background: var(--border-strong); }
+button.primary:where(:not([data-ui])) { background: var(--accent); color: var(--on-accent); }
+button.primary:where(:not([data-ui])):hover:not(:disabled) { background: var(--accent-hover); }
+button.primary:where(:not([data-ui])):active:not(:disabled) { background: var(--accent-pressed); }
+button.prominent:where(:not([data-ui])) { color: var(--accent-text); border-color: var(--accent); }
+button.link:where(:not([data-ui])) { background: transparent; color: var(--accent-text); }
+button.link:where(:not([data-ui])):hover:not(:disabled) { background: var(--bg-hover); }
+button:where(:not([data-ui])):disabled { opacity: var(--opacity-disabled); cursor: default; }
+button:where(:not([data-ui]))[aria-busy="true"] { cursor: progress; }
+button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: inline-block; width: var(--spinner); height: var(--spinner); margin-right: var(--sp-2); vertical-align: middle; box-sizing: border-box; border: var(--stroke) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--dur-spin) linear infinite; }
+:is(button, a, select, summary):where(:not([data-ui])):focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+/* Weak, so a box that draws its own focus (the chat's composer) can say so. */
+:where(input:not([data-ui]), textarea):focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+:where(input:not([data-ui], [type="checkbox"], [type="radio"], [type="file"]), select, textarea) { box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: var(--fs-input) / var(--lh-body) var(--font-ui); }
+:where(input:not([data-ui]), select, textarea):disabled { opacity: var(--opacity-disabled); }
+@media (prefers-reduced-motion: reduce) { button:where(:not([data-ui])) { transition: none; } }
+
 /* Fields. */
 .ui-field { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; }
 .ui-field-label { color: var(--text-muted); font-size: var(--fs-sm); }
@@ -43,7 +69,7 @@
 .ui-input { flex: 1; font-size: var(--fs-input); }
 .ui-input::placeholder { color: var(--text-faint); }
 .ui-select { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); text-align: start; cursor: default; }
-.ui-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-select-icon { display: flex; color: var(--text-faint); }
 .ui-input:hover, .ui-select:hover { border-color: var(--text-faint); }
 .ui-input:active, .ui-select:active { background: var(--bg-card); }
@@ -53,7 +79,7 @@
 
 /* Menus, and the popup a Select opens. Items sit 4px inside an 8px corner. */
 .ui-position { z-index: 30; outline: 0; }
-.ui-menu { min-width: var(--menu-w); max-height: var(--available-height); overflow: auto; padding: var(--sp-1); border-radius: var(--r-lg); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
+.ui-menu { box-sizing: border-box; min-width: max(var(--menu-w), var(--anchor-width, 0px)); max-width: min(var(--select-w), calc(100vw - var(--sp-8))); max-height: var(--available-height); overflow: auto; padding: var(--sp-1); border-radius: var(--r-lg); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
 .ui-menu-item { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row-h); padding: 0 var(--sp-2); border-radius: var(--r-sm); cursor: default; outline: 0; }
 .ui-menu-item > .ui-icon { color: var(--text-faint); }
 .ui-menu-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -116,29 +142,27 @@
 .ui-row-age { min-width: var(--age-w); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: end; }
 
 /* Sidebar items. */
-.ui-sidebar-item { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; height: var(--row-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); text-align: start; cursor: default; }
+.ui-sidebar-item { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); text-decoration: none; width: 100%; min-width: 0; height: var(--row-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); text-align: start; cursor: default; }
 .ui-sidebar-item > .ui-icon { color: var(--text-faint); }
 .ui-sidebar-item:hover { background: var(--bg-hover); color: var(--text); }
 .ui-sidebar-item[aria-current="page"] { background: var(--bg-selected); color: var(--text); }
 .ui-sidebar-item[aria-current="page"] > .ui-icon { color: var(--text); }
 .ui-sidebar-item:active { background: var(--bg-pressed); color: var(--text); }
-.ui-sidebar-item:disabled:not([data-loading]) { background: transparent; opacity: var(--opacity-disabled); }
+.ui-sidebar-item:disabled:not([data-loading]), .ui-sidebar-item[aria-disabled="true"] { background: transparent; opacity: var(--opacity-disabled); }
 .ui-sidebar-item[data-loading] { cursor: progress; }
 .ui-sidebar-item[data-collapsed] { justify-content: center; width: var(--control-h); padding: 0; }
 .ui-sidebar-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-sidebar-count { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
-/* Status glyph: by shape first, color second. */
-.ui-status { flex: none; width: var(--glyph); height: var(--glyph); fill: none; stroke-width: var(--stroke); stroke-linecap: round; stroke-linejoin: round; }
-.ui-status-ring { stroke: var(--text-faint); }
-.ui-status[data-status="run"] .ui-status-ring { stroke: var(--text-muted); }
-/* A thick stroke on a small circle draws the wedge that fills like a clock. */
-.ui-status-fill { stroke: var(--text-muted); stroke-width: 4.5; stroke-linecap: butt; }
-.ui-status[data-status="ask"] .ui-status-ring { stroke: var(--warn); }
-.ui-status-centre { fill: var(--warn); }
-.ui-status[data-status="done"] .ui-status-disc { fill: var(--ok); }
-.ui-status[data-status="fail"] .ui-status-disc { fill: var(--danger); }
-.ui-status-mark { stroke: var(--on-status); }
+/* Status glyph: by shape first, color second. Each shape is `currentColor`. */
+.ui-status { flex: none; width: var(--glyph); height: var(--glyph); stroke-width: var(--stroke); stroke-linecap: round; stroke-linejoin: round; }
+.ui-status-ring { color: var(--text-faint); }
+.ui-status[data-status="run"] .ui-status-ring, .ui-status-fill { color: var(--text-muted); }
+.ui-status-fill { stroke-width: 4.5; stroke-linecap: butt; }
+.ui-status[data-status="ask"] .ui-status-ring, .ui-status-centre { color: var(--warn); }
+.ui-status[data-status="done"] .ui-status-disc { color: var(--ok); }
+.ui-status[data-status="fail"] .ui-status-disc { color: var(--danger); }
+.ui-status-mark { color: var(--on-status); }
 
 .ui-tooltip { display: flex; align-items: center; gap: var(--sp-2); max-width: var(--tip-w); min-height: var(--control-h); padding: 0 var(--sp-2); border-radius: var(--r-md); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-sm) / var(--lh-body) var(--font-ui); }
 

@@ -2,10 +2,9 @@
 /// `data-ui`, so the older views' global `button` rules leave it alone.
 
 import { Button as Base } from '@base-ui/react/button'
-import type { LucideIcon } from 'lucide-react'
 import type { ComponentPropsWithRef } from 'react'
 
-import { Icon, Spinner } from './states'
+import { Icon, Spinner, type IconName } from './states'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost'
 
@@ -16,7 +15,7 @@ type Props = ComponentPropsWithRef<'button'> & {
   /// Busy: the label stays so the width does, the icon becomes the spinner,
   /// and presses do nothing while focus stays put.
   loading?: boolean
-  icon?: LucideIcon
+  icon?: IconName
 }
 
 export function Button({ variant = 'secondary', loading = false, icon, disabled, className, children, ...rest }: Props) {
@@ -31,7 +30,7 @@ export function Button({ variant = 'secondary', loading = false, icon, disabled,
 
 /// An icon alone, so `label` is its name.
 export function IconButton({ icon, label, loading = false, disabled, className, ...rest }:
-  Omit<ComponentPropsWithRef<'button'>, 'children'> & { icon: LucideIcon; label: string; loading?: boolean }) {
+  Omit<ComponentPropsWithRef<'button'>, 'children'> & { icon: IconName; label: string; loading?: boolean }) {
   return <Base type="button" {...rest} data-ui="icon-button" data-loading={loading || undefined}
     aria-label={label} aria-busy={loading || undefined} disabled={disabled || loading} focusableWhenDisabled={loading}
     className={className ? `ui-icon-button ${className}` : 'ui-icon-button'}>

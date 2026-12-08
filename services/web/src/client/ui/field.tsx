@@ -3,7 +3,6 @@
 
 import { Field as Base } from '@base-ui/react/field'
 import { Select as BaseSelect } from '@base-ui/react/select'
-import { Check, ChevronDown } from 'lucide-react'
 import type { ComponentPropsWithRef } from 'react'
 
 import { Icon, Spinner } from './states'
@@ -27,15 +26,19 @@ export function Field({ label, hint, error, loading = false, disabled, className
 
 export type SelectItem = { id: string; label: string; disabled?: boolean }
 
-export function Select({ label, hint, error, loading = false, disabled, items, value, onChange }:
-  Shared & { items: SelectItem[]; value: string | null; disabled?: boolean; onChange?: (id: string) => void }) {
+export function Select({ id, label, hideLabel = false, hint, error, loading = false, disabled, items, value, onChange }:
+  Shared & {
+    id?: string; hideLabel?: boolean; items: SelectItem[]; value: string | null; disabled?: boolean; onChange?: (id: string) => void
+  }) {
+  const chosen = items.find(item => item.id === value)?.label
   return <Base.Root className="ui-field" disabled={disabled} invalid={!!error}>
     <BaseSelect.Root items={items.map(item => ({ value: item.id, label: item.label }))} value={value} disabled={disabled}
       readOnly={loading} onValueChange={next => { if (typeof next === 'string') onChange?.(next) }}>
-      <BaseSelect.Label className="ui-field-label">{label}</BaseSelect.Label>
-      <BaseSelect.Trigger className="ui-select" data-ui="select" aria-busy={loading || undefined} data-loading={loading || undefined}>
+      {!hideLabel && <BaseSelect.Label className="ui-field-label">{label}</BaseSelect.Label>}
+      <BaseSelect.Trigger id={id} className="ui-select" data-ui="select" aria-label={hideLabel ? label : undefined}
+        data-value={value ?? ''} title={chosen} aria-busy={loading || undefined} data-loading={loading || undefined}>
         <BaseSelect.Value className="ui-select-value" />
-        {loading ? <Spinner /> : <BaseSelect.Icon className="ui-select-icon"><Icon of={ChevronDown} /></BaseSelect.Icon>}
+        {loading ? <Spinner /> : <BaseSelect.Icon className="ui-select-icon" aria-hidden><Icon of="chevron-down" /></BaseSelect.Icon>}
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
         <BaseSelect.Positioner className="ui-position" align="start" sideOffset={4} alignItemWithTrigger={false}>
@@ -43,7 +46,7 @@ export function Select({ label, hint, error, loading = false, disabled, items, v
             <BaseSelect.List>
               {items.map(item => <BaseSelect.Item key={item.id} value={item.id} disabled={item.disabled} className="ui-menu-item">
                 <BaseSelect.ItemText className="ui-menu-label">{item.label}</BaseSelect.ItemText>
-                <BaseSelect.ItemIndicator><Icon of={Check} /></BaseSelect.ItemIndicator>
+                <BaseSelect.ItemIndicator><Icon of="check" /></BaseSelect.ItemIndicator>
               </BaseSelect.Item>)}
             </BaseSelect.List>
           </BaseSelect.Popup>

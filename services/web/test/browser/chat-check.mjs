@@ -27,6 +27,7 @@ import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 import { scrolling } from './measure.mjs'
+import { SPRITE } from '../../scripts/sprite.mjs'
 import { styles } from '../../scripts/styles.mjs'
 
 const args = process.argv.slice(2)
@@ -40,6 +41,7 @@ const bundle = await build({ alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.
 const css = styles().toString()
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title>
 <link rel="stylesheet" href="/app.css"><script type="module" src="/app.js"></script></head><body>
+${readFileSync(SPRITE, 'utf8')}
 <header class="bar"><span class="title">Far Cooler</span><span class="who">owner@example.com</span><button class="quiet" type="button">Sign Out</button></header>
 <main><section class="work" id="work"><nav class="sidebar" aria-label="Terminals"><span class="runner">studio</span><div class="terminal-list">
 <button class="terminal-choice" aria-current="true" type="button">Fix the web build</button><button class="terminal-choice" type="button">Plan the release</button><button class="terminal-choice" type="button">shell</button></div></nav>

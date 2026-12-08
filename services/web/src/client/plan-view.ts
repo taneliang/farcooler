@@ -16,6 +16,8 @@ import { age } from './needs'
 import { type CountKind, type NeedsItem, type NeedsRow, needsRows } from './plan-column'
 import { type ColumnAgent, type ColumnTicket, type Column, type Count, type Fact, type Initiative, type PlanPresenter, presentPlan, type PlanViewModel, type Role } from './plan-present'
 import { openRulings, pastRulings, type CardRef, type Plan, type PlanBoardView, rulingStateTitle, type Ruling, WORDS } from './plan'
+import { spriteIcon } from './ui/icon'
+import type { IconName } from './ui/icon-names'
 
 export interface PlanHandlers {
   /// A card's detail (a task, by its id on this runner).
@@ -66,7 +68,6 @@ function notice(text: string | undefined): HTMLElement | null {
 }
 
 const BANNER = 'note plan-banner'
-const SVG = 'http://www.w3.org/2000/svg'
 
 function readBanner(message: string, present: PlanPresenter, retry?: () => void): HTMLElement {
   const banner = make('p', BANNER, message)
@@ -78,29 +79,16 @@ function readBanner(message: string, present: PlanPresenter, retry?: () => void)
   return banner
 }
 
-/// The glyphs of the roles, as the Mac's SF Symbols: a hammer, an eye, an
-/// arrow onto a line, and a sparkle.
-const GLYPHS: Record<Role, string[]> = {
-  builder: ['M2.5 13.5 8 8', 'M7 4.5 9.5 2l4.5 4.5-2.5 2.5z'],
-  reviewer: ['M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z', 'M8 6.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z'],
-  lander: ['M8 2v8', 'M4.5 6.5 8 10l3.5-3.5', 'M3 13.5h10'],
-  agent: ['M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z'],
-}
+/// The glyphs of the roles: a hammer, an eye, an arrow onto a line, and a
+/// sparkle.
+const GLYPHS: Record<Role, IconName> = { builder: 'hammer', reviewer: 'eye', lander: 'arrow-down-to-line', agent: 'sparkle' }
 
 function glyph(agent: ColumnAgent): SVGElement {
-  const svg = document.createElementNS(SVG, 'svg')
-  svg.setAttribute('viewBox', '0 0 16 16')
-  svg.setAttribute('class', 'plan-glyph')
-  svg.setAttribute('aria-hidden', 'true')
+  const svg = spriteIcon(GLYPHS[agent.role], 'plan-glyph')
   // Activity is the agent's: a quiet pulse while it works, amber and still
   // when stuck, still when idle.
   if (agent.doingIsTrouble) svg.setAttribute('data-trouble', 'true')
   else if (agent.working) svg.setAttribute('data-working', 'true')
-  for (const d of GLYPHS[agent.role]) {
-    const path = document.createElementNS(SVG, 'path')
-    path.setAttribute('d', d)
-    svg.append(path)
-  }
   return svg
 }
 

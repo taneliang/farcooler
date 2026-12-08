@@ -3,10 +3,9 @@
 /// keys. What opens it, and the keys that do, belong to the shell.
 
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { Search, type LucideIcon } from 'lucide-react'
 import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 
-import { Icon, Spinner, StatusGlyph, type Status } from './states'
+import { Icon, Spinner, StatusGlyph, type IconName, type Status } from './states'
 
 export type PaletteCommand = {
   id: string
@@ -15,7 +14,7 @@ export type PaletteCommand = {
   enabled: boolean
   /// The heading it sits under; commands keep the order given.
   group?: string
-  icon?: LucideIcon
+  icon?: IconName
   status?: Status
 }
 
@@ -52,7 +51,7 @@ function PaletteBody({ commands, loading, onRun }: { commands: PaletteCommand[];
   }
   return <>
     <div className="ui-palette-search">
-      <Icon of={Search} />
+      <Icon of="search" />
       <input className="ui-palette-input" data-ui="input" role="combobox" aria-expanded="true" aria-controls={list}
         aria-activedescendant={active ? optionId(active) : undefined} aria-label="Search commands" placeholder="Search"
         autoComplete="off" spellCheck={false} value={query}
@@ -63,8 +62,7 @@ function PaletteBody({ commands, loading, onRun }: { commands: PaletteCommand[];
       {shown.map((command, i) => <div key={command.id} role="presentation">
         {command.group && command.group !== shown[i - 1]?.group && <p className="ui-palette-group" role="presentation">{command.group}</p>}
         <div className="ui-palette-item" id={optionId(command)} role="option" aria-selected={command === active}
-          aria-disabled={!command.enabled || undefined} onClick={() => { if (command.enabled) onRun(command.id) }}
-          onPointerMove={() => { const index = live.indexOf(command); if (index >= 0) setAt(index) }}>
+          aria-disabled={!command.enabled || undefined} onClick={() => { if (command.enabled) onRun(command.id) }}>
           {command.status ? <StatusGlyph status={command.status} /> : command.icon && <Icon of={command.icon} />}
           <span className="ui-palette-label">{command.label}</span>
           {command.key && <span className="ui-keys">{command.key}</span>}

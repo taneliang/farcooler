@@ -1091,6 +1091,9 @@ jobs:
           WEB_WASM_DIR: ${{ runner.temp }}/wasm-canary
       - run: node test/browser/plan-render-check.mjs
       - run: node test/browser/shell-check.mjs
+      # The design system's gallery (ov-1741): every component's states, its
+      # keyboard behavior, and no CSP violation.
+      - run: node test/browser/gallery-check.mjs
       # Connect a Runner and Add Runner's two steps at 320, 768 and 1280 px
       # with long names (ov-1612): red if anything spills sideways.
       - run: node test/browser/connect-capture.mjs "$RUNNER_TEMP/connect-shots"

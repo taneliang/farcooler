@@ -4,18 +4,24 @@
 
 import { returnPath } from '../../common/session'
 
+import { PAGE_TOKENS } from './page-tokens'
+
 const STYLE = `
-:root { color-scheme: dark; --bg: #000; --text: #f5f5f7; --text-2: #a1a1a6; --button-bg: #0071e3; --button-text: #fff; --rule: #2c2c2e; }
-@media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #fff; --text: #1d1d1f; --text-2: #6e6e73; --rule: #d2d2d7; } }
+${PAGE_TOKENS}
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); color: var(--text);
-  font: 17px/1.47 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; }
-main { max-width: 440px; text-align: center; }
-h1 { font-size: 28px; line-height: 1.14; letter-spacing: 0.007em; margin: 0 0 12px; font-weight: 600; }
-p { margin: 0 0 24px; color: var(--text-2); }
-.button { display: inline-block; border: 0; border-radius: 980px; padding: 11px 22px; background: var(--button-bg); color: var(--button-text);
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: var(--sp-6) var(--sp-4); background: var(--bg-panel); color: var(--text);
+  font: var(--fs-lg) / var(--lh-prose) var(--font-ui); }
+main { max-width: var(--column-page-card); text-align: center; }
+h1 { font-size: var(--fs-xl); line-height: var(--lh-tight); letter-spacing: var(--head-tracking); margin: 0 0 var(--sp-3); font-weight: var(--w-strong); }
+p { margin: 0 0 var(--sp-6); color: var(--text-muted); }
+.button { display: inline-block; border: 0; border-radius: var(--r-md); padding: var(--sp-2) var(--sp-5); background: var(--accent); color: var(--on-accent);
   font: inherit; text-decoration: none; cursor: pointer; }
-.quiet { background: none; color: var(--text-2); border: 1px solid var(--rule); }
+.button:hover { background: var(--accent-hover); }
+.button:active { background: var(--accent-pressed); }
+.button:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+.quiet { background: none; color: var(--text-muted); border: var(--hairline) solid var(--control-edge); }
+.quiet:hover { background: var(--bg-hover); }
+.quiet:active { background: var(--bg-pressed); }
 form { margin: 0; }
 `
 

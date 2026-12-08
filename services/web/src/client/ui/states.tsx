@@ -2,13 +2,17 @@
 /// spinner every loading control draws, the status glyph, the empty state and
 /// the skeleton. Styles are components.css; values are tokens.css.
 
-import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-/// A Lucide icon (ISC) at the system's size and stroke, silent to a screen
-/// reader: the control around it carries the words.
-export function Icon({ of: Of }: { of: LucideIcon }) {
-  return <Of className="ui-icon" aria-hidden focusable="false" />
+import type { IconName } from './icon-names'
+
+export type { IconName }
+
+/// A Lucide icon (ISC) from the one sprite, at the system's size and stroke,
+/// silent to a screen reader: the control around it carries the words.
+export function Icon({ of }: { of: IconName }) {
+  // The size attributes hold it at an icon's size where no stylesheet has.
+  return <svg className="ui-icon" width="16" height="16" aria-hidden focusable="false"><use href={`#i-${of}`} /></svg>
 }
 
 /// What a loading control draws in place of its icon. The control says
@@ -27,20 +31,18 @@ export const STATUS_WORDS: Record<Status, string> = {
 /// `progress` (0 to 1) is a building ring's fill. Nothing pulses.
 export function StatusGlyph({ status, progress, label }: { status: Status; progress?: number; label?: string }) {
   const words = label ?? STATUS_WORDS[status]
-  // An SVG, so the fill is an attribute: no inline style under the strict CSP.
+  // The shapes are the sprite's; the fill is an attribute, so there is no
+  // inline style under the strict CSP.
   const filled = Math.round(Math.min(1, Math.max(0, progress ?? 0)) * 100)
+  const shape = (name: string, part: string) => <use href={`#s-${name}`} className={`ui-status-${part}`} />
   return <svg className="ui-status" data-status={status} viewBox="0 0 16 16" role="img" aria-label={words}>
     <title>{words}</title>
     {status === 'done' || status === 'fail'
-      ? <>
-        <circle className="ui-status-disc" cx="8" cy="8" r="7" />
-        <path className="ui-status-mark" d={status === 'done' ? 'm5 8.2 2.1 2.1L11.2 6' : 'm5.6 5.6 4.8 4.8m0-4.8-4.8 4.8'} />
-      </>
+      ? <>{shape('disc', 'disc')}{shape(status, 'mark')}</>
       : <>
-        <circle className="ui-status-ring" cx="8" cy="8" r="6.25" />
-        {status === 'ask' && <circle className="ui-status-centre" cx="8" cy="8" r="2.5" />}
-        {status === 'run' && <circle className="ui-status-fill" cx="8" cy="8" r="2.25" pathLength={100}
-          strokeDasharray={`${filled} 100`} transform="rotate(-90 8 8)" />}
+        {shape('ring', 'ring')}
+        {status === 'ask' && shape('centre', 'centre')}
+        {status === 'run' && <use href="#s-fill" className="ui-status-fill" strokeDasharray={`${filled} 100`} />}
       </>}
   </svg>
 }

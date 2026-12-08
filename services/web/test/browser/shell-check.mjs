@@ -214,6 +214,15 @@ for (const scheme of ['light', 'dark']) {
       const filled = await filledButtons(page)
       assert.deepEqual(filled, ['#show-start-work Start Work'])
       if (width < 500) {
+        // The runner's long name is cut off inside its button, not drawn
+        // over the brand beside it.
+        const spill = await page.evaluate(() => {
+          const box = document.getElementById('rail-more').getBoundingClientRect()
+          return [...document.querySelectorAll('#rail-more .picker-value, #rail-more .ui-icon')]
+            .filter(el => { const r = el.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1 })
+            .map(el => el.getAttribute('class'))
+        })
+        assert.deepEqual(spill, [], 'the runner button spills')
         const short = await page.$$eval('.view-link, .control', els => els.filter(el => el.getClientRects().length && el.getBoundingClientRect().height < 44).map(el => el.id || el.textContent))
         assert.deepEqual(short, [], 'phone targets under 44 px')
         // The compact header leaves the page near the top, as ov-1483's
@@ -228,6 +237,11 @@ for (const scheme of ['light', 'dark']) {
           assert.ok(value >= minimum, `${what} is ${value}:1 in ${scheme}, under ${minimum}:1`)
         }
       }
+      // Every icon names a shape the sprite holds (ov-1741): a stray name
+      // would draw nothing.
+      const missing = await page.$$eval('use', uses => uses.map(use => use.getAttribute('href')).filter(href => !document.querySelector(`symbol${href}`)))
+      assert.deepEqual(missing, [], 'icons the sprite does not hold')
+      assert.ok(await page.locator('.sidebar use').count() >= 8, 'the sidebar draws its icons from the sprite')
       if (out) await page.screenshot({ path: join(out, `shell-board-${scheme}-${width}.png`) })
       // Every other page, under the same names: Start Work only where work
       // starts (Terminals), nothing filled on Needs You and Plan.

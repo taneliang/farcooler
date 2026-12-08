@@ -2,10 +2,9 @@
 /// a neutral fill that stays put when the pointer moves.
 
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
-import type { LucideIcon } from 'lucide-react'
 import type { ComponentPropsWithRef, ReactNode } from 'react'
 
-import { Icon, Spinner, StatusGlyph, type Status } from './states'
+import { Icon, Spinner, StatusGlyph, type IconName, type Status } from './states'
 
 type RowProps = Omit<ComponentPropsWithRef<'button'>, 'title' | 'id'> & { current?: boolean; loading?: boolean }
 
@@ -31,18 +30,28 @@ export function ListRow({ status, progress, id, title, age, current, loading = f
 }
 
 /// An icon or a status glyph, a label and a faint count. Collapsed, the label
-/// is the item's name and its tooltip.
-export function SidebarItem({ icon, status, label, count, collapsed = false, current, loading = false, disabled, ...rest }: RowProps & {
-  icon?: LucideIcon; status?: Status; label: string; count?: number; collapsed?: boolean
+/// is the item's name and its tooltip. With `href` it is a real link, so
+/// opening it in a new tab works.
+export function SidebarItem({ icon, status, label, count, collapsed = false, current, loading = false, disabled, href, className, ...rest }: RowProps & {
+  id?: string; icon?: IconName; status?: Status; label: string; count?: number; collapsed?: boolean; href?: string
 }) {
   const mark: ReactNode = loading ? <Spinner /> : status ? <StatusGlyph status={status} /> : icon && <Icon of={icon} />
-  return <button {...rest} {...row(current, loading, disabled)} data-ui="sidebar-item" className="ui-sidebar-item"
-    aria-current={current ? 'page' : undefined} data-collapsed={collapsed || undefined}
-    aria-label={collapsed ? label : undefined} title={collapsed ? label : undefined}>
+  const shared = {
+    'data-ui': 'sidebar-item',
+    className: className ? `ui-sidebar-item ${className}` : 'ui-sidebar-item',
+    'aria-current': current ? ('page' as const) : undefined,
+    'data-collapsed': collapsed || undefined,
+    'aria-label': collapsed ? label : undefined,
+    title: collapsed ? label : undefined,
+  }
+  const words = <>
     {mark}
     {!collapsed && <span className="ui-sidebar-label">{label}</span>}
     {!collapsed && count !== undefined && <span className="ui-sidebar-count">{count}</span>}
-  </button>
+  </>
+  if (href !== undefined) return <a {...(rest as ComponentPropsWithRef<'a'>)} {...shared} href={href}>{words}</a>
+  const { 'aria-current': _, ...state } = row(current, loading, disabled)
+  return <button {...rest} {...state} {...shared}>{words}</button>
 }
 
 export type TabItem = { id: string; label: string; count?: number; disabled?: boolean; loading?: boolean; panel?: ReactNode }

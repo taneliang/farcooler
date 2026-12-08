@@ -25,8 +25,8 @@ mkdirSync(out, { recursive: true })
 const bundle = await build({ entryPoints: ['test/browser/plan-harness.ts'], bundle: true, write: false, format: 'esm', target: 'es2022', logLevel: 'error' })
 const css = styles().toString()
 const html = harnessHtml()
-  .replace('<link rel="stylesheet" href="{{app.css}}">', () => `<style>${css}</style>`)
-  .replace('<script type="module" src="{{app.js}}"></script>', '')
+  .replace(/<link rel="stylesheet" href="\{\{app\.css\}\}"[^>]*>/, () => `<style>${css}</style>`)
+  .replace(/<script type="module" src="\{\{app\.js\}\}"[^>]*><\/script>/, '')
   // A function, so the bundle's own `$&` and `$'` stay as written.
   .replace('</body>', () => `<script type="module">${bundle.outputFiles[0].text}</script></body>`)
 

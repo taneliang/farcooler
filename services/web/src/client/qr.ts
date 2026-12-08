@@ -23,9 +23,9 @@ export function drawCode(canvas: HTMLCanvasElement, text: string): void {
   canvas.height = size
   const g = canvas.getContext('2d')
   if (!g) return
-  g.fillStyle = '#fff'
+  g.fillStyle = '#fff' /* token-lint: allow a QR code is black on white to scan */
   g.fillRect(0, 0, size, size)
-  g.fillStyle = '#000'
+  g.fillStyle = '#000' /* token-lint: allow a QR code is black on white to scan */
   for (let row = 0; row < modules; row++) {
     for (let col = 0; col < modules; col++) {
       if (code.isDark(row, col)) g.fillRect((col + quiet) * scale, (row + quiet) * scale, scale, scale)

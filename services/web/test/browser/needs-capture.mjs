@@ -25,8 +25,8 @@ const wasm = readFileSync(join(wasmDir, 'farcooler_web.wasm'))
 const bundle = await build({ alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') }, define: { __NEEDS_WASM__: JSON.stringify(`data:application/wasm;base64,${wasm.toString('base64')}`) }, entryPoints: ['test/browser/needs-harness.ts'], bundle: true, write: false, format: 'esm', target: 'es2022', logLevel: 'error' })
 const css = styles().toString()
 const html = harnessHtml()
-  .replace('<link rel="stylesheet" href="{{app.css}}">', () => `<style>${css}</style>`)
-  .replace('<script type="module" src="{{app.js}}"></script>', '')
+  .replace(/<link rel="stylesheet" href="\{\{app\.css\}\}"[^>]*>/, () => `<style>${css}</style>`)
+  .replace(/<script type="module" src="\{\{app\.js\}\}"[^>]*><\/script>/, '')
   // A function, so the bundle's own `$&` and `$'` stay as written.
   .replace('</body>', () => `<script type="module">${bundle.outputFiles[0].text}</script></body>`)
 

@@ -14,6 +14,7 @@ import { composerInput, type WebRunner } from 'fc-web'
 import { admit, filesOf, IMAGE_TYPES, IMAGE_WORDS, parseLimits, type Picked, readImages } from './attachments'
 import { chatTrouble, isWorking, transcriptWords } from './chat-copy'
 import { Outbox } from './chat-send'
+import { spriteIcon } from './ui/icon'
 import { type Ask, Media } from './chat-files'
 import { closesWithLine, drawEnd, drawRow, type Memory, toolsGroup } from './chat-draw'
 import { bodyOf, type Delta, itemsOf, nodesOf, type Phase, RowFollower, RowLedger, sourceOf, type ViewNode } from './chat-rows'
@@ -108,26 +109,14 @@ export class ChatView implements Pane<WebRunner> {
     this.send.type = 'submit'
     this.send.setAttribute('aria-label', 'Send')
     this.send.disabled = true
-    const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    arrow.setAttribute('viewBox', '0 0 16 16')
-    arrow.setAttribute('aria-hidden', 'true')
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-    path.setAttribute('d', 'M8 13V3M3.5 7.5 8 3l4.5 4.5')
-    arrow.append(path)
-    this.send.append(arrow)
+    this.send.append(spriteIcon('arrow-up'))
     const field = el('div', 'chat-field')
     this.strip.hidden = true
     this.strip.setAttribute('aria-label', 'Images to send')
     this.attachButton.type = 'button'
     this.attachButton.title = 'Attach Images'
     this.attachButton.setAttribute('aria-label', 'Attach Images')
-    const clip = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    clip.setAttribute('viewBox', '0 0 16 16')
-    clip.setAttribute('aria-hidden', 'true')
-    const clipPath = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-    clipPath.setAttribute('d', 'M13 7.5 8.2 12.3a3 3 0 0 1-4.2-4.2l5-5a2 2 0 0 1 2.8 2.8l-5 5a1 1 0 0 1-1.4-1.4L10 5')
-    clip.append(clipPath)
-    this.attachButton.append(clip)
+    this.attachButton.append(spriteIcon('paperclip', 'chat-attach-icon'))
     this.chooser.type = 'file'
     this.chooser.accept = IMAGE_TYPES.join(',')
     this.chooser.multiple = true

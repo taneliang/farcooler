@@ -21,15 +21,18 @@ export const filledButtons = page => page.evaluate(() => {
 /// The WCAG contrast of each pair: [what, ratio, minimum], from the colors the
 /// page actually computed for its own elements and tokens.
 export const contrastPairs = page => page.evaluate(() => {
+  // A color as [r, g, b, alpha]; the fills are translucent, so each is laid
+  // over the surface under it before measuring.
   const rgb = value => {
     const probe = document.createElement('span')
     probe.style.color = value
     document.body.append(probe)
-    const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+    const [r, g, b, a = 1] = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
     probe.remove()
-    return parts.slice(0, 3)
+    return [r, g, b, a]
   }
   const token = name => rgb(`var(${name})`)
+  const over = ([r, g, b, a], base) => [r, g, b].map((v, i) => v * a + base[i] * (1 - a))
   const lum = ([r, g, b]) => {
     const c = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
     return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b)
@@ -38,20 +41,30 @@ export const contrastPairs = page => page.evaluate(() => {
     const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
     return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100
   }
-  const worst = (fg, backs) => Math.min(...backs.map(b => ratio(token(fg), token(b))))
-  const panels = ['--canvas', '--surface', '--rail']
+  const surfaces = ['--bg-app', '--bg-panel', '--bg-card', '--bg-raised']
+  /// The worst of `fg` on each of `fills` laid over each of `bases`.
+  const worst = (fg, bases, fills = [null]) => Math.min(...bases.flatMap(base => fills.map(fill => {
+    const under = token(base).slice(0, 3)
+    const back = fill ? over(token(fill), under) : under
+    return ratio(over(token(fg), back), back)
+  })))
+  const panels = ['--bg-app', '--bg-panel']
+  const fills = [null, '--bg-hover', '--bg-selected']
   return [
-    ['Main text / canvas, card or rail', worst('--text', panels), 4.5],
-    ['Muted text / canvas, card or rail', worst('--muted', panels), 4.5],
+    ['Main text / surfaces and fills', worst('--text', surfaces, fills), 4.5],
+    ['Muted text / surfaces and fills', worst('--text-muted', surfaces, fills), 4.5],
+    ['Faint text / surfaces', worst('--text-faint', surfaces), 4.5],
+    ['Faint text / selected row', worst('--text-faint', panels, ['--bg-selected']), 4.5],
     ['Primary action label / fill', worst('--on-accent', ['--accent']), 4.5],
     ['Primary action label / hover fill', worst('--on-accent', ['--accent-hover']), 4.5],
-    ['Link and accent text / canvas, card or rail', worst('--accent', panels), 4.5],
-    ['Selected text / selection', worst('--selected-text', ['--selected']), 4.5],
-    ['Connected text / status surface', worst('--good', ['--good-bg']), 4.5],
-    ['Lost-session text / status surface', worst('--attention', ['--attention-bg']), 4.5],
-    ['Danger text / canvas, card or rail', worst('--danger', panels), 4.5],
-    ['Control edge / canvas, card or rail', worst('--control-edge', panels), 3],
-    ['Focus ring / canvas, card, rail or selection', worst('--focus', [...panels, '--selected']), 3],
+    ['Primary action label / pressed fill', worst('--on-accent', ['--accent-pressed']), 4.5],
+    ['Link and accent text / surfaces', worst('--accent-text', surfaces), 4.5],
+    ['Connected text / status surface', worst('--ok-text', panels, ['--ok-soft']), 4.5],
+    ['Lost-session text / status surface', worst('--warn-text', panels, ['--warn-soft']), 4.5],
+    ['Danger text / surfaces', worst('--danger-text', surfaces), 4.5],
+    ['Danger text / its own surface', worst('--danger-text', panels, ['--danger-soft']), 4.5],
+    ['Control edge / surfaces', worst('--control-edge', ['--bg-app', '--bg-panel', '--bg-card']), 3],
+    ['Focus ring / surfaces and selection', worst('--focus', surfaces, [null, '--bg-selected']), 3],
     ['Terminal text / terminal surface', worst('--terminal-text', ['--terminal']), 4.5],
   ]
 })

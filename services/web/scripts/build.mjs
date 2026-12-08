@@ -31,7 +31,8 @@ import { brotliCompressSync, constants } from 'node:zlib'
 
 import { build } from 'vite'
 
-import { styles } from './styles.mjs'
+import { shellHtml, styles } from './styles.mjs'
+import { themes } from './token-lint.mjs'
 
 const args = process.argv.slice(2)
 const flag = name => {
@@ -99,14 +100,16 @@ for (const { file } of ICONS) {
   const [name, ext] = file.split('.')
   emit(name, ext, readFileSync(join('src/client/icons', file)))
 }
+// The window's surface, from the tokens, so the splash matches the page.
+const windowColor = themes(readFileSync('src/client/tokens.css', 'utf8')).light.vars.get('--bg-app')
 const manifest = {
   name: 'Far Cooler',
   short_name: 'Far Cooler',
   start_url: '/',
   scope: '/',
   display: 'standalone',
-  background_color: '#f6f5f1',
-  theme_color: '#f6f5f1',
+  background_color: windowColor,
+  theme_color: windowColor,
   icons: ICONS.filter(i => i.size >= 192).map(({ file, size }) => ({
     src: files[file], sizes: `${size}x${size}`, type: file.endsWith('.webp') ? 'image/webp' : 'image/png',
   })),
@@ -147,7 +150,7 @@ if (chunks.length !== 1) throw new Error(`build: Vite made ${chunks.length} scri
 emit('app', 'js', Buffer.from(chunks[0].code))
 emit('app', 'css', styles())
 
-let html = readFileSync('src/client/index.html', 'utf8')
+let html = shellHtml()
 html = html.replace(/\{\{(integrity:)?([a-z0-9_.-]+)\}\}/g, (_, sri, key) => {
   if (!files[key]) throw new Error(`index.html names ${key}, which the build didn't make`)
   return sri ? integrity[key] : files[key]

@@ -6,9 +6,6 @@
 /// of them live.
 
 import { CSPProvider } from '@base-ui/react/csp-provider'
-import {
-  Bell, Inbox, Kanban, MessageSquare, Pencil, Plus, Route, Settings2, Square, SquareTerminal,
-} from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -43,18 +40,18 @@ function Section({ id, title, note, children }: { id: string; title: string; not
 
 const SELECT = [{ id: 'default', label: 'Default for this runner' }, { id: 'opus', label: 'Opus' }]
 const MENU: MenuEntry[] = [
-  { id: 'open', label: 'Open conversation', icon: MessageSquare, keys: '↵' },
-  { id: 'terminal', label: 'Show terminal', icon: SquareTerminal, keys: 'T' },
-  { id: 'rename', label: 'Rename…', icon: Pencil, disabled: true },
+  { id: 'open', label: 'Open conversation', icon: 'message-square', keys: '↵' },
+  { id: 'terminal', label: 'Show terminal', icon: 'square-terminal', keys: 'T' },
+  { id: 'rename', label: 'Rename…', icon: 'pencil', disabled: true },
   { id: 'sync', label: 'Refreshing', loading: true },
   { separator: true, id: 'sep' },
-  { id: 'stop', label: 'Stop agent', icon: Square, danger: true },
+  { id: 'stop', label: 'Stop agent', icon: 'square', danger: true },
 ]
 const COMMANDS: PaletteCommand[] = [
   { id: 'answer', label: 'Answer the design agent on ov-1740', key: null, enabled: true, group: 'Needs you', status: 'ask' },
-  { id: 'orchestrator', label: 'Ask the orchestrator…', key: 'Ctrl+J', enabled: true, group: 'Commands', icon: MessageSquare },
-  { id: 'board', label: 'Go to Board', key: 'Alt+Shift+B', enabled: true, group: 'Commands', icon: Kanban },
-  { id: 'close', label: 'Close Split', key: null, enabled: false, group: 'Commands', icon: Square },
+  { id: 'orchestrator', label: 'Ask the orchestrator…', key: 'Ctrl+J', enabled: true, group: 'Commands', icon: 'message-square' },
+  { id: 'board', label: 'Go to Board', key: 'Alt+Shift+B', enabled: true, group: 'Commands', icon: 'kanban' },
+  { id: 'close', label: 'Close Split', key: null, enabled: false, group: 'Commands', icon: 'square' },
 ]
 const GLYPHS: [Status, number | undefined, string][] = [
   ['todo', undefined, 'Up next'], ['run', 0.25, 'Building, 2 of 8'], ['run', 0.62, 'Building, 5 of 8'],
@@ -73,12 +70,12 @@ function Gallery() {
 
     <Section id="button" title="Button" note="One accent fill per screen. Secondary is a quiet fill; ghost lives in heads and toolbars. Busy keeps its width.">
       {(['primary', 'secondary', 'ghost'] as const).map(variant => <States key={variant} part=".ui-button">
-        {state => <Button variant={variant} icon={Plus} {...props(state)}>New ticket</Button>}
+        {state => <Button variant={variant} icon="plus" {...props(state)}>New ticket</Button>}
       </States>)}
     </Section>
 
     <Section id="icon-button" title="Icon button" note="The label is its name; the tooltip carries the keys.">
-      <States part=".ui-icon-button">{state => <IconButton icon={Settings2} label="Settings" {...props(state)} />}</States>
+      <States part=".ui-icon-button">{state => <IconButton icon="settings-2" label="Settings" {...props(state)} />}</States>
     </Section>
 
     <Section id="input" title="Input" note="Label above; hint or error below. An error names the fix.">
@@ -94,7 +91,7 @@ function Gallery() {
     </Section>
 
     <Section id="menu" title="Menu" note="Opens on click or Enter, never on hover. Destructive entries last, after a separator.">
-      <Menu trigger={<Button icon={Bell}>Agent actions</Button>} entries={MENU} onSelect={setRan} />
+      <Menu trigger={<Button icon="bell">Agent actions</Button>} entries={MENU} onSelect={setRan} />
     </Section>
 
     <Section id="list-row" title="List row" note="Status glyph, id, title, age. The glyph is the only state.">
@@ -145,16 +142,16 @@ function Gallery() {
     </Section>
 
     <Section id="sidebar-item" title="Sidebar item" note="Icon or status glyph, label, count. Collapsed keeps the marks.">
-      <States part=".ui-sidebar-item">{state => <SidebarItem icon={Route} label="Plan" {...props(state)} />}</States>
+      <States part=".ui-sidebar-item">{state => <SidebarItem icon="route" label="Plan" {...props(state)} />}</States>
       <div className="g-line">
         <div className="g-rail">
-          <SidebarItem icon={Inbox} label="Needs you" count={2} />
-          <SidebarItem icon={Kanban} label="Board" current />
+          <SidebarItem icon="inbox" label="Needs you" count={2} />
+          <SidebarItem icon="kanban" label="Board" current />
           <SidebarItem status="run" label="Native-hold reaps tmux servers" />
         </div>
         <div className="g-rail g-rail-narrow">
-          <SidebarItem icon={Inbox} label="Needs you" collapsed />
-          <SidebarItem icon={Kanban} label="Board" current collapsed />
+          <SidebarItem icon="inbox" label="Needs you" collapsed />
+          <SidebarItem icon="kanban" label="Board" current collapsed />
           <SidebarItem status="run" label="Native-hold reaps tmux servers" collapsed />
         </div>
       </div>

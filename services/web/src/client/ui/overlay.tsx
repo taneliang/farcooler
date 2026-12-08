@@ -6,15 +6,14 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Toast as BaseToast } from '@base-ui/react/toast'
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
-import { X, type LucideIcon } from 'lucide-react'
 import type { FormEvent, KeyboardEvent, ReactElement, ReactNode } from 'react'
 
 import { Button, IconButton } from './button'
-import { Icon, Spinner, StatusGlyph } from './states'
+import { Icon, Spinner, StatusGlyph, type IconName } from './states'
 
 export type MenuEntry =
   | { separator: true; id: string }
-  | { separator?: false; id: string; label: string; icon?: LucideIcon; keys?: string; disabled?: boolean; loading?: boolean; danger?: boolean }
+  | { separator?: false; id: string; label: string; icon?: IconName; keys?: string; disabled?: boolean; loading?: boolean; danger?: boolean }
 
 /// Opens on click or Enter, never on hover. Destructive entries go last,
 /// after a separator.
@@ -70,7 +69,7 @@ export function Dialog({ title, open, onClose, children, primary, onSubmit, busy
       <BaseDialog.Popup className="ui-dialog" onKeyDown={keys} aria-busy={busy || undefined}>
         <header className="ui-dialog-head">
           <BaseDialog.Title className="ui-dialog-title">{title}</BaseDialog.Title>
-          <BaseDialog.Close render={<IconButton icon={X} label="Close" />} />
+          <BaseDialog.Close render={<IconButton icon="x" label="Close" />} />
         </header>
         <form onSubmit={submit}>
           <div className="ui-dialog-body">{children}</div>
@@ -132,7 +131,7 @@ function ToastList() {
       {toast.type === 'error' && <StatusGlyph status="fail" />}
       <BaseToast.Title className="ui-toast-title" />
       {toast.actionProps && <BaseToast.Action render={<Button variant="ghost" />} />}
-      <BaseToast.Close render={<IconButton icon={X} label="Dismiss" />} />
+      <BaseToast.Close render={<IconButton icon="x" label="Dismiss" />} />
     </BaseToast.Content>
   </BaseToast.Root>)
 }
