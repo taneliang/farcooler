@@ -467,3 +467,18 @@ fn a_landing_that_moves_changes_its_fingerprint_and_nothing_else_does() {
     let moved: Vec<_> = before.iter().zip(&after).filter(|(a, b)| a != b).collect();
     assert_eq!(moved.len(), 1, "only the landing that moved");
 }
+
+/// A change that names no workflow event (here a ticket's title) still raises the landing's
+/// version, and an unchanged landing keeps it (ov-1765).
+#[test]
+fn a_landing_changed_without_a_workflow_event_still_rises_in_version() {
+    let (store, workspace, tasks) = board_with_groups(1);
+    let read = || store.landing_entries_all(workspace).unwrap().remove(0);
+    let first = read();
+    assert_eq!(read().version, first.version, "unchanged keeps its version");
+    let n = store.conn().execute("UPDATE tasks SET title = 'A new title' WHERE id = ?1", params![tasks[0].id.as_bytes().as_slice()]).unwrap();
+    assert_eq!(n, 1);
+    let second = read();
+    assert_ne!(second.view.summary, first.view.summary);
+    assert!(second.version > first.version, "{} should outrank {}", second.version, first.version);
+}

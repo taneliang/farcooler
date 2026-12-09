@@ -1739,6 +1739,21 @@ async fn dispatch(
                 Ok(session.plan_with_workflow_since(id("workspace")?, held).await?)
             }
         },
+        // A page of landings, newest first (ov-1765): `{workspace, before?, limit?}`.
+        // Answers `{landings: [landing_entry_json], next_before?}`.
+        "landing.list" => {
+            let before = match args.get("before") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_str().map(str::to_owned).ok_or_else(|| {
+                    SessionError::Protocol("landing.list needs a before that is text".into())
+                })?),
+            };
+            let limit = args.get("limit").and_then(|v| v.as_u64()).map_or(0, |n| n.min(u32::MAX as u64) as u32);
+            let list = session.landing_list(id("workspace")?, before, limit).await?;
+            let mut out = json!({ "landings": list.landings.iter().map(crate::plan_json::landing_entry_json).collect::<Vec<_>>() });
+            if let Some(next) = &list.next_before { out["next_before"] = json!(next); }
+            Ok(out)
+        }
         "plan.events" => {
             use farcooler_protocol::v1::plan_events_request::Subject;
             let bytes = |id: uuid::Uuid| bytes::Bytes::copy_from_slice(id.as_bytes());

@@ -273,3 +273,42 @@ pub fn workflow_cancel_receipt_count(store: &crate::Store, workspace: &str) -> i
 pub fn old_landing_lander(store: &crate::Store, landing: Uuid, agent: Uuid) {
     store.conn().execute("UPDATE landings SET lander_id = ?1 WHERE id = ?2", rusqlite::params![agent.as_bytes().as_slice(), landing.as_bytes().as_slice()]).unwrap();
 }
+
+/// Seeds `n` engine landing groups on `workspace` (ov-1765), one ticket each, `group-000` oldest:
+/// running at the gate, so `landing.list` has steps and commits to carry. Returns the tickets.
+pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> Vec<crate::models::Task> {
+    use farcooler_workflow::*;
+    use std::collections::{BTreeMap, BTreeSet};
+    let stage = |id: &str, kind: StageKind| Stage {
+        id: id.into(), kind, progression: Progression::Automatic, max_attempts: 1,
+        operation: OperationSpec { adapter_version: "fixture/v1".into(), arguments: vec![id.into()], environment: BTreeMap::new() },
+        routes: BTreeMap::new(), limit: 0,
+    };
+    let stages = vec![stage("base", StageKind::AwaitBase), stage("fold", StageKind::Fold), stage("gate", StageKind::Run),
+        stage("push", StageKind::Push), stage("ci", StageKind::AwaitCi)];
+    let tasks: Vec<_> = (0..n).map(|i| store.create_task(workspace, &format!("t{i}"), crate::models::Actor::User).unwrap()).collect();
+    let mut state = State::empty(workspace.to_string(), 1);
+    state.revision = 3;
+    for (i, task) in tasks.iter().enumerate() {
+        let definition = Definition { machine: None, schema: 2, source: "group/landing".into(), stages: stages.clone(), max_reworks: 0,
+            rework_target: None, groups: BTreeMap::new(), models: BTreeMap::new(), fallbacks: Default::default(), send_backs: None, build_folders: None, script_policies: Default::default(), start_policy: None, limits: None, policies: Default::default() };
+        let item = Item { start_load: None, execution: None, restart: None, reuse_checkout: false, carried_progress: false, history: Vec::new(), reason: None, landing_ci: None, stopped_from: None, definition, pin: "pin".into(), policy_pin: "policy".into(), dependencies: BTreeSet::new(),
+            resource: "ref:origin:main".into(), stage: 2, iteration: 0, attempt: 0, fence: 1, phase: Phase::Running, run: "run".into(),
+            pending: None, candidate: Some("abc1234".into()), last_evidence: None, stopping: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
+            rework_history: vec![], back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None,
+            members: vec![Member { item: task.key.clone(), candidate: format!("cand-{i}") }],
+            handed: vec![], since_ms: 100 + i as i64, wait_since: None,
+            group_of: Some(GroupOf { name: "landing".into(), pin: "pin".into() }), grouped_in: None, models: BTreeMap::new(), moved: Default::default(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None,
+            sent_back: vec![], fold_returned: None, brief: None, follows: None, followers: vec![], passes: Default::default() };
+        state.items.insert(format!("group-{i:03}"), item);
+    }
+    let conn = store.conn();
+    conn.execute("INSERT INTO workflow_states(workspace,revision,epoch,state) VALUES(?1,3,1,?2)",
+        params![workspace.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+    for t in &tasks {
+        conn.execute("INSERT INTO workflow_owned_items(workspace,item,task_id) VALUES(?1,?2,?3)",
+            params![workspace.to_string(), t.key, t.id.as_bytes().as_slice()]).unwrap();
+    }
+    drop(conn);
+    tasks
+}

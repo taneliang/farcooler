@@ -332,7 +332,9 @@ impl Store {
         let commits = group.commits.iter().map(|(task, sha)| {
             (*task, self.get_task(*task).map(|t| t.key).unwrap_or_default(), sha.clone())
         }).collect();
-        LandingEntry { version: self.group_revision(workspace, &group.group).max(group.fence).max(1), steps: group.steps, commits, view }
+        let base = self.group_revision(workspace, &group.group).max(group.fence).max(1);
+        let version = self.landing_version(view.landing.id, landing_fingerprint(&group, &view), base);
+        LandingEntry { version, steps: group.steps, commits, view }
     }
 
     /// Up to `limit` landings older than `before` (the cursor an earlier page ended with), newest
@@ -374,15 +376,35 @@ impl Store {
     }
 }
 
+/// A fingerprint of a landing's content, steps and commits, without its version.
+fn landing_fingerprint(group: &GroupLanding, view: &crate::plan_read::LandingView) -> u64 {
+    let steps: Vec<_> = group.steps.iter().map(|s| format!("{}/{}/{:?}", s.id, s.kind, s.progress)).collect();
+    let fingerprint = digest(&(&view.landing.state_since, view.landing.state as u8, &view.landing.pushed_sha,
+        &view.landing.tickets, &view.summary, &view.reason, format!("{:?}", view.phase), view.phase_since, steps, &group.commits, group.fence));
+    u64::from_str_radix(fingerprint.trim_start_matches("wf1:").get(..16).unwrap_or("0"), 16).unwrap_or(0)
+}
+
 impl Store {
     /// A fingerprint of each landing's content, steps and commits, without its version: what the
     /// watcher compares to know which landings to announce, at no query per landing (ov-1765).
     pub fn landing_fingerprints(&self, workspace: Uuid) -> Result<Vec<(Uuid, u64)>> {
-        Ok(self.landing_entries(workspace)?.into_iter().map(|(group, view)| {
-            let steps: Vec<_> = group.steps.iter().map(|s| format!("{}/{}/{:?}", s.id, s.kind, s.progress)).collect();
-            let fingerprint = digest(&(&view.landing.state_since, view.landing.state as u8, &view.landing.pushed_sha,
-                &view.landing.tickets, &view.summary, &view.reason, format!("{:?}", view.phase), view.phase_since, steps, &group.commits, group.fence));
-            (view.landing.id, u64::from_str_radix(fingerprint.trim_start_matches("wf1:").get(..16).unwrap_or("0"), 16).unwrap_or(0))
-        }).collect())
+        Ok(self.landing_entries(workspace)?.into_iter()
+            .map(|(group, view)| (view.landing.id, landing_fingerprint(&group, &view))).collect())
+    }
+
+    /// The version a landing carries now. It rises by at least one whenever the fingerprint
+    /// differs from the one last read, so a change that moves no workflow event (a CI verdict, a
+    /// ticket's title, an archived landing) still outranks the copy a client holds. A landing
+    /// first read after a restart starts from the clock in seconds, which a bump of one per
+    /// change cannot outrun, so a restart never lowers it below a copy a client kept.
+    fn landing_version(&self, id: Uuid, fingerprint: u64, base: u64) -> u64 {
+        let mut seen = self.landing_versions.lock().unwrap_or_else(|e| e.into_inner());
+        let version = match seen.get(&id) {
+            Some(&(print, version)) if print == fingerprint => return version,
+            Some(&(_, version)) => (version + 1).max(base),
+            None => base.max(crate::tasks::now_millis().max(0) as u64 / 1000),
+        };
+        seen.insert(id, (fingerprint, version));
+        version
     }
 }

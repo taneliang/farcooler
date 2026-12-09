@@ -46,12 +46,14 @@ pub struct Store {
     pub(crate) workflow_commit_listener: std::sync::Mutex<Option<crate::workflow_projection::CommitListener>>,
     /// What each board's rows were when last looked at (`board_summary`).
     pub(crate) board_ledger: std::sync::Mutex<crate::board_summary::Ledger>,
+    /// Each landing's last seen content fingerprint and the version it carries (ov-1765).
+    pub(crate) landing_versions: std::sync::Mutex<std::collections::HashMap<uuid::Uuid, (u64, u64)>>,
 }
 
 impl Store {
     pub(crate) fn from_engine_cutover_connection(conn: Connection, owner: Option<std::fs::File>) -> Result<Self> {
         let engine_incarnation = crate::engine_cutover::authority(&conn).map_err(|_|DomainError::OperationFailed)?.incarnation;
-        Ok(Self { db:std::sync::Mutex::new(conn),engine_incarnation,workflow_notice_waker:Default::default(),workflow_board_listener:Default::default(),workflow_commit_listener:Default::default(),board_ledger:Default::default(),_owner:owner })
+        Ok(Self { db:std::sync::Mutex::new(conn),engine_incarnation,workflow_notice_waker:Default::default(),workflow_board_listener:Default::default(),workflow_commit_listener:Default::default(),board_ledger:Default::default(),landing_versions:Default::default(),_owner:owner })
     }
 
     /// The connection, locked.
@@ -97,7 +99,7 @@ impl Store {
         let mut conn = Connection::open(path).map_err(map_err)?;
         Self::init(&mut conn, existed.then_some(path))?;
         let engine_incarnation = crate::engine_cutover::authority(&conn).map_err(|e| { tracing::warn!(error=%e,"cutover authority read failed"); DomainError::OperationFailed })?.incarnation;
-        Ok(Store { db: std::sync::Mutex::new(conn), engine_incarnation, workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), _owner: None })
+        Ok(Store { db: std::sync::Mutex::new(conn), engine_incarnation, workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default(), _owner: None })
     }
 
     /// This database's schema, as `read_schema` reads a file's: what
@@ -116,7 +118,7 @@ impl Store {
         let mut conn = Connection::open_in_memory().map_err(map_err)?;
         Self::init(&mut conn, None)?;
         let engine_incarnation = crate::engine_cutover::authority(&conn).map_err(|e| { tracing::warn!(error=%e,"cutover authority read failed"); DomainError::OperationFailed })?.incarnation;
-        Ok(Store { db: std::sync::Mutex::new(conn), engine_incarnation, workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), _owner: None })
+        Ok(Store { db: std::sync::Mutex::new(conn), engine_incarnation, workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default(), _owner: None })
     }
 
     fn init(conn: &mut Connection, backup_source: Option<&Path>) -> Result<()> {
