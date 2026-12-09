@@ -154,10 +154,13 @@ impl Pulse {
     }
 }
 
+/// How many of the terminal's last lines a stall note keeps: enough for a dialog's question, its options and footer.
+const STALL_LINES: usize = 30;
+
 /// What a stalled build is reported as: how long, and the last lines of its terminal.
 fn stalled_report(command: &str, after: Duration, screen: &str) -> String {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
-    let last: Vec<String> = lines[lines.len().saturating_sub(8)..].iter().map(|l| l.chars().take(200).collect()).collect();
+    let last: Vec<String> = lines[lines.len().saturating_sub(STALL_LINES)..].iter().map(|l| l.chars().take(200).collect()).collect();
     format!("{command} has printed nothing and used no CPU for {} minutes. The last lines of its terminal:\n{}",
         after.as_secs() / 60, last.join("\n"))
 }
@@ -378,7 +381,11 @@ pub(crate) struct Startup {
     command: String,
     opened: tokio::time::Instant,
     activity: Option<std::sync::Arc<crate::workflow_runtime::execution::Activity>>,
+    /// Writes a line on the build's ticket.
+    log: Option<Log>,
 }
+/// Writes one line on a build's ticket.
+pub(crate) type Log = Box<dyn Fn(&str) + Send + Sync>;
 impl Startup {
     pub(crate) fn new(workspace: &str, item: &str, command: &str) -> Self {
         Self {
@@ -386,8 +393,12 @@ impl Startup {
             command: command.into(),
             opened: tokio::time::Instant::now(),
             activity: crate::workflow_runtime::execution::ACTIVITY.try_with(std::sync::Arc::clone).ok(),
+            log: None,
         }
     }
+
+    /// Lines the watch writes on the ticket, such as the answer it gave a dialog (ov-1769).
+    pub(crate) fn logging_to(mut self, log: Log) -> Self { self.log = Some(log); self }
 
     /// `quiet` is the report of a build that has gone quiet (`Quiet`), which counts as stalled whether or not it
     /// was ever heard from. `answerable` says the question is claude's question box, which `workflow answer`
@@ -506,6 +517,8 @@ pub(crate) async fn watch(
     let mut deadline_passed = false;
     let mut question = None;
     let mut answerable = false;
+    // The auto mode dialog is answered once each time it appears (ov-1769).
+    let mut auto_mode_answered = false;
     loop {
         tokio::select! {
             biased;
@@ -515,12 +528,23 @@ pub(crate) async fn watch(
                 tmux.capture_screen(pane).await
             } => {
                 if let Ok(screen) = screen {
+                    let auto_mode = (startup.command == "claude").then(|| crate::engine_auto_mode::read(&screen)).flatten();
+                    if auto_mode.is_none() { auto_mode_answered = false; }
+                    if let Some(keys) = auto_mode.as_ref().and_then(|d| d.not_now()).filter(|_| !auto_mode_answered)
+                        && crate::engine_question::press(tmux, pane, &keys).await.is_ok() {
+                        auto_mode_answered = true;
+                        if let Some(log) = &startup.log { log(crate::engine_auto_mode::LOGGED); }
+                    }
                     // Claude's question box, read whole and with how to answer it (ov-1580); else any other prompt.
                     let boxed = crate::engine_question::read(&screen).map(|q| q.describe(&startup.key.0, &startup.key.1));
                     answerable = boxed.is_some();
                     // A first-run prompt is named with what to do about it (ov-1705).
+                    // Any other dialog is left alone and raised whole, not as the one question the rules pick out (ov-1769).
                     question = boxed.or_else(|| first_run_report(&startup.command, &screen))
+                        .or_else(|| crate::engine_auto_mode::unknown_dialog(&screen).filter(|_| startup.command == "claude"))
                         .or_else(|| asking(&startup.command, &screen));
+                    // The dialog just answered is not a question for anyone.
+                    if auto_mode_answered { question = None; }
                     last_screen = screen;
                 }
             }

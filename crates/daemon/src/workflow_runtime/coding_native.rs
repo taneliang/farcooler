@@ -724,6 +724,13 @@ impl Exec {
         // Before the barrier, so a tmux older than 3.7 still learns the agent's first bracketed-paste request (ov-1263).
         crate::watch::answer_wake::engine::follow_bracketing(id, runtime.clone(), owner.pane.clone()).await;
         let startup = crate::engine_stuck::Startup::new(&binding.workspace, &binding.effect.item, self.native_agent(binding)?.as_str());
+        let startup = startup.logging_to({
+            let (store, workspace, item) = (self.store.clone(), binding.workspace.clone(), binding.effect.item.clone());
+            Box::new(move |line| {
+                let Ok(Some(task)) = store.workflow_item_task(&workspace, &item) else { return };
+                let _ = store.add_note(task, farcooler_store::models::NoteKind::Progress, farcooler_store::models::Actor::Runner, line, serde_json::json!({}));
+            })
+        });
         // Start timing as the barrier is released. Time paused by the runner is credited back.
         let clock = super::native_control::ActiveClock::held_by(_builder.as_ref());
         tmux.send_keys(&window.pane_id, "\n").await.map_err(|_| Error::Refused("native launch delivery uncertain"))?;

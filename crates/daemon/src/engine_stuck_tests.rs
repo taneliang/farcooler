@@ -29,16 +29,21 @@ impl Drop for Pane {
 impl Pane {
     /// A pane that prints `screen` as it is, then waits.
     async fn showing(screen: &str) -> Self {
-        assert!(farcooler_core::programs::find("tmux").is_some(), "these tests need tmux");
         let dir = farcooler_core::scratch::dir("engine-stuck");
         let file = dir.join("screen.txt");
         std::fs::write(&file, screen).unwrap();
+        Self::showing_command(&dir, &format!("sh -c \"cat '{}'; sleep 600\"", file.display())).await
+    }
+
+    /// A pane running `command`.
+    async fn showing_command(dir: &std::path::Path, command: &str) -> Self {
+        assert!(farcooler_core::programs::find("tmux").is_some(), "these tests need tmux");
         let tmux = TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
         let window = tmux
-            .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", &format!("sh -c \"cat '{}'; sleep 600\"", file.display()))
+            .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", command)
             .await
             .expect("a window");
-        Self { tmux, id: window.pane_id, dir }
+        Self { tmux, id: window.pane_id, dir: dir.to_path_buf() }
     }
 }
 
@@ -245,4 +250,88 @@ fn the_trust_remedy_names_a_folder_that_covers_the_build() {
     let named = report("/home/o/lanes/ov-1705");
     assert!(named.contains("Run `claude` on this runner in /home/o/lanes/ov-1705, trust it"), "{named}");
     assert!(!private.contains("repository") && !named.contains("repository"), "{private}\n{named}");
+}
+
+/// ov-1769: a stand-in claude draws the auto mode dialog and waits on keys. The watch must press Not now, log one
+/// line on the ticket, and the session carries on; the stand-in says which option it was given.
+#[tokio::test]
+async fn the_auto_mode_dialog_is_answered_not_now_and_the_session_carries_on() {
+    use crate::engine_auto_mode::tests::DIALOG;
+    let dir = farcooler_core::scratch::dir("engine-auto-mode");
+    let (screen, script) = (dir.join("dialog.txt"), dir.join("claude.sh"));
+    std::fs::write(&screen, DIALOG).unwrap();
+    // Down arrows move the cursor, Enter chooses; nothing else is read.
+    std::fs::write(&script, format!(r#"
+cat '{}'
+at=1
+while :; do
+  IFS= read -rsn1 k
+  if [ "$k" = "$(printf '\033')" ]; then IFS= read -rsn2 rest; case "$rest" in '[B') [ $at -lt 3 ] && at=$((at+1));; '[A') [ $at -gt 1 ] && at=$((at-1));; esac
+  elif [ -z "$k" ]; then break; fi
+done
+clear
+echo "CHOSE OPTION $at"
+echo "SESSION CONTINUES"
+sleep 600
+"#, screen.display())).unwrap();
+    let pane = Pane::showing_command(&dir, &format!("bash '{}'", script.display())).await;
+    let logged = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = logged.clone();
+    let startup = Startup::new("ws-test", "ov-auto", "claude").logging_to(Box::new(move |line| sink.lock().unwrap().push(line.to_owned())));
+    let heard = AtomicBool::new(true);
+    let mut watching = std::pin::pin!(watch(startup, &pane.tmux, &pane.id, &heard, None, None));
+    let carried_on = async {
+        loop {
+            let screen = pane.tmux.capture_screen(&pane.id).await.unwrap();
+            if screen.contains("SESSION CONTINUES") { break screen; }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    };
+    let screen = tokio::select! {
+        never = &mut watching => match never {},
+        screen = tokio::time::timeout(Duration::from_secs(10), carried_on) => screen.expect("the dialog was never answered"),
+    };
+    assert!(screen.contains("CHOSE OPTION 2"), "{screen}");
+    // Let the watch look again: the dialog is gone, so nothing more is logged and nothing is listed.
+    let _ = tokio::time::timeout(Duration::from_millis(300), &mut watching).await;
+    assert_eq!(*logged.lock().unwrap(), [crate::engine_auto_mode::LOGGED]);
+    assert!(listed("ov-auto").is_empty(), "{:?}", listed("ov-auto"));
+}
+
+/// Any other dialog is left alone, and Needs You carries all of its text.
+#[tokio::test]
+async fn another_dialog_is_not_answered_and_is_listed_with_its_full_text() {
+    use crate::engine_auto_mode::tests::DIALOG;
+    let other = DIALOG.replace("Not now", "Maybe later");
+    let pane = Pane::showing(&other).await;
+    let heard = AtomicBool::new(true);
+    let logged = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = logged.clone();
+    let startup = Startup::new("ws-test", "ov-other", "claude").logging_to(Box::new(move |line| sink.lock().unwrap().push(line.to_owned())));
+    let mut watching = std::pin::pin!(watch(startup, &pane.tmux, &pane.id, &heard, None, None));
+    let found = async {
+        loop {
+            if let Some(stuck) = list().into_iter().find(|s| s.item == "ov-other") { break stuck; }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    };
+    let stuck = tokio::select! {
+        never = &mut watching => match never {},
+        stuck = tokio::time::timeout(Duration::from_secs(10), found) => stuck.expect("the dialog was never raised"),
+    };
+    assert!(stuck.question.contains("Do you want to set it up?") && stuck.question.contains("3. Don't show again"), "{}", stuck.question);
+    assert!(logged.lock().unwrap().is_empty());
+    assert!(pane.tmux.capture_screen(&pane.id).await.unwrap().contains("❯ 1. Yes"), "nothing was pressed");
+}
+
+/// A stall note keeps a dialog's question, its options and its footer (ov-1769).
+#[test]
+fn a_stall_note_keeps_enough_of_the_screen_to_read_a_dialogs_question() {
+    use crate::engine_auto_mode::tests::DIALOG;
+    let noisy: String = (0..40).map(|i| format!("output line {i}\n")).collect();
+    let report = stalled_report("claude", secs(600), &format!("{noisy}{DIALOG}"));
+    for kept in ["Do you want to set it up?", "2. Not now", "Enter to confirm", "Auto mode lets Claude"] {
+        assert!(report.contains(kept), "{report}");
+    }
+    assert!(!report.contains("output line 0\n"), "older output is still dropped");
 }

@@ -160,6 +160,7 @@ pub mod task_ops;
 mod engine_moves;
 pub mod engine_stuck;
 mod engine_question;
+mod engine_auto_mode;
 mod provider_limit;
 pub mod task_starts;
 pub mod usage;

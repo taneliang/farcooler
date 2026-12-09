@@ -40,7 +40,7 @@ pub(crate) struct Question {
 }
 
 /// The option line `❯ 1. Spaces` or `2. Tabs`: whether the cursor is on it, its number and label.
-fn option(line: &str) -> Option<(bool, u32, &str)> {
+pub(crate) fn option(line: &str) -> Option<(bool, u32, &str)> {
     let (marked, rest) = match line.strip_prefix('❯').or_else(|| line.strip_prefix('›')) {
         Some(rest) => (true, rest.trim_start()),
         None => (false, line),
