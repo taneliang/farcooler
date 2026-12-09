@@ -38,7 +38,7 @@ impl Pane {
     /// A pane running `command`.
     async fn showing_command(dir: &std::path::Path, command: &str) -> Self {
         assert!(farcooler_core::programs::find("tmux").is_some(), "these tests need tmux");
-        let tmux = TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+        let tmux = TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), dir);
         let window = tmux
             .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", command)
             .await
