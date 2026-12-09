@@ -115,6 +115,7 @@ pub mod skill_install;
 pub mod sshd_version;
 pub mod task_link;
 pub(crate) mod rpc_board;
+mod rpc_task_summaries;
 pub mod rpc_people;
 pub(crate) mod rpc_agent_answer;
 pub mod rpc_claude_sign_in;

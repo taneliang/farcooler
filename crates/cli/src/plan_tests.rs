@@ -366,7 +366,7 @@ impl DispatchLink for Runner {
                     }
                     result::Value::WorkflowReply(pb::WorkflowReply { schema: 1, json: workflow.to_string() })
                 }
-                ("task.list", _) => result::Value::TaskList(pb::TaskList { next_page_after: None, items: items(), reads: None }),
+                ("task.list", _) => result::Value::TaskList(pb::TaskList { next_page_after: None, items: items(), reads: None, ..Default::default() }),
                 ("plan.events", _) => result::Value::PlanEventList(pb::PlanEventList { events: self.events.clone() }),
                 ("line.order", Some(request::Payload::LineOrder(p))) => {
                     let mut plan = plan;
@@ -444,6 +444,7 @@ impl DispatchLink for Runner {
                 ("task.get_by_key", Some(request::Payload::TaskGetByKey(p))) => result::Value::TaskList(pb::TaskList { next_page_after: None,
                     items: items().into_iter().chain([task(40, "ov-40", pb::TaskStatus::Backlog, OTHER_BOARD)]).filter(|t| t.key == p.key).collect(),
                     reads: None,
+                    ..Default::default()
                 }),
                 ("repository.list", _) => result::Value::RepositoryList(pb::RepositoryList {
                     items: vec![pb::Repository { id: id_bytes(REPO), display_name: "overnight".into(), ..Default::default() }],
@@ -1390,7 +1391,7 @@ async fn theme_card_writes_on_a_large_board() {
     let envelope = pb::WireEnvelope {
         body: Some(pb::wire_envelope::Body::Response(pb::Response {
             outcome: Some(pb::response::Outcome::Result(pb::Result {
-                value: Some(result::Value::TaskList(pb::TaskList { next_page_after: None, items: cards, reads: None })),
+                value: Some(result::Value::TaskList(pb::TaskList { next_page_after: None, items: cards, reads: None, ..Default::default() })),
             })),
             ..Default::default()
         })),

@@ -1515,6 +1515,7 @@ fn task_list_request(board: &Board, status: Option<TaskStatus>, stale_after: Opt
             stale_after_millis: stale_after.map(|d| d.as_millis() as u64),
             workspace_id: workspace,
             page_after: Some(after),
+            ..Default::default()
         }),
     );
     if asking_a_workspace { needs_workstreams(r) } else { r }
@@ -3430,13 +3431,13 @@ mod tests {
                         _ => None,
                     };
                     match after.filter(|_| self.page > 0) {
-                        None => result::Value::TaskList(pb::TaskList { next_page_after: None, items: self.tasks.clone(), reads: None }),
+                        None => result::Value::TaskList(pb::TaskList { next_page_after: None, items: self.tasks.clone(), reads: None, ..Default::default() }),
                         Some(after) => {
                             let start = self.tasks.iter().position(|t| t.id == after).map_or(0, |i| i + 1);
                             let items: Vec<_> = self.tasks.iter().skip(start).take(self.page).cloned().collect();
                             let more = start + items.len() < self.tasks.len();
                             let next_page_after = more.then(|| items.last().unwrap().id.clone());
-                            result::Value::TaskList(pb::TaskList { next_page_after, items, reads: None })
+                            result::Value::TaskList(pb::TaskList { next_page_after, items, reads: None, ..Default::default() })
                         }
                     }
                 }

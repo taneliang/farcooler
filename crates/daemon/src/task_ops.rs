@@ -277,7 +277,7 @@ fn is_an_item(status: TaskStatus) -> bool {
 /// `NotFound` for a workspace that isn't there, and `other_repository` for
 /// one in another repository than the request says: a caller naming both
 /// has said two things, and filing on either would be a guess.
-fn named_workspace(
+pub(crate) fn named_workspace(
     svc: &Service,
     workspace: &bytes::Bytes,
     repository: &bytes::Bytes,
@@ -335,13 +335,13 @@ pub fn list(svc: &Service, req: &pb::TaskListRequest, person: &crate::people::Pe
     let reads = board.map(|id| crate::board_reads_ops::reads_of(svc, id, person)).transpose()?;
     match &req.page_after {
         Some(after) => page(items, reads, after),
-        None => Ok(fit_unpaged(pb::TaskList { items, reads, next_page_after: None })),
+        None => Ok(fit_unpaged(pb::TaskList { items, reads, ..Default::default() })),
     }
 }
 
 /// A page's tasks, by encoded size: half the frame cap, so the board's read state and the envelope fit beside
 /// them (ov-1298). A long-lived board's finished tasks alone passed the whole cap on Nov 16.
-const PAGE_BYTES: usize = farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES / 2;
+pub(crate) const PAGE_BYTES: usize = farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES / 2;
 /// What an unpaged reply may take, leaving room for the response envelope around it.
 const UNPAGED_BYTES: usize = farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES - 16 * 1024;
 
@@ -362,7 +362,7 @@ fn page(items: Vec<pb::Task>, reads: Option<pb::BoardReads>, after: &[u8]) -> Re
     }
     let next_page_after = (end < items.len()).then(|| items[end - 1].id.clone());
     let items = items.into_iter().skip(start).take(end - start).collect();
-    Ok(pb::TaskList { items, reads: if after.is_empty() { reads } else { None }, next_page_after })
+    Ok(pb::TaskList { items, reads: if after.is_empty() { reads } else { None }, next_page_after, ..Default::default() })
 }
 
 /// An unpaged reply, as every client before paging asks: whole when it fits a frame. Otherwise finished tasks'
@@ -442,7 +442,7 @@ pub fn get_by_key(svc: &Service, req: &pb::TaskGetByKeyRequest) -> Result<pb::Ta
         "repository_id",
     )?;
     let tasks = svc.store.tasks_with_key(repository, key)?;
-    Ok(pb::TaskList { next_page_after: None, items: crate::task_starts::pb_tasks(svc, &tasks)?, reads: None })
+    Ok(pb::TaskList { next_page_after: None, items: crate::task_starts::pb_tasks(svc, &tasks)?, reads: None, ..Default::default() })
 }
 
 /// `task.search`: every note in a repository whose body carries a phrase.

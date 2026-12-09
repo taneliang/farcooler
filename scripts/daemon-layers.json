@@ -39,6 +39,7 @@
  "composition": [
   "rpc",
   "rpc_board",
+  "rpc_task_summaries",
   "rpc_people",
   "rpc_agent_answer",
   "rpc_claude_sign_in",

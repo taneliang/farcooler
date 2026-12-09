@@ -323,6 +323,7 @@ fn a_board_event_names_its_board_and_a_move_names_both() {
         actor: "user".into(),
         workspace_id: bytes(main),
         from_workspace_id: bytes(billing),
+        ..Default::default()
     }));
     assert_eq!(
         moved,

@@ -2825,6 +2825,13 @@ message TaskChanged {
   // changes two boards and this one event names both, so the board a task
   // left re-reads too, not only the board it arrived on.
   optional bytes from_workspace_id = 5;
+  // `workspace_id`'s board revision once this change is in it (ov-1763), from
+  // a runner with `board_summary`. A client holding that revision or a later
+  // one is not behind: a note, say, changes no summary row. Otherwise it asks
+  // `task.list` `since` the one it holds.
+  optional uint64 board_revision = 6;
+  // The same for `from_workspace_id`'s board, when that is set.
+  optional uint64 from_board_revision = 7;
 }
 
 // Where a base came from, because a guessed one silently produces a wrong diff
@@ -3751,6 +3758,41 @@ message TaskList {
   // remain: the id of this page's last task, to send as the next page's
   // `page_after`. Absent on the last page and on an unpaged read.
   optional bytes next_page_after = 3;
+  // The summary form (`TaskListRequest.summary`, ov-1763): the rows, in place
+  // of `items`. In a `since` reply, only those new or different since.
+  repeated TaskSummary summaries = 4;
+  // The board's revision, set on every summary-form reply that starts a read
+  // (no `page_after`, or an empty one) and on every `since` reply. A client
+  // that read the whole board keeps this one and asks `since` it; revisions
+  // from later pages of other filters are not points it has read through.
+  optional uint64 board_revision = 5;
+  // `since` only: ids of tasks that were on this board and no longer exist,
+  // and of those now on another board.
+  repeated bytes removed = 6;
+  repeated bytes moved_away = 7;
+  // `since` only: the runner can't say what changed since that revision (it
+  // restarted, or too much changed to send). Nothing else is filled but
+  // `board_revision`: read the board again.
+  bool read_again = 8;
+}
+
+// One card as a board row draws it (ov-1763). Under 200 bytes encoded.
+// Everything else about it is `task.get`'s.
+message TaskSummary {
+  bytes id = 1;
+  string key = 2;
+  // Cut to 120 bytes, ending in an ellipsis, when longer.
+  string title = 3;
+  TaskStatus status = 4;
+  // Unix milliseconds.
+  int64 status_since = 5;
+  // Its place on the board: sort ascending, ties by `id`.
+  uint64 rank = 6;
+  // `claude`, `codex` or `cursor` when one is working it: an open subagent, or
+  // a pane opened for it and meant to be running. Empty otherwise.
+  string agent = 7;
+  // `Task.resource_version`.
+  uint64 resource_version = 8;
 }
 
 // When a ticket was last opened, on the runner's clock (ov-113).
@@ -3888,6 +3930,26 @@ message TaskListRequest {
   // when that would not fit a frame, finished tasks' intent, acceptance and
   // constraints are shortened, oldest first, until it does.
   optional bytes page_after = 5;
+  // Answer in the summary form (ov-1763): `TaskList.summaries` and
+  // `board_revision`, no `items`. Needs `workspace_id`, and takes no
+  // `stale_after_millis`. Behind the `board_summary` capability: an older
+  // runner drops these fields and answers with every task in full.
+  //
+  // Rows come in board order, or newest `status_since` first when `status` is
+  // DONE or CANCELLED. A reply that would not fit a page names
+  // `next_page_after` even when `page_after` was absent, so follow it.
+  bool summary = 6;
+  // Summary form: only what changed on the board after this revision, in
+  // `summaries`, `removed` and `moved_away`, or `read_again`. Implies
+  // `summary`. Takes none of `status`, `page_after`, `page_size` and
+  // `omit_finished`: a card that finished is a change the client needs.
+  optional uint64 since = 7;
+  // Summary form: leave out DONE and CANCELLED, for a board's first read.
+  // Read them with `status` and `page_size`. Not with `status`.
+  bool omit_finished = 8;
+  // Summary form: at most this many rows a page. Zero or absent is as many as
+  // fit.
+  optional uint32 page_size = 9;
 }
 
 message TaskGetRequest {

@@ -83,6 +83,7 @@ mod tests {
             actor: "user".into(),
             workspace_id: Some(bytes(board)),
             from_workspace_id: Some(bytes(left)),
+            ..Default::default()
         }));
         assert_eq!(
             json,

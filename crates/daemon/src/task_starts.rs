@@ -182,7 +182,7 @@ pub fn set_line(svc: &Service, watcher: &Watcher, req: &pb::TaskSetLine) -> Resu
         announce(watcher, &task, actor);
     }
     watcher.announce_plan_changed(workspace, actor);
-    Ok(pb::TaskList { next_page_after: None, items: pb_tasks(svc, &in_line)?, reads: None })
+    Ok(pb::TaskList { next_page_after: None, items: pb_tasks(svc, &in_line)?, reads: None, ..Default::default() })
 }
 
 /// The pane a `task.worker` was run from, when the socket it names is this

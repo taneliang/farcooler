@@ -133,11 +133,12 @@ mod tests {
         let with = pb::TaskList { next_page_after: None,
             items: vec![],
             reads: Some(pb::BoardReads { workspace_id: bytes::Bytes::from_static(&[1; 16]), floor_ms: 3, opened: vec![], member: String::new() }),
+            ..Default::default()
         };
         let board = crate::tasks_json::board_json(&with, 0);
         assert_eq!(board["tasks"], json!([]));
         assert_eq!(board["reads"]["floor_ms"], 3);
-        let without = crate::tasks_json::board_json(&pb::TaskList { next_page_after: None, items: vec![], reads: None }, 0);
+        let without = crate::tasks_json::board_json(&pb::TaskList { next_page_after: None, items: vec![], reads: None, ..Default::default() }, 0);
         assert!(without.get("reads").is_none(), "{without}");
     }
 }

@@ -1558,6 +1558,7 @@ fn task_list_request(
         stale_after_millis: None,
         workspace_id: workspace.map(|w| bytes::Bytes::copy_from_slice(w.as_bytes())),
         page_after: None,
+        ..Default::default()
     };
     let required = workspace.map(|_| vec![workstreams.to_string()]).unwrap_or_default();
     (list, required)

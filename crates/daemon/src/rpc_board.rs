@@ -34,7 +34,9 @@ pub(crate) async fn dispatch(
                 return Err(DomainError::InvalidArgument { what: "payload" });
             };
             let person = crate::caller_person::caller_person(svc, peer, caller_pid, caller_pane)?; // a pane's is its person's (ov-747)
-            Ok(result::Value::TaskList(crate::task_ops::list(svc, &p, &person)?))
+            // The summary form and `since` are their own read (ov-1763).
+            let list = if p.summary || p.since.is_some() { crate::rpc_task_summaries::list } else { crate::task_ops::list };
+            Ok(result::Value::TaskList(list(svc, &p, &person)?))
         }
 
         "task.get" => {

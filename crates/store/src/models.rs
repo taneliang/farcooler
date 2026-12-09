@@ -790,7 +790,7 @@ fn decode_failure(idx: usize, what: String) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(idx, Type::Text, Box::new(std::io::Error::other(what)))
 }
 
-fn get_status(row: &Row, idx: usize) -> rusqlite::Result<TaskStatus> {
+pub(crate) fn get_status(row: &Row, idx: usize) -> rusqlite::Result<TaskStatus> {
     let raw: String = row.get(idx)?;
     TaskStatus::parse(&raw).ok_or_else(|| decode_failure(idx, format!("unknown status {raw:?}")))
 }

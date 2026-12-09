@@ -22,6 +22,7 @@ pub mod member_connectors;
 pub mod member_roles;
 pub mod member_login_policy;
 pub mod board_reads;
+pub mod board_summary;
 mod member_marks;
 mod compat;
 mod crash_signatures;

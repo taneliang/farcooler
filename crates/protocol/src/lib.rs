@@ -547,6 +547,10 @@ pub mod capability {
     /// state: a client that reads it absent keeps its own per-device store.
     /// Needs `workstreams`, since a board here is a workspace's.
     pub const BOARD_READS: &str = "board_reads";
+    /// `task.list`'s summary form and `since`, and `TaskChanged`'s board
+    /// revisions (ov-1763). Named by a client that sets either, since an older
+    /// runner drops the fields and answers with every task in full.
+    pub const BOARD_SUMMARY: &str = "board_summary";
     /// A worktree's files, read-only (ov-189): `worktree.list_dir` and
     /// `worktree.read_file`.
     ///
@@ -844,7 +848,7 @@ pub mod capability {
             LAUNCH_PROMPT, TERMINAL_TASK, WORKTREE_FORK_ONLY, WORKSTREAMS, ORCHESTRATOR_HANDOFF,
             NEEDS_YOU, WAKE_ON_ANSWER, STREAM_SIZE_MARKERS, TASK_NOTICES, REPORT, AGENT_USAGE,
             AGENTS_FOUND,
-            TASK_WAITS, BOARD_ORDER, TASK_WORKERS, NOTICE_TASK, BOARD_READS, WORKTREE_FILES, TERMINAL_NAMES, TERMINAL_PORTS,
+            TASK_WAITS, BOARD_ORDER, TASK_WORKERS, NOTICE_TASK, BOARD_READS, BOARD_SUMMARY, WORKTREE_FILES, TERMINAL_NAMES, TERMINAL_PORTS,
             READ_ONLY_FOLDERS, BOARD_PLAN, LFS_POINTERS, BOARD_RULINGS,
             BOARD_LINE, BOARD_COST, LANDING, BOARD_RULING_ACTIONS, AGENT_ROWS, DRAFT_HOLD,
             PROJECTOR_SETTING, AGENT_COMPOSE,
