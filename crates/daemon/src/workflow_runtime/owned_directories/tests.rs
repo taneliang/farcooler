@@ -387,17 +387,45 @@ async fn a_landing_gates_tmp_check_passes_while_two_rust_builders_compile() {
         runtime.attach_owned_directory(binding, &binding.effect.id, &mut command).unwrap();
         commands.push(command.environment);
     }
+    // A stand-in for /tmp: a 16 GB RAM-backed disk whose free space is what the folder has not used.
+    // The host's own /tmp is not read, so the test does not depend on what else is there.
+    let tmp = dir.path().join("standin-tmp");
+    std::fs::create_dir(&tmp).unwrap();
     let crates = dir.path().join("crates");
     let builders: Vec<_> = commands.iter().enumerate().map(|(n, environment)| {
         let project = crates.join(format!("builder-{n}"));
         std::fs::create_dir_all(project.join("src")).unwrap();
         std::fs::write(project.join("Cargo.toml"), format!("[package]\nname = \"builder-{n}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")).unwrap();
         std::fs::write(project.join("src/main.rs"), "fn main() { println!(\"built\"); }\n").unwrap();
+        // Slow enough that the gate check runs while both are still compiling.
+        std::fs::write(project.join("build.rs"), "fn main() { std::thread::sleep(std::time::Duration::from_secs(2)); }\n").unwrap();
         let target = std::path::PathBuf::from(&environment["CARGO_TARGET_DIR"]);
         let child = std::process::Command::new("cargo").args(["build", "--offline"]).current_dir(&project)
-            .env("CARGO_TARGET_DIR", &target).spawn().unwrap();
+            .env("CARGO_TARGET_DIR", &target).env("TMPDIR", &tmp).spawn().unwrap();
         (n, target, child)
     }).collect();
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
+    let admit = |tmp: &Path| {
+        let program = "import gate_disk, os, shutil, sys, collections\n\
+            tmp = sys.argv[1]\n\
+            used = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(tmp) for f in fs)\n\
+            Usage = collections.namedtuple('Usage', 'total used free')\n\
+            shutil.disk_usage = lambda path: Usage(16 << 30, used, (16 << 30) - used)\n\
+            gate_disk.quota_left = lambda path: None\n\
+            gate_disk.TMP = tmp\n\
+            gate_disk.admit_tmp()\n";
+        std::process::Command::new("python3").current_dir(&scripts).args(["-c", program]).arg(tmp).output().unwrap()
+    };
+    // The gate passes again and again while both builders compile, and they add nothing to /tmp.
+    let mut builders = builders;
+    let mut during = 0;
+    while builders.iter_mut().all(|(_, _, child)| child.try_wait().unwrap().is_none()) {
+        let admission = admit(&tmp);
+        assert!(admission.status.success(), "{}{}", String::from_utf8_lossy(&admission.stdout), String::from_utf8_lossy(&admission.stderr));
+        assert!(String::from_utf8_lossy(&admission.stdout).contains("has 16.00 GB free"));
+        if builders.iter_mut().all(|(_, _, child)| child.try_wait().unwrap().is_none()) { during += 1; }
+    }
+    assert!(during > 0, "no admission ran while both builders were compiling");
     let mut targets = Vec::new();
     for (n, target, mut child) in builders {
         assert!(child.wait().unwrap().success());
@@ -408,12 +436,7 @@ async fn a_landing_gates_tmp_check_passes_while_two_rust_builders_compile() {
         targets.push(binary);
     }
     assert_ne!(targets[0], targets[1]);
-    // The gate's own admission, run for real with both builders' output on disk.
-    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
-    let admission = std::process::Command::new("python3").current_dir(&scripts)
-        .args(["-c", "import gate_disk; gate_disk.admit_tmp()"]).output().unwrap();
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "the builders left something in /tmp's stand-in");
     let _ = std::fs::remove_dir_all(&cache);
-    assert!(admission.status.success(), "{}{}", String::from_utf8_lossy(&admission.stdout), String::from_utf8_lossy(&admission.stderr));
-    assert!(String::from_utf8_lossy(&admission.stdout).contains("disk admission: /tmp has"));
     let _ = BUILD_ENV;
 }

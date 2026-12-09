@@ -259,3 +259,19 @@ async fn a_folder_with_the_older_long_scratch_name_is_still_swept() {
     assert_eq!(runtime.sweep_unowned_scratch(&BTreeSet::new(), later()).await.unwrap(), 1);
     assert!(!old.exists());
 }
+
+#[tokio::test]
+async fn an_idle_build_folder_on_the_main_disk_goes_too() {
+    let (dir, mut runtime, _base) = sweeper().await;
+    let build_base = dir.path().canonicalize().unwrap().join("builds-base");
+    runtime.build_base = Some(build_base.clone());
+    // Not made yet: nothing to sweep, and no error.
+    assert_eq!(runtime.sweep_unowned_scratch(&BTreeSet::new(), later()).await.unwrap(), 0);
+    std::fs::create_dir(&build_base).unwrap();
+    let (old, kept, other) = (folder(&build_base, "farcooler-build-aaaaaaaaaaaaaaaa"),
+        folder(&build_base, "farcooler-build-bbbbbbbbbbbbbbbb"), folder(&build_base, "farcooler-build-short"));
+    std::fs::write(old.join("target"), vec![0u8; 1024]).unwrap();
+    let keep = BTreeSet::from([kept.clone()]);
+    assert_eq!(runtime.sweep_unowned_scratch(&keep, later()).await.unwrap(), 1);
+    assert!(!old.exists() && kept.exists() && other.exists());
+}

@@ -6,7 +6,7 @@
 //! pending record names, with nothing in it changed for half an hour, and that no process uses: none
 //! has a file open there, and none names it in its environment or command line. The last is what
 //! protects a live step of another engine on this machine, whose records this one can't read.
-use super::owned_directories::{SCRATCH_HEX, SCRATCH_PREFIX, output_bytes};
+use super::owned_directories::{BUILD_PREFIX, SCRATCH_HEX, SCRATCH_PREFIX, output_bytes};
 use super::{Exec, Result};
 use std::collections::BTreeSet;
 use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
@@ -41,9 +41,23 @@ impl Exec {
     /// Remove the scratch folders, idle at `at`, that neither `keep` nor a record names and no process
     /// uses. When a check can't answer, what it was asked about stays.
     pub(super) async fn sweep_unowned_scratch(&self, keep: &BTreeSet<PathBuf>, at: SystemTime) -> Result<usize> {
-        let base = self.scratch_base()?;
-        let mut candidates = tokio::task::spawn_blocking(move || idle_scratch(&base, at))
-            .await.map_err(std::io::Error::other)??;
+        // A step's build folder (ov-1768) lives on the main disk, apart from its scratch.
+        let mut bases = vec![self.scratch_base()?];
+        let build = self.build_base()?;
+        if !bases.contains(&build) { bases.push(build); }
+        let mut candidates = tokio::task::spawn_blocking(move || {
+            let mut found = Vec::new();
+            for base in &bases {
+                match idle_scratch(base, at) {
+                    Ok(more) => found.extend(more),
+                    // A build base that was never made holds nothing.
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            found.sort_by(|a, b| a.path.cmp(&b.path));
+            Ok(found)
+        }).await.map_err(std::io::Error::other)??;
         candidates.retain(|candidate| !keep.contains(&candidate.path));
         if candidates.is_empty() { return Ok(0); }
         let paths: Vec<_> = candidates.iter().map(|candidate| candidate.path.clone()).collect();
@@ -100,6 +114,7 @@ fn engine_scratch_name(name: &str) -> bool {
     let hex = |text: &str, length: usize| text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
     name.strip_prefix(SCRATCH_PREFIX).is_some_and(|rest|
         hex(rest, SCRATCH_HEX) || rest.strip_prefix("wf1-").is_some_and(|whole| hex(whole, 64)))
+        || name.strip_prefix(BUILD_PREFIX).is_some_and(|rest| hex(rest, SCRATCH_HEX))
 }
 
 /// Real folders of this user's, with a scratch name and nothing changed in them for `IDLE`. No links.
