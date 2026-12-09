@@ -216,15 +216,15 @@ export const PLAN_FALLBACK_MS = 15_000
 /// `cards`, `board_counts` and the two flags derived from them come with
 /// themes or the line; the agents with their spend come with slots; the
 /// workflow state comes with `workflow`.
-const PARTS: ReadonlyArray<[flag: string, fields: readonly string[]]> = [
+const PARTS: ReadonlyArray<readonly [flag: string, fields: readonly string[]]> = Object.freeze([
   ['themes', ['themes', 'unthemed_open']],
   ['line', ['lines']],
   ['slots', ['agents', 'agents_spend']],
   // The engine's presentation, which the Plan view draws its pipeline and
   // landing groups from, with the engine-sourced notices beside it.
   ['workflow', ['workflow', 'red_main_fix', 'build_disk', 'machine_limits', 'dependency_seed_warning', 'landing_tree_holds']],
-]
-const WITH_CARDS = ['lines', 'cards', 'board_counts', 'landed_not_closed', 'off_the_line']
+])
+const WITH_CARDS = Object.freeze(['lines', 'cards', 'board_counts', 'landed_not_closed', 'off_the_line'])
 
 /// What a `plan.get since=` answer does to the plan held: nothing (`same`),
 /// replace the parts that moved (`merged`), or a whole read (`reread`).

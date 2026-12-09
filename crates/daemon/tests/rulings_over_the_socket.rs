@@ -101,7 +101,11 @@ async fn a_ruling_round_trips_through_the_plan_and_announces() {
     assert!(read.cards.is_empty(), "and leaves the plan's cards alone (review 1005a F2)");
 
     let (plans, tasks) = events(&mut listener, Duration::from_millis(400)).await;
-    assert_eq!((plans, tasks), (3, 0));
+    // Three moves in a burst: plan_changed is at most one per 250 ms (ov-1764),
+    // so the burst announces its first move and one trailing event for the rest,
+    // not one each. The ruling moves nothing on the task side.
+    assert!((1..=2).contains(&plans), "a burst of rulings is coalesced, got {plans}");
+    assert_eq!(tasks, 0);
 }
 
 /// Refusals arrive as the words the CLI maps to sentences; a reversed ruling

@@ -14,10 +14,12 @@ export interface EventFeed {
   listen(listener: (json: string) => void): () => void
 }
 
-const feeds = new WeakMap<object, EventFeed>()
+// The feed rides on the runner itself, so no module-level map holds it.
+const FEED = Symbol('runner-event-feed')
 
 export function eventFeed(runner: EventSource): EventFeed {
-  const kept = feeds.get(runner)
+  const host = runner as EventSource & { [FEED]?: EventFeed }
+  const kept = host[FEED]
   if (kept) return kept
   const listeners = new Set<(json: string) => void>()
   const feed: EventFeed = {
@@ -36,6 +38,6 @@ export function eventFeed(runner: EventSource): EventFeed {
       }
     },
   }
-  feeds.set(runner, feed)
+  host[FEED] = feed
   return feed
 }
