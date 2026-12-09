@@ -989,11 +989,15 @@ async function workspaceWalk(page) {
   if (main.length !== 12 || main.some(t => /billing/.test(t))) failures.push(`Main lists ${JSON.stringify(main)}`)
 
   await pickSpace(page, 'Sandbox · Studio')
-  await page.waitForSelector('#pane-note:not([hidden])')
+  // No orchestrator and no terminals is Sandbox's first run (ov-1751 §4): the pane takes over its landing, the
+  // Terminals page with its notice behind it. Commands is on every chosen screen's page, so a person goes to one.
+  await page.waitForSelector('#pane-note:not([hidden])', { state: 'attached' })
+  await page.waitForFunction(() => document.querySelector('.g-shell')?.getAttribute('data-pane') === 'takeover', null, { timeout: 30_000 })
   const notice = await page.textContent('#pane-note')
   if (notice !== 'Sandbox has no terminals yet. Use New Terminal to open one.' || (await titles()).length) {
     failures.push(`the empty workspace lists ${JSON.stringify(await titles())} and says ${JSON.stringify(notice)}`)
   }
+  await showNeeds(page)
   await page.click('#show-commands')
   await page.locator('#workspace-commands').getByRole('button', { name: 'New Terminal', exact: true }).click()
   await page.locator('#start-work[open]').getByRole('button', { name: 'New Worktree' }).waitFor()
@@ -1010,7 +1014,7 @@ async function workspaceWalk(page) {
   // Main's one initiative has nothing moving, so the column folds it into its quiet line.
   await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Nothing moving: Visual language'), null, { timeout: 30_000 })
   if ((await page.textContent('#plan')).includes('Invoices')) failures.push("Main's plan shows Billing's theme")
-  console.log('csp-check: Main showed its twelve terminals, its one ask and its plan. Sandbox showed the empty-workspace notice.')
+  console.log('csp-check: Main showed its twelve terminals, its one ask and its plan. Sandbox was on its first run, with the empty-workspace notice behind the pane.')
   await shoot(page, 'workspace-main')
 
   // Billing: its own terminals, Needs You and plan.
@@ -1758,9 +1762,7 @@ try {
       await showPlan(page)
       await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Visual language'), null, { timeout: 30_000 })
       console.log('csp-check: the Plan tab showed the runner’s theme')
-      // This runner has no orchestrator, so the pane takes over the page (first run) and covers the old footer's Terminals button: a person goes Back.
-      await page.goBack()
-      await page.waitForFunction(() => document.querySelector('.page')?.dataset.page === 'terminals', null, { timeout: 30_000 })
+      await page.click('#show-terminals')
       await shoot(page, 'terminal')
 
       if (maxSessions < 10) {

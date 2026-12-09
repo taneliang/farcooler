@@ -70,10 +70,12 @@ function initFor(state: ShellState): { workspaces: { id: string; label: string }
     // The old pages show something the URL doesn't name a screen of the frame's for (Terminals, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
-    // First run takes over only the landing: the Terminals page (the app's fallback route, app.ts) with no terminal
-    // named. Shell.tsx reads the rest from the URL as it moves (`terminal`, `view`), so a terminal opened from the
-    // Agents list, a link or Back shows at once; a card, Engine or Workflow page stays up.
-    firstRun: state.screen === 'work' && !state.orchestrator && state.page === 'terminals',
+    // First run is a workspace with nothing in it yet: no orchestrator and no terminals. It takes over only the
+    // landing: the Terminals page (the app's fallback route, app.ts) with no terminal named. Shell.tsx reads the rest
+    // from the URL as it moves (`terminal`, `view`), so a terminal opened from a link or Back shows at once; a card,
+    // Engine or Workflow page stays up. A workspace with terminals keeps its landing: the old Terminals page holds
+    // what the frame has no place for yet (the runner's health, Commands, Devices; ov-1760), and the pane hid it.
+    firstRun: state.screen === 'work' && !state.orchestrator && !state.hasTerminals && state.page === 'terminals',
   }
 }
 

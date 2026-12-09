@@ -99,16 +99,16 @@ await test('the frame moves without a reload and the old pages follow once', asy
   assert.equal(await page.evaluate(() => window.mark), 'kept')
 })
 
-await test('a workspace with no orchestrator is on its first run: the pane takes over, with no page and no current item', async page => {
+await test('a workspace with no orchestrator and no terminals is on its first run: the pane takes over, with no page and no current item', async page => {
   assert.equal(await page.locator('.g-pane').count(), 1)
   assert.equal(await page.locator('.g-pane').isVisible(), true)
   assert.equal(await page.locator('.g-page').isHidden(), true, 'the page is drawn beside the first-run pane')
   assert.equal(await page.locator('.g-shell [data-region="sidebar"] [aria-current]').count(), 0, 'a sidebar item is current')
   await page.setViewportSize({ width: 1600, height: 800 })
   assert.equal(await page.locator('.g-page').isHidden(), true)
-}, { query: '?orchestrator=none&page=terminals' })
+}, { query: '?orchestrator=none&terminals=none&page=terminals' })
 
-await test('first run, then a terminal opened from the Agents list: the pane leaves the page to it, and Back is the landing again', async page => {
+await test('first run, then a terminal opened (the Agents list, a link): the pane leaves the page to it, and Back is the landing again', async page => {
   assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
   // The sidebar's Agents list opens a plain shell through the store's handler (glacier-host.tsx onShell).
   await page.evaluate(() => window.openTerminal('t1'))
@@ -119,12 +119,18 @@ await test('first run, then a terminal opened from the Agents list: the pane lea
   await page.waitForFunction(() => !new URL(location.href).searchParams.has('terminal'))
   await page.waitForFunction(() => document.querySelector('.g-shell')?.getAttribute('data-pane') === 'takeover')
   assert.equal(await page.locator('.g-page').isHidden(), true)
+}, { query: '?orchestrator=none&terminals=none&page=terminals' })
+
+await test('a workspace with terminals and no orchestrator is past its first run: its landing shows, with the runner and its Commands', async page => {
+  assert.notEqual(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
+  assert.equal(await page.locator('.g-page').isVisible(), true, 'the pane hides a workspace\'s terminals')
+  assert.equal(await page.locator('.g-page #show-commands').isVisible(), true)
 }, { query: '?orchestrator=none&page=terminals' })
 
 // The app's own states with no orchestrator: a card (page=ticket, no view), Engine, and Terminals named by a link
 // keep the page the person opened; a chosen screen (view=) shows its page too.
-for (const query of ['?orchestrator=none&page=ticket', '?orchestrator=none&page=engine', '?orchestrator=none&page=terminals&terminal=t1', '?orchestrator=none&page=terminals&view=needs']) {
-  await test(`no orchestrator, ${query.slice(18)}: the page the person opened stays visible`, async page => {
+for (const query of ['?orchestrator=none&terminals=none&page=ticket', '?orchestrator=none&terminals=none&page=engine', '?orchestrator=none&terminals=none&page=terminals&terminal=t1', '?orchestrator=none&terminals=none&page=terminals&view=needs']) {
+  await test(`first run, ${query.slice(34)}: the page the person opened stays visible`, async page => {
     assert.equal(await page.locator('.g-page').isVisible(), true, 'the pane hides the page just opened')
   }, { query })
 }
