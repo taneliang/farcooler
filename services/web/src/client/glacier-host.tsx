@@ -59,6 +59,14 @@ export function wordsFrom(json: string): ShellWords {
   return { ...spoken, count: n => spoken.count.replace('{n}', String(n)) }
 }
 
+/// The landing a workspace opens to is the Terminals page with no terminal named (the app's fallback route, app.ts).
+/// First run takes over only there. A page the person opened (a card, Engine, Workflow) or a terminal a link or the
+/// Agents list named stays up; so does a screen the URL names with `view` (Shell.tsx), so a terminal is always reachable.
+function onLanding(page: string): boolean {
+  const url = new URL(location.href)
+  return page === 'terminals' && !url.searchParams.has('terminal') && !url.searchParams.has('view')
+}
+
 /// What a legacy state says to the frame.
 function initFor(state: ShellState): { workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean; legacy: boolean; firstRun: boolean } {
   return {
@@ -69,8 +77,7 @@ function initFor(state: ShellState): { workspaces: { id: string; label: string }
     // The old pages show something the URL doesn't name a screen of the frame's for (Terminals, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
-    // Not while the old Terminals page is up (hosted until it has a screen): a person with no orchestrator yet still reaches a terminal.
-    firstRun: state.screen === 'work' && !state.orchestrator && state.page !== 'terminals',
+    firstRun: state.screen === 'work' && !state.orchestrator && onLanding(state.page),
   }
 }
 

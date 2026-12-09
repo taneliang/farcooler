@@ -106,7 +106,15 @@ await test('a workspace with no orchestrator is on its first run: the pane takes
   assert.equal(await page.locator('.g-shell [data-region="sidebar"] [aria-current]').count(), 0, 'a sidebar item is current')
   await page.setViewportSize({ width: 1600, height: 800 })
   assert.equal(await page.locator('.g-page').isHidden(), true)
-}, { query: '?orchestrator=none' })
+}, { query: '?orchestrator=none&page=terminals' })
+
+// The app's own states with no orchestrator: a card (page=ticket, no view), Engine, and Terminals named by a link
+// keep the page the person opened; a chosen screen (view=) shows its page too.
+for (const query of ['?orchestrator=none&page=ticket', '?orchestrator=none&page=engine', '?orchestrator=none&page=terminals&terminal=t1', '?orchestrator=none&page=terminals&view=needs']) {
+  await test(`no orchestrator, ${query.slice(18)}: the page the person opened stays visible`, async page => {
+    assert.equal(await page.locator('.g-page').isVisible(), true, 'the pane hides the page just opened')
+  }, { query })
+}
 
 await test('before a workspace there is only the page', async page => {
   assert.equal(await page.locator('.g-shell').getAttribute('data-sidebar'), 'none')

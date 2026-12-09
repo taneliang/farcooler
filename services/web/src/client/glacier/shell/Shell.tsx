@@ -79,7 +79,7 @@ export function Shell(props: ShellProps): ReactNode {
   useTopic(props.bare ? null : { kind: 'needs' })
   useTopic(props.bare ? null : { kind: 'agents', workspace: props.workspace })
 
-  // First run takes over the landing only. A screen the person chose (the URL names it) shows its page, so the asks waiting on it stay reachable with no orchestrator yet.
+  // props.firstRun is already only the landing (glacier-host.tsx onLanding: Terminals, no terminal named). A screen the URL names with `view` shows its page too, so the asks waiting on it stay reachable with no orchestrator yet.
   const firstRun = props.firstRun && !new URL(href).searchParams.has('view')
   const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, firstRun), [viewport, firstRun]))
   const sidebarOver = useSelector(state => state.ui.sidebarOver)
