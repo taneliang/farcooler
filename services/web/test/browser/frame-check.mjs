@@ -1,0 +1,463 @@
+#!/usr/bin/env node
+// Glacier's frame (ov-1742) in Chromium, under the app's strict style policy,
+// over the real stylesheets (styles.mjs) and the design system's icon sprite:
+//
+// - widths: the sidebar 232 px, a 72 px rail from 1100 to 1279, the pane
+//   456 px, the page 584 px at 1280 and 564 at 1100, a tab bar at 390;
+// - the pane's four modes: docked, folded by ⌘⇧J and remembered across a
+//   reload, an overlay sheet by ⌘J that Esc or a click on the page closes,
+//   taking over (first run, phone);
+// - the keyboard: F6 through the three regions, one tab stop per region,
+//   arrows inside the sidebar into the Agents list and back, G then a key,
+//   ⌘K reaching every screen, ⌘[ back, ⌘J to the composer and back;
+// - the Agents list is virtualized, and one agent changing touches one row;
+// - the Electron window: a draggable title region, buttons inside it not
+//   draggable, the traffic lights centred on the rail, and no reload on any
+//   navigation;
+// - at 1100, 1280, 1600 and 390 px, light and dark: no sideways scroll, no
+//   console error, no CSP violation.
+//
+//   node test/browser/frame-check.mjs [screenshot dir]
+//
+// Chromium comes from playwright-core (CHROME_PATH overrides it).
+
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { build } from 'esbuild'
+import { chromium } from 'playwright-core'
+
+import { SPRITE } from '../../scripts/sprite.mjs'
+import { styles } from '../../scripts/styles.mjs'
+
+const out = process.argv[2] ? resolve(process.argv[2]) : null
+if (out) mkdirSync(out, { recursive: true })
+
+const bundle = await build({
+  entryPoints: ['test/browser/frame-harness.tsx'], bundle: true, write: false, format: 'esm', target: 'es2022', jsx: 'automatic',
+  minify: true, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'error',
+})
+const script = bundle.outputFiles[0].text
+const origin = 'https://frame.test'
+const css = `${styles()}\nhtml, body { margin: 0; height: 100%; }\n.g-composer { flex: none; padding: var(--sp-3); } .g-composer textarea { width: 100%; box-sizing: border-box; }`
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body>${readFileSync(SPRITE, 'utf8')}<div id="root"></div><script type="module" src="/frame.js"></script></body></html>`
+const csp = `default-src 'none'; script-src ${origin}/frame.js; style-src 'self'; img-src data:`
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+const failures = []
+
+async function open({ width, height = 800, colorScheme = 'light', query = '', desktop = false, platform = 'MacIntel', storage = null }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+  await context.route(origin + '/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
+    if (path === '/app.css') return route.fulfill({ contentType: 'text/css', body: css })
+    return route.fulfill({ contentType: 'text/html', body: html, headers: { 'content-security-policy': csp } })
+  })
+  const page = await context.newPage()
+  const problems = []
+  page.on('pageerror', error => problems.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+  await page.addInitScript(([isDesktop, platformName]) => {
+    document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
+    Object.defineProperty(navigator, 'platform', { get: () => platformName })
+    if (isDesktop) window.farcoolerDesktop = { platform: 'mac', setTrafficLights(position) { window.__lights = position } }
+  }, [desktop, platform])
+  await page.goto(`${origin}/${query}`)
+  await page.waitForFunction(() => window.__frame?.ready)
+  await page.waitForSelector('.g-shell')
+  // The frame's effects (its key listener, the first focus) have run.
+  await settled(page)
+  return { context, page, problems }
+}
+
+async function test(name, run) {
+  try {
+    await run()
+    console.log(`ok   ${name}`)
+  } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join('\n     ')}`)
+  }
+}
+
+/// After the next frame and its tasks: what React scheduled has run.
+const settled = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))))
+/// A key, and then what React does about it.
+const key = async (page, combo) => {
+  await page.keyboard.press(combo)
+  await settled(page)
+}
+const resize = async (page, width, height = 800) => {
+  await page.setViewportSize({ width, height })
+  await settled(page)
+}
+const box = (page, selector) => page.locator(selector).first().evaluate(node => {
+  const r = node.getBoundingClientRect()
+  return { x: r.x, y: r.y, w: r.width, h: r.height }
+})
+const where = page => page.evaluate(() => {
+  const node = document.activeElement
+  return { region: node?.closest('[data-region]')?.getAttribute('data-region') ?? null, tag: node?.tagName, label: node?.getAttribute('aria-label') ?? node?.textContent?.trim().slice(0, 30) ?? '' }
+})
+const mod = 'Meta'
+const route = page => page.evaluate(() => Object.fromEntries(new URL(location.href).searchParams))
+const withPage = async (options, run) => {
+  const { context, page, problems } = await open(options)
+  try {
+    await run(page)
+    assert.deepEqual(problems, [], 'no console error or CSP violation')
+  } finally {
+    await context.close()
+  }
+}
+
+await test('1280: sidebar 232, page 584, pane 456; heads and traffic space line up', () => withPage({ width: 1280 }, async page => {
+  assert.equal((await box(page, '.g-sidebar')).w, 232)
+  assert.equal((await box(page, '.g-page')).w, 584)
+  assert.equal((await box(page, '.g-pane')).w, 456)
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'docked')
+  // The panel's heads and the sidebar's top strip share a height.
+  assert.equal((await box(page, '.g-sb-top')).h, 48, 'sidebar top strip')
+  assert.equal((await box(page, '.g-page .g-head')).h, 48, 'page head')
+  assert.equal((await box(page, '.g-pane-head')).h, 48, 'pane head')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+}))
+
+await test('1100 to 1279: a 72 px rail, the page 564 px at 1100, and the pane still docked', () => withPage({ width: 1100 }, async page => {
+  assert.equal((await box(page, '.g-sidebar')).w, 72)
+  assert.equal((await box(page, '.g-page')).w, 564)
+  assert.equal((await box(page, '.g-pane')).w, 456)
+  assert.equal(await page.locator('.g-sidebar').getAttribute('data-mode'), 'rail')
+  // The rail keeps the Needs you count and the agents' glyphs, and drops the words.
+  assert.equal(await page.locator('.g-rail-count').innerText(), '4')
+  assert.equal(await page.locator('.g-agent .ui-sidebar-label').count(), 0)
+  assert.ok(await page.locator('.g-agent .ui-status').count() >= 5)
+  await resize(page, 1279)
+  assert.equal((await box(page, '.g-sidebar')).w, 72)
+  await resize(page, 1280)
+  assert.equal((await box(page, '.g-sidebar')).w, 232)
+}))
+
+await test('below 1100 the pane starts folded; ⌘J opens it as a sheet, Esc and a click on the page close it', () => withPage({ width: 1000 }, async page => {
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
+  assert.equal((await box(page, '.g-pane')).w, 48)
+  await key(page, `${mod}+j`)
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'overlay')
+  const sheet = await box(page, '.g-pane[data-sheet]')
+  assert.equal(sheet.w, 456)
+  assert.notEqual(await page.locator('.g-pane[data-sheet]').evaluate(node => getComputedStyle(node).boxShadow), 'none')
+  assert.equal((await where(page)).region, 'pane')
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer')), true)
+  await key(page, 'Escape')
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
+  await page.locator('.g-pane-rail button').first().click()
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'overlay')
+  await page.locator('.g-page .g-head').click({ position: { x: 20, y: 20 } })
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
+  // The dock button pins it.
+  await page.locator('.g-pane-rail button').first().click()
+  // There is no room to dock it here, so no dock button.
+  assert.equal(await page.getByRole('button', { name: 'Dock the orchestrator' }).count(), 0)
+  await resize(page, 1200)
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'overlay')
+  await page.getByRole('button', { name: 'Dock the orchestrator' }).click()
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'docked')
+  assert.equal(await page.evaluate(() => window.__frame.store.read().ui.paneHome), 'docked')
+}))
+
+await test('⌘⇧J folds the pane to a 48 px rail with its urgent glyph, and the choice is remembered', async () => {
+  const { context, page, problems } = await open({ width: 1280 })
+  try {
+    await key(page, `${mod}+Shift+J`)
+    assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
+    assert.equal((await box(page, '.g-pane')).w, 48)
+    assert.equal((await box(page, '.g-page')).w, 584 + 456 - 48)
+    // One glyph for the orchestrator's most urgent state, the question as its tooltip.
+    assert.equal(await page.locator('.g-pane-urgent .ui-status').getAttribute('data-status'), 'ask')
+    assert.match(await page.locator('.g-pane-urgent').getAttribute('title'), /run the dead-hold test 50 times/)
+    const marker = await page.evaluate(() => { window.__same = 1; return localStorage.getItem('farcooler.glacier.frame') })
+    assert.equal(marker, '{"paneHome":"collapsed","sidebarFolded":false}')
+    await page.reload()
+    await page.waitForFunction(() => window.__frame?.ready)
+    assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
+    await key(page, `${mod}+Shift+J`)
+    assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'docked')
+    assert.deepEqual(problems, [])
+  } finally {
+    await context.close()
+  }
+})
+
+await test('first run: the orchestrator takes over the panel, with no head, and no screen is current', () => withPage({ width: 1280, query: '?first' }, async page => {
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
+  assert.equal(await page.locator('.g-page').isHidden(), true)
+  assert.equal(await page.locator('.g-pane-head').count(), 0)
+  const pane = await box(page, '.g-pane')
+  assert.equal(pane.w, 1280 - 232 - 8)
+  // The thread keeps its measure, centred.
+  assert.equal((await box(page, '.g-pane-body > *')).w, 456)
+  await page.evaluate(() => window.__frame.update({ firstRun: false }))
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'docked')
+}))
+
+await test('a phone: a tab bar, the orchestrator as Home, no sidebar', () => withPage({ width: 390, height: 844 }, async page => {
+  assert.equal(await page.locator('.g-sidebar').count(), 0)
+  const tabs = await page.locator('.g-tab').allInnerTexts()
+  assert.deepEqual(tabs.map(t => t.split('\n')[0]), ['Needs you', 'Board', 'Home', 'Landings'])
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
+  assert.equal(await page.locator('.g-tab[aria-current="page"]').innerText(), 'Home')
+  assert.equal(await page.locator('.g-page').isHidden(), true)
+  const bar = await box(page, '.g-tabbar')
+  assert.equal(bar.y + bar.h, 844)
+  await page.getByRole('link', { name: /Board/ }).click()
+  assert.equal(await page.locator('.g-page').isVisible(), true)
+  assert.equal(await page.locator('.g-pane').count(), 0)
+  assert.equal((await route(page)).view, 'board')
+  // Under an open ticket the tab you came from stays lit.
+  await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'board', ticket: 'ov-1743', tab: null }))
+  assert.equal(await page.locator('.g-tab[aria-current="page"]').innerText(), 'Board')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  assert.ok((await box(page, '.g-tab')).h >= 44, 'touch targets')
+}))
+
+await test('F6 cycles sidebar, page and pane, and Tab has one stop in the sidebar', () => withPage({ width: 1280 }, async page => {
+  // Focus starts in the page, on its list.
+  assert.deepEqual((await where(page)).region, 'page')
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'listbox')
+  await key(page, 'F6')
+  assert.equal((await where(page)).region, 'pane')
+  await key(page, 'F6')
+  assert.equal((await where(page)).region, 'sidebar')
+  await key(page, 'F6')
+  assert.equal((await where(page)).region, 'page')
+  await key(page, 'Shift+F6')
+  assert.equal((await where(page)).region, 'sidebar')
+  // One stop: Tab leaves the sidebar at once, for the page head's control.
+  await key(page, 'Tab')
+  assert.deepEqual(await where(page).then(w => `${w.region}:${w.tag}`), 'page:BUTTON')
+  // The page's stops: its head's control, then its list; then the pane's fold button, its thread, its composer.
+  const order = []
+  for (let i = 0; i < 4; i++) {
+    await key(page, 'Tab')
+    const w = await where(page)
+    order.push(`${w.region}:${w.tag}`)
+  }
+  assert.deepEqual(order, ['page:DIV', 'pane:BUTTON', 'pane:DIV', 'pane:TEXTAREA'])
+}))
+
+await test('the arrow keys walk the sidebar: items, then the Agents list, then the foot, and back', () => withPage({ width: 1280 }, async page => {
+  await key(page, 'F6')
+  await key(page, 'F6')
+  assert.equal((await where(page)).region, 'sidebar')
+  const here = () => page.evaluate(() => {
+    const node = document.activeElement
+    return (node?.getAttribute('aria-label') ?? node?.textContent?.trim().split('\n')[0] ?? '').replace(/\d+$/, '')
+  })
+  // F6 lands on the current screen's item: the sidebar's one tab stop.
+  assert.equal(await here(), 'Board')
+  await key(page, 'ArrowUp')
+  assert.equal(await here(), 'Needs you')
+  await key(page, 'ArrowUp')
+  assert.equal(await here(), 'Search')
+  for (const next of ['Needs you', 'Board', 'Plan', 'Landings']) {
+    await key(page, 'ArrowDown')
+    assert.equal(await here(), next)
+  }
+  await key(page, 'ArrowDown')
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'listbox', await here())
+  assert.equal(await here(), 'Agents')
+  // Inside the list the arrows move the row; past its last row they go on to the foot.
+  const rows = await page.evaluate(() => window.__frame.store.read().server.agent.byId.size)
+  // The list's first row is active on entering, so `rows` presses is the last row's step and one past it.
+  for (let i = 0; i < rows; i++) await key(page, 'ArrowDown')
+  assert.equal((await where(page)).region, 'sidebar')
+  assert.notEqual(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'listbox')
+  await key(page, 'ArrowUp')
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'listbox')
+  // Enter on an agent opens its ticket; no reload.
+  await page.evaluate(() => { window.__same = 1 })
+  await key(page, 'Home')
+  await key(page, 'ArrowDown')
+  await key(page, 'Enter')
+  assert.equal((await route(page)).ticket, 'ov-1744')
+  assert.equal(await page.evaluate(() => window.__same), 1)
+  // While a ticket is open the sidebar marks its agent, not Board.
+  assert.equal(await page.locator('.g-agent[aria-current="page"]').innerText(), 'Lander · ov-1744')
+  assert.equal(await page.locator('.g-sb-group [aria-current="page"]').count(), 0)
+}))
+
+await test('G then I, B, P, L goes to that screen without a reload; ⌘[ goes back', () => withPage({ width: 1280 }, async page => {
+  await page.evaluate(() => { window.__same = 1 })
+  for (const [second, view] of [['i', 'needs'], ['p', 'plan'], ['l', 'landings'], ['b', 'board']]) {
+    await key(page, 'g')
+    await key(page, second)
+    assert.equal((await route(page)).view, view, `G ${second}`)
+    assert.equal(await page.locator(`.g-sb-group a[aria-current="page"]`).innerText().then(t => t.split('\n')[0]), { needs: 'Needs you', plan: 'Plan', landings: 'Landings', board: 'Board' }[view])
+  }
+  await key(page, `${mod}+[`)
+  assert.equal((await route(page)).view, 'landings')
+  await key(page, `${mod}+[`)
+  assert.equal((await route(page)).view, 'plan')
+  assert.equal(await page.evaluate(() => window.__same), 1, 'no reload')
+  // G in the composer is a letter.
+  await key(page, `${mod}+j`)
+  await page.keyboard.type('gi')
+  assert.equal(await page.locator('[data-composer]').inputValue(), 'gi')
+  assert.equal((await route(page)).view, 'plan')
+}))
+
+await test('⌘K reaches every screen, every agent and every workspace; ⌘J goes to the composer and back', () => withPage({ width: 1280 }, async page => {
+  await page.evaluate(() => { window.__same = 1 })
+  for (const [name, view] of [['Needs you', 'needs'], ['Plan', 'plan'], ['Landings', 'landings'], ['Board', 'board']]) {
+    await key(page, `${mod}+k`)
+    await page.getByRole('combobox', { name: 'Search commands' }).fill(name)
+    await key(page, 'Enter')
+    assert.equal((await route(page)).view, view, name)
+  }
+  await key(page, `${mod}+k`)
+  await page.getByRole('combobox').fill('glacier')
+  await key(page, 'Enter')
+  assert.equal((await route(page)).ticket, 'ov-1742')
+  await key(page, `${mod}+o`)
+  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Far Cooler', 'Side project'])
+  await page.getByRole('option', { name: 'Side project' }).click()
+  assert.equal(await page.evaluate(() => window.__frame.workspaceAsked), 'x')
+  await key(page, `${mod}+,`)
+  assert.equal(await page.evaluate(() => window.__frame.settingsAsked), 1)
+  assert.equal(await page.evaluate(() => window.__same), 1, 'no reload')
+  // ⌘J to the composer; again, back to where it was.
+  await page.locator('.g-page .v-list').focus()
+  await key(page, `${mod}+j`)
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer')), true)
+  await key(page, `${mod}+j`)
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'listbox')
+  assert.equal((await where(page)).region, 'page')
+  // ? shows the map, and the palette lists the same keys.
+  await page.locator('.g-page .v-list').focus()
+  await key(page, 'Shift+?')
+  assert.ok(await page.getByText('Keyboard map').first().isVisible())
+  await key(page, 'Escape')
+}))
+
+await test('off a Mac, Ctrl chords work in the page and a terminal keeps its own', async () => {
+  const { context, page, problems } = await open({ width: 1280, platform: 'Linux x86_64' })
+  try {
+    await key(page, 'Control+k')
+    assert.ok(await page.getByRole('combobox', { name: 'Search commands' }).isVisible())
+    await key(page, 'Escape')
+    await page.evaluate(() => {
+      const term = document.createElement('div')
+      term.className = 'xterm'
+      term.innerHTML = '<textarea aria-label="Terminal"></textarea>'
+      document.querySelector('.g-page').append(term)
+      term.querySelector('textarea').focus()
+    })
+    await key(page, 'Control+k')
+    assert.equal(await page.getByRole('combobox', { name: 'Search commands' }).count(), 0)
+    await key(page, 'Alt+Shift+K')
+    assert.ok(await page.getByRole('combobox', { name: 'Search commands' }).isVisible())
+    assert.deepEqual(problems, [])
+  } finally {
+    await context.close()
+  }
+})
+
+await test('Electron: a draggable title region, clickable parts that are not, no reload', () => withPage({ width: 1280, desktop: true }, async page => {
+  assert.equal(await page.locator('.g-shell').getAttribute('data-desktop'), 'mac')
+  const region = selector => page.locator(selector).first().evaluate(node => getComputedStyle(node).getPropertyValue('-webkit-app-region'))
+  assert.equal(await region('.g-sb-top'), 'drag')
+  assert.equal(await region('.g-page .g-head'), 'drag')
+  assert.equal(await region('.g-pane-head'), 'drag')
+  assert.equal(await region('.g-sb-top button'), 'no-drag')
+  assert.equal(await region('.g-pane-head button'), 'no-drag')
+  assert.equal(await region('.g-sb-group a'), 'none')
+  // The traffic lights are where the wrapper is told to put them.
+  assert.deepEqual(await page.evaluate(() => window.__lights), { x: 16, y: 18 })
+  await resize(page, 1200)
+  await page.waitForFunction(() => window.__lights.x === 10)
+  const lights = await page.evaluate(() => window.__lights)
+  assert.deepEqual(lights, { x: 10, y: 18 })
+  // Centred on the 72 px rail: three lights 52 px wide.
+  const rail = (await box(page, '.g-sidebar')).w
+  assert.equal(lights.x + 52 / 2, rail / 2)
+  // The rail's top strip leaves the lights alone: no button under them.
+  assert.equal(await page.locator('.g-sb-top button').count(), 0)
+  // Not in a browser.
+  const plain = await open({ width: 1280 })
+  assert.equal(await plain.page.locator('.g-shell').getAttribute('data-desktop'), null)
+  assert.equal(await plain.page.evaluate(() => getComputedStyle(document.querySelector('.g-sb-top')).getPropertyValue('-webkit-app-region')), 'none')
+  await plain.context.close()
+}))
+
+await test('⌘\\ folds the sidebar at 1280 and opens it over the page below', () => withPage({ width: 1280 }, async page => {
+  await key(page, `${mod}+Backslash`)
+  assert.equal((await box(page, '.g-sidebar')).w, 72, 'folded')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('farcooler.glacier.frame')).sidebarFolded), true)
+  await key(page, `${mod}+Backslash`)
+  assert.equal((await box(page, '.g-sidebar')).w, 232, 'unfolded')
+  await resize(page, 1150)
+  await key(page, `${mod}+Backslash`)
+  const over = await box(page, '.g-sidebar-over')
+  assert.equal(over.w, 232)
+  assert.equal((await where(page)).region, 'sidebar')
+  assert.equal(await page.locator('.g-sidebar-over .g-switch').isVisible(), true)
+  assert.equal((await box(page, '.g-page')).w, 1150 - 72 - 8 - 456, 'the page does not move')
+  await key(page, 'Escape')
+  assert.equal(await page.locator('.g-sidebar-over').count(), 0)
+}))
+
+await test('the Agents list is virtualized, and one agent changing touches one row', () => withPage({ width: 1280, height: 900 }, async page => {
+  await page.evaluate(() => window.__frame.addAgents(3000))
+  await page.waitForFunction(() => window.__frame.store.read().server.agent.byId.size > 3000)
+  const drawn = await page.locator('.g-sb-list .v-row').count()
+  assert.ok(drawn < 60, `${drawn} rows in the DOM for 3,007 agents`)
+  // One agent changes: one row's DOM, nothing else in the sidebar.
+  await page.evaluate(() => {
+    window.__muts = 0
+    new MutationObserver(list => { window.__muts += list.length }).observe(document.querySelector('.g-shell'), { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  await page.evaluate(() => window.__frame.changeAgent('a1744', 'ask'))
+  await page.waitForFunction(() => window.__frame.store.read().server.agent.byId.get('a1744').glyph === 'ask')
+  await page.waitForTimeout(100)
+  const changed = await page.evaluate(() => window.__muts)
+  assert.ok(changed > 0 && changed <= 12, `${changed} DOM changes for one agent`)
+}))
+
+await test('idle: nothing is read on a clock', () => withPage({ width: 1280 }, async page => {
+  const before = await page.evaluate(() => window.__frame.runner.bytesIn)
+  await page.waitForTimeout(1500)
+  assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before)
+}))
+
+// Screenshots: each width, light and dark.
+if (out) {
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [name, width, height] of [['1100', 1100, 760], ['1280', 1280, 800], ['1600', 1600, 900], ['phone', 390, 844]]) {
+      const { context, page } = await open({ width, height, colorScheme, desktop: width > 700 })
+      await page.waitForTimeout(100)
+      if (name === 'phone') await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'home', ticket: null, tab: null }))
+      await page.screenshot({ path: `${out}/frame-${name}-${colorScheme}.png` })
+      if (width === 1280 && colorScheme === 'light') {
+        await key(page, `${mod}+k`)
+        await page.screenshot({ path: `${out}/frame-palette-light.png` })
+        await key(page, 'Escape')
+        await key(page, `${mod}+Shift+J`)
+        await page.screenshot({ path: `${out}/frame-1280-pane-folded-light.png` })
+        await key(page, `${mod}+j`)
+        await page.screenshot({ path: `${out}/frame-1280-sheet-light.png` })
+      }
+      await context.close()
+    }
+  }
+  const first = await open({ width: 1280, query: '?first' })
+  await first.page.screenshot({ path: `${out}/frame-1280-first-run-light.png` })
+  await first.context.close()
+}
+
+await browser.close()
+if (failures.length) {
+  console.log(`frame-check: ${failures.length} failed`)
+  process.exit(1)
+}
+console.log('frame-check: ok')

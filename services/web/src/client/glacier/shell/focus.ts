@@ -21,7 +21,8 @@ export function regionOf(node: Element | null): Region | null {
   return name === 'sidebar' || name === 'page' || name === 'pane' ? name : null
 }
 
-const TABBABLE = ['a[href]', 'button:not([disabled])', 'input:not([disabled])', 'textarea:not([disabled])', 'select:not([disabled])', '[tabindex]:not([tabindex="-1"])'].join(',')
+const TABBABLE = ['a[href]', 'button:not([disabled])', 'input:not([disabled])', 'textarea:not([disabled])', 'select:not([disabled])', '[tabindex]']
+  .map(each => `${each}:not([tabindex="-1"])`).join(',')
 
 /// The regions drawn now, in F6's order.
 export function regionsIn(root: ParentNode): Region[] {

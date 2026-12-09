@@ -169,21 +169,24 @@ export function Shell(props: ShellProps): ReactNode {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        // An open dialog or menu is Esc's first. (A tooltip also answers it and
+        // stops it, which is why this listens before the page does.)
+        if (document.querySelector('[role="dialog"], [role="menu"]')) return
+        const ui = store.read().ui
+        if (ui.sheet) { actions.setSheet(false); event.preventDefault() }
+        else if (ui.sidebarOver) { actions.setSidebarOver(false); event.preventDefault() }
+        return
+      }
       if (event.defaultPrevented) return
       const action = keymap.handle(event, contextOf(event.target))
       if (action) {
         event.preventDefault()
         latest.current(action)
-        return
-      }
-      if (event.key === 'Escape') {
-        const ui = store.read().ui
-        if (ui.sheet) { actions.setSheet(false); event.preventDefault() }
-        else if (ui.sidebarOver) { actions.setSidebarOver(false); event.preventDefault() }
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+        window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [keymap, store, actions])
 
   // Focus starts in the page.
@@ -267,7 +270,7 @@ export function Shell(props: ShellProps): ReactNode {
           {props.page({ ...route, screen })}
         </main>
         {!paneHidden && (
-          <Pane words={words} mode={mode} mac={mac} urgent={urgent}
+          <Pane words={words} mode={mode} mac={mac} canDock={viewport !== 'compact'} urgent={urgent}
             onFold={() => actions.togglePane(mode === 'docked' ? 'docked' : 'collapsed')}
             onOpenSheet={() => actions.setSheet(true)} onCloseSheet={() => actions.setSheet(false)} onDock={() => actions.dockPane()}>
             {props.pane(mode)}

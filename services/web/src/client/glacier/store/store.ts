@@ -47,8 +47,11 @@ export interface UiState {
   /// A screen that needs the width (a ticket's Terminal tab) has the pane
   /// collapsed for as long as it says so, without changing `paneHome`.
   readonly paneHold: boolean
+  /// The sidebar folded to its rail by choice (⌘\ at 1280 px and up),
+  /// remembered with the pane's mode.
+  readonly sidebarFolded: boolean
   /// The full sidebar is open over the page while the window shows its rail
-  /// (⌘\).
+  /// (⌘\ below 1280 px).
   readonly sidebarOver: boolean
   /// Writes that failed and were rolled back, newest last, for the toast:
   /// which action, and the runner's refusal for the core to word.

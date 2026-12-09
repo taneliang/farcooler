@@ -26,6 +26,7 @@ export function Thread(props: { terminal: string; label: string }): ReactNode {
         <VirtualList
           label={props.label}
           idPrefix="g-thread"
+          entry
           count={ids.length}
           keyOf={keyOf}
           row={row}

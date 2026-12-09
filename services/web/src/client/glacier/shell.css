@@ -57,7 +57,7 @@
 .g-page { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .g-page[hidden] { display: none; }
 .g-page:focus-visible { outline: none; }
-.g-head { box-sizing: border-box; min-height: var(--page-head-h); }
+.g-head { box-sizing: border-box; height: var(--page-head-h); padding-block: 0; }
 
 /* The pane's four modes. */
 .g-pane { position: relative; flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: var(--hairline) solid var(--border); background: var(--bg-panel); }

@@ -28,8 +28,8 @@ export interface DesktopBridge {
 }
 
 /// The desktop wrapper's bridge, when this page is inside it.
-export function desktopOf(win: { farcoolerDesktop?: DesktopBridge }): DesktopBridge | null {
-  return win.farcoolerDesktop ?? null
+export function desktopOf(win: object): DesktopBridge | null {
+  return (win as { farcoolerDesktop?: DesktopBridge }).farcoolerDesktop ?? null
 }
 
 /// Where the lights go for a sidebar of this mode.

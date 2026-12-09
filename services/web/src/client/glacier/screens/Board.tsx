@@ -56,6 +56,7 @@ export function Board(props: BoardProps): ReactNode {
         <VirtualList
           label={props.label}
           idPrefix="g-board"
+          entry
           count={lines.length}
           keyOf={keyOf}
           row={row}

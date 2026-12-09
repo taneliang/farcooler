@@ -63,9 +63,14 @@ export class Actions {
     this.store.ui({ paneHold: hold })
   }
 
-  /// ⌘\ at the rail's widths: the full sidebar over the page, or back.
+  /// ⌘\ below 1280 px: the full sidebar over the page, or back.
   setSidebarOver(open: boolean): void {
     this.store.ui({ sidebarOver: open })
+  }
+
+  /// ⌘\ at 1280 px and up: fold the sidebar to its rail, or unfold it.
+  foldSidebar(folded: boolean): void {
+    this.store.ui({ sidebarFolded: folded, sidebarOver: false })
   }
 
   private async send(write: Write, shown: Changes): Promise<boolean> {

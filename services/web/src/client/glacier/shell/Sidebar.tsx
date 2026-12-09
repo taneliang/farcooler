@@ -120,12 +120,12 @@ export function Sidebar(props: SidebarProps): ReactNode {
       <div className="g-sb-top" data-drag data-lights={props.lights || undefined}>
         {!(rail && props.lights) && (
           <Tooltip name={rail ? words.showSidebar : words.hideSidebar} keys={chord(mac, '\\')}>
-            <IconButton icon="panel-left" label={rail ? words.showSidebar : words.hideSidebar} onClick={props.onToggle} />
+            <IconButton {...stopProps('toggle')} icon="panel-left" label={rail ? words.showSidebar : words.hideSidebar} onClick={props.onToggle} />
           </Tooltip>
         )}
       </div>
       {!rail && (
-        <button type="button" className="g-switch" data-ui="switch" data-nodrag title={`${words.switchWorkspace} (${chord(mac, 'o')})`} onClick={props.onSwitch}>
+        <button type="button" {...stopProps('switch')} className="g-switch" data-ui="switch" data-nodrag title={`${words.switchWorkspace} (${chord(mac, 'o')})`} onClick={props.onSwitch}>
           <span className="g-switch-name">{props.workspace}</span>
           <Icon of="chevrons-up-down" />
         </button>

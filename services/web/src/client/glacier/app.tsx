@@ -53,7 +53,7 @@ export function mountGlacier(host: HTMLElement, transport: Transport, options: G
 /// storage may be blocked or empty, and the window's width then decides.
 const FRAME_KEY = 'farcooler.glacier.frame'
 
-type Remembered = Pick<UiState, 'paneHome' | 'sidebarFolded'>
+type Remembered = { -readonly [K in 'paneHome' | 'sidebarFolded']: UiState[K] }
 type Memory = Pick<Storage, 'getItem' | 'setItem'>
 
 export function recall(storage: Memory | null): Partial<Remembered> {

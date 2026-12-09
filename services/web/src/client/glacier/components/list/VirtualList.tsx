@@ -54,6 +54,9 @@ export interface VirtualListProps {
   listRef?: Ref<HTMLDivElement>
   /// Called with the list's own focus, so a caller can note it.
   onFocus?(): void
+  /// This is where F6 puts focus when it enters the list's region (the
+  /// frame's `data-entry`): a screen's one main list, or a thread.
+  entry?: boolean
 }
 
 const KEYS: Readonly<Record<string, (active: number, count: number, page: number) => number>> = Object.freeze({
@@ -206,6 +209,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       aria-label={props.label}
       aria-activedescendant={active >= 0 && active < count ? `${props.idPrefix}-${active}` : undefined}
       tabIndex={props.tabIndex ?? 0}
+      data-entry={props.entry || undefined}
       onFocus={props.onFocus}
       onScroll={onScroll}
       onKeyDown={onKeyDown}

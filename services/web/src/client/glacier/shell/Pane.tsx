@@ -18,6 +18,8 @@ export interface PaneProps {
   words: ShellWords
   mode: PaneMode
   mac: boolean
+  /// There is room to dock it beside the page (not below 1100 px).
+  canDock: boolean
   /// The orchestrator's row while it has something to say.
   urgent: Entity<'agent'> | null
   /// The pane's thread and composer.
@@ -44,7 +46,7 @@ export function Pane(props: PaneProps): ReactNode {
   const head = mode === 'takeover' ? null : (
     <header className="g-head g-pane-head" data-drag>
       <h2>{words.orchestrator}</h2>
-      {mode === 'overlay' && (
+      {mode === 'overlay' && props.canDock && (
         <Tooltip name={words.dockPane}>
           <IconButton icon="panel-right" label={words.dockPane} onClick={props.onDock} data-nodrag />
         </Tooltip>
