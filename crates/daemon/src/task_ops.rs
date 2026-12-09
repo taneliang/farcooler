@@ -260,6 +260,12 @@ fn announce(watcher: &Watcher, task: &Task, actor: Actor) {
     watcher.announce_task_changed(task, None, actor);
 }
 
+/// As `announce`, naming the parts of the task that moved (ov-1766), so a
+/// ticket page re-reads its brief, its status or its notes and not all three.
+fn announce_parts(watcher: &Watcher, task: &Task, actor: Actor, parts: &[pb::TaskPart]) {
+    watcher.announce_task_parts(task, None, actor, parts);
+}
+
 /// Whether a task in this status is off its worktree's open tasks.
 fn is_closed(status: TaskStatus) -> bool {
     matches!(status, TaskStatus::Done | TaskStatus::Cancelled)
@@ -408,13 +414,44 @@ pub fn get(svc: &Service, req: &pb::TaskGetRequest) -> Result<pb::TaskDetail> {
     // Before the notes, so a task that does not exist answers `NotFound`
     // rather than a detail with an empty record in it.
     let task = svc.store.get_task(id)?;
-    let notes = svc.store.notes_for(id, note_kind_from_wire(req.note_kind))?;
+    let kind = note_kind_from_wire(req.note_kind);
+    // The newest `notes_limit`, oldest first as ever, and the cursor for the
+    // rest (ov-1766): a ticket with five hundred notes opens on a page.
+    let (notes, older_notes_before) = match req.notes_limit {
+        None => (svc.store.notes_for(id, kind)?, None),
+        Some(limit) => {
+            let (mut page, more) = svc.store.notes_page(id, None, limit as usize, kind)?;
+            page.reverse();
+            let cursor = page.first().filter(|_| more).map(|oldest| id_bytes(oldest.id));
+            (page, cursor)
+        }
+    };
     let blocks = svc.store.blocks_for(id)?;
     Ok(pb::TaskDetail {
         task: Some(crate::task_starts::pb_one(svc, &task)?),
         notes: notes.iter().map(pb_note).collect(),
         blocks: blocks.iter().map(pb_block).collect(),
+        older_notes_before,
     })
+}
+
+/// A page of notes when the request names no size, and the most one may ask.
+const NOTES_PAGE: u32 = 50;
+const NOTES_PAGE_MAX: u32 = 200;
+
+/// `task.notes`: up to `limit` notes older than `before`, newest first.
+pub fn notes(svc: &Service, req: &pb::TaskNotesRequest) -> Result<pb::TaskNotesPage> {
+    let id = required_id(&req.task_id)?;
+    svc.store.get_task(id)?;
+    let before = req
+        .before
+        .as_ref()
+        .map(|raw| crate::wire::parse_id(raw).ok_or(DomainError::InvalidArgument { what: "before" }))
+        .transpose()?;
+    let limit = if req.limit == 0 || req.limit > NOTES_PAGE_MAX { NOTES_PAGE } else { req.limit };
+    let (page, more) = svc.store.notes_page(id, before, limit as usize, note_kind_from_wire(req.note_kind))?;
+    let next_before = page.last().filter(|_| more).map(|oldest| id_bytes(oldest.id));
+    Ok(pb::TaskNotesPage { notes: page.iter().map(pb_note).collect(), next_before })
 }
 
 /// `task.get_by_key`: the task, or tasks, a typed key names.
@@ -543,7 +580,7 @@ pub fn update(svc: &Service, watcher: &Watcher, req: &pb::TaskUpdate) -> Result<
     crate::workflow_drafts::refuse_on_card(svc, id, None, &serde_json::Value::Null, None)?;
     let before = svc.store.get_task(id)?;
     let task = svc.store.update_task(id, req.expected_version, &update)?;
-    announce(watcher, &task, actor);
+    announce_parts(watcher, &task, actor, &[pb::TaskPart::Brief]);
     if before.acceptance != task.acceptance {
         watcher.engine_acceptance_changed(&task);
     }
@@ -578,7 +615,8 @@ pub fn set_status(svc: &Service, watcher: &Watcher, req: &pb::TaskSetStatus) -> 
         status_from_wire(req.status).ok_or(DomainError::InvalidArgument { what: "status" })?;
     let before = svc.store.get_task(id)?.status;
     let task = svc.store.set_task_status(id, status, actor)?;
-    announce(watcher, &task, actor);
+    // A move writes its STATUS_CHANGE note in the same transaction.
+    announce_parts(watcher, &task, actor, &[pb::TaskPart::Status, pb::TaskPart::Notes]);
     // Into or out of Done or Cancelled: on its worktree's open tasks, or off.
     if is_closed(before) != is_closed(task.status)
         && let Some(lane) = task.worktree_id
@@ -683,7 +721,7 @@ pub fn note_from(svc: &Service, watcher: &Watcher, req: &pb::TaskNoteAppend, sea
     // and read after the append, so a `QUESTION` that moved nothing and one
     // that will be answered later look the same to a watcher.
     let task = svc.store.get_task(id)?;
-    announce(watcher, &task, actor);
+    announce_parts(watcher, &task, actor, &[pb::TaskPart::Notes]);
     // A question or its answer on a task waiting on one moves the item
     // though the status does not: an answer only appends a note.
     if task.status == TaskStatus::NeedsDecision && matches!(kind, NoteKind::Question | NoteKind::Answer) {

@@ -4147,6 +4147,20 @@ impl Watcher {
         from_workspace: Option<Uuid>,
         actor: farcooler_store::models::Actor,
     ) {
+        self.announce_task_parts(task, from_workspace, actor, &[]);
+    }
+
+    /// As `announce_task_changed`, naming which of the task's parts moved
+    /// (ov-1766), for a client that reads its brief, status and notes
+    /// separately. A write that cannot say calls the one above, which names
+    /// none and so tells a client to re-read everything.
+    pub fn announce_task_parts(
+        &self,
+        task: &farcooler_store::models::Task,
+        from_workspace: Option<Uuid>,
+        actor: farcooler_store::models::Actor,
+        parts: &[farcooler_protocol::v1::TaskPart],
+    ) {
         // Where each board stands once this change is in it. Unsaid only if
         // the store can't be read, which a client takes as "may be behind".
         let revision = |workspace| self.service.store.board_revision(workspace).ok();
@@ -4160,6 +4174,7 @@ impl Watcher {
             (task.workspace_id, revision(task.workspace_id)),
             from_workspace.map(|id| (id, revision(id))),
             actor,
+            parts,
         ));
     }
 

@@ -331,7 +331,7 @@ async fn ov1486_an_agents_or_the_orchestrators_answer_decides_no_draft() {
 /// The draft's card, read as the web reads it: `task.get`, through dispatch.
 async fn detail(rpc: &RpcFactory, card: Uuid) -> pb::TaskDetail {
     let answer = rpc.handle(pb::Request { method: "task.get".into(), payload: Some(request::Payload::TaskGet(
-        pb::TaskGetRequest { task_id: crate::wire::id_bytes(card), note_kind: 0 })), ..Default::default() }).await;
+        pb::TaskGetRequest { task_id: crate::wire::id_bytes(card), note_kind: 0, notes_limit: None })), ..Default::default() }).await;
     let Some(response::Outcome::Result(pb::Result { value: Some(pb::result::Value::TaskDetail(detail)), .. })) = answer.outcome
     else { panic!("task.get: {:?}", answer.outcome) };
     detail
@@ -484,5 +484,5 @@ fn drafted(card: Uuid, id: &str) -> pb::TaskDetail {
         id: crate::wire::id_bytes(Uuid::now_v7()), task_id: crate::wire::id_bytes(card), kind: pb::TaskNoteKind::Question as i32,
         actor: "manager".into(), body: question,
         extra_json: serde_json::json!({ "workflow_draft": { "id": id }, "options": [approve, "decline"] }).to_string(),
-        ..Default::default() }] }
+        ..Default::default() }], older_notes_before: None }
 }

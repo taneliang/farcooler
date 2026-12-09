@@ -264,6 +264,8 @@ message Request {
     // `agent.file` (ov-1509), behind `agent_files`. 661-669 are held by
     // `reserved` below.
     AgentFileRequest agent_file = 660;
+    // `task.notes` (ov-1766), behind `tasks`: a page of one task's notes.
+    TaskNotesRequest task_notes = 690;
     // People and their reps (ov-494), behind `representatives`. 463-469 are
     // held by `reserved` below. `member.list` takes no payload.
     MemberSet member_set = 460;
@@ -556,6 +558,8 @@ message Result {
     // `agent.file` (ov-1509), behind `agent_files`: a piece of one sent file,
     // in the shape of an image's piece. `mime_type` is by its extension.
     AgentImage agent_file = 660;
+    // `task.notes` (ov-1766): a page of a task's notes, newest first.
+    TaskNotesPage task_notes_page = 690;
     // `member.list`, `member.set` and `member.remove` (ov-494), behind
     // `representatives`: everyone on the runner. `rep.start`: the rep.
     MemberList member_list = 460;
@@ -2832,6 +2836,25 @@ message TaskChanged {
   optional uint64 board_revision = 6;
   // The same for `from_workspace_id`'s board, when that is set.
   optional uint64 from_board_revision = 7;
+  // What of the task moved (ov-1766), so a client that holds the task's
+  // brief, its status and its notes separately re-reads only the part that
+  // changed. Empty means the runner did not say, and a client re-reads all of
+  // it, as it did before this field: the older runner's every event, and the
+  // writes that touch the whole card (a create, a move, a start).
+  repeated TaskPart parts = 8;
+}
+
+// A part of a task that `TaskChanged.parts` can name.
+enum TaskPart {
+  TASK_PART_UNSPECIFIED = 0;
+  // Title, intent, acceptance, constraints, labels, worktree: what
+  // `task.update` writes.
+  TASK_PART_BRIEF = 1;
+  // The status, and what is derived from it.
+  TASK_PART_STATUS = 2;
+  // The record: a note was appended. A move appends one too, so a status move
+  // names both.
+  TASK_PART_NOTES = 3;
 }
 
 // Where a base came from, because a guessed one silently produces a wrong diff
@@ -3892,8 +3915,33 @@ message TaskBlockList { repeated TaskBlock items = 1; }
 // the half that says why the row reads as it does.
 message TaskDetail {
   Task task = 1;
+  // Oldest first. With `TaskGetRequest.notes_limit` set, only the newest
+  // that many.
   repeated TaskNote notes = 2;
   repeated TaskBlock blocks = 3;
+  // Set when `notes_limit` cut the record short: the oldest note in `notes`,
+  // which is `TaskNotesRequest.before` for the page behind it (ov-1766).
+  optional bytes older_notes_before = 4;
+}
+
+// A page of a task's notes (ov-1766), for a ticket page that reads its
+// Activity like a thread: the newest first, and older ones on demand.
+message TaskNotesRequest {
+  bytes task_id = 1;
+  // The page behind this note: the notes older than it. Absent asks for the
+  // newest. A note that is not this task's is refused as `invalid-argument`.
+  optional bytes before = 2;
+  // At most this many; zero, or more than the runner's cap of 200, is 50.
+  uint32 limit = 3;
+  // UNSPECIFIED means every kind, as on `task.get`.
+  TaskNoteKind note_kind = 4;
+}
+
+message TaskNotesPage {
+  // Newest first, so the first is the one nearest the cursor's page.
+  repeated TaskNote notes = 1;
+  // Set when older notes remain: the last note here, to send as `before`.
+  optional bytes next_before = 2;
 }
 
 message TaskListRequest {
@@ -3958,6 +4006,10 @@ message TaskGetRequest {
   // DECISION alone answers "why is it like this" without a wall of progress
   // chatter.
   TaskNoteKind note_kind = 2;
+  // Send only the newest this many notes (ov-1766), and name the cursor for
+  // the rest in `TaskDetail.older_notes_before`. Absent is every note. A
+  // runner that does not know the field drops it and sends them all.
+  optional uint32 notes_limit = 3;
 }
 
 // Resolve the key a person types -- `fc-42` -- to the task it names.

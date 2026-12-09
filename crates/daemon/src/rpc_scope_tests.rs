@@ -110,7 +110,7 @@ fn tiling_is_control_not_admin() {
 /// comments say they are, which no set comparison can see.
 #[test]
 fn the_board_reads_are_read_and_its_writes_are_control() {
-    for method in ["task.list", "task.get", "task.get_by_key", "task.search"] {
+    for method in ["task.list", "task.get", "task.get_by_key", "task.search", "task.notes"] {
         assert_eq!(required_scope(method), Some(Scope::Read), "{method}");
     }
     for method in

@@ -251,6 +251,11 @@ fn workspace_additions_take_fresh_tags() {
         ("TaskListRequest", "workspace_id", 4),
         ("TaskChanged", "workspace_id", 4),
         ("TaskChanged", "from_workspace_id", 5),
+        ("TaskChanged", "parts", 6),
+        ("TaskDetail", "older_notes_before", 4),
+        ("TaskGetRequest", "notes_limit", 3),
+        ("Request", "task_notes", 690),
+        ("Result", "task_notes_page", 690),
     ] {
         assert_eq!(number(m, f), n, "{m}.{f} moved off tag {n}");
     }

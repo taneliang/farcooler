@@ -1116,6 +1116,7 @@ pub mod method {
         TaskNote = "task.note" => TASKS,
         TaskBlock = "task.block" => TASKS,
         TaskSearch = "task.search" => TASKS,
+        TaskNotes = "task.notes" => TASKS,
         WorkspaceList = "workspace.list" => WORKSTREAMS,
         WorkspaceCreate = "workspace.create" => WORKSTREAMS,
         WorkspaceRename = "workspace.rename" => WORKSTREAMS,

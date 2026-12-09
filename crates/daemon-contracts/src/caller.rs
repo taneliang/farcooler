@@ -109,6 +109,7 @@ pub fn rep_may(req: &Request) -> bool {
                 | M::TaskGet
                 | M::TaskGetByKey
                 | M::TaskSearch
+                | M::TaskNotes
                 | M::PlanGet
                 | M::PlanEvents
                 | M::WorkspaceList

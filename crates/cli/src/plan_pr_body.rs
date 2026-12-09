@@ -218,7 +218,7 @@ fn workers(plan: &pb::Plan, line: &pb::TicketLine) -> Vec<section::Worker> {
 async fn detail<L: DispatchLink>(link: &mut L, task: &bytes::Bytes) -> Result<pb::TaskDetail, Failed> {
     let mut r = with(
         req_for("task.get", crate::uuid_of(task)),
-        request::Payload::TaskGet(pb::TaskGetRequest { task_id: task.clone(), note_kind: 0 }),
+        request::Payload::TaskGet(pb::TaskGetRequest { task_id: task.clone(), note_kind: 0, notes_limit: None }),
     );
     r.required_capabilities.push(capability::TASKS.to_string());
     let answer = link.call(r).await.map_err(|e| refused_here(e, "That card couldn't be read."))?;

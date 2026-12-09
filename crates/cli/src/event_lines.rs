@@ -72,6 +72,9 @@ pub(crate) fn task_event_json(t: &farcooler_protocol::v1::TaskChanged) -> serde_
         // same way.
         "workspace": crate::workspaces_json::workspace_of(t.workspace_id.as_deref()),
         "from_workspace": crate::workspaces_json::workspace_of(t.from_workspace_id.as_deref()),
+        // `brief`, `status`, `notes`; empty when the runner did not say, and
+        // a client then re-reads all of the task (ov-1766).
+        "parts": farcooler_client::event_json::task_parts(&t.parts),
     })
 }
 

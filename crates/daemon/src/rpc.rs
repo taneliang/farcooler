@@ -522,7 +522,7 @@ fn scope_of(method: Method) -> Scope {
         // work, not the work: no path, no diff, no terminal byte — the same
         // ground `changes.inbox` stands on, and a read-scoped phone has to be
         // able to see what the fleet is doing to be worth carrying.
-        Method::TaskList | Method::TaskGet | Method::TaskGetByKey | Method::TaskSearch => Scope::Read,
+        Method::TaskList | Method::TaskGet | Method::TaskGetByKey | Method::TaskSearch | Method::TaskNotes => Scope::Read,
         // The board writes, at the scope `worktree.create` and
         // `terminal.create` already sit at: a write that touches no git data
         // and reveals no path.
@@ -1993,7 +1993,7 @@ impl Rpc {
             // data rather than at review.
             //
             // The arms live in `rpc_board`; every route is named here.
-            "task.list" | "task.get" | "task.get_by_key" | "task.search" | "task.update"
+            "task.list" | "task.get" | "task.get_by_key" | "task.search" | "task.notes" | "task.update"
             | "task.set_status" | "task.reorder" | "task.block" | "task.set_wait" | "task.set_line"
             | "task.worker" | "workspace.mark_read" => crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane, self.stepped.get()), req).await,
             "task.create" => task_create::dispatch(svc, &self.watcher, req).await,

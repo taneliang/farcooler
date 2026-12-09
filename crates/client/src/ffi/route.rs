@@ -191,6 +191,7 @@ pub(super) fn route(method: Method) -> Option<&'static str> {
         // `workspace.list` is read inside `worktree.create`.
         Method::TaskGetByKey
         | Method::TaskSearch
+        | Method::TaskNotes
         | Method::WorkspaceList
         | Method::WorkspaceCreate
         | Method::WorkspaceRename

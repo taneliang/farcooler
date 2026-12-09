@@ -33,6 +33,7 @@ fn card(labels: &[&str], notes: Vec<pb::TaskNote>) -> pb::TaskDetail {
         }),
         notes,
         blocks: vec![],
+        older_notes_before: None,
     }
 }
 

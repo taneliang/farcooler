@@ -14,6 +14,23 @@ use serde_json::{Value, json};
 
 use crate::session::{some_uuid, uuid_of};
 
+/// The names of the parts a `task_changed` says moved (ov-1766): `brief`,
+/// `status`, `notes`. Empty when the runner named none, which a reader takes
+/// as every part. A part this build does not know is dropped, so an older
+/// reader never sees a word it cannot act on.
+pub fn task_parts(parts: &[i32]) -> Vec<&'static str> {
+    use farcooler_protocol::v1::TaskPart;
+    parts
+        .iter()
+        .filter_map(|part| match TaskPart::try_from(*part).ok()? {
+            TaskPart::Brief => Some("brief"),
+            TaskPart::Status => Some("status"),
+            TaskPart::Notes => Some("notes"),
+            TaskPart::Unspecified => None,
+        })
+        .collect()
+}
+
 /// `event` as `{kind, …ids}`, or `None` for one this build can't read: no
 /// payload at all, which is an arm added since it was built.
 pub fn event_json(event: &Event) -> Option<Value> {
@@ -44,6 +61,9 @@ pub fn event_json(event: &Event) -> Option<Value> {
             "workspace": some_uuid(t.workspace_id.as_deref()).map(|id| id.to_string()),
             "fromWorkspace": some_uuid(t.from_workspace_id.as_deref()).map(|id| id.to_string()),
             "actor": t.actor,
+            // Which of the task moved, so a ticket page re-reads only that
+            // part; empty is "all of it" (ov-1766).
+            "parts": task_parts(&t.parts),
         }),
         Payload::EventsMissed(_) => json!({ "kind": "events_missed" }),
         Payload::NeedsYouChanged(_) => json!({ "kind": "needs_you_changed" }),
@@ -83,12 +103,13 @@ mod tests {
             actor: "user".into(),
             workspace_id: Some(bytes(board)),
             from_workspace_id: Some(bytes(left)),
+            parts: vec![],
             ..Default::default()
         }));
         assert_eq!(
             json,
             json!({ "kind": "task_changed", "task": task.to_string(), "repository": repository.to_string(),
-                    "workspace": board.to_string(), "fromWorkspace": left.to_string(), "actor": "user" })
+                    "workspace": board.to_string(), "fromWorkspace": left.to_string(), "actor": "user", "parts": [] })
         );
     }
 
@@ -97,6 +118,19 @@ mod tests {
         let json = of(Payload::TaskChanged(TaskChanged::default()));
         assert_eq!(json["workspace"], Value::Null);
         assert_eq!(json["fromWorkspace"], Value::Null);
+    }
+
+    /// ov-1766: the parts a write named come out as words, and none named is
+    /// an empty list, which a reader takes as every part.
+    #[test]
+    fn a_task_change_names_the_parts_that_moved() {
+        use farcooler_protocol::v1::TaskPart;
+        let json = of(Payload::TaskChanged(TaskChanged {
+            parts: vec![TaskPart::Status as i32, TaskPart::Notes as i32, 99],
+            ..Default::default()
+        }));
+        assert_eq!(json["parts"], json!(["status", "notes"]));
+        assert_eq!(of(Payload::TaskChanged(TaskChanged::default()))["parts"], json!([]));
     }
 
     #[test]

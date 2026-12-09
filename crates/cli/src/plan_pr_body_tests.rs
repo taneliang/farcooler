@@ -63,6 +63,7 @@ fn detail() -> pb::TaskDetail {
         }),
         notes: vec![replaced, first, second, captures, chatter],
         blocks: vec![],
+        older_notes_before: None,
     }
 }
 
@@ -71,6 +72,7 @@ fn bare_detail() -> pb::TaskDetail {
         task: Some(pb::Task { id: id_bytes(CARD), key: "ov-12".into(), title: "Fix the thing".into(), ..Default::default() }),
         notes: vec![note(1, pb::TaskNoteKind::Created, "created")],
         blocks: vec![],
+        older_notes_before: None,
     }
 }
 

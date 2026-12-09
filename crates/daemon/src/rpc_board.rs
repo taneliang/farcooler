@@ -60,6 +60,13 @@ pub(crate) async fn dispatch(
             Ok(result::Value::TaskNoteHitList(crate::task_ops::search(svc, &p)?))
         }
 
+        "task.notes" => {
+            let Some(request::Payload::TaskNotes(p)) = req.payload else {
+                return Err(DomainError::InvalidArgument { what: "payload" });
+            };
+            Ok(result::Value::TaskNotesPage(crate::task_ops::notes(svc, &p)?))
+        }
+
         "task.update" => {
             let Some(request::Payload::TaskUpdate(p)) = req.payload else {
                 return Err(DomainError::InvalidArgument { what: "payload" });
@@ -200,7 +207,7 @@ mod tests {
             assert!(source.contains(&format!("\"{route}\" => {{")), "no arm for {route}");
             seen += 1;
         }
-        assert_eq!(seen, 13, "the board's routes");
+        assert_eq!(seen, 14, "the board's routes");
     }
 }
 

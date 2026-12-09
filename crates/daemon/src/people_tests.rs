@@ -326,7 +326,7 @@ fn a_rep_may_call_only_what_is_listed() {
     let mut listed = vec![
         "host.get", "host.health", "daemon.version", "repository.list", "worktree.list", "branch.list",
         "terminal.list", "layout.list", "theme.list", "changes.inbox", "stack.get", "needs_you.list",
-        "report.get", "usage.report", "usage.task", "task.list", "task.get", "task.get_by_key", "task.search",
+        "report.get", "usage.report", "usage.task", "task.list", "task.get", "task.get_by_key", "task.search", "task.notes",
         "plan.get", "plan.events", "workspace.list", "client.list",
         "member.list", "message.send", "worktree.grep", "workspace.charter", "workspace.check_in_show",
     ];

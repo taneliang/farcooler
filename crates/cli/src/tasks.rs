@@ -1532,6 +1532,7 @@ async fn detail_of(
             request::Payload::TaskGet(pb::TaskGetRequest {
                 task_id: id_bytes(task),
                 note_kind: notes.map(pb_note_kind).unwrap_or_default(),
+                notes_limit: None,
             }),
         ))
         .await
@@ -2429,7 +2430,7 @@ pub(crate) fn dispatched_output(key: &str, done: &Dispatched, json: bool) -> Str
 fn task_get_request(task: Uuid) -> pb::Request {
     with(
         req_for("task.get", task),
-        request::Payload::TaskGet(pb::TaskGetRequest { task_id: id_bytes(task), note_kind: 0 }),
+        request::Payload::TaskGet(pb::TaskGetRequest { task_id: id_bytes(task), note_kind: 0, notes_limit: None }),
     )
 }
 
@@ -2817,7 +2818,7 @@ mod tests {
             note(NoteKind::Progress, "building the store layer", ""),
             note(NoteKind::Finding, "the trigger refuses an update", ""),
         ];
-        pb::TaskDetail { task: Some(task), notes, blocks: Vec::new() }
+        pb::TaskDetail { task: Some(task), notes, blocks: Vec::new(), older_notes_before: None }
     }
 
     /// A block nobody explained still prints as a finished line.
@@ -3470,6 +3471,7 @@ mod tests {
                             task: Some(fc_2()),
                             notes: Vec::new(),
                             blocks: self.blocks.clone(),
+                            older_notes_before: None,
                         }),
                         None => return Err(ClientError::Daemon {
                             code: pb::ErrorCode::NotFound as i32,

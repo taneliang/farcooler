@@ -1186,6 +1186,7 @@ impl Session {
         let payload = request::Payload::TaskGet(farcooler_protocol::v1::TaskGetRequest {
             task_id: bytes::Bytes::copy_from_slice(task.as_bytes()),
             note_kind: 0,
+            notes_limit: None,
         });
         match self.value("task.get", Some(task), Some(payload)).await? {
             result::Value::TaskDetail(d) => Ok(d),

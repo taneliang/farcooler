@@ -3030,6 +3030,7 @@ async fn task_detail(
     req.payload = Some(request::Payload::TaskGet(farcooler_protocol::v1::TaskGetRequest {
         task_id,
         note_kind: 0,
+        notes_limit: None,
     }));
     let result = client.call(req).await.expect("task.get");
     let Some(result::Value::TaskDetail(detail)) = result.value else { panic!("wrong result") };
@@ -3603,6 +3604,7 @@ async fn a_refusal_names_which_argument_it_refused() {
     missing.payload = Some(request::Payload::TaskGet(farcooler_protocol::v1::TaskGetRequest {
         task_id: bytes::Bytes::copy_from_slice(uuid::Uuid::now_v7().as_bytes()),
         note_kind: 0,
+        notes_limit: None,
     }));
     match client.call(missing).await {
         Err(ClientError::Daemon { code, what, .. }) => {
@@ -4757,4 +4759,112 @@ async fn every_terminal_input_route_claims_the_vacant_lease() {
         first.call(access(Action::Release, owner.generation)).await.unwrap();
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// ov-1766: a ticket with five hundred notes opens on its newest page, under
+/// 32 KB; `task.notes` pages the rest, newest first, without skipping or
+/// repeating one; and `task_changed` says which part moved.
+#[tokio::test]
+async fn a_ticket_with_five_hundred_notes_opens_on_a_page_and_pages_back() {
+    use prost::Message;
+    use farcooler_protocol::v1::{TaskNoteAppend, TaskNoteKind, TaskNotesRequest, TaskPart};
+    let h = start(Scope::HostAdmin).await;
+    let mut client = connect(&h).await;
+    let (_dir, repository, _prefix) = board_repository(&mut client).await;
+    let task = create_task(&mut client, repository, "a long-lived ticket").await;
+    let mut events = h.watcher.subscribe();
+
+    for n in 0..500 {
+        if n == 1 {
+            // Every append says `notes` and only `notes`.
+            let said = next_task_changed(&mut events, &task.id).await;
+            assert_eq!(said.parts, vec![TaskPart::Notes as i32]);
+        }
+        let mut note = request("task.note");
+        note.payload = Some(request::Payload::TaskNoteAppend(TaskNoteAppend {
+            task_id: task.id.clone(),
+            kind: TaskNoteKind::Progress as i32,
+            body: format!("note {n:03}: {}", "x".repeat(300)),
+            ..Default::default()
+        }));
+        client.call(note).await.expect("task.note");
+    }
+    let mut events = h.watcher.subscribe();
+
+    // Opening: the task and its newest page, not the whole record.
+    let mut get = request("task.get");
+    get.payload = Some(request::Payload::TaskGet(farcooler_protocol::v1::TaskGetRequest {
+        task_id: task.id.clone(),
+        note_kind: 0,
+        notes_limit: Some(20),
+    }));
+    let result = client.call(get).await.expect("task.get");
+    let Some(result::Value::TaskDetail(opened)) = result.value else { panic!("wrong result") };
+    assert!(opened.encoded_len() < 32 * 1024, "{} bytes", opened.encoded_len());
+    assert_eq!(opened.notes.len(), 20);
+    assert!(opened.notes[19].body.starts_with("note 499"), "oldest first, ending on the newest");
+    assert_eq!(opened.older_notes_before.as_deref(), Some(&opened.notes[0].id[..]));
+
+    async fn page(
+        client: &mut Client<tokio::net::unix::OwnedReadHalf, tokio::net::unix::OwnedWriteHalf>,
+        task: &bytes::Bytes,
+        before: Option<bytes::Bytes>,
+        limit: u32,
+    ) -> farcooler_protocol::v1::TaskNotesPage {
+        let mut req = request("task.notes");
+        req.payload = Some(request::Payload::TaskNotes(TaskNotesRequest {
+            task_id: task.clone(),
+            before,
+            limit,
+            note_kind: 0,
+        }));
+        let result = client.call(req).await.expect("task.notes");
+        let Some(result::Value::TaskNotesPage(page)) = result.value else { panic!("wrong result") };
+        page
+    }
+
+    // Paged to the end: 500 notes and the CREATED entry, newest first, once each.
+    let mut seen = Vec::new();
+    let mut cursor = None;
+    loop {
+        let got = page(&mut client, &task.id, cursor.clone(), 64).await;
+        assert!(got.notes.len() <= 64);
+        seen.extend(got.notes.iter().map(|n| n.body.clone()));
+        match got.next_before {
+            Some(next) => {
+                assert_eq!(&next[..], &got.notes.last().unwrap().id[..], "the cursor is the oldest here");
+                cursor = Some(next);
+            }
+            None => break,
+        }
+    }
+    assert_eq!(seen.len(), 501, "{}", seen.len());
+    assert!(seen[0].starts_with("note 499"), "newest first: {}", &seen[0][..12]);
+    assert!(seen[499].starts_with("note 000"));
+    let mut unique = seen.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 501);
+
+    // A cursor that is not this task's notes is refused, not read as the newest page.
+    let mut bad = request("task.notes");
+    bad.payload = Some(request::Payload::TaskNotes(TaskNotesRequest {
+        task_id: task.id.clone(),
+        before: Some(bytes::Bytes::copy_from_slice(uuid::Uuid::now_v7().as_bytes())),
+        limit: 5,
+        note_kind: 0,
+    }));
+    assert_eq!(refusal(client.call(bad).await).0, "before");
+
+    // A brief edit says `brief`, and only that.
+    let mut events = h.watcher.subscribe();
+    let mut update = request("task.update");
+    update.payload = Some(request::Payload::TaskUpdate(farcooler_protocol::v1::TaskUpdate {
+        task_id: task.id.clone(),
+        expected_version: task.resource_version,
+        title: "a retitled ticket".into(),
+        ..Default::default()
+    }));
+    client.call(update).await.expect("task.update");
+    assert_eq!(next_task_changed(&mut events, &task.id).await.parts, vec![TaskPart::Brief as i32]);
 }

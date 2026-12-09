@@ -801,6 +801,54 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_err)
     }
 
+    /// Up to `limit` of a task's notes older than `before`, newest first, and
+    /// whether older ones remain (ov-1766).
+    ///
+    /// The cursor is a note, not an offset: a note appended between two reads
+    /// moves every offset and no cursor. "Older" is the order `notes_for`
+    /// reads in, `(at, rowid)`, so two reads of one record agree. A `before`
+    /// that is not one of this task's notes (or not one that matches `kind`)
+    /// is `InvalidArgument`, because a cursor that names nothing would
+    /// otherwise answer the newest page again and loop the reader.
+    pub fn notes_page(
+        &self,
+        task: Uuid,
+        before: Option<Uuid>,
+        limit: usize,
+        kind: Option<NoteKind>,
+    ) -> Result<(Vec<TaskNote>, bool)> {
+        let conn = self.conn();
+        let (at, rowid): (i64, i64) = match before {
+            None => (i64::MAX, i64::MAX),
+            Some(note) => conn
+                .query_row(
+                    "SELECT at, rowid FROM task_notes WHERE id = ?1 AND task_id = ?2",
+                    params![uuid_blob(note), uuid_blob(task)],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(map_err)?
+                .ok_or(DomainError::InvalidArgument { what: "before" })?,
+        };
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {NOTE_COLUMNS} FROM task_notes
+                  WHERE task_id = ?1 AND (?2 IS NULL OR kind = ?2) AND (at, rowid) < (?3, ?4)
+                  ORDER BY at DESC, rowid DESC LIMIT ?5"
+            ))
+            .map_err(map_err)?;
+        let rows = stmt
+            .query_map(
+                params![uuid_blob(task), kind.map(NoteKind::as_str), at, rowid, limit as i64 + 1],
+                row_to_task_note,
+            )
+            .map_err(map_err)?;
+        let mut notes = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_err)?;
+        let more = notes.len() > limit;
+        notes.truncate(limit);
+        Ok((notes, more))
+    }
+
     // ---- blocking ----
 
     /// Record that `task` cannot proceed until `blocked_by` does, and why.
