@@ -31,8 +31,11 @@ export interface SidebarProps {
   words: ShellWords
   mode: Exclude<SidebarMode, 'none'>
   route: Route
-  /// The screen showing: `route.screen`, as the window shows it.
-  screen: Screen
+  /// The screen showing: `route.screen`, as the window shows it. Null on a
+  /// first run, when the orchestrator has the panel and nothing is current.
+  screen: Screen | null
+  /// A first run says no count: nothing has happened yet.
+  firstRun: boolean
   workspace: string
   runner: { label: string; detail: string }
   mac: boolean
@@ -60,7 +63,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const root = useRef<HTMLElement>(null)
   const listbox = useRef<HTMLDivElement | null>(null)
   /// Which stop holds the tab stop: the one focused last.
-  const [stop, setStop] = useState('screen:' + props.screen)
+  const [stop, setStop] = useState('screen:' + (props.screen ?? 'board'))
   const stops = (): HTMLElement[] => [...root.current!.querySelectorAll<HTMLElement>('[data-stop], .g-sb-list .v-list')]
   const move = (from: HTMLElement, step: -1 | 1): void => {
     const all = stops()
@@ -134,7 +137,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
         <Tooltip name={words.search} keys={chord(mac, 'k')}>
           <SidebarItem {...stopProps('search')} icon="search" label={words.search} collapsed={rail} titled={false} onClick={props.onSearch} />
         </Tooltip>
-        {SCREEN_ORDER.map(screen => item(screen, screen === 'needs' ? needs : undefined))}
+        {SCREEN_ORDER.map(screen => item(screen, screen === 'needs' && !props.firstRun ? needs : undefined))}
       </div>
       <div className="g-sb-agents">
         <h2 className="g-sb-heading"><span>{words.agents}</span></h2>

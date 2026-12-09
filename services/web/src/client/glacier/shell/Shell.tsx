@@ -237,7 +237,7 @@ export function Shell(props: ShellProps): ReactNode {
   const desktop = props.desktop ? props.desktop.platform : undefined
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
-      words={words} mode={over ? 'full' : side} route={route} screen={screen} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
+      words={words} mode={over ? 'full' : side} route={route} screen={props.firstRun ? null : screen} firstRun={props.firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
       runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'}
       onGo={go} onSearch={() => setPalette('all')} onSwitch={() => setPalette('workspaces')} onSettings={props.onSettings}
       onToggle={toggleSidebar} onOpenAgent={openAgent}

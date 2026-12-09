@@ -193,6 +193,8 @@ await test('first run: the orchestrator takes over the panel, with no head, and 
   assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
   assert.equal(await page.locator('.g-page').isHidden(), true)
   assert.equal(await page.locator('.g-pane-head').count(), 0)
+  assert.equal(await page.locator('.g-sidebar [aria-current]').count(), 0, 'nothing is current, and no count')
+  assert.equal(await page.locator('.ui-sidebar-count').count(), 0)
   const pane = await box(page, '.g-pane')
   assert.equal(pane.w, 1280 - 232 - 8)
   // The thread keeps its measure, centred.

@@ -17,12 +17,13 @@ All the code is in `glacier/`. Each directory there is one layer. A module may i
 | `route/` | URL state: `parseRoute` and `routeUrl` | — | — | — |
 | `components/` | Presentational pieces that know nothing of the store. `VirtualList` and `Extent` | — | — | react |
 | `screens/` | One component per screen or pane. They read through selectors, write through actions, and draw with components | select, components, route | store, protocol, sync | react |
+| `shell/` | The frame (ov-1742): sidebar, panel, the pane's four modes, the phone's tab bar, the keyboard map, the palette's commands, navigation, focus regions and the Electron hooks. It hosts the screens | select, components, route | store, protocol, sync | react |
 | `app.tsx` | `mountGlacier`: makes the store, sync and actions for a transport, and renders screens in `GlacierContext` | everything | everything | react, react-dom |
 
 Two more rules:
 
 - The rest of the client may import only `glacier/app.tsx`.
-- Nothing in `glacier/` imports the rest of the client. Anything it needs from there is moved into a layer.
+- Nothing in `glacier/` imports the rest of the client, with one exception: the `shell`, `screens` and `app` layers draw with the design system, `src/client/ui` (ov-1741), which holds no state and imports nothing else of the client. Anything else it needs from there is moved into a layer.
 
 A screen never calls the runner. It never reads `Store` except through a selector. It gets `sync` and `actions` from `useGlacier()`, so it names their types and never imports their code.
 
@@ -35,7 +36,7 @@ Ruling R-112 holds here as in the rest of the client, and `scripts/shared-core-l
 - A screen's title and list label are props, in the core's words.
 - A refused write is stored as `{ action, error }`. The core words the toast.
 
-ov-1742 adds these projections to `crates/client`. Until then, the budget check's fixture stands in for the core (`test/browser/budget-fixture.mjs`, `groups()` and `tickets()`).
+The projections still have to be added to `crates/client`. Until then the budget check's fixture (`test/browser/budget-fixture.mjs`, `groups()` and `tickets()`) and the frame check's harness (`test/browser/frame-harness.tsx`: tickets, groups, agents and the frame's `ShellWords`) stand in for the core. The frame draws no word of its own: `ShellWords` (`shell/words.ts`) is every label, tooltip heading and palette group it shows, and the agent entity carries the core's own flags (`orchestrator`, `urgent`, `shell`) so the client never compares a status word.
 
 ## One rendering model
 
@@ -46,7 +47,7 @@ Every new screen is a React function component.
 - So when the runner changes one ticket, the store replaces that ticket's object and keeps every other one. One row renders. The list doesn't render, and neither do the other screens.
 - Every list of rows (Board, Needs you, Plan, Landings, a thread, a ticket's Activity) is a `VirtualList`. No screen puts an unbounded number of rows into the DOM.
 - No component touches the DOM directly, except `VirtualList` for its own scroll position and measurements.
-- The shell's `ShellStore` is the same `useSyncExternalStore` pattern without the selector step. The shell moves onto this store with ov-1742.
+- The old shell's `ShellStore` is the same `useSyncExternalStore` pattern without the selector step. Glacier's frame (`shell/`, ov-1742) is built on this store instead; the old one stays until `app.ts` mounts the new one (ov-1760).
 
 ## Where state lives
 
@@ -56,11 +57,28 @@ Every new screen is a React function component.
 | Each topic's sync state: opening, live or resyncing; its cursor; where older history starts | `store.topics` | Screens show loading and "load older" from it. The sync layer resumes from it |
 | What is open: the screen, the workspace, the ticket open on top, the Board's tab (by the core's id) | The URL (`route/route.ts`) | A reload, a link and Back all land on the same thing. The store never copies it |
 | The keyboard's row in each list (the J / K "selection") | `store.ui.active[list]`, as the row's key (the line or row id `keyOf` gives), never its index | It survives the list scrolling the row out of the DOM, a screen switch and back, and the list changing around it: a ticket moving into a group above it, a row added or dropped, history paged in at the top. The list finds the key's index each render (`components/list/active.ts`); if the row has gone, the row now at its place is active. Unit tests and the budget check's keyboard line hold it |
-| The pane's mode: docked, collapsed, overlay, takeover | `store.ui.pane`. The app layer saves it in `localStorage` as a per-viewer convenience (ov-1742 adds that) | ov-1751: "⌘⇧J, remembered" |
+| The pane's mode: docked, collapsed, overlay, takeover | Three fields in `store.ui`: `paneHome` (docked or collapsed, null until chosen), `sheet` (open over the page) and `paneHold` (a screen needs the width). What is drawn is `paneMode(ui, viewport, firstRun)` in `select/layout.ts`, a pure function with the window's width and the first run. `paneHome` and `sidebarFolded` are saved in `localStorage` by `mountGlacierShell`, a per-viewer convenience | ov-1751: "⌘⇧J, remembered". Takeover and the widths follow from the window, so they are never stored |
+| The sidebar's fold, and the full sidebar opened over the page | `store.ui.sidebarFolded` (remembered) and `sidebarOver` | ⌘\\ at 1280 px and up folds it to the rail; below, it opens over the page |
 | Writes the runner refused | `store.ui.refused`, for the one toast | A rollback has to say why |
 | A composer's draft, a menu that is open, a hover | Component state (`useState`) | Nothing else reads it |
 
 Nothing is kept in a module-level variable. The lint fails on a top-level `let` or `var` in `glacier/`. It also fails on a top-level `const` that holds a new object, array, `Map`, `Set` or instance, unless the value is `Object.freeze`d.
+
+## The frame
+
+`shell/Shell.tsx` is the app's frame (ov-1751 §2 and §4), and `mountGlacierShell` in `app.tsx` mounts it. A screen ticket fills `page(route)` and the pane ticket fills `pane(mode)`; neither touches the frame.
+
+| Part | Where | What it does |
+|---|---|---|
+| Widths | `select/layout.ts`, `glacier/shell.css` | A 232 px sidebar from 1280 px; a 72 px rail from 1100 to 1279 and below it down to 681 px; a phone (680 px and under) has no sidebar and a tab bar. The panel is one white surface inset 8 px from the window, holding the page and the pane |
+| The pane's four modes | `paneMode`, `shell/Pane.tsx` | Docked at 456 px from 1100 px; a 48 px rail with the orchestrator's one glyph when folded (⌘⇧J, remembered) or below 1100 px; an overlay sheet (⌘J, a click on the rail) with a dock button, closed by Esc or a click on the page; taking over at first run and on the phone, where the pane is the Home tab |
+| Where you are | `route/route.ts`, `shell/navigator.ts` | The URL. `Navigator` moves with `history.pushState` and tells its readers, so nothing reloads. ⌘[ goes back inside the app, or closes a ticket opened straight onto |
+| The sidebar | `shell/Sidebar.tsx` | The workspace switcher, Search, Needs you (with its count), Board, Plan, Landings; the Agents list, a `VirtualList` over the `agent` entities of the `agents:<workspace>` topic; the runner and Settings. It is one tab stop with the arrows inside it. Under an open ticket it marks the ticket's agent, not Board |
+| The keyboard | `shell/keys.ts`, `shell/focus.ts` | `Keymap.handle` is a pure function of a key press and where it came from (a page, a text field, a terminal). F6 cycles the three regions; ⌘K, ⌘J, ⌘⇧J, ⌘\\, ⌘O, ⌘[, ⌘,; G then I, B, P or L (its clock is the key event's time stamp, so there is no timer); ? shows the map. Bare keys do nothing in a text field or a terminal, and off a Mac a terminal keeps its Ctrl keys. The Alt+Shift layer still works from a terminal |
+| The palette | `shell/commands.ts` | Every screen with its G key, every agent, every workspace, and the window's commands with their keys. ⌘O is the same palette on workspaces only |
+| Electron | `shell/desktop.ts`, `glacier/shell.css` | The sidebar's top strip and every page head drag (`-webkit-app-region`), and what is clickable inside them does not. The frame tells the wrapper where the macOS traffic lights belong (`window.farcoolerDesktop.setTrafficLights`): x = 16 beside the full sidebar and x = 10 on the 72 px rail, which centres their 52 px |
+
+The frame renders on the route, the width, the pane's mode and the palette. A list scrolling, an agent changing or a ticket changing renders none of it; `test/browser/frame-check.mjs` holds that to one row's DOM. It runs in CI's web-tests job beside the budget check.
 
 ## Sync: one subscription layer
 
@@ -139,6 +157,7 @@ A **topic** is what a screen keeps open. **First** is what opening the screen re
 
 | Screen | Topic | First | Then | History | Today | Runner change |
 |---|---|---|---|---|---|---|
+| Sidebar | `agents:<ws>` and `needs` | The agents (terminals) in the core's order, a row each: its words, its glyph, the ticket it works. The Needs you count is the `needs` topic's size | `terminal_changed`, `fleet_changed` or `task_changed` for the workspace; then re-read the list. It is a handful of rows (the terminals), so a read is small | None | Part of the sidebar's terminal list, polled with every page | None since ov-1762 |
 | Needs you | `needs` | `needs_you.list` (32 KB, 56 items) | `needs_you_changed`, which already exists and is debounced to 250 ms; then re-read the list. It is ranked as a whole and small | None | Polled every 5 s on every page, with host health and the inventory: 58 KB per 5 s | None since ov-1762 (the browser hears events) |
 | Board | `board:<ws>` | The summary form of `task.list`: id, key, title, status, since, rank, agent. Under 400 KB for 1,761 tickets, then Done a page at a time | `task_changed` with the board revision; `task.list since=<rev>` | Done and Backlog paged on scroll | `task.list` whole every 5 s: 1.95 MB, which is 23 MB/min | ov-1762, ov-1763 |
 | A ticket | `ticket:<id>` and `thread:<agent terminal>` | The brief; the newest notes; the agent's newest 100 rows (`agent.rows`, already paged) | `task_changed` says brief, status or notes; `agent.rows_follow` (exists) | Notes and rows before a cursor | `task.get`, `terminal.list` and `worktree.list` every 5 s (29 KB), with every note | ov-1762, ov-1766 |
@@ -193,7 +212,7 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 
 | Old | Replaced by | Ticket |
 |---|---|---|
-| `shell/shell.tsx`, `shell/store.ts`, the sidebar, page head and nav from `app.ts` | Glacier's shell on this store | ov-1742 |
+| `shell/shell.tsx`, `shell/store.ts`, the sidebar, page head and nav from `app.ts` | Glacier's frame (`glacier/shell/`, built by ov-1742). `app.ts` still mounts the old shell: ov-1760 swaps it, hosting the screens that are not Glacier's yet in the frame's page | ov-1742, ov-1760 |
 | The orchestrator side pane, `chat*.ts` as the pane, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Thread.tsx` in the pane | ov-1743 |
 | `needs.ts`, `needs-view.ts`, `needs-present.ts`, Needs You's part of `app.ts` (`NEEDS_POLL_MS`, `fleet`, `drawNeeds`) | Needs you | ov-1755 |
 | `board-screen.ts`, `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`screens/Board.tsx`) | ov-1756 |

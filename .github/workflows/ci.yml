@@ -935,6 +935,11 @@ jobs:
       # bundle and no wasm.
       - name: Check the Glacier performance budget in Chrome
         run: node test/browser/budget-check.mjs
+      # Glacier's frame (ov-1742) in Chrome: widths, the pane's four modes,
+      # the keyboard map, the palette, the Electron hooks, and the Agents
+      # list's virtualization. It reads no bundle and no wasm.
+      - name: Check Glacier's frame in Chrome
+        run: node test/browser/frame-check.mjs
 
   # The web client's two bundles, built once (ov-1654). The check jobs below
   # download the canary build: dist/ for the walks that serve it, and the wasm
