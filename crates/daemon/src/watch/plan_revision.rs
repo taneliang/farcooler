@@ -62,7 +62,9 @@ struct Board {
     last_sent: Option<Instant>,
     /// The actor of writes not yet announced: `Some("")` when they differ.
     pending: Option<String>,
-    timer: bool,
+    /// The generation of the timer that will announce the folded writes.
+    timer: Option<u64>,
+    generation: u64,
 }
 
 pub(crate) struct Revisions {
@@ -108,11 +110,12 @@ impl Revisions {
         let wait = b.last_sent.map(|t| EVENT_GAP.saturating_sub(now.saturating_duration_since(t)));
         match wait {
             Some(w) if !w.is_zero() => {
-                if b.timer {
+                if b.timer.is_some() {
                     (Send::Nothing, rev)
                 } else {
-                    b.timer = true;
-                    (Send::After(w), rev)
+                    b.generation += 1;
+                    b.timer = Some(b.generation);
+                    (Send::After(w, b.generation), rev)
                 }
             }
             _ => (Send::Now, rev),
@@ -120,11 +123,15 @@ impl Revisions {
     }
 
     /// Take what to announce: the actor of the writes folded in, and the
-    /// revision they reached.
-    fn take(&self, board: Uuid, now: Instant) -> Option<(String, u64)> {
+    /// revision they reached. `timer` is the generation of the timer asking;
+    /// one that a send since has retired does nothing, so it can't fire early.
+    fn take(&self, board: Uuid, now: Instant, timer: Option<u64>) -> Option<(String, u64)> {
         let mut boards = self.lock();
         let b = boards.get_mut(&board)?;
-        b.timer = false;
+        if timer.is_some() && b.timer != timer {
+            return None;
+        }
+        b.timer = None;
         let actor = b.pending.take()?;
         b.last_sent = Some(now);
         Some((actor, b.revision))
@@ -154,7 +161,7 @@ impl Revisions {
 
 enum Send {
     Now,
-    After(Duration),
+    After(Duration, u64),
     Nothing,
 }
 
@@ -174,12 +181,12 @@ impl Watcher {
         match send {
             Send::Nothing => {}
             Send::Now => self.send_plan_changed(board),
-            Send::After(wait) => match tokio::runtime::Handle::try_current() {
+            Send::After(wait, generation) => match tokio::runtime::Handle::try_current() {
                 Ok(runtime) => {
                     let (events, revisions) = (self.events.clone(), self.plan_revisions.clone());
                     runtime.spawn(async move {
                         tokio::time::sleep(wait).await;
-                        flush(&events, &revisions, board);
+                        flush(&events, &revisions, board, Some(generation));
                     });
                 }
                 // No runtime to wait on: send it now rather than not at all.
@@ -207,7 +214,7 @@ impl Watcher {
     }
 
     fn send_plan_changed(&self, board: Uuid) {
-        flush(&self.events, &self.plan_revisions, board);
+        flush(&self.events, &self.plan_revisions, board, None);
     }
 
     /// A task on `board` moved: the themes' counts and the line change with
@@ -224,8 +231,8 @@ impl Watcher {
     }
 }
 
-fn flush(events: &broadcast::Sender<Event>, revisions: &Revisions, board: Uuid) {
-    if let Some((actor, revision)) = revisions.take(board, Instant::now()) {
+fn flush(events: &broadcast::Sender<Event>, revisions: &Revisions, board: Uuid, timer: Option<u64>) {
+    if let Some((actor, revision)) = revisions.take(board, Instant::now(), timer) {
         let _ = events.send(event_of(board, actor, revision));
     }
 }
@@ -241,16 +248,31 @@ mod tests {
         let r = Revisions::new();
         let (b, t0) = (Uuid::now_v7(), Instant::now());
         assert!(matches!(r.note(b, "manager", Parts::LINE, t0).0, Send::Now));
-        assert_eq!(r.take(b, t0).map(|(_, rev)| rev), Some(r.current(b)));
+        assert_eq!(r.take(b, t0, None).map(|(_, rev)| rev), Some(r.current(b)));
         // Inside the gap: one timer, however many writes.
-        assert!(matches!(r.note(b, "manager", Parts::LINE, at(t0, 10)).0, Send::After(_)));
+        assert!(matches!(r.note(b, "manager", Parts::LINE, at(t0, 10)).0, Send::After(..)));
         assert!(matches!(r.note(b, "runner", Parts::LINE, at(t0, 20)).0, Send::Nothing));
-        let (actor, rev) = r.take(b, at(t0, 250)).expect("one event");
+        let (actor, rev) = r.take(b, at(t0, 250), Some(1)).expect("one event");
         assert_eq!(actor, "", "writers differ");
         assert_eq!(rev, r.current(b));
-        assert!(r.take(b, at(t0, 251)).is_none());
+        assert!(r.take(b, at(t0, 251), Some(1)).is_none());
         // After the gap, the next goes at once.
         assert!(matches!(r.note(b, "runner", Parts::LINE, at(t0, 600)).0, Send::Now));
+    }
+
+    #[test]
+    fn a_retired_timer_does_not_fire_early() {
+        let r = Revisions::new();
+        let (b, t0) = (Uuid::now_v7(), Instant::now());
+        r.note(b, "m", Parts::LINE, t0);
+        r.take(b, t0, None);
+        let Send::After(_, first) = r.note(b, "m", Parts::LINE, at(t0, 10)).0 else { panic!() };
+        // A send at once retires the timer; the next write in the gap arms a new one.
+        assert!(r.take(b, at(t0, 20), None).is_some());
+        let Send::After(_, second) = r.note(b, "m", Parts::LINE, at(t0, 30)).0 else { panic!() };
+        assert_ne!(first, second);
+        assert!(r.take(b, at(t0, 260), Some(first)).is_none(), "the stale timer does nothing");
+        assert!(r.take(b, at(t0, 270), Some(second)).is_some());
     }
 
     #[test]

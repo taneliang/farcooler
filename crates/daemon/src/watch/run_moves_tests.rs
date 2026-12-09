@@ -3,6 +3,7 @@
 use farcooler_workflow::{Command, Definition, Grant, Input, Phase, Progression};
 
 use crate::watch::Watcher;
+use crate::watch::plan_revision::EVENT_GAP;
 
 /// A run that moves while the plan doesn't (ov-1040): the open plans are told to read it again, once per change.
 #[tokio::test]
@@ -73,9 +74,13 @@ async fn a_run_that_moves_announces_the_plan_changed() {
     assert!(receipt.result.is_ok(), "{:?}", receipt.result);
     let after = svc.store.workflow_state(&workspace).unwrap().unwrap();
     assert_ne!(after.items["ov-310"].phase, Phase::WaitingApproval, "the approval moved the run");
+    // The second write lands inside the event gap; it is sent when the gap ends.
+    assert_eq!(changed(&mut events), 0, "a second write inside the gap waits for it");
+    tokio::time::sleep(EVENT_GAP + std::time::Duration::from_millis(100)).await;
     assert_eq!(changed(&mut events), 1, "a run that moved while the plan did not is news");
     let again = svc.store.workflow_wire_write_by(&workspace, "wire-approve", &payload, None, farcooler_store::workflow_publication::Write::Apply(&input)).unwrap();
     assert!(again.result.is_ok());
+    tokio::time::sleep(EVENT_GAP + std::time::Duration::from_millis(100)).await;
     assert_eq!(changed(&mut events), 0, "a receipt answered from the cache is not news");
 }
 
@@ -130,6 +135,8 @@ async fn a_send_back_refusal_announces_the_plan_changed() {
             item: item.clone(), run: run.run.clone(), pin: run.pin.clone(), reason: reason.clone(),
         };
         let payload = serde_json::to_string(&("owner", action)).unwrap();
+        // Each write starts after the last one's gap, so its event goes out at once.
+        tokio::time::sleep(EVENT_GAP + std::time::Duration::from_millis(50)).await;
         let receipt = svc.store.workflow_wire_write(&workspace, &id, &payload, Write::Apply(&input)).unwrap();
         let cause = "stage-1: The build could not start because it requires approval.";
         assert_eq!(receipt.send_back_reason().unwrap(), format!("{cause} (receipt {id})"));
