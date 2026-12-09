@@ -5,15 +5,15 @@
 # hand. Format: <ceiling> <path>
 11505 crates/daemon/src/service.rs
 8719 crates/daemon/src/watch.rs
-4777 crates/cli/src/tasks.rs
+4774 crates/cli/src/tasks.rs
 3657 crates/cli/src/main.rs
 3346 services/relay/src/index.ts
-3305 crates/client/src/ffi.rs
-3245 crates/store/src/tasks.rs
+3070 crates/store/src/tasks.rs
+2852 crates/client/src/ffi.rs
 2437 crates/daemon/src/rpc.rs
 1962 crates/client/src/session.rs
 1957 crates/core/src/feed.rs
-1837 crates/fence/src/lib.rs
 1800 crates/store/src/migrate.rs
 1752 crates/core/src/activity.rs
 1634 crates/daemon/src/hook_install.rs
+1621 crates/fence/src/lib.rs
