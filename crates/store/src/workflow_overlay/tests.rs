@@ -284,6 +284,22 @@ fn a_stale_group_keeps_the_tickets_the_live_group_does_not_hold() {
 }
 
 #[test]
+fn a_stale_group_lists_commits_only_for_the_tickets_it_keeps() {
+    let mut state = State::empty("w".into(), 1);
+    let mut stale = group(4, Phase::Failed, Some("abc1234"), &[]);
+    stale.handed = vec!["x".into(), "y".into()];
+    state.items.insert("group-00000000000000000001-landing".into(), stale);
+    state.items.insert("group-00000000000000000002-landing".into(), group(1, Phase::Running, None, &["y"]));
+    let (x, y) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let groups = groups_in(&state, &|i| match i { "x" => Some(x), "y" => Some(y), _ => None }, &|_| 0);
+    let stale = groups.iter().find(|g| g.group == "group-00000000000000000001-landing").unwrap();
+    assert_eq!(stale.tickets, vec![x]);
+    assert_eq!(stale.commits.iter().map(|(t, _)| *t).collect::<Vec<_>>(), vec![x], "y is drawn on the live group only");
+    let live = groups.iter().find(|g| g.group == "group-00000000000000000002-landing").unwrap();
+    assert_eq!(live.commits.iter().map(|(t, _)| *t).collect::<Vec<_>>(), vec![y]);
+}
+
+#[test]
 fn a_landed_group_leaves_the_plan_when_its_tickets_leave_the_board() {
     let (store, ws, tasks) = board_with_group(group(4, Phase::Running, Some("abc1234"), &[]), &["only"]);
     // Archive it as the engine does: the group is gone from items, kept in the archive.

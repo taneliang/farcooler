@@ -190,6 +190,9 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
     let mut keep = vec![true; all.len()];
     for i in order {
         all[i].tickets.retain(|t| claimed.insert(*t));
+        // Commits follow the tickets kept, so a ticket shows on one landing only.
+        let kept = all[i].tickets.clone();
+        all[i].commits.retain(|(t, _)| kept.contains(t));
         keep[i] = !(finished(&all[i]) && all[i].tickets.is_empty());
     }
     all.into_iter().zip(keep).filter_map(|(g, k)| k.then_some(g)).collect()
