@@ -687,21 +687,21 @@ class LandingTests(unittest.TestCase):
         self.assertFalse(any(" --features " in s.run or s.run.startswith(("cargo clippy", "cargo check"))
                              for s in steps if s not in moved), kept)
 
-    def test_lints_and_feature_tests_leave_the_family_workers(self):
-        """ov-1656, ov-1744: side threads hold no family worker; feature tests start while the
-        archive builds, in a target of their own; lints share the gate's target, niced."""
+    def test_lints_and_feature_tests_start_at_once_beside_the_archive_in_their_own_targets(self):
+        """ov-1656: side threads hold no family worker; lints and feature tests start while the
+        archive builds, each group in a target of its own, and the lints run niced."""
         plan = [lane.Step("rust", "lint", "cargo clippy --workspace --all-targets -- -D warnings\n"),
                 lane.Step("rust", "quarantine", "python3 scripts/quarantine-test.py\n"),
                 lane.Step("rust", "feature", "cargo nextest run --profile ci -p farcooler-tailcat --features helper\n"),
                 lane.Step("rust", "archive", "./scripts/rust-archive.sh target/rust-tests.tar.zst\n"),
                 lane.Step("rust", "run", "cargo nextest run --profile gate --archive-file x\n")]
-        both = threading.Barrier(2, timeout=10)  # neither waits for the other
+        all_three = threading.Barrier(3, timeout=10)  # none of them waits for another
         seen = {}
         def job(j, plans, rows, repo, tmp, ctx, logdir, args):
             seen[j] = plans[j]
             for step in plans[j]:
-                if step.name in {"feature", "archive"}:
-                    both.wait()
+                if step.name in {"lint", "feature", "archive"}:
+                    all_three.wait()
             rows.append((j, "steps", "pass", "0", ""))
             return False
         with tempfile.TemporaryDirectory() as t, patch.dict(os.environ, {"CARGO_TARGET_DIR": ""}):
@@ -713,7 +713,7 @@ class LandingTests(unittest.TestCase):
         self.assertEqual([s.name for s in seen["rust-lints"]], ["lint", "quarantine"])
         self.assertEqual([s.name for s in seen["rust-features"]], ["feature"])
         lint, quarantine = seen["rust-lints"]
-        self.assertIsNone(lint.env.get("CARGO_TARGET_DIR"), "one target, so host units compile once")
+        self.assertEqual(lint.env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-lints"))
         self.assertIsNone(quarantine.env.get("CARGO_TARGET_DIR"), "its fixture crates keep their own targets")
         self.assertEqual([lint.nice, quarantine.nice], [policy.LINT_NICE] * 2)
         self.assertGreater(policy.LINT_NICE, 0)
@@ -722,8 +722,7 @@ class LandingTests(unittest.TestCase):
         self.assertEqual(feature.nice, 0)
         self.assertEqual([s.nice for s in seen["rust"]], [0, 0], "the critical path keeps full priority")
         self.assertEqual([s.job for s in plan], ["rust"] * 5, "the caller's plan is not rewritten")
-        self.assertEqual([(s.nice, s.after, s.done) for s in plan], [(0, (), None)] * 5,
-                         "the caller's steps are not changed")
+        self.assertEqual([s.nice for s in plan], [0] * 5, "the caller's steps are not reniced")
         self.assertEqual(sorted(r[0] for r in rows), ["landing", "rust", "rust-features", "rust-lints"])
 
     def test_the_wasm_check_leaves_the_head_of_the_web_job_for_a_family_of_its_own(self):
@@ -804,45 +803,6 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertEqual(build("0.2.129", 4), "0.2.129")
             self.assertEqual(len(log.read_text().splitlines()), 2, "the old version stays cached")
             self.assertEqual(list((t / "target/tools").iterdir()), [], "the build folder is removed")
-
-    def _ordered_run(self, fail=None, fail_fast=False):
-        """The real run_one_job over stand-in steps: the order they started and ended in."""
-        plans = {"rust": [lane.Step("rust", "lint", "cargo clippy --workspace\n"),
-                          lane.Step("rust", "archive", "./scripts/rust-archive.sh x.tar.zst\n"),
-                          lane.Step("rust", "tests", "cargo nextest run --archive-file x\n")],
-                 "web": [lane.Step("web", "wasm", policy.WEB_WASM_CHECK + "--target wasm32\n"),
-                         lane.Step("web", "fixture", f"cargo test -p farcooler-daemon --lib {policy.WEB_FIXTURE}\n")]}
-        order = []
-        def step(s, *a, **k):
-            order.append("start " + s.name)
-            time.sleep(0.2 if s.name in {"archive", "fixture"} else 0)
-            order.append("end " + s.name)
-            ok = s.name != fail
-            return ("pass" if ok else "FAIL"), 0, "", ok, None, ""
-        args = argparse.Namespace(workers=2, strict_leaks=False, no_load_wait=True, landing=True,
-                                  fail_fast=fail_fast)
-        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()), \
-                patch.object(lane, "run_step_safely", step):
-            t = Path(t)
-            policy.run(["rust", "web"], plans, [], ROOT, t, lane.make_ctx(ROOT, t, "HEAD"), t, args,
-                       lane.run_one_job)
-        return order
-
-    def test_lints_start_after_the_archive_build_and_the_web_builds_in_its_target(self):
-        order = self._ordered_run()
-        for before in ("end archive", "end wasm", "end fixture"):
-            self.assertLess(order.index(before), order.index("start lint"), order)
-
-    def test_a_build_that_failed_or_never_ran_does_not_leave_the_lints_waiting(self):
-        self.assertIn("start lint", self._ordered_run(fail="wasm"), "the fixture after it never ran")
-        self.assertIn("start lint", self._ordered_run(fail="archive"))
-        record = policy.record_timing
-        def slow(logdir, job, step, *rest):
-            if step.name == "archive":
-                time.sleep(0.5)  # the failed step's own bookkeeping, while the web builds end
-            record(logdir, job, step, *rest)
-        with patch.object(policy, "record_timing", slow):
-            self.assertNotIn("start lint", self._ordered_run(fail="archive", fail_fast=True))
 
     def test_the_web_builds_in_the_gates_target_reuse_the_archive_build(self):
         """ov-1744: read from ci.yml, so a changed web command fails here rather than rebuilding."""

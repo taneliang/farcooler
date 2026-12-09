@@ -158,8 +158,6 @@ class Step:
         self.job, self.name, self.run, self.cwd, self.env, self.skip = job, name, run, cwd, env or {}, skip
         self.walk = False
         self.nice = 0  # a landing step off the critical path runs at this lower CPU priority (ov-1656)
-        # Events a landing step waits for before it starts, and the one it sets when it ends (ov-1744).
-        self.after, self.done = (), None
 
     def label(self):
         lines = [l.strip() for l in self.run.splitlines() if l.strip() and not l.strip().startswith(("#", "set -"))]
@@ -1529,18 +1527,12 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         stop_event = getattr(args, "stop_event", None)
         if stop_event and stop_event.is_set():
             break
-        if s.after:
-            landing_policy.wait_for_steps(s, stop_event)
-            if stop_event and stop_event.is_set():
-                break
         started = time.monotonic()
         if s.skip:
             rows.append((j, s.label(), f"skipped: {s.skip}", "", ""))
             if getattr(args, "landing", False):
                 landing_policy.record_timing(logdir, j, s, f"skipped: {s.skip}", started, started)
             print(f"  skip {s.label()}  ({s.skip})")
-            if s.done:
-                s.done.set()
             continue
         if not getattr(args, "quick_only", False):
             print(f"  run  {s.label()}", flush=True)
@@ -1558,10 +1550,6 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             failed = True
             if stop_event:
                 stop_event.set()
-        # Only now: under fail-fast, a step this releases must already see the stop.
-        if s.done:
-            s.done.set()
-        if not ok:
             if log is None:
                 print(f"  FAILED before it ran: {output}")
             else:
