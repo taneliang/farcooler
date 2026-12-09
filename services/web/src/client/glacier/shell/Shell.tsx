@@ -45,7 +45,7 @@ export interface ShellProps {
   /// page, with no sidebar, pane, tab bar or topics.
   bare?: boolean
   /// The old pages are showing one the frame has no screen for (Terminals,
-  /// Engine, Workflow). On a phone the page, not the orchestrator, is what the
+  /// Engine, Workflow, a card opened from Needs you or the Plan). On a phone the page, not the orchestrator, is what the
   /// window shows while the URL names no screen of the frame's.
   legacy?: boolean
   mac: boolean

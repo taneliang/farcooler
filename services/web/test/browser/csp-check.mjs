@@ -1175,11 +1175,14 @@ async function workstationWalk(page) {
   await page.setViewportSize({ width: 390, height: 560 })
   // On a phone the frame has a tab bar and no beside pane: the page fits, and Home is the orchestrator, with its draft.
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the phone page scrolls sideways')
-  assert(await page.locator('.g-tabbar').isVisible() && !(await draft.isVisible()), 'the phone showed the orchestrator beside the page')
+  await page.locator('.g-tabbar').waitFor()
+  await draft.waitFor({ state: 'hidden' }).catch(() => assert(false, 'the phone showed the orchestrator beside the page'))
   await page.locator('.g-tabbar a').filter({ hasText: /^Home/ }).click()
   await draft.waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'Home lost the orchestrator draft')
   await showPlan(page)
+  // While a card or a sheet is up on a phone the orchestrator's pane is not drawn; its draft is still the one it was.
+  const kept = side.locator('.chat-input')
 
   const plan = page.locator('#plan')
   const position = await plan.evaluate(el => {
@@ -1197,10 +1200,10 @@ async function workstationWalk(page) {
   await page.locator('#plan .plan-ticket').first().evaluate(button => button.focus({ preventScroll: true }))
   await page.keyboard.press('Enter')
   await page.locator('#detail[open] .detail-note').waitFor()
-  assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'ticket hid the orchestrator draft')
+  assert(await kept.inputValue() === 'Keep the invoice export draft here.', 'ticket lost the orchestrator draft')
   await page.click('#show-workflow')
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
-  assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'workflow lost the orchestrator draft')
+  assert(await kept.inputValue() === 'Keep the invoice export draft here.', 'workflow lost the orchestrator draft')
   await oneFilled(page, 'workflow runs')
   await page.goBack()
   await page.locator('#detail[open]').waitFor()

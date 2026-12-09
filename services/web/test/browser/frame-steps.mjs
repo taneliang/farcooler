@@ -65,10 +65,18 @@ export const spaceIsNot = (page, id, options) =>
 /// The frame's link to a screen, in whichever of the sidebar and the tab bar is drawn.
 const link = (page, name) => page.locator('.g-sb-group a, .g-tabbar a').filter({ hasText: new RegExp(`^${name}`) }).locator('visible=true').first()
 
-/// Go to a screen through its link, as a person does.
-export const showNeeds = page => link(page, 'Needs you').click()
-export const showBoard = page => link(page, 'Board').click()
-export const showPlan = page => link(page, 'Plan').click()
+/// Go to a screen through its link, as a person does; a phone's tab bar has no
+/// Plan, so there it is G then P (the keyboard map), with focus out of any field.
+async function show(page, name, key) {
+  const here = link(page, name)
+  if (await here.count()) return here.click()
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.keyboard.press('g')
+  await page.keyboard.press(key)
+}
+export const showNeeds = page => show(page, 'Needs you', 'i')
+export const showBoard = page => show(page, 'Board', 'b')
+export const showPlan = page => show(page, 'Plan', 'p')
 
 /// The Needs you item's count: how many wait, 0 when it draws none.
 export async function needsCount(page) {
