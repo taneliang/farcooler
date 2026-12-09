@@ -184,7 +184,7 @@ const AgentRow = memo(function AgentRow(props: {
   const agent = useSelector(select)
   if (!agent) return null
   return (
-    <div className="ui-sidebar-item g-agent" data-ui="sidebar-item" data-active={props.active || undefined} data-collapsed={props.rail || undefined}
+    <div className="ui-sidebar-item g-agent" data-ui="sidebar-item" data-terminal={agent.terminal} data-active={props.active || undefined} data-collapsed={props.rail || undefined}
       aria-current={props.current ? 'page' : undefined} title={agent.detail ?? agent.label} onClick={() => props.onOpen(agent)}>
       {agent.shell ? <Icon of="square-terminal" /> : agent.orchestrator ? <Icon of="message-square" />
         : <StatusGlyph status={agent.glyph} progress={agent.progress} />}

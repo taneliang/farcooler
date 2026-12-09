@@ -57,12 +57,13 @@ export function wordsFrom(json: string): ShellWords {
 }
 
 /// What a legacy state says to the frame.
-function initFor(state: ShellState): { workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean } {
+function initFor(state: ShellState): { workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean; legacy: boolean } {
   return {
     workspaces: state.spaces.map(space => ({ id: space.id, label: space.label })),
     workspace: state.space ?? '',
     runner: { label: state.runner.label, detail: state.runner.health },
     bare: state.screen !== 'work',
+    legacy: state.page === 'terminals' || state.page === 'engine' || state.page === 'workflow',
   }
 }
 

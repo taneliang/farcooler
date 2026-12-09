@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 import { harnessHtml, styles } from '../../scripts/styles.mjs'
+import { pickSpace, spaceIs, spaceOptions } from './frame-steps.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
 const out = process.argv[2]
@@ -75,21 +76,7 @@ const work = async page => {
   return page.getByRole('dialog', { name: 'New Terminal' })
 }
 const rpc = async (page, action) => page.evaluate(a => window.calls.filter(c => c.action === a).at(-1), action)
-// The sidebar's workspace picker is a Base UI select (ov-1510): its options
-// exist only while its list is open.
-async function spaceOptions(page) {
-  await page.getByRole('combobox', { name: 'Workspace', exact: true }).click()
-  await page.getByRole('option').first().waitFor()
-  const options = await page.getByRole('listbox').getByRole('option').allTextContents()
-  await page.keyboard.press('Escape')
-  await page.getByRole('listbox').waitFor({ state: 'detached' })
-  return options.map(o => o.replace(/✓$/, ''))
-}
-async function pickSpace(page, label) {
-  await page.getByRole('combobox', { name: 'Workspace', exact: true }).click()
-  await page.getByRole('option', { name: label, exact: true }).click()
-  await page.getByRole('listbox').waitFor({ state: 'detached' })
-}
+// The workspace picker is the frame's palette (⌘O): see frame-steps.mjs.
 
 try {
   for (const width of [320, 1280]) await test(`workspace terminal sidebar at ${width}px`, async page => {
@@ -237,8 +224,6 @@ try {
         'Only this workspace’s lead or the runner’s owner can restart its orchestrator.')
       if (out) await page.screenshot({ path: join(out, `restart-not-lead-${width}.png`) })
       // The command palette doesn't offer what the button won't do.
-      // At phone width the tools fold behind the runner's button.
-      if (await page.locator('#rail-more').isVisible()) await page.locator('#rail-more').click()
       await page.locator('#show-commands').click()
       assert.equal(await page.locator('#workspace-commands').getByRole('button', { name: /Restart Orchestrator/ }).count(), 0)
     }, { width, query: '?sidebar&member' })
@@ -433,9 +418,9 @@ try {
     await page.waitForURL('**workspace=next')
     const workspace = await page.getByRole('link', { name: 'Workspace Link' }).getAttribute('href')
     await tab.goto(new URL(workspace, origin).href)
-    await tab.waitForFunction(() => document.getElementById('space-picker')?.dataset.value === 'next')
+    await spaceIs(tab, 'next')
     await page.goBack()
-    await page.waitForFunction(() => document.getElementById('space-picker')?.dataset.value === 'delivery')
+    await spaceIs(page, 'delivery')
   })
 
   await test('a worktree link opens the exact checkout without selecting a different terminal', async page => {

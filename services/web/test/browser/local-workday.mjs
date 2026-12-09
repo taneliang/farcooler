@@ -44,6 +44,7 @@ import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
 import { WebSocket } from 'ws'
 
+import { showPlan } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 
 const args = process.argv.slice(2)
@@ -443,7 +444,7 @@ async function workday() {
   await changes.getByRole('button', { name: 'Done' }).click()
   await work.getByRole('button', { name: 'Done' }).click()
 
-  await page.click('#show-plan')
+  await showPlan(page)
   writeFileSync(join(core.dir, 'open-landing'), '')
   const landing = page.locator('#plan section').filter({ has: page.getByRole('heading', { name: /^Landing(?: 0)?$/ }) })
   await landing.getByText('Checking Here', { exact: true }).waitFor(wait)

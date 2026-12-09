@@ -77,6 +77,10 @@ import { localLabel, localSession, localSessionFor, openWire, type Socket } from
 import { vouch as vouchFor } from './vouch'
 import { b64url, deriveKeys, fromB64url, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
 
+/// Where focus goes back to when a card closes: the tab's own control, which is
+/// the frame's link to that screen, or the Terminals button the old pages keep.
+const frameLink = (tab: string): HTMLElement | null =>
+  document.getElementById(`show-${tab}`) ?? document.querySelector<HTMLElement>(`.g-sb-group a[href*="view=${tab}"], .g-tabbar a[href*="view=${tab}"]`)
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 let isSigningOut = () => false
@@ -1134,8 +1138,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     if (cameFrom?.page === 'ticket' && route.page !== 'ticket') {
       const task = opener?.task ? `[data-task="${CSS.escape(opener.task)}"]` : null
       const sameCard = task ? [...document.querySelectorAll<HTMLButtonElement>('button')].find(el => el.closest(task) && el.getClientRects().length) : null
-      const back = opener?.element instanceof HTMLElement && opener.element.getClientRects().length ? opener.element : sameCard ?? $(`show-${route.tab}`)
-      back.focus({ preventScroll: true })
+      const back = opener?.element instanceof HTMLElement && opener.element.getClientRects().length ? opener.element : sameCard ?? frameLink(route.tab)
+      back?.focus({ preventScroll: true })
       opener = null
     }
   }

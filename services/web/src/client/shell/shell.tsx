@@ -21,6 +21,7 @@ import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'r
 import { Route, Router, Routes, type Navigator } from 'react-router'
 
 import { Button } from '../ui/button'
+import { Select } from '../ui/field'
 import { shell as defaultStore, type ShellPage, type ShellState, type ShellStore, type ShellTool } from './store'
 
 /// A view the shell does not render itself. `mount` puts it in `host`,
@@ -56,6 +57,8 @@ const VIEWS = {
   screens: parked('status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'),
   account: parked('bar-count', 'who', 'web-push', 'web-push-note', 'show-account', 'show-saved-copies', 'sign-out-form'),
   side: parked('workspace-side'),
+  unenrolled: parked('side-unenrolled'),
+  terminals: parked('workspace-link', 'terminal-list'),
 }
 
 function Legacy({ view, state, className }: { view: LegacyView; state: ShellState; className?: string }) {
@@ -115,8 +118,19 @@ export function LegacyPage({ store = defaultStore }: { store?: ShellStore }): Re
   return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
     <Legacy view={VIEWS.banners} state={state} className="banners" />
     {work && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
+    {work && state.page === 'terminals' && <Legacy view={VIEWS.terminals} state={state} className="rail-terminals" />}
     <Legacy view={VIEWS.screens} state={state} className="page-body" />
     <footer className="rail-footer" aria-label="Account">
+      {work && <div className="runner-status" role="group" aria-label="Runner">
+        {/* The runner's health, and the switch between runners: the frame's foot has the name only, as a tooltip. */}
+        {state.runners.length > 1 && <Select id="runner-picker" label="Switch Runner" hideLabel items={state.runners} value={state.runner.id}
+          onChange={id => { if (id !== state.runner.id) store.handlers.pickRunner(id) }} />}
+        <p className="runner-health">
+          <span id="runner-health" role="status">{state.runner.health}</span>
+          {state.runner.runtime && <span id="runtime-health">{state.runner.runtime}</span>}
+        </p>
+        <Legacy view={VIEWS.unenrolled} state={state} />
+      </div>}
       {work && <div className="runner-tools" role="group" aria-label="Workspace tools">
         {/* What the frame has no screen for yet: they leave as ov-1760 moves each over. */}
         <Button variant="ghost" id="show-terminals" aria-current={state.page === 'terminals' || undefined}

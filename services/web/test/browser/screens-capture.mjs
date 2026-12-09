@@ -144,7 +144,7 @@ for (const scheme of ['light', 'dark']) {
       const errors = []
       page.on('pageerror', e => errors.push(e.message))
       await page.goto(origin + '/')
-      await page.locator('#space-picker').waitFor()
+      await page.locator('.g-shell[data-workspace]').waitFor()
       await page.evaluate(arrange, name)
       const wide = await page.evaluate(() => document.scrollingElement.scrollWidth)
       if (wide > width) failures.push(`${name} ${scheme} ${width}: ${wide} px wide`)

@@ -44,6 +44,10 @@ export interface ShellProps {
   /// No workspace to show yet (signing in, enrolling, connecting): just the
   /// page, with no sidebar, pane, tab bar or topics.
   bare?: boolean
+  /// The old pages are showing one the frame has no screen for (Terminals,
+  /// Engine, Workflow). On a phone the page, not the orchestrator, is what the
+  /// window shows while the URL names no screen of the frame's.
+  legacy?: boolean
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
@@ -81,7 +85,8 @@ export function Shell(props: ShellProps): ReactNode {
   const urgent = useSelector(orchestratorUrgent)
   const side = props.bare ? 'none' : sidebarMode(viewport, folded)
   // On a phone the pane is the home tab; on the others it takes over only at first run.
-  const paneHidden = props.bare || (mode === 'takeover' && phone && screen !== 'home' && !props.firstRun)
+  const legacy = !!props.legacy && !new URL(href).searchParams.has('view')
+  const paneHidden = props.bare || (mode === 'takeover' && phone && (screen !== 'home' || legacy) && !props.firstRun)
   const pageHidden = !props.bare && mode === 'takeover' && !paneHidden
 
   const [palette, setPalette] = useState<null | 'all' | 'workspaces'>(null)
@@ -106,7 +111,7 @@ export function Shell(props: ShellProps): ReactNode {
       askComposer(n => n + 1)
     } else if (agent.ticket) {
       nav.go({ ...parseRoute(new URL(nav.read()), 'board'), ticket: agent.ticket })
-    } else if (agent.shell) props.onShell?.(agent.terminal)
+    } else props.onShell?.(agent.terminal)
   }, [phone, mode, go, nav, actions, props.onShell])
 
   /// ⌘\\: at 1280 px and up fold the sidebar or unfold it; below, open the
@@ -249,7 +254,7 @@ export function Shell(props: ShellProps): ReactNode {
   )
   return (
     <div ref={root} className="g-shell" data-viewport={viewport} data-sidebar={side} data-pane={paneHidden ? 'none' : mode}
-      data-desktop={desktop} data-screen={screen}>
+      data-desktop={desktop} data-screen={screen} data-workspace={props.workspace || undefined}>
       <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
       {phone && !props.bare && (
         <header className="g-phonetop">

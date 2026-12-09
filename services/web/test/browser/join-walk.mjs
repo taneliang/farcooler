@@ -24,6 +24,8 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { spaceOptions } from './frame-steps.mjs'
+
 const hex = () => randomBytes(32).toString('hex')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 const DAY = 86_400_000
@@ -149,7 +151,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
       await page.setViewportSize({ width, height: 844 })
       await page.waitForTimeout(150)
       // The shell scrolls inside itself, so its own scrollers are measured too.
-      const over = await page.evaluate(() => [document.documentElement.scrollWidth, ...[...document.querySelectorAll('dialog[open], .app, .page-body, .rail-body, #side-unenrolled')].filter(e => e.checkVisibility()).map(e => e.scrollWidth - e.clientWidth)])
+      const over = await page.evaluate(() => [document.documentElement.scrollWidth, ...[...document.querySelectorAll('dialog[open], .g-shell, .page, .page-body, #side-unenrolled')].filter(e => e.checkVisibility()).map(e => e.scrollWidth - e.clientWidth)])
       assert(over[0] <= width && over.slice(1).every(n => n <= 0), `${name} is wider than ${width}px: ${over}`)
     }
     await page.setViewportSize({ width: 1280, height: 800 })
@@ -200,9 +202,9 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   async function open(page, label, capture) {
     await statusSays(page, `Connect to ${label}`)
     await page.click('#status-action')
-    await page.waitForSelector('.app[data-screen="work"] .terminal-choice', wait)
+    await page.waitForSelector('.page[data-screen="work"] .terminal-choice', wait)
     await page.locator('#runner-health').filter({ hasText: /^Connected directly$/ }).waitFor(wait)
-    await page.waitForFunction(() => document.getElementById('space-picker')?.dataset.value, null, wait)
+    await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.workspace, null, wait)
     if (capture) await shot(page, capture)
   }
 
@@ -217,19 +219,15 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   assert(lines().length === 1, `the runner has ${lines().length} device lines`)
   await open(a, 'studio', 'runner-added')
   assert(await a.evaluate(() => window.__sameDocument === true), 'the runner appeared without a reload')
-  await a.click('#space-picker')
-  await a.getByRole('option').first().waitFor(wait)
-  await a.keyboard.press('Escape')
-  await a.getByRole('listbox').waitFor({ state: 'detached' })
+  assert((await spaceOptions(a)).length, 'the workspaces are in the palette')
   console.log('join: a new browser’s first screen was Add Runner, and farcooler join added the runner and its workspaces with no reload')
 
   // 2. The account's other runner is listed here, with the step to add it.
   await a.locator('#side-unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
   assert(!(await a.textContent('#side-unenrolled')).includes('studio'), 'a runner this browser opens isn’t listed')
   await fits(a, 'the work screen')
-  // A phone folds the runner and its list behind the button naming the runner.
+  // On a phone the runner's list stays in the page's foot.
   await a.setViewportSize({ width: 320, height: 640 })
-  await a.click('#rail-more')
   await a.getByRole('button', { name: 'Set Up build-box' }).waitFor({ state: 'visible', ...wait })
   await fits(a, 'the work screen, unfolded')
   const heading = await a.locator('#side-unenrolled .meta').boundingBox()

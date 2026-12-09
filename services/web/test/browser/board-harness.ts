@@ -61,8 +61,10 @@ function mountLayout(work: WorkView): WorkspaceLayout {
   return layout
 }
 
+const params0 = new URL(location.href).searchParams
+
 async function main(): Promise<void> {
-  harnessShell()
+  harnessShell({}, params0.has('layout') ? 123 : 0)
   const current = {
     web_review: (workspace: string, task: string, request: string) =>
       call({ method: 'review', workspace, task, request: JSON.parse(request) }),
@@ -119,7 +121,6 @@ async function main(): Promise<void> {
     space: workspace,
   })
   shell.command('nav', 'board', { label: 'Board', disabled: false })
-  if (layout) shell.command('nav', 'needs', { label: 'Needs You (123)' })
   shell.handle({ showTab: tab => { if (tab === 'board') history.navigate(boardRoute()) } })
   get('status').hidden = true
   get('work').hidden = false

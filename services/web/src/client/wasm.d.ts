@@ -110,6 +110,12 @@ declare module 'fc-web' {
   export function workspaceLayout(request: string): string
   /** The Engine view's words (`engine_page::words`), as a JSON object. */
   export function engineWords(): string
+  /// Glacier's frame (ov-1742), from crates/client's glacier_shell: its words as
+  /// JSON, the Agents list's rows from `{workspace, terminals, needs}`, and the
+  /// Needs you rows from `needs_you.list`; the last two answer `{changes}` JSON.
+  export function glacierWords(): string
+  export function glacierAgents(request: string): string
+  export function glacierNeeds(list: string): string
   export function runnerHealth(runner: string, connection: string): string
   export function needsAttention(count: number): string | undefined
   export function needsYouView(request: string): string
@@ -147,6 +153,9 @@ declare module 'fc-web' {
     work_inventory(): Promise<string>
     work_intent(intent: string): Promise<string | undefined>
     workflow_call(method: string, args: string): Promise<string>
+    /// The runner's events (ov-1762) as `event_json` writes them, `listener(json)` for
+    /// each and `{"kind":"lost"}` when no more will come; `undefined` stops it.
+    subscribe(listener: ((json: string) => void) | undefined): void
     terminals(): Promise<string>
     attach(terminal: string, output: (bytes: Uint8Array) => void, ended: () => void): Promise<WebPane>
     /// Needs You in the phones' shape (crates/client's needs_you_json).

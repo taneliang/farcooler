@@ -8,7 +8,8 @@ import { shell } from '../../src/client/shell/store'
 
 const asked: unknown[] = []
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const screen = new URLSearchParams(location.search).get('screen') ?? 'work'
+const params = new URLSearchParams(location.search)
+const screen = params.get('screen') ?? 'work'
 
 harnessShell({
   screen: screen as 'work' | 'status',
@@ -19,7 +20,7 @@ harnessShell({
   ],
   space: 'delivery',
   repository: 'Platform Infrastructure and Deployment Automation',
-  page: 'board',
+  page: (params.get('page') ?? 'board') as 'board' | 'terminals',
   startWork: 'Start Work',
 })
 shell.command('nav', 'board', { label: 'Board', disabled: false })
@@ -44,6 +45,6 @@ get('who').textContent = 'owner.with.a.long.address@example.com'
 if (screen === 'work') {
   get('status').hidden = true
   get('work').hidden = false
-  show('board')
+  show(params.get('page') ?? 'board')
 } else get('status').hidden = false
 Object.assign(window, { asked, ready: true })

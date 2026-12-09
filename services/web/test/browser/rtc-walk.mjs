@@ -201,15 +201,13 @@ const pathSays = (page, want) => waitFor(`the runner line to say "${want}"`, asy
 /// A terminal takes a keystroke the runner gets, and the agent's chat shows
 /// its reply and delivers a message.
 async function terminalAndChat(page, tag) {
-  await page.locator('#space-picker').click()
-  await page.getByRole('option', { name: /^Main/ }).click()
+  await pickSpace(page, /^Main/)
   await page.locator('.terminal-choice').first().click()
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   await page.locator(`${LIVE} .xterm`).click()
   await page.keyboard.type(`term-${tag}`)
   await waitFor('the runner to get the keystrokes', () => sshd.typed().includes(`term-${tag}`))
-  await page.locator('#space-picker').click()
-  await page.getByRole('option', { name: /^Billing/ }).click()
+  await pickSpace(page, /^Billing/)
   await page.locator('.terminal-choice', { hasText: 'billing agent' }).click()
   await page.waitForSelector(`${CHAT} .bubble`, { timeout: 30_000 })
   await page.fill(`${CHAT} .chat-input`, `chat-${tag}`)
@@ -234,9 +232,6 @@ async function layout(s, name, text) {
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: width < 700 ? 640 : 800 })
     await sleepMs(300)
-    const more = page.locator('#rail-more')
-    const folded = await more.isVisible()
-    if (folded) await more.click()
     const box = await page.locator('#runner-health').evaluate(el => {
       const r = el.getBoundingClientRect()
       return { left: r.left, right: r.right, height: r.height, cut: el.scrollWidth - el.clientWidth, page: document.documentElement.scrollWidth - innerWidth }
@@ -245,7 +240,6 @@ async function layout(s, name, text) {
     assert(box.height > 0 && box.left >= 0 && box.right <= width, `at ${width} the runner line is off the screen: ${JSON.stringify(box)}`)
     assert(box.cut <= 0 && box.page <= 0, `at ${width} the runner line or the page overflows: ${JSON.stringify(box)}`)
     if (shots) await shoot(s, join(shots, `${name}-${width}.png`))
-    if (folded) await more.click()
   }
   await page.setViewportSize({ width: 1280, height: 800 })
 }

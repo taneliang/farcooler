@@ -160,7 +160,7 @@ async function connected(s, first) {
   if (first) await enroll(page, { sshd, rtc, me })
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.app[data-screen="work"] .terminal-choice', { timeout: SCREEN_WITHIN_MS })
+  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: SCREEN_WITHIN_MS })
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   if (!split) return
   if (first) {

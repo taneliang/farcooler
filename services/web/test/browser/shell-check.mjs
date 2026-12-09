@@ -102,6 +102,15 @@ await test('before a workspace there is only the page', async page => {
   assert.equal(await page.locator('.g-page #status').count(), 1)
 }, { query: '?screen=status' })
 
+await test('a page the frame has no screen for (Terminals) shows on a phone, and Home still reaches the orchestrator', async page => {
+  assert.equal(await page.locator('.g-page').isVisible(), true, 'the old page is hidden behind the orchestrator')
+  assert.equal(await page.locator('.g-pane').count(), 0)
+  await page.getByRole('link', { name: /Home/ }).click()
+  await page.waitForFunction(() => location.search.includes('view=home'))
+  assert.equal(await page.locator('.g-page').isHidden(), true)
+  assert.equal(await page.locator('.g-pane').count(), 1)
+}, { width: 390, query: '?page=terminals' })
+
 for (const width of [390, 1100, 1280]) {
   await test(`no sideways scroll at ${width}`, async page => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways')

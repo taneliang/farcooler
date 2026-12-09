@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 import { harnessHtml, styles } from '../../scripts/styles.mjs'
+import { needsCount } from './frame-steps.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
 const origin = 'https://board.test'
@@ -112,8 +113,6 @@ async function layoutPage(width, openSplit = true) {
   await tab.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   await tab.locator('#board-title').waitFor({ state: 'attached' })
   if (openSplit) {
-    // At phone width the tools fold behind the runner's button.
-    if (await tab.locator('#rail-more').isVisible()) await tab.locator('#rail-more').click()
     await tab.locator('#show-orchestrator').click()
     await tab.getByRole('region', { name: 'Orchestrator', exact: true }).waitFor()
   }
@@ -131,15 +130,19 @@ try {
   }
 
   for (const width of [320, 641, 1280]) {
-    const tab = await layoutPage(width)
-    const tabs = tab.getByRole('navigation', { name: 'Views' }).getByRole('link')
-    assert.deepEqual(await tabs.allTextContents(), ['Terminals', 'Needs You (123)', 'Board', 'Plan'])
+    // Below 1100 px the orchestrator is the frame's sheet or its Home tab, not beside the page.
+    const tab = await layoutPage(width, width >= 1100)
+    // The frame's links: the sidebar's, or the tab bar's on a phone. Needs you carries the count.
+    const tabs = tab.locator('.g-sb-group a, .g-tabbar a').locator('visible=true')
+    const names = (await tabs.allInnerTexts()).map(text => text.split('\n')[0])
+    assert.ok(names.includes('Needs you') && names.includes('Board'), `the frame's links are ${names}`)
+    assert.equal(await needsCount(tab), 123, `the Needs you count at ${width}px`)
     assert.deepEqual(await tabs.evaluateAll(buttons => buttons.filter(button => {
       const range = document.createRange()
       range.selectNodeContents(button)
       const label = range.getBoundingClientRect()
       const bounds = button.getBoundingClientRect()
-      const sidebar = button.closest('.sidebar').getBoundingClientRect()
+      const sidebar = button.closest('.g-sidebar, .g-tabbar').getBoundingClientRect()
       return label.left < bounds.left || label.right > bounds.right ||
         label.top < bounds.top || label.bottom > bounds.bottom ||
         label.left < sidebar.left || label.right > sidebar.right || button.scrollWidth > button.clientWidth

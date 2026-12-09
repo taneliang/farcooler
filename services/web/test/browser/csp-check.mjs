@@ -75,6 +75,7 @@ import { chromium } from 'playwright-core'
 import { scrolling, typing } from './measure.mjs'
 import { startRtc } from './rtc-stub.mjs'
 import { filledButtons } from './shell-audit.mjs'
+import { needsCount, pickedSpace, pickSpace, showBoard, showNeeds, showPlan, spaceOptions } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 import { joinWalk, startJoinStub } from './join-walk.mjs'
 
@@ -108,19 +109,7 @@ const delay = Number(flag('--tunnel-delay') ?? 0)
 // The scratch sshd's MaxSessions. Below 10, the walk is the low-limit check
 // alone (ov-846): panes learn the limit from the first refusal.
 const maxSessions = Number(flag('--max-sessions') ?? 10)
-// The sidebar's workspace picker is a Base UI select (ov-1510): its options
-// exist only while its list is open, and the picked workspace's id is on the
-// trigger as data-value.
-const pickedSpace = page => page.getAttribute('#space-picker', 'data-value')
-async function spaceOptions(page) {
-  await page.click('#space-picker')
-  const list = page.getByRole('listbox')
-  await list.getByRole('option').first().waitFor()
-  const options = await list.getByRole('option').allTextContents()
-  await page.keyboard.press('Escape')
-  await list.waitFor({ state: 'detached' })
-  return options.map(o => o.replace(/✓$/, ''))
-}
+// The workspace picker is the frame's palette (⌘O): see frame-steps.mjs.
 async function waitForOptions(page, ok, timeout = 60_000) {
   const until = Date.now() + timeout
   for (;;) {
@@ -129,11 +118,6 @@ async function waitForOptions(page, ok, timeout = 60_000) {
     if (Date.now() > until) throw new Error(`the workspace picker offers ${JSON.stringify(options)}`)
     await page.waitForTimeout(500)
   }
-}
-async function pickSpace(page, label) {
-  await page.click('#space-picker')
-  await page.getByRole('option', { name: label, exact: true }).click()
-  await page.getByRole('listbox').waitFor({ state: 'detached' })
 }
 // Every screen the walk shows holds at most one filled button (ov-1510). With
 // a screenshot directory, each is also saved at phone, tablet and desktop
@@ -720,7 +704,7 @@ const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"]'
 async function connect(page, live = true) {
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.app[data-screen="work"] .terminal-choice', { timeout: 120_000 })
+  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: 120_000 })
   await page.waitForFunction(() => document.activeElement?.closest('#terminal .xterm'), null, { timeout: 30_000 })
   if (live) await page.waitForSelector(LIVE, { timeout: 60_000 })
 }
@@ -929,7 +913,7 @@ async function everyRunner(page) {
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
   await page.waitForSelector('#work:not([hidden])', { timeout: 120_000 })
-  await page.click('#show-needs')
+  await showNeeds(page)
   const rows = () => page.$$eval('#needs .need', rows => rows.map(r => ({ text: r.textContent, runner: r.querySelector('.need-runner')?.textContent ?? '' })))
   const deferred = page.locator('.need-runner-note').filter({ hasText: 'build-box' })
   const connectOther = deferred.getByRole('button', { name: 'Connect', exact: true })
@@ -947,7 +931,7 @@ async function everyRunner(page) {
   if (JSON.stringify(names) !== JSON.stringify(['build-box', 'studio'])) failures.push(`the rows name ${JSON.stringify(names)}, not both runners`)
   for (const r of both) if (!r.text.includes(`Run the tests on ${r.runner}?`)) failures.push(`the ${r.runner} row says ${JSON.stringify(r.text)}`)
   if (touches - before !== 2) failures.push(`connecting to two runners cost ${touches - before} touches, not 2`)
-  if ((await page.textContent('#show-needs')) !== 'Needs You (2)') failures.push(`the Needs You button says ${await page.textContent('#show-needs')}`)
+  if ((await needsCount(page)) !== 2) failures.push(`the Needs you counts ${await needsCount(page)}`)
   await shoot(page, 'every-runner')
   console.log('csp-check: Needs You listed both runners’ asks, each row naming its runner, at one touch each')
 
@@ -967,7 +951,7 @@ async function everyRunner(page) {
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
   await page.waitForSelector('#work:not([hidden])', { timeout: 120_000 })
-  await page.click('#show-needs')
+  await showNeeds(page)
   await page.waitForFunction(() => document.querySelector('.need-runner-note')?.textContent?.includes('build-box'), null, { timeout: 60_000 })
   // Studio's own list is read over its own connection, and may land after the note.
   await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 60_000 })
@@ -990,7 +974,7 @@ async function workspaceWalk(page) {
   await page.goto(origin)
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.app[data-screen="work"] .terminal-choice', { timeout: 120_000 })
+  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: 120_000 })
   const titles = () => page.$$eval('.terminal-choice', b => b.map(x => x.textContent))
   const picker = () => spaceOptions(page)
   const rows = () => page.$$eval('#needs .need-question', r => r.map(x => x.textContent))
@@ -999,8 +983,8 @@ async function workspaceWalk(page) {
   const billing = ['Orchestratorbilling agent', 'billing shell']
 
   // Main is showing: its twelve shells, and nothing of Billing's.
-  await waitForOptions(page, options => options.includes('Billing · Studio (2)'))
-  if (!same(await picker(), ['Main · Studio (1)', 'Billing · Studio (2)', 'Sandbox · Studio'])) failures.push(`the picker says ${JSON.stringify(await picker())}`)
+  await waitForOptions(page, options => options.includes('Billing · Studio'))
+  if (!same(await picker(), ['Main · Studio', 'Billing · Studio', 'Sandbox · Studio'])) failures.push(`the picker says ${JSON.stringify(await picker())}`)
   const main = await titles()
   if (main.length !== 12 || main.some(t => /billing/.test(t))) failures.push(`Main lists ${JSON.stringify(main)}`)
 
@@ -1015,13 +999,13 @@ async function workspaceWalk(page) {
   await page.locator('#start-work[open]').getByRole('button', { name: 'New Worktree' }).waitFor()
   await page.click('#work-done')
 
-  await pickSpace(page, 'Main · Studio (1)')
-  await page.click('#show-needs')
+  await pickSpace(page, 'Main · Studio')
+  await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 30_000 })
   if (!same(await rows(), ['Run the tests on studio?'])) failures.push(`Main's Needs You lists ${JSON.stringify(await rows())}`)
-  if ((await page.textContent('#show-needs')) !== 'Needs You (1)') failures.push(`Main's Needs You button says ${await page.textContent('#show-needs')}`)
+  if ((await needsCount(page)) !== 1) failures.push(`Main's Needs you counts ${await needsCount(page)}`)
   if ((await page.textContent('#bar-count')) !== '3 items need your attention') failures.push(`the bar did not show the fleet count: ${await page.textContent('#bar-count')}`)
-  await page.click('#show-plan')
+  await showPlan(page)
   // Main's one initiative has nothing moving, so the column folds it into its quiet line.
   await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Nothing moving: Visual language'), null, { timeout: 30_000 })
   if ((await page.textContent('#plan')).includes('Invoices')) failures.push("Main's plan shows Billing's theme")
@@ -1029,16 +1013,16 @@ async function workspaceWalk(page) {
   await shoot(page, 'workspace-main')
 
   // Billing: its own terminals, Needs You and plan.
-  await pickSpace(page, 'Billing · Studio (2)')
+  await pickSpace(page, 'Billing · Studio')
   await page.waitForFunction(() => document.querySelector('#plan')?.textContent?.includes('PDF export'), null, { timeout: 30_000 })
   const plan = await page.textContent('#plan')
   if (plan.includes('Visual language') || !plan.includes('Invoice export') || (await page.$('.plan-board'))) failures.push(`Billing's plan reads ${JSON.stringify(plan.slice(0, 200))}`)
   await planColumnWalk(page)
   await page.click('#close-split')
-  await page.click('#show-needs')
+  await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 2, null, { timeout: 30_000 })
   if (!same(await rows(), ['Run the invoice tests?', 'Which invoice format first?'])) failures.push(`Billing's Needs You lists ${JSON.stringify(await rows())}`)
-  if ((await page.textContent('#show-needs')) !== 'Needs You (2)') failures.push(`Billing's Needs You button says ${await page.textContent('#show-needs')}`)
+  if ((await needsCount(page)) !== 2) failures.push(`Billing's Needs you counts ${await needsCount(page)}`)
   await shoot(page, 'workspace-needs')
   await page.click('#show-terminals')
   await page.waitForSelector(LIVE, { timeout: 60_000 })
@@ -1050,7 +1034,7 @@ async function workspaceWalk(page) {
   await page.goto(origin)
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.app[data-screen="work"] .terminal-choice', { timeout: 120_000 })
+  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: 120_000 })
   if (!(await pickedSpace(page)) || !same(await titles(), billing)) failures.push('the pick was not remembered')
   else console.log('csp-check: the pick survived a reload')
 }
@@ -1092,7 +1076,7 @@ async function planColumnWalk(page) {
   console.log('csp-check: a Needs You row left its quote in the orchestrator’s box, unsent')
 
   // A ticket opens its card; the sheet closes back to the plan.
-  await page.click('#show-plan')
+  await showPlan(page)
   await page.locator('#plan .plan-ticket').first().click()
   await page.waitForSelector('#detail[open] .detail-note', { timeout: 30_000 })
   if (!(await page.textContent('#detail')).includes('bil-7')) failures.push("the ticket's card sheet is not bil-7's")
@@ -1100,11 +1084,11 @@ async function planColumnWalk(page) {
   await page.waitForFunction(() => !document.getElementById('detail').open)
 
   // An agent opens its terminal.
-  await page.click('#show-plan')
+  await showPlan(page)
   await page.locator('#plan .plan-agent-head').first().click()
   await page.waitForFunction(() => document.querySelector('.terminal-choice[aria-current="true"]')?.textContent === 'billing shell', null, { timeout: 30_000 })
   console.log('csp-check: a ticket opened its card and the builder opened its terminal')
-  await page.click('#show-plan')
+  await showPlan(page)
   await shoot(page, 'workspace-plan')
 }
 
@@ -1163,7 +1147,7 @@ async function workstationWalk(page) {
   await page.keyboard.press('Alt+Shift+Q')
   await focus('main')
 
-  await page.click('#show-plan')
+  await showPlan(page)
   await page.locator('#plan .plan-ticket').waitFor()
   await page.click('#show-orchestrator')
   await side.getByRole('button', { name: 'Chat', exact: true }).click()
@@ -1176,7 +1160,7 @@ async function workstationWalk(page) {
   await draft.fill('Keep the invoice export draft here.')
   await side.locator('.bubble').first().waitFor()
   await shoot(page, 'workstation-plan')
-  await page.click('#show-board')
+  await showBoard(page)
   const board = page.locator('#board')
   await board.getByRole('link', { name: /Invoice export/ }).waitFor()
   await shoot(page, 'workstation-board')
@@ -1209,7 +1193,6 @@ async function workstationWalk(page) {
   await page.locator('#detail[open] .detail-note').waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'ticket hid the orchestrator draft')
   // At phone width the tools fold behind the runner's button.
-  await page.click('#rail-more')
   await page.click('#show-workflow')
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
   assert(await draft.isVisible(), 'workflow hid the orchestrator')
@@ -1242,9 +1225,9 @@ async function workstationWalk(page) {
   const billing = await pickedSpace(page)
   await pickSpace(page, (await spaceOptions(page))[0])
   await page.goBack()
-  await page.waitForFunction(id => document.getElementById('space-picker')?.dataset.value === id, billing)
+  await page.waitForFunction(id => document.querySelector('.g-shell')?.dataset.workspace === id, billing)
   await page.goForward()
-  await page.waitForFunction(id => document.getElementById('space-picker')?.dataset.value !== id, billing)
+  await page.waitForFunction(id => document.querySelector('.g-shell')?.dataset.workspace !== id, billing)
   await page.goBack()
   await page.setViewportSize({ width: 1280, height: 800 })
   console.log('csp-check: split, pane focus, palette and remapping, history and draft restoration passed')
@@ -1253,7 +1236,7 @@ async function workstationWalk(page) {
 /// A card's detail (ov-871), after `workspaceWalk`, on Billing.
 async function detailWalk(page) {
   // From a Needs You item: its words, its answer, a note.
-  await page.click('#show-needs')
+  await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 2, null, { timeout: 30_000 })
   const decision = page.locator('#needs .need', { hasText: 'Which invoice format first?' })
   await decision.getByRole('button', { name: 'Details' }).click()
@@ -1279,16 +1262,16 @@ async function detailWalk(page) {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.getElementById('detail').open)
   // History navigation restores focus after the page changes.
-  const landed = await page.waitForFunction(() => document.activeElement?.id === 'show-needs', null, { timeout: 5000 }).then(
+  const landed = await page.waitForFunction(() => document.activeElement?.matches('.g-sb-group a, .g-tabbar a') && /^Needs you/.test(document.activeElement.textContent), null, { timeout: 5000 }).then(
     () => true,
     () => false,
   )
-  if (!landed) failures.push(`with its card gone, closing the sheet left focus on ${JSON.stringify(await page.evaluate(() => document.activeElement?.id))}, not the Needs You tab`)
+  if (!landed) failures.push(`with its card gone, closing the sheet left focus on ${JSON.stringify(await page.evaluate(() => document.activeElement?.id))}, not the Needs you link`)
   await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 30_000 })
   console.log('csp-check: Details opened the card, a note and the PDF answer reached the runner, and closing it put focus back')
 
   // And from a ticket on the plan.
-  await page.click('#show-plan')
+  await showPlan(page)
   await page.waitForSelector('#plan .plan-ticket', { timeout: 30_000 })
   await page.locator('#plan .plan-ticket', { hasText: 'bil-7' }).click()
   await page.waitForSelector('#detail[open] .detail-note', { timeout: 30_000 })
@@ -1558,7 +1541,7 @@ async function remoteWorkday({ context, page, passkeys }) {
   await changes.getByRole('button', { name: 'Done' }).click()
   await work.getByRole('button', { name: 'Done' }).click()
 
-  await page.click('#show-plan')
+  await showPlan(page)
   writeFileSync(join(second.dir, 'open-landing'), '')
   const landing = page.locator('#plan section').filter({ has: page.getByRole('heading', { name: /^Landing(?: 0)?$/ }) })
   await landing.getByText('Checking Here', { exact: true }).waitFor(wait)
@@ -1762,7 +1745,7 @@ try {
       console.log(`csp-check: Connect opened a terminal through sshd with the passkey (ECDSA-SK), and the runner got the keystrokes${early ? ' typed before the pane was live' : ''}`)
 
       // The plan tab reads the board's plan over the same connection (ov-775).
-      await page.click('#show-plan')
+      await showPlan(page)
       await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Visual language'), null, { timeout: 30_000 })
       console.log('csp-check: the Plan tab showed the runner’s theme')
       await page.click('#show-terminals')

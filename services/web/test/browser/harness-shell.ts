@@ -22,9 +22,17 @@ export const FRAME_WORDS = JSON.stringify({
 import { mountFrame } from '../../src/client/glacier-host'
 import { shell, type ShellState } from '../../src/client/shell/store'
 
-export function harnessShell(state: Partial<ShellState> = {}) {
+/// `needs`: how many items Needs you holds, as the frame's `needs` topic would
+/// read them from a runner that has that many.
+export function harnessShell(state: Partial<ShellState> = {}, needs = 0) {
   const none = () => '{"changes":{}}'
-  mountFrame(document.getElementById('shell')!, { projections: { agents: none, needs: none }, words: () => FRAME_WORDS })
+  const waiting = () => JSON.stringify({
+    changes: { need: { put: Array.from({ length: needs }, (_, i) => ({ id: `n${i}`, v: '1', kind: 'ask', text: `Question ${i}`, since: 0 })) } },
+  })
+  const frame = mountFrame(document.getElementById('shell')!, {
+    projections: { agents: none, needs: needs ? waiting : none }, words: () => FRAME_WORDS,
+  })
+  if (needs) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}' })
   shell.set({ screen: 'work', ...state })
   // As app.ts's show() does: the chosen screen, and no other, is showing.
   const screen = shell.read().screen

@@ -135,3 +135,8 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 .page[data-screen="work"] .page-body { overflow: hidden; }
 .g-page > .page > .rail-footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: var(--hairline) solid var(--border); }
 .g-pane-body > .side-pane { flex: 1; width: auto; border-left: 0; }
+
+/* Terminals' list, in the page above the terminal until ov-1760 moves it over: a strip, whatever the width. */
+.g-page > .page > .rail-terminals { flex: none; padding: var(--sp-2) var(--sp-4); border-bottom: var(--hairline) solid var(--border); }
+.g-page > .page > .rail-terminals .terminal-list { flex-direction: row; flex-wrap: wrap; overflow: auto; max-height: var(--max-detail-h); }
+.g-page > .page > .rail-footer .runner-status { flex: 1 1 100%; min-width: 0; }

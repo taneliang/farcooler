@@ -89,7 +89,7 @@ for (const size of sizes) {
   const touches = () => page.evaluate(() => globalThis.__touches)
   const asks = () => page.evaluate(() => globalThis.__asks ?? [])
   const shot = async name => {
-    const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.app, .page-body, .banners')].map(e => e.scrollWidth - e.clientWidth)])
+    const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.g-shell, .page, .page-body, .banners')].map(e => e.scrollWidth - e.clientWidth)])
     check(over.every(n => n <= 0), `${name} at ${size.name} is wider than the page: ${over}`)
     await page.screenshot({ path: join(out, `${name}-${size.name}.png`) })
   }
