@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::service::Service;
 use crate::task_ops::{actor_from_wire, required_id};
 use crate::watch::Watcher;
+use crate::watch::plan_revision::{Parts, Since};
 use crate::wire::id_bytes;
 
 mod detail;
@@ -34,6 +35,34 @@ mod overview;
 /// Finished tickets and landings the plan read keeps showing, unless the
 /// request asks for all.
 const CLOSED_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The parts of `plan` that moved, and what names them; the rest is left for
+/// the client to keep.
+fn only_parts(plan: pb::Plan, parts: Parts) -> pb::Plan {
+    let (themes, line, slots) = (parts.has(Parts::THEMES), parts.has(Parts::LINE), parts.has(Parts::SLOTS));
+    let mut out = pb::Plan {
+        now_ms: plan.now_ms,
+        revision: plan.revision,
+        since: Some(pb::PlanSince { reread: false, themes, line, slots }),
+        ..Default::default()
+    };
+    if themes {
+        out.themes = plan.themes;
+        out.unthemed_open = plan.unthemed_open;
+    }
+    if line {
+        out.lines = plan.lines;
+    }
+    if themes || line {
+        out.cards = plan.cards;
+        out.board_counts = plan.board_counts;
+    }
+    if slots {
+        out.agents = plan.agents;
+        out.agents_spend = plan.agents_spend;
+    }
+    out
+}
 
 fn payload_missing() -> DomainError {
     DomainError::InvalidArgument { what: "payload" }
@@ -71,7 +100,30 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             let Some(request::Payload::PlanGet(p)) = req.payload else { return Err(payload_missing()) };
             let workspace = required_id(&p.workspace_id)?;
             let closed_since = if p.include_closed { i64::MIN } else { now() - CLOSED_FOR_MS };
+            // Taken before the read, so a write during it is read again.
+            let revision = watcher.plan_revisions.current(workspace);
+            let since = match (p.since_revision, &p.detail, p.overview_offset, p.include_closed) {
+                (Some(held), None, None, false) => Some(watcher.plan_revisions.since(workspace, held)),
+                _ => None,
+            };
+            if let Some(Since::Same) = since {
+                return Ok(result::Value::Plan(pb::Plan {
+                    now_ms: now(),
+                    revision: Some(revision),
+                    since: Some(pb::PlanSince::default()),
+                    ..Default::default()
+                }));
+            }
             let mut plan = read_plan(svc, watcher, workspace, closed_since, admin, control).await?;
+            plan.revision = Some(revision);
+            if let Some(Since::Reread | Since::Parts(_)) = since {
+                overview::summarize(&mut plan);
+                overview::bound_legacy(&mut plan);
+                return Ok(result::Value::Plan(match since {
+                    Some(Since::Parts(parts)) => only_parts(plan, parts),
+                    _ => pb::Plan { now_ms: plan.now_ms, revision: plan.revision, since: Some(pb::PlanSince { reread: true, ..Default::default() }), ..Default::default() },
+                }));
+            }
             if let Some(query) = p.detail {
                 if matches!(query.subject, Some(pb::plan_detail_read::Subject::Landings(_))) {
                     add_landing_history(svc, workspace, &mut plan)?;
@@ -117,7 +169,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             let workspace = required_id(&p.workspace_id)?;
             let actor = actor_from_wire(&p.actor)?;
             let prioritized = svc.store.set_line_order(workspace, &ids(&p.task_ids)?, actor)?;
-            watcher.announce_plan_changed(workspace, actor);
+            watcher.announce_plan_parts(workspace, actor, Parts::THEMES.or(Parts::LINE));
             if let Some(first) = prioritized.first() {
                 watcher.announce_task_changed(&svc.store.get_task(first.task_id)?, None, actor);
                 if let Some(handle) = svc.workflow_handle() { let _ = handle.reconcile().await; }
@@ -155,7 +207,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 svc.store.set_budget(LineSubject::Ticket(task), (tokens > 0).then_some(tokens), actor)?;
             }
             let workspace = svc.store.get_task(task)?.workspace_id;
-            watcher.announce_plan_changed(workspace, actor);
+            watcher.announce_plan_parts(workspace, actor, Parts::THEMES.or(Parts::LINE));
             // A ticket that moved into review, a fix or landing wants its pull
             // request read now; any other update does not.
             if crate::plan_stage::enters_active(was, stage) {
@@ -193,7 +245,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 svc.store.start_work(agent.id, task, work, LinkedBy::Orchestrator, actor)?;
                 start_card(svc, watcher, task, work, actor)?;
             }
-            watcher.announce_plan_changed(workspace, actor);
+            watcher.announce_plan_parts(workspace, actor, Parts::THEMES.or(Parts::LINE).or(Parts::SLOTS));
             Ok(result::Value::Agent(agent_view(svc, watcher, agent.id).await?))
         }
         "agent.work" => {
@@ -254,7 +306,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             if let Some(tokens) = p.budget_tokens {
                 svc.store.set_budget(LineSubject::Theme(theme.id), (tokens > 0).then_some(tokens), actor)?;
             }
-            watcher.announce_plan_changed(theme.workspace_id, actor);
+            watcher.announce_plan_parts(theme.workspace_id, actor, Parts::THEMES.or(Parts::LINE));
             Ok(result::Value::BoardThemeView(theme_view(svc, theme)?))
         }
         "board_theme.move" => {
@@ -262,7 +314,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             let theme = required_id(&p.theme_id)?;
             let actor = actor_from_wire(&p.actor)?;
             let theme = svc.store.move_theme(theme, p.to, actor)?;
-            watcher.announce_plan_changed(theme.workspace_id, actor);
+            watcher.announce_plan_parts(theme.workspace_id, actor, Parts::THEMES.or(Parts::LINE));
             Ok(result::Value::BoardThemeView(theme_view(svc, theme)?))
         }
         "board_theme.cards" => {
@@ -270,7 +322,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             let theme = required_id(&p.theme_id)?;
             let actor = actor_from_wire(&p.actor)?;
             let theme = svc.store.theme_cards(theme, &ids(&p.add)?, &ids(&p.remove)?, actor)?;
-            watcher.announce_plan_changed(theme.workspace_id, actor);
+            watcher.announce_plan_parts(theme.workspace_id, actor, Parts::THEMES.or(Parts::LINE));
             Ok(result::Value::BoardThemeView(theme_view(svc, theme)?))
         }
         "ruling.add" | "ruling.set" | "ruling.keep_all" => crate::rpc_rulings::dispatch(svc, watcher, req),

@@ -273,8 +273,12 @@ async fn a_member_reads_the_plan_the_owner_does() {
     let r = runner().await;
     let written = write_the_plan(&r).await;
     for scope in [Scope::Read, Scope::Control] {
-        let bob = plan_as(&r, BOB, scope).await;
-        assert_eq!(bob, plan_as(&r, OWNERS_PHONE, scope).await, "at {scope:?}");
+        let mut bob = plan_as(&r, BOB, scope).await;
+        let mut owner = plan_as(&r, OWNERS_PHONE, scope).await;
+        // Each connection's runner has its own revision base (ov-1764).
+        bob.revision = None;
+        owner.revision = None;
+        assert_eq!(bob, owner, "at {scope:?}");
         let theme = bob.themes[0].theme.as_ref().unwrap();
         assert_eq!(theme.owner_ask, "Should credit notes carry the original invoice number?", "at {scope:?}");
         assert!(theme.story.starts_with("Invoices export;"), "at {scope:?}");

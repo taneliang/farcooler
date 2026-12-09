@@ -42,6 +42,7 @@ impl PlanPages {
             include_closed: detail.is_some(),
             overview_offset: detail.is_none().then_some(self.offset),
             detail,
+            since_revision: None,
         }
     }
 

@@ -41,6 +41,7 @@ async fn a_new_app_keeps_receiving_plan_updates_from_a_runner_with_pages() {
                 payload: Some(Payload::PlanChanged(farcooler_protocol::v1::PlanChanged {
                     workspace_id: bytes::Bytes::copy_from_slice(workspace.as_bytes()),
                     actor: "manager".into(),
+                    ..Default::default()
                 })),
                 ..Default::default()
             })))

@@ -5109,6 +5109,21 @@ message Plan {
   optional fixed64 page_revision = 24;
   // A paged read can carry a chunk of an oversized row instead of complete rows.
   PlanRowChunk row_chunk = 25;
+  // The plan's revision when it was read (ov-1764). Absent from a runner
+  // before it, and from a detail or overview page.
+  optional uint64 revision = 26;
+  // Set only on an answer to `since_revision`.
+  optional PlanSince since = 27;
+}
+
+// What changed after a revision (ov-1764). Of themes, lines and agents (with
+// agents_spend), the Plan carries those whose flag is set and leaves the rest
+// empty: the client keeps what it holds. With `reread` no part is carried.
+message PlanSince {
+  bool reread = 1;
+  bool themes = 2;
+  bool line = 3;
+  bool slots = 4;
 }
 
 message PlanRowChunk {
@@ -5209,6 +5224,11 @@ message PlanGetRequest {
   // Opt in to paging the recent overview. Start at zero and follow
   // Plan.next_offset. Omit detail and leave include_closed false.
   optional uint32 overview_offset = 4;
+  // The revision the client holds (`Plan.revision`, `PlanChanged.revision`).
+  // The answer is a Plan with `since` set and only the parts that changed
+  // after it, or `since.reread` when the client must read again. Leave
+  // detail, overview_offset and include_closed unset.
+  optional uint64 since_revision = 5;
 }
 
 // A page of Plan rows. An unset subject reads across all sections.
@@ -5409,6 +5429,11 @@ message PlanChanged {
   bytes workspace_id = 1;
   // As `TaskChanged.actor`, so a manager does not answer its own write.
   string actor = 2;
+  // The plan's revision after the writes this event folds in (ov-1764). At
+  // most one event a board per 250 ms; a burst arrives as one, with the
+  // latest revision. Pass it to `plan.get` as `since_revision`. Zero from a
+  // runner before ov-1764.
+  uint64 revision = 3;
 }
 
 // ---------------------------------------------------------------------------

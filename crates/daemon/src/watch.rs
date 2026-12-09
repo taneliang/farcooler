@@ -39,6 +39,7 @@ mod board_reads;
 mod marks;
 use marks::{Watched, anyone_watching, owner_watching, record_watch};
 mod plan_layer;
+pub(crate) mod plan_revision;
 mod holds;
 mod run_moves;
 mod workers;
@@ -655,6 +656,8 @@ pub struct Watcher {
     /// reuses a connection rather than opening one per agent.
     push: reqwest::Client,
     events: broadcast::Sender<Event>,
+    /// Each board's plan revision (ov-1764).
+    pub(crate) plan_revisions: Arc<plan_revision::Revisions>,
     /// Last reported activity per terminal, which is what makes `Done`
     /// possible: it exists only as a transition out of `Working`.
     state: tokio::sync::Mutex<HashMap<Uuid, Observed>>,
@@ -2854,6 +2857,7 @@ impl Watcher {
             counts_gathered: std::sync::atomic::AtomicUsize::new(0),
             service,
             events,
+            plan_revisions: Arc::new(plan_revision::Revisions::new()),
             state: tokio::sync::Mutex::new(HashMap::new()),
             worktree_marks: std::sync::Mutex::new(HashMap::new()),
             unfinished_seen: std::sync::Mutex::new(HashMap::new()),
@@ -4139,6 +4143,10 @@ impl Watcher {
         // Where each board stands once this change is in it. Unsaid only if
         // the store can't be read, which a client takes as "may be behind".
         let revision = |workspace| self.service.store.board_revision(workspace).ok();
+        self.note_task_moved(task.workspace_id);
+        if let Some(from) = from_workspace {
+            self.note_task_moved(from);
+        }
         let _ = self.events.send(task_changed_event(
             task.id,
             task.repository_id,

@@ -142,6 +142,7 @@ fn builds_before_the_layer_ignore_it() {
         payload: Some(v1::event::Payload::PlanChanged(v1::PlanChanged {
             workspace_id: bytes::Bytes::from_static(&[2; 16]),
             actor: "manager".into(),
+            ..Default::default()
         })),
     };
     let old = OldEvent::decode(event.encode_to_vec().as_slice()).expect("an old app decodes it");

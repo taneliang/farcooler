@@ -50,7 +50,7 @@ pub fn event_json(event: &Event) -> Option<Value> {
         Payload::Notice(n) => json!({ "kind": "notice", "task": id(&n.task_id) }),
         Payload::BoardReadsChanged(r) => json!({ "kind": "board_reads_changed", "workspace": id(&r.workspace_id) }),
         Payload::PlanChanged(p) => json!({
-            "kind": "plan_changed", "workspace": id(&p.workspace_id), "actor": p.actor,
+            "kind": "plan_changed", "workspace": id(&p.workspace_id), "actor": p.actor, "revision": p.revision,
         }),
         Payload::DeviceReleased(_) => json!({ "kind": "device_released" }),
         Payload::TerminalWriterLost(l) => json!({ "kind": "terminal_writer_lost", "terminal": id(&l.terminal_id) }),

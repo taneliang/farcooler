@@ -1,0 +1,267 @@
+//! A board's plan revision (ov-1764), the `plan_changed` event that carries
+//! it, and what `plan.get since=` answers from it.
+//!
+//! Every plan write bumps its board's revision and notes which parts of the
+//! plan it touched. The event is sent at most once per `EVENT_GAP`: the first
+//! write goes out at once, writes that follow within the gap are folded into
+//! one event sent when the gap ends, carrying the latest revision. A client
+//! that holds revision R asks `plan.get since=R` and is told which parts moved
+//! after R, or that it must read the whole plan again.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use farcooler_protocol::v1::{Event, PlanChanged, event};
+use farcooler_store::models::Actor;
+use tokio::sync::broadcast;
+use uuid::Uuid;
+
+use super::Watcher;
+use crate::wire::id_bytes;
+
+/// The least time between two `plan_changed` events for one board.
+pub(crate) const EVENT_GAP: Duration = Duration::from_millis(250);
+/// Writes remembered per board. A client further behind reads again.
+const HISTORY: usize = 256;
+
+/// What a write touched.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Parts(u8);
+
+impl Parts {
+    pub const THEMES: Parts = Parts(1);
+    pub const LINE: Parts = Parts(2);
+    pub const SLOTS: Parts = Parts(4);
+    /// Anything the three above don't name: rulings, landings, CI, cost. A
+    /// client behind such a write reads the plan again.
+    pub const OTHER: Parts = Parts(8);
+    /// A write that doesn't say what it touched.
+    pub const ALL: Parts = Parts(15);
+
+    pub const fn or(self, other: Parts) -> Parts { Parts(self.0 | other.0) }
+    pub const fn has(self, other: Parts) -> bool { self.0 & other.0 != 0 }
+}
+
+/// What `since` found.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Since {
+    /// Nothing moved after it.
+    Same,
+    /// These parts moved, and nothing else.
+    Parts(Parts),
+    /// Too far behind, from another runner run, or more than the three parts
+    /// moved.
+    Reread,
+}
+
+#[derive(Default)]
+struct Board {
+    revision: u64,
+    history: VecDeque<(u64, Parts)>,
+    last_sent: Option<Instant>,
+    /// The actor of writes not yet announced: `Some("")` when they differ.
+    pending: Option<String>,
+    timer: bool,
+}
+
+pub(crate) struct Revisions {
+    /// Revisions start from the daemon's start time, so one a client took from
+    /// an earlier run is never inside this run's history.
+    base: u64,
+    boards: Mutex<HashMap<Uuid, Board>>,
+}
+
+impl Revisions {
+    pub(crate) fn new() -> Revisions {
+        let base = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
+            << 12;
+        Revisions { base, boards: Mutex::new(HashMap::new()) }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Board>> {
+        self.boards.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The board's revision now.
+    pub(crate) fn current(&self, board: Uuid) -> u64 {
+        self.lock().get(&board).map_or(self.base, |b| b.revision)
+    }
+
+    /// Note a write. Returns the revision and the actor and revision to send
+    /// now, if the gap allows it, or whether to arrange a send at its end.
+    fn note(&self, board: Uuid, actor: &str, parts: Parts, now: Instant) -> (Send, u64) {
+        let mut boards = self.lock();
+        let b = boards.entry(board).or_insert_with(|| Board { revision: self.base, ..Board::default() });
+        b.revision += 1;
+        b.history.push_back((b.revision, parts));
+        if b.history.len() > HISTORY {
+            b.history.pop_front();
+        }
+        b.pending = Some(match b.pending.take() {
+            Some(p) if p != actor => String::new(),
+            _ => actor.to_string(),
+        });
+        let rev = b.revision;
+        let wait = b.last_sent.map(|t| EVENT_GAP.saturating_sub(now.saturating_duration_since(t)));
+        match wait {
+            Some(w) if !w.is_zero() => {
+                if b.timer {
+                    (Send::Nothing, rev)
+                } else {
+                    b.timer = true;
+                    (Send::After(w), rev)
+                }
+            }
+            _ => (Send::Now, rev),
+        }
+    }
+
+    /// Take what to announce: the actor of the writes folded in, and the
+    /// revision they reached.
+    fn take(&self, board: Uuid, now: Instant) -> Option<(String, u64)> {
+        let mut boards = self.lock();
+        let b = boards.get_mut(&board)?;
+        b.timer = false;
+        let actor = b.pending.take()?;
+        b.last_sent = Some(now);
+        Some((actor, b.revision))
+    }
+
+    pub(crate) fn since(&self, board: Uuid, since: u64) -> Since {
+        let boards = self.lock();
+        let Some(b) = boards.get(&board) else {
+            return if since == self.base { Since::Same } else { Since::Reread };
+        };
+        if since == b.revision {
+            return Since::Same;
+        }
+        let oldest = b.history.front().map_or(b.revision + 1, |(r, _)| *r);
+        if since > b.revision || since + 1 < oldest {
+            return Since::Reread;
+        }
+        let mut seen = Parts(0);
+        for (r, p) in &b.history {
+            if *r > since {
+                seen = seen.or(*p);
+            }
+        }
+        if seen.has(Parts::OTHER) { Since::Reread } else { Since::Parts(seen) }
+    }
+}
+
+enum Send {
+    Now,
+    After(Duration),
+    Nothing,
+}
+
+fn event_of(board: Uuid, actor: String, revision: u64) -> Event {
+    Event {
+        event_id: bytes::Bytes::copy_from_slice(Uuid::now_v7().as_bytes()),
+        sequence: 0,
+        payload: Some(event::Payload::PlanChanged(PlanChanged { workspace_id: id_bytes(board), actor, revision })),
+    }
+}
+
+impl Watcher {
+    /// A write to the plan that touched `parts`: bump the revision and tell
+    /// listeners, at most once per `EVENT_GAP` per board.
+    pub fn announce_plan_parts(&self, board: Uuid, actor: Actor, parts: Parts) {
+        let (send, _) = self.plan_revisions.note(board, &actor.to_string(), parts, Instant::now());
+        match send {
+            Send::Nothing => {}
+            Send::Now => self.send_plan_changed(board),
+            Send::After(wait) => match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => {
+                    let (events, revisions) = (self.events.clone(), self.plan_revisions.clone());
+                    runtime.spawn(async move {
+                        tokio::time::sleep(wait).await;
+                        flush(&events, &revisions, board);
+                    });
+                }
+                // No runtime to wait on: send it now rather than not at all.
+                Err(_) => self.send_plan_changed(board),
+            },
+        }
+        self.schedule_count_notice();
+    }
+
+    fn send_plan_changed(&self, board: Uuid) {
+        flush(&self.events, &self.plan_revisions, board);
+    }
+
+    /// A task on `board` moved: the themes' counts and the line change with
+    /// it. The revision moves; the event does not, because `task_changed`
+    /// already says so.
+    pub(crate) fn note_task_moved(&self, board: Uuid) {
+        let mut boards = self.plan_revisions.lock();
+        let b = boards.entry(board).or_insert_with(|| Board { revision: self.plan_revisions.base, ..Board::default() });
+        b.revision += 1;
+        b.history.push_back((b.revision, Parts::THEMES.or(Parts::LINE)));
+        if b.history.len() > HISTORY {
+            b.history.pop_front();
+        }
+    }
+}
+
+fn flush(events: &broadcast::Sender<Event>, revisions: &Revisions, board: Uuid) {
+    if let Some((actor, revision)) = revisions.take(board, Instant::now()) {
+        let _ = events.send(event_of(board, actor, revision));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(t: Instant, ms: u64) -> Instant { t + Duration::from_millis(ms) }
+
+    #[test]
+    fn a_burst_is_one_event_a_gap() {
+        let r = Revisions::new();
+        let (b, t0) = (Uuid::now_v7(), Instant::now());
+        assert!(matches!(r.note(b, "manager", Parts::LINE, t0).0, Send::Now));
+        assert_eq!(r.take(b, t0).map(|(_, rev)| rev), Some(r.current(b)));
+        // Inside the gap: one timer, however many writes.
+        assert!(matches!(r.note(b, "manager", Parts::LINE, at(t0, 10)).0, Send::After(_)));
+        assert!(matches!(r.note(b, "runner", Parts::LINE, at(t0, 20)).0, Send::Nothing));
+        let (actor, rev) = r.take(b, at(t0, 250)).expect("one event");
+        assert_eq!(actor, "", "writers differ");
+        assert_eq!(rev, r.current(b));
+        assert!(r.take(b, at(t0, 251)).is_none());
+        // After the gap, the next goes at once.
+        assert!(matches!(r.note(b, "runner", Parts::LINE, at(t0, 600)).0, Send::Now));
+    }
+
+    #[test]
+    fn since_names_the_parts_or_asks_for_a_reread() {
+        let r = Revisions::new();
+        let (b, t) = (Uuid::now_v7(), Instant::now());
+        let base = r.current(b);
+        assert_eq!(r.since(b, base), Since::Same);
+        r.note(b, "a", Parts::LINE, t);
+        let one = r.current(b);
+        r.note(b, "a", Parts::SLOTS, t);
+        assert_eq!(r.since(b, one), Since::Parts(Parts::SLOTS));
+        assert_eq!(r.since(b, base), Since::Parts(Parts::LINE.or(Parts::SLOTS)));
+        assert_eq!(r.since(b, r.current(b)), Since::Same);
+        r.note(b, "a", Parts::ALL, t);
+        assert_eq!(r.since(b, one), Since::Reread);
+        assert_eq!(r.since(b, r.current(b) + 5), Since::Reread, "a revision from another run");
+        assert_eq!(r.since(Uuid::now_v7(), 7), Since::Reread);
+    }
+
+    #[test]
+    fn a_client_too_far_behind_reads_again() {
+        let r = Revisions::new();
+        let (b, t) = (Uuid::now_v7(), Instant::now());
+        let held = r.current(b);
+        for _ in 0..HISTORY + 2 {
+            r.note(b, "a", Parts::LINE, t);
+        }
+        assert_eq!(r.since(b, held), Since::Reread);
+    }
+}

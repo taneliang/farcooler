@@ -1,32 +1,20 @@
 //! The announce for the plan layer (ov-268), and the plan's glance the
 //! count notice carries to the relay (ov-310).
 
-use farcooler_protocol::v1::{Event, PlanChanged, event};
 use farcooler_store::models::Actor;
 use uuid::Uuid;
 
 use super::Watcher;
-use crate::wire::id_bytes;
 
 impl Watcher {
     /// A theme, a lane or the plan on a board was written.
     ///
-    /// Carries the board and the actor and nothing else: a client with the
-    /// Plan view open re-reads `plan.get`, which is one call. Not
+    /// Carries the board, the actor and the plan's revision (ov-1764), at most
+    /// one event per 250 ms a board: a client with the Plan view open reads
+    /// `plan.get since=<revision>`. Not
     /// `task_changed`, since no task moved and that event wakes managers.
     pub fn announce_plan_changed(&self, workspace: Uuid, actor: Actor) {
-        let _ = self.events.send(Event {
-            event_id: bytes::Bytes::copy_from_slice(Uuid::now_v7().as_bytes()),
-            sequence: 0,
-            payload: Some(event::Payload::PlanChanged(PlanChanged {
-                workspace_id: id_bytes(workspace),
-                actor: actor.to_string(),
-            })),
-        });
-        // And the glance on the watch, the widgets and the Live Activity: a
-        // lane that moved, a plan reordered or a theme's ask (ov-310). Sent
-        // only when it differs from what the relay holds.
-        self.schedule_count_notice();
+        self.announce_plan_parts(workspace, actor, super::plan_revision::Parts::ALL);
     }
 
     /// Every board with a plan, as the glance says it (`plan_glance`).

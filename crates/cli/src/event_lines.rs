@@ -83,6 +83,7 @@ pub(crate) fn plan_event_json(p: &pb::PlanChanged) -> serde_json::Value {
         "kind": "plan",
         "workspace": uuid_of(&p.workspace_id).to_string(),
         "actor": p.actor,
+        "revision": p.revision,
     })
 }
 
@@ -99,6 +100,7 @@ mod tests {
         let line = plan_event_json(&pb::PlanChanged {
             workspace_id: bytes::Bytes::copy_from_slice(ws.as_bytes()),
             actor: "manager".into(),
+            ..Default::default()
         });
         assert_eq!(line["kind"], "plan");
         assert_eq!(line["workspace"], ws.to_string());

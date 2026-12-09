@@ -244,7 +244,11 @@ async fn a_theme_a_ticket_and_the_plan_round_trip_and_announce() {
     assert!(kinds.contains(&"stage") && kinds.contains(&"plan"), "{kinds:?}");
 
     let (plans, tasks) = events(&mut listener, Duration::from_millis(600)).await;
-    assert_eq!(plans.len(), 3, "one per write");
+    // ov-1764: a burst of writes is folded, at most one event per 250 ms,
+    // and the last carries the revision they reached.
+    assert!((1..=3).contains(&plans.len()), "at most one per write, got {}", plans.len());
+    assert!(plans.windows(2).all(|w| w[0].revision < w[1].revision), "revisions rise");
+    assert!(plans.iter().all(|p| p.revision != 0));
     assert!(plans.iter().all(|p| p.workspace_id == id(repo.workspace) && p.actor == "manager"));
     assert_eq!(tasks.len(), 1, "the order write announces the board change");
     assert_eq!(tasks[0].task_id, id(task.id));
@@ -484,7 +488,8 @@ async fn a_ticket_that_leaves_waiting_is_sent_without_a_rank() {
     assert_eq!(plan(&mut a, repo.workspace).await.lines[0].plan_rank, None);
     record(&mut a, repo.workspace, pb::AgentRole::Builder, "agent-1", &[task.id]).await;
     let (plans, tasks) = events(&mut listener, Duration::from_millis(600)).await;
-    assert_eq!(plans.len(), 4, "one per write");
+    assert!((1..=4).contains(&plans.len()), "at most one per write, got {}", plans.len());
+    assert!(plans.windows(2).all(|w| w[0].revision < w[1].revision), "revisions rise");
     assert_eq!(tasks.len(), 2, "one event for ordering and one for the builder starting the card");
     assert!(tasks.iter().all(|t| t.task_id == id(task.id) && t.workspace_id == Some(id(repo.workspace))));
     assert_eq!(h.service.store.get_task(task.id).unwrap().status, farcooler_store::models::TaskStatus::InProgress);

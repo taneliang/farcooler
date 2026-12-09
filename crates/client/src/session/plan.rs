@@ -119,6 +119,7 @@ mod tests {
         let news = super::FleetEvent::of(Payload::PlanChanged(farcooler_protocol::v1::PlanChanged {
             workspace_id: bytes::Bytes::copy_from_slice(board.as_bytes()),
             actor: "manager".into(),
+            ..Default::default()
         }));
         assert_eq!(news, Some(super::FleetEvent::Plan { workspace: board }));
     }
