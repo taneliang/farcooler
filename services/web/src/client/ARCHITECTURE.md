@@ -36,7 +36,7 @@ Ruling R-112 holds here as in the rest of the client, and `scripts/shared-core-l
 - A screen's title and list label are props, in the core's words.
 - A refused write is stored as `{ action, error }`. The core words the toast.
 
-The projections still have to be added to `crates/client`. Until then the budget check's fixture (`test/browser/budget-fixture.mjs`, `groups()` and `tickets()`) and the frame check's harness (`test/browser/frame-harness.tsx`: tickets, groups, agents and the frame's `ShellWords`) stand in for the core. The frame draws no word of its own: `ShellWords` (`shell/words.ts`) is every label, tooltip heading and palette group it shows, and the agent entity carries the core's own flags (`orchestrator`, `urgent`, `shell`) so the client never compares a status word.
+The frame's projections are in `crates/client/src/glacier_shell.rs` (ov-1742): `words` (every label of `ShellWords`), `agents` (`terminal.list` and Needs You into the Agents list, with the glyph and the `orchestrator`, `urgent` and `shell` flags the core chose) and `needs` (`needs_you.list` into the Needs you rows). Each entity's `v` is a hash of what it says, so the push transport hands the store only the rows that changed. `fc-web` exports them as `glacierWords`, `glacierAgents` and `glacierNeeds`. The Board's and a ticket's projections (`groups`, `tickets`) are still to come with ov-1756: until then the budget check's fixture (`test/browser/budget-fixture.mjs`) stands in for them. The frame draws no word of its own: the client never compares a status word.
 
 ## One rendering model
 
@@ -47,7 +47,7 @@ Every new screen is a React function component.
 - So when the runner changes one ticket, the store replaces that ticket's object and keeps every other one. One row renders. The list doesn't render, and neither do the other screens.
 - Every list of rows (Board, Needs you, Plan, Landings, a thread, a ticket's Activity) is a `VirtualList`. No screen puts an unbounded number of rows into the DOM.
 - No component touches the DOM directly, except `VirtualList` for its own scroll position and measurements.
-- The old shell's `ShellStore` is the same `useSyncExternalStore` pattern without the selector step. Glacier's frame (`shell/`, ov-1742) is built on this store instead; the old one stays until `app.ts` mounts the new one (ov-1760).
+- The old `ShellStore` (`shell/store.ts`) is the same `useSyncExternalStore` pattern without the selector step. `app.ts` still writes it, but only the old pages read it now: Glacier's frame (`shell/`, ov-1742) is mounted by `app.ts` and is built on Glacier's store.
 
 ## Where state lives
 
@@ -66,7 +66,7 @@ Nothing is kept in a module-level variable. The lint fails on a top-level `let` 
 
 ## The frame
 
-`shell/Shell.tsx` is the app's frame (ov-1751 §2 and §4), and `mountGlacierShell` in `app.tsx` mounts it. A screen ticket fills `page(route)` and the pane ticket fills `pane(mode)`; neither touches the frame.
+`shell/Shell.tsx` is the app's frame (ov-1751 §2 and §4). `mountGlacierShell` in `app.tsx` mounts it, and `app.ts` boots it through `glacier-host.tsx` (`mountFrame`): the real app, in the browser and the Electron window, runs the frame, and every move goes through `Navigator`. Until a workspace is shown (sign-in, enrollment, status) the frame is `bare`: only the page. A screen ticket fills `page(route)` and the pane ticket fills `pane(mode)`; neither touches the frame.
 
 | Part | Where | What it does |
 |---|---|---|
@@ -109,7 +109,7 @@ An idle link still carries its liveness probe, every 3 quiet seconds (`Liveness:
 
 `test/browser/idle-check.mjs` measures the idle budget against a real runner: the Board, Needs you and the orchestrator over the real wasm session and `farcooler web`. CI's web-workday job runs it. On 2026-12-08 it measured 760 bytes a minute at the browser's WebSockets, and about 1,860 estimated with SSH around each frame, against 2,048.
 
-Today's screens don't use Glacier yet, and still poll until each moves over (see Migration).
+The frame's two topics, `agents:<workspace>` and `needs`, are read from the real runner (`client/glacier-link.ts`, a `PushLink` over `WebRunner`): `terminal.list` and Needs You when the topic opens, again on `terminal_changed`, `fleet_changed`, `task_changed` or `needs_you_changed`, and nothing on a clock. The old screens don't use Glacier yet, and still poll until each moves over (see Migration). Their topics (the Board, a thread) read as empty from this link.
 
 ## Optimistic writes
 
@@ -212,7 +212,8 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 
 | Old | Replaced by | Ticket |
 |---|---|---|
-| `shell/shell.tsx`, `shell/store.ts`, the sidebar, page head and nav from `app.ts` | Glacier's frame (`glacier/shell/`, built by ov-1742). `app.ts` still mounts the old shell: ov-1760 swaps it, hosting the screens that are not Glacier's yet in the frame's page | ov-1742, ov-1760 |
+| `shell/shell.tsx`'s sidebar, nav and `mountShell`; the sidebar's workspace picker, Runner and Terminals list | Glacier's frame (`glacier/shell/`), mounted by `app.ts` through `glacier-host.tsx`. Done: the frame's `navigate` goes through `Navigator`, and `follow` (`app.ts`, `followFrame`) asks the old pages to show what it moved to. The workspace picker is ⌘O. Terminals, Engine, Workflow, Commands and Orchestrator have no frame screen yet, so they are a row of buttons in the page's footer (`LegacyPage`) | ov-1742 |
+| `shell/shell.tsx`'s `LegacyPage`, `LegacyPane` and `shell/store.ts`, and the old pages they host | Removed as each screen below moves over; the last takes them with it | ov-1760 |
 | The orchestrator side pane, `chat*.ts` as the pane, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Thread.tsx` in the pane | ov-1743 |
 | `needs.ts`, `needs-view.ts`, `needs-present.ts`, Needs You's part of `app.ts` (`NEEDS_POLL_MS`, `fleet`, `drawNeeds`) | Needs you | ov-1755 |
 | `board-screen.ts`, `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`screens/Board.tsx`) | ov-1756 |

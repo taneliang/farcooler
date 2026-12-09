@@ -23,6 +23,7 @@ pub mod event_json;
 #[cfg(feature = "native")]
 pub mod ffi;
 pub mod files_json;
+pub mod glacier_shell;
 pub mod members_json;
 pub mod needs_you_json;
 pub mod needs_you_view;

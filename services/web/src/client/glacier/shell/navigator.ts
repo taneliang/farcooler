@@ -73,6 +73,12 @@ export class Navigator {
     this.go({ ...route, screen, ticket: null, tab: null })
   }
 
+  /// The URL changed under us (the old pages move it with `replaceState` and
+  /// `pushState` of their own): tell the readers to look again.
+  sync(): void {
+    this.tell()
+  }
+
   dispose(): void {
     this.win.removeEventListener('popstate', this.onPop)
     this.listeners.clear()

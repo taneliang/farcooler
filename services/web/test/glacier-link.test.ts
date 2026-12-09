@@ -1,0 +1,68 @@
+// The frame's topics read from a runner (ov-1742): the Agents list and the
+// Needs you count come from the core's projections through `runnerLink`, are
+// read when the topic opens and again only when an event says it moved, and
+// deliver only the rows that changed.
+
+import { describe, expect, it } from 'vitest'
+
+import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
+import type { Message } from '../src/client/glacier/protocol/messages'
+import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+const delay: Delay = { after: () => () => {} }
+
+function fake() {
+  const calls = { terminals: 0, needs: 0 }
+  let hear: ((json: string) => void) | undefined
+  let state = 'running'
+  const runner: LinkedRunner = {
+    subscribe: listener => { hear = listener },
+    terminals: async () => { calls.terminals++; return JSON.stringify([{ id: 'a' }, { id: 'b' }]) },
+    needsYou: async () => { calls.needs++; return JSON.stringify({ items: [] }) },
+  }
+  const project = {
+    // What the core would answer: each row's `v` is a hash of what it says.
+    agents: (request: string) => {
+      const { terminals } = JSON.parse(request) as { terminals: { id: string }[] }
+      return JSON.stringify({ changes: { agent: { put: terminals.map((t, i) => ({
+        id: t.id, v: t.id === 'a' ? (state === 'running' ? 1 : 2) : 1, terminal: t.id, label: t.id, glyph: 'run', rank: i })) } } })
+    },
+    needs: () => JSON.stringify({ changes: { need: { put: [] } } }),
+  }
+  return { runner, project, calls, say: (event: object) => hear?.(JSON.stringify(event)), set: (next: string) => { state = next } }
+}
+
+describe('runnerLink', () => {
+  it('reads the agents on open, and again only when a terminal, fleet or task event says so', async () => {
+    const { runner, project, calls, say, set } = fake()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, project))
+    const got: Message[] = []
+    transport.open({ kind: 'agents', workspace: 'w' }, null, message => got.push(message))
+    await settle()
+    expect(got.map(m => m.type)).toEqual(['snapshot'])
+    expect(calls.terminals).toBe(1)
+
+    say({ kind: 'plan_changed' })
+    await settle()
+    expect(calls.terminals).toBe(1)
+
+    set('exited')
+    say({ kind: 'terminal_changed', terminal: 'a' })
+    await settle()
+    expect(calls.terminals).toBe(2)
+    const delta = got[1]
+    expect(delta.type).toBe('delta')
+    // One row of two crossed the wire: the one whose version changed.
+    if (delta.type === 'delta') expect(delta.changes.agent?.put?.map(a => a.id)).toEqual(['a'])
+  })
+
+  it('leaves the Board and threads to the old screens, and polls nothing', async () => {
+    const { runner, project, calls } = fake()
+    const link = runnerLink(runner, project)
+    expect(await link.read({ kind: 'board', workspace: 'w' })).toEqual({ changes: {}, more: null })
+    expect(await link.follow({ kind: 'needs' }, '1')).toBeNull()
+    expect(calls).toEqual({ terminals: 0, needs: 0 })
+  })
+})

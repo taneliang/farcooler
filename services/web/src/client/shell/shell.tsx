@@ -1,36 +1,27 @@
-/// The signed-in shell in React (ov-1510, from ov-1483's report): the sidebar
-/// with the runner, the workspace picker and text navigation; the page header
-/// with the view's title and at most one filled action; the page; and the
-/// orchestrator pane beside it.
+/// The pages Glacier's frame does not draw yet (ov-1742; ov-1760 removes
+/// them). The frame (`glacier/shell/Shell.tsx`, mounted by `glacier-host.tsx`)
+/// owns the sidebar, the navigation and the keyboard; this hosts what is
+/// still the old screens in its page slot: the banners, the page head with
+/// the view's title and at most one filled action, the status and
+/// enrollment screens, Terminals, Needs You, the Board and the Plan, and in
+/// its pane slot the old orchestrator pane.
 ///
-/// It renders `ShellStore`'s view model and calls its handlers; what a
-/// control does is decided elsewhere (app.ts, work-screen.ts) and in the Rust
-/// core. Views not rewritten yet (status and enrollment screens, terminals,
-/// Needs You, board, plan, the orchestrator pane's content, dialogs) keep
-/// their DOM and mount into the shell through `LegacyView`: each is a set of
+/// Each of those keeps its DOM and mounts through `LegacyView`: a set of
 /// parked nodes, moved into place on mount and back on dispose, so code that
-/// finds them by id finds the same nodes wherever the shell has put them.
+/// finds them by id finds the same nodes wherever the frame has put them.
+/// `ShellStore` is still what app.ts writes; this renders it and calls its
+/// handlers.
 ///
-/// The controls are the design system's (ov-1741, ../ui). Base UI's styles
-/// are ours (components.css), never injected: `CSPProvider disableStyleElements` keeps the strict `style-src
-/// 'self'` intact. React Router supplies the navigation context; the routes
-/// themselves stay with WorkspaceHistory, which owns the URL.
+/// Base UI's styles are ours (components.css), never injected:
+/// `CSPProvider disableStyleElements` (set by the frame) keeps the strict
+/// `style-src 'self'` intact. React Router supplies the navigation context
+/// the page head needs; the URL is the frame's and WorkspaceHistory's.
 
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
-import { createRoot } from 'react-dom/client'
+import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { Route, Router, Routes, type Navigator } from 'react-router'
-import { CSPProvider } from '@base-ui/react/csp-provider'
 
 import { Button } from '../ui/button'
-import { Select } from '../ui/field'
-import { SidebarItem } from '../ui/list'
-import { Icon, type IconName } from '../ui/states'
-import { shell as defaultStore, type Choice, type ShellPage, type ShellState, type ShellStore, type ShellTab, type ShellTool } from './store'
-
-declare const __ICONS__: { mark: string } | undefined
-/// The app icon's 64 px rendering, hashed by the build; none in a test page.
-const MARK = typeof __ICONS__ === 'undefined' ? '' : __ICONS__.mark
+import { shell as defaultStore, type ShellPage, type ShellState, type ShellStore, type ShellTool } from './store'
 
 /// A view the shell does not render itself. `mount` puts it in `host`,
 /// `update` hears each new shell state while it is mounted, and `dispose`
@@ -58,11 +49,11 @@ export function parked(...ids: string[]): LegacyView {
   }
 }
 
+const TOOLS: ShellTool[] = ['orchestrator', 'engine', 'workflow', 'commands']
+
 const VIEWS = {
   banners: parked('update', 'notify-invite', 'copy-note'),
   screens: parked('status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'),
-  unenrolled: parked('side-unenrolled'),
-  terminals: parked('workspace-link', 'terminal-list'),
   account: parked('bar-count', 'who', 'web-push', 'web-push-note', 'show-account', 'show-saved-copies', 'sign-out-form'),
   side: parked('workspace-side'),
 }
@@ -77,13 +68,6 @@ function Legacy({ view, state, className }: { view: LegacyView; state: ShellStat
   return <div className={className} ref={host} />
 }
 
-const TABS: ShellTab[] = ['terminals', 'needs', 'board', 'plan']
-const TOOLS: ShellTool[] = ['orchestrator', 'engine', 'workflow', 'commands']
-const ICONS: Readonly<Record<ShellTab | ShellTool, IconName>> = Object.freeze({
-  terminals: 'square-terminal', needs: 'inbox', board: 'kanban', plan: 'route',
-  orchestrator: 'message-square', engine: 'gauge', workflow: 'workflow', commands: 'command',
-})
-
 /// A page's heading. Needs You's nav label carries its count; the heading
 /// doesn't.
 function titleOf(page: ShellPage, state: ShellState): string {
@@ -92,71 +76,6 @@ function titleOf(page: ShellPage, state: ShellState): string {
   if (page === 'workflow') return state.tools.workflow.label
   if (page === 'ticket') return titleOf(state.nav.board.disabled ? 'needs' : 'board', state)
   return state.nav[page].label
-}
-
-function Sidebar({ state, store }: { state: ShellState; store: ShellStore }) {
-  const work = state.screen === 'work'
-  /// At phone width (shell.css) the runner and the tools fold behind one
-  /// button, so the page starts near the top; wider, both always show.
-  const [more, setMore] = useState(false)
-  const go = (tab: ShellTab) => (event: MouseEvent) => {
-    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    store.handlers.showTab(tab)
-  }
-  return <aside className="sidebar" aria-label="Far Cooler">
-    <div className="brand">
-      {MARK ? <img className="brand-mark" src={MARK} alt="" width={28} height={28} /> : <span className="brand-mark" aria-hidden />}
-      <span>Far Cooler</span>
-      {work && <Button id="rail-more" className="control rail-more" aria-expanded={more}
-        aria-controls="rail-runner rail-tools" aria-label={`${state.runner.label}, Runner and Tools`}
-        onClick={() => setMore(open => !open)}>
-        <span className="picker-value">{state.runner.label}</span>
-        <Icon of="chevron-down" />
-      </Button>}
-    </div>
-    {work && <div className="rail-body" data-more={more || undefined}>
-      <section className="rail-group" id="rail-runner">
-        <h2 className="meta">Runner</h2>
-        {state.runners.length > 1
-          ? <Select id="runner-picker" label="Switch Runner" hideLabel items={state.runners} value={state.runner.id}
-            onChange={id => { if (id !== state.runner.id) store.handlers.pickRunner(id) }} />
-          : <p className="runner-name" id="runner-name">{state.runner.label}</p>}
-        <p className="runner-health">
-          <span id="runner-health" role="status">{state.runner.health}</span>
-          {state.runner.runtime && <span id="runtime-health">{state.runner.runtime}</span>}
-        </p>
-        {!state.local && <div className="runner-tools">
-          <Button variant="ghost" id="add-runner" onClick={() => store.handlers.addRunner()}>Add Runner</Button>
-          <Button variant="ghost" id="show-devices" aria-haspopup="dialog" onClick={() => store.handlers.devices()}>Devices</Button>
-        </div>}
-        <Legacy view={VIEWS.unenrolled} state={state} />
-      </section>
-      {state.spaces.length > 0 && <section className="rail-group">
-        <h2 className="meta">Workspace</h2>
-        <Select id="space-picker" label="Workspace" hideLabel items={state.spaces} value={state.space} disabled={state.busy}
-          onChange={id => { if (id !== state.space) store.handlers.pickSpace(id) }} />
-      </section>}
-      <nav className="views" aria-label="Views">
-        {TABS.map(tab => {
-          const item = state.nav[tab]
-          const current = state.page === tab || (state.page === 'ticket' && tab === 'board' && !item.disabled)
-          if (item.disabled) return <span key={tab} id={`show-${tab}`} className="view-link" aria-disabled="true">{item.label}</span>
-          return <SidebarItem key={tab} id={`show-${tab}`} className="view-link" icon={ICONS[tab]} label={item.label}
-            href={state.hrefs[tab] ?? '#'} current={current} aria-keyshortcuts={item.keys} onClick={go(tab)} />
-        })}
-      </nav>
-      <div className="tools" id="rail-tools" role="group" aria-label="Workspace tools">
-        {TOOLS.map(tool => {
-          const item = state.tools[tool]
-          return <SidebarItem key={tool} id={`show-${tool}`} className="tool" icon={ICONS[tool]} label={item.label} disabled={item.disabled}
-            aria-keyshortcuts={item.keys} aria-haspopup={tool === 'commands' ? 'dialog' : undefined}
-            onClick={() => store.handlers.tool(tool)} />
-        })}
-      </div>
-      <Legacy view={VIEWS.terminals} state={state} className="rail-terminals" />
-    </div>}
-  </aside>
 }
 
 function PageHead({ state, store }: { state: ShellState; store: ShellStore }) {
@@ -179,46 +98,44 @@ function PageHead({ state, store }: { state: ShellState; store: ShellStore }) {
   </Routes>
 }
 
-function App({ store }: { store: ShellStore }) {
+/// A router that goes nowhere: the head's `Routes` only picks which head to
+/// draw for the page, and every link in it is a handler's.
+function stay(): Navigator {
+  const href = (to: Parameters<Navigator['createHref']>[0]) =>
+    typeof to === 'string' ? to : `${to.pathname ?? ''}${to.search ?? ''}${to.hash ?? ''}`
+  return { createHref: href, go() {}, push() {}, replace() {} }
+}
+const NOWHERE = stay()
+
+/// What fills the frame's page slot: the banners, the head (only at work),
+/// the old screens, and the account's controls where the rail's footer was.
+export function LegacyPage({ store = defaultStore }: { store?: ShellStore }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)
   const work = state.screen === 'work'
-  return <div className="app" data-screen={state.screen} data-page={work ? state.page : undefined}>
-    <Sidebar state={state} store={store} />
-    <div className="page">
-      <Legacy view={VIEWS.banners} state={state} className="banners" />
-      {work && <PageHead state={state} store={store} />}
-      <Legacy view={VIEWS.screens} state={state} className="page-body" />
-    </div>
-    {work && <Legacy view={VIEWS.side} state={state} className="side-pane" />}
-    {/* After the work in the document, so focus reaches it last at every width. */}
-    <footer className="rail-footer" aria-label="Account"><Legacy view={VIEWS.account} state={state} className="account" /></footer>
+  return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
+    <Legacy view={VIEWS.banners} state={state} className="banners" />
+    {work && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
+    <Legacy view={VIEWS.screens} state={state} className="page-body" />
+    <footer className="rail-footer" aria-label="Account">
+      {work && <div className="runner-tools" role="group" aria-label="Workspace tools">
+        {/* What the frame has no screen for yet: they leave as ov-1760 moves each over. */}
+        <Button variant="ghost" id="show-terminals" aria-current={state.page === 'terminals' || undefined}
+          onClick={() => store.handlers.showTab('terminals')}>{state.nav.terminals.label}</Button>
+        {TOOLS.map(tool => <Button key={tool} variant="ghost" id={`show-${tool}`} disabled={state.tools[tool].disabled}
+          aria-keyshortcuts={state.tools[tool].keys} aria-haspopup={tool === 'commands' ? 'dialog' : undefined}
+          onClick={() => store.handlers.tool(tool)}>{state.tools[tool].label}</Button>)}
+      </div>}
+      {work && !state.local && <div className="runner-tools">
+        <Button variant="ghost" id="add-runner" onClick={() => store.handlers.addRunner()}>Add Runner</Button>
+        <Button variant="ghost" id="show-devices" aria-haspopup="dialog" onClick={() => store.handlers.devices()}>Devices</Button>
+      </div>}
+      <Legacy view={VIEWS.account} state={state} className="account" />
+    </footer>
   </div>
 }
 
-/// The links in the shell are real hrefs (open in a new tab works); a plain
-/// click is the handlers', so the router's navigator only ever reloads.
-function navigatorFor(): Navigator {
-  const href = (to: Parameters<Navigator['createHref']>[0]) =>
-    typeof to === 'string' ? to : `${to.pathname ?? ''}${to.search ?? ''}${to.hash ?? ''}`
-  return {
-    createHref: href,
-    go: delta => history.go(delta),
-    push: to => location.assign(href(to)),
-    replace: to => location.replace(href(to)),
-  }
-}
-
-/// Render the shell into `root`, synchronously, so every parked view is in
-/// place when this returns. Returns what takes it down again.
-export function mountShell(root: HTMLElement, store: ShellStore = defaultStore): () => void {
-  const react = createRoot(root)
-  const navigator = navigatorFor()
-  flushSync(() => react.render(
-    <CSPProvider disableStyleElements>
-      <Router location={{ pathname: '/' }} navigator={navigator}>
-        <App store={store} />
-      </Router>
-    </CSPProvider>,
-  ))
-  return () => react.unmount()
+/// The old orchestrator pane, in the frame's pane slot.
+export function LegacyPane({ store = defaultStore }: { store?: ShellStore }): ReactNode {
+  const state = useSyncExternalStore(store.subscribe, store.read)
+  return <Legacy view={VIEWS.side} state={state} className="side-pane" />
 }

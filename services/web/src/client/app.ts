@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -38,7 +38,7 @@ import { destination, linkedRunner, mountWork, type WorkView } from './work-scre
 import { mountBoard } from './board-screen'
 import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
-import { mountShell } from './shell/shell'
+import { frame } from './glacier-host'
 import { shell } from './shell/store'
 import { DetailBoard, type Subject } from './detail'
 import { type Answer, DetailSheet } from './detail-view'
@@ -439,6 +439,21 @@ function showTab(tab: Tab): void {
   navigation?.navigate({ space: chosenSpace, page: tab, tab })
 }
 
+/// The frame moved to `screen` (glacier/shell): put the old page that stands
+/// for it in the page slot. The frame's navigator already wrote the history
+/// entry, so this replaces it (`WorkspaceHistory.navigate`, `replace`) rather
+/// than pushing another. Landings has no page of its own yet: it is the
+/// Engine sheet. Terminals has no screen in the frame, so a URL that names
+/// none (`frame.ts`) is left to the page the history restored.
+function followFrame(screen: string, ticket: string | null): void {
+  if (!navigation) return
+  const space = chosenSpace
+  if (screen === 'landings') return void shell.handlers.tool('engine')
+  if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
+  else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined }, false, true)
+}
+
+
 /// The workspaces of the runner in front, the one showing, and the last view
 /// the board gave (so a pick redraws without waiting for a poll).
 let spaces: Space[] = []
@@ -676,9 +691,15 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const reconnector = new Reconnector<WebRunner, RunnerConn>({
     ...tunnelDeps,
     dial: () => session.dialer.dial(target),
-    connect: (conn, onLost, automatic) => session.local
-      ? connectLocal(conn, session.local.open, onLost, writerKey)
-      : connect(conn, target.host_key, target.user, session.keyLine, automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey),
+    connect: async (conn, onLost, automatic) => {
+      const runner = await (session.local
+        ? connectLocal(conn, session.local.open, onLost, writerKey)
+        : connect(conn, target.host_key, target.user, session.keyLine, automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey))
+      // The frame reads the Agents list and the Needs you count from the
+      // runner in front, and from its replacement after a reconnect.
+      frame.connect(runner)
+      return runner
+    },
     resume: async next => {
       await panes?.resume(next)
       await screen?.refresh()
@@ -1303,11 +1324,11 @@ const loadWeb = () => webLoading ??= init({ module_or_path: __WASM__.web })
 /// What the shell's controls do before a runner is connected and after one
 /// goes: show a view, nothing else.
 function installShellHandlers(): void {
-  shell.handle({ showTab })
+  shell.handle({ showTab, follow: followFrame, openTerminal: terminal => navigation?.navigate({ space: chosenSpace, page: 'terminals', tab: 'terminals', terminal }) })
 }
 
 async function boot(): Promise<void> {
-  mountShell($('shell'))
+  frame.mount($('shell'), { projections: { agents: glacierAgents, needs: glacierNeeds }, words: glacierWords })
   installShellHandlers()
   $('reload').addEventListener('click', () => location.reload())
   $('bar-count').addEventListener('click', () => showTab('needs'))

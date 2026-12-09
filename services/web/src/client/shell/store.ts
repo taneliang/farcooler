@@ -59,7 +59,13 @@ export interface ShellState {
 
 export interface ShellHandlers {
   showTab(tab: ShellTab): void
+  /// The frame went to `screen` (and opened `ticket` on the Board): show the
+  /// old page that stands for it, without a history entry of its own, since
+  /// the frame's navigator wrote one.
+  follow(screen: string, ticket: string | null): void
   pickSpace(id: string): void
+  /// A plain shell opened from the frame's Agents list: the Terminals page, at it.
+  openTerminal(id: string): void
   pickRunner(id: string): void
   addRunner(): void
   devices(): void
@@ -89,7 +95,9 @@ export const INITIAL: ShellState = {
 
 const NOTHING: ShellHandlers = {
   showTab() {},
+  follow() {},
   pickSpace() {},
+  openTerminal() {},
   pickRunner() {},
   addRunner() {},
   devices() {},

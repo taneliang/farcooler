@@ -22,6 +22,9 @@ export function workspaceUrl(runner: string, route: Route): URL {
     if (boardTask) url.searchParams.set('ticket', boardTask)
     if (route.review) url.searchParams.set('review', route.review.view === 'changes' ? 'changes' : 'files')
   } else {
+    // The frame (glacier/shell) reads where you are from `view`, so Needs You
+    // and the Plan say it too; the hash stays for the pages it doesn't know.
+    if (page === 'needs' || page === 'plan') url.searchParams.set('view', page)
     const hash = new URLSearchParams({ page })
     if (ticket) hash.set('ticket', ticket.id)
     url.hash = hash.toString()
@@ -92,6 +95,7 @@ export class WorkspaceHistory {
     const params = new URLSearchParams(location.search)
     const space = params.get('workspace') ?? this.fallback.space
     if (params.get('view') === 'needs') return { space, page: 'needs', tab: 'needs' }
+    if (params.get('view') === 'plan') return { space, page: 'plan', tab: 'plan' }
     if (params.get('view') === 'board') {
       const boardTask = params.get('ticket') ?? undefined
       const view = params.get('review')
@@ -104,7 +108,10 @@ export class WorkspaceHistory {
 
   private write(push: boolean): void {
     const url = workspaceUrl(this.runner, this.route)
-    const state = { workspaceScope: this.scope, route: this.route, parent: this.parent }
+    // `depth` is the frame's count of its own pushes (glacier/shell/navigator.ts):
+    // an entry this writes keeps it, so Back inside the app still knows how deep it is.
+    const depth = ((history.state as { depth?: number } | null)?.depth ?? 0) + (push ? 1 : 0)
+    const state = { workspaceScope: this.scope, route: this.route, parent: this.parent, depth }
     if (push) history.pushState(state, '', url)
     else history.replaceState(state, '', url)
   }

@@ -41,6 +41,9 @@ export interface ShellProps {
   runner: { label: string; detail: string }
   /// A workspace's first run: the orchestrator takes over the panel.
   firstRun: boolean
+  /// No workspace to show yet (signing in, enrolling, connecting): just the
+  /// page, with no sidebar, pane, tab bar or topics.
+  bare?: boolean
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
@@ -69,17 +72,17 @@ export function Shell(props: ShellProps): ReactNode {
   const route = useMemo(() => parseRoute(new URL(href), phone ? 'home' : 'board'), [href, phone])
   // A desktop window has no home page: the orchestrator is the pane.
   const screen: Screen = route.screen === 'home' && !phone ? 'board' : route.screen
-  useTopic({ kind: 'needs' })
-  useTopic({ kind: 'agents', workspace: props.workspace })
+  useTopic(props.bare ? null : { kind: 'needs' })
+  useTopic(props.bare ? null : { kind: 'agents', workspace: props.workspace })
 
   const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, props.firstRun), [viewport, props.firstRun]))
   const sidebarOver = useSelector(state => state.ui.sidebarOver)
   const folded = useSelector(state => state.ui.sidebarFolded)
   const urgent = useSelector(orchestratorUrgent)
-  const side = sidebarMode(viewport, folded)
+  const side = props.bare ? 'none' : sidebarMode(viewport, folded)
   // On a phone the pane is the home tab; on the others it takes over only at first run.
-  const paneHidden = mode === 'takeover' && phone && screen !== 'home' && !props.firstRun
-  const pageHidden = mode === 'takeover' && !paneHidden
+  const paneHidden = props.bare || (mode === 'takeover' && phone && screen !== 'home' && !props.firstRun)
+  const pageHidden = !props.bare && mode === 'takeover' && !paneHidden
 
   const [palette, setPalette] = useState<null | 'all' | 'workspaces'>(null)
   const [help, setHelp] = useState(false)
@@ -141,6 +144,7 @@ export function Shell(props: ShellProps): ReactNode {
   }, [composerAsk])
 
   const run = (action: Do): void => {
+    if (props.bare) return
     switch (action.do) {
       case 'palette': setPalette('all'); break
       case 'workspace': setPalette('workspaces'); break
@@ -247,7 +251,7 @@ export function Shell(props: ShellProps): ReactNode {
     <div ref={root} className="g-shell" data-viewport={viewport} data-sidebar={side} data-pane={paneHidden ? 'none' : mode}
       data-desktop={desktop} data-screen={screen}>
       <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
-      {phone && (
+      {phone && !props.bare && (
         <header className="g-phonetop">
           <button type="button" className="g-switch" data-ui="switch" onClick={() => setPalette('workspaces')}>
             <span className="g-switch-name">{props.workspaces.find(w => w.id === props.workspace)?.label}</span>
@@ -277,7 +281,7 @@ export function Shell(props: ShellProps): ReactNode {
           </Pane>
         )}
       </div>
-      {phone && <TabBar words={words} screen={screen} href={hrefOf} onGo={go} />}
+      {phone && !props.bare && <TabBar words={words} screen={screen} href={hrefOf} onGo={go} />}
       <CommandPalette open={palette !== null} onClose={() => setPalette(null)} commands={commands} onRun={runCommand} />
       <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
         <KeyMap words={words} mac={mac} />

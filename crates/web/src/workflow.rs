@@ -57,3 +57,21 @@ pub fn workspace_layout(request: &str) -> String {
 pub fn workspace_page_available(page: &str, workspace: bool, ticket: bool) -> bool {
     farcooler_client::workspace_layout::page_available(page, workspace, ticket)
 }
+
+/// Glacier's frame (ov-1742): every word it draws, as JSON.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierWords))]
+pub fn glacier_words() -> String {
+    farcooler_client::glacier_shell::words().to_string()
+}
+
+/// The sidebar's Agents list as `Changes`, from `{workspace, terminals, needs}`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierAgents))]
+pub fn glacier_agents(request: &str) -> String {
+    farcooler_client::glacier_shell::agents_json(request)
+}
+
+/// The Needs you rows as `Changes`, from `needs_you.list`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierNeeds))]
+pub fn glacier_needs(list: &str) -> String {
+    farcooler_client::glacier_shell::needs_json(list)
+}
