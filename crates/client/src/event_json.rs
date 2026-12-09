@@ -72,6 +72,10 @@ pub fn event_json(event: &Event) -> Option<Value> {
         Payload::PlanChanged(p) => json!({
             "kind": "plan_changed", "workspace": id(&p.workspace_id), "actor": p.actor, "revision": p.revision,
         }),
+        Payload::LandingChanged(c) => json!({
+            "kind": "landing_changed", "workspace": id(&c.workspace_id),
+            "landing": c.landing.as_ref().map(crate::plan_json::landing_entry_json),
+        }),
         Payload::DeviceReleased(_) => json!({ "kind": "device_released" }),
         Payload::TerminalWriterLost(l) => json!({ "kind": "terminal_writer_lost", "terminal": id(&l.terminal_id) }),
         Payload::TerminalWriterChanged(c) => {

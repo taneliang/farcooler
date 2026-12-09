@@ -572,6 +572,35 @@ pub fn landing_json(plan: &pb::Plan, l: &pb::Landing) -> Value {
     record
 }
 
+/// A landing as `landing.list` and `landing_changed` carry it (ov-1765): the landing, its version,
+/// its steps and its commits, each commit with its ticket's key. It needs no plan to name them.
+pub fn landing_entry_json(e: &pb::LandingEntry) -> Value {
+    let mut record = e.landing.as_ref().map_or_else(|| json!({}), |l| {
+        let mut record = landing_json(&pb::Plan::default(), l);
+        record["tickets"] = json!(e.commits.iter().map(|c| c.key.clone()).collect::<Vec<_>>());
+        record
+    });
+    record["version"] = json!(e.version);
+    record["steps"] = json!(e.steps.iter().map(|s| json!({
+        "id": s.id, "kind": s.kind, "progress": step_progress_word(s.progress),
+    })).collect::<Vec<_>>());
+    record["commits"] = json!(e.commits.iter().map(|c| json!({
+        "task": id_text(&c.task_id), "key": c.key, "sha": c.sha,
+    })).collect::<Vec<_>>());
+    record
+}
+
+fn step_progress_word(progress: i32) -> &'static str {
+    match pb::LandingStepProgress::try_from(progress) {
+        Ok(pb::LandingStepProgress::Done) => "done",
+        Ok(pb::LandingStepProgress::Active) => "active",
+        Ok(pb::LandingStepProgress::Waiting) => "waiting",
+        Ok(pb::LandingStepProgress::Failed) => "failed",
+        Ok(pb::LandingStepProgress::Pending) => "pending",
+        _ => "unknown",
+    }
+}
+
 /// An agent at work (ov-872): its role, where it runs, the tickets it works
 /// now by key, and what it is doing now.
 pub fn agent_json(plan: &pb::Plan, a: &pb::Agent) -> Value {

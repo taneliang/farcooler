@@ -220,6 +220,10 @@ impl Watcher {
             },
         }
         self.schedule_count_notice();
+        // A landing moves with the workflow: its steps, its commits, its state (ov-1765).
+        if parts.has(Parts::WORKFLOW) {
+            self.announce_landings_changed(board);
+        }
     }
 
     /// The engine wrote to the board's workflow: a step result, a run's start

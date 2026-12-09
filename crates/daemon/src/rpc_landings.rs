@@ -114,3 +114,26 @@ pub(crate) fn pb_ci(r: &CiRead) -> pb::BoardCiRead {
         asked_at: r.asked_at,
     }
 }
+
+/// A landing as `landing.list` and `landing_changed` carry it (ov-1765).
+pub(crate) fn pb_landing_entry(e: &farcooler_store::workflow_overlay::LandingEntry) -> pb::LandingEntry {
+    use farcooler_store::workflow_overlay::StepProgress as P;
+    pb::LandingEntry {
+        landing: Some(pb_landing_view(&e.view)),
+        version: e.version,
+        steps: e.steps.iter().map(|s| pb::LandingStep {
+            id: s.id.clone(),
+            kind: s.kind.clone(),
+            progress: (match s.progress {
+                P::Done => pb::LandingStepProgress::Done,
+                P::Active => pb::LandingStepProgress::Active,
+                P::Waiting => pb::LandingStepProgress::Waiting,
+                P::Failed => pb::LandingStepProgress::Failed,
+                P::Pending => pb::LandingStepProgress::Pending,
+            }) as i32,
+        }).collect(),
+        commits: e.commits.iter().map(|(task, key, sha)| pb::LandingCommit {
+            task_id: id_bytes(*task), key: key.clone(), sha: sha.clone(),
+        }).collect(),
+    }
+}

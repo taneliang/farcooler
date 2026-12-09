@@ -368,7 +368,10 @@ impl FleetEvent {
             // about an already-named arm that starts being sent — see
             // `TaskChanged` below, which is exactly that case and was handled
             // on its own rather than filed here.
-            Payload::HostChanged(_)
+            // A landing changed (ov-1765): `plan_changed` goes out beside it, and that is what the
+            // phones re-read on; only the web page holds landings by entry.
+            Payload::LandingChanged(_)
+            | Payload::HostChanged(_)
             | Payload::RepositoryRootChanged(_)
             | Payload::RepositoryChanged(_) => None,
             // The daemon dropped events addressed to this connection. What

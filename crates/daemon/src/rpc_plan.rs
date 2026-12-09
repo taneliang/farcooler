@@ -74,6 +74,12 @@ fn reread_plan(now_ms: i64, revision: u64) -> pb::Plan {
     }
 }
 
+/// Landings a `landing.list` page holds unless it asks for fewer or more, and at most (ov-1765).
+const LANDING_PAGE: usize = 20;
+const LANDING_PAGE_MAX: usize = 100;
+/// What a page's landings encode to, at most: the page stays under 64 KB with room for the cursor.
+const LANDING_PAGE_BYTES: usize = 48 * 1024;
+
 fn payload_missing() -> DomainError {
     DomainError::InvalidArgument { what: "payload" }
 }
@@ -168,6 +174,18 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 }
             }
             Ok(result::Value::Plan(plan))
+        }
+        "landing.list" => {
+            let Some(request::Payload::LandingList(p)) = req.payload else { return Err(payload_missing()) };
+            let workspace = required_id(&p.workspace_id)?;
+            let limit = if p.limit == 0 { LANDING_PAGE } else { (p.limit as usize).min(LANDING_PAGE_MAX) };
+            let (entries, next) = svc.store.landing_page(workspace, p.before.as_deref(), limit, LANDING_PAGE_BYTES, &|e| {
+                prost::Message::encoded_len(&crate::rpc_landings::pb_landing_entry(e))
+            })?;
+            Ok(result::Value::LandingList(pb::LandingList {
+                landings: entries.iter().map(crate::rpc_landings::pb_landing_entry).collect(),
+                next_before: next,
+            }))
         }
         "plan.events" => {
             let Some(request::Payload::PlanEvents(p)) = req.payload else { return Err(payload_missing()) };

@@ -1,10 +1,12 @@
 //! The announce for the plan layer (ov-268), and the plan's glance the
 //! count notice carries to the relay (ov-310).
 
+use farcooler_protocol::v1::{Event, event};
 use farcooler_store::models::Actor;
 use uuid::Uuid;
 
 use super::Watcher;
+use crate::wire::id_bytes;
 
 impl Watcher {
     /// A theme, a lane or the plan on a board was written.
@@ -15,6 +17,35 @@ impl Watcher {
     /// `task_changed`, since no task moved and that event wakes managers.
     pub fn announce_plan_changed(&self, workspace: Uuid, actor: Actor) {
         self.announce_plan_parts(workspace, actor, super::plan_revision::Parts::ALL);
+    }
+
+    /// `landing_changed` for each landing on `workspace` that differs from what it last told, so a
+    /// page holding the landing replaces it without a read (ov-1765). A board never told of
+    /// before announces its landings that are still moving, since a page may hold an older copy of
+    /// one from before this runner started; its finished ones are read when a page opens.
+    pub(super) fn announce_landings_changed(&self, workspace: Uuid) {
+        let Ok(now) = self.service.store.landing_fingerprints(workspace) else { return };
+        let (changed, first) = {
+            let mut told = self.landings_told.lock().unwrap_or_else(|e| e.into_inner());
+            let first = !told.contains_key(&workspace);
+            let known = told.entry(workspace).or_default();
+            let changed: Vec<Uuid> = now.iter().filter(|(id, print)| known.get(id) != Some(print)).map(|(id, _)| *id).collect();
+            *known = now.into_iter().collect();
+            (changed, first)
+        };
+        for id in changed {
+            let Ok(Some(entry)) = self.service.store.landing_entry(workspace, id) else { continue };
+            let finished = matches!(entry.view.landing.state, farcooler_store::landings::LandingState::Landed | farcooler_store::landings::LandingState::Dropped);
+            if first && finished { continue; }
+            let _ = self.events.send(Event {
+                event_id: bytes::Bytes::copy_from_slice(Uuid::now_v7().as_bytes()),
+                sequence: 0,
+                payload: Some(event::Payload::LandingChanged(farcooler_protocol::v1::LandingChanged {
+                    workspace_id: id_bytes(workspace),
+                    landing: Some(crate::rpc_landings::pb_landing_entry(&entry)),
+                })),
+            });
+        }
     }
 
     /// Every board with a plan, as the glance says it (`plan_glance`).

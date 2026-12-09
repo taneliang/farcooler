@@ -126,6 +126,7 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::BoardThemeList
         | M::PlanGet
         | M::PlanEvents
+        | M::LandingList
         | M::WorkspaceList
         | M::WorkspaceCheckInShow
         | M::ClientList

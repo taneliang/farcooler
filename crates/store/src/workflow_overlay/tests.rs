@@ -386,3 +386,84 @@ fn plan_shows_one_red_main_at_the_breaking_commit_and_keeps_inherited_tickets_la
     assert_eq!(notes[0].body, inherited.note().unwrap());
     assert_eq!(notes[0].extra["sha"], sha);
 }
+
+// ov-1765: landings a page at a time.
+
+/// A board holding `n` live groups, each with a real ticket, the ith entered at time 100 + i.
+fn board_with_groups(n: usize) -> (Store, Uuid, Vec<crate::models::Task>) {
+    let store = Store::open_in_memory().unwrap().legacy_for_tests();
+    let repo = store.register_repository_for_test("Overlay");
+    let ws = store.ensure_main_workspace(repo).unwrap().id;
+    let tasks: Vec<_> = (0..n).map(|i| store.create_task(ws, &format!("t{i}"), Actor::User).unwrap()).collect();
+    let mut state = State::empty(ws.to_string(), 1);
+    state.revision = 3;
+    for (i, task) in tasks.iter().enumerate() {
+        let mut item = group(2, Phase::Running, Some("abc1234"), &[]);
+        item.members = vec![Member { item: task.key.clone(), candidate: format!("cand-{i}") }];
+        item.since_ms = 100 + i as i64;
+        state.items.insert(format!("group-{i:03}"), item);
+    }
+    let conn = store.conn();
+    conn.execute("INSERT INTO workflow_states(workspace,revision,epoch,state) VALUES(?1,3,1,?2)",
+        params![ws.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+    for t in &tasks {
+        conn.execute("INSERT INTO workflow_owned_items(workspace,item,task_id) VALUES(?1,?2,?3)",
+            params![ws.to_string(), t.key, t.id.as_bytes().as_slice()]).unwrap();
+    }
+    drop(conn);
+    (store, ws, tasks)
+}
+
+#[test]
+fn landings_come_newest_first_a_page_at_a_time_with_steps_and_commits() {
+    let (store, workspace, tickets) = board_with_groups(5);
+    let size = |_: &LandingEntry| 100;
+    let (first, next) = store.landing_page(workspace, None, 2, usize::MAX, &size).unwrap();
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].view.landing.state_since, 104, "the newest comes first");
+    assert_eq!(first[1].view.landing.state_since, 103);
+    let steps: Vec<_> = first[0].steps.iter().map(|s| (s.id.as_str(), s.progress)).collect();
+    assert_eq!(steps, [("base", StepProgress::Done), ("fold", StepProgress::Done), ("gate", StepProgress::Active),
+        ("push", StepProgress::Pending), ("ci", StepProgress::Pending)]);
+    assert_eq!(first[0].commits.len(), 1);
+    assert_eq!(first[0].commits[0].0, tickets[4].id);
+    assert_eq!(first[0].commits[0].1, tickets[4].key);
+    assert_eq!(first[0].commits[0].2, "cand-4", "the commit the ticket joined with");
+    assert!(first[0].version >= 1);
+    let (second, next) = store.landing_page(workspace, next.as_deref(), 2, usize::MAX, &size).unwrap();
+    assert_eq!(second.iter().map(|e| e.view.landing.state_since).collect::<Vec<_>>(), [102, 101]);
+    let (last, end) = store.landing_page(workspace, next.as_deref(), 2, usize::MAX, &size).unwrap();
+    assert_eq!(last.iter().map(|e| e.view.landing.state_since).collect::<Vec<_>>(), [100]);
+    assert_eq!(end, None, "the oldest page has no next");
+}
+
+#[test]
+fn a_page_stops_at_its_byte_budget_but_holds_one_landing() {
+    let (store, workspace, _) = board_with_groups(5);
+    let size = |_: &LandingEntry| 40;
+    let (page, next) = store.landing_page(workspace, None, 50, 100, &size).unwrap();
+    assert_eq!(page.len(), 2, "two of 40 fit in 100");
+    assert!(next.is_some());
+    let (page, _) = store.landing_page(workspace, None, 50, 10, &size).unwrap();
+    assert_eq!(page.len(), 1, "a landing bigger than the budget still comes");
+}
+
+#[test]
+fn a_cursor_the_runner_did_not_give_is_refused() {
+    let (store, workspace, _) = board_with_groups(1);
+    assert!(store.landing_page(workspace, Some("yesterday"), 5, usize::MAX, &|_| 1).is_err());
+}
+
+#[test]
+fn a_landing_that_moves_changes_its_fingerprint_and_nothing_else_does() {
+    let (store, workspace, _) = board_with_groups(2);
+    let before = store.landing_fingerprints(workspace).unwrap();
+    assert_eq!(before, store.landing_fingerprints(workspace).unwrap());
+    let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+    state.items.get_mut("group-000").unwrap().stage = 3;
+    store.conn().execute("UPDATE workflow_states SET state = ?2 WHERE workspace = ?1",
+        params![workspace.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+    let after = store.landing_fingerprints(workspace).unwrap();
+    let moved: Vec<_> = before.iter().zip(&after).filter(|(a, b)| a != b).collect();
+    assert_eq!(moved.len(), 1, "only the landing that moved");
+}

@@ -48,7 +48,25 @@ pub struct GroupLanding {
     phase: Phase,
     verb: Option<StageKind>,
     after_push: bool,
+    /// The group's steps, as its definition lists them, each with where the group is in it.
+    /// Empty for a group that landed and left live state: the archive keeps no definition.
+    pub steps: Vec<GroupStep>,
+    /// Each member ticket with the commit it joined with.
+    pub commits: Vec<(Uuid, String)>,
+    /// The item's fence: it rises with every move, so it makes a floor for a landing's version (ov-1765).
+    pub fence: u64,
 }
+
+/// One step of a group, and where the group is in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupStep {
+    pub id: String,
+    pub kind: String,
+    pub progress: StepProgress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepProgress { Done, Active, Waiting, Failed, Pending }
 
 impl GroupLanding {
     /// Landed, failed or cancelled: it will not move again.
@@ -123,7 +141,28 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
     let mut all: Vec<GroupLanding> = state.items.iter().filter(|(_, i)| is_group(i)).map(|(id, item)| {
         let name = item.group_of.as_ref().map(|g| g.name.clone()).unwrap_or_default();
         let sha = pushed(item);
+        let ended = matches!(item.phase, Phase::Done);
+        let steps = item.definition.stages.iter().enumerate().map(|(i, stage)| GroupStep {
+            id: stage.id.clone(),
+            kind: serde_json::to_value(&stage.kind).ok().and_then(|v| match v {
+                serde_json::Value::String(s) => Some(s),
+                serde_json::Value::Object(o) => o.keys().next().cloned(),
+                _ => None,
+            }).unwrap_or_else(|| stage.id.clone()),
+            progress: if ended || i < item.stage { StepProgress::Done } else if i > item.stage { StepProgress::Pending } else {
+                match item.phase {
+                    Phase::Failed | Phase::Uncertain | Phase::Cancelled => StepProgress::Failed,
+                    Phase::Blocked | Phase::WaitingApproval | Phase::WaitingReview => StepProgress::Waiting,
+                    _ => StepProgress::Active,
+                }
+            },
+        }).collect();
+        let by_ticket: BTreeMap<&str, &str> = item.members.iter().map(|m| (m.item.as_str(), m.candidate.as_str())).collect();
+        let commits = item.members.iter().map(|m| &m.item).chain(&item.handed).filter_map(|i| {
+            Some((task_of(i)?, by_ticket.get(i.as_str()).map(|c| (*c).to_owned()).unwrap_or_default()))
+        }).collect();
         GroupLanding {
+            steps, commits, fence: item.fence,
             group: id.clone(), name,
             tickets: item.members.iter().map(|m| &m.item).chain(&item.handed).filter_map(|i| task_of(i)).collect(),
             after_push: sha.is_some(), pushed_sha: sha, since: if item.since_ms > 0 { item.since_ms } else { since(id) },
@@ -135,6 +174,8 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
     for (id, archived) in &state.archive {
         let (Phase::Done, Some(group)) = (&archived.phase, &archived.group) else { continue };
         all.push(GroupLanding {
+            steps: Vec::new(), fence: 0,
+            commits: group.tickets.iter().filter_map(|i| Some((task_of(i)?, group.pushed.clone().unwrap_or_default()))).collect(),
             group: id.clone(), name: group.name.clone(),
             tickets: group.tickets.iter().filter_map(|i| task_of(i)).collect(),
             pushed_sha: group.pushed.clone(), after_push: group.pushed.is_some(),
@@ -234,3 +275,114 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+/// A landing as the Landings page reads it (ov-1765): the landing, its steps and its commits, with
+/// a version that rises whenever any of them changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LandingEntry {
+    pub view: crate::plan_read::LandingView,
+    pub version: u64,
+    pub steps: Vec<GroupStep>,
+    /// Each ticket's key, with the commit it joined with.
+    pub commits: Vec<(Uuid, String, String)>,
+}
+
+/// Where `landing.list` stopped: the `since` and id of the last landing it returned.
+pub fn landing_cursor(entry: &LandingEntry) -> String {
+    format!("{}:{}", entry.view.landing.state_since, entry.view.landing.id)
+}
+
+fn parse_cursor(cursor: &str) -> Option<(i64, Uuid)> {
+    let (since, id) = cursor.split_once(':')?;
+    Some((since.parse().ok()?, Uuid::parse_str(id).ok()?))
+}
+
+impl Store {
+    /// Every landing on `workspace`, newest first by when it last changed step or phase.
+    fn landing_entries(&self, workspace: Uuid) -> Result<Vec<(GroupLanding, crate::plan_read::LandingView)>> {
+        let (groups, _) = self.workflow_groups_and_main_ci(workspace)?;
+        let ci = {
+            let conn = self.conn();
+            crate::board_ci::ci_of(&conn, workspace)?
+        };
+        let mut out: Vec<_> = groups.into_iter().map(|group| {
+            let read = group.pushed_sha.as_deref().map(sha_subject).and_then(|s| ci.iter().find(|c| c.subject == s));
+            let landing = group.landing(workspace, read);
+            let summary = group.tickets.iter().filter_map(|t| self.get_task(*t).ok())
+                .map(|t| crate::plan_read::sentence(&t.title)).collect::<Vec<_>>().join("; ");
+            let view = crate::plan_read::LandingView {
+                title: crate::landings::landing_title(&landing), landing, summary, spend: Default::default(),
+                phase: group.phase(read), phase_since: group.since, reason: group.reason.clone(),
+            };
+            (group, view)
+        }).collect();
+        out.sort_by(|a, b| (b.1.landing.state_since, b.1.landing.id).cmp(&(a.1.landing.state_since, a.1.landing.id)));
+        Ok(out)
+    }
+
+    /// The newest workflow event revision that named `group`, or 0 when none did.
+    fn group_revision(&self, workspace: Uuid, group: &str) -> u64 {
+        self.conn().query_row(
+            "SELECT revision FROM workflow_events WHERE workspace = ?1 AND notices LIKE ?2 ORDER BY revision DESC LIMIT 1",
+            params![workspace.to_string(), format!("%\"{group}:%")], |r| r.get::<_, i64>(0),
+        ).optional().ok().flatten().map_or(0, |r| r.max(0) as u64)
+    }
+
+    fn landing_entry_of(&self, workspace: Uuid, group: GroupLanding, view: crate::plan_read::LandingView) -> LandingEntry {
+        let commits = group.commits.iter().map(|(task, sha)| {
+            (*task, self.get_task(*task).map(|t| t.key).unwrap_or_default(), sha.clone())
+        }).collect();
+        LandingEntry { version: self.group_revision(workspace, &group.group).max(group.fence).max(1), steps: group.steps, commits, view }
+    }
+
+    /// Up to `limit` landings older than `before` (the cursor an earlier page ended with), newest
+    /// first. A page also ends when adding another landing would pass `byte_budget` by `size`'s
+    /// measure, so a page's size is bounded however long a landing's steps and commits run; it holds
+    /// at least one. The second answer is the cursor of the next page, absent at the end.
+    pub fn landing_page(
+        &self, workspace: Uuid, before: Option<&str>, limit: usize, byte_budget: usize, size: &dyn Fn(&LandingEntry) -> usize,
+    ) -> Result<(Vec<LandingEntry>, Option<String>)> {
+        let before = match before {
+            Some(text) => Some(parse_cursor(text).ok_or(farcooler_core::DomainError::InvalidArgument { what: "before" })?),
+            None => None,
+        };
+        let mut rest = self.landing_entries(workspace)?.into_iter()
+            .filter(|(_, v)| before.is_none_or(|(since, id)| (v.landing.state_since, v.landing.id) < (since, id)));
+        let (mut page, mut bytes) = (Vec::new(), 0);
+        let mut more = false;
+        for (group, view) in rest.by_ref() {
+            if page.len() >= limit.max(1) { more = true; break; }
+            let entry = self.landing_entry_of(workspace, group, view);
+            let n = size(&entry);
+            if !page.is_empty() && bytes + n > byte_budget { more = true; break; }
+            bytes += n;
+            page.push(entry);
+        }
+        let next = if more { page.last().map(landing_cursor) } else { None };
+        Ok((page, next))
+    }
+
+    /// One landing by its id, as the page reads it; none once it has left the board.
+    pub fn landing_entry(&self, workspace: Uuid, id: Uuid) -> Result<Option<LandingEntry>> {
+        Ok(self.landing_entries(workspace)?.into_iter().find(|(_, v)| v.landing.id == id)
+            .map(|(group, view)| self.landing_entry_of(workspace, group, view)))
+    }
+
+    /// Every landing on `workspace`, for noticing which changed.
+    pub fn landing_entries_all(&self, workspace: Uuid) -> Result<Vec<LandingEntry>> {
+        Ok(self.landing_entries(workspace)?.into_iter().map(|(g, v)| self.landing_entry_of(workspace, g, v)).collect())
+    }
+}
+
+impl Store {
+    /// A fingerprint of each landing's content, steps and commits, without its version: what the
+    /// watcher compares to know which landings to announce, at no query per landing (ov-1765).
+    pub fn landing_fingerprints(&self, workspace: Uuid) -> Result<Vec<(Uuid, u64)>> {
+        Ok(self.landing_entries(workspace)?.into_iter().map(|(group, view)| {
+            let steps: Vec<_> = group.steps.iter().map(|s| format!("{}/{}/{:?}", s.id, s.kind, s.progress)).collect();
+            let fingerprint = digest(&(&view.landing.state_since, view.landing.state as u8, &view.landing.pushed_sha,
+                &view.landing.tickets, &view.summary, &view.reason, format!("{:?}", view.phase), view.phase_since, steps, &group.commits, group.fence));
+            (view.landing.id, u64::from_str_radix(fingerprint.trim_start_matches("wf1:").get(..16).unwrap_or("0"), 16).unwrap_or(0))
+        }).collect())
+    }
+}

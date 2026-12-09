@@ -3368,6 +3368,11 @@ fn event_json(payload: farcooler_protocol::v1::event::Payload) -> Option<serde_j
         }),
         farcooler_protocol::v1::event::Payload::BoardReadsChanged(r) => event_lines::reads_event_json(&r),
         farcooler_protocol::v1::event::Payload::PlanChanged(p) => event_lines::plan_event_json(&p),
+        farcooler_protocol::v1::event::Payload::LandingChanged(c) => serde_json::json!({
+            "kind": "landing_changed",
+            "workspace": uuid::Uuid::from_slice(&c.workspace_id).map(|u| u.to_string()).unwrap_or_default(),
+            "landing": c.landing.as_ref().map(farcooler_client::plan_json::landing_entry_json),
+        }),
         // Other resources have no events yet. `None` is right: a client that
         // reacted to a line it cannot read would be worse. What is NOT right
         // is a resource that HAS a reader landing here by omission, which is

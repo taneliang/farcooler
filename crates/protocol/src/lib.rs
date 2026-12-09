@@ -281,6 +281,10 @@ pub mod capability {
     pub const WORKFLOW_COMMANDS: &str = "workflow_commands";
     /// `link.ping` (ov-1762): see `crate::link_ping`.
     pub const LINK_PING: &str = "link_ping";
+    /// `landing.list` and the `landing_changed` event (ov-1765): the board's
+    /// landings a page at a time, newest first, each with its steps, its
+    /// commits and a version. A client without it reads `plan.get`.
+    pub const LANDING_LIST: &str = "landing_list";
     /// Worktrees, repositories and roots. The floor: a daemon without this is
     /// not a daemon, and every build that has ever existed has it.
     ///
@@ -843,7 +847,7 @@ pub mod capability {
     /// hellos, which makes the list diffable in a log.
     pub const ALL: &[&str] =
         &[
-            WORKFLOW_COMMANDS, LINK_PING, WORKTREES, TERMINALS, AGENT, CHANGES, STACK, LAYOUT, PASTE, THEMES,
+            WORKFLOW_COMMANDS, LINK_PING, LANDING_LIST, WORKTREES, TERMINALS, AGENT, CHANGES, STACK, LAYOUT, PASTE, THEMES,
             ENROLLMENT, WATCHING, TERMINAL_STREAM, WORKTREE_ORDER, TASKS,
             LAUNCH_PROMPT, TERMINAL_TASK, WORKTREE_FORK_ONLY, WORKSTREAMS, ORCHESTRATOR_HANDOFF,
             NEEDS_YOU, WAKE_ON_ANSWER, STREAM_SIZE_MARKERS, TASK_NOTICES, REPORT, AGENT_USAGE,
@@ -1148,6 +1152,7 @@ pub mod method {
         BoardThemeList = "board_theme.list" => BOARD_THEME_LIST,
         PlanGet = "plan.get" => BOARD_PLAN,
         PlanEvents = "plan.events" => BOARD_PLAN,
+        LandingList = "landing.list" => LANDING_LIST,
         BoardThemeCreate = "board_theme.create" => BOARD_PLAN,
         BoardThemeUpdate = "board_theme.update" => BOARD_PLAN,
         BoardThemeCards = "board_theme.cards" => BOARD_PLAN,

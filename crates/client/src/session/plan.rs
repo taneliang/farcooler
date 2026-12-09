@@ -133,6 +133,26 @@ impl Session {
         }
     }
 
+    /// A page of the board's landings, newest first (`landing.list`, ov-1765): up to `limit`
+    /// (0 for the runner's choice) older than `before`, the `next_before` of the page before.
+    pub async fn landing_list(
+        &self,
+        workspace: uuid::Uuid,
+        before: Option<String>,
+        limit: u32,
+    ) -> Result<farcooler_protocol::v1::LandingList, SessionError> {
+        require(self.capabilities(), farcooler_protocol::capability::LANDING_LIST, "landing.list")?;
+        let payload = request::Payload::LandingList(farcooler_protocol::v1::LandingListRequest {
+            workspace_id: bytes::Bytes::copy_from_slice(workspace.as_bytes()),
+            limit,
+            before,
+        });
+        match self.value("landing.list", None, Some(payload)).await? {
+            result::Value::LandingList(list) => Ok(list),
+            other => Err(wrong("landing_list", &other)),
+        }
+    }
+
     /// One theme's or lane's record, oldest first (`plan.events`, ov-274).
     pub async fn plan_events(
         &self,

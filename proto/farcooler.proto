@@ -350,6 +350,8 @@ message Request {
     // `link.ending` (ov-1513): why a client is about to end the link, for the
     // runner's log. The transport files it and answers nothing. 671-679 are
     // its block.
+    // `landing.list` (ov-1765), behind `landing_list`.
+    LandingListRequest landing_list = 700;
     LinkEnding link_ending = 670;
     // `link.opening` (ov-1623): why a client opened the link, for the same
     // log. Filed by the transport too, and answered by nothing. 681-689 are
@@ -608,6 +610,8 @@ message Result {
     TicketLine ticket_line = 600;
     Agent agent = 601;
     Landing landing = 602;
+    // `landing.list` (ov-1765).
+    LandingList landing_list = 700;
     CheckInStatus check_in_status = 620;
     CheckInHoldList check_in_hold_list = 621;
   }
@@ -1155,6 +1159,10 @@ message Event {
     TerminalWriterLost terminal_writer_lost = 30;
     // A lease changed on a terminal this connection opted into with WATCH.
     TerminalWriterChanged terminal_writer_changed = 31;
+    // One landing changed (ov-1765), behind `landing_list`: the landing as
+    // `landing.list` carries it, so a page holding it replaces its copy
+    // without a read. It rides beside `plan_changed`, which still goes out.
+    LandingChanged landing_changed = 32;
   }
   reserved 28;
   reserved "pages_changed";
@@ -6307,6 +6315,77 @@ message PageShapeCount {
 message PagesChanged {
   reserved 1 to 5;
   reserved "workspace_id", "slot", "revision", "actor", "removed";
+}
+
+// `landing.list` (ov-1765), at `read`, behind `landing_list`: the board's
+// landings newest first by when each last changed step or phase, a page at a
+// time. The Landings page reads the first page, and the next as it scrolls
+// toward older days, and never reads them all. The landings of before the
+// engine (ov-960) are frozen history and stay with `plan.get`'s `landings`
+// detail. Refusals: `before` when the cursor isn't one this runner gave.
+message LandingListRequest {
+  bytes workspace_id = 1;
+  // At most this many; 0 asks for the runner's default (20). The runner
+  // returns fewer when a page would pass 48 KB, so a first page is far under
+  // 64 KB however many steps and commits its landings carry.
+  uint32 limit = 2;
+  // The `next_before` of the page before, to read the landings older than
+  // it. Absent for the newest.
+  optional string before = 3;
+}
+
+message LandingList {
+  repeated LandingEntry landings = 1;
+  // Pass as `before` for the next page; absent when this is the last.
+  optional string next_before = 2;
+}
+
+// A landing with what the page draws of it. `landing.id` is its id for the
+// page's store. `version` rises whenever the landing, a step or a commit
+// changes, so a client keeps the higher of two copies whatever order they
+// arrive in: `landing.list` and `landing_changed` carry the same entry.
+message LandingEntry {
+  Landing landing = 1;
+  uint64 version = 2;
+  // In the order the landing runs them. Empty for a landing that landed and
+  // left the engine's live state, which keeps no steps.
+  repeated LandingStep steps = 3;
+  // One per ticket on it, in the order they joined.
+  repeated LandingCommit commits = 4;
+}
+
+enum LandingStepProgress {
+  LANDING_STEP_PROGRESS_UNSPECIFIED = 0;
+  LANDING_STEP_PROGRESS_DONE = 1;
+  // Running now.
+  LANDING_STEP_PROGRESS_ACTIVE = 2;
+  // At it, waiting on another landing or on a person.
+  LANDING_STEP_PROGRESS_WAITING = 3;
+  LANDING_STEP_PROGRESS_FAILED = 4;
+  LANDING_STEP_PROGRESS_PENDING = 5;
+}
+
+message LandingStep {
+  // The step's id in the landing's definition ("fold", "gate").
+  string id = 1;
+  // What kind of step it is, in the engine's word ("Fold", "Push", "AwaitCi").
+  string kind = 2;
+  LandingStepProgress progress = 3;
+}
+
+message LandingCommit {
+  bytes task_id = 1;
+  // The ticket's key ("ov-12"); empty when the ticket has left the board.
+  string key = 2;
+  // The commit the ticket joined with, or the one the landing pushed for a
+  // landing that has left live state. Empty when none is known.
+  string sha = 3;
+}
+
+// `Event.landing_changed`.
+message LandingChanged {
+  bytes workspace_id = 1;
+  LandingEntry landing = 2;
 }
 
 // ---------------------------------------------------------------------------

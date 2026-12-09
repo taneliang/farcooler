@@ -86,6 +86,7 @@ pub(super) fn route(method: Method) -> Option<&'static str> {
         // The plan layer's two reads (ov-274), behind `board_plan`.
         | Method::PlanGet
         | Method::PlanEvents
+        | Method::LandingList
         // A terminal's agent rows (ov-366), for the native views (ov-372).
         | Method::AgentRows
         | Method::AgentRowsFollow

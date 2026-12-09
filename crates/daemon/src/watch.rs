@@ -790,6 +790,8 @@ pub struct Watcher {
     last_plan: std::sync::Mutex<Option<Vec<crate::plan_glance::BoardGlance>>>,
     /// What each board's runs last said on the plan (`plan_run::signature`), so a run that moved is announced once.
     pub(crate) runs_told: std::sync::Mutex<HashMap<String, u64>>,
+    /// Each board's landings as `landing_changed` last told them, by fingerprint (ov-1765).
+    pub(crate) landings_told: std::sync::Mutex<HashMap<Uuid, HashMap<Uuid, u64>>>,
     /// How long each wait lasts: `Timing::PRODUCTION`, or a test's own.
     timing: std::sync::Mutex<Timing>,
     /// Per terminal whose last notice that LANDED was `blocked`, the id of the
@@ -2814,6 +2816,7 @@ impl Watcher {
             last_count: std::sync::Mutex::new(None),
             last_plan: std::sync::Mutex::new(None),
             runs_told: std::sync::Mutex::new(HashMap::new()),
+            landings_told: std::sync::Mutex::new(HashMap::new()),
             timing: std::sync::Mutex::new(Timing::PRODUCTION),
             asks_told: std::sync::Mutex::new(HashMap::new()),
             ask_sync: tokio::sync::Mutex::new(()),
