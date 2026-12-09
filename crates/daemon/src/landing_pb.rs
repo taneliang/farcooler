@@ -7,7 +7,9 @@ use farcooler_store::landings::{Landing, LandingState, Route, landing_title};
 use farcooler_store::plan_read::LandingView;
 use farcooler_store::plan_read::Spend;
 
-use crate::wire::id_bytes;
+fn id_bytes(id: uuid::Uuid) -> bytes::Bytes {
+    bytes::Bytes::copy_from_slice(id.as_bytes())
+}
 
 pub(crate) fn pb_spend(s: &Spend) -> pb::Spend {
     pb::Spend {
