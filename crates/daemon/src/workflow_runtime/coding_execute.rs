@@ -283,7 +283,7 @@ impl Exec {
                             Some(path)
                         } else { None },
                         plugin_dir: plugin_dir.clone(), prompt: Some(crate::service::LaunchPrompt::File(brief)),
-                        // The sandbox writes the worktree and /tmp only; the build folder is on the main disk (ov-1768).
+                        // Codex's sandbox writes the worktree and /tmp only; the build folder is on the main disk (ov-1768). Claude never gets it (ov-1774).
                         writable_dirs: if matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build | StageKind::Review(_))) { vec![self.step_build_dir(binding)?] } else { Vec::new() },
                         ..Default::default() };
                     let mut launch_command = crate::service::preset_command_with_hooks(preset, Some(&Self::native_session(binding)), &extras);

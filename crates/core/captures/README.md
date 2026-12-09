@@ -58,6 +58,12 @@ files beside it are the raw pty bytes (`tmux pipe-pane`): its first draw, and
 what it wrote after one Down arrow, which put the cursor on Yes. Nothing was
 confirmed.
 
+`claude-add-dir-gate-2026-12.txt` is claude **2.1.341**'s prompt for a folder
+passed with `--add-dir` that the session hasn't worked in (2026-12-09, ov-1774):
+a fresh folder under the step's scratch, 100x40, the folder's path then
+replaced with a build folder's. Its footer is lowercase. Nothing was confirmed;
+the session was killed at the prompt.
+
 Claude's second first-run prompt, `Claude in Chrome extension detected`, has no
 capture here: it shows only to a signed-in account that hasn't answered it, and
 no such account was used. The tests use

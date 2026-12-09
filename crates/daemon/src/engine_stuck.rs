@@ -48,6 +48,12 @@ pub(crate) fn first_run_report(command: &str, screen: &str) -> Option<String> {
                 answer it. Run `claude` on this runner in {}, trust it, then retry the run.", trust::QUESTION,
                 folder_to_trust(folder.as_deref()))
         }
+        // The runner passed the folder; it should never ask (ov-1774). Raised with its own words, never answered.
+        first_run::Kind::AddDir => {
+            let prompt = first_run::add_dir(screen)?;
+            format!("{FIRST_RUN_PREFIX} Directory trust: “{}” it asks of a folder the runner added to its session. \
+                Only you can answer it, and the runner never does. It said:\n{}", first_run::ADD_DIR_QUESTION, prompt.text)
+        }
         first_run::Kind::Chrome => format!("{FIRST_RUN_PREFIX} Claude in Chrome: it asks whether to use your Chrome \
             browser. Only you can answer it. Run `claude` once on this runner, answer, then retry the run."),
     })

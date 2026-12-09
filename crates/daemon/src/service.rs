@@ -173,6 +173,13 @@ const CODEX_NO_UPDATE_CHECK: &str = "-c check_for_update_on_startup=false";
 /// `--add-dir` and `--project-config-root`, then a rep's permission profile
 /// (`LaunchExtras::rep`). Both of claude's arms (a fresh launch and a resume)
 /// build their tail here, so the two can't drift apart.
+///
+/// Never `LaunchExtras::writable_dirs` (ov-1774). Claude Code asks of each
+/// `--add-dir` folder it hasn't worked in, "Is this a directory you created or
+/// one you trust?", and a build folder is new every step, so every Build and
+/// Review stopped there. The runner puts no sandbox on claude: its Bash writes
+/// the build folder through `CARGO_TARGET_DIR` as it always wrote the /tmp
+/// scratch, which was never added either. Only Codex's sandbox needs the flag.
 fn claude_extra_flags(extras: &LaunchExtras) -> String {
     let flag = |name: &str, path: &Option<PathBuf>| {
         path.as_deref()
@@ -186,17 +193,16 @@ fn claude_extra_flags(extras: &LaunchExtras) -> String {
         .map(|a| if is_safe_model(a) { format!(" {a}") } else { format!(" {}", shell_quote(a)) })
         .collect();
     format!(
-        "{}{}{}{}{rep}{}",
+        "{}{}{}{rep}{}",
         flag("--settings", &extras.settings),
         flag("--plugin-dir", &extras.plugin_dir),
-        writable_flags(extras),
         orchestrator_flags(crate::orchestrator::Harness::Claude, extras),
         crate::shared_logins::claude_flags(extras)
     )
 }
 
-/// `--add-dir <dir>` for each folder the agent's sandbox must also write (`LaunchExtras::writable_dirs`).
-/// Claude Code and Codex both take the flag.
+/// `--add-dir <dir>` for each folder Codex's sandbox must also write (`LaunchExtras::writable_dirs`).
+/// Claude Code takes the flag too, but asks the owner to trust each new folder (ov-1774), so it never gets these.
 fn writable_flags(extras: &LaunchExtras) -> String {
     extras.writable_dirs.iter().map(|d| format!(" --add-dir {}", shell_quote(&d.display().to_string()))).collect()
 }
@@ -5720,13 +5726,19 @@ mod preset_tests {
         assert!(preset_command_with_hooks("codex:gpt-5.6-sol", None, &LaunchExtras::NONE).contains("codex --model gpt-5.6-sol"));
     }
 
-    /// ov-1768: a Build's folder on the main disk is outside Codex's workspace-write sandbox (worktree and /tmp), so the launch adds it.
+    /// ov-1768: a Build's folder on the main disk is outside Codex's workspace-write sandbox (worktree and /tmp), so
+    /// the launch adds it. ov-1774: never to claude, which asks the owner to trust each new `--add-dir` folder and has
+    /// no runner sandbox to widen.
     #[test]
-    fn a_launch_adds_the_writable_folders_to_codexs_and_claudes_sandbox() {
+    fn a_launch_adds_the_writable_folders_to_codexs_sandbox_and_never_to_claude() {
         let extras = LaunchExtras { writable_dirs: vec!["/home/u/.cache/farcooler-builds/farcooler-build-ab".into()], ..LaunchExtras::NONE };
-        for preset in ["codex:gpt-5.6-sol", "claude:opus"] {
-            let cmd = preset_command_with_hooks(preset, None, &extras);
-            assert!(cmd.contains("--add-dir") && cmd.contains("farcooler-build-ab"), "{preset}: {cmd}");
+        let cmd = preset_command_with_hooks("codex:gpt-5.6-sol", None, &extras);
+        assert!(cmd.contains("--add-dir") && cmd.contains("farcooler-build-ab"), "{cmd}");
+        for (preset, session) in [("claude:opus", None), ("claude", Some("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"))] {
+            let cmd = preset_command_with_hooks(preset, session, &extras);
+            assert!(!cmd.contains("--add-dir") && !cmd.contains("farcooler-build-ab"), "{preset}: {cmd}");
+            let native = native_preset_command(preset, "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", &extras);
+            assert!(!native.contains("--add-dir"), "{preset}: {native}");
         }
         assert!(!preset_command_with_hooks("codex", None, &LaunchExtras::NONE).contains("--add-dir"));
     }

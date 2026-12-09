@@ -226,6 +226,13 @@ async fn a_build_at_a_first_run_prompt_names_it() {
     assert!(trust.starts_with(FIRST_RUN_PREFIX) && trust.contains("Folder trust") && trust.contains("/probe"), "{trust}");
     assert!(chrome.starts_with(FIRST_RUN_PREFIX) && chrome.contains("Claude in Chrome"), "{chrome}");
     assert_eq!(first_run_report("codex", NEW_TRUST), None);
+    // ov-1774: claude asked of a build folder passed with `--add-dir`, quoted whole, not a silent 10-minute stall.
+    const ADD_DIR: &str = include_str!("../../core/captures/claude-add-dir-gate-2026-12.txt");
+    let added = first_run_report("claude", ADD_DIR).expect("the add-dir prompt");
+    assert!(added.starts_with(FIRST_RUN_PREFIX) && added.contains("Directory trust"), "{added}");
+    assert!(added.contains("Adding a new directory: /home/u/.cache/farcooler-builds/farcooler-build-5f1c0d2a9e3b7a41"), "{added}");
+    assert!(added.contains("Is this a directory you created or one you trust?"), "{added}");
+    assert_eq!(asking("claude", ADD_DIR).as_deref(), Some(farcooler_core::activity::first_run::ADD_DIR_QUESTION));
 
     let activity = std::sync::Arc::new(crate::workflow_runtime::execution::Activity::default());
     crate::workflow_runtime::execution::ACTIVITY.scope(activity.clone(), async {

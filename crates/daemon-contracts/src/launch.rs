@@ -60,8 +60,9 @@ pub struct LaunchExtras {
     pub codex_home: Option<String>,
     /// Private file containing the engine-pinned config override, independent of project discovery.
     pub codex_hooks: Option<PathBuf>,
-    /// Folders the agent's sandbox must be able to write besides its worktree, each passed as `--add-dir`
-    /// (a step's build folder on the main disk, ov-1768).
+    /// Folders the agent's sandbox must be able to write besides its worktree, each passed to Codex as `--add-dir`
+    /// (a step's build folder on the main disk, ov-1768). Claude gets none: it asks the owner to trust each new
+    /// `--add-dir` folder and has no runner sandbox (ov-1774).
     pub writable_dirs: Vec<PathBuf>,
 }
 

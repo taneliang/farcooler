@@ -1,8 +1,10 @@
 //! The prompts claude draws before its first turn, which everything waits behind (ov-493, ov-1705): whether to
-//! trust the folder (`trust`), and whether to use the person's Chrome browser.
+//! trust the folder (`trust`), whether to add a folder passed with `--add-dir` to the session (ov-1774), and whether
+//! to use the person's Chrome browser.
 //!
-//! Both are a menu of two options over `Enter to confirm · Esc to …`. Neither is answered by Far Cooler on its
-//! own. When a person picks an answer, `toward` says which way their option lies from the cursor, the runner
+//! Each is a menu of two options over `Enter to confirm · Esc to …` (2.1.341 writes it lowercase). None is answered
+//! by Far Cooler on its own, and the add-dir prompt is never offered as a one-tap answer either: it's a trust
+//! question about a folder, which is the owner's to grant. When a person picks an answer, `toward` says which way their option lies from the cursor, the runner
 //! moves there, and presses Enter only once a fresh screen shows the cursor on it. Where an option sits is read
 //! off the screen every time: 2.1.337 put `No, exit` first, with the cursor, where earlier claudes put Yes.
 //!
@@ -21,6 +23,11 @@ const CHROME_TITLE: &str = "Claude in Chrome extension detected";
 const CHROME_YES: &str = "Yes, use my browser";
 const CHROME_NO: &str = "No, keep browser tools off";
 
+/// What a Needs You row calls claude's prompt to add a folder to the session (ov-1774).
+pub const ADD_DIR_QUESTION: &str = "Add this folder to the session?";
+/// Its title, as claude 2.1.341 words it: `captures/claude-add-dir-gate-2026-12.txt`.
+const ADD_DIR_TITLE: &str = "Adding a new directory:";
+
 /// How far up a prompt's title may be: its explanation wraps in a narrow pane, and a path can be long.
 const WINDOW: usize = 30;
 
@@ -31,6 +38,8 @@ const PERMISSION: [&str; 5] = ["Do you want", "Tab to amend", "Bash command", "E
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Trust,
+    /// A folder passed with `--add-dir` that the session hasn't worked in (ov-1774).
+    AddDir,
     Chrome,
 }
 
@@ -39,6 +48,7 @@ impl Kind {
     pub fn question(self) -> &'static str {
         match self {
             Kind::Trust => trust::QUESTION,
+            Kind::AddDir => ADD_DIR_QUESTION,
             Kind::Chrome => CHROME_QUESTION,
         }
     }
@@ -103,7 +113,7 @@ pub(super) fn menu(screen: &str) -> Option<Menu> {
     let shown: Vec<usize> = (0..lines.len()).filter(|&i| !lines[i].0.is_empty()).collect();
     let [.., first, second, footer] = shown.as_slice() else { return None };
     let (first, second) = (*first, *second);
-    if !lines[*footer].0.starts_with("Enter to confirm · Esc to") {
+    if !lines[*footer].0.to_lowercase().starts_with("enter to confirm · esc to") {
         return None;
     }
     // Adjacent, and a blank line above: a third option would sit there.
@@ -133,10 +143,45 @@ fn chrome(screen: &str) -> Option<(Menu, usize)> {
     menu.lines[..menu.first].iter().any(|(t, _)| t == CHROME_TITLE).then_some((menu, yes))
 }
 
+/// Claude's prompt to add a folder to the session, as read off one screen (ov-1774).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddDir {
+    /// The folder it asks about, as the screen prints it.
+    pub folder: Option<String>,
+    /// What it says, from its title down to its options: one line a paragraph, a wrapped path rejoined.
+    pub text: String,
+}
+
+/// The add-dir prompt, if `screen` is it: `No, exit` and `Yes, add …` in either order, under `Adding a new directory:`
+/// and the folder's path.
+pub fn add_dir(screen: &str) -> Option<AddDir> {
+    let menu = menu(screen)?;
+    let yes = menu.at(|o| o.starts_with("Yes, add") && o.len() <= 40)?;
+    if menu.options[1 - yes] != "No, exit" {
+        return None;
+    }
+    let lines = &menu.lines[..menu.first];
+    let title = (0..lines.len()).rev().find(|&i| lines[i].0 == ADD_DIR_TITLE)?;
+    // Paragraphs after the title: the path first, rejoined where the pane wrapped it; the rest joined by spaces.
+    let mut paragraphs: Vec<Vec<&str>> = Vec::new();
+    let mut open = false;
+    for (text, _) in &lines[title + 1..] {
+        if text.is_empty() { open = false; continue; }
+        if !open { paragraphs.push(Vec::new()); open = true; }
+        if let Some(last) = paragraphs.last_mut() { last.push(text); }
+    }
+    let folder = paragraphs.first().map(|p| p.concat()).filter(|f| f.starts_with('/') || f.starts_with('~'));
+    let mut text = vec![match &folder { Some(f) => format!("{ADD_DIR_TITLE} {f}"), None => ADD_DIR_TITLE.to_string() }];
+    text.extend(paragraphs.iter().skip(usize::from(folder.is_some())).map(|p| p.join(" ")));
+    Some(AddDir { folder, text: text.join("\n") })
+}
+
 /// The first-run prompt `screen` shows, if it shows one.
 pub fn kind(screen: &str) -> Option<Kind> {
     if trust::shown(screen) {
         Some(Kind::Trust)
+    } else if add_dir(screen).is_some() {
+        Some(Kind::AddDir)
     } else {
         chrome(screen).map(|_| Kind::Chrome)
     }
@@ -188,6 +233,40 @@ mod tests {
         assert_eq!(toward(&swapped, Choice::UseBrowser), Some(Some(Move::Up)));
         let uncursored = CHROME.replace('❯', " ");
         assert_eq!(toward(&uncursored, Choice::UseBrowser), Some(None));
+    }
+
+    /// claude 2.1.341's real prompt for a folder passed with `--add-dir` (ov-1774): its own kind and question, its
+    /// folder and words read off the screen, and never an answer the runner can move toward.
+    const ADD_DIR: &str = include_str!("../../captures/claude-add-dir-gate-2026-12.txt");
+
+    #[test]
+    fn the_add_dir_prompt_is_named_with_its_folder_and_text() {
+        assert_eq!(kind(ADD_DIR), Some(Kind::AddDir));
+        let prompt = add_dir(ADD_DIR).expect("the add-dir prompt");
+        assert_eq!(prompt.folder.as_deref(), Some("/home/u/.cache/farcooler-builds/farcooler-build-5f1c0d2a9e3b7a41"));
+        assert!(prompt.text.starts_with("Adding a new directory: /home/u/.cache/farcooler-builds/farcooler-build-5f1c0d2a9e3b7a41\n\
+            This session hasn't worked here before. Is this a directory you created or one you trust? Claude Code'll"), "{}", prompt.text);
+        assert!(prompt.text.ends_with("\nSecurity guide"), "{}", prompt.text);
+        let r = Registry::built_in();
+        assert_eq!(r.classify("claude", ADD_DIR), AgentActivity::Blocked);
+        assert_eq!(r.blocked_question("claude", ADD_DIR).as_deref(), Some(ADD_DIR_QUESTION));
+        assert!(!trust::shown(ADD_DIR), "not the folder-trust prompt, which a person can answer with one tap");
+        for choice in [Choice::TrustFolder, Choice::UseBrowser, Choice::KeepBrowserOff] {
+            assert_eq!(toward(ADD_DIR, choice), None, "{choice:?}");
+        }
+        let swapped = ADD_DIR.replace(" ❯ No, exit\n   Yes, add it", " ❯ Yes, add it\n   No, exit");
+        assert_eq!(kind(&swapped), Some(Kind::AddDir));
+        let wrapped = ADD_DIR.replace("farcooler-builds/farcooler-build-", "farcooler-builds/\n farcooler-build-");
+        assert_eq!(add_dir(&wrapped).and_then(|p| p.folder).as_deref(), Some("/home/u/.cache/farcooler-builds/farcooler-build-5f1c0d2a9e3b7a41"));
+    }
+
+    /// Quoted above an idle prompt, with a third option, or with another title, it isn't the add-dir prompt.
+    #[test]
+    fn a_quote_of_the_add_dir_prompt_is_not_it() {
+        let idle = include_str!("../../captures/claude-idle-fresh.txt").trim_end();
+        assert_eq!(kind(&format!("{ADD_DIR}{idle}\n")), None);
+        assert_eq!(kind(&ADD_DIR.replace("\n ❯ No, exit", "\n   Maybe\n ❯ No, exit")), None);
+        assert_eq!(kind(&ADD_DIR.replace("Adding a new directory:", "Adding a new file:")), None);
     }
 
     /// A screen that only quotes it, or adds a third option, isn't it.
