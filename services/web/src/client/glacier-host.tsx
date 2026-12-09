@@ -113,6 +113,9 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   let spoken = false
   let held = ''
   let page = store.read().page
+  // ov-1751 §4: a terminal wants its columns, so the pane folds to its rail while the old Terminals page is on screen.
+  const hold = (): void => mounted.actions.holdPane(store.read().screen === 'work' && store.read().page === 'terminals')
+  hold()
   const stop = store.subscribe(() => {
     const state = store.read()
     const next = initFor(state)
@@ -135,6 +138,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       page = state.page
       mounted.nav.sync()
     }
+    hold()
   })
   let front: LinkedRunner | null = null
   const beside = new Map<string, LinkedRunner>()

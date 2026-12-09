@@ -59,3 +59,4 @@ Each is the frame at that width over Far Cooler's own board from ov-1751's mock,
 
 - Moving the old pages out of the frame's slots, and the Agents list's groups, are ov-1760 and the screen tickets'. The projection has the orchestrator, agents and shells, not groups.
 - The page's own heads and lists are the skeleton's Board and plain placeholders; ov-1755 to ov-1759 fill them. The list's keyboard focus draws ov-1754's ring where ov-1746 draws a selected fill; that is the list's and was left as it is.
+- The pane folds to its rail (`Actions.holdPane`) while the old Terminals page is hosted (ov-1751 §4). The ticket page's Terminal tab does the same when ov-1757 builds it; it has no tab to hold on yet.
