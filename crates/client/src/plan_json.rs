@@ -596,7 +596,7 @@ fn step_progress_word(progress: i32) -> &'static str {
         Ok(pb::LandingStepProgress::Active) => "active",
         Ok(pb::LandingStepProgress::Waiting) => "waiting",
         Ok(pb::LandingStepProgress::Failed) => "failed",
-        Ok(pb::LandingStepProgress::Pending) => "pending",
+        Ok(pb::LandingStepProgress::Pending) => "unstarted",
         _ => "unknown",
     }
 }
