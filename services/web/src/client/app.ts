@@ -972,6 +972,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const presentRepository = () => {
     const repository = currentWork.repositories.find(r => r.id === currentWork.repository)
     shell.set({ repository: currentWork.workspace === chosenSpace ? repository?.label ?? '' : '' })
+    // No orchestrator in the workspace is the frame's first run (ov-1751); while the workspace loads, the last answer stands.
+    if (currentWork.workspace === chosenSpace) shell.set({ orchestrator: currentWork.orchestrator != null })
   }
 
   const presentLayout = (page: Route['page']) => {

@@ -82,6 +82,9 @@ await test('the frame moves without a reload and the old pages follow once', asy
   await page.keyboard.press('Control+k')
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
+  // G then a key is read only once the palette has closed and focus has left it.
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
+  await page.waitForFunction(() => !document.activeElement?.closest('[role="dialog"]') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ''))
   await page.keyboard.press('g')
   await page.keyboard.press('p')
   await page.waitForFunction(() => location.search.includes('view=plan'))
@@ -95,6 +98,15 @@ await test('the frame moves without a reload and the old pages follow once', asy
   await page.waitForFunction(() => location.search.includes('view=plan'))
   assert.equal(await page.evaluate(() => window.mark), 'kept')
 })
+
+await test('a workspace with no orchestrator is on its first run: the pane takes over, with no page and no current item', async page => {
+  assert.equal(await page.locator('.g-pane').count(), 1)
+  assert.equal(await page.locator('.g-pane').isVisible(), true)
+  assert.equal(await page.locator('.g-page').isHidden(), true, 'the page is drawn beside the first-run pane')
+  assert.equal(await page.locator('.g-shell [data-region="sidebar"] [aria-current]').count(), 0, 'a sidebar item is current')
+  await page.setViewportSize({ width: 1600, height: 800 })
+  assert.equal(await page.locator('.g-page').isHidden(), true)
+}, { query: '?orchestrator=none' })
 
 await test('before a workspace there is only the page', async page => {
   assert.equal(await page.locator('.g-shell').getAttribute('data-sidebar'), 'none')

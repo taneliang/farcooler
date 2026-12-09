@@ -41,6 +41,8 @@ export interface ShellState {
   space: string | null
   /// The workspace's repository, for the page header's breadcrumb.
   repository: string
+  /// The workspace has an orchestrator; without one the frame is on its first run.
+  orchestrator: boolean
   /// A change is being sent to the runner: the picker waits.
   busy: boolean
   page: ShellPage
@@ -83,6 +85,7 @@ export const INITIAL: ShellState = {
   spaces: [],
   space: null,
   repository: '',
+  orchestrator: true,
   busy: false,
   page: 'terminals',
   nav: { terminals: idle('Terminals'), needs: idle(countLabel(0)), board: { label: 'Board', disabled: true }, plan: idle('Plan') },

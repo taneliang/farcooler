@@ -60,7 +60,7 @@ export function wordsFrom(json: string): ShellWords {
 }
 
 /// What a legacy state says to the frame.
-function initFor(state: ShellState): { workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean; legacy: boolean } {
+function initFor(state: ShellState): { workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean; legacy: boolean; firstRun: boolean } {
   return {
     workspaces: state.spaces.map(space => ({ id: space.id, label: space.label })),
     workspace: state.space ?? '',
@@ -69,6 +69,7 @@ function initFor(state: ShellState): { workspaces: { id: string; label: string }
     // The old pages show something the URL doesn't name a screen of the frame's for (Terminals, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
+    firstRun: state.screen === 'work' && !state.orchestrator,
   }
 }
 
@@ -102,7 +103,6 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
-    firstRun: false,
     mac: undefined,
     page: route => <FramePage route={route} store={store} />,
     pane: () => <LegacyPane store={store} />,

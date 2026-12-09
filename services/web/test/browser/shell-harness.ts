@@ -23,6 +23,7 @@ harnessShell({
   page: (params.get('page') ?? 'board') as 'board' | 'terminals',
   startWork: 'Start Work',
 })
+if (params.get('orchestrator') === 'none') shell.set({ orchestrator: false })
 shell.command('nav', 'board', { label: 'Board', disabled: false })
 shell.handle({
   showTab: tab => { asked.push(['tab', tab]); shell.set({ page: tab }) },
