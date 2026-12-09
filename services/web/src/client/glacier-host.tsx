@@ -69,7 +69,8 @@ function initFor(state: ShellState): { workspaces: { id: string; label: string }
     // The old pages show something the URL doesn't name a screen of the frame's for (Terminals, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
-    firstRun: state.screen === 'work' && !state.orchestrator,
+    // Not while the old Terminals page is up (hosted until it has a screen): a person with no orchestrator yet still reaches a terminal.
+    firstRun: state.screen === 'work' && !state.orchestrator && state.page !== 'terminals',
   }
 }
 
