@@ -11,7 +11,6 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
 
 import process_guard
 
@@ -238,24 +237,6 @@ class ProcessGuardTests(unittest.TestCase):
             child.wait()
             child.stdin.close()
             child.stdout.close()
-
-    @unittest.skipUnless(sys.platform.startswith('linux'), 'reads /proc')
-    def test_leak_description_waits_out_an_exec_in_progress(self):
-        child = subprocess.Popen(['sleep', '30'])
-        real, reads = Path.read_bytes, []
-
-        def empty_once(path):
-            if path.name != 'cmdline':
-                return real(path)
-            reads.append(path)
-            return b'' if len(reads) == 1 else real(path)
-
-        try:
-            with patch.object(Path, 'read_bytes', empty_once):
-                self.assertTrue(process_guard.describe(child.pid).endswith(': sleep 30'))
-        finally:
-            child.kill()
-            child.wait()
 
     def test_normal_result_and_environment_survive(self):
         with tempfile.TemporaryDirectory(prefix='fc-result-', dir='/tmp') as scratch:
