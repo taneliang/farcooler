@@ -65,8 +65,11 @@ impl Exec {
         if let Some(free) = std::env::var(TEST_FREE_BYTES).ok().and_then(|v| v.parse::<u64>().ok()) {
             return Ok(free);
         }
-        let free = free_bytes(&self.root)?;
-        if tree == self.root { Ok(free) } else { Ok(free.min(free_bytes(tree)?)) }
+        let mut free = free_bytes(&self.root)?;
+        if tree != self.root { free = free.min(free_bytes(tree)?); }
+        // Builders' output lives under the build base (ov-1768), so its disk counts too when it isn't the engine's.
+        if let Some(base) = self.build_base().ok().and_then(|base| base.ancestors().find(|p| p.is_dir()).map(Path::to_path_buf)) { free = free.min(free_bytes(&base)?); }
+        Ok(free)
     }
 
     /// This user's processes and limit when fewer than `PROCESS_MARGIN` are left; `None` when there's room,

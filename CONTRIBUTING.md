@@ -104,8 +104,13 @@ When a run reaches WaitingJoin, Failed or Cancelled, the engine deletes the
 `target/` directory in its own worktree, keeping source files and branches. It
 never touches named or adopted worktrees, tracked files or symlinks.
 
-Each build and review step gets its own `$FARCOOLER_SCRATCH` folder in `/tmp`,
-recorded by exact path when it is made. The engine deletes it once its step can
+Each build and review step gets its own `$FARCOOLER_SCRATCH` folder in `/tmp`
+for small files, and its own `$FARCOOLER_BUILD_DIR` folder on the main disk
+(under `$XDG_CACHE_HOME` or `~/.cache`, in `farcooler-builds`) for large output:
+the engine sets `CARGO_TARGET_DIR` to `$FARCOOLER_BUILD_DIR/target`, so Rust
+builds stay off the 16 GB RAM-backed `/tmp` and leave a landing gate its 4 GB
+there (ov-1768). The build disk floor counts that volume too. Both folders are
+recorded by exact path when they are made. The engine deletes it once its step can
 no longer write to it: the step settled, or the run ended, failed, was
 cancelled or moved on even though its agent's hold never reported. A folder
 whose step stays uncertain is deleted a day after it was recorded. Each cleanup
@@ -126,7 +131,8 @@ can't write. Each new scratch folder then starts as an APFS clone of the newest
 seed. For this repository, the command is `scripts/dependency-seed.py`. It
 uses builder profiles and compiler flags, disables incremental compilation,
 and keeps only third-party artifacts after each Cargo invocation. A builder
-reuses those artifacts from `CARGO_TARGET_DIR="$FARCOOLER_SCRATCH/target"`.
+reuses those artifacts from its `CARGO_TARGET_DIR`, which is `$FARCOOLER_BUILD_DIR/target`
+(the clone lands there; on a different volume from the seed it starts cold).
 The seed starts at 85 GiB free, covering the landing check's 61 GiB, a 14 GiB
 seed budget and the 10 GiB margin. The largest pre-strip target measured
 10.6 GiB on main (ov-1560). Plan shows why the seed failed or is waiting for disk.

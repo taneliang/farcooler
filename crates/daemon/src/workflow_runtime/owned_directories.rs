@@ -12,18 +12,31 @@ pub(super) const SCRATCH_PREFIX: &str = "farcooler-scratch-";
 /// Hex digits in a scratch folder's name.
 pub(super) const SCRATCH_HEX: usize = 16;
 pub(super) const SCRATCH_ENV: &str = "FARCOOLER_SCRATCH";
-pub(super) const SCRATCH_PROMPT: &str = "Put temporary build output in `$FARCOOLER_SCRATCH`, for example by setting `CARGO_TARGET_DIR=\"$FARCOOLER_SCRATCH/target\"`. Never create build folders elsewhere under `/tmp` or `/private/tmp`. `LIMA_HOME` and `COLIMA_HOME` point into it, so leave them set. The engine stops VMs kept there and clears this scratch directory when the step ends."; // tmp-exempt: tells an agent where not to build
+/// Where a Build or Review's large output goes: on the main disk, not the 16 GB RAM-backed /tmp (ov-1768).
+pub(super) const BUILD_ENV: &str = "FARCOOLER_BUILD_DIR";
+pub(super) const BUILD_PREFIX: &str = "farcooler-build-";
+pub(super) const SCRATCH_PROMPT: &str = "Put large build output in `$FARCOOLER_BUILD_DIR`, on the main disk: `CARGO_TARGET_DIR` already points into it, so leave it set. Put small temporary files in `$FARCOOLER_SCRATCH`. Never create build folders elsewhere under `/tmp` or `/private/tmp`, which is a small RAM-backed disk. `LIMA_HOME` and `COLIMA_HOME` point into the scratch, so leave them set. The engine stops VMs kept there and clears both directories when the step ends."; // tmp-exempt: tells an agent where not to build
 
 impl Exec {
     pub(super) fn attach_owned_directory(&self, binding: &Binding, owner: &str, command: &mut CodingCommand) -> Result<()> {
-        let (key, retention) = match binding.effect.kind {
-            EffectKind::Execute(StageKind::Build | StageKind::Review(_)) => (SCRATCH_ENV, 0),
-            EffectKind::Execute(StageKind::Run) => ("FARCOOLER_LANE_GATE_LOG_DIR", LOG_RETENTION_MS),
+        let keys: &[(&str, i64)] = match binding.effect.kind {
+            EffectKind::Execute(StageKind::Build | StageKind::Review(_)) => &[(SCRATCH_ENV, 0), (BUILD_ENV, 0)],
+            EffectKind::Execute(StageKind::Run) => &[("FARCOOLER_LANE_GATE_LOG_DIR", LOG_RETENTION_MS)],
             _ => return Ok(()),
         };
+        for &(key, retention) in keys { self.attach_one_directory(binding, owner, command, key, retention)?; }
+        Ok(())
+    }
+
+    fn attach_one_directory(&self, binding: &Binding, owner: &str, command: &mut CodingCommand, key: &str, retention: i64) -> Result<()> {
         let id = owned_id(binding, key);
-        let path = if key == SCRATCH_ENV { self.scratch_path(&id)? } else { self.owned_directory_path(&id) };
+        let path = match key {
+            SCRATCH_ENV => self.scratch_path(&id)?,
+            BUILD_ENV => self.build_path(&id)?,
+            _ => self.owned_directory_path(&id),
+        };
         if self.root.canonicalize()? != self.root { return Err(Error::Refused("aliased engine root")); }
+        if key == BUILD_ENV { if let Some(base) = path.parent() { std::fs::DirBuilder::new().recursive(true).mode(0o700).create(base)?; } }
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         let metadata = path.symlink_metadata()?;
         let path_text = path.to_string_lossy().into_owned();
@@ -36,8 +49,34 @@ impl Exec {
             return Err(error.into());
         }
         if key == SCRATCH_ENV { super::builder_vms::homes(&path, &mut command.environment); }
+        if key == BUILD_ENV { command.environment.insert("CARGO_TARGET_DIR".into(), path.join("target").to_string_lossy().into_owned()); }
         command.environment.insert(key.into(), path_text);
         Ok(())
+    }
+
+    /// The main-disk folder a Build or Review of `binding` was given for large output (ov-1768).
+    pub(super) fn step_build_dir(&self, binding: &Binding) -> Result<PathBuf> {
+        self.build_path(&owned_id(binding, BUILD_ENV))
+    }
+
+    fn build_path(&self, id: &str) -> Result<PathBuf> {
+        let name = self.scratch_name(id);
+        let hex = name.rsplit('-').next().unwrap_or(&name);
+        Ok(self.build_base()?.join(format!("{BUILD_PREFIX}{}", &hex[..hex.len().min(SCRATCH_HEX)])))
+    }
+
+    /// Where builders' large output lives: the user's cache folder on the main disk, which the engine's
+    /// disk floor counts (`builder_resources`). Where scratch is not the real /tmp (tests, a debug build under a
+    /// temporary root), it sits beside scratch, which is removed with its root.
+    pub(super) fn build_base(&self) -> Result<PathBuf> {
+        let scratch = self.scratch_base()?;
+        #[cfg(not(test))]
+        if scratch == Path::new("/tmp").canonicalize()? { // tmp-exempt: only to tell the real /tmp from a test's scratch
+            let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+                .unwrap_or(self.user_home()?.join(".cache"));
+            return Ok(cache.join("farcooler-builds"));
+        }
+        Ok(scratch)
     }
 
     fn owned_directory_path(&self, id: &str) -> PathBuf {
@@ -124,7 +163,7 @@ impl Exec {
             // created before agent scratch moved to the sandbox's writable area.
             let engine_output = path.parent() == Some(self.root.as_path()) && path == self.owned_directory_path(&effect.id);
             if self.root.canonicalize()? != self.root
-                || (!engine_output && ![self.scratch_path(&effect.id), self.long_scratch_path(&effect.id)].into_iter()
+                || (!engine_output && ![self.scratch_path(&effect.id), self.long_scratch_path(&effect.id), self.build_path(&effect.id)].into_iter()
                     .any(|expected| expected.is_ok_and(|expected| path == expected))) {
                 return Err(std::io::Error::other("foreign engine output directory"));
             }

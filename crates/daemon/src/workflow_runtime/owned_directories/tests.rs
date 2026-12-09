@@ -342,3 +342,23 @@ async fn scratch_recorded_under_the_older_long_name_is_still_released() {
     runtime.release_builds_at(&["w".into()], crate::workflow_runtime::owned_directories::ORPHAN_AGE_MS * 2, || Ok(())).await.unwrap();
     assert!(!path.exists());
 }
+
+/// ov-1768: a builder's Rust output goes to its own folder, not the scratch in /tmp, and that folder is recorded
+/// so the engine releases it when the step ends.
+#[tokio::test]
+async fn a_builds_cargo_target_is_a_recorded_folder_apart_from_its_scratch() {
+    use crate::workflow_runtime::{coding_tests::{admitted, configured}, owned_directories::{BUILD_ENV, SCRATCH_ENV}, tests::enqueue};
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let mut command = runtime.coding_command(&binding).unwrap();
+    runtime.attach_owned_directory(&binding, &binding.effect.id, &mut command).unwrap();
+    let (scratch, build) = (Path::new(&command.environment[SCRATCH_ENV]), Path::new(&command.environment[BUILD_ENV]));
+    assert_ne!(scratch, build);
+    assert_eq!(Path::new(&command.environment["CARGO_TARGET_DIR"]), build.join("target"));
+    assert_eq!(build, runtime.step_build_dir(&binding).unwrap());
+    assert!(build.is_dir());
+    for folder in [scratch, build] { assert_eq!(scratch_record(&runtime, folder).effect.directory.unwrap().path, folder.to_string_lossy()); }
+}
