@@ -6,7 +6,9 @@
 //    layer may (LAYERS below): values from the layers listed, types also
 //    from those in `types`, and only the packages listed.
 // 2. Nothing outside glacier/ imports a Glacier module but glacier/app.tsx,
-//    and nothing in glacier/ imports the rest of the client.
+//    and nothing in glacier/ imports the rest of the client, except that the
+//    shell, screens and app layers draw with the design system (src/client/ui,
+//    ov-1741), which holds no state and imports nothing of the client.
 // 3. No module-level mutable state in glacier/: no top-level `let` or `var`,
 //    and no top-level `const` holding a new object, array, Map, Set or class
 //    instance unless it is frozen (`Object.freeze`). State lives in the store.
@@ -32,6 +34,10 @@ const web = resolve(here, '..')
 const CLIENT = join(web, 'src/client')
 const GLACIER = join(CLIENT, 'glacier')
 const BASELINE = join(here, 'glacier-lint-baseline.json')
+/// The design system: Glacier's own components (ov-1741), importable by the
+/// layers that draw with it.
+const DESIGN_SYSTEM = join(CLIENT, 'ui')
+const DRAWS_WITH_DESIGN_SYSTEM = Object.freeze(['shell', 'screens', 'app'])
 
 /// What each layer may import. `values`: layers whose code it may use;
 /// `types`: layers it may name types from (and `values`' too); `packages`.
@@ -43,7 +49,11 @@ export const LAYERS = Object.freeze({
   route: { values: [], types: [], packages: [] },
   components: { values: [], types: [], packages: ['react'] },
   screens: { values: ['select', 'components', 'route'], types: ['store', 'protocol', 'sync'], packages: ['react'] },
-  app: { values: ['*'], types: ['*'], packages: ['react', 'react-dom', 'react-dom/client'] },
+  /// The frame (ov-1742): the sidebar, the panel, the pane's modes, the tab
+  /// bar, the keyboard map, navigation. It reads through selectors and
+  /// writes through actions like a screen, and hosts the screens.
+  shell: { values: ['select', 'components', 'route'], types: ['store', 'protocol', 'sync'], packages: ['react'] },
+  app: { values: ['*'], types: ['*'], packages: ['react', 'react-dom', 'react-dom/client', '@base-ui/react/csp-provider'] },
 })
 
 /// The layer of a file under glacier/: its first directory, or `app` for the
@@ -155,6 +165,7 @@ export function lintGlacier(file, text) {
       continue
     }
     const target = resolve(dirname(file), spec)
+    if ((target === DESIGN_SYSTEM || target.startsWith(DESIGN_SYSTEM + sep)) && DRAWS_WITH_DESIGN_SYSTEM.includes(layer)) continue
     if (!target.startsWith(GLACIER + sep)) {
       at(line, `Glacier may not import the rest of the client ('${spec}'); move what it needs into a layer`)
       continue
@@ -241,6 +252,14 @@ function selfTest() {
     ['components may not read the store', g('components/list/a.tsx', "import type { Store } from '../../store/store'"), 1],
     ['protocol may not import react', g('protocol/a.ts', "import { useState } from 'react'"), 1],
     ['glacier may not import the old client', g('screens/a.tsx', "import { shell } from '../../shell/store'"), 1],
+    ['the design system index index counts', g('shell/a.tsx', "import { Button } from '../../ui'"), 0],
+    ['the shell layer may use the design system', g('shell/a.tsx', "import { Button } from '../../ui/button'"), 0],
+    ['screens may use the design system', g('screens/a.tsx', "import { Icon } from '../../ui/states'"), 0],
+    ['the store may not use the design system', g('store/a.ts', "import { Icon } from '../../ui/states'"), 1],
+    ['components stay free of the design system', g('components/a.tsx', "import { Icon } from '../../ui/states'"), 1],
+    ['the shell may use selectors and routes', g('shell/a.tsx', "import { useSelector } from '../select/hooks'\nimport { parseRoute } from '../route/route'"), 0],
+    ['the shell may not import sync values', g('shell/a.tsx', "import { Sync } from '../sync/sync'"), 1],
+    ['the shell may not hold a timer', g('shell/a.tsx', 'setTimeout(() => {}, 5)'), 1],
     ['app may import anything in glacier', g('app.tsx', "import { Sync } from './sync/sync'\nimport { createRoot } from 'react-dom/client'"), 0],
     ['an unknown layer', g('widgets/a.ts', ''), 1],
     ['top-level let', g('store/a.ts', 'let current = 0'), 1],

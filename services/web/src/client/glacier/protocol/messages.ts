@@ -68,6 +68,36 @@ export interface Entities {
     kind: 'turn' | 'prose' | 'tool' | 'ask' | 'notice'
     text: string
   }
+  /// One row of the sidebar's Agents list (ov-1751 §2): the orchestrator,
+  /// each agent with its status glyph, and plain shells, as the core orders
+  /// and words them. The glyph is the core's: the client never maps a status
+  /// word to one.
+  agent: {
+    id: string
+    v: number
+    /// The terminal it is: where its thread and its Terminal tab read.
+    terminal: string
+    /// The core's words for the row (a ticket's title, "Orchestrator", "Shell · main").
+    label: string
+    /// What the tooltip adds: the ticket's id and the agent's role.
+    detail?: string
+    /// The core's own flags, so the client never compares a status word:
+    /// this row is the orchestrator's (the pane's place in the list), and it
+    /// has something to say (a question, a failure or work in hand), which
+    /// the collapsed pane's rail shows as the glyph.
+    orchestrator?: boolean
+    urgent?: boolean
+    /// A plain shell, not an agent: drawn with a terminal icon, not a glyph.
+    shell?: boolean
+    /// The ticket this agent works, when it has one: what a ticket page
+    /// highlights in the sidebar.
+    ticket?: string
+    glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail'
+    /// A building agent's fill, 0 to 1.
+    progress?: number
+    /// Its place in the list, lowest first: the orchestrator, agents, shells.
+    rank: number
+  }
   /// A thing waiting on a person (`needs_you.list`).
   need: {
     id: string
@@ -81,7 +111,7 @@ export interface Entities {
 
 export type Kind = keyof Entities
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need', 'agent'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
@@ -92,12 +122,14 @@ export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
 export type Topic =
   | { kind: 'board'; workspace: string }
   | { kind: 'needs' }
+  | { kind: 'agents'; workspace: string }
   | { kind: 'thread'; terminal: string }
 
 export const topicKey = (topic: Topic): string => {
   switch (topic.kind) {
     case 'board': return `board:${topic.workspace}`
     case 'needs': return 'needs'
+    case 'agents': return `agents:${topic.workspace}`
     case 'thread': return `thread:${topic.terminal}`
   }
 }

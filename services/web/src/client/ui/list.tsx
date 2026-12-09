@@ -32,8 +32,11 @@ export function ListRow({ status, progress, id, title, age, current, loading = f
 /// An icon or a status glyph, a label and a faint count. Collapsed, the label
 /// is the item's name and its tooltip. With `href` it is a real link, so
 /// opening it in a new tab works.
-export function SidebarItem({ icon, status, label, count, collapsed = false, current, loading = false, disabled, href, className, ...rest }: RowProps & {
+export function SidebarItem({ icon, status, label, count, collapsed = false, titled = true, current, loading = false, disabled, href, className, ...rest }: RowProps & {
   id?: string; icon?: IconName; status?: Status; label: string; count?: number; collapsed?: boolean; href?: string
+  /// Collapsed items name themselves with a native title. Off where a Tooltip
+  /// wraps the item, so the name is not shown twice.
+  titled?: boolean
 }) {
   const mark: ReactNode = loading ? <Spinner /> : status ? <StatusGlyph status={status} /> : icon && <Icon of={icon} />
   const shared = {
@@ -42,7 +45,7 @@ export function SidebarItem({ icon, status, label, count, collapsed = false, cur
     'aria-current': current ? ('page' as const) : undefined,
     'data-collapsed': collapsed || undefined,
     'aria-label': collapsed ? label : undefined,
-    title: collapsed ? label : undefined,
+    title: collapsed && titled ? label : undefined,
   }
   const words = <>
     {mark}

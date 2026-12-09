@@ -64,6 +64,11 @@ export function touches(topic: Topic, event: RunnerEvent): boolean {
     case 'board':
       return event.kind === 'task_changed'
         && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace)
+    // An agent's row moves with its terminal, the fleet, or its ticket.
+    case 'agents':
+      return event.kind === 'terminal_changed' || event.kind === 'fleet_changed'
+        || (event.kind === 'task_changed'
+          && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace))
     case 'thread': return false
   }
 }

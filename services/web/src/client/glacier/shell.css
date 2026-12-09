@@ -1,0 +1,96 @@
+/* Glacier's frame (ov-1742; ov-1751 §2 and §4). Tokens only (tokens.css).
+   Sidebar 232 px; a 72 px rail from 1100 to 1279 px and below; the page; the
+   orchestrator pane at 456 px, folded to a 48 px rail or opened as a sheet;
+   on a phone, a tab bar. The widths here are select/layout.ts's. */
+
+.g-shell {
+  --g-sidebar-w: var(--sidebar-w);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--g-sidebar-w) minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text);
+  font: var(--fs-body)/var(--lh-body) var(--font-ui);
+}
+.g-shell[data-sidebar="rail"] { --g-sidebar-w: var(--sidebar-rail-w); }
+.g-shell[data-sidebar="none"] { grid-template-columns: minmax(0, 1fr); }
+.g-shell > .g-skip { position: absolute; z-index: 9; left: var(--sp-2); top: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--bg-raised); box-shadow: var(--shadow-2); color: var(--text); transform: translateY(-300%); }
+.g-shell > .g-skip:focus-visible { transform: none; outline: var(--focus-w) solid var(--focus); }
+
+/* The Electron window: the title region drags, what is clickable inside it doesn't. */
+[data-desktop] [data-drag], [data-desktop] .g-head { -webkit-app-region: drag; }
+[data-desktop] :is([data-drag], .g-head) :is(button, a, input, select, textarea, [role="tab"], [data-nodrag]) { -webkit-app-region: no-drag; }
+
+/* The sidebar. */
+.g-sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 var(--sp-2) var(--sp-2); }
+.g-sb-top { flex: none; display: flex; align-items: center; justify-content: flex-end; height: var(--page-head-h); }
+.g-sidebar[data-mode="rail"] .g-sb-top { justify-content: center; }
+.g-switch { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); width: 100%; height: var(--control-h); margin: 0 0 var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: var(--w-strong) var(--fs-body)/var(--lh-body) var(--font-ui); text-align: start; cursor: default; }
+.g-switch:hover { background: var(--bg-hover); }
+.g-switch:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+.g-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-switch > .ui-icon { color: var(--text-faint); }
+.g-sb-group { flex: none; display: grid; gap: var(--sp-0); }
+.g-sb-slot { position: relative; display: block; }
+.g-sidebar[data-mode="rail"] .g-sb-slot { display: flex; justify-content: center; }
+.g-rail-count { position: absolute; inset-inline-start: calc(50% + var(--sp-3)); top: 50%; transform: translateY(-50%); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+.g-sb-agents { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: var(--sp-3); }
+.g-sb-heading { flex: none; margin: 0; padding: 0 var(--sp-2) var(--sp-1); color: var(--text-faint); font: var(--w-regular) var(--fs-sm)/var(--lh-body) var(--font-ui); }
+.g-sidebar[data-mode="rail"] .g-sb-heading span { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); }
+.g-sb-list { flex: 1; min-height: 0; }
+.g-agent { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 100%; padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--text-muted); white-space: nowrap; overflow: hidden; cursor: default; }
+.g-agent > .ui-icon { color: var(--text-faint); }
+.g-agent:hover { background: var(--bg-hover); color: var(--text); }
+.g-agent[data-active="true"], .g-agent[aria-current="page"] { background: var(--bg-selected); color: var(--text); }
+.g-agent[data-collapsed] { justify-content: center; width: var(--control-h); margin-inline: auto; padding: 0; }
+.g-sb-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); padding-top: var(--sp-2); }
+.g-sidebar[data-mode="rail"] .g-sb-foot { flex-direction: column; justify-content: flex-start; }
+.g-sidebar-over { position: fixed; z-index: 5; top: 0; bottom: 0; left: 0; width: var(--sidebar-w); display: flex; background: var(--bg-app); box-shadow: var(--shadow-3); }
+.g-sidebar-over > .g-sidebar { flex: 1; }
+.g-scrim { position: fixed; inset: 0; z-index: 4; background: var(--scrim); }
+
+/* The panel: the page and the pane, one white surface inset from the window. */
+.g-panel { position: relative; display: flex; min-width: 0; min-height: 0; margin: var(--frame-gap) var(--frame-gap) var(--frame-gap) 0; border-radius: var(--win-radius); background: var(--bg-panel); box-shadow: var(--panel-edge); overflow: hidden; }
+.g-shell[data-sidebar="none"] .g-panel { margin: 0; border-radius: 0; box-shadow: none; }
+.g-page { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.g-page[hidden] { display: none; }
+.g-page:focus-visible { outline: none; }
+.g-head { box-sizing: border-box; min-height: var(--page-head-h); }
+
+/* The pane's four modes. */
+.g-pane { position: relative; flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: var(--hairline) solid var(--border); background: var(--bg-panel); }
+.g-pane[data-mode="docked"] { width: var(--orch-w); }
+.g-pane[data-mode="collapsed"] { width: var(--pane-rail-w); }
+.g-pane[data-mode="takeover"] { flex: 1; border-left: 0; }
+.g-pane[data-sheet] { position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; width: var(--orch-w); max-width: 100%; border-left: 0; border-radius: var(--win-radius); background: var(--bg-raised); box-shadow: var(--shadow-3); }
+.g-pane-head h2 { flex: 1; margin: 0; font-size: var(--fs-lg); letter-spacing: var(--head-tracking); }
+.g-pane-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.g-pane[data-mode="takeover"] .g-pane-body { align-items: center; }
+.g-pane[data-mode="takeover"] .g-pane-body > * { width: min(100%, var(--orch-w)); }
+.g-pane-rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding-top: calc((var(--page-head-h) - var(--control-h)) / 2); }
+.g-pane-urgent { display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); }
+/* A sheet dims the page behind it; the page can still be clicked, and a click closes the sheet. */
+.g-shell[data-pane="overlay"] .g-page::after { content: ""; position: absolute; inset: 0; background: var(--scrim); opacity: .5; pointer-events: none; }
+
+/* The keyboard map. */
+.g-keymap { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; }
+.g-keymap > div { display: contents; }
+.g-keymap dt { color: var(--text); font-family: var(--font-mono); font-size: var(--fs-mono); }
+.g-keymap dd { margin: 0; color: var(--text-muted); }
+
+/* A phone: the top bar, the panel, a tab bar. The orchestrator is Home. */
+.g-shell[data-viewport="phone"] { display: flex; flex-direction: column; }
+.g-phonetop { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); box-sizing: content-box; height: var(--page-head-h); padding: env(safe-area-inset-top) var(--sp-3) 0 var(--sp-2); }
+.g-phonetop .g-switch { width: auto; height: var(--touch-h); margin: 0; font-size: var(--fs-lg); }
+.g-phonetop .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
+.g-shell[data-viewport="phone"] .g-panel { flex: 1; }
+.g-shell[data-viewport="phone"] .g-pane[data-mode="takeover"] .g-pane-body > * { width: 100%; }
+.g-tabbar { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
+.g-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); min-height: var(--touch-h); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); text-decoration: none; }
+.g-tab > .ui-icon { color: var(--text-faint); }
+.g-tab[aria-current="page"] { color: var(--text); }
+.g-tab[aria-current="page"] > .ui-icon { color: var(--text); }
+.g-tab:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.g-tab-count { position: absolute; top: var(--sp-0); inset-inline-start: calc(50% + var(--sp-2)); color: var(--text-faint); font-variant-numeric: tabular-nums; }

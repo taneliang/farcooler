@@ -20,6 +20,12 @@ export interface Glacier {
     approve(need: string): Promise<boolean>
     retry(ticket: string): Promise<boolean>
     activate(list: string, key: string): void
+    togglePane(shown: 'docked' | 'collapsed' | 'overlay'): void
+    setSheet(open: boolean): void
+    dockPane(): void
+    holdPane(hold: boolean): void
+    setSidebarOver(open: boolean): void
+    foldSidebar(folded: boolean): void
   }
 }
 

@@ -15,8 +15,9 @@ export const SPRITE = 'src/client/icons/sprite.svg'
 export const NAMES = 'src/client/ui/icon-names.ts'
 
 const ICONS = [
-  'arrow-down-to-line', 'arrow-up', 'bell', 'check', 'chevron-down', 'command', 'eye', 'gauge', 'hammer', 'inbox',
-  'kanban', 'message-square', 'paperclip', 'pencil', 'plus', 'route', 'search', 'settings-2', 'sparkle', 'square',
+  'arrow-down-to-line', 'arrow-left', 'arrow-up', 'bell', 'check', 'chevron-down', 'chevrons-up-down', 'command',
+  'eye', 'gauge', 'git-merge', 'hammer', 'house', 'inbox', 'kanban', 'keyboard', 'message-square', 'panel-left',
+  'panel-right', 'paperclip', 'pencil', 'plus', 'route', 'search', 'server', 'settings-2', 'sparkle', 'square',
   'square-terminal', 'workflow', 'x',
 ]
 

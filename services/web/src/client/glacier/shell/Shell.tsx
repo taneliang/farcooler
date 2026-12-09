@@ -1,0 +1,308 @@
+/// The app's frame (ov-1751 §2 and §4): the sidebar, the panel holding the
+/// page and the orchestrator pane, the phone's tab bar, the keyboard map and
+/// the command palette. Every screen ticket fills `page`; the pane ticket
+/// (ov-1743) fills `pane`. Nothing here knows what a screen shows.
+///
+/// - Widths: 232 px sidebar from 1280; a 72 px rail from 1100 to 1279 (and
+///   below, down to a phone); the pane docked from 1100 up, otherwise a
+///   rail that opens as a sheet; a phone has a tab bar and the orchestrator
+///   as its home.
+/// - Where you are is the URL, read from the navigator. Moving is
+///   `history.pushState`: no click, key or palette command reloads the page.
+/// - The pane's mode is the store's (`ui.paneHome`, `ui.sheet`, `ui.paneHold`)
+///   with the width and the first run, through `paneMode`.
+/// - The frame renders on the route, the viewport, the pane's mode and the
+///   palette: a list scrolling or a ticket changing renders none of it.
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+
+import { CommandPalette, Dialog } from '../../ui'
+import type { Entity } from '../protocol/messages'
+import { parseRoute, routeUrl, type Route, type Screen } from '../route/route'
+import { orchestratorUrgent } from '../select/agents'
+import { useGlacier, useSelector, useTopic } from '../select/hooks'
+import { paneMode, sidebarMode, viewportOf, type Viewport } from '../select/layout'
+import type { PaneMode } from '../store/store'
+import { commandRoute, paletteCommands, SCREEN_ORDER } from './commands'
+import { trafficPosition, type DesktopBridge } from './desktop'
+import { focusRegion, nextRegion, regionOf, regionsIn } from './focus'
+import { chord, contextOf, Keymap, type Do } from './keys'
+import type { Navigator } from './navigator'
+import { Pane } from './Pane'
+import { Sidebar } from './Sidebar'
+import { TabBar } from './TabBar'
+import type { ShellWords } from './words'
+
+export interface ShellProps {
+  words: ShellWords
+  nav: Navigator
+  workspaces: readonly { id: string; label: string }[]
+  workspace: string
+  runner: { label: string; detail: string }
+  /// A workspace's first run: the orchestrator takes over the panel.
+  firstRun: boolean
+  mac: boolean
+  /// The Electron wrapper's bridge, when the page runs inside it.
+  desktop: DesktopBridge | null
+  /// The page for `route`: the screen's own head and list.
+  page(route: Route): ReactNode
+  /// The pane's thread and composer, in its current mode.
+  pane(mode: PaneMode): ReactNode
+  onWorkspace(id: string): void
+  onSettings(): void
+  /// A plain shell was opened from the Agents list.
+  onShell?(terminal: string): void
+}
+
+const subscribeViewport = (notify: () => void): (() => void) => {
+  window.addEventListener('resize', notify)
+  return () => window.removeEventListener('resize', notify)
+}
+const viewportNow = (): Viewport => viewportOf(window.innerWidth)
+
+export function Shell(props: ShellProps): ReactNode {
+  const { words, nav, mac } = props
+  const { actions, store } = useGlacier()
+  const viewport = useSyncExternalStore(subscribeViewport, viewportNow, viewportNow)
+  const phone = viewport === 'phone'
+  const href = useSyncExternalStore(nav.subscribe, nav.read, nav.read)
+  const route = useMemo(() => parseRoute(new URL(href), phone ? 'home' : 'board'), [href, phone])
+  // A desktop window has no home page: the orchestrator is the pane.
+  const screen: Screen = route.screen === 'home' && !phone ? 'board' : route.screen
+  useTopic({ kind: 'needs' })
+  useTopic({ kind: 'agents', workspace: props.workspace })
+
+  const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, props.firstRun), [viewport, props.firstRun]))
+  const sidebarOver = useSelector(state => state.ui.sidebarOver)
+  const folded = useSelector(state => state.ui.sidebarFolded)
+  const urgent = useSelector(orchestratorUrgent)
+  const side = sidebarMode(viewport, folded)
+  // On a phone the pane is the home tab; on the others it takes over only at first run.
+  const paneHidden = mode === 'takeover' && phone && screen !== 'home' && !props.firstRun
+  const pageHidden = mode === 'takeover' && !paneHidden
+
+  const [palette, setPalette] = useState<null | 'all' | 'workspaces'>(null)
+  const [help, setHelp] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  /// Where focus was before ⌘J took it to the composer.
+  const before = useRef<HTMLElement | null>(null)
+  const [composerAsk, askComposer] = useState(0)
+  const keymap = useMemo(() => new Keymap(mac), [mac])
+
+  const go = useCallback((target: Screen): void => {
+    nav.screen(parseRoute(new URL(nav.read()), 'board'), target)
+    actions.setSidebarOver(false)
+  }, [nav, actions])
+  const hrefOf = useCallback((target: Screen): string => {
+    return routeUrl(new URL('https://app.invalid/'), { ...route, screen: target, ticket: null, tab: null }).search
+  }, [route])
+  const openAgent = useCallback((agent: Entity<'agent'>): void => {
+    if (agent.orchestrator) {
+      if (phone) go('home')
+      else if (mode === 'collapsed') actions.setSheet(true)
+      askComposer(n => n + 1)
+    } else if (agent.ticket) {
+      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), ticket: agent.ticket })
+    } else if (agent.shell) props.onShell?.(agent.terminal)
+  }, [phone, mode, go, nav, actions, props.onShell])
+
+  /// ⌘\\: at 1280 px and up fold the sidebar or unfold it; below, open the
+  /// full one over the page, or close it.
+  const toggleSidebar = (): void => {
+    const ui = store.read().ui
+    if (viewport === 'full') actions.foldSidebar(!ui.sidebarFolded)
+    else if (viewport !== 'phone') actions.setSidebarOver(!ui.sidebarOver)
+  }
+
+  // ⌘J: the composer, and back to where you were.
+  const composer = (): void => {
+    const host = root.current
+    if (!host) return
+    const inPane = regionOf(document.activeElement) === 'pane'
+    if (inPane && before.current?.isConnected) {
+      before.current.focus()
+      before.current = null
+      return
+    }
+    if (inPane) {
+      focusRegion(host, 'page')
+      return
+    }
+    before.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (phone && screen !== 'home') go('home')
+    else if (mode === 'collapsed') actions.setSheet(true)
+    askComposer(n => n + 1)
+  }
+  useEffect(() => {
+    if (!composerAsk) return
+    const target = root.current?.querySelector<HTMLElement>('[data-region="pane"] [data-composer]')
+    if (target) target.focus()
+    else if (root.current) focusRegion(root.current, 'pane')
+  }, [composerAsk])
+
+  const run = (action: Do): void => {
+    switch (action.do) {
+      case 'palette': setPalette('all'); break
+      case 'workspace': setPalette('workspaces'); break
+      case 'help': setHelp(true); break
+      case 'settings': props.onSettings(); break
+      case 'composer': composer(); break
+      case 'pane':
+        if (!phone && mode !== 'takeover') actions.togglePane(mode)
+        break
+      case 'sidebar': toggleSidebar(); break
+      case 'back': nav.back(route); break
+      case 'go': go(action.screen); break
+      case 'region': {
+        const host = root.current
+        if (!host) break
+        const next = nextRegion(regionOf(document.activeElement), action.step, regionsIn(host))
+        if (next) focusRegion(host, next)
+        break
+      }
+      case 'armed': break
+    }
+  }
+  // The latest `run`, for the one window listener.
+  const latest = useRef(run)
+  latest.current = run
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) return
+      const action = keymap.handle(event, contextOf(event.target))
+      if (action) {
+        event.preventDefault()
+        latest.current(action)
+        return
+      }
+      if (event.key === 'Escape') {
+        const ui = store.read().ui
+        if (ui.sheet) { actions.setSheet(false); event.preventDefault() }
+        else if (ui.sidebarOver) { actions.setSidebarOver(false); event.preventDefault() }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [keymap, store, actions])
+
+  // Focus starts in the page.
+  useEffect(() => {
+    if (root.current && (document.activeElement === document.body || !document.activeElement)) focusRegion(root.current, 'page')
+  }, [])
+
+  // The full sidebar opened over the page takes focus; closing it gives focus back.
+  useEffect(() => {
+    if (!sidebarOver || !root.current) return
+    const was = document.activeElement
+    focusRegion(root.current, 'sidebar')
+    return () => { if (was instanceof HTMLElement && was.isConnected) was.focus() }
+  }, [sidebarOver])
+
+  // The macOS traffic lights move with the sidebar's width (desktop.ts).
+  useEffect(() => {
+    props.desktop?.setTrafficLights?.(trafficPosition(side))
+  }, [props.desktop, side])
+
+  // The palette takes the agents as they are when it opens, so the frame
+  // does not render each time one of them changes.
+  const commands = useMemo(() => {
+    if (palette === null) return []
+    const all = paletteCommands({
+      words, mac,
+      screens: phone ? ['home', ...SCREEN_ORDER] : SCREEN_ORDER,
+      agents: [...store.read().server.agent.byId.values()].sort((a, b) => a.rank - b.rank),
+      workspaces: props.workspaces,
+      workspace: props.workspace,
+      paneDocked: mode === 'docked',
+      canGoBack: nav.depth > 0 || route.ticket !== null,
+      sidebar: side === 'full' || sidebarOver,
+    })
+    return palette === 'workspaces' ? all.filter(command => command.id.startsWith('w:')) : all
+  }, [words, mac, phone, store, props.workspaces, props.workspace, mode, nav, route.ticket, side, sidebarOver, palette])
+  const runCommand = (id: string): void => {
+    setPalette(null)
+    const what = commandRoute(id)
+    if (what.run === 'go') go(what.screen)
+    else if (what.run === 'workspace') props.onWorkspace(what.id)
+    else if (what.run === 'agent') {
+      const agent = store.read().server.agent.byId.get(what.id)
+      if (agent) openAgent(agent)
+    } else run({ do: what.id } as Do)
+  }
+
+  const desktop = props.desktop ? props.desktop.platform : undefined
+  const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
+    <Sidebar
+      words={words} mode={over ? 'full' : side} route={route} screen={screen} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
+      runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'}
+      onGo={go} onSearch={() => setPalette('all')} onSwitch={() => setPalette('workspaces')} onSettings={props.onSettings}
+      onToggle={toggleSidebar} onOpenAgent={openAgent}
+    />
+  )
+  return (
+    <div ref={root} className="g-shell" data-viewport={viewport} data-sidebar={side} data-pane={paneHidden ? 'none' : mode}
+      data-desktop={desktop} data-screen={screen}>
+      <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
+      {phone && (
+        <header className="g-phonetop">
+          <button type="button" className="g-switch" data-ui="switch" onClick={() => setPalette('workspaces')}>
+            <span className="g-switch-name">{props.workspaces.find(w => w.id === props.workspace)?.label}</span>
+          </button>
+          <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => setPalette('all')}>
+            <svg className="ui-icon" width="20" height="20" aria-hidden focusable="false"><use href="#i-search" /></svg>
+          </button>
+        </header>
+      )}
+      {sidebarEl(false)}
+      {sidebarOver && side === 'rail' && (
+        <>
+          <div className="g-scrim" onPointerDown={() => actions.setSidebarOver(false)} />
+          <div className="g-sidebar-over">{sidebarEl(true)}</div>
+        </>
+      )}
+      <div className="g-panel">
+        <main id="g-page" className="g-page" data-region="page" aria-label={words.page} hidden={pageHidden || undefined}
+          onPointerDownCapture={mode === 'overlay' ? () => actions.setSheet(false) : undefined}>
+          {props.page({ ...route, screen })}
+        </main>
+        {!paneHidden && (
+          <Pane words={words} mode={mode} mac={mac} urgent={urgent}
+            onFold={() => actions.togglePane(mode === 'docked' ? 'docked' : 'collapsed')}
+            onOpenSheet={() => actions.setSheet(true)} onCloseSheet={() => actions.setSheet(false)} onDock={() => actions.dockPane()}>
+            {props.pane(mode)}
+          </Pane>
+        )}
+      </div>
+      {phone && <TabBar words={words} screen={screen} href={hrefOf} onGo={go} />}
+      <CommandPalette open={palette !== null} onClose={() => setPalette(null)} commands={commands} onRun={runCommand} />
+      <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
+        <KeyMap words={words} mac={mac} />
+      </Dialog>
+    </div>
+  )
+}
+
+/// The keyboard map, as rows of keys and what they do, from the same table
+/// the keys are handled from.
+function KeyMap({ words, mac }: { words: ShellWords; mac: boolean }): ReactNode {
+  const rows: [string, string][] = [
+    [chord(mac, 'k'), words.keys.palette],
+    [chord(mac, 'j'), words.keys.composer],
+    [chord(mac, 'j', true), words.keys.pane],
+    [chord(mac, '\\'), words.keys.sidebar],
+    [chord(mac, 'o'), words.keys.workspace],
+    [chord(mac, '['), words.keys.back],
+    [chord(mac, ','), words.keys.settings],
+    ['F6', words.keys.region],
+    ['G I · B · P · L', words.keys.go],
+    ['?', words.keys.help],
+  ]
+  return (
+    <dl className="g-keymap">
+      {rows.map(([keys, what]) => (
+        <div key={keys}><dt className="ui-keys">{keys}</dt><dd>{what}</dd></div>
+      ))}
+    </dl>
+  )
+}

@@ -41,6 +41,33 @@ export class Actions {
     this.store.ui({ active: { ...active, [list]: key } })
   }
 
+  /// ⌘⇧J: dock the pane or fold it to its rail, and remember which. `shown`
+  /// is what the window shows now, so the key flips what the person sees; a
+  /// sheet closes into the other of the two.
+  togglePane(shown: 'docked' | 'collapsed' | 'overlay'): void {
+    this.store.ui({ paneHome: shown === 'docked' ? 'collapsed' : 'docked', sheet: false })
+  }
+
+  /// Open the collapsed pane over the page, or close it again.
+  setSheet(open: boolean): void {
+    this.store.ui({ sheet: open })
+  }
+
+  /// The sheet's dock button: pin the pane beside the page.
+  dockPane(): void {
+    this.store.ui({ paneHome: 'docked', sheet: false })
+  }
+
+  /// A screen needs the width: fold the pane while it is on screen.
+  holdPane(hold: boolean): void {
+    this.store.ui({ paneHold: hold })
+  }
+
+  /// ⌘\ at the rail's widths: the full sidebar over the page, or back.
+  setSidebarOver(open: boolean): void {
+    this.store.ui({ sidebarOver: open })
+  }
+
   private async send(write: Write, shown: Changes): Promise<boolean> {
     const token = this.store.optimistic(shown)
     try {

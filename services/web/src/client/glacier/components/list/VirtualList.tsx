@@ -17,7 +17,7 @@
 ///   (`activeKey`) and found again each render, so it stays on the same
 ///   entity when rows are added, dropped or paged in above it.
 
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 
 import { indexOfKey } from './active'
 import { Extent } from './extent'
@@ -44,6 +44,16 @@ export interface VirtualListProps {
   className?: string
   /// For the rows' element ids, which `aria-activedescendant` names.
   idPrefix: string
+  /// -1 when something around the list is the tab stop and the list is
+  /// reached with the arrows (the sidebar's roving stop). Default 0.
+  tabIndex?: 0 | -1
+  /// The keyboard went past the first row (-1) or the last (1): the list
+  /// has nowhere further to go, so the caller may move focus on.
+  onEdge?(direction: -1 | 1): void
+  /// The list's scroll container, so a caller can focus it.
+  listRef?: Ref<HTMLDivElement>
+  /// Called with the list's own focus, so a caller can note it.
+  onFocus?(): void
 }
 
 const KEYS: Readonly<Record<string, (active: number, count: number, page: number) => number>> = Object.freeze({
@@ -59,7 +69,13 @@ const KEYS: Readonly<Record<string, (active: number, count: number, page: number
 
 export function VirtualList(props: VirtualListProps): ReactNode {
   const { count, keyOf, rowHeight, anchor = 'top', activeKey, overscan = 400 } = props
-  const scroller = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement | null>(null)
+  const place = useCallback((node: HTMLDivElement | null) => {
+    scroller.current = node
+    const out = props.listRef
+    if (typeof out === 'function') out(node)
+    else if (out) (out as { current: HTMLDivElement | null }).current = node
+  }, [props.listRef])
   const extent = useMemo(() => new Extent(rowHeight ?? null, props.estimate ?? rowHeight ?? 40), [rowHeight, props.estimate])
   const [view, setView] = useState({ top: 0, height: 0 })
   const [, remeasured] = useReducer((n: number) => n + 1, 0)
@@ -150,6 +166,10 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     const node = scroller.current!
     const page = Math.max(1, Math.floor(node.clientHeight / (rowHeight ?? props.estimate ?? 40)))
     const next = move(Math.max(0, active), count, page)
+    if (next === Math.max(0, active) && props.onEdge && (event.key === 'j' || event.key === 'k' || event.key.startsWith('Arrow'))) {
+      props.onEdge(event.key === 'j' || event.key === 'ArrowDown' ? 1 : -1)
+      return
+    }
     const top = extent.reveal(next, node.scrollTop, node.clientHeight)
     if (top !== node.scrollTop) node.scrollTop = top
     stuck.current = anchor === 'bottom' && next === count - 1
@@ -180,12 +200,13 @@ export function VirtualList(props: VirtualListProps): ReactNode {
 
   return (
     <div
-      ref={scroller}
+      ref={place}
       className={['v-list', props.className].filter(Boolean).join(' ')}
       role="listbox"
       aria-label={props.label}
       aria-activedescendant={active >= 0 && active < count ? `${props.idPrefix}-${active}` : undefined}
-      tabIndex={0}
+      tabIndex={props.tabIndex ?? 0}
+      onFocus={props.onFocus}
       onScroll={onScroll}
       onKeyDown={onKeyDown}
     >

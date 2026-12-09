@@ -3,12 +3,16 @@
 /// them to the screens. The only Glacier module the rest of the client may
 /// import.
 
+import { CSPProvider } from '@base-ui/react/csp-provider'
 import type { ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import type { Transport } from './protocol/transport'
 import { GlacierContext, type Glacier } from './select/hooks'
-import { Store } from './store/store'
+import { desktopOf } from './shell/desktop'
+import { Navigator } from './shell/navigator'
+import { Shell, type ShellProps } from './shell/Shell'
+import { initialState, Store, type UiState } from './store/store'
 import { Actions } from './sync/actions'
 import { Sync, type SyncOptions } from './sync/sync'
 
@@ -18,9 +22,15 @@ export interface Mounted extends Glacier {
   dispose(): void
 }
 
+export interface GlacierOptions extends SyncOptions {
+  /// UI state to start from (what the app layer remembered).
+  ui?: Partial<UiState>
+}
+
 /// Make a Glacier root in `host` over `transport`. One per connected runner.
-export function mountGlacier(host: HTMLElement, transport: Transport, options: SyncOptions = {}): Mounted {
-  const store = new Store()
+export function mountGlacier(host: HTMLElement, transport: Transport, options: GlacierOptions = {}): Mounted {
+  const first = initialState()
+  const store = new Store(options.ui ? { ...first, ui: { ...first.ui, ...options.ui } } : first)
   const sync = new Sync(store, transport, options)
   const actions = new Actions(store, transport)
   const root = createRoot(host)
@@ -38,8 +48,105 @@ export function mountGlacier(host: HTMLElement, transport: Transport, options: S
   }
 }
 
+/// What the frame remembers between visits, per viewer: how the pane and the
+/// sidebar were left (ov-1751 §4, "⌘⇧J, remembered"). A convenience only:
+/// storage may be blocked or empty, and the window's width then decides.
+const FRAME_KEY = 'farcooler.glacier.frame'
+
+type Remembered = Pick<UiState, 'paneHome' | 'sidebarFolded'>
+type Memory = Pick<Storage, 'getItem' | 'setItem'>
+
+export function recall(storage: Memory | null): Partial<Remembered> {
+  try {
+    const saved = JSON.parse(storage?.getItem(FRAME_KEY) ?? 'null') as Partial<Remembered> | null
+    const out: Partial<Remembered> = {}
+    if (saved?.paneHome === 'docked' || saved?.paneHome === 'collapsed') out.paneHome = saved.paneHome
+    if (typeof saved?.sidebarFolded === 'boolean') out.sidebarFolded = saved.sidebarFolded
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/// Write the remembered fields whenever they change. Returns what stops it.
+function remember(store: Store, storage: Memory | null): () => void {
+  let held = store.read().ui
+  return store.subscribe(() => {
+    const ui = store.read().ui
+    if (ui.paneHome === held.paneHome && ui.sidebarFolded === held.sidebarFolded) {
+      held = ui
+      return
+    }
+    held = ui
+    try {
+      storage?.setItem(FRAME_KEY, JSON.stringify({ paneHome: ui.paneHome, sidebarFolded: ui.sidebarFolded } satisfies Remembered))
+    } catch {
+      // Blocked storage: the choice lasts until the page closes.
+    }
+  })
+}
+
+const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform)
+
+export type ShellInit = Omit<ShellProps, 'nav' | 'desktop' | 'mac'> & { mac?: boolean }
+
+export interface MountedShell extends Mounted {
+  nav: Navigator
+  /// Change some of what the frame was given (the workspace, the runner, first run).
+  update(next: Partial<ShellInit>): void
+}
+
+/// The app's frame (shell/Shell.tsx) in `host`, over `transport`: Glacier's
+/// store, sync and actions; navigation through the History API, with no
+/// reload; the pane's and sidebar's mode remembered in `storage`
+/// (`localStorage` unless told otherwise); and the desktop window's bridge
+/// when the page runs inside Electron.
+export function mountGlacierShell(
+  host: HTMLElement,
+  transport: Transport,
+  init: ShellInit,
+  options: GlacierOptions & { storage?: Memory | null } = {},
+): MountedShell {
+  let storage: Memory | null = null
+  try {
+    storage = options.storage === undefined ? window.localStorage : options.storage
+  } catch {
+    storage = null
+  }
+  const mounted = mountGlacier(host, transport, { ...options, ui: { ...recall(storage), ...options.ui } })
+  const nav = new Navigator(window)
+  const stopRemembering = remember(mounted.store, storage)
+  let current = init
+  const draw = (): void => {
+    mounted.render(
+      <CSPProvider disableStyleElements>
+        <Shell {...current} mac={current.mac ?? isMac()} nav={nav} desktop={desktopOf(window)} />
+      </CSPProvider>,
+    )
+  }
+  draw()
+  return {
+    ...mounted,
+    nav,
+    update(next) {
+      current = { ...current, ...next }
+      draw()
+    },
+    dispose() {
+      stopRemembering()
+      nav.dispose()
+      mounted.dispose()
+    },
+  }
+}
+
 export { Board } from './screens/Board'
 export { Thread } from './screens/Thread'
 export { MemoryRunner } from './protocol/memory'
 export { PushTransport, type Delay, type PushLink, type TopicRead } from './protocol/push'
-export { parseRoute, routeUrl, type Route } from './route/route'
+export { parseRoute, routeUrl, type Route, type Screen } from './route/route'
+export { Navigator } from './shell/navigator'
+export { Shell, type ShellProps } from './shell/Shell'
+export type { ShellWords } from './shell/words'
+export type { DesktopBridge } from './shell/desktop'
+export { TRAFFIC_FULL, TRAFFIC_RAIL } from './shell/desktop'

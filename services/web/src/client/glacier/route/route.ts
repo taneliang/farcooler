@@ -3,7 +3,9 @@
 /// nowhere else, so a reload, a link and Back all land on the same thing.
 /// The store never copies them; a screen reads them with `parseRoute`.
 
-export type Screen = 'needs' | 'board' | 'plan' | 'landings'
+/// `home` is the orchestrator on the phone, where it is the home screen
+/// (ov-1751 §3). A desktop window has no such page and shows the Board.
+export type Screen = 'home' | 'needs' | 'board' | 'plan' | 'landings'
 
 export interface Route {
   workspace: string | null
@@ -14,14 +16,16 @@ export interface Route {
   tab: string | null
 }
 
-const SCREENS: readonly Screen[] = Object.freeze(['needs', 'board', 'plan', 'landings'] as const)
+export const SCREENS: readonly Screen[] = Object.freeze(['home', 'needs', 'board', 'plan', 'landings'] as const)
 
-export function parseRoute(url: URL): Route {
+/// The route in `url`; `fallback` is the screen when the URL names none (the
+/// Board on a desktop, the orchestrator on the phone).
+export function parseRoute(url: URL, fallback: Screen = 'board'): Route {
   const params = url.searchParams
   const screen = params.get('view') as Screen | null
   return {
     workspace: params.get('workspace'),
-    screen: screen && SCREENS.includes(screen) ? screen : 'board',
+    screen: screen && SCREENS.includes(screen) ? screen : fallback,
     ticket: params.get('ticket'),
     tab: params.get('tab'),
   }

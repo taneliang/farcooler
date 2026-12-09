@@ -25,7 +25,10 @@ export interface Collection<E> {
 
 export type ServerState = { readonly [K in Kind]: Collection<Entity<K>> }
 
-/// Where the orchestrator pane is (ov-1751 §2).
+/// Where the orchestrator pane is (ov-1751 §2): docked at 456 px beside the
+/// page, collapsed to a 48 px rail, overlaid as a sheet, or taking over the
+/// panel (first run, phone). What the shell draws is `paneMode`
+/// (select/layout.ts), a function of this state and the window's width.
 export type PaneMode = 'docked' | 'collapsed' | 'overlay' | 'takeover'
 
 /// What the screens share that isn't the runner's and isn't in the URL.
@@ -34,7 +37,19 @@ export interface UiState {
   /// or row id), never its index, so it stays on its entity when the list
   /// changes around it. J and K move it.
   readonly active: Readonly<Record<string, string>>
-  readonly pane: PaneMode
+  /// The pane as the person left it: docked or collapsed (⌘⇧J), null until
+  /// they choose, so the window's width decides. The one thing the app layer
+  /// remembers between visits.
+  readonly paneHome: 'docked' | 'collapsed' | null
+  /// The pane is open over the page as a sheet (⌘J from the rail). It goes
+  /// back to `paneHome` when it closes.
+  readonly sheet: boolean
+  /// A screen that needs the width (a ticket's Terminal tab) has the pane
+  /// collapsed for as long as it says so, without changing `paneHome`.
+  readonly paneHold: boolean
+  /// The full sidebar is open over the page while the window shows its rail
+  /// (⌘\).
+  readonly sidebarOver: boolean
   /// Writes that failed and were rolled back, newest last, for the toast:
   /// which action, and the runner's refusal for the core to word.
   readonly refused: readonly Refusal[]
@@ -63,7 +78,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, pane: 'docked', refused: [] },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [] },
     topics: {},
   }
 }

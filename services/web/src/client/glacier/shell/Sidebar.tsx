@@ -1,0 +1,191 @@
+/// The sidebar (ov-1751 §2): the workspace switcher, Search, the four
+/// screens, the Agents list, and the runner and Settings at the foot. At
+/// 1280 px and up it is 232 px wide; from 1100 to 1279 (and below) it folds
+/// to a 72 px rail of icons, agent glyphs and the Needs you count.
+///
+/// It is one tab stop with the arrows inside it (ov-1751 §4): every control
+/// in it is a stop of one rover, and the Agents list is one of them. The
+/// list is virtualized and reads the shared store through selectors, so a
+/// board of any size, or an agent changing, costs the sidebar one row.
+
+import { memo, useCallback, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+
+import { IconButton, SidebarItem, Tooltip } from '../../ui'
+import { Icon, StatusGlyph } from '../../ui/states'
+import { VirtualList } from '../components/list/VirtualList'
+import type { Entity } from '../protocol/messages'
+import { routeUrl, type Route, type Screen } from '../route/route'
+import { agentIds, agentOf, agentOfTicket, needCount } from '../select/agents'
+import { sameItems, useGlacier, useSelector } from '../select/hooks'
+import { SCREEN_ORDER } from './commands'
+import { chord, GO_KEYS } from './keys'
+import type { SidebarMode } from '../select/layout'
+import type { ShellWords } from './words'
+
+/// An agent's row is a sidebar item's height (--row-h).
+export const AGENT_ROW_HEIGHT = 28
+
+const ICONS = Object.freeze({ needs: 'inbox', board: 'kanban', plan: 'route', landings: 'git-merge', home: 'house' } as const)
+
+export interface SidebarProps {
+  words: ShellWords
+  mode: Exclude<SidebarMode, 'none'>
+  route: Route
+  /// The screen showing: `route.screen`, as the window shows it.
+  screen: Screen
+  workspace: string
+  runner: { label: string; detail: string }
+  mac: boolean
+  /// This is the sidebar F6 reaches (the sheet's, while one is open).
+  region: boolean
+  /// The desktop window draws the traffic lights over the top strip.
+  lights: boolean
+  onGo(screen: Screen): void
+  onSearch(): void
+  onSwitch(): void
+  onSettings(): void
+  onToggle(): void
+  onOpenAgent(agent: Entity<'agent'>): void
+}
+
+export function Sidebar(props: SidebarProps): ReactNode {
+  const { words, mode, route, mac } = props
+  const rail = mode === 'rail'
+  const { actions, store } = useGlacier()
+  const needs = useSelector(needCount)
+  const ids = useSelector(agentIds, sameItems)
+  const ticketAgent = useSelector(useCallback(agentOfTicket(route.ticket), [route.ticket]))
+  const list = 'sidebar:agents'
+  const activeKey = useSelector(state => state.ui.active[list] ?? null)
+  const root = useRef<HTMLElement>(null)
+  const listbox = useRef<HTMLDivElement | null>(null)
+  /// Which stop holds the tab stop: the one focused last.
+  const [stop, setStop] = useState('screen:' + props.screen)
+  const stops = (): HTMLElement[] => [...root.current!.querySelectorAll<HTMLElement>('[data-stop], .g-sb-list .v-list')]
+  const move = (from: HTMLElement, step: -1 | 1): void => {
+    const all = stops()
+    const next = all[all.indexOf(from) + step]
+    if (!next) return
+    next.focus()
+    // Entering the list lands on its first row, not past it.
+    if (next === listbox.current && activeKey === null && ids.length) actions.activate(list, ids[step === 1 ? 0 : ids.length - 1])
+  }
+  const arrows = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-stop]')
+    if (!target || target === listbox.current) return
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    event.preventDefault()
+    move(target, step)
+  }
+  const stopProps = (id: string) => ({ 'data-stop': id, tabIndex: stop === id ? 0 : -1, onFocus: () => setStop(id) })
+  const link = (screen: Screen, event: MouseEvent): void => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    props.onGo(screen)
+  }
+  const href = (screen: Screen): string => {
+    const url = routeUrl(new URL('https://app.invalid/'), { ...route, screen, ticket: null, tab: null })
+    return url.search
+  }
+  const item = (screen: Screen, count?: number): ReactNode => {
+    const keys = Object.keys(GO_KEYS).find(k => GO_KEYS[k] === screen)
+    const label = words.screens[screen]
+    return (
+      <div className="g-sb-slot" key={screen}>
+        <Tooltip name={label} keys={keys ? ['G', keys.toUpperCase()].join(' ') : undefined}>
+          <SidebarItem
+            {...stopProps('screen:' + screen)}
+            icon={ICONS[screen]}
+            label={label}
+            count={count || undefined}
+            collapsed={rail}
+            titled={false}
+            current={props.screen === screen && !ticketAgent && !route.ticket}
+            href={href(screen)}
+            onClick={(event: MouseEvent) => link(screen, event)}
+          />
+        </Tooltip>
+        {rail && !!count && <span className="g-rail-count" title={words.count(count)}>{count}</span>}
+      </div>
+    )
+  }
+  const keyOf = useCallback((i: number) => ids[i], [ids])
+  const row = useCallback((i: number, active: boolean) => (
+    <AgentRow id={ids[i]} active={active} rail={rail} current={ids[i] === ticketAgent} onOpen={props.onOpenAgent} />
+  ), [ids, rail, ticketAgent, props.onOpenAgent])
+  return (
+    <nav ref={root} className="g-sidebar" data-region={props.region ? 'sidebar' : undefined} data-mode={mode} aria-label={words.sidebar} onKeyDown={arrows}>
+      <div className="g-sb-top" data-drag data-lights={props.lights || undefined}>
+        {!(rail && props.lights) && (
+          <Tooltip name={rail ? words.showSidebar : words.hideSidebar} keys={chord(mac, '\\')}>
+            <IconButton icon="panel-left" label={rail ? words.showSidebar : words.hideSidebar} onClick={props.onToggle} />
+          </Tooltip>
+        )}
+      </div>
+      {!rail && (
+        <button type="button" className="g-switch" data-ui="switch" data-nodrag title={`${words.switchWorkspace} (${chord(mac, 'o')})`} onClick={props.onSwitch}>
+          <span className="g-switch-name">{props.workspace}</span>
+          <Icon of="chevrons-up-down" />
+        </button>
+      )}
+      <div className="g-sb-group" role="group">
+        <Tooltip name={words.search} keys={chord(mac, 'k')}>
+          <SidebarItem {...stopProps('search')} icon="search" label={words.search} collapsed={rail} titled={false} onClick={props.onSearch} />
+        </Tooltip>
+        {SCREEN_ORDER.map(screen => item(screen, screen === 'needs' ? needs : undefined))}
+      </div>
+      <div className="g-sb-agents">
+        <h2 className="g-sb-heading"><span>{words.agents}</span></h2>
+        <div className="g-sb-list">
+          <VirtualList
+            label={words.agents}
+            idPrefix="g-agent"
+            count={ids.length}
+            keyOf={keyOf}
+            row={row}
+            rowHeight={AGENT_ROW_HEIGHT}
+            activeKey={activeKey}
+            onActive={key => actions.activate(list, key)}
+            onOpen={index => {
+              const agent = store.read().server.agent.byId.get(ids[index])
+              if (agent) props.onOpenAgent(agent)
+            }}
+            tabIndex={stop === 'agents' ? 0 : -1}
+            listRef={listbox}
+            onFocus={() => setStop('agents')}
+            onEdge={step => move(listbox.current!, step)}
+          />
+        </div>
+      </div>
+      <div className="g-sb-foot">
+        <Tooltip name={props.runner.detail}>
+          <SidebarItem {...stopProps('runner')} icon="server" label={props.runner.label} collapsed={rail} titled={false} onClick={props.onSettings} />
+        </Tooltip>
+        <Tooltip name={words.settings} keys={chord(mac, ',')}>
+          <IconButton {...stopProps('settings')} icon="settings-2" label={words.settings} onClick={props.onSettings} />
+        </Tooltip>
+      </div>
+    </nav>
+  )
+}
+
+/// One agent: its status glyph and the core's words for it; in the rail,
+/// the glyph alone, with the words as its tooltip. It selects its own
+/// entity, so an agent changing renders one row.
+const AgentRow = memo(function AgentRow(props: {
+  id: string; active: boolean; rail: boolean; current: boolean; onOpen(agent: Entity<'agent'>): void
+}): ReactNode {
+  const select = useCallback(agentOf(props.id), [props.id])
+  const agent = useSelector(select)
+  if (!agent) return null
+  return (
+    <div className="ui-sidebar-item g-agent" data-ui="sidebar-item" data-active={props.active || undefined} data-collapsed={props.rail || undefined}
+      aria-current={props.current ? 'page' : undefined} title={agent.detail ?? agent.label} onClick={() => props.onOpen(agent)}>
+      {agent.shell ? <Icon of="square-terminal" /> : agent.orchestrator ? <Icon of="message-square" />
+        : <StatusGlyph status={agent.glyph} progress={agent.progress} />}
+      {!props.rail && <span className="ui-sidebar-label">{agent.label}</span>}
+    </div>
+  )
+})

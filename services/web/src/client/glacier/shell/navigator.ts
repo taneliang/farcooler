@@ -1,0 +1,84 @@
+/// Navigation without a reload (ov-1751 §4, the Electron window): the route
+/// is the URL (route/route.ts), and moving is `history.pushState` followed by
+/// a notification, so no click, key or palette command ever loads a page.
+/// One instance per window, made by the app layer and given to the shell;
+/// the shell reads it with `useSyncExternalStore`.
+///
+/// Each push records how deep the stack is in `history.state`, so ⌘[ knows
+/// whether going back stays inside the app: it does `history.back()` when it
+/// does, and otherwise (a link opened straight onto a ticket) replaces the
+/// URL with the screen the ticket was on.
+
+import { routeUrl, type Route, type Screen } from '../route/route'
+
+/// The parts of a window the navigator uses, so a test can hand in a fake.
+export interface Win {
+  location: { href: string }
+  history: {
+    state: unknown
+    pushState(state: unknown, title: string, url: string): void
+    replaceState(state: unknown, title: string, url: string): void
+    back(): void
+  }
+  addEventListener(type: 'popstate', listener: () => void): void
+  removeEventListener(type: 'popstate', listener: () => void): void
+}
+
+export class Navigator {
+  private readonly listeners = new Set<() => void>()
+  private readonly onPop = (): void => this.tell()
+
+  constructor(private readonly win: Win) {
+    win.addEventListener('popstate', this.onPop)
+  }
+
+  /// The current URL, as the string `useSyncExternalStore` compares.
+  readonly read = (): string => this.win.location.href
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  /// How many pushes of ours are under the current entry.
+  get depth(): number {
+    const state = this.win.history.state as { depth?: number } | null
+    return state && typeof state.depth === 'number' ? state.depth : 0
+  }
+
+  /// Show `route`: a new history entry, or the current one when `replace`.
+  go(route: Route, replace = false): void {
+    const url = routeUrl(new URL(this.win.location.href), route)
+    if (url.href === this.win.location.href) return
+    if (replace) this.win.history.replaceState({ depth: this.depth }, '', url.href)
+    else this.win.history.pushState({ depth: this.depth + 1 }, '', url.href)
+    this.tell()
+  }
+
+  /// ⌘[. Returns whether it went anywhere.
+  back(route: Route): boolean {
+    if (this.depth > 0) {
+      this.win.history.back()
+      return true
+    }
+    if (route.ticket !== null) {
+      this.go({ ...route, ticket: null }, true)
+      return true
+    }
+    return false
+  }
+
+  /// Go to `screen`, dropping the open ticket.
+  screen(route: Route, screen: Screen): void {
+    this.go({ ...route, screen, ticket: null, tab: null })
+  }
+
+  dispose(): void {
+    this.win.removeEventListener('popstate', this.onPop)
+    this.listeners.clear()
+  }
+
+  private tell(): void {
+    for (const listener of [...this.listeners]) listener()
+  }
+}
