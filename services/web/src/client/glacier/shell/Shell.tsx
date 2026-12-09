@@ -44,9 +44,9 @@ export interface ShellProps {
   /// No workspace to show yet (signing in, enrolling, connecting): just the
   /// page, with no sidebar, pane, tab bar or topics.
   bare?: boolean
-  /// The old pages are showing one the frame has no screen for (Terminals,
-  /// Engine, Workflow, a card opened from Needs you or the Plan). On a phone the page, not the orchestrator, is what the
-  /// window shows while the URL names no screen of the frame's.
+  /// The old pages are showing: on a phone, a URL that names no screen of the
+  /// frame's (Terminals, Engine, Workflow, a card from Needs you or the Plan)
+  /// is the page, not the orchestrator's Home.
   legacy?: boolean
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.

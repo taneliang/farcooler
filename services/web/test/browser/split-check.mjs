@@ -69,9 +69,21 @@ async function shot(page, stage, name) {
   await page.screenshot({ path: join(out, `${name}.png`) })
 }
 
+/// On a phone the frame shows the page or the orchestrator, not both: the
+/// orchestrator is the Home tab, the terminal is the page the history restores.
+async function show(page, stage) {
+  if (!(await page.evaluate(() => innerWidth <= 680))) return
+  const home = stage === 'side-stage'
+  const atHome = await page.locator('.g-page').isHidden()
+  if (home && !atHome) await page.locator('.g-tabbar a').filter({ hasText: /^Home/ }).click()
+  if (!home && atHome) await page.goBack()
+  await page.locator('.g-page').waitFor({ state: home ? 'hidden' : 'visible' })
+}
+
 /// The box a person meets: whole, focused by a click in the middle of the
 /// field, and sending what they type there.
 async function usable(page, stage, terminal, words) {
+  await show(page, stage)
   const input = box(page, stage)
   await input.waitFor({ state: 'attached' })
   await frame(page)
@@ -101,6 +113,7 @@ for (const width of [1280, 320]) {
     await page.evaluate(() => window.__split.run('orchestrator'))
     await page.evaluate(() => window.__split.open('fix', 'main'))
     await usable(page, 'side-stage', 'seat', 'Before closing the split.')
+    await show(page, 'side-stage')
     await page.locator('#close-split').click()
     await page.evaluate(() => window.__split.run('orchestrator'))
     await frame(page)
@@ -132,8 +145,10 @@ await test('a draft still fits after the window narrows and widens, split open a
   await fits('1280')
   const wide = (await measure(input)).height
   await page.setViewportSize({ width: 320, height: 800 })
+  await show(page, 'side-stage')
   await fits('narrowed to 320')
   assert.ok((await measure(input)).height > wide, 'the draft did not wrap when narrowed')
+  await show(page, 'side-stage')
   await page.locator('#close-split').click()
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.evaluate(() => window.__split.run('orchestrator'))

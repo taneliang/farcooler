@@ -66,7 +66,9 @@ function initFor(state: ShellState): { workspaces: { id: string; label: string }
     workspace: state.space ?? '',
     runner: { label: state.runner.label, detail: state.runner.health },
     bare: state.screen !== 'work',
-    legacy: state.page === 'terminals' || state.page === 'engine' || state.page === 'workflow' || state.page === 'ticket',
+    // The old pages show something the URL doesn't name a screen of the frame's for (Terminals, Engine,
+    // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
+    legacy: state.screen === 'work',
   }
 }
 
