@@ -350,7 +350,7 @@ impl Exec {
     }
     /// The runner user's home, where git and ssh find their own configuration: the daemon's `HOME`, else the
     /// account's home directory.
-    fn user_home(&self) -> Result<PathBuf> {
+    pub(super) fn user_home(&self) -> Result<PathBuf> {
         #[cfg(test)]
         if let Some(home) = &self.user_home { return Ok(home.clone()); }
         if let Some(home) = std::env::var_os("HOME").filter(|h| Path::new(h).is_absolute()) { return Ok(home.into()); }

@@ -75,7 +75,7 @@ impl Exec {
         #[cfg(not(test))]
         if scratch == Path::new("/tmp").canonicalize()? { // tmp-exempt: only to tell the real /tmp from a test's scratch
             let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
-                .unwrap_or(self.user_home()?.join(".cache"));
+                .map_or_else(|| Ok(self.user_home()?.join(".cache")), Ok::<PathBuf, Error>)?;
             return Ok(canonical_through(&cache)?.join("farcooler-builds"));
         }
         Ok(scratch)
