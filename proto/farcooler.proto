@@ -5124,6 +5124,9 @@ message PlanSince {
   bool themes = 2;
   bool line = 3;
   bool slots = 4;
+  // The engine's workflow state moved: the client reads it again (a separate
+  // request); the Plan carries none of it.
+  bool workflow = 5;
 }
 
 message PlanRowChunk {

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import plan from '../../../test/fixtures/plan.json'
 import { planRefusal } from '../src/client/copy'
 import {
+  applySince,
   openRulings,
   PLAN_FALLBACK_MS,
   PlanBoard,
@@ -300,5 +301,18 @@ describe('reading what changed', () => {
     await first
     await new Promise(r => setTimeout(r, 0))
     expect(asks).toEqual([undefined, 100, 100])
+  })
+})
+
+describe('what an answer to since replaces (ov-1764)', () => {
+  it('replaces the engine’s presentation when the workflow moved, and nothing else', () => {
+    const held = { revision: 1, themes: ['t'], workflow: { stage: 'build' }, red_main_fix: 'ov-1', build_disk: { free: 1 } }
+    const answer = { now_ms: 5, revision: 2, since: { reread: false, themes: false, line: false, slots: false, workflow: true }, workflow: { stage: 'check' } }
+    const { kind, raw } = applySince(held, answer)
+    expect(kind).toBe('merged')
+    expect(raw.workflow).toEqual({ stage: 'check' })
+    expect(raw.red_main_fix).toBeUndefined()
+    expect(raw.themes).toEqual(['t'])
+    expect(raw.revision).toBe(2)
   })
 })

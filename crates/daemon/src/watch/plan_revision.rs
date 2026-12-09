@@ -36,8 +36,12 @@ impl Parts {
     /// Anything the three above don't name: rulings, landings, CI, cost. A
     /// client behind such a write reads the plan again.
     pub const OTHER: Parts = Parts(8);
+    /// The engine's state for the board: its pipeline, landing groups, red-main
+    /// fix and resource holds. Moved by every step result the workflow runtime
+    /// writes; the client reads that state again (a separate request).
+    pub const WORKFLOW: Parts = Parts(16);
     /// A write that doesn't say what it touched.
-    pub const ALL: Parts = Parts(15);
+    pub const ALL: Parts = Parts(31);
 
     pub const fn or(self, other: Parts) -> Parts { Parts(self.0 | other.0) }
     pub const fn has(self, other: Parts) -> bool { self.0 & other.0 != 0 }
@@ -196,6 +200,12 @@ impl Watcher {
         self.schedule_count_notice();
     }
 
+    /// The engine wrote to the board's workflow: a step result, a run's start
+    /// or end, a landing. Open Plans re-read its presentation.
+    pub(crate) fn announce_workflow_moved(&self, board: Uuid) {
+        self.announce_plan_parts(board, Actor::Runner, Parts::WORKFLOW);
+    }
+
     /// An agent on `terminal`'s board moved: its live state or its doing-now
     /// line. The plan's slots carry both.
     pub(crate) fn announce_slots_moved(&self, terminal: Uuid) {
@@ -302,6 +312,15 @@ mod tests {
             r.note(b, "a", Parts::LINE, t);
         }
         assert_eq!(r.since(b, held), Since::Reread);
+    }
+
+    #[test]
+    fn a_workflow_write_is_its_own_part() {
+        let r = Revisions::new();
+        let (b, t) = (Uuid::now_v7(), Instant::now());
+        let held = r.current(b);
+        r.note(b, "runner", Parts::WORKFLOW, t);
+        assert_eq!(r.since(b, held), Since::Parts(Parts::WORKFLOW));
     }
 
     fn turn(key: &str) -> farcooler_core::session_log::usage::LoggedTurn {

@@ -43,7 +43,7 @@ fn only_parts(plan: pb::Plan, parts: Parts) -> pb::Plan {
     let mut out = pb::Plan {
         now_ms: plan.now_ms,
         revision: plan.revision,
-        since: Some(pb::PlanSince { reread: false, themes, line, slots }),
+        since: Some(pb::PlanSince { reread: false, themes, line, slots, workflow: parts.has(Parts::WORKFLOW) }),
         ..Default::default()
     };
     if themes {
@@ -113,6 +113,16 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                     since: Some(pb::PlanSince::default()),
                     ..Default::default()
                 }));
+            }
+            // Only the engine's state moved: the Plan has nothing to say, and the
+            // client reads the workflow itself.
+            if let Some(Since::Parts(parts)) = since {
+                if !(parts.has(Parts::THEMES) || parts.has(Parts::LINE) || parts.has(Parts::SLOTS)) {
+                    return Ok(result::Value::Plan(only_parts(
+                        pb::Plan { now_ms: now(), revision: Some(revision), ..Default::default() },
+                        parts,
+                    )));
+                }
             }
             let mut plan = read_plan(svc, watcher, workspace, closed_since, admin, control).await?;
             plan.revision = Some(revision);

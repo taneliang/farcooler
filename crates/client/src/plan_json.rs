@@ -656,7 +656,7 @@ pub fn plan_json(plan: &pb::Plan) -> Value {
     // on an answer to such an ask, which parts it carries.
     if let Some(revision) = plan.revision { out["revision"] = json!(revision); }
     if let Some(since) = &plan.since {
-        out["since"] = json!({ "reread": since.reread, "themes": since.themes, "line": since.line, "slots": since.slots });
+        out["since"] = json!({ "reread": since.reread, "themes": since.themes, "line": since.line, "slots": since.slots, "workflow": since.workflow });
     }
     if plan.overview_truncated {
         out["overview_truncated"] = json!(true);

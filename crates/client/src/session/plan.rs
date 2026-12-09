@@ -44,10 +44,25 @@ impl Session {
     /// `plan_since` in the apps' shape (`plan_json`, with `revision` and
     /// `since`). A runner that doesn't know `since_revision` answers the whole
     /// plan, which has no `since`: the caller takes it as one. The workflow
-    /// state is read only on a whole read; a partial answer leaves the
-    /// caller's.
+    /// state is read again when the answer is a whole plan or says the engine
+    /// moved (`since.workflow`); otherwise the caller keeps what it holds.
     pub async fn plan_with_workflow_since(&self, workspace: Uuid, held: u64) -> Result<serde_json::Value, SessionError> {
-        Ok(crate::plan_json::plan_json(&self.plan_since(workspace, held).await?))
+        let plan = self.plan_since(workspace, held).await?;
+        let reread = plan.since.as_ref().is_some_and(|s| s.reread);
+        let moved = plan.since.as_ref().is_none_or(|s| s.workflow);
+        if reread || !moved || !self.can(farcooler_protocol::capability::WORKFLOW_COMMANDS) {
+            return Ok(crate::plan_json::plan_json(&plan));
+        }
+        let read = async {
+            let mut pages = crate::plan_json::WorkflowPlanPages::new(workspace);
+            loop {
+                let reply = self.start_request(pages.request())?.value().await?;
+                if let Some(state) = pages.push(reply)? {
+                    break Ok(state);
+                }
+            }
+        };
+        crate::plan_json::with_workflow_state(&plan, workspace, Some(read)).await
     }
 
     /// The apps' Plan read delegates enrichment to the same shared reader the CLI uses,

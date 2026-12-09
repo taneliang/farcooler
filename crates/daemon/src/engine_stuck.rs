@@ -480,6 +480,11 @@ pub(crate) fn announce_change(board: Option<uuid::Uuid>) {
     });
 }
 
+/// The engine wrote to `board`'s workflow (ov-1764): an open Plan re-reads its presentation.
+pub(crate) fn announce_workflow_moved(board: uuid::Uuid) {
+    tell_watchers(|watcher| watcher.announce_workflow_moved(board));
+}
+
 pub(crate) fn announce_landing_progress(board: uuid::Uuid) {
     tell_watchers(|watcher| watcher.announce_plan_changed(board, farcooler_store::models::Actor::Runner));
 }

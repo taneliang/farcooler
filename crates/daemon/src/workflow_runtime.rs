@@ -74,6 +74,8 @@ mod scratch_sweep;
 #[cfg(test)]
 mod repin_reply_tests;
 #[cfg(test)]
+mod plan_moved_tests;
+#[cfg(test)]
 mod build_cleanup_tests;
 mod recovery_backoff;
 mod restart_pacing;
@@ -527,11 +529,16 @@ impl Runtime {
     /// `apply`, with the card history naming `by` for any card the command moves (R-108).
     fn apply_by(&self, request: Request, source: &str, grant: Grant, now_ms: i64, by: Option<&farcooler_store::models::Actor>) -> Result<Receipt> {
         let epoch = self.state(&request.workspace)?.map_or(1, |s| s.epoch);
+        let request_workspace = request.workspace.clone();
         let receipt = self.store.workflow_apply_by(&Input { schema: 1, id: request.id, workspace: request.workspace,
             expected_revision: request.expected_revision, epoch, source: source.into(),
             source_sequence: request.sequence, now_ms, grant, command: request.command,
             landing_holds: Default::default(), busy_resources: BTreeSet::new() }, by)?;
         if let Some(wake) = &self.notice_wake { wake.notify_one(); }
+        // An open Plan draws the pipeline and landing groups from this state (ov-1764).
+        if receipt.result.is_ok() {
+            if let Ok(board) = Uuid::parse_str(&request_workspace) { crate::engine_stuck::announce_workflow_moved(board); }
+        }
         Ok(receipt)
     }
     fn internal(&self, workspace: &str, command: Command, grant: Grant, now_ms: i64) -> Result<Receipt> {

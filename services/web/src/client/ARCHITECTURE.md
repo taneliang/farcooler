@@ -77,7 +77,7 @@ A screen says what it reads with `useTopic({ kind: 'board', workspace })`. `Sync
 
 `PushTransport` (`protocol/push.ts`) is a `Transport` over the runner's event stream (ov-1762). Nothing is read on a clock.
 
-`WebRunner.subscribe` hands the page every `Event` its connection receives, as `crates/client`'s `event_json` writes it: `kind` is the proto field's name, beside the ids that say what moved. It says `lost` when no more will come. The app layer wraps each `WebRunner` in a `PushLink` and gives it to `connect`, on the first connection and on every reconnection.
+`WebRunner.subscribe` holds one listener, so the page takes the events through `eventFeed(runner)` (`runner-events.ts`), the one caller of it, and every consumer (the plan tab, the push transport) listens on that. It hands the page every `Event` its connection receives, as `crates/client`'s `event_json` writes it: `kind` is the proto field's name, beside the ids that say what moved. It says `lost` when no more will come. The app layer wraps each `WebRunner` in a `PushLink` and gives it to `connect`, on the first connection and on every reconnection.
 
 - A topic is read when it is opened, and again only on its own event: Needs you on `needs_you_changed`; a board on `task_changed` for that board, one it left, or one that names no board. What changed since the last read goes to `Sync` as a delta.
 - Events that arrive during a read are answered by one more read after it.

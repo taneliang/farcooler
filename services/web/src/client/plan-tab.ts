@@ -7,6 +7,7 @@ import type { CountKind, NeedsItem } from './plan-column'
 import { type PlanPresenter, type PlanViewModel, presentPlan } from './plan-present'
 import { renderPlan } from './plan-view'
 import type { WebRunner } from 'fc-web'
+import { eventFeed } from './runner-events'
 
 export interface PlanTab {
   /// The tab came to the front (true) or went behind (false).
@@ -95,6 +96,7 @@ export function startPlanTab(
   let timer = 0
   let hush = 0
   let heard: WebRunner | null = null
+  let unlisten: (() => void) | null = null
   /// The board is read again on the runner's word that it moved: its plan
   /// (`plan_changed`), or a task on it (`task_changed`: a move bumps the
   /// revision without a plan write). Events in a burst are one read.
@@ -121,12 +123,13 @@ export function startPlanTab(
     const runner = current()
     if (!runner || runner === heard) return
     heard = runner
-    runner.subscribe(hear)
+    unlisten = eventFeed(runner).listen(hear)
   }
   const stopListening = () => {
     clearTimeout(hush)
     hush = 0
-    heard?.subscribe(undefined)
+    unlisten?.()
+    unlisten = null
     heard = null
   }
   return {
