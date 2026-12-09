@@ -72,13 +72,29 @@ async function shot(page, stage, name) {
 /// On a phone the frame shows the page or the orchestrator, not both: the
 /// orchestrator is the Home tab, the terminal is the page the history restores.
 async function show(page, stage) {
-  if (!(await page.evaluate(() => innerWidth <= 680))) return
+  if (!(await page.evaluate(() => innerWidth <= 680))) return showDesktop(page, stage)
   await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.viewport === 'phone')
   const home = stage === 'side-stage'
   const atHome = await page.locator('.g-page').isHidden()
   if (home && !atHome) await page.locator('.g-tabbar a').filter({ hasText: /^Home/ }).click()
   if (!home && atHome) await page.goBack()
   await page.locator('.g-page').waitFor({ state: home ? 'hidden' : 'visible' })
+}
+
+/// Wider than a phone the Terminals page folds the pane to its rail (ov-1751
+/// §4), so the orchestrator is met in the overlay sheet: opened to reach it,
+/// closed to reach the page.
+async function showDesktop(page, stage) {
+  const shell = page.locator('.g-shell')
+  await shell.waitFor()
+  const mode = () => shell.getAttribute('data-pane')
+  if (stage === 'side-stage') {
+    if ((await mode()) === 'collapsed') await page.getByRole('button', { name: 'Open the orchestrator' }).click()
+    await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.pane !== 'collapsed')
+  } else if ((await mode()) === 'overlay') {
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.pane !== 'overlay')
+  }
 }
 
 /// The box a person meets: whole, focused by a click in the middle of the
@@ -134,6 +150,7 @@ for (const width of [1280, 320]) {
 
 await test('a draft still fits after the window narrows and widens, split open and reopened', async page => {
   await page.evaluate(() => window.__split.run('orchestrator'))
+  await show(page, 'side-stage')
   const input = box(page, 'side-stage')
   const draft = 'Check the release logs, reconcile the deployment manifests, and say which of the two is out of date before changing either.'
   await input.fill(draft)
@@ -153,12 +170,14 @@ await test('a draft still fits after the window narrows and widens, split open a
   await page.locator('#close-split').click()
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.evaluate(() => window.__split.run('orchestrator'))
+  await show(page, 'side-stage')
   await fits('reopened at 1280')
 })
 
 await test('a reply that lands while its pane is away leaves the box usable', async page => {
   await page.evaluate(() => window.__split.open('fix', 'main'))
   await page.evaluate(() => window.__split.run('orchestrator'))
+  await show(page, 'side-stage')
   const input = box(page, 'side-stage')
   await input.fill('Sent just before closing.')
   await page.evaluate(() => window.__split.hold())
