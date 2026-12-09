@@ -2,7 +2,9 @@
 //! pipeline and landing groups from the workflow state, so a write to it moves
 //! the board's plan revision and `plan.get since=` says `workflow`.
 
-use super::*;
+use super::{Request, Runtime};
+use std::time::Duration;
+use farcooler_workflow::{Command, Definition, Grant};
 use crate::watch::{Watcher, plan_revision::{Parts, Since}};
 
 #[tokio::test]
