@@ -983,8 +983,8 @@ async function workspaceWalk(page) {
   const billing = ['Orchestratorbilling agent', 'billing shell']
 
   // Main is showing: its twelve shells, and nothing of Billing's.
-  await waitForOptions(page, options => options.includes('Billing · Studio'))
-  if (!same(await picker(), ['Main · Studio', 'Billing · Studio', 'Sandbox · Studio'])) failures.push(`the picker says ${JSON.stringify(await picker())}`)
+  await waitForOptions(page, options => options.includes('Billing · Studio (2)'))
+  if (!same(await picker(), ['Main · Studio (1)', 'Billing · Studio (2)', 'Sandbox · Studio'])) failures.push(`the picker says ${JSON.stringify(await picker())}`)
   const main = await titles()
   if (main.length !== 12 || main.some(t => /billing/.test(t))) failures.push(`Main lists ${JSON.stringify(main)}`)
 
@@ -999,11 +999,12 @@ async function workspaceWalk(page) {
   await page.locator('#start-work[open]').getByRole('button', { name: 'New Worktree' }).waitFor()
   await page.click('#work-done')
 
-  await pickSpace(page, 'Main · Studio')
+  await pickSpace(page, 'Main · Studio (1)')
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 30_000 })
   if (!same(await rows(), ['Run the tests on studio?'])) failures.push(`Main's Needs You lists ${JSON.stringify(await rows())}`)
-  if ((await needsCount(page)) !== 1) failures.push(`Main's Needs you counts ${await needsCount(page)}`)
+  // The sidebar's count is the runner's: every workspace's asks, which is the bar's fleet count of 3.
+  if ((await needsCount(page)) !== 3) failures.push(`Main's Needs you counts ${await needsCount(page)}, not the fleet's 3`)
   if ((await page.textContent('#bar-count')) !== '3 items need your attention') failures.push(`the bar did not show the fleet count: ${await page.textContent('#bar-count')}`)
   await showPlan(page)
   // Main's one initiative has nothing moving, so the column folds it into its quiet line.
@@ -1013,7 +1014,7 @@ async function workspaceWalk(page) {
   await shoot(page, 'workspace-main')
 
   // Billing: its own terminals, Needs You and plan.
-  await pickSpace(page, 'Billing · Studio')
+  await pickSpace(page, 'Billing · Studio (2)')
   await page.waitForFunction(() => document.querySelector('#plan')?.textContent?.includes('PDF export'), null, { timeout: 30_000 })
   const plan = await page.textContent('#plan')
   if (plan.includes('Visual language') || !plan.includes('Invoice export') || (await page.$('.plan-board'))) failures.push(`Billing's plan reads ${JSON.stringify(plan.slice(0, 200))}`)
@@ -1022,7 +1023,7 @@ async function workspaceWalk(page) {
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 2, null, { timeout: 30_000 })
   if (!same(await rows(), ['Run the invoice tests?', 'Which invoice format first?'])) failures.push(`Billing's Needs You lists ${JSON.stringify(await rows())}`)
-  if ((await needsCount(page)) !== 2) failures.push(`Billing's Needs you counts ${await needsCount(page)}`)
+  if ((await needsCount(page)) !== 3) failures.push(`Billing's Needs you counts ${await needsCount(page)}, not the fleet's 3`)
   await shoot(page, 'workspace-needs')
   await page.click('#show-terminals')
   await page.waitForSelector(LIVE, { timeout: 60_000 })
@@ -1172,8 +1173,13 @@ async function workstationWalk(page) {
   await page.goBack()
   await page.locator('#plan .plan-ticket').waitFor()
   await page.setViewportSize({ width: 390, height: 560 })
-  const panes = await page.locator('.workspace-leaf').evaluateAll(leaves => leaves.map(el => el.getBoundingClientRect().toJSON()))
-  assert(panes[0].bottom <= panes[1].top + 1 && panes[1].right <= 390, 'phone panes did not stack within the viewport')
+  // On a phone the frame has a tab bar and no beside pane: the page fits, and Home is the orchestrator, with its draft.
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the phone page scrolls sideways')
+  assert(await page.locator('.g-tabbar').isVisible() && !(await draft.isVisible()), 'the phone showed the orchestrator beside the page')
+  await page.locator('.g-tabbar a').filter({ hasText: /^Home/ }).click()
+  await draft.waitFor()
+  assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'Home lost the orchestrator draft')
+  await showPlan(page)
 
   const plan = page.locator('#plan')
   const position = await plan.evaluate(el => {
@@ -1192,10 +1198,9 @@ async function workstationWalk(page) {
   await page.keyboard.press('Enter')
   await page.locator('#detail[open] .detail-note').waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'ticket hid the orchestrator draft')
-  // At phone width the tools fold behind the runner's button.
   await page.click('#show-workflow')
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
-  assert(await draft.isVisible(), 'workflow hid the orchestrator')
+  assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'workflow lost the orchestrator draft')
   await oneFilled(page, 'workflow runs')
   await page.goBack()
   await page.locator('#detail[open]').waitFor()
@@ -1207,6 +1212,8 @@ async function workstationWalk(page) {
   await page.goForward()
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
 
+  // The reload is checked beside the pane again: a phone shows one of the two at a time.
+  await page.setViewportSize({ width: 1280, height: 800 })
   await main.focus()
   const before = touches
   await page.reload()

@@ -23,6 +23,9 @@ import { shell as legacy, type ShellState, type ShellStore } from './shell/store
 export interface Frame {
   /// Read the Agents list and Needs you from `runner`; it replaces the one before.
   connect(runner: LinkedRunner): void
+  /// Count the asks of a runner connected behind the one in front; `id` names
+  /// it, so its replacement after a reconnect takes its place.
+  join(id: string, runner: LinkedRunner): void
   dispose(): void
 }
 
@@ -131,9 +134,19 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       mounted.nav.sync()
     }
   })
+  let front: LinkedRunner | null = null
+  const beside = new Map<string, LinkedRunner>()
+  const link = (): void => {
+    if (front) transport.connect(runnerLink(front, deps.projections, [...beside.values()]))
+  }
   return {
     connect(runner) {
-      transport.connect(runnerLink(runner, deps.projections))
+      front = runner
+      link()
+    },
+    join(id, runner) {
+      beside.set(id, runner)
+      link()
     },
     dispose() {
       stop()
@@ -145,7 +158,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
 /// The page's one frame, for app.ts: mounted at boot, and given each runner
 /// as it connects (the first, and each that replaces a lost one). What it
 /// holds is in the closure, not at module level.
-function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner): void } {
+function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner): void; join(id: string, runner: LinkedRunner): void } {
   let mounted: Frame | null = null
   return {
     mount(host, deps) {
@@ -153,6 +166,9 @@ function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(
     },
     connect(runner) {
       mounted?.connect(runner)
+    },
+    join(id, runner) {
+      mounted?.join(id, runner)
     },
   }
 }

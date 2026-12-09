@@ -1193,8 +1193,8 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   const rec = new Reconnector<WebRunner, RunnerConn>({
     ...tunnelDeps,
     dial: () => session.dialer.dial(target),
-    connect: (conn, onLost) =>
-      connect(
+    connect: async (conn, onLost) => {
+      const runner = await connect(
         conn,
         target.host_key,
         target.user,
@@ -1207,7 +1207,11 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
           }
         },
         onLost,
-      ),
+      )
+      // The frame's Needs you count includes this runner's asks.
+      frame.join(target.id, runner)
+      return runner
+    },
     resume: async () => {},
     show: view => {
       if (view.kind === 'up') {

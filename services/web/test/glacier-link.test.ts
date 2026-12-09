@@ -58,6 +58,34 @@ describe('runnerLink', () => {
     if (delta.type === 'delta') expect(delta.changes.agent?.put?.map(a => a.id)).toEqual(['a'])
   })
 
+  it('counts the asks of runners beside the front one, and hears only their Needs you changing', async () => {
+    const { runner, calls } = fake()
+    let hearBeside: ((json: string) => void) | undefined
+    const beside: LinkedRunner = {
+      subscribe: listener => { hearBeside = listener },
+      terminals: async () => { throw new Error('the frame reads the front runner\'s terminals only') },
+      needsYou: async () => JSON.stringify({ items: [{ id: 'b1' }] }),
+    }
+    const lost: LinkedRunner = { ...beside, subscribe: () => {}, needsYou: async () => { throw new Error('unreachable') } }
+    const asked: string[] = []
+    const project = {
+      agents: () => '{"changes":{}}',
+      needs: (list: string) => { asked.push(...(JSON.parse(list) as { items: { id: string }[] }).items.map(i => i.id)); return '{"changes":{}}' },
+    }
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, project, [beside, lost]))
+    transport.open({ kind: 'needs' }, null, () => {})
+    await settle()
+    expect(asked).toEqual(['b1'])
+    const reads = calls.needs
+    hearBeside?.(JSON.stringify({ kind: 'terminal_changed', terminal: 'x' }))
+    await settle()
+    expect(calls.needs).toBe(reads)
+    hearBeside?.(JSON.stringify({ kind: 'needs_you_changed' }))
+    await settle()
+    expect(calls.needs).toBe(reads + 1)
+  })
+
   it('leaves the Board and threads to the old screens, and polls nothing', async () => {
     const { runner, project, calls } = fake()
     const link = runnerLink(runner, project)

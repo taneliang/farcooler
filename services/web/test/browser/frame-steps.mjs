@@ -3,7 +3,7 @@
 // Board tabs, and its collapse button are gone, and these are their frame
 // equivalents.
 //
-// - A workspace is picked through the palette (⌘O, Ctrl+O here): its options
+// - A workspace is picked through the palette (the sidebar's switch, or ⌘O): its options
 //   are the workspaces' labels, and the picked one's id is `data-workspace`
 //   on the frame.
 // - Needs you, Board and Plan are the frame's screens: the sidebar's items at
@@ -14,15 +14,23 @@
 
 const mod = 'Control'
 
-const chordOpen = page => page.keyboard.press(`${mod}+o`)
+/// Open the workspaces palette: the sidebar's switch where there is a sidebar. A
+/// terminal keeps Ctrl+O off a Mac, so on a phone focus leaves it first.
+async function chordOpen(page) {
+  const switcher = page.locator('.g-switch')
+  if (await switcher.isVisible()) return switcher.click()
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.keyboard.press(`${mod}+o`)
+}
 
 /// The workspaces the palette offers, in its order.
 export async function spaceOptions(page) {
-  await page.keyboard.press('Escape')
   await chordOpen(page)
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('option').first().waitFor()
-  const options = (await dialog.getByRole('option').allInnerTexts()).map(o => o.replace(/✓$/, '').trim())
+  // Empty until the runner's inventory has arrived: a caller that waits for
+  // workspaces asks again.
+  const listed = await dialog.getByRole('option').first().waitFor({ timeout: 2000 }).then(() => true, () => false)
+  const options = listed ? (await dialog.getByRole('option').allInnerTexts()).map(o => o.replace(/✓$/, '').trim()) : []
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
   return options
@@ -32,7 +40,6 @@ export async function spaceOptions(page) {
 export async function pickSpace(page, label) {
   // The workspaces arrive with the runner's inventory: ask once the frame names one.
   await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.workspace)
-  await page.keyboard.press('Escape')
   await chordOpen(page)
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('option').first().waitFor()

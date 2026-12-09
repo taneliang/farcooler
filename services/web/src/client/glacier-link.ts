@@ -28,13 +28,26 @@ export interface Projections {
   needs(list: string): string
 }
 
-export function runnerLink(runner: LinkedRunner, project: Projections): PushLink {
+/// `beside` are the runners connected behind the one in front, for their
+/// Needs you alone (the old page counted every runner's asks): the `needs`
+/// topic is the union of their lists, read again on any of their
+/// `needs_you_changed`, and nothing else of theirs reaches the frame. A
+/// runner that can't be reached right now adds nothing.
+export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly LinkedRunner[] = []): PushLink {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   return {
-    subscribe: listener => runner.subscribe(listener),
+    subscribe: listener => {
+      runner.subscribe(listener)
+      if (!listener) return void beside.forEach(other => other.subscribe(undefined))
+      for (const other of beside) {
+        other.subscribe(json => { if ((JSON.parse(json) as { kind?: string }).kind === 'needs_you_changed') listener(json) })
+      }
+    },
     async read(topic: Topic): Promise<TopicRead> {
       if (topic.kind === 'needs') {
-        return JSON.parse(project.needs(await runner.needsYou())) as TopicRead
+        const lists = await Promise.all([runner.needsYou(), ...beside.map(other => other.needsYou().catch(() => null))])
+        const items = lists.flatMap(list => list ? (JSON.parse(list) as { items?: unknown[] }).items ?? [] : [])
+        return JSON.parse(project.needs(JSON.stringify({ items }))) as TopicRead
       }
       if (topic.kind === 'agents') {
         const [terminals, needs] = await Promise.all([runner.terminals(), runner.needsYou()])
