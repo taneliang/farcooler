@@ -219,7 +219,7 @@ def workflow_touched(old, new):
 
 def is_docs(path):
     """Words for people, never compiled: reports, docs, and Markdown anywhere (unless a crate includes it)."""
-    return path.startswith(("reports/", "docs/")) or path.endswith(".md")
+    return path.startswith(("reports/", "docs/", ".claude/agent/reports/")) or path.endswith(".md")
 
 
 def includes(repo, roots):

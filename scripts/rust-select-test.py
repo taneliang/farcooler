@@ -128,7 +128,8 @@ class DocsAndWorkflowTests(unittest.TestCase):
         return shadow.select(shadow.ROOT, self.metadata, list(changes), texts)
 
     def test_docs_select_nothing(self):
-        for path in ["reports/ov-1/README.md", "docs/x/y.md", "README.md", "crates/cli/README.md", "reports/ov-1/shot.png"]:
+        for path in ["reports/ov-1/README.md", "docs/x/y.md", "README.md", "crates/cli/README.md", "reports/ov-1/shot.png",
+                     ".claude/agent/reports/ov-1/shot.png", ".claude/agent/reports/ov-1/src/markup.py"]:
             with self.subTest(path=path):
                 names, reasons, full = self.choose(("A", path))
                 self.assertEqual((names, full), ([], False))

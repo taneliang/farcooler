@@ -425,6 +425,16 @@ class LandingTests(unittest.TestCase):
         docs_step = next(s for s in lane.steps_for("rust", wf, ctx) if s.name == "Full Rust workspace (local)")
         policy.apply_rust("rust", docs_step, {"full": False, "packages": []})
         self.assertIn("no Rust test input changed", docs_step.skip)
+        # ov-1767: so is a change of agent reports alone, screenshots and all.
+        names, reasons, full = shadow.select(ROOT, metadata, [("A", ".claude/agent/reports/ov-1/shot.png"),
+                                                             ("M", ".claude/agent/reports/ov-1/index.html")])
+        self.assertEqual((names, full), ([], False), reasons)
+        report_step = next(s for s in lane.steps_for("rust", wf, ctx) if s.name == "Full Rust workspace (local)")
+        policy.apply_rust("rust", report_step, {"full": full, "packages": names})
+        self.assertIn("no Rust test input changed", report_step.skip)
+        # The one report a crate reads still selects its readers.
+        self.assertIn("farcooler-store",
+                      shadow.select(ROOT, metadata, [("M", ".claude/agent/reports/ov-1071/workflow-main.json")])[0])
 
 
     def test_full_rust_forces_the_whole_suite_in_both_modes(self):
