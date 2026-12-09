@@ -26,7 +26,7 @@ import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
-import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, saveFailure, unreachable } from './copy'
+import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
 import { type BoardView, buttonsFor, countLabel, countOf, isCounted, pageTitle } from './needs'
@@ -39,6 +39,7 @@ import { mountBoard } from './board-screen'
 import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
 import { frame } from './glacier-host'
+import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
 import { DetailBoard, type Subject } from './detail'
 import { type Answer, DetailSheet } from './detail-view'
@@ -75,7 +76,7 @@ import { RunnerDialer } from './runner-dial'
 import type { Session } from './session'
 import { localLabel, localSession, localSessionFor, openWire, type Socket } from './local'
 import { vouch as vouchFor } from './vouch'
-import { b64url, deriveKeys, fromB64url, needsSaving, prfUse, restore, syncCopy, type Saved, type Vault } from './vault'
+import { b64url, deriveKeys, fromB64url, prfUse, restore, type Vault } from './vault'
 
 /// Where focus goes back to when a card closes: the tab's own control, which is
 /// the frame's link to that screen, or the Terminals button the old pages keep.
@@ -175,44 +176,6 @@ async function notePrf(session: Session, answer: Signed): Promise<void> {
   await saveDevice(device)
   // Not awaited: this runs inside an SSH login, which mustn't wait on the relay.
   void keepCopy(session, true).catch(e => console.error('Far Cooler couldn’t keep the sealed copy', e))
-}
-
-/// Bring the relay's sealed copy up to date with this device, when this tab
-/// has its key and the device changed since the last copy. A browser without
-/// PRF has no copy: its storage is asked to persist instead, so the browser
-/// is less likely to clear it.
-///
-/// After a touch, repair a missing, unreadable, or incomplete copy. Merge
-/// the relay's authenticated runners before saving (ov-1009).
-function keepCopy(session: Session, recheck = false): Promise<void> {
-  if (session.signingOut) return Promise.resolve()
-  const work = (session.copyWork ?? Promise.resolve()).catch(() => {}).then(() => {
-    if (!session.signingOut) return keepCopyNow(session, recheck)
-  })
-  session.copyWork = work
-  return work
-}
-
-async function keepCopyNow(session: Session, recheck: boolean): Promise<void> {
-  const { device } = session
-  if (!session.vault) {
-    if (device.runners?.length) void navigator.storage?.persist?.().catch(() => {})
-    return
-  }
-  if (!recheck && !(await needsSaving(device))) return
-  const saved = await syncCopy(relayCopy, session.vault.key, device, session.vault.uv)
-  if (saved === 'saved') await saveDevice(device)
-  copyNote(saved)
-}
-
-/// A copy the relay turned down is said once, in the banner under the header,
-/// since this browser's runners then go when its storage does. A relay that
-/// didn't answer isn't: the next touch tries again.
-function copyNote(saved: Saved): void {
-  if (saved === 'unreachable') return
-  const note = $('copy-note')
-  note.hidden = saved === 'saved'
-  if (saved !== 'saved') $('copy-note-text').textContent = saveFailure(saved)
 }
 
 /// A browser with nothing kept, on an account with sealed copies: one touch
