@@ -62,6 +62,7 @@ fn every_capture_classifies_as_it_was_read() {
         ("claude-permission-hook-waiting.txt", "claude", Blocked),
         ("claude-add-dir-gate-2026-12.txt", "claude", Blocked),
         ("claude-trust-gate-2026-12.txt", "claude", Blocked),
+        ("claude-trust-gate-2.1.341.txt", "claude", Blocked),
         ("claude-trust-gate.txt", "claude", Blocked),
         ("claude-working.txt", "claude", Working),
         ("codex-0.153.4-blank-lines-160x45-e.txt", "codex", Idle),

@@ -64,6 +64,12 @@ a fresh folder under the step's scratch, 100x40, the folder's path then
 replaced with a build folder's. Its footer is lowercase. Nothing was confirmed;
 the session was killed at the prompt.
 
+`claude-trust-gate-2.1.341.txt` is claude **2.1.341**'s folder-trust prompt for
+an engine worktree whose repository it doesn't know (2026-12-09, ov-1774), as
+the live Claude probe's engine run drew it at 120x40, paths shortened. Its Yes,
+`Yes, I trust this folder and its repository`, is 43 bytes. Nothing was
+confirmed.
+
 Claude's second first-run prompt, `Claude in Chrome extension detected`, has no
 capture here: it shows only to a signed-in account that hasn't answered it, and
 no such account was used. The tests use

@@ -39,9 +39,11 @@ pub struct Prompt {
     pub(super) yes_at: usize,
 }
 
-/// Yes, tolerating its words: a short `Yes, …` that grants trust.
+/// Yes, tolerating its words: a short `Yes, …` that grants trust. 2.1.341's is
+/// `Yes, I trust this folder and its repository`, 43 bytes: under a 40-byte cap
+/// it went unread, and a build waited out its startup timeout (ov-1774).
 fn is_yes(text: &str) -> bool {
-    text.len() <= 40
+    text.len() <= 60
         && text.starts_with("Yes")
         && (text.to_lowercase().contains("trust") || text == "Yes, proceed")
 }
@@ -124,6 +126,19 @@ mod tests {
         assert!(yes_selected(&moved));
         assert_eq!(first_run::toward(&moved, Choice::TrustFolder), Some(Some(Move::Here)));
         assert_eq!(first_run::toward(GATE, Choice::TrustFolder), Some(Some(Move::Here)), "the older order");
+    }
+
+    /// 2.1.341 trusts the folder's whole repository, and says so in a longer
+    /// Yes and a paragraph naming the repository (ov-1774).
+    #[test]
+    fn the_2_1_341_trust_gate_naming_the_repository_is_the_prompt() {
+        let screen = include_str!("../../captures/claude-trust-gate-2.1.341.txt");
+        let prompt = read(screen).expect("the trust prompt");
+        assert!(!prompt.yes_selected);
+        assert!(prompt.folder.as_deref().is_some_and(|f| f.ends_with("/tree-wf1-972314410397fe5794ff8cc074508a0703da7b020b8ccfc7a4807af8ae2c4543")), "{:?}", prompt.folder);
+        assert_eq!(first_run::kind(screen), Some(first_run::Kind::Trust));
+        assert_eq!(Registry::built_in().blocked_question("claude", screen).as_deref(), Some(QUESTION));
+        assert_eq!(first_run::toward(screen, Choice::TrustFolder), Some(Some(Move::Down)));
     }
 
     /// The cursor moved to No: still the prompt, but Enter would exit, so
