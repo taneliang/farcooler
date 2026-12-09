@@ -417,9 +417,11 @@ pub fn get(svc: &Service, req: &pb::TaskGetRequest) -> Result<pb::TaskDetail> {
     let kind = note_kind_from_wire(req.note_kind);
     // The newest `notes_limit`, oldest first as ever, and the cursor for the
     // rest (ov-1766): a ticket with five hundred notes opens on a page.
+    // Zero (or over the cap) is the default page, as in `task.notes`.
     let (notes, older_notes_before) = match req.notes_limit {
         None => (svc.store.notes_for(id, kind)?, None),
         Some(limit) => {
+            let limit = if limit == 0 || limit > NOTES_PAGE_MAX { NOTES_PAGE } else { limit };
             let (mut page, more) = svc.store.notes_page(id, None, limit as usize, kind)?;
             page.reverse();
             let cursor = page.first().filter(|_| more).map(|oldest| id_bytes(oldest.id));

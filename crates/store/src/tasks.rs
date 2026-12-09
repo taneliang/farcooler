@@ -807,8 +807,9 @@ impl Store {
     /// The cursor is a note, not an offset: a note appended between two reads
     /// moves every offset and no cursor. "Older" is the order `notes_for`
     /// reads in, `(at, rowid)`, so two reads of one record agree. A `before`
-    /// that is not one of this task's notes (or not one that matches `kind`)
-    /// is `InvalidArgument`, because a cursor that names nothing would
+    /// that is not one of this task's notes is `InvalidArgument` (its kind is
+    /// not checked: the cursor is a position, and `kind` only filters what
+    /// is returned), because a cursor that names nothing would
     /// otherwise answer the newest page again and loop the reader.
     pub fn notes_page(
         &self,
