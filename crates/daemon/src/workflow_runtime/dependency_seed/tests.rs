@@ -61,12 +61,12 @@ async fn a_landing_seeds_the_next_builds_scratch_and_retires_the_old_seed() {
     assert_eq!(seeds(&runtime), [base.clone(), format!("{base}.log"), "ledger.json".into()]);
     assert!(runtime.refresh_seed(&base).is_none(), "a commit with a seed is not built again");
 
-    // The build stage records what its scratch held when the agent started.
+    // The build stage records what its build folder held when the agent started.
     let adapter = dir.path().join("adapter.py");
     let seen = dir.path().join("seen");
     let script = std::fs::read_to_string(&adapter).unwrap().replace("if stage == 'build':\n", &format!(concat!(
         "if stage == 'build':\n",
-        "    unit = pathlib.Path(os.environ['FARCOOLER_SCRATCH']) / '{unit}'\n",
+        "    unit = pathlib.Path(os.environ['FARCOOLER_BUILD_DIR']) / '{unit}'\n",
         "    with open('{seen}', 'a') as f: f.write(unit.read_text() if unit.exists() else 'cold\\n')\n",
         "    if unit.exists(): unit.write_text('written by the builder')\n"), unit = UNIT, seen = seen.display()));
     std::fs::write(&adapter, script).unwrap();

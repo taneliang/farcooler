@@ -40,6 +40,8 @@ async fn native_codex_build_review_and_landing_release_owned_output() {
     drop(fake);
     // Codex's workspace-write sandbox reaches /tmp, where the runner puts scratch.
     runtime.scratch_base = Some(Path::new("/tmp").canonicalize().unwrap()); // tmp-exempt: the probe needs a folder Codex's sandbox may write
+    // The build folder is on the main disk, outside what Codex's sandbox writes by default; the engine adds it (ov-1768).
+    runtime.build_base = Some(std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/farcooler-builds-probe"));
     eprintln!("Native Codex probe in {}", dir.path().display());
     let home = dir.path().join("codex-home");
     std::fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
@@ -68,7 +70,7 @@ async fn native_codex_build_review_and_landing_release_owned_output() {
     *preset = "codex:gpt-6.2-sol".into();
     *prompt = concat!(
         "This is a disposable Rust repository for a disk cleanup probe. Change only the word before to after in src/main.rs. ",
-        "Run CARGO_TARGET_DIR=\"$FARCOOLER_SCRATCH/target\" cargo build --offline. Confirm the compiled binary in scratch prints after. ",
+        "Run cargo build --offline. Confirm the compiled binary under $CARGO_TARGET_DIR prints after. ",
         "Then run touch \"$FARCOOLER_SCRATCH/build-ready\" and wait for \"$FARCOOLER_SCRATCH/committed\" before ending your turn. ",
         "The fixture will commit src/main.rs on your behalf. Do not access credentials, other projects, or external tools."
     ).into();
@@ -91,7 +93,7 @@ async fn native_codex_build_review_and_landing_release_owned_output() {
     let kind = StageKind::Review(Reviewer::Agent);
     let mut operation = runtime.coding.as_ref().unwrap().operation("coding-review/v1", AGENT_REVIEWER);
     operation.arguments.push(crate::review_agent::ReviewOptions {
-        prompt: Some(format!("Verify only src/main.rs changed, replacing before with after. Run CARGO_TARGET_DIR=\"$FARCOOLER_SCRATCH/target\" cargo test --offline, then record your verdict with {} workflow verdict --passed true (or use --passed false and a summary of any findings). Do not access credentials, other projects, or external tools.", quote(cli.to_str().unwrap()))),
+        prompt: Some(format!("Verify only src/main.rs changed, replacing before with after. Run cargo test --offline, then record your verdict with {} workflow verdict --passed true (or use --passed false and a summary of any findings). Do not access credentials, other projects, or external tools.", quote(cli.to_str().unwrap()))),
         ..Default::default()
     }.argument());
     definition.stages.insert(3, Stage { id: "agent-review".into(), kind, progression: Progression::Automatic,
@@ -115,7 +117,9 @@ async fn native_codex_build_review_and_landing_release_owned_output() {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
         }).await.expect("Codex wrote the marker after compiling in scratch");
-        assert!(scratch.join("target/debug/disk-probe").is_file());
+        let target = std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/farcooler-builds-probe");
+        assert!(std::fs::read_dir(&target).unwrap().flatten().any(|build| build.path().join("target/debug/disk-probe").is_file()),
+            "Codex compiled into the build folder outside its default sandbox");
         adapters::git(&tree, &["add", "--", "src/main.rs"]).await.unwrap();
         adapters::git(&tree, &["-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-qm", "Probe candidate"]).await.unwrap();
         std::fs::write(scratch.join("committed"), "").unwrap();
@@ -361,4 +365,55 @@ async fn a_builds_cargo_target_is_a_recorded_folder_apart_from_its_scratch() {
     assert_eq!(build, runtime.step_build_dir(&binding).unwrap());
     assert!(build.is_dir());
     for folder in [scratch, build] { assert_eq!(scratch_record(&runtime, folder).effect.directory.unwrap().path, folder.to_string_lossy()); }
+}
+
+/// ov-1768: two Rust builders compile into their own build folders, off /tmp, and a landing gate's /tmp admission
+/// (`scripts/gate_disk.py`, which needs 4 GB free there) passes while both folders hold their output.
+#[tokio::test]
+async fn a_landing_gates_tmp_check_passes_while_two_rust_builders_compile() {
+    use crate::workflow_runtime::{coding_tests::{admitted, configured}, owned_directories::BUILD_ENV, tests::enqueue};
+    let (dir, mut runtime) = configured(false, "pass").await;
+    let cache = std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache").join(format!("farcooler-ov1768-{}", std::process::id()));
+    runtime.build_base = Some(cache.clone());
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let first = admitted(&runtime).await;
+    let mut second = first.clone();
+    second.effect.id = format!("{}-second", first.effect.id);
+    let mut commands = Vec::new();
+    for binding in [&first, &second] {
+        let mut command = runtime.coding_command(binding).unwrap();
+        runtime.attach_owned_directory(binding, &binding.effect.id, &mut command).unwrap();
+        commands.push(command.environment);
+    }
+    let crates = dir.path().join("crates");
+    let builders: Vec<_> = commands.iter().enumerate().map(|(n, environment)| {
+        let project = crates.join(format!("builder-{n}"));
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(project.join("Cargo.toml"), format!("[package]\nname = \"builder-{n}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")).unwrap();
+        std::fs::write(project.join("src/main.rs"), "fn main() { println!(\"built\"); }\n").unwrap();
+        let target = std::path::PathBuf::from(&environment["CARGO_TARGET_DIR"]);
+        let child = std::process::Command::new("cargo").args(["build", "--offline"]).current_dir(&project)
+            .env("CARGO_TARGET_DIR", &target).spawn().unwrap();
+        (n, target, child)
+    }).collect();
+    let mut targets = Vec::new();
+    for (n, target, mut child) in builders {
+        assert!(child.wait().unwrap().success());
+        let binary = target.join("debug").join(format!("builder-{n}"));
+        assert!(binary.is_file(), "{}", binary.display());
+        // On the main disk's cache, under the folder the engine recorded, and not under /tmp.
+        assert!(binary.starts_with(&cache) && !binary.starts_with("/tmp"), "{}", binary.display()); // tmp-exempt: asserts the output is not there
+        targets.push(binary);
+    }
+    assert_ne!(targets[0], targets[1]);
+    // The gate's own admission, run for real with both builders' output on disk.
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
+    let admission = std::process::Command::new("python3").current_dir(&scripts)
+        .args(["-c", "import gate_disk; gate_disk.admit_tmp()"]).output().unwrap();
+    let _ = std::fs::remove_dir_all(&cache);
+    assert!(admission.status.success(), "{}{}", String::from_utf8_lossy(&admission.stdout), String::from_utf8_lossy(&admission.stderr));
+    assert!(String::from_utf8_lossy(&admission.stdout).contains("disk admission: /tmp has"));
+    let _ = BUILD_ENV;
 }

@@ -69,12 +69,14 @@ impl Exec {
     /// disk floor counts (`builder_resources`). Where scratch is not the real /tmp (tests, a debug build under a
     /// temporary root), it sits beside scratch, which is removed with its root.
     pub(super) fn build_base(&self) -> Result<PathBuf> {
+        #[cfg(test)]
+        if let Some(base) = &self.build_base { return Ok(base.clone()); }
         let scratch = self.scratch_base()?;
         #[cfg(not(test))]
         if scratch == Path::new("/tmp").canonicalize()? { // tmp-exempt: only to tell the real /tmp from a test's scratch
             let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
                 .unwrap_or(self.user_home()?.join(".cache"));
-            return Ok(cache.join("farcooler-builds"));
+            return Ok(canonical_through(&cache)?.join("farcooler-builds"));
         }
         Ok(scratch)
     }
@@ -206,6 +208,14 @@ impl Exec {
         self.store.workflow_cleanup_result(effect, &result)?;
         Ok(result.retry)
     }
+}
+
+/// `path` with symlinks resolved through its nearest existing ancestor, so a folder made under it has the
+/// canonical spelling the release check demands (a cache folder reached through a symlink, ov-1768).
+#[cfg(not(test))]
+fn canonical_through(path: &Path) -> std::io::Result<PathBuf> {
+    let Some(existing) = path.ancestors().find(|p| p.exists()) else { return Ok(path.to_path_buf()) };
+    Ok(existing.canonicalize()?.join(path.strip_prefix(existing).unwrap_or(Path::new(""))))
 }
 
 fn owned_id(binding: &Binding, key: &str) -> String { digest(&("owned-directory/v1", binding, key)) }

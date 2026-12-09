@@ -186,12 +186,19 @@ fn claude_extra_flags(extras: &LaunchExtras) -> String {
         .map(|a| if is_safe_model(a) { format!(" {a}") } else { format!(" {}", shell_quote(a)) })
         .collect();
     format!(
-        "{}{}{}{rep}{}",
+        "{}{}{}{}{rep}{}",
         flag("--settings", &extras.settings),
         flag("--plugin-dir", &extras.plugin_dir),
+        writable_flags(extras),
         orchestrator_flags(crate::orchestrator::Harness::Claude, extras),
         crate::shared_logins::claude_flags(extras)
     )
+}
+
+/// `--add-dir <dir>` for each folder the agent's sandbox must also write (`LaunchExtras::writable_dirs`).
+/// Claude Code and Codex both take the flag.
+fn writable_flags(extras: &LaunchExtras) -> String {
+    extras.writable_dirs.iter().map(|d| format!(" --add-dir {}", shell_quote(&d.display().to_string()))).collect()
 }
 
 /// An orchestrator's arguments for `harness` (`orchestrator::extra_args`),
@@ -336,9 +343,10 @@ fn render_preset_command(preset: &str, session_id: Option<&str>, extras: &Launch
         // load, where an unknown key is ignored).
         "codex" => {
             let orchestrator = orchestrator_flags(crate::orchestrator::Harness::Codex, extras);
+            let writable = writable_flags(extras);
             let hooks = extras.codex_hooks.as_ref().map(|hooks| format!(" --config \"$(cat {})\"", shell_quote(&hooks.display().to_string()))).unwrap_or_default();
             login(format!(
-                "{}{flag} {CODEX_NO_UPDATE_CHECK}{hooks}{}{orchestrator}{prompt}",
+                "{}{flag} {CODEX_NO_UPDATE_CHECK}{hooks}{}{writable}{orchestrator}{prompt}",
                 program("codex"), crate::shared_logins::codex_flags(extras)
             ))
         }
@@ -3411,7 +3419,7 @@ impl Service {
         if is_codex(preset) && self.forked_this_worktree(Path::new(worktree)) {
             crate::codex_trust::trust_for_worktree(&self.root, Path::new(worktree)).await;
         }
-        LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None }
+        LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None, writable_dirs: Vec::new() }
     }
 
     /// Whether `worktree` is one this install made for a new task: a real
@@ -5710,6 +5718,17 @@ mod preset_tests {
     fn a_model_is_passed_through() {
         assert!(preset_command_with_hooks("claude:opus", None, &LaunchExtras::NONE).contains("claude --model opus"));
         assert!(preset_command_with_hooks("codex:gpt-5.6-sol", None, &LaunchExtras::NONE).contains("codex --model gpt-5.6-sol"));
+    }
+
+    /// ov-1768: a Build's folder on the main disk is outside Codex's workspace-write sandbox (worktree and /tmp), so the launch adds it.
+    #[test]
+    fn a_launch_adds_the_writable_folders_to_codexs_and_claudes_sandbox() {
+        let extras = LaunchExtras { writable_dirs: vec!["/home/u/.cache/farcooler-builds/farcooler-build-ab".into()], ..LaunchExtras::NONE };
+        for preset in ["codex:gpt-5.6-sol", "claude:opus"] {
+            let cmd = preset_command_with_hooks(preset, None, &extras);
+            assert!(cmd.contains("--add-dir") && cmd.contains("farcooler-build-ab"), "{preset}: {cmd}");
+        }
+        assert!(!preset_command_with_hooks("codex", None, &LaunchExtras::NONE).contains("--add-dir"));
     }
 
     #[test]
@@ -10360,7 +10379,7 @@ mod launch_hook_install_tests {
         assert_eq!(setters, ["launch_command_with_prompt", "prompt_argument", "terminal_mode_command"]);
         // And the extras every launch path starts from carry none.
         assert!(
-            production.contains("LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None }")
+            production.contains("LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None, writable_dirs: Vec::new() }")
         );
     }
 }

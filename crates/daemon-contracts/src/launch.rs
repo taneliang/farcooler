@@ -60,6 +60,9 @@ pub struct LaunchExtras {
     pub codex_home: Option<String>,
     /// Private file containing the engine-pinned config override, independent of project discovery.
     pub codex_hooks: Option<PathBuf>,
+    /// Folders the agent's sandbox must be able to write besides its worktree, each passed as `--add-dir`
+    /// (a step's build folder on the main disk, ov-1768).
+    pub writable_dirs: Vec<PathBuf>,
 }
 
 /// An agent's first message, and how it reaches the agent's argv.
@@ -93,6 +96,7 @@ impl LaunchExtras {
         shared: None,
         codex_home: None,
         codex_hooks: None,
+        writable_dirs: Vec::new(),
     };
 }
 

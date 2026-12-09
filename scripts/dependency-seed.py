@@ -2,8 +2,8 @@
 """Build landed main's third-party crates for builders to start from (ov-1516).
 
 The engine runs this in a private checkout of each landed commit, with `FARCOOLER_SEED` set to an
-empty folder under its own root. Each Build step's `$FARCOOLER_SCRATCH` then starts as an APFS clone
-of what this leaves there, so `CARGO_TARGET_DIR="$FARCOOLER_SCRATCH/target"` already holds every
+empty folder under its own root. Each Build step's `$FARCOOLER_BUILD_DIR` then starts as an APFS clone
+of what this leaves there, so `CARGO_TARGET_DIR="$FARCOOLER_BUILD_DIR/target"` already holds every
 third-party unit and a cold build compiles only the workspace.
 
 Use the builders' Cargo profiles and compiler flags so the seed's registry units have the same
