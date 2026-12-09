@@ -986,3 +986,90 @@ async fn workflow_coding_native_owned_cancel_reaps_terminal_and_descendant() {
     let pid: i32 = std::fs::read_to_string(started).unwrap().parse().unwrap();
     assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
 }
+
+/// ov-1774, live: a Build launched by the engine runs the real claude on the runner's own login, with a build folder
+/// on the main disk that no session has worked in. Since ov-1768 that folder went to claude as `--add-dir`, and every
+/// session stopped at "Adding a new directory: … Is this a directory you created or one you trust?". Now claude gets
+/// no `--add-dir`, reaches its first turn, writes the folder through `CARGO_TARGET_DIR` and commits.
+///
+/// A real worktree's repository is one the owner trusts; this test's is new. So claude runs on a scratch
+/// `CLAUDE_CONFIG_DIR` holding a copy of the login (`OV1774_CLAUDE_CREDENTIALS`) that trusts this test's repository
+/// and nothing else: the folder-trust prompt doesn't stand in front of the one under test, and the build folder is
+/// as new to it as a real one. Nothing here answers a prompt or touches ~/.claude.
+#[tokio::test]
+#[ignore = "requires FARCOOLER_LIVE_AGENTS=1, OV1774_CLAUDE_CREDENTIALS, a built farcooler CLI and farcoolerd"]
+async fn native_claude_build_reaches_its_turn_with_a_new_build_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::env::var("FARCOOLER_LIVE_AGENTS").as_deref(), Ok("1"));
+    let claude = farcooler_core::programs::find("claude").expect("claude on PATH");
+    let credentials = std::env::var_os("OV1774_CLAUDE_CREDENTIALS").expect("path to a Claude .credentials.json");
+    let (dir, mut runtime, fake) = native_agent("pass", "claude").await;
+    drop(fake);
+    // A build folder in no trusted folder, new this run: what claude asked about when it was an `--add-dir`.
+    let base = std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/farcooler-builds-probe");
+    runtime.build_base = Some(base.clone());
+    eprintln!("Native Claude probe in {}", dir.path().display());
+    let exe = std::env::current_exe().unwrap();
+    let profile = farcooler_core::scratch::cargo_profile(&exe).unwrap();
+    assert!(profile.join("farcooler").is_file(), "build the hook CLI with cargo build -p farcooler-cli");
+    let bin = dir.path().join("hook-bin");
+    std::fs::create_dir(&bin).unwrap();
+    std::os::unix::fs::symlink(profile.join("farcooler"), bin.join(farcooler_protocol::CHANNEL.cli_binary_name())).unwrap();
+    // The production command's arguments, recorded, then the real claude with them.
+    let launch = dir.path().join("launch-claude");
+    std::fs::write(&launch, format!("#!/usr/bin/python3\nimport json, os, pathlib, sys\nassert sys.argv[1] == 'claude', sys.argv\n\
+        pathlib.Path(__file__).with_name('received.json').write_text(json.dumps(sys.argv[2:]))\n\
+        os.execv({0}, [{0}] + sys.argv[2:])\n", serde_json::to_string(&claude).unwrap())).unwrap();
+    std::fs::set_permissions(&launch, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let _launch = crate::service::test_agent::stand_in(&launch);
+    let config = runtime.coding.as_mut().unwrap();
+    let CodingHarness::Native { preset, prompt, process, .. } = &mut config.harness else { unreachable!() };
+    *preset = "claude:sonnet".into();
+    *prompt = concat!(
+        "This is a disposable repository for a launch probe. Do exactly this and nothing else: ",
+        "run mkdir -p \"$CARGO_TARGET_DIR\" && printf built > \"$CARGO_TARGET_DIR/probe\"; ",
+        "write the word after into result.txt; run git add result.txt && git commit -qm probe; then end your turn. ",
+        "Do not access credentials, other projects, or external tools."
+    ).into();
+    process.timeout_ms = 300_000;
+    let config_dir = dir.path().join("claude-config");
+    std::fs::create_dir(&config_dir).unwrap();
+    std::fs::set_permissions(&config_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::copy(&credentials, config_dir.join(".credentials.json")).unwrap();
+    std::fs::set_permissions(config_dir.join(".credentials.json"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::write(config_dir.join("settings.json"), serde_json::json!({ "permissions": {
+        "allow": ["Bash", "Write", "Edit", "Read"] } }).to_string()).unwrap();
+    // The folders this scratch login trusts: this test's repository and worktree, never the build folder.
+    let trust = |folders: &[std::path::PathBuf]| {
+        let projects: serde_json::Map<_, _> = folders.iter()
+            .map(|p| (p.to_string_lossy().into_owned(), serde_json::json!({ "hasTrustDialogAccepted": true }))).collect();
+        std::fs::write(config_dir.join(".claude.json"), serde_json::json!({ "hasCompletedOnboarding": true, "theme": "dark",
+            "projects": projects }).to_string()).unwrap();
+    };
+    process.environment.insert("CLAUDE_CONFIG_DIR".into(), config_dir.to_string_lossy().into_owned());
+    let path = std::env::var("PATH").unwrap_or_default();
+    process.environment.insert("PATH".into(), format!("{}:{path}", bin.display()));
+
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let build = runtime.step_build_dir(&binding).unwrap();
+    let tree = runtime.tree(&binding);
+    trust(&[runtime.repository(), tree.clone(), dir.path().to_path_buf()]);
+    assert!(!build.starts_with(dir.path()) && !build.starts_with(runtime.repository()), "the build folder is in no trusted folder");
+    let (_cancel, orders) = tokio::sync::watch::channel(false);
+    let outcome = runtime.execute_coding("w", &binding, orders).await.unwrap();
+    let log = std::fs::read_to_string(runtime.process_log(&binding)).unwrap_or_default();
+    eprintln!("outcome: {outcome:?}\nlog:\n{log}");
+    let received: Vec<String> = serde_json::from_slice(&std::fs::read(dir.path().join("received.json")).expect("the launch ran")).unwrap();
+    eprintln!("claude received: {received:?}");
+    assert!(!received.iter().any(|a| a == "--add-dir"), "{received:?}");
+    assert!(!log.contains("Adding a new directory") && !log.contains("one you trust"), "claude asked:\n{log}");
+    assert!(crate::engine_stuck::list().is_empty(), "{:?}", crate::engine_stuck::list());
+    assert!(matches!(outcome, Outcome::Passed(_)), "{outcome:?}\n{log}");
+    assert_eq!(std::fs::read_to_string(build.join("target/probe")).unwrap(), "built", "claude wrote its build folder");
+    assert_eq!(std::fs::read_to_string(tree.join("result.txt")).unwrap().trim(), "after");
+    eprintln!("ov-1774 native Claude reached its turn and wrote {}", build.display());
+    let _ = std::fs::remove_dir_all(&build);
+}
