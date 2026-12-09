@@ -792,6 +792,9 @@ pub struct Watcher {
     pub(crate) runs_told: std::sync::Mutex<HashMap<String, u64>>,
     /// Each board's landings as `landing_changed` last told them, by fingerprint (ov-1765).
     pub(crate) landings_told: std::sync::Mutex<HashMap<Uuid, HashMap<Uuid, u64>>>,
+    /// Boards whose landings are scheduled or being read for `landing_changed`; true when another
+    /// announce arrived meanwhile and the pass must run again.
+    pub(crate) landings_pending: std::sync::Mutex<HashMap<Uuid, bool>>,
     /// How long each wait lasts: `Timing::PRODUCTION`, or a test's own.
     timing: std::sync::Mutex<Timing>,
     /// Per terminal whose last notice that LANDED was `blocked`, the id of the
@@ -2817,6 +2820,7 @@ impl Watcher {
             last_plan: std::sync::Mutex::new(None),
             runs_told: std::sync::Mutex::new(HashMap::new()),
             landings_told: std::sync::Mutex::new(HashMap::new()),
+            landings_pending: std::sync::Mutex::new(HashMap::new()),
             timing: std::sync::Mutex::new(Timing::PRODUCTION),
             asks_told: std::sync::Mutex::new(HashMap::new()),
             ask_sync: tokio::sync::Mutex::new(()),

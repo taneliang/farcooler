@@ -512,3 +512,46 @@ fn a_landing_changed_without_a_workflow_event_still_rises_in_version() {
     assert_ne!(second.view.summary, first.view.summary);
     assert!(second.version > first.version, "{} should outrank {}", second.version, first.version);
 }
+
+/// The canary board's shape (ov-1765 review): hundreds of failed groups still drawn, none of them
+/// finished in the sense a first announce skips, over a long event history. A watcher pass over
+/// it once ran a LIKE scan of the event log per landing (about 40 ms each there, 6 s a pass);
+/// it now reads the state and the tickets once, so the pass does not grow with the history.
+#[test]
+fn a_pass_over_hundreds_of_failed_groups_and_a_long_history_stays_cheap() {
+    let (store, workspace, _) = board_with_groups(400);
+    let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+    for item in state.items.values_mut() { item.phase = Phase::Failed; }
+    {
+        let mut conn = store.conn();
+        let tx = conn.transaction().unwrap();
+        tx.execute("UPDATE workflow_states SET state = ?2, revision = 20004 WHERE workspace = ?1",
+            params![workspace.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+        for revision in 4..20004_i64 {
+            let notices = format!("[\"group-{:03}: moved to gate\",\"{}\"]", revision % 400, "x".repeat(150));
+            tx.execute("INSERT INTO workflow_events(workspace,revision,id,payload,payload_hash,notices) VALUES(?1,?2,?3,?4,'h',?5)",
+                params![workspace.to_string(), revision, format!("e{revision}"), format!("{{\"now_ms\":{revision},\"pad\":\"{}\"}}", "p".repeat(100)), notices]).unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let started = std::time::Instant::now();
+    let (prints, built) = store.landing_changes(workspace, &Default::default(), true).unwrap();
+    let first = started.elapsed();
+    assert_eq!((prints.len(), built.len()), (400, 0), "a failed group is not built on a first pass");
+    let started = std::time::Instant::now();
+    assert_eq!(store.landing_changes(workspace, &Default::default(), false).unwrap().1.len(), 400);
+    let every = started.elapsed();
+    let known = prints.into_iter().collect();
+    let started = std::time::Instant::now();
+    assert!(store.landing_changes(workspace, &known, false).unwrap().1.is_empty());
+    let again = started.elapsed();
+    let started = std::time::Instant::now();
+    let (page, _) = store.landing_page(workspace, None, 20, usize::MAX, &|_| 1).unwrap();
+    let paged = started.elapsed();
+    assert_eq!(page.len(), 20);
+    eprintln!("400 failed groups, 20k events: first pass {first:?}, every entry built {every:?}, unchanged pass {again:?}, a page of 20 {paged:?}");
+    // Generous for a debug build on a busy machine: the per-landing scan took seconds here.
+    for took in [first, every, again, paged] {
+        assert!(took < std::time::Duration::from_millis(1500), "{took:?}");
+    }
+}

@@ -300,22 +300,38 @@ fn parse_cursor(cursor: &str) -> Option<(i64, Uuid)> {
     Some((since.parse().ok()?, Uuid::parse_str(id).ok()?))
 }
 
+/// Each ticket a landing draws, by id, with its key.
+type TicketKeys = std::collections::HashMap<Uuid, String>;
+
 /// What one watcher pass found: every landing's fingerprint, and the entries that changed.
 pub type LandingChanges = (Vec<(Uuid, u64)>, Vec<LandingEntry>);
 
 impl Store {
-    /// Every landing on `workspace`, newest first by when it last changed step or phase.
-    fn landing_entries(&self, workspace: Uuid) -> Result<Vec<(GroupLanding, crate::plan_read::LandingView)>> {
+    /// Every landing on `workspace`, newest first by when it last changed step or phase, with
+    /// the summary filled from its tickets' titles. The keys and titles of every ticket drawn are
+    /// read in one pass on one connection, not a read per ticket, so a board with hundreds of
+    /// landings in its history stays cheap to read (ov-1765). The second answer is each ticket's
+    /// key, for `landing_entry_of`.
+    fn landing_entries(&self, workspace: Uuid) -> Result<(Vec<(GroupLanding, crate::plan_read::LandingView)>, TicketKeys)> {
         let (groups, _) = self.workflow_groups_and_main_ci(workspace)?;
-        let ci = {
+        let (ci, names) = {
             let conn = self.conn();
-            crate::board_ci::ci_of(&conn, workspace)?
+            let ci = crate::board_ci::ci_of(&conn, workspace)?;
+            let mut stmt = conn.prepare_cached("SELECT key, title FROM tasks WHERE id = ?1").map_err(map_err)?;
+            let mut names: std::collections::HashMap<Uuid, (String, String)> = std::collections::HashMap::new();
+            for id in groups.iter().flat_map(|g| g.tickets.iter().chain(g.commits.iter().map(|(t, _)| t))) {
+                if names.contains_key(id) { continue; }
+                let row = stmt.query_row(params![crate::models::uuid_blob(*id)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                    .optional().map_err(map_err)?;
+                if let Some(row) = row { names.insert(*id, row); }
+            }
+            (ci, names)
         };
         let mut out: Vec<_> = groups.into_iter().map(|group| {
             let read = group.pushed_sha.as_deref().map(sha_subject).and_then(|s| ci.iter().find(|c| c.subject == s));
             let landing = group.landing(workspace, read);
-            let summary = group.tickets.iter().filter_map(|t| self.get_task(*t).ok())
-                .map(|t| crate::plan_read::sentence(&t.title)).collect::<Vec<_>>().join("; ");
+            let summary = group.tickets.iter().filter_map(|t| names.get(t))
+                .map(|(_, title)| crate::plan_read::sentence(title)).collect::<Vec<_>>().join("; ");
             let view = crate::plan_read::LandingView {
                 title: crate::landings::landing_title(&landing), landing, summary, spend: Default::default(),
                 phase: group.phase(read), phase_since: group.since, reason: group.reason.clone(),
@@ -323,22 +339,17 @@ impl Store {
             (group, view)
         }).collect();
         out.sort_by_key(|e| std::cmp::Reverse((e.1.landing.state_since, e.1.landing.id)));
-        Ok(out)
+        Ok((out, names.into_iter().map(|(id, (key, _))| (id, key)).collect()))
     }
 
-    /// The newest workflow event revision that named `group`, or 0 when none did.
-    fn group_revision(&self, workspace: Uuid, group: &str) -> u64 {
-        self.conn().query_row(
-            "SELECT revision FROM workflow_events WHERE workspace = ?1 AND notices LIKE ?2 ORDER BY revision DESC LIMIT 1",
-            params![workspace.to_string(), format!("%\"{group}:%")], |r| r.get::<_, i64>(0),
-        ).optional().ok().flatten().map_or(0, |r| r.max(0) as u64)
-    }
-
-    fn landing_entry_of(&self, workspace: Uuid, group: GroupLanding, view: crate::plan_read::LandingView) -> LandingEntry {
+    fn landing_entry_of(&self, keys: &TicketKeys, group: GroupLanding, view: crate::plan_read::LandingView) -> LandingEntry {
         let commits = group.commits.iter().map(|(task, sha)| {
-            (*task, self.get_task(*task).map(|t| t.key).unwrap_or_default(), sha.clone())
+            (*task, keys.get(task).cloned().unwrap_or_default(), sha.clone())
         }).collect();
-        let base = self.group_revision(workspace, &group.group).max(group.fence).max(1);
+        // The base is the group's fence, not a scan of the workflow events for the group's name:
+        // that scan cost tens of ms a landing on a board with a long history. A change the fence
+        // misses still raises the version through the fingerprint (see `landing_version`).
+        let base = group.fence.max(1);
         let version = self.landing_version(view.landing.id, landing_fingerprint(&group, &view), base);
         LandingEntry { version, steps: group.steps, commits, view }
     }
@@ -354,13 +365,14 @@ impl Store {
             Some(text) => Some(parse_cursor(text).ok_or(farcooler_core::DomainError::InvalidArgument { what: "before" })?),
             None => None,
         };
-        let mut rest = self.landing_entries(workspace)?.into_iter()
+        let (entries, keys) = self.landing_entries(workspace)?;
+        let mut rest = entries.into_iter()
             .filter(|(_, v)| before.is_none_or(|(since, id)| (v.landing.state_since, v.landing.id) < (since, id)));
         let (mut page, mut bytes) = (Vec::new(), 0);
         let mut more = false;
         for (group, view) in rest.by_ref() {
             if page.len() >= limit.max(1) { more = true; break; }
-            let entry = self.landing_entry_of(workspace, group, view);
+            let entry = self.landing_entry_of(&keys, group, view);
             let n = size(&entry);
             if !page.is_empty() && bytes + n > byte_budget { more = true; break; }
             bytes += n;
@@ -372,25 +384,29 @@ impl Store {
 
     /// One landing by its id, as the page reads it; none once it has left the board.
     pub fn landing_entry(&self, workspace: Uuid, id: Uuid) -> Result<Option<LandingEntry>> {
-        Ok(self.landing_entries(workspace)?.into_iter().find(|(_, v)| v.landing.id == id)
-            .map(|(group, view)| self.landing_entry_of(workspace, group, view)))
+        let (entries, keys) = self.landing_entries(workspace)?;
+        Ok(entries.into_iter().find(|(_, v)| v.landing.id == id).map(|(group, view)| self.landing_entry_of(&keys, group, view)))
     }
 
     /// One pass over `workspace`'s landings for the watcher: the fingerprint of every landing, and
-    /// the entry of each whose fingerprint differs from `known`. A finished landing's entry is not
-    /// built when `skip_finished` (a board never told of before), since only moving ones are sent.
+    /// the entry of each whose fingerprint differs from `known`. A finished group's entry (landed,
+    /// failed or cancelled) is not built when `skip_finished` (a board never told of before), since
+    /// only moving ones are sent; its fingerprint is kept, so a later change to it is told.
     /// Fails as a whole, so the caller records nothing as told.
     pub fn landing_changes(
         &self, workspace: Uuid, known: &std::collections::HashMap<Uuid, u64>, skip_finished: bool,
     ) -> Result<LandingChanges> {
         let (mut prints, mut changed) = (Vec::new(), Vec::new());
-        for (group, view) in self.landing_entries(workspace)? {
+        let (entries, keys) = self.landing_entries(workspace)?;
+        for (group, view) in entries {
             let print = landing_fingerprint(&group, &view);
             prints.push((view.landing.id, print));
             if known.get(&view.landing.id) == Some(&print) { continue; }
-            let finished = matches!(view.landing.state, crate::landings::LandingState::Landed | crate::landings::LandingState::Dropped);
-            if skip_finished && finished { continue; }
-            changed.push(self.landing_entry_of(workspace, group, view));
+            // Finished is the group's own word (landed, failed or cancelled), not the landing's
+            // state: a failed group draws as Open, and a board with hundreds of them would
+            // otherwise tell them all on its first pass, past what the event channel holds.
+            if skip_finished && group.is_finished() { continue; }
+            changed.push(self.landing_entry_of(&keys, group, view));
         }
         Ok((prints, changed))
     }

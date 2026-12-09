@@ -19,22 +19,66 @@ impl Watcher {
         self.announce_plan_parts(workspace, actor, super::plan_revision::Parts::ALL);
     }
 
+    /// Schedules `landing_changed` for `workspace`, off the caller (ov-1765). Reading the landings
+    /// parses the workflow state and reads each ticket and CI, which an engine commit or an RPC
+    /// handler must not pay inline, so the pass runs on a blocking thread after a short wait that
+    /// folds a burst of announces into one. An announce that arrives while a pass runs makes it
+    /// run once more, so the last change is always told.
+    pub(super) fn announce_landings_changed(&self, workspace: Uuid) {
+        {
+            let mut pending = self.landings_pending.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(rerun) = pending.get_mut(&workspace) {
+                *rerun = true;
+                return;
+            }
+            pending.insert(workspace, false);
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            self.landings_pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&workspace);
+            return;
+        };
+        let me = self.me.clone();
+        runtime.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                let Some(watcher) = me.upgrade() else { return };
+                // Clears the board's mark if a pass panics, so the board is not left unannounced
+                // for good. A pass that ends normally clears it itself, under the same lock as
+                // its check for a rerun, so an announce in between is never lost.
+                struct Clear<'a>(&'a Watcher, Uuid);
+                impl Drop for Clear<'_> {
+                    fn drop(&mut self) { self.0.landings_pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1); }
+                }
+                let clear = Clear(&watcher, workspace);
+                loop {
+                    watcher.landings_pending.lock().unwrap_or_else(|e| e.into_inner()).insert(workspace, false);
+                    watcher.tell_landings_changed(workspace);
+                    let mut pending = watcher.landings_pending.lock().unwrap_or_else(|e| e.into_inner());
+                    if pending.get(&workspace) != Some(&true) {
+                        pending.remove(&workspace);
+                        drop(pending);
+                        std::mem::forget(clear);
+                        return;
+                    }
+                }
+            }).await;
+        });
+    }
+
     /// `landing_changed` for each landing on `workspace` that differs from what it last told, so a
     /// page holding the landing replaces it without a read (ov-1765). A board never told of
     /// before announces its landings that are still moving, since a page may hold an older copy of
-    /// one from before this runner started; its finished ones are read when a page opens.
-    pub(super) fn announce_landings_changed(&self, workspace: Uuid) {
-        // One pass over the landings, under the lock so two announces never tell the same change
-        // twice. A failed read records nothing, so the change is told on the next announce.
-        let changed = {
-            let mut told = self.landings_told.lock().unwrap_or_else(|e| e.into_inner());
-            let first = !told.contains_key(&workspace);
-            let empty = Default::default();
-            let known = told.get(&workspace).unwrap_or(&empty);
-            let Ok((prints, changed)) = self.service.store.landing_changes(workspace, known, first) else { return };
-            told.insert(workspace, prints.into_iter().collect());
-            changed
+    /// one from before this runner started; its finished ones are read when a page opens. Only one
+    /// pass per board runs at a time (see `announce_landings_changed`), and no lock is held
+    /// while the landings are read.
+    pub(crate) fn tell_landings_changed(&self, workspace: Uuid) {
+        let (first, known) = {
+            let told = self.landings_told.lock().unwrap_or_else(|e| e.into_inner());
+            (!told.contains_key(&workspace), told.get(&workspace).cloned().unwrap_or_default())
         };
+        // A failed read records nothing, so the change is told on the next announce.
+        let Ok((prints, changed)) = self.service.store.landing_changes(workspace, &known, first) else { return };
+        self.landings_told.lock().unwrap_or_else(|e| e.into_inner()).insert(workspace, prints.into_iter().collect());
         for entry in changed {
             let _ = self.events.send(Event {
                 event_id: bytes::Bytes::copy_from_slice(Uuid::now_v7().as_bytes()),
