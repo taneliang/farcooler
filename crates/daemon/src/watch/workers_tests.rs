@@ -163,6 +163,23 @@ async fn a_notification_ends_the_recorded_subagent_in_each_of_four_ways() {
     assert_eq!(r.notes(&r.tasks[0]).len(), before);
 }
 
+/// A subagent's end changes the plan's agents, so a client holding the
+/// revision before it is told the slots moved (ov-1764).
+#[tokio::test]
+async fn a_worker_ending_moves_the_plans_slots() {
+    use crate::watch::plan_revision::{Parts, Since};
+    let mut r = runner(1).await;
+    r.session(&[]);
+    r.record(&r.tasks[0].clone(), &agent(1));
+    r.pass().await;
+    let board = r.tasks[0].workspace_id;
+    let held = r.watcher.plan_revisions.current(board);
+    r.session(&[note(2)]);
+    r.pass().await;
+    let Since::Parts(parts) = r.watcher.plan_revisions.since(board, held) else { panic!("expected parts") };
+    assert!(parts.has(Parts::SLOTS), "the subagent's end moves the slots");
+}
+
 /// A message to a stopped subagent wakes the same row.
 #[tokio::test]
 async fn a_resume_reopens_the_subagent_with_a_note() {

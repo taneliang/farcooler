@@ -69,6 +69,9 @@ struct Board {
     /// The generation of the timer that will announce the folded writes.
     timer: Option<u64>,
     generation: u64,
+    /// When a listed subagent's recency lapses (Unix ms): the plan's agents
+    /// change then with no write.
+    lapse_ms: Option<i64>,
 }
 
 pub(crate) struct Revisions {
@@ -94,6 +97,25 @@ impl Revisions {
     /// The board's revision now.
     pub(crate) fn current(&self, board: Uuid) -> u64 {
         self.lock().get(&board).map_or(self.base, |b| b.revision)
+    }
+
+    /// Set when the agents as last read next change by time alone.
+    pub(crate) fn set_lapse(&self, board: Uuid, at: Option<i64>) {
+        let mut boards = self.lock();
+        let b = boards.entry(board).or_insert_with(|| Board { revision: self.base, ..Board::default() });
+        b.lapse_ms = at;
+    }
+
+    /// Whether the lapse is due at `now_ms`; taken, so it is due once.
+    fn lapse_due(&self, board: Uuid, now_ms: i64) -> bool {
+        let mut boards = self.lock();
+        match boards.get_mut(&board) {
+            Some(b) if b.lapse_ms.is_some_and(|at| now_ms >= at) => {
+                b.lapse_ms = None;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Note a write. Returns the revision and the actor and revision to send
@@ -215,6 +237,20 @@ impl Watcher {
         }
     }
 
+    /// A subagent's recency may have lapsed since the agents were last read:
+    /// move the slots, so a client behind them reads the list again.
+    pub(crate) fn slots_lapsed(&self, board: Uuid, now_ms: i64) {
+        if self.plan_revisions.lapse_due(board, now_ms) {
+            self.announce_plan_parts(board, Actor::Runner, Parts::SLOTS);
+        }
+    }
+
+    /// A task's subagent started, ended or was linked: the plan's agents
+    /// list changes with it.
+    pub(crate) fn announce_slots_of_board(&self, board: Uuid) {
+        self.announce_plan_parts(board, Actor::Runner, Parts::SLOTS);
+    }
+
     /// Turns were recorded against `boards`: the themes' spend and the agents'
     /// spend moved.
     pub(crate) fn announce_spend(&self, boards: Vec<Uuid>) {
@@ -312,6 +348,17 @@ mod tests {
             r.note(b, "a", Parts::LINE, t);
         }
         assert_eq!(r.since(b, held), Since::Reread);
+    }
+
+    #[test]
+    fn a_lapse_is_due_once_and_only_when_its_time_comes() {
+        let r = Revisions::new();
+        let b = Uuid::now_v7();
+        assert!(!r.lapse_due(b, 1_000));
+        r.set_lapse(b, Some(5_000));
+        assert!(!r.lapse_due(b, 4_999));
+        assert!(r.lapse_due(b, 5_000));
+        assert!(!r.lapse_due(b, 9_000), "taken");
     }
 
     #[test]

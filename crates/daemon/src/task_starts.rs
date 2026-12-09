@@ -229,6 +229,7 @@ pub fn worker(svc: &Service, watcher: &Watcher, req: &pb::TaskWorkerSet, pane: O
         svc.store.record_worker(id, &record, actor)?
     };
     announce(watcher, &task, actor);
+    watcher.announce_slots_of_board(task.workspace_id);
     if before != task.status {
         watcher.task_event(&task, crate::watch::task_notice::TaskEvent::Moved { to: task.status }, actor);
     }

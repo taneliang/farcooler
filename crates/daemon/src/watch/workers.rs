@@ -168,7 +168,10 @@ impl Watcher {
         let Ok(rows) = store.workers_of_agent("claude", agent) else { return };
         for worker in rows.into_iter().filter(|w| w.ended_at.is_none()) {
             match store.end_worker(worker.task_id, "claude", Some(agent), reason, Actor::Runner) {
-                Ok(task) => self.announce_task_changed(&task, None, Actor::Runner),
+                Ok(task) => {
+                    self.announce_task_changed(&task, None, Actor::Runner);
+                    self.announce_slots_of_board(task.workspace_id);
+                }
                 Err(e) => tracing::warn!(agent, error = %e, "couldn't end a subagent that stopped"),
             }
         }
@@ -190,7 +193,10 @@ impl Watcher {
                 linked_by: LinkedBy::Description,
             };
             match store.record_worker(worker.task_id, &record, Actor::Runner) {
-                Ok(task) => self.announce_task_changed(&task, None, Actor::Runner),
+                Ok(task) => {
+                    self.announce_task_changed(&task, None, Actor::Runner);
+                    self.announce_slots_of_board(task.workspace_id);
+                }
                 // Its task is done or cancelled: it stays closed with it.
                 Err(farcooler_core::DomainError::InvalidArgument { .. }) => {}
                 Err(e) => tracing::warn!(agent, error = %e, "couldn't reopen a subagent that was resumed"),
@@ -220,7 +226,10 @@ impl Watcher {
             linked_by: LinkedBy::Description,
         };
         match self.service.store.link_worker_by_description(workspace, description, &record) {
-            Ok(Some(task)) => self.announce_task_changed(&task, None, Actor::Runner),
+            Ok(Some(task)) => {
+                self.announce_task_changed(&task, None, Actor::Runner);
+                self.announce_slots_of_board(task.workspace_id);
+            }
             Ok(None) => {}
             Err(e) => tracing::warn!(agent, error = %e, "couldn't link a subagent from its description"),
         }

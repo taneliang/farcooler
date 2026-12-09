@@ -61,6 +61,20 @@ pub struct AgentView {
     pub spend: Spend,
 }
 
+impl AgentView {
+    /// When this subagent drops off the list or stops reading as working with
+    /// no write to say so (Unix ms), for the plan revision to move then.
+    pub fn lapses_at(&self) -> Option<i64> {
+        match &self.agent.place {
+            AgentPlace::Subagent { .. } => {
+                let moved = self.last_at.max(self.agent.started_at);
+                Some(moved + if self.working { RECENT_MS } else { STALLED_AFTER_MS } + 1)
+            }
+            AgentPlace::Pane { .. } => None,
+        }
+    }
+}
+
 /// The agents at work, and what every agent of the window spent.
 #[derive(Debug, Default)]
 pub(crate) struct Fleet {

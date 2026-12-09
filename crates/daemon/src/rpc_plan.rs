@@ -64,6 +64,16 @@ fn only_parts(plan: pb::Plan, parts: Parts) -> pb::Plan {
     out
 }
 
+/// The answer that tells a client to read the whole plan again.
+fn reread_plan(now_ms: i64, revision: u64) -> pb::Plan {
+    pb::Plan {
+        now_ms,
+        revision: Some(revision),
+        since: Some(pb::PlanSince { reread: true, ..Default::default() }),
+        ..Default::default()
+    }
+}
+
 fn payload_missing() -> DomainError {
     DomainError::InvalidArgument { what: "payload" }
 }
@@ -101,6 +111,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             let workspace = required_id(&p.workspace_id)?;
             let closed_since = if p.include_closed { i64::MIN } else { now() - CLOSED_FOR_MS };
             // Taken before the read, so a write during it is read again.
+            watcher.slots_lapsed(workspace, now());
             let revision = watcher.plan_revisions.current(workspace);
             let since = match (p.since_revision, &p.detail, p.overview_offset, p.include_closed) {
                 (Some(held), None, None, false) => Some(watcher.plan_revisions.since(workspace, held)),
@@ -124,15 +135,22 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                     )));
                 }
             }
+            if let Some(Since::Reread) = since {
+                return Ok(result::Value::Plan(reread_plan(now(), revision)));
+            }
             let mut plan = read_plan(svc, watcher, workspace, closed_since, admin, control).await?;
             plan.revision = Some(revision);
-            if let Some(Since::Reread | Since::Parts(_)) = since {
+            if let Some(Since::Parts(parts)) = since {
                 overview::summarize(&mut plan);
-                overview::bound_legacy(&mut plan);
-                return Ok(result::Value::Plan(match since {
-                    Some(Since::Parts(parts)) => only_parts(plan, parts),
-                    _ => pb::Plan { now_ms: plan.now_ms, revision: plan.revision, since: Some(pb::PlanSince { reread: true, ..Default::default() }), ..Default::default() },
-                }));
+                // Bound only what is sent: a partial that still doesn't fit the
+                // envelope is one the client reads again, in pages, not one
+                // that quietly loses rows the whole read had.
+                let mut partial = only_parts(plan, parts);
+                overview::bound_legacy(&mut partial);
+                if partial.overview_truncated {
+                    return Ok(result::Value::Plan(reread_plan(partial.now_ms, revision)));
+                }
+                return Ok(result::Value::Plan(partial));
             }
             if let Some(query) = p.detail {
                 if matches!(query.subject, Some(pb::plan_detail_read::Subject::Landings(_))) {
@@ -461,6 +479,7 @@ pub(crate) async fn read_plan(
     control: bool,
 ) -> Result<pb::Plan> {
     let plan = svc.store.plan_with_agents(workspace, closed_since, &|t| live_working(svc, t))?;
+    watcher.plan_revisions.set_lapse(workspace, plan.agents.iter().filter_map(AgentView::lapses_at).min());
     let mut wire = pb_plan(svc, &plan, admin)?;
     for (view, agent) in plan.agents.iter().zip(wire.agents.iter_mut()) {
         agent.doing_now = doing_now(svc, watcher, view).await;
