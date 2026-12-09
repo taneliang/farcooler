@@ -39,7 +39,8 @@ export interface ShellProps {
   workspaces: readonly { id: string; label: string }[]
   workspace: string
   runner: { label: string; detail: string }
-  /// A workspace's first run: the orchestrator takes over the panel.
+  /// A workspace's first run on its landing page (no orchestrator yet): the orchestrator takes over the panel
+  /// unless the URL names a terminal or a `view`.
   firstRun: boolean
   /// No workspace to show yet (signing in, enrolling, connecting): just the
   /// page, with no sidebar, pane, tab bar or topics.
@@ -79,8 +80,10 @@ export function Shell(props: ShellProps): ReactNode {
   useTopic(props.bare ? null : { kind: 'needs' })
   useTopic(props.bare ? null : { kind: 'agents', workspace: props.workspace })
 
-  // props.firstRun is already only the landing (glacier-host.tsx onLanding: Terminals, no terminal named). A screen the URL names with `view` shows its page too, so the asks waiting on it stay reachable with no orchestrator yet.
-  const firstRun = props.firstRun && !new URL(href).searchParams.has('view')
+  // First run takes over the landing only (props.firstRun: the Terminals page with no orchestrator), read from the URL as it
+  // moves: a terminal it names (a link, the Agents list) shows, and so does a screen it names with `view`, so the asks
+  // waiting on it stay reachable with no orchestrator yet.
+  const firstRun = props.firstRun && !new URL(href).searchParams.has('view') && !new URL(href).searchParams.has('terminal')
   const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, firstRun), [viewport, firstRun]))
   const sidebarOver = useSelector(state => state.ui.sidebarOver)
   const folded = useSelector(state => state.ui.sidebarFolded)

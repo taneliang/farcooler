@@ -1,4 +1,5 @@
 import type { ReviewRoute } from './review-screen'
+import { moveUrl } from './url-moves'
 import { destination, linkedRunner } from './work-screen'
 import type { Page, Slot, Tab } from './workspace-layout'
 
@@ -112,7 +113,6 @@ export class WorkspaceHistory {
     // an entry this writes keeps it, so Back inside the app still knows how deep it is.
     const depth = ((history.state as { depth?: number } | null)?.depth ?? 0) + (push ? 1 : 0)
     const state = { workspaceScope: this.scope, route: this.route, parent: this.parent, depth }
-    if (push) history.pushState(state, '', url)
-    else history.replaceState(state, '', url)
+    moveUrl(state, url, push)
   }
 }

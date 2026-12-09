@@ -19,6 +19,7 @@ import { mountGlacierShell, PushTransport, type MountedShell, type Route, type S
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
+import { URL_MOVED } from './url-moves'
 
 export interface Frame {
   /// Read the Agents list and Needs you from `runner`; it replaces the one before.
@@ -59,14 +60,6 @@ export function wordsFrom(json: string): ShellWords {
   return { ...spoken, count: n => spoken.count.replace('{n}', String(n)) }
 }
 
-/// The landing a workspace opens to is the Terminals page with no terminal named (the app's fallback route, app.ts).
-/// First run takes over only there. A page the person opened (a card, Engine, Workflow) or a terminal a link or the
-/// Agents list named stays up; so does a screen the URL names with `view` (Shell.tsx), so a terminal is always reachable.
-function onLanding(page: string): boolean {
-  const url = new URL(location.href)
-  return page === 'terminals' && !url.searchParams.has('terminal') && !url.searchParams.has('view')
-}
-
 /// What a legacy state says to the frame.
 function initFor(state: ShellState): { workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean; legacy: boolean; firstRun: boolean } {
   return {
@@ -77,7 +70,10 @@ function initFor(state: ShellState): { workspaces: { id: string; label: string }
     // The old pages show something the URL doesn't name a screen of the frame's for (Terminals, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
-    firstRun: state.screen === 'work' && !state.orchestrator && onLanding(state.page),
+    // First run takes over only the landing: the Terminals page (the app's fallback route, app.ts) with no terminal
+    // named. Shell.tsx reads the rest from the URL as it moves (`terminal`, `view`), so a terminal opened from the
+    // Agents list, a link or Back shows at once; a card, Engine or Workflow page stays up.
+    firstRun: state.screen === 'work' && !state.orchestrator && state.page === 'terminals',
   }
 }
 
@@ -125,6 +121,9 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   // A split's second leaf sits in the pane's slot, so the pane stays open while there is one.
   const hold = (): void => mounted.actions.holdPane(store.read().screen === 'work' && store.read().page === 'terminals' && !store.read().split)
   hold()
+  // The old pages moved the URL (opening a terminal names it with `terminal=`, which the store may not see): the frame looks again.
+  const moved = (): void => mounted.nav.sync()
+  window.addEventListener(URL_MOVED, moved)
   const stop = store.subscribe(() => {
     const state = store.read()
     const next = initFor(state)
@@ -164,6 +163,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       link()
     },
     dispose() {
+      window.removeEventListener(URL_MOVED, moved)
       stop()
       mounted.dispose()
     },

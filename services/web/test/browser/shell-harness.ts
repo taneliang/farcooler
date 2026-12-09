@@ -5,6 +5,7 @@
 
 import { harnessShell, runnerNamed } from './harness-shell'
 import { shell } from '../../src/client/shell/store'
+import { moveUrl } from '../../src/client/url-moves'
 
 const asked: unknown[] = []
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -29,7 +30,16 @@ shell.handle({
   showTab: tab => { asked.push(['tab', tab]); shell.set({ page: tab }) },
   follow: (name, ticket) => { asked.push(['follow', name, ticket]); show(name) },
   pickSpace: id => { asked.push(['space', id]); shell.set({ space: id }) },
-  openTerminal: id => { asked.push(['terminal', id]); shell.set({ page: 'terminals' }) },
+  // As app.ts does (WorkspaceHistory.navigate): a new entry naming the terminal, then the Terminals page. On the
+  // Terminals page already, the store is left as it was; only the URL says a terminal is open.
+  openTerminal: id => {
+    asked.push(['terminal', id])
+    const url = new URL(location.href)
+    url.searchParams.set('terminal', id)
+    url.searchParams.delete('view')
+    moveUrl({ depth: ((history.state as { depth?: number } | null)?.depth ?? 0) + 1 }, url, true)
+    shell.set({ page: 'terminals' })
+  },
   tool: tool => asked.push(['tool', tool]),
   startWork: () => asked.push(['start work']),
 })
@@ -48,4 +58,4 @@ if (screen === 'work') {
   get('work').hidden = false
   show(params.get('page') ?? 'board')
 } else get('status').hidden = false
-Object.assign(window, { asked, ready: true })
+Object.assign(window, { asked, ready: true, openTerminal: (id: string) => shell.handlers.openTerminal(id) })
