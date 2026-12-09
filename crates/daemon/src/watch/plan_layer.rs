@@ -41,7 +41,7 @@ impl Watcher {
                 sequence: 0,
                 payload: Some(event::Payload::LandingChanged(farcooler_protocol::v1::LandingChanged {
                     workspace_id: id_bytes(workspace),
-                    landing: Some(crate::rpc_landings::pb_landing_entry(&entry)),
+                    landing: Some(crate::landing_pb::pb_landing_entry(&entry)),
                 })),
             });
         }

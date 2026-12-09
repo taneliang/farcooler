@@ -173,6 +173,7 @@
    "claims",
    "crash_reports",
    "landing",
+   "landing_pb",
    "landing_read",
    "lead_change",
    "needs_you",
