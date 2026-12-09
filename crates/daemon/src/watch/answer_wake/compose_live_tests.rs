@@ -4,7 +4,11 @@
 //! box. The model is a stand-in on this machine (`ANTHROPIC_BASE_URL`), and
 //! claude gets a scratch config and a made-up key, so nothing is paid for.
 //!
+//! Below tmux 3.7 the daemon follows the pane through `farcoolerd`, so build
+//! it first, or the test fails with "never followed the pane".
+//!
 //! ```text
+//! cargo build -p farcooler-daemon --bin farcoolerd
 //! FARCOOLER_LIVE_AGENTS=1 cargo test -p farcooler-daemon --lib compose_live -- --ignored --nocapture
 //! ```
 
