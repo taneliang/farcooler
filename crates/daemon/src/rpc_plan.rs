@@ -666,18 +666,7 @@ fn pb_cost(c: &PlanCost) -> pb::PlanCost {
     }
 }
 
-pub(crate) fn pb_spend(s: &Spend) -> pb::Spend {
-    pb::Spend {
-        input_tokens: s.input_tokens,
-        output_tokens: s.output_tokens,
-        cache_read_tokens: s.cache_read_tokens,
-        cache_write_tokens: s.cache_write_tokens,
-        cost_micros: s.cost_micros,
-        runs: s.runs,
-        unmeasured_agents: s.unmeasured_agents,
-        shared_agents: s.shared_agents,
-    }
-}
+pub(crate) use crate::landing_pb::pb_spend;
 
 /// A ticket on the line as the wire carries it. The worktree path is a runner
 /// path, so it is shown only to `host_admin`, as every other path on the wire

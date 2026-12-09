@@ -297,6 +297,9 @@ fn parse_cursor(cursor: &str) -> Option<(i64, Uuid)> {
     Some((since.parse().ok()?, Uuid::parse_str(id).ok()?))
 }
 
+/// What one watcher pass found: every landing's fingerprint, and the entries that changed.
+pub type LandingChanges = (Vec<(Uuid, u64)>, Vec<LandingEntry>);
+
 impl Store {
     /// Every landing on `workspace`, newest first by when it last changed step or phase.
     fn landing_entries(&self, workspace: Uuid) -> Result<Vec<(GroupLanding, crate::plan_read::LandingView)>> {
@@ -316,7 +319,7 @@ impl Store {
             };
             (group, view)
         }).collect();
-        out.sort_by(|a, b| (b.1.landing.state_since, b.1.landing.id).cmp(&(a.1.landing.state_since, a.1.landing.id)));
+        out.sort_by_key(|e| std::cmp::Reverse((e.1.landing.state_since, e.1.landing.id)));
         Ok(out)
     }
 
@@ -376,7 +379,7 @@ impl Store {
     /// Fails as a whole, so the caller records nothing as told.
     pub fn landing_changes(
         &self, workspace: Uuid, known: &std::collections::HashMap<Uuid, u64>, skip_finished: bool,
-    ) -> Result<(Vec<(Uuid, u64)>, Vec<LandingEntry>)> {
+    ) -> Result<LandingChanges> {
         let (mut prints, mut changed) = (Vec::new(), Vec::new());
         for (group, view) in self.landing_entries(workspace)? {
             let print = landing_fingerprint(&group, &view);
