@@ -58,6 +58,38 @@ describe('runnerLink', () => {
     if (delta.type === 'delta') expect(delta.changes.agent?.put?.map(a => a.id)).toEqual(['a'])
   })
 
+  it('a needs_you_changed event alone moves an agent row to ask and back', async () => {
+    let asking = false
+    let hear: ((json: string) => void) | undefined
+    const runner: LinkedRunner = {
+      subscribe: listener => { hear = listener },
+      terminals: async () => JSON.stringify([{ id: 'a' }]),
+      needsYou: async () => JSON.stringify({ items: asking ? [{ id: 'n1', terminal: 'a' }] : [] }),
+    }
+    const project = {
+      agents: (request: string) => {
+        const { needs } = JSON.parse(request) as { needs: { items: unknown[] } }
+        const glyph = needs.items.length ? 'ask' : 'run'
+        return JSON.stringify({ changes: { agent: { put: [{ id: 'a', v: glyph === 'ask' ? 2 : 1, terminal: 'a', label: 'a', glyph, rank: 0 }] } } })
+      },
+      needs: () => '{"changes":{}}',
+    }
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, project))
+    const got: Message[] = []
+    transport.open({ kind: 'agents', workspace: 'w' }, null, message => got.push(message))
+    await settle()
+    const glyphs = () => got.flatMap(m => (m.type === 'snapshot' || m.type === 'delta' ? m.changes.agent?.put ?? [] : [])).map(a => (a as { glyph?: string }).glyph)
+    expect(glyphs()).toEqual(['run'])
+    asking = true
+    hear?.(JSON.stringify({ kind: 'needs_you_changed' }))
+    await settle()
+    asking = false
+    hear?.(JSON.stringify({ kind: 'needs_you_changed' }))
+    await settle()
+    expect(glyphs()).toEqual(['run', 'ask', 'run'])
+  })
+
   it('counts the asks of runners beside the front one, and hears only their Needs you changing', async () => {
     const { runner, calls } = fake()
     let hearBeside: ((json: string) => void) | undefined
