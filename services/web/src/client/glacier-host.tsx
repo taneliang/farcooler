@@ -115,7 +115,8 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   let held = ''
   let page = store.read().page
   // ov-1751 §4: a terminal wants its columns, so the pane folds to its rail while the old Terminals page is on screen.
-  const hold = (): void => mounted.actions.holdPane(store.read().screen === 'work' && store.read().page === 'terminals')
+  // A split's second leaf sits in the pane's slot, so the pane stays open while there is one.
+  const hold = (): void => mounted.actions.holdPane(store.read().screen === 'work' && store.read().page === 'terminals' && !store.read().split)
   hold()
   const stop = store.subscribe(() => {
     const state = store.read()

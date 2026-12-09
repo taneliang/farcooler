@@ -43,6 +43,8 @@ export interface ShellState {
   repository: string
   /// The workspace has an orchestrator; without one the frame is on its first run.
   orchestrator: boolean
+  /// The layout has a second leaf (Split Pane): it sits in the pane's slot, which must show.
+  split: boolean
   /// A change is being sent to the runner: the picker waits.
   busy: boolean
   page: ShellPage
@@ -86,6 +88,7 @@ export const INITIAL: ShellState = {
   space: null,
   repository: '',
   orchestrator: true,
+  split: false,
   busy: false,
   page: 'terminals',
   nav: { terminals: idle('Terminals'), needs: idle(countLabel(0)), board: { label: 'Board', disabled: true }, plan: idle('Plan') },

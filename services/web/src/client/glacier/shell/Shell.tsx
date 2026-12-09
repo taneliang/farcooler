@@ -79,14 +79,16 @@ export function Shell(props: ShellProps): ReactNode {
   useTopic(props.bare ? null : { kind: 'needs' })
   useTopic(props.bare ? null : { kind: 'agents', workspace: props.workspace })
 
-  const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, props.firstRun), [viewport, props.firstRun]))
+  // First run takes over the landing only. A screen the person chose (the URL names it) shows its page, so the asks waiting on it stay reachable with no orchestrator yet.
+  const firstRun = props.firstRun && !new URL(href).searchParams.has('view')
+  const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, firstRun), [viewport, firstRun]))
   const sidebarOver = useSelector(state => state.ui.sidebarOver)
   const folded = useSelector(state => state.ui.sidebarFolded)
   const urgent = useSelector(orchestratorUrgent)
   const side = props.bare ? 'none' : sidebarMode(viewport, folded)
   // On a phone the pane is the home tab; on the others it takes over only at first run.
   const legacy = !!props.legacy && !new URL(href).searchParams.has('view')
-  const paneHidden = props.bare || (mode === 'takeover' && phone && (screen !== 'home' || legacy) && !props.firstRun)
+  const paneHidden = props.bare || (mode === 'takeover' && phone && (screen !== 'home' || legacy) && !firstRun)
   const pageHidden = !props.bare && mode === 'takeover' && !paneHidden
 
   const [palette, setPalette] = useState<null | 'all' | 'workspaces'>(null)
@@ -246,7 +248,7 @@ export function Shell(props: ShellProps): ReactNode {
   const desktop = props.desktop ? props.desktop.platform : undefined
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
-      words={words} mode={over ? 'full' : side} route={route} screen={props.firstRun ? null : screen} firstRun={props.firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
+      words={words} mode={over ? 'full' : side} route={route} screen={firstRun ? null : screen} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
       runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'}
       onGo={go} onSearch={() => setPalette('all')} onSwitch={() => setPalette('workspaces')} onSettings={props.onSettings}
       onToggle={toggleSidebar} onOpenAgent={openAgent}

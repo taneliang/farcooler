@@ -906,6 +906,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
 
   const controller = new WorkspaceLayout(scope, target.label, workspaceLayout, (view, intent) => {
     mounted.render(view, intent === 'open' || view.effect.kind === 'refresh_pane')
+    shell.set({ split: Boolean(view.side) })
     const keys = (command: { key?: string | null }) => command.key ? view.shortcut_prefix + command.key.toUpperCase() : undefined
     const board = view.actions.find(a => a.id === 'board')!
     shell.command('nav', 'board', { label: board.label, disabled: !board.enabled, keys: keys(board) })
