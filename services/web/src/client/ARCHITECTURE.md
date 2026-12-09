@@ -10,7 +10,7 @@ All the code is in `glacier/`. Each directory there is one layer. A module may i
 
 | Layer | What it holds | Values from | Types also from | Packages |
 |---|---|---|---|---|
-| `protocol/` | The messages (`messages.ts`: entities, topics, snapshot, delta, reset, page). `Transport`, the one seam to a runner. `MemoryRunner`, used by tests and the budget check. `PollingTransport`, the bridge for runners that don't push yet | — | — | — |
+| `protocol/` | The messages (`messages.ts`: entities, topics, snapshot, delta, reset, page). `Transport`, the one seam to a runner. `MemoryRunner`, used by tests and the budget check. `PushTransport`, over a runner's event stream | — | — | — |
 | `store/` | `Store`: entities normalized by kind and id, UI state, each topic's sync state, and optimistic layers | protocol | — | — |
 | `sync/` | `Sync`, the subscription layer, and `Actions`, the writes and their optimistic patches. The only code that talks to a `Transport`, and the only code with a timer | protocol, store | — | — |
 | `select/` | `useSelector`, `useTopic`, `GlacierContext`, and the selectors themselves (pure functions of `State`) | protocol, store | — | react |
@@ -73,7 +73,25 @@ A screen says what it reads with `useTopic({ kind: 'board', workspace })`. `Sync
 - **Batches**: messages that arrive in the same task are applied in one store batch, so subscribers are told once.
 - **History**: `sync.older(topic)` asks for the page before the topic's `more` cursor. Calls made while that page is on its way share it.
 
-Until the runner pushes, `PollingTransport` reads each open topic whole on one shared clock (5 s, and nothing while the page is hidden). It diffs each read against the last one and hands `Sync` a delta. Screens are written against deltas from the start, and the store's work is already in proportion to the change. The bytes are not, and that is what the data plan's runner tickets fix (ov-1762 to ov-1766). Once ov-1762 gives the browser the runner's event stream, a push transport replaces `PollingTransport` and no screen changes.
+### The push transport
+
+`PushTransport` (`protocol/push.ts`) is a `Transport` over the runner's event stream (ov-1762). Nothing is read on a clock.
+
+`WebRunner.subscribe` hands the page every `Event` its connection receives, as `crates/client`'s `event_json` writes it: `kind` is the proto field's name, beside the ids that say what moved. It says `lost` when no more will come. The app layer wraps each `WebRunner` in a `PushLink` and gives it to `connect`, on the first connection and on every reconnection.
+
+- A topic is read when it is opened, and again only on its own event: Needs you on `needs_you_changed`; a board on `task_changed` for that board, one it left, or one that names no board. What changed since the last read goes to `Sync` as a delta.
+- Events that arrive during a read are answered by one more read after it.
+- A thread has no event. It is followed with `agent.rows_follow`, which the runner holds open while nothing changes.
+- `events_missed`, and a connection that replaces a lost one, reset every open topic.
+- A failed read is tried again after 1 s, doubling to 30 s. The delay is passed in, so `protocol/` still has no timer of its own.
+
+A read is still the whole topic: the Board's `task.list since=<rev>` and the rest of the data plan's runner changes (ov-1763 to ov-1766) shrink what an event costs.
+
+An idle link still carries its liveness probe, every 3 quiet seconds (`Liveness::TUNNEL`). The probe is `link.ping`, whose answer is empty. A runner without the `link_ping` capability is asked `daemon.version`, whose answer carries the whole capability list, and an idle page there receives more than the budget allows.
+
+`test/browser/idle-check.mjs` measures the idle budget against a real runner: the Board, Needs you and the orchestrator over the real wasm session and `farcooler web`. CI's web-workday job runs it. On 2026-12-08 it measured 760 bytes a minute at the browser's WebSockets, and about 1,860 estimated with SSH around each frame, against 2,048.
+
+Today's screens don't use Glacier yet, and still poll until each moves over (see Migration).
 
 ## Optimistic writes
 
@@ -121,14 +139,14 @@ A **topic** is what a screen keeps open. **First** is what opening the screen re
 
 | Screen | Topic | First | Then | History | Today | Runner change |
 |---|---|---|---|---|---|---|
-| Needs you | `needs` | `needs_you.list` (32 KB, 56 items) | `needs_you_changed`, which already exists and is debounced to 250 ms; then re-read the list. It is ranked as a whole and small | None | Polled every 5 s on every page, with host health and the inventory: 58 KB per 5 s | ov-1762 (the browser hears events) |
+| Needs you | `needs` | `needs_you.list` (32 KB, 56 items) | `needs_you_changed`, which already exists and is debounced to 250 ms; then re-read the list. It is ranked as a whole and small | None | Polled every 5 s on every page, with host health and the inventory: 58 KB per 5 s | None since ov-1762 (the browser hears events) |
 | Board | `board:<ws>` | The summary form of `task.list`: id, key, title, status, since, rank, agent. Under 400 KB for 1,761 tickets, then Done a page at a time | `task_changed` with the board revision; `task.list since=<rev>` | Done and Backlog paged on scroll | `task.list` whole every 5 s: 1.95 MB, which is 23 MB/min | ov-1762, ov-1763 |
 | A ticket | `ticket:<id>` and `thread:<agent terminal>` | The brief; the newest notes; the agent's newest 100 rows (`agent.rows`, already paged) | `task_changed` says brief, status or notes; `agent.rows_follow` (exists) | Notes and rows before a cursor | `task.get`, `terminal.list` and `worktree.list` every 5 s (29 KB), with every note | ov-1762, ov-1766 |
 | Plan | `plan:<ws>` | `plan.get` | `plan_changed` with a revision; `plan.get since=<rev>` | None (Decided for you shows two at a time) | `plan.get` every 1.5 s: 562 KB, which is 22 MB/min | ov-1764 |
 | Landings | `landings:<ws>` | The gate and today's landings (≤ 64 KB) | `landing_changed` carries the landing | Older days before a cursor | No page yet. Parts are in `plan.get` and `workflow.get` | ov-1765 |
 | The orchestrator pane | `thread:<seat>` | Newest 100 rows (86 KB on the ov orchestrator) | `agent.rows_follow`, held open up to 25 s (79 B when nothing changed) | `agent.rows` before the first `ord`, 200 at a time, as you scroll up | The same reads, but every page stays in the DOM: 1,459 nodes for 1,882 rows | None: the runner already pages and follows |
 
-Every topic resumes from its cursor after a reconnect, and reads again on `events_missed`.
+Every topic reads again after a reconnect and on `events_missed`. Resuming from a cursor instead needs the runner changes above.
 
 ## Adding a screen or an entity
 

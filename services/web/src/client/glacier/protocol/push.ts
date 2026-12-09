@@ -1,0 +1,276 @@
+/// A `Transport` over a runner's event stream (ov-1762; ARCHITECTURE.md,
+/// "Sync"). A topic is read when it is opened and again only when an event
+/// says it moved, and what changed is handed to the sync layer as a delta.
+/// Nothing is read on a clock, so a runner where nothing happens is sent
+/// nothing.
+///
+/// Which event moves which topic is `touches`. A thread has no event: its
+/// rows are followed (`agent.rows_follow`, which the runner holds open while
+/// nothing changes).
+///
+/// When the runner says events were missed, and when a new connection
+/// replaces a lost one, every open topic is reset: the sync layer opens each
+/// again, from a snapshot.
+
+import type { Changes, Kind, Message, Page, Topic } from './messages'
+import { topicKey } from './messages'
+import type { Transport, Write } from './transport'
+
+/// What a `PushLink`'s subscription says, as crates/client's `event_json`
+/// writes it: the runner's `Event`, named by its field, with the ids that say
+/// what moved. `lost` is the connection's own: no more events will come.
+export interface RunnerEvent {
+  kind: string
+  /// The board a `task_changed` is on, and the one it just left. Neither, from
+  /// a runner without `workstreams`: any board may have moved.
+  workspace?: string | null
+  fromWorkspace?: string | null
+  terminal?: string | null
+}
+
+/// One whole read of a topic.
+export interface TopicRead {
+  changes: Changes
+  /// Where older history starts, or null for none.
+  more?: string | null
+  /// For a followed topic: where to follow from.
+  after?: string
+}
+
+/// One connection to a runner: the reads, and the event stream. The app layer
+/// makes one over each `WebRunner` and hands it to `connect`.
+export interface PushLink {
+  /// `WebRunner.subscribe`: `listener` gets each event as JSON.
+  subscribe(listener: (json: string) => void): void
+  /// The whole topic as the runner has it now.
+  read(topic: Topic): Promise<TopicRead>
+  /// For a topic `read` answered `after` for: what changed since, held by the
+  /// runner while nothing has. Null when it can't say, and the topic is to be
+  /// read again whole.
+  follow(topic: Topic, after: string): Promise<{ changes: Changes; after: string } | null>
+  older(topic: Topic, before: string): Promise<Page>
+  write(action: Write): Promise<void>
+}
+
+/// The one timer this needs, from outside: a failed read is tried again.
+export interface Delay {
+  after(run: () => void, ms: number): () => void
+}
+
+/// Whether `event` says `topic` may have changed.
+export function touches(topic: Topic, event: RunnerEvent): boolean {
+  switch (topic.kind) {
+    case 'needs': return event.kind === 'needs_you_changed'
+    case 'board':
+      return event.kind === 'task_changed'
+        && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace)
+    case 'thread': return false
+  }
+}
+
+/// The first wait before a failed read is tried again, doubling to the last.
+const RETRY_MS = 1000
+const RETRY_MAX_MS = 30_000
+
+type Held = Map<Kind, Map<string, { id: string; v: number }>>
+
+interface Open {
+  readonly topic: Topic
+  readonly deliver: (message: Message) => void
+  cursor: number
+  /// What was last delivered, or null before the snapshot.
+  held: Held | null
+  reading: boolean
+  /// An event arrived during a read, which may not have seen it.
+  stale: boolean
+  failures: number
+  cancelRetry: (() => void) | null
+}
+
+export class PushTransport implements Transport {
+  private readonly topics = new Map<string, Open>()
+  private link: PushLink | null = null
+  private connected = false
+
+  constructor(private readonly delay: Delay) {}
+
+  /// Use `link` from now on: the first connection, or the one that replaces a
+  /// lost one. Subscribes before anything is read, so no change falls between.
+  connect(link: PushLink): void {
+    const again = this.connected
+    this.link = link
+    this.connected = true
+    link.subscribe(json => this.hear(link, JSON.parse(json) as RunnerEvent))
+    if (this.link !== link) return
+    // Topics opened before the first connection have only to be read; after
+    // that, whatever is held may be out of date.
+    if (again) this.resetAll()
+    else for (const open of this.topics.values()) void this.read(open)
+  }
+
+  open(topic: Topic, _cursor: string | null, deliver: (message: Message) => void): () => void {
+    const key = topicKey(topic)
+    this.drop(this.topics.get(key))
+    const open: Open = { topic, deliver, cursor: 0, held: null, reading: false, stale: false, failures: 0, cancelRetry: null }
+    this.topics.set(key, open)
+    void this.read(open)
+    return () => this.drop(open)
+  }
+
+  older(topic: Topic, before: string): Promise<Page> {
+    return this.link ? this.link.older(topic, before) : Promise.reject(new Error('closed'))
+  }
+
+  async write(action: Write): Promise<Message | null> {
+    if (!this.link) throw new Error('closed')
+    await this.link.write(action)
+    return null
+  }
+
+  private hear(link: PushLink, event: RunnerEvent): void {
+    // A connection that has been replaced has nothing left to say.
+    if (link !== this.link) return
+    if (event.kind === 'lost') {
+      this.link = null
+      for (const open of this.topics.values()) this.unschedule(open)
+      return
+    }
+    if (event.kind === 'events_missed') return this.resetAll()
+    for (const open of this.topics.values()) {
+      if (touches(open.topic, event)) void this.read(open)
+    }
+  }
+
+  private resetAll(): void {
+    for (const [key, open] of [...this.topics]) {
+      this.drop(open)
+      open.deliver({ type: 'reset', topic: key })
+    }
+  }
+
+  private current(open: Open): boolean {
+    return this.topics.get(topicKey(open.topic)) === open
+  }
+
+  private drop(open: Open | undefined): void {
+    if (!open || !this.current(open)) return
+    this.unschedule(open)
+    this.topics.delete(topicKey(open.topic))
+  }
+
+  private unschedule(open: Open): void {
+    open.cancelRetry?.()
+    open.cancelRetry = null
+  }
+
+  /// Read `open` whole and deliver what it changed. One read at a time: an
+  /// event during one is answered by one more after it.
+  private async read(open: Open): Promise<void> {
+    const link = this.link
+    if (!link) return
+    if (open.reading) {
+      open.stale = true
+      return
+    }
+    this.unschedule(open)
+    open.reading = true
+    let after: string | undefined
+    try {
+      do {
+        open.stale = false
+        const now = await link.read(open.topic)
+        if (!this.current(open) || link !== this.link) return
+        this.take(open, now)
+        after = now.after
+      } while (open.stale)
+      // A followed topic is well only once its follow answers, or one that
+      // always fails would be read again every second.
+      if (after === undefined) open.failures = 0
+    } catch {
+      this.retry(open, link)
+      return
+    } finally {
+      open.reading = false
+    }
+    if (after !== undefined) void this.follow(open, link, after)
+  }
+
+  private async follow(open: Open, link: PushLink, after: string): Promise<void> {
+    try {
+      while (this.current(open) && link === this.link) {
+        const next = await link.follow(open.topic, after)
+        if (!this.current(open) || link !== this.link) return
+        if (!next) return void this.read(open)
+        open.failures = 0
+        after = next.after
+        this.apply(open, next.changes)
+      }
+    } catch {
+      this.retry(open, link)
+    }
+  }
+
+  /// The store keeps what it had; the topic is read again a little later.
+  private retry(open: Open, link: PushLink): void {
+    if (!this.current(open) || link !== this.link) return
+    this.unschedule(open)
+    const wait = Math.min(RETRY_MS * 2 ** open.failures++, RETRY_MAX_MS)
+    open.cancelRetry = this.delay.after(() => void this.read(open), wait)
+  }
+
+  private take(open: Open, now: TopicRead): void {
+    const fresh = index(now.changes)
+    const topic = topicKey(open.topic)
+    if (!open.held) {
+      open.held = fresh
+      open.deliver({ type: 'snapshot', topic, cursor: String(open.cursor), changes: now.changes, more: now.more })
+      return
+    }
+    const changes = diff(open.held, fresh)
+    open.held = fresh
+    if (changes) this.send(open, changes)
+  }
+
+  /// A follow's changes, on top of what is held.
+  private apply(open: Open, changes: Changes): void {
+    if (!open.held) return
+    let any = false
+    for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string; v: number }[]; drop?: string[] }][]) {
+      let byId = open.held.get(kind)
+      if (!byId) open.held.set(kind, (byId = new Map()))
+      for (const entity of change.put ?? []) byId.set(entity.id, entity)
+      for (const id of change.drop ?? []) byId.delete(id)
+      any ||= !!(change.put?.length || change.drop?.length)
+    }
+    if (any) this.send(open, changes)
+  }
+
+  private send(open: Open, changes: Changes): void {
+    const from = String(open.cursor++)
+    open.deliver({ type: 'delta', topic: topicKey(open.topic), from, cursor: String(open.cursor), changes })
+  }
+}
+
+function index(changes: Changes): Held {
+  const out: Held = new Map()
+  for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string; v: number }[] }][]) {
+    out.set(kind, new Map((change.put ?? []).map(entity => [entity.id, entity])))
+  }
+  return out
+}
+
+/// What changed from `was` to `now`, by `v`, or null for nothing.
+export function diff(was: Held, now: Held): Changes | null {
+  const changes: Record<string, { put?: unknown[]; drop?: string[] }> = {}
+  let any = false
+  for (const kind of new Set([...was.keys(), ...now.keys()])) {
+    const before = was.get(kind) ?? new Map()
+    const after = now.get(kind) ?? new Map()
+    const put = [...after.values()].filter(entity => before.get(entity.id)?.v !== entity.v)
+    const drop = [...before.keys()].filter(id => !after.has(id))
+    if (!put.length && !drop.length) continue
+    any = true
+    changes[kind] = { ...(put.length ? { put } : {}), ...(drop.length ? { drop } : {}) }
+  }
+  return any ? (changes as Changes) : null
+}

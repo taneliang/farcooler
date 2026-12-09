@@ -501,3 +501,19 @@ async fn dropping_a_client_fails_what_was_waiting_on_it() {
         .expect("an answer outlived its client and waited forever");
     assert!(matches!(outcome, Err(ClientError::Closed)), "got {outcome:?}");
 }
+
+/// `link.ping` is answered by the connection itself (ov-1762): empty, ahead of
+/// a request the handler is still holding, and never handed to the handler.
+#[tokio::test]
+async fn a_ping_is_answered_by_the_connection_itself() {
+    let (client, slow, started) = connected_seeing_starts().await;
+    let held = client.send(request("slow"), CallOptions::default()).unwrap();
+    let _ = started.acquire().await.unwrap();
+    let ping = request(farcooler_protocol::link_ping::METHOD);
+    let how = CallOptions { deadline: Some(Duration::from_secs(10)), urgent: true };
+    let pong = client.send(ping, how).unwrap().answer().await.expect("a ping is answered");
+    // The handler answers every call with a Host naming the method.
+    assert_eq!(pong.value, None, "the handler never saw it");
+    slow.add_permits(1);
+    assert_eq!(answered_as(held.answer().await), "slow");
+}

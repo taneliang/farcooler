@@ -385,7 +385,7 @@ def web_walks(steps, files):
     steps.insert(dist, module)
     for step in steps:
         if step.walk and any(name in step.run for name in
-                             ("--example web_workday_runner", "local-workday.mjs", "connect-walk.mjs")):
+                             ("--example web_workday_runner", "local-workday.mjs", "idle-check.mjs", "connect-walk.mjs")):
             # It builds a canary farcooler and farcoolerd. In the shared target
             # those would replace the binaries the Rust job's tests spawn,
             # while both families run (ov-1185). The local core workday and the

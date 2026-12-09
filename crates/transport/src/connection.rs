@@ -18,7 +18,7 @@ use farcooler_protocol::v1::{
     ClientHello, Error as WireErrorMsg, ErrorCode, Event, Request, Response, Scope, ServerHello, WireEnvelope,
     request, response, wire_envelope,
 };
-use farcooler_protocol::{MAX_QUEUED_CONTROL_BYTES, PROTOCOL_VERSION, ids, link_ending, link_opening};
+use farcooler_protocol::{MAX_QUEUED_CONTROL_BYTES, PROTOCOL_VERSION, ids, link_ending, link_opening, link_ping};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::Instant as TokioInstant;
@@ -735,6 +735,21 @@ where
                     continue;
                 }
                 conn.last_received = TokioInstant::now();
+                // Answered here, so it waits behind no request (ov-1762).
+                if request.method == link_ping::METHOD {
+                    let pong = Response {
+                        request_id: request.request_id,
+                        outcome: Some(response::Outcome::Result(Default::default())),
+                    };
+                    if let Err(err) = conn.send(&WireEnvelope {
+                        protocol_version: PROTOCOL_VERSION,
+                        message_id: Bytes::new(),
+                        body: Some(wire_envelope::Body::Response(pong)),
+                    }).await {
+                        break (Err(err), Ending::Unanswerable);
+                    }
+                    continue;
+                }
                 requests.take_in(request, start);
             }
 

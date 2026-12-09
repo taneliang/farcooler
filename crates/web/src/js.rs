@@ -550,6 +550,17 @@ impl WebRunner {
         self.0.lost()
     }
 
+    /// Subscribe to the runner's events (ov-1762): `listener(json)` for each,
+    /// as `event_json` writes it, and `{"kind":"lost"}` when no more will
+    /// come. Nothing unsubscribes. See `wire::Runner::subscribe`.
+    pub fn subscribe(&self, listener: Option<Function>) {
+        self.0.subscribe(listener.map(|listener| {
+            std::rc::Rc::new(move |news: &serde_json::Value| {
+                let _ = listener.call1(&JsValue::NULL, &news.to_string().into());
+            }) as std::rc::Rc<dyn Fn(&serde_json::Value)>
+        }));
+    }
+
     pub fn terminal_writer_supported(&self) -> bool {
         self.0.terminal_writer_supported()
     }

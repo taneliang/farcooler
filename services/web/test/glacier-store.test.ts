@@ -1,13 +1,14 @@
-// Glacier's store, sync layer, actions and polling bridge (ov-1754), with
-// the in-memory runner. No DOM: the list's rendering is the budget check's
+// Glacier's store, sync layer, actions and push transport (ov-1754,
+// ov-1762), with the in-memory runner. No DOM: the list's rendering is the budget check's
 // (test/browser/budget-check.mjs).
 
 import { describe, expect, it, vi } from 'vitest'
 
-import type { Entity, Message } from '../src/client/glacier/protocol/messages'
+import type { Changes, Entity, Message } from '../src/client/glacier/protocol/messages'
+import { topicKey } from '../src/client/glacier/protocol/messages'
 import { indexOfKey } from '../src/client/glacier/components/list/active'
 import { MemoryRunner } from '../src/client/glacier/protocol/memory'
-import { diff, PollingTransport } from '../src/client/glacier/protocol/polling'
+import { diff, PushTransport, touches, type PushLink, type RunnerEvent } from '../src/client/glacier/protocol/push'
 import { boardLines, boardTabs, threadRows } from '../src/client/glacier/select/board'
 import { applyChanges, initialState, Store } from '../src/client/glacier/store/store'
 import { Actions } from '../src/client/glacier/sync/actions'
@@ -262,28 +263,176 @@ describe('The keyboard row', () => {
   })
 })
 
-describe('PollingTransport', () => {
-  it('turns whole reads into one snapshot and then only what changed, on one clock', async () => {
-    let tick: (() => void) | null = null
+/// A runner as the push transport sees one: what each topic holds, what was
+/// read and followed, and a way to say an event.
+function fakeLink(tickets: () => Entity<'ticket'>[] = () => [ticket('1')]) {
+  const reads: string[] = []
+  const follows: { after: string; answer: (next: { changes: Changes; after: string } | null) => void }[] = []
+  let listener: (json: string) => void = () => {}
+  const state = { fail: 0, gate: null as Promise<void> | null }
+  const link: PushLink = {
+    subscribe: to => (listener = to),
+    read: async topic => {
+      reads.push(topicKey(topic))
+      const now = tickets()
+      await state.gate
+      if (state.fail-- > 0) throw new Error('refused')
+      if (topic.kind === 'thread') return { changes: {}, after: '0' }
+      return { changes: topic.kind === 'board' ? { ticket: { put: now } } : {} }
+    },
+    follow: (_topic, after) => new Promise(answer => follows.push({ after, answer })),
+    older: async () => ({ changes: {}, more: null }),
+    write: async () => {},
+  }
+  return { link, reads, follows, state, say: (event: RunnerEvent) => listener(JSON.stringify(event)) }
+}
+
+function pushing() {
+  const waiting: (() => void)[] = []
+  const transport = new PushTransport({ after: run => (waiting.push(run), () => void waiting.splice(waiting.indexOf(run), 1)) })
+  return { transport, waiting }
+}
+
+const needs = { kind: 'needs' } as const
+const thread = { kind: 'thread', terminal: 't' } as const
+
+describe('PushTransport', () => {
+  it('reads a topic again only on its own event, and says only what changed', async () => {
     let now = [ticket('1'), ticket('2')]
-    const clock = { every: (run: () => void) => (tick = run), stop: () => (tick = null), visible: () => true }
-    const transport = new PollingTransport({
-      read: async () => ({ ticket: { put: now } }),
-      older: async () => ({ changes: {}, more: null }),
-      write: async () => {},
-    }, clock)
+    const runner = fakeLink(() => now)
+    const { transport } = pushing()
+    transport.connect(runner.link)
+    const heard: Message[] = []
+    transport.open(board, null, message => heard.push(message))
+    transport.open(needs, null, () => {})
+    await settle()
+    expect(runner.reads).toEqual(['board:w', 'needs'])
+    runner.reads.length = 0
+    for (const kind of ['terminal_changed', 'fleet_changed', 'worktree_changed', 'plan_changed']) runner.say({ kind })
+    runner.say({ kind: 'task_changed', workspace: 'another' })
+    await settle()
+    expect(runner.reads).toEqual([])
+    runner.say({ kind: 'needs_you_changed' })
+    await settle()
+    expect(runner.reads).toEqual(['needs'])
+    runner.reads.length = 0
+    now = [ticket('1'), ticket('2', 'done', 2)]
+    runner.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    expect(runner.reads).toEqual(['board:w'])
+    expect(heard.map(m => m.type)).toEqual(['snapshot', 'delta'])
+    expect(heard[1]).toMatchObject({ from: '0', cursor: '1', changes: { ticket: { put: [{ id: '2', group: 'done' }] } } })
+  })
+
+  it('a task moved away, or one from a runner without boards, touches the board', () => {
+    expect(touches(board, { kind: 'task_changed', workspace: 'another', fromWorkspace: 'w' })).toBe(true)
+    expect(touches(board, { kind: 'task_changed', workspace: null })).toBe(true)
+    expect(touches(thread, { kind: 'terminal_changed', terminal: 't' })).toBe(false)
+  })
+
+  it('reads once more for an event that arrived during a read', async () => {
+    const runner = fakeLink()
+    const { transport } = pushing()
+    transport.connect(runner.link)
+    let release = () => {}
+    runner.state.gate = new Promise(resolve => (release = resolve))
+    transport.open(board, null, () => {})
+    runner.say({ kind: 'task_changed', workspace: 'w' })
+    runner.say({ kind: 'task_changed', workspace: 'w' })
+    expect(runner.reads).toHaveLength(1)
+    release()
+    await settle()
+    expect(runner.reads).toHaveLength(2)
+  })
+
+  it('follows a thread, from where its read left off', async () => {
+    const runner = fakeLink()
+    const { transport } = pushing()
+    transport.connect(runner.link)
+    const heard: Message[] = []
+    const close = transport.open(thread, null, message => heard.push(message))
+    await settle()
+    expect(runner.follows.map(f => f.after)).toEqual(['0'])
+    runner.follows[0].answer({ changes: {}, after: '0' })
+    await settle()
+    runner.follows[1].answer({ changes: { row: { put: [{ id: 'r', v: 1, thread: 't', ord: 1, kind: 'prose', text: 'hi' }] } }, after: '1' })
+    await settle()
+    expect(heard.map(m => m.type)).toEqual(['snapshot', 'delta'])
+    expect(runner.follows.map(f => f.after)).toEqual(['0', '0', '1'])
+    runner.follows[2].answer(null)
+    await settle()
+    expect(runner.reads).toEqual(['thread:t', 'thread:t'])
+    close()
+    runner.follows.at(-1)!.answer({ changes: {}, after: '2' })
+    await settle()
+    expect(runner.follows).toHaveLength(4)
+  })
+
+  it('resets every open topic when events were missed, and when a new connection replaces a lost one', async () => {
+    const first = fakeLink()
+    const { transport } = pushing()
+    const store = new Store()
+    const sync = new Sync(store, transport)
+    // Opened before there is a connection: read once there is one.
+    sync.want(board)
+    sync.want(needs)
+    transport.connect(first.link)
+    await settle()
+    expect(first.reads).toEqual(['board:w', 'needs'])
+    first.reads.length = 0
+    first.say({ kind: 'events_missed' })
+    await settle()
+    expect(first.reads.sort()).toEqual(['board:w', 'needs'])
+    first.reads.length = 0
+    first.say({ kind: 'lost' })
+    await expect(transport.write({ action: 'approve', need: 'n' })).rejects.toThrow('closed')
+    const second = fakeLink(() => [ticket('3')])
+    transport.connect(second.link)
+    await settle()
+    expect(second.reads.sort()).toEqual(['board:w', 'needs'])
+    expect([...store.read().server.ticket.byId.keys()]).toEqual(['3'])
+    // The replaced connection has nothing left to say.
+    first.say({ kind: 'needs_you_changed' })
+    await settle()
+    expect(first.reads).toEqual([])
+    expect(store.read().topics['board:w']?.status).toBe('live')
+    sync.dispose()
+  })
+
+  it('tries a failed read again, and not once the topic is closed', async () => {
+    const runner = fakeLink()
+    const { transport, waiting } = pushing()
+    transport.connect(runner.link)
+    runner.state.fail = 1
     const heard: Message[] = []
     const close = transport.open(board, null, message => heard.push(message))
     await settle()
-    tick!()
+    expect(heard).toEqual([])
+    expect(waiting).toHaveLength(1)
+    waiting.shift()!()
     await settle()
-    now = [ticket('1'), ticket('2', 'done', 2)]
-    tick!()
+    expect(heard.map(m => m.type)).toEqual(['snapshot'])
+    runner.state.fail = 1
+    runner.say({ kind: 'task_changed', workspace: 'w' })
     await settle()
-    expect(heard.map(m => m.type)).toEqual(['snapshot', 'delta'])
-    expect(heard[1]).toMatchObject({ from: '0', cursor: '1', changes: { ticket: { put: [{ id: '2', group: 'done' }] } } })
+    expect(waiting).toHaveLength(1)
     close()
-    expect(tick).toBeNull()
+    expect(waiting).toHaveLength(0)
+  })
+
+  it('waits longer each time a follow keeps failing, though its reads succeed', async () => {
+    const runner = fakeLink()
+    runner.link.follow = async () => { throw new Error('refused') }
+    const waits: number[] = []
+    let run = () => {}
+    const transport = new PushTransport({ after: (again, ms) => (waits.push(ms), (run = again), () => {}) })
+    transport.connect(runner.link)
+    transport.open(thread, null, () => {})
+    for (let i = 0; i < 3; i++) {
+      await settle()
+      run()
+    }
+    expect(waits).toEqual([1000, 2000, 4000])
   })
 
   it('diff says what was added, changed and removed, or nothing', () => {

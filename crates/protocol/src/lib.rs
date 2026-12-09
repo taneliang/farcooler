@@ -207,6 +207,14 @@ pub mod accepts {
     pub const WORKFLOW_PAGES: &str = "workflow_pages_v1";
 }
 
+/// `link.ping` (ov-1762): "does this link still answer?", answered by the
+/// connection itself with an empty result and never dispatched. The browser
+/// asks every three quiet seconds, so the answer is as small as one can be:
+/// no `message_id`, and nothing in the result. Behind `capability::LINK_PING`.
+pub mod link_ping {
+    pub const METHOD: &str = "link.ping";
+}
+
 /// `link.ending` (ov-1513): the one thing a client says as it gives up on a
 /// link, so the runner's log can say why a session ended. A runner on its own
 /// only ever sees the far end close.
@@ -271,6 +279,8 @@ pub mod workflow_cutover;
 /// runner do stacks", never "does it implement stack.set_parent".
 pub mod capability {
     pub const WORKFLOW_COMMANDS: &str = "workflow_commands";
+    /// `link.ping` (ov-1762): see `crate::link_ping`.
+    pub const LINK_PING: &str = "link_ping";
     /// Worktrees, repositories and roots. The floor: a daemon without this is
     /// not a daemon, and every build that has ever existed has it.
     ///
@@ -829,7 +839,7 @@ pub mod capability {
     /// hellos, which makes the list diffable in a log.
     pub const ALL: &[&str] =
         &[
-            WORKFLOW_COMMANDS, WORKTREES, TERMINALS, AGENT, CHANGES, STACK, LAYOUT, PASTE, THEMES,
+            WORKFLOW_COMMANDS, LINK_PING, WORKTREES, TERMINALS, AGENT, CHANGES, STACK, LAYOUT, PASTE, THEMES,
             ENROLLMENT, WATCHING, TERMINAL_STREAM, WORKTREE_ORDER, TASKS,
             LAUNCH_PROMPT, TERMINAL_TASK, WORKTREE_FORK_ONLY, WORKSTREAMS, ORCHESTRATOR_HANDOFF,
             NEEDS_YOU, WAKE_ON_ANSWER, STREAM_SIZE_MARKERS, TASK_NOTICES, REPORT, AGENT_USAGE,

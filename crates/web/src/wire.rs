@@ -93,15 +93,40 @@ struct WriterAccess {
     generations: HashMap<Uuid, u64>,
 }
 
+type EventListener = Rc<dyn Fn(&serde_json::Value)>;
+
+/// The page's subscription to the runner's events (ov-1762).
+#[derive(Default)]
+struct Feed {
+    listener: Option<EventListener>,
+    /// No more events will come: the stream ended or the link was given up on.
+    over: bool,
+}
+
+/// Hand `news` to whoever is subscribed, with nothing borrowed while it runs.
+fn tell(feed: &RefCell<Feed>, news: &serde_json::Value) {
+    let listener = feed.borrow().listener.clone();
+    if let Some(listener) = listener {
+        listener(news);
+    }
+}
+
+/// What a subscriber is told when no more events will come. Not an `Event`:
+/// the runner can't say it. The events themselves are `event_json`'s.
+fn lost_news() -> serde_json::Value {
+    serde_json::json!({ "kind": "lost" })
+}
+
 /// A connected runner: the client core's session over one SSH connection.
 pub struct Runner {
     pub(crate) session: Rc<Session>,
     writer_access: Rc<RefCell<WriterAccess>>,
+    feed: Rc<RefCell<Feed>>,
     /// What this connection has heard, when it is watched (`start_watched`).
     link: Option<Arc<Link>>,
     /// Dropped with the runner, which is what stops the watching task.
     _watching: Option<futures::channel::oneshot::Sender<()>>,
-    _writer_events: futures::channel::oneshot::Sender<()>,
+    _events: futures::channel::oneshot::Sender<()>,
 }
 
 impl Runner {
@@ -211,7 +236,7 @@ impl Runner {
                 move || {
                     let session = session.clone();
                     spawn(async move {
-                        let _ = session.probe().await;
+                        let _ = session.ping_within(farcooler_client::deadlines::PROBE).await;
                     });
                 }
             };
@@ -241,9 +266,15 @@ impl Runner {
         let (stop, stopped) = futures::channel::oneshot::channel();
         let control = session.clone();
         let access = writer_access.clone();
+        let feed = Rc::new(RefCell::new(Feed::default()));
+        let news = feed.clone();
+        let watched = link.clone();
         spawn(async move {
             let listen = async {
                 while let Ok(event) = control.next_control_event().await {
+                    if let Some(json) = farcooler_client::event_json::event_json(&event) {
+                        tell(&news, &json);
+                    }
                     let terminal = match event.payload {
                         Some(Payload::TerminalWriterChanged(changed)) => Uuid::from_slice(&changed.terminal_id).ok(),
                         // A runner predating Watch still tells a displaced writer.
@@ -258,9 +289,42 @@ impl Runner {
                     }
                 }
             };
-            futures::future::select(stopped, std::pin::pin!(listen)).await;
+            // A link given up on for silence never ends its reader, so the
+            // verdict ends the listening too.
+            let gone = async {
+                match &watched {
+                    Some(link) => link.lost().await,
+                    None => std::future::pending().await,
+                }
+            };
+            let (listen, gone) = (std::pin::pin!(listen), std::pin::pin!(gone));
+            let over = futures::future::select(listen, gone);
+            // A runner the page dropped (`stopped`) is not a loss.
+            if let futures::future::Either::Right(_) = futures::future::select(stopped, over).await {
+                news.borrow_mut().over = true;
+                tell(&news, &lost_news());
+            }
         });
-        Self { session, writer_access, link, _watching: watching, _writer_events: stop }
+        Self { session, writer_access, feed, link, _watching: watching, _events: stop }
+    }
+
+    /// Subscribe to what the runner says changed (ov-1762), or stop, with
+    /// `None`. One subscriber: a second replaces the first.
+    ///
+    /// The listener gets every `Event` this connection receives from now on,
+    /// as `event_json` writes it. The runner's own `events_missed` says some
+    /// were dropped. `{"kind": "lost"}` says no more will come, and is said at
+    /// once to a subscriber that arrives after the stream was lost. Events
+    /// from before the call are not kept: subscribe, then read.
+    pub fn subscribe(&self, listener: Option<EventListener>) {
+        let over = {
+            let mut feed = self.feed.borrow_mut();
+            feed.listener = listener;
+            feed.over
+        };
+        if over {
+            tell(&self.feed, &lost_news());
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the bindings call it
@@ -269,7 +333,7 @@ impl Runner {
     }
 
     /// Whether the connection answers, right now: the foreground probe
-    /// (`Session::probe`, ov-613), on the page's own allowance. Called when the
+    /// (`Session::ping_within`, ov-613), on the page's own allowance. Called when the
     /// tab comes back and when the browser says it is online.
     ///
     /// A closed connection ends the link at once. Silence ends it only after
@@ -294,7 +358,7 @@ impl Runner {
             if self.session.link_ended() {
                 return self.give_up(link_ending::SOCKET_CLOSE);
             }
-            match self.session.probe_within(farcooler_client::deadlines::WEB_PROBE).await {
+            match self.session.ping_within(farcooler_client::deadlines::WEB_PROBE).await {
                 Ok(()) => return true,
                 Err(SessionError::TimedOut { .. }) => {}
                 Err(e) if e.is_disconnect() => return self.give_up(link_ending::SOCKET_CLOSE),

@@ -1208,6 +1208,10 @@ jobs:
         with:
           name: web-canary-dist
           path: services/web/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-canary-wasm
+          path: ${{ runner.temp }}/wasm-canary
       - name: Provision the browsers
         timeout-minutes: 6
         run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
@@ -1243,6 +1247,17 @@ jobs:
           FARCOOLER_CHANNEL: canary
         run: |
           TMPDIR="$RUNNER_TEMP" node test/browser/local-workday.mjs \
+            --cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler" \
+            --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner"
+      # What an idle Board, Needs you and orchestrator receive from a real
+      # runner over the push transport (ov-1762), against budget.json. The
+      # binaries are the walks' above.
+      - name: Measure an idle page against a real runner
+        env:
+          FARCOOLER_CHANNEL: canary
+          WEB_WASM_DIR: ${{ runner.temp }}/wasm-canary
+        run: |
+          TMPDIR="$RUNNER_TEMP" node test/browser/idle-check.mjs \
             --cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler" \
             --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner"
       # `farcooler runner connect` (ov-1612): the CLI built above, against the

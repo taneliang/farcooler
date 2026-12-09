@@ -1263,6 +1263,20 @@ impl Session {
         self.probe_within(crate::deadlines::PROBE).await
     }
 
+    /// `probe_within` for a client that probes often (the page, every three
+    /// quiet seconds): `link.ping`, whose answer is empty, where
+    /// `daemon.version` sends the whole capability list each time (ov-1762).
+    /// A runner without `link_ping` is asked `daemon.version` as before.
+    pub async fn ping_within(&self, deadline: std::time::Duration) -> Result<(), SessionError> {
+        if !self.can(farcooler_protocol::capability::LINK_PING) {
+            return self.probe_within(deadline).await;
+        }
+        let request = farcooler_transport::request(farcooler_protocol::link_ping::METHOD);
+        let how = farcooler_transport::CallOptions { deadline: Some(deadline), ..crate::deadlines::for_probe() };
+        self.client.send(request, how)?.answer().await?;
+        Ok(())
+    }
+
     /// `probe`, with the caller's own allowance (the page's, `WEB_PROBE`).
     pub async fn probe_within(&self, deadline: std::time::Duration) -> Result<(), SessionError> {
         let request = farcooler_transport::request("daemon.version");

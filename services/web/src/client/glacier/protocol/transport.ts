@@ -1,7 +1,7 @@
 /// The one seam between the client and a runner (ARCHITECTURE.md,
-/// "Protocol and transport"). Today's wasm session (`WebRunner`) is wrapped
-/// in a `Transport` by `polling.ts` until the runner pushes (ov-1754's data
-/// plan); a test or the budget check plays one with `memory.ts`.
+/// "Protocol and transport"). The wasm session (`WebRunner`) is a `Transport`
+/// through `push.ts`, over its event stream; a test or the budget check plays
+/// one with `memory.ts`.
 ///
 /// Nothing above the sync layer imports this file: screens never call the
 /// runner, they read the store and call actions.

@@ -115,6 +115,13 @@ pub struct Seen {
     pub resized: Mutex<Option<(u32, u32)>>,
     /// `daemon.version` calls answered: the liveness probe (ov-772).
     pub probes: AtomicUsize,
+    /// Set, the runner advertises `link_ping` and answers it (ov-1762).
+    pub pings_offered: AtomicBool,
+    /// `link.ping` calls answered.
+    pub pings: AtomicUsize,
+    /// Events the runner pushes ahead of its next answer, on whatever channel
+    /// that answer goes out on.
+    pub pushing: Mutex<Vec<farcooler_protocol::v1::event::Payload>>,
     /// How many of the next probes the runner takes and never answers.
     pub swallow_probes: AtomicUsize,
     /// Every `link.ending` notice as `(cause, idle_ms)` (ov-1513).
@@ -342,7 +349,7 @@ async fn fake_daemon(channel: Channel<Msg>, seen: Arc<Seen>) {
                 }
                 envelope(wire_envelope::Body::ServerHello(ServerHello {
                 selected_protocol_version: farcooler_protocol::PROTOCOL_VERSION,
-                capabilities: vec![
+                capabilities: seen.pings_offered.load(Ordering::SeqCst).then(|| capability::LINK_PING.to_string()).into_iter().chain([
                     capability::TERMINAL_STREAM.to_string(),
                     capability::NEEDS_YOU.to_string(),
                     capability::TASKS.to_string(),
@@ -356,7 +363,7 @@ async fn fake_daemon(channel: Channel<Msg>, seen: Arc<Seen>) {
                     capability::AGENT_COMPOSE.to_string(),
                     capability::COMPOSE.to_string(),
                     capability::TERMINAL_INTERRUPT.to_string(),
-                ],
+                ]).collect(),
                 ..Default::default()
             }))
             }
@@ -436,6 +443,10 @@ async fn fake_daemon(channel: Channel<Msg>, seen: Arc<Seen>) {
                     ("link.opening", Some(request::Payload::LinkOpening(o))) => {
                         seen.openings.lock().await.push((o.why, o.after));
                         continue;
+                    }
+                    ("link.ping", _) => {
+                        seen.pings.fetch_add(1, Ordering::SeqCst);
+                        answer(&req, result::Value::Empty(Empty {}))
                     }
                     ("daemon.version", _) => {
                         seen.probes.fetch_add(1, Ordering::SeqCst);
@@ -526,6 +537,10 @@ async fn fake_daemon(channel: Channel<Msg>, seen: Arc<Seen>) {
             _ => continue,
         };
         if let Some(w) = write.as_ref() {
+            for payload in std::mem::take(&mut *seen.pushing.lock().await) {
+                let event = Event { payload: Some(payload), ..Default::default() };
+                w.data(&envelope(wire_envelope::Body::Event(event))[..]).await.unwrap();
+            }
             w.data(&out[..]).await.unwrap();
         }
     }

@@ -41,5 +41,5 @@ export function mountGlacier(host: HTMLElement, transport: Transport, options: S
 export { Board } from './screens/Board'
 export { Thread } from './screens/Thread'
 export { MemoryRunner } from './protocol/memory'
-export { PollingTransport } from './protocol/polling'
+export { PushTransport, type Delay, type PushLink, type TopicRead } from './protocol/push'
 export { parseRoute, routeUrl, type Route } from './route/route'
