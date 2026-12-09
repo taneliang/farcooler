@@ -87,6 +87,7 @@ READERS = {
     "scripts/daemon-layers.py": "daemon",
     "scripts/file-size-budget.py": "daemon",
     "scripts/fold-baselines.py": "daemon",
+    "scripts/gate_disk.py": "daemon",  # owned_directories/tests.rs runs admit_tmp from it.
     "scripts/heavy": "daemon",  # yielding/tests.rs runs it, and so what it imports.
     "scripts/heavy_lock.py": "daemon",
     "scripts/machine_limits.py": "daemon",

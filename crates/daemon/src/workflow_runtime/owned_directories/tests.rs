@@ -404,7 +404,8 @@ async fn a_landing_gates_tmp_check_passes_while_two_rust_builders_compile() {
             .env("CARGO_TARGET_DIR", &target).env("TMPDIR", &tmp).spawn().unwrap();
         (n, target, child)
     }).collect();
-    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
+    let gate_disk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/gate_disk.py");
+    let scripts = gate_disk.parent().unwrap().to_path_buf();
     let admit = |tmp: &Path| {
         let program = "import gate_disk, os, shutil, sys, collections\n\
             tmp = sys.argv[1]\n\
