@@ -40,10 +40,13 @@ export async function spaceOptions(page) {
 export async function pickSpace(page, label) {
   // The workspaces arrive with the runner's inventory: ask once the frame names one.
   await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.workspace)
+  // The palette lists the workspace you are in as current, and it can't be picked again.
+  const here = await page.locator('.g-switch-name').innerText().catch(() => '')
+  if (typeof label === 'string' ? here === label : label.test(here)) return
   await chordOpen(page)
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('option').first().waitFor()
-  const option = dialog.getByRole('option', { name: label, exact: typeof label === 'string' })
+  const option = typeof label === 'string' ? dialog.getByRole('option', { name: label, exact: true }) : dialog.getByRole('option').filter({ hasText: label })
   await option.click({ timeout: 5000 }).catch(async error => {
     throw new Error(`${error.message.split('\n')[0]}; the palette offers ${JSON.stringify(await dialog.getByRole('option').allInnerTexts())}`)
   })

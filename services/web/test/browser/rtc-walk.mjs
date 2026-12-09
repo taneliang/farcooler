@@ -63,6 +63,7 @@ import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
 
+import { pickSpace } from './frame-steps.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
 import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
@@ -201,13 +202,13 @@ const pathSays = (page, want) => waitFor(`the runner line to say "${want}"`, asy
 /// A terminal takes a keystroke the runner gets, and the agent's chat shows
 /// its reply and delivers a message.
 async function terminalAndChat(page, tag) {
-  await pickSpace(page, /^Main/)
+  await pickSpace(page, /Main · /)
   await page.locator('.terminal-choice').first().click()
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   await page.locator(`${LIVE} .xterm`).click()
   await page.keyboard.type(`term-${tag}`)
   await waitFor('the runner to get the keystrokes', () => sshd.typed().includes(`term-${tag}`))
-  await pickSpace(page, /^Billing/)
+  await pickSpace(page, /Billing · /)
   await page.locator('.terminal-choice', { hasText: 'billing agent' }).click()
   await page.waitForSelector(`${CHAT} .bubble`, { timeout: 30_000 })
   await page.fill(`${CHAT} .chat-input`, `chat-${tag}`)

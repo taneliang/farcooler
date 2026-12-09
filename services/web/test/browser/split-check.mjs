@@ -73,6 +73,7 @@ async function shot(page, stage, name) {
 /// orchestrator is the Home tab, the terminal is the page the history restores.
 async function show(page, stage) {
   if (!(await page.evaluate(() => innerWidth <= 680))) return
+  await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.viewport === 'phone')
   const home = stage === 'side-stage'
   const atHome = await page.locator('.g-page').isHidden()
   if (home && !atHome) await page.locator('.g-tabbar a').filter({ hasText: /^Home/ }).click()
