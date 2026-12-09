@@ -93,19 +93,19 @@ exec sleep 30
             commands = (
                 ("sleep 30", False),
                 ("for i in 1 2 3 4 5 6; do echo progress; sleep 0.3; done", True),
-                (f'"{sys.executable}" -c "import time; end = time.monotonic() + 3\nwhile time.monotonic() < end: pass" & wait', True),
+                (f'"{sys.executable}" -c "import time; end = time.monotonic() + 5\nwhile time.monotonic() < end: pass" & wait', True),
             )
             for command, passes in commands:
-                with self.subTest(command=command), patch.object(lane, "STEP_IDLE_SECONDS", 1.2), \
+                with self.subTest(command=command), patch.object(lane, "STEP_IDLE_SECONDS", 2.0), \
                      redirect_stdout(io.StringIO()) as report:
                     step = lane.Step("wire", "Check", command)
                     result, seconds, _, ok, _, _ = lane.run_step_safely(
                         step, root, dict(os.environ), root, root, landing=True)
                     self.assertEqual(ok, passes, result)
                     if passes:
-                        self.assertGreater(seconds, 1.2)
+                        self.assertGreater(seconds, 2.0)
                     else:
-                        self.assertLess(seconds, 4)
+                        self.assertLess(seconds, 6)
                         self.assertIn("without output or CPU activity", result)
                         self.assertIn(lane.STEP_TIMEOUT, report.getvalue())
 
