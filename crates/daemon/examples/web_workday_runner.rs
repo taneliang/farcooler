@@ -162,8 +162,9 @@ async fn marker(root: &Path, name: &str) {
 }
 
 /// Seed a workflow group, then change its stage when the browser is watching.
-async fn landing_fixture(service: &Service, root: &Path, workspace: Uuid) {
+async fn landing_fixture(service: &Service, watcher: &Watcher, root: &Path, workspace: Uuid) {
     marker(root, "open-landing").await;
+    let board = workspace;
     let workspace = workspace.to_string();
     let store = &service.store;
     let mut definition = Definition::coding();
@@ -207,12 +208,16 @@ async fn landing_fixture(service: &Service, root: &Path, workspace: Uuid) {
     item.since_ms = now;
     state.items.insert(id.into(), item);
     store.workflow_state_for_tests(&state).unwrap();
+    // The write skips the engine, which is what moves the plan's revision, so
+    // the open Plan tab is told (ov-1764).
+    watcher.announce_plan_changed(board, Actor::User);
 
     marker(root, "advance-landing").await;
     let item = state.items.get_mut(id).unwrap();
     item.stage = 1;
     item.since_ms = testing::now_millis();
     store.workflow_state_for_tests(&state).unwrap();
+    watcher.announce_plan_changed(board, Actor::User);
     std::future::pending::<()>().await;
 }
 
@@ -267,7 +272,7 @@ async fn main() {
 
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {},
-        _ = landing_fixture(&service, &root, workspace) => {},
+        _ = landing_fixture(&service, &watcher, &root, workspace) => {},
     }
     local_server.abort();
     let _ = service.tmux.kill_server().await;
