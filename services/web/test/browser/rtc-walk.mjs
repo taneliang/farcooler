@@ -207,7 +207,10 @@ async function terminalAndChat(page, tag) {
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   await page.locator(`${LIVE} .xterm`).click()
   await page.keyboard.type(`term-${tag}`)
-  await waitFor('the runner to get the keystrokes', () => sshd.typed().includes(`term-${tag}`))
+  await waitFor('the runner to get the keystrokes', () => sshd.typed().includes(`term-${tag}`)).catch(async error => {
+    const where = await page.evaluate(() => `${location.search}${location.hash} on ${document.querySelector('#page-title')?.textContent}; focus ${document.activeElement?.tagName}.${document.activeElement?.className}; typed so far`)
+    throw new Error(`${error.message} (${where} ${JSON.stringify(sshd.typed().slice(-40))})`)
+  })
   await pickSpace(page, /Billing · /)
   await page.locator('.terminal-choice', { hasText: 'billing agent' }).click()
   await page.waitForSelector(`${CHAT} .bubble`, { timeout: 30_000 })
