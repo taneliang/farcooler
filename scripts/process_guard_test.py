@@ -224,12 +224,19 @@ class ProcessGuardTests(unittest.TestCase):
         self.exercise_real_cargo_runner('nextest')
 
     def test_leak_description_names_command_and_parent(self):
-        child = subprocess.Popen(['sleep', '30'])
+        # Popen can return while the child is still in exec, when its command
+        # line reads as empty or as ours (ov-1741). An echo proves cat is running.
+        child = subprocess.Popen(['cat', '-'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         try:
-            self.assertEqual(process_guard.describe(child.pid), f'{child.pid}, parent {os.getpid()}: sleep 30')
+            child.stdin.write(b'.')
+            child.stdin.flush()
+            self.assertEqual(child.stdout.read(1), b'.')
+            self.assertEqual(process_guard.describe(child.pid), f'{child.pid}, parent {os.getpid()}: cat -')
         finally:
             child.kill()
             child.wait()
+            child.stdin.close()
+            child.stdout.close()
 
     def test_normal_result_and_environment_survive(self):
         with tempfile.TemporaryDirectory(prefix='fc-result-', dir='/tmp') as scratch:
