@@ -436,7 +436,7 @@ async fn a_landing_gates_tmp_check_passes_while_two_rust_builders_compile() {
         targets.push(binary);
     }
     assert_ne!(targets[0], targets[1]);
-    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "the builders left something in /tmp's stand-in");
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "the builders left something in /tmp's stand-in"); // tmp-exempt: only names /tmp in a message
     let _ = std::fs::remove_dir_all(&cache);
     let _ = BUILD_ENV;
 }
