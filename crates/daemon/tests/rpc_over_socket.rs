@@ -4789,7 +4789,6 @@ async fn a_ticket_with_five_hundred_notes_opens_on_a_page_and_pages_back() {
         }));
         client.call(note).await.expect("task.note");
     }
-    let mut events = h.watcher.subscribe();
 
     // Opening: the task and its newest page, not the whole record.
     let mut get = request("task.get");

@@ -2853,7 +2853,9 @@ enum TaskPart {
   // The status, and what is derived from it.
   TASK_PART_STATUS = 2;
   // The record: a note was appended. A move appends one too, so a status move
-  // names both.
+  // names both. A notes-only append also bumps `Task.updated_at`, so a client
+  // re-reading only the notes on `[notes]` should take `updated_at` from the
+  // task, or re-read STATUS/BRIEF too if it shows that timestamp.
   TASK_PART_NOTES = 3;
 }
 
