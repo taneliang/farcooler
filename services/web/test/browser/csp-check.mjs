@@ -1758,7 +1758,9 @@ try {
       await showPlan(page)
       await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Visual language'), null, { timeout: 30_000 })
       console.log('csp-check: the Plan tab showed the runner’s theme')
-      await page.click('#show-terminals')
+      // This runner has no orchestrator, so the pane takes over the page (first run) and covers the old footer's Terminals button: a person goes Back.
+      await page.goBack()
+      await page.waitForFunction(() => document.querySelector('.page')?.dataset.page === 'terminals', null, { timeout: 30_000 })
       await shoot(page, 'terminal')
 
       if (maxSessions < 10) {
