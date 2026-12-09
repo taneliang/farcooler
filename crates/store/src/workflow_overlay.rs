@@ -370,9 +370,23 @@ impl Store {
             .map(|(group, view)| self.landing_entry_of(workspace, group, view)))
     }
 
-    /// Every landing on `workspace`, for noticing which changed.
-    pub fn landing_entries_all(&self, workspace: Uuid) -> Result<Vec<LandingEntry>> {
-        Ok(self.landing_entries(workspace)?.into_iter().map(|(g, v)| self.landing_entry_of(workspace, g, v)).collect())
+    /// One pass over `workspace`'s landings for the watcher: the fingerprint of every landing, and
+    /// the entry of each whose fingerprint differs from `known`. A finished landing's entry is not
+    /// built when `skip_finished` (a board never told of before), since only moving ones are sent.
+    /// Fails as a whole, so the caller records nothing as told.
+    pub fn landing_changes(
+        &self, workspace: Uuid, known: &std::collections::HashMap<Uuid, u64>, skip_finished: bool,
+    ) -> Result<(Vec<(Uuid, u64)>, Vec<LandingEntry>)> {
+        let (mut prints, mut changed) = (Vec::new(), Vec::new());
+        for (group, view) in self.landing_entries(workspace)? {
+            let print = landing_fingerprint(&group, &view);
+            prints.push((view.landing.id, print));
+            if known.get(&view.landing.id) == Some(&print) { continue; }
+            let finished = matches!(view.landing.state, crate::landings::LandingState::Landed | crate::landings::LandingState::Dropped);
+            if skip_finished && finished { continue; }
+            changed.push(self.landing_entry_of(workspace, group, view));
+        }
+        Ok((prints, changed))
     }
 }
 
@@ -385,13 +399,6 @@ fn landing_fingerprint(group: &GroupLanding, view: &crate::plan_read::LandingVie
 }
 
 impl Store {
-    /// A fingerprint of each landing's content, steps and commits, without its version: what the
-    /// watcher compares to know which landings to announce, at no query per landing (ov-1765).
-    pub fn landing_fingerprints(&self, workspace: Uuid) -> Result<Vec<(Uuid, u64)>> {
-        Ok(self.landing_entries(workspace)?.into_iter()
-            .map(|(group, view)| (view.landing.id, landing_fingerprint(&group, &view))).collect())
-    }
-
     /// The version a landing carries now. It rises by at least one whenever the fingerprint
     /// differs from the one last read, so a change that moves no workflow event (a CI verdict, a
     /// ticket's title, an archived landing) still outranks the copy a client holds. A landing

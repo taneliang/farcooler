@@ -24,19 +24,18 @@ impl Watcher {
     /// before announces its landings that are still moving, since a page may hold an older copy of
     /// one from before this runner started; its finished ones are read when a page opens.
     pub(super) fn announce_landings_changed(&self, workspace: Uuid) {
-        let Ok(now) = self.service.store.landing_fingerprints(workspace) else { return };
-        let (changed, first) = {
+        // One pass over the landings, under the lock so two announces never tell the same change
+        // twice. A failed read records nothing, so the change is told on the next announce.
+        let changed = {
             let mut told = self.landings_told.lock().unwrap_or_else(|e| e.into_inner());
             let first = !told.contains_key(&workspace);
-            let known = told.entry(workspace).or_default();
-            let changed: Vec<Uuid> = now.iter().filter(|(id, print)| known.get(id) != Some(print)).map(|(id, _)| *id).collect();
-            *known = now.into_iter().collect();
-            (changed, first)
+            let empty = Default::default();
+            let known = told.get(&workspace).unwrap_or(&empty);
+            let Ok((prints, changed)) = self.service.store.landing_changes(workspace, known, first) else { return };
+            told.insert(workspace, prints.into_iter().collect());
+            changed
         };
-        for id in changed {
-            let Ok(Some(entry)) = self.service.store.landing_entry(workspace, id) else { continue };
-            let finished = matches!(entry.view.landing.state, farcooler_store::landings::LandingState::Landed | farcooler_store::landings::LandingState::Dropped);
-            if first && finished { continue; }
+        for entry in changed {
             let _ = self.events.send(Event {
                 event_id: bytes::Bytes::copy_from_slice(Uuid::now_v7().as_bytes()),
                 sequence: 0,

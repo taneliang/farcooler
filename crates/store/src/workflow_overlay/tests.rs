@@ -454,16 +454,30 @@ fn a_cursor_the_runner_did_not_give_is_refused() {
     assert!(store.landing_page(workspace, Some("yesterday"), 5, usize::MAX, &|_| 1).is_err());
 }
 
+fn prints(store: &Store, workspace: Uuid) -> Vec<(Uuid, u64)> {
+    store.landing_changes(workspace, &Default::default(), false).unwrap().0
+}
+
+/// Only landings that differ from what was told are built, and finished ones not at all on a first pass.
+#[test]
+fn landing_changes_builds_only_what_differs() {
+    let (store, workspace, _) = board_with_groups(2);
+    let (all, built) = store.landing_changes(workspace, &Default::default(), false).unwrap();
+    assert_eq!(built.len(), all.len());
+    let known = all.iter().cloned().collect();
+    assert!(store.landing_changes(workspace, &known, false).unwrap().1.is_empty());
+}
+
 #[test]
 fn a_landing_that_moves_changes_its_fingerprint_and_nothing_else_does() {
     let (store, workspace, _) = board_with_groups(2);
-    let before = store.landing_fingerprints(workspace).unwrap();
-    assert_eq!(before, store.landing_fingerprints(workspace).unwrap());
+    let before = prints(&store, workspace);
+    assert_eq!(before, prints(&store, workspace));
     let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
     state.items.get_mut("group-000").unwrap().stage = 3;
     store.conn().execute("UPDATE workflow_states SET state = ?2 WHERE workspace = ?1",
         params![workspace.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
-    let after = store.landing_fingerprints(workspace).unwrap();
+    let after = prints(&store, workspace);
     let moved: Vec<_> = before.iter().zip(&after).filter(|(a, b)| a != b).collect();
     assert_eq!(moved.len(), 1, "only the landing that moved");
 }
@@ -473,7 +487,7 @@ fn a_landing_that_moves_changes_its_fingerprint_and_nothing_else_does() {
 #[test]
 fn a_landing_changed_without_a_workflow_event_still_rises_in_version() {
     let (store, workspace, tasks) = board_with_groups(1);
-    let read = || store.landing_entries_all(workspace).unwrap().remove(0);
+    let read = || store.landing_changes(workspace, &Default::default(), false).unwrap().1.remove(0);
     let first = read();
     assert_eq!(read().version, first.version, "unchanged keeps its version");
     let n = store.conn().execute("UPDATE tasks SET title = 'A new title' WHERE id = ?1", params![tasks[0].id.as_bytes().as_slice()]).unwrap();
