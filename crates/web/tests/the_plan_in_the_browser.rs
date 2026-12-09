@@ -65,7 +65,7 @@ async fn the_browser_reads_the_board_the_runner_holds() {
             let boards = runner.workspaces().await.expect("workspace.list");
             assert_eq!(boards[0]["id"], WORKSPACE.to_string());
             assert_eq!(boards[0]["is_main"], true);
-            let plan = runner.plan(WORKSPACE).await.expect("plan.get");
+            let plan = runner.plan(WORKSPACE, None).await.expect("plan.get");
             assert_eq!(plan["themes"][0]["name"], "Visual language");
             assert_eq!(plan["themes"][0]["next"], "Frosted window plane");
             assert_eq!(plan["themes"][0]["id"], THEME.to_string());
@@ -80,7 +80,7 @@ async fn an_edited_next_line_reaches_the_runner_as_a_persons_and_is_read_back() 
             let (runner, seen) = connected().await;
             runner.set_theme_next(THEME, "Glass sidebar").await.expect("the runner takes it");
             assert_eq!(*seen.nexts.lock().await, vec![(THEME.as_bytes().to_vec(), Some("Glass sidebar".to_string()), "user".to_string())]);
-            assert_eq!(runner.plan(WORKSPACE).await.unwrap()["themes"][0]["next"], "Glass sidebar");
+            assert_eq!(runner.plan(WORKSPACE, None).await.unwrap()["themes"][0]["next"], "Glass sidebar");
         })
         .await;
 }
@@ -112,7 +112,7 @@ async fn an_edit_the_runner_refuses_comes_back_as_its_refusal() {
             let refused = runner.set_theme_next(THEME, "Mine").await.expect_err("refused");
             assert_eq!(refused.word(), "refused");
             assert_eq!(refused.refusal(), Some(("not-yours", "not_yours")));
-            assert_eq!(runner.plan(WORKSPACE).await.unwrap()["themes"][0]["next"], "Frosted window plane");
+            assert_eq!(runner.plan(WORKSPACE, None).await.unwrap()["themes"][0]["next"], "Frosted window plane");
             assert_eq!(runner.keep_ruling(RULING).await.unwrap_err().refusal(), Some(("not-yours", "not_yours")));
             assert_eq!(runner.keep_all_rulings(WORKSPACE).await.unwrap_err().refusal(), Some(("not-yours", "not_yours")));
         })

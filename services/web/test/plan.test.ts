@@ -10,7 +10,7 @@ import plan from '../../../test/fixtures/plan.json'
 import { planRefusal } from '../src/client/copy'
 import {
   openRulings,
-  PLAN_POLL_MS,
+  PLAN_FALLBACK_MS,
   PlanBoard,
   type PlanBoardView,
   type PlanDeps,
@@ -149,7 +149,8 @@ describe('reading and editing', () => {
   // ov-775 acceptance 2, Mac to browser: a poll shows a change made elsewhere,
   // and polls come inside the two seconds.
   it('shows a change made on another device on the next read, which comes within two seconds', async () => {
-    expect(PLAN_POLL_MS).toBeLessThanOrEqual(1500)
+    // ov-1764: the plan is no longer read on a short clock; the runner's word moves it.
+    expect(PLAN_FALLBACK_MS).toBeGreaterThanOrEqual(10_000)
     const { board, state, last } = runner()
     await board.refresh()
     state.plan.themes[0].next = 'Set on the Mac'
@@ -226,5 +227,78 @@ describe('reading and editing', () => {
     expect(second.last().state).toBe('ready')
     expect(second.last().plan).not.toBeNull()
     expect(second.last().banner).toContain('may be behind')
+  })
+})
+
+// ov-1764: a plan read with a revision is asked about, not read again.
+describe('reading what changed', () => {
+  function revised() {
+    const held: any = JSON.parse(JSON.stringify(plan))
+    held.revision = 100
+    const asks: (number | undefined)[] = []
+    const state = { answer: null as any, views: [] as PlanBoardView[] }
+    const board = new PlanBoard({
+      runner: 'studio',
+      workspaces: async () => JSON.stringify([{ id: WS, name: 'Main', is_main: true }]),
+      plan: async (_ws, since) => {
+        asks.push(since)
+        return JSON.stringify(since === undefined ? held : state.answer)
+      },
+      setNext: async () => {},
+      keep: async () => {},
+      keepAll: async () => 0,
+      show: v => void state.views.push(v),
+    })
+    return { board, held, asks, state }
+  }
+
+  it('asks since the revision it holds, and draws nothing when nothing moved', async () => {
+    const { board, asks, state } = revised()
+    await board.refresh()
+    const drawn = state.views.length
+    state.answer = { now_ms: 1, revision: 100, since: { reread: false, themes: false, line: false, slots: false } }
+    await board.refresh()
+    await board.refresh()
+    expect(asks).toEqual([undefined, 100, 100])
+    expect(state.views.length).toBe(drawn)
+  })
+
+  it('replaces only the parts that moved', async () => {
+    const { board, held, asks, state } = revised()
+    await board.refresh()
+    const themes = JSON.parse(JSON.stringify(held.themes))
+    themes[0].next = 'Set on the Mac'
+    state.answer = {
+      now_ms: 2, revision: 105, themes, unthemed_open: 3, lines: held.lines, cards: held.cards,
+      board_counts: held.board_counts, landed_not_closed: [], off_the_line: [], agents: [],
+      since: { reread: false, themes: true, line: false, slots: false },
+    }
+    await board.refresh()
+    const shown = state.views[state.views.length - 1]
+    expect(shown.plan?.themes[0].next).toBe('Set on the Mac')
+    expect(shown.plan?.agents.length).toBe(held.agents.length)
+    expect(shown.plan?.rulings.length).toBe(held.rulings.length)
+    state.answer = { now_ms: 3, revision: 105, since: { reread: false, themes: false, line: false, slots: false } }
+    await board.refresh()
+    expect(asks).toEqual([undefined, 100, 105])
+  })
+
+  it('reads the whole plan again when told to', async () => {
+    const { board, asks, state } = revised()
+    await board.refresh()
+    state.answer = { now_ms: 2, revision: 900, since: { reread: true, themes: false, line: false, slots: false } }
+    await board.refresh()
+    expect(asks).toEqual([undefined, 100, undefined])
+  })
+
+  it('reads once more when news comes during a read', async () => {
+    const { board, asks, state } = revised()
+    await board.refresh()
+    state.answer = { now_ms: 1, revision: 100, since: { reread: false, themes: false, line: false, slots: false } }
+    const first = board.refresh()
+    board.changed()
+    await first
+    await new Promise(r => setTimeout(r, 0))
+    expect(asks).toEqual([undefined, 100, 100])
   })
 })

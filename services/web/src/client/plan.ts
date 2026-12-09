@@ -205,10 +205,43 @@ export function rulingStateTitle(r: Ruling): string {
 
 // MARK: The board
 
-/// How often the plan is read while the tab is in front. The runner pushes
-/// nothing a browser listens to yet, so this is what shows an edit made on the
-/// Mac inside two seconds.
-export const PLAN_POLL_MS = 1500
+/// How often the plan is asked about while the tab is in front, as a
+/// fallback for an event that never came (ov-1764). The plan is read when it
+/// opens and again on the runner's `plan_changed` and `task_changed`; this asks
+/// `plan.get since=<revision>`, which an unchanged board answers in about 20
+/// bytes, so a board nothing happens on costs almost nothing.
+export const PLAN_FALLBACK_MS = 15_000
+
+/// Parts of the plan a `since` answer replaces, by flag (ov-1764). `lines`,
+/// `cards`, `board_counts` and the two flags derived from them come with
+/// themes or the line; the agents with their spend come with slots.
+const PARTS: ReadonlyArray<[flag: string, fields: readonly string[]]> = [
+  ['themes', ['themes', 'unthemed_open']],
+  ['line', ['lines']],
+  ['slots', ['agents', 'agents_spend']],
+]
+const WITH_CARDS = ['lines', 'cards', 'board_counts', 'landed_not_closed', 'off_the_line']
+
+/// What a `plan.get since=` answer does to the plan held: nothing (`same`),
+/// replace the parts that moved (`merged`), or a whole read (`reread`).
+/// An answer without `since` is a whole plan, from a runner that doesn't
+/// know the ask.
+export function applySince(held: any, answer: any): { kind: 'same' | 'merged' | 'whole' | 'reread'; raw: any } {
+  const since = answer?.since
+  if (!since || typeof since !== 'object') return { kind: 'whole', raw: answer }
+  if (since.reread) return { kind: 'reread', raw: held }
+  const next = { ...held, revision: answer.revision ?? held.revision }
+  let moved = false
+  for (const [flag, fields] of PARTS) {
+    if (since[flag] !== true) continue
+    moved = true
+    for (const f of fields) next[f] = answer[f]
+  }
+  if (since.themes === true || since.line === true) for (const f of WITH_CARDS) next[f] = answer[f]
+  if (!moved) return { kind: 'same', raw: held }
+  next.now_ms = answer.now_ms ?? held.now_ms
+  return { kind: 'merged', raw: next }
+}
 
 /// The runner's workspaces, as the page needs them.
 export interface Workspace {
@@ -227,6 +260,11 @@ export function parseWorkspaces(json: string): Workspace[] {
   return list(raw)
     .filter(w => w && typeof w.id === 'string')
     .map(w => ({ id: w.id, name: text(w.name) || 'Main', isMain: w.is_main === true }))
+}
+
+/// The revision a plan was read at, or null from a runner that doesn't say.
+function revisionOf(raw: any): number | null {
+  return typeof raw?.revision === 'number' ? raw.revision : null
 }
 
 /// What the screen is showing.
@@ -261,7 +299,8 @@ export interface PlanDeps {
   /// The workspace to read first (the page's picker), else the main one.
   workspace?: string | null
   workspaces(): Promise<string>
-  plan(workspace: string): Promise<string>
+  /// With `since`, the revision held: what moved after it (ov-1764).
+  plan(workspace: string, since?: number): Promise<string>
   setNext(theme: string, next: string): Promise<void>
   keep(ruling: string): Promise<void>
   keepAll(workspace: string): Promise<number>
@@ -279,6 +318,8 @@ export class PlanBoard {
   private readonly busy = new Set<string>()
   private readonly notices = new Map<string, string>()
   private reading: Promise<void> | null = null
+  /// News arrived while a read was out, which may have missed it.
+  private again = false
   private dead = false
   private generation = 0
 
@@ -293,10 +334,23 @@ export class PlanBoard {
     if (this.dead) return Promise.resolve()
     if (this.reading) return this.reading
     const reading = this.read(this.generation).finally(() => {
-      if (this.reading === reading) this.reading = null
+      if (this.reading !== reading) return
+      this.reading = null
+      if (this.again) {
+        this.again = false
+        void this.refresh()
+      }
     })
     this.reading = reading
     return reading
+  }
+
+  /// The runner says the plan may have moved: read what changed, now, or
+  /// once more when a read is out that may not have seen it.
+  changed(): void {
+    if (this.dead) return
+    if (this.reading) this.again = true
+    else void this.refresh()
   }
 
   private async read(generation: number): Promise<void> {
@@ -314,12 +368,29 @@ export class PlanBoard {
         this.banner = ''
       } else {
         this.workspace = chosen.id
-        const text = await this.deps.plan(chosen.id)
+        const held = this.raw ? revisionOf(this.raw) : null
+        let text = await this.deps.plan(chosen.id, held ?? undefined)
         if (!current()) return
+        let answer = JSON.parse(text)
+        if (held !== null) {
+          const applied = applySince(this.raw, answer)
+          if (applied.kind === 'same' && this.state === 'ready' && !this.banner) return
+          if (applied.kind === 'merged') {
+            answer = applied.raw
+            text = JSON.stringify(answer)
+          } else if (applied.kind === 'reread') {
+            text = await this.deps.plan(chosen.id)
+            if (!current()) return
+            answer = JSON.parse(text)
+          } else if (applied.kind === 'same') {
+            answer = applied.raw
+            text = JSON.stringify(answer)
+          }
+        }
         const plan = parsePlan(text)
         if (!plan) throw new Error('protocol')
         this.plan = plan
-        this.raw = JSON.parse(text)
+        this.raw = answer
         this.state = 'ready'
         this.banner = ''
         for (const id of [...this.notices.keys()]) if (id !== 'all' && !this.knows(id)) this.notices.delete(id)
@@ -341,6 +412,11 @@ export class PlanBoard {
 
   private knows(id: string): boolean {
     return !!this.plan && (this.plan.themes.some(t => t.id === id) || this.plan.rulings.some(r => r.id === id))
+  }
+
+  /// The board being shown, once known.
+  workspaceId(): string | null {
+    return this.workspace
   }
 
   /// Pick another board.

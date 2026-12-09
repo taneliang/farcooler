@@ -127,6 +127,25 @@ async fn main() {
     let plan = session.plan(ws).await;
     probe.record("plan.get (Plan poll, every 1.5 s)", at, serde_json::json!({ "ok": plan.is_ok() }));
 
+    // ov-1764: Plan now reads once, then asks `since` the revision it holds,
+    // on the runner's `plan_changed` and every `PLAN_FALLBACK_MS` otherwise.
+    // An idle board answers about 20 bytes, so a minute of an open Plan is
+    // (60 000 / PLAN_FALLBACK_MS) of these: it must stay under 2 KB.
+    if let Ok(plan) = &plan
+        && let Some(held) = plan.revision
+    {
+        const PLAN_FALLBACK_MS: u64 = 15_000;
+        let asks = 60_000 / PLAN_FALLBACK_MS;
+        let at = probe.start();
+        for _ in 0..asks {
+            let answer = session.plan_since(ws, held).await.expect("plan.get since");
+            assert!(answer.since.is_some_and(|s| !s.reread), "the board moved while it was measured");
+        }
+        let (up, down) = (probe.meter.up.load(Ordering::Relaxed) - at.0, probe.meter.down.load(Ordering::Relaxed) - at.1);
+        probe.record("plan.get since (Plan open, a minute idle)", at,
+            serde_json::json!({ "asks": asks, "bytes_a_minute": up + down, "budget": 2048, "within": up + down < 2048 }));
+    }
+
     if let Some(first) = board["tasks"].as_array().and_then(|t| t.iter().find(|t| t["status"] == "in_progress")) {
         let id = Uuid::parse_str(first["id"].as_str().unwrap()).unwrap();
         let at = probe.start();

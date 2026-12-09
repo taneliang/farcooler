@@ -1,8 +1,8 @@
 /// The plan tab's glue (ov-775, ov-875): a board over the connected runner,
-/// drawn into the page and read again while the tab is in front. app.ts calls
+/// drawn into the page and read again when the runner says it moved (ov-1764). app.ts calls
 /// this and nothing else of the plan.
 
-import { type CardRef, type Plan, PLAN_POLL_MS, PlanBoard, type PlanBoardView } from './plan'
+import { type CardRef, type Plan, PLAN_FALLBACK_MS, PlanBoard, type PlanBoardView } from './plan'
 import type { CountKind, NeedsItem } from './plan-column'
 import { type PlanPresenter, type PlanViewModel, presentPlan } from './plan-present'
 import { renderPlan } from './plan-view'
@@ -33,6 +33,9 @@ export interface PlanActions {
   openOrder(workspace: string, label: string): void
 }
 
+/// Events in a burst, folded into one read.
+const EVENT_FOLD_MS = 250
+
 /// `current` is the connection as it is now, or null when there is none.
 export function startPlanTab(
   root: HTMLElement,
@@ -56,7 +59,7 @@ export function startPlanTab(
     runner,
     workspace,
     workspaces: () => live().workspaces(),
-    plan: workspace => live().plan(workspace),
+    plan: (workspace, since) => live().plan(workspace, since),
     setNext: (theme, next) => live().setThemeNext(theme, next),
     keep: ruling => live().keepRuling(ruling),
     keepAll: workspace => live().keepAllRulings(workspace),
@@ -90,14 +93,57 @@ export function startPlanTab(
     },
   })
   let timer = 0
+  let hush = 0
+  let heard: WebRunner | null = null
+  /// The board is read again on the runner's word that it moved: its plan
+  /// (`plan_changed`), or a task on it (`task_changed`: a move bumps the
+  /// revision without a plan write). Events in a burst are one read.
+  const hear = (json: string) => {
+    let event: { kind?: string; workspace?: string | null; fromWorkspace?: string | null }
+    try {
+      event = JSON.parse(json)
+    } catch {
+      return
+    }
+    const mine = board.workspaceId()
+    const ofMine = !event.workspace || !mine || event.workspace === mine || event.fromWorkspace === mine
+    const news =
+      event.kind === 'lost' || event.kind === 'events_missed' ||
+      ((event.kind === 'plan_changed' || event.kind === 'task_changed') && ofMine)
+    if (!news || hush) return
+    hush = window.setTimeout(() => {
+      hush = 0
+      board.changed()
+    }, EVENT_FOLD_MS)
+  }
+  /// Listen on the connection as it is now: a reconnect makes a new one.
+  const listen = () => {
+    const runner = current()
+    if (!runner || runner === heard) return
+    heard = runner
+    runner.subscribe(hear)
+  }
+  const stopListening = () => {
+    clearTimeout(hush)
+    hush = 0
+    heard?.subscribe(undefined)
+    heard = null
+  }
   return {
     show(front) {
       clearInterval(timer)
-      if (!front) return
+      if (!front) {
+        stopListening()
+        return
+      }
+      listen()
       void board.refresh()
+      // Only a fallback, and it asks what changed, not for the plan.
       timer = window.setInterval(() => {
-        if (document.visibilityState === 'visible') void board.refresh()
-      }, PLAN_POLL_MS)
+        if (document.visibilityState !== 'visible') return
+        listen()
+        void board.refresh()
+      }, PLAN_FALLBACK_MS)
     },
     choose(id) {
       board.choose(id)
@@ -114,6 +160,7 @@ export function startPlanTab(
     },
     stop() {
       clearInterval(timer)
+      stopListening()
       board.stop()
     },
   }

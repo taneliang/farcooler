@@ -1728,9 +1728,17 @@ async fn dispatch(
         // `plan_json` shapes it, `{theme}`, `{task}` or `{landing}` a record. Refused on a
         // runner without `board_plan`, so a phone's Plan view says the runner
         // can't answer rather than waiting.
-        "plan.get" => {
-            Ok(session.plan_with_workflow(id("workspace")?).await?)
-        }
+        // `since` (ov-1764) is the revision the caller holds (`revision` of a
+        // plan it read, or of a `plan_changed`): the answer is then the parts
+        // that moved, named by `since`, or `since.reread`. Without it, the
+        // whole plan, which carries `revision`.
+        "plan.get" => match args.get("since").filter(|v| !v.is_null()) {
+            None => Ok(session.plan_with_workflow(id("workspace")?).await?),
+            Some(held) => {
+                let held = held.as_u64().ok_or_else(|| SessionError::Protocol("since must be a revision".into()))?;
+                Ok(session.plan_with_workflow_since(id("workspace")?, held).await?)
+            }
+        },
         "plan.events" => {
             use farcooler_protocol::v1::plan_events_request::Subject;
             let bytes = |id: uuid::Uuid| bytes::Bytes::copy_from_slice(id.as_bytes());

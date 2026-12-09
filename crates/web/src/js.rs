@@ -682,9 +682,11 @@ impl WebRunner {
     }
 
     /// A workspace's plan, as JSON in the phones' shape (`plan_json`).
-    pub async fn plan(&self, workspace: String) -> Result<String, JsValue> {
+    /// `since` is the revision the page holds (`revision` of a plan it read
+    /// or of a `plan_changed`), for what moved after it (ov-1764).
+    pub async fn plan(&self, workspace: String, since: Option<f64>) -> Result<String, JsValue> {
         let id = Uuid::parse_str(&workspace).map_err(|e| failure("protocol", &e.to_string()))?;
-        Ok(self.0.plan(id).await.map_err(web_failure)?.to_string())
+        Ok(self.0.plan(id, since.map(|held| held as u64)).await.map_err(web_failure)?.to_string())
     }
 
     #[wasm_bindgen(js_name = boardOrder)]

@@ -23,6 +23,33 @@ impl Session {
         }
     }
 
+    /// What changed on a board's plan after `held`, the revision a client
+    /// holds (`plan.get since_revision`, ov-1764): the parts that moved with
+    /// `since` naming them, nothing when none did (about 20 bytes), or
+    /// `since.reread` when the client must read the whole plan again. One
+    /// round trip, never paged.
+    pub async fn plan_since(&self, workspace: Uuid, held: u64) -> Result<farcooler_protocol::v1::Plan, SessionError> {
+        require(self.capabilities(), farcooler_protocol::capability::BOARD_PLAN, "plan.get")?;
+        let payload = request::Payload::PlanGet(farcooler_protocol::v1::PlanGetRequest {
+            workspace_id: bytes::Bytes::copy_from_slice(workspace.as_bytes()),
+            since_revision: Some(held),
+            ..Default::default()
+        });
+        match self.value("plan.get", None, Some(payload)).await? {
+            result::Value::Plan(plan) => Ok(plan),
+            other => Err(wrong("plan", &other)),
+        }
+    }
+
+    /// `plan_since` in the apps' shape (`plan_json`, with `revision` and
+    /// `since`). A runner that doesn't know `since_revision` answers the whole
+    /// plan, which has no `since`: the caller takes it as one. The workflow
+    /// state is read only on a whole read; a partial answer leaves the
+    /// caller's.
+    pub async fn plan_with_workflow_since(&self, workspace: Uuid, held: u64) -> Result<serde_json::Value, SessionError> {
+        Ok(crate::plan_json::plan_json(&self.plan_since(workspace, held).await?))
+    }
+
     /// The apps' Plan read delegates enrichment to the same shared reader the CLI uses,
     /// so Mac, phone and wasm receive the authenticated engine presentation.
     pub async fn plan_with_workflow(&self, workspace: Uuid) -> Result<serde_json::Value, SessionError> {

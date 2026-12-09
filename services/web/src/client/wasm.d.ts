@@ -158,7 +158,9 @@ declare module 'fc-web' {
     /// Answer a decision with the option's text, on its task.
     answerDecision(task: string, body: string): Promise<void>
     /// The plan (plan.ts): `plan_json`, the shape `farcooler plan --json` prints.
-    plan(workspace: string): Promise<string>
+    /// With `since` (a revision the page holds), what moved after it
+    /// (`since` in the answer names the parts, or says to read again).
+    plan(workspace: string, since?: number): Promise<string>
     boardOrder(workspace: string): Promise<string | undefined>
     boardOrderLabel(): string | undefined
     reorderTask(task: string, anchor: string, after: boolean): Promise<void>
@@ -195,6 +197,10 @@ declare module 'fc-web' {
     /// over, and `onLost` is called.
     check(): Promise<boolean>
     readonly lost: boolean
+    /// `listener(json)` for each event the runner sends (crates/client's
+    /// `event_json`), and `{"kind":"lost"}` when no more will come. One
+    /// listener: a second replaces the first; `undefined` stops it.
+    subscribe(listener?: ((json: string) => void) | null): void
     free(): void
   }
   export class WebPane {

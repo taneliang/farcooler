@@ -515,8 +515,13 @@ impl Runner {
     }
 
     /// A workspace's plan, in the phones' shape (`plan_json`).
-    pub async fn plan(&self, workspace: Uuid) -> Result<serde_json::Value, WebError> {
-        Ok(self.session.plan_with_workflow(workspace).await?)
+    /// With `since`, the revision the page holds (ov-1764): what moved after
+    /// it, or `since.reread`, instead of the whole plan.
+    pub async fn plan(&self, workspace: Uuid, since: Option<u64>) -> Result<serde_json::Value, WebError> {
+        Ok(match since {
+            Some(held) => self.session.plan_with_workflow_since(workspace, held).await?,
+            None => self.session.plan_with_workflow(workspace).await?,
+        })
     }
 
     pub async fn board_order(&self, workspace: Uuid) -> Result<Option<serde_json::Value>, WebError> {

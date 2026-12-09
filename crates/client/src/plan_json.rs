@@ -652,6 +652,12 @@ pub fn plan_json(plan: &pb::Plan) -> Value {
         "agents_spend": plan.agents_spend.as_ref().map(spend_json),
     });
     if let Some(count) = plan.unthemed_open { out["unthemed_open"] = json!(count); }
+    // ov-1764: the revision a client holds to ask `plan.get since=` from, and
+    // on an answer to such an ask, which parts it carries.
+    if let Some(revision) = plan.revision { out["revision"] = json!(revision); }
+    if let Some(since) = &plan.since {
+        out["since"] = json!({ "reread": since.reread, "themes": since.themes, "line": since.line, "slots": since.slots });
+    }
     if plan.overview_truncated {
         out["overview_truncated"] = json!(true);
     }

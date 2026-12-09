@@ -50,10 +50,10 @@ fn only_parts(plan: pb::Plan, parts: Parts) -> pb::Plan {
         out.themes = plan.themes;
         out.unthemed_open = plan.unthemed_open;
     }
-    if line {
-        out.lines = plan.lines;
-    }
+    // The cards the client flags (landed, off the line) are read against the
+    // line, so whichever of the two moved, both come.
     if themes || line {
+        out.lines = plan.lines;
         out.cards = plan.cards;
         out.board_counts = plan.board_counts;
     }
