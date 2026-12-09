@@ -138,6 +138,8 @@
   ],
   "engine": [
    "effect_runner",
+   "engine_auto_mode",
+   "engine_auto_mode_tests",
    "engine_moves",
    "engine_steering",
    "engine_stuck",

@@ -1,4 +1,5 @@
-use super::*;
+use super::{read, unknown_dialog, Dialog};
+use crate::engine_question::{DOWN, UP};
 
 /// Not a capture: the dialog as the ticket words it (ov-1769), in the layout of claude's other menus.
 pub(crate) const DIALOG: &str = "\
