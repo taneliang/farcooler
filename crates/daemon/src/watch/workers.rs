@@ -31,6 +31,7 @@ use farcooler_store::workers::{EndReason, LinkedBy, TaskWorker, WorkerRecord};
 use uuid::Uuid;
 
 use super::Watcher;
+use super::plan_revision::Parts;
 
 /// How long after a subagent ended it's still followed, so that a message
 /// that wakes it again is seen.
@@ -137,7 +138,11 @@ impl Watcher {
                     let doing = doing.map(|(verb, object)| {
                         farcooler_core::feed::Phrase::action(&verb, &object).as_str().to_string()
                     });
-                    seen_workers.note(&agent_id, at_ms, doing, model);
+                    if seen_workers.note(&agent_id, at_ms, doing, model)
+                        && let Some((_, workspace)) = rows.iter().find(|(w, _)| w.agent_id == agent_id)
+                    {
+                        self.announce_plan_parts(*workspace, Actor::Runner, Parts::SLOTS);
+                    }
                     if let Some(at) = at_ms {
                         self.resume_if_later(&agent_id, at);
                     }
@@ -150,10 +155,11 @@ impl Watcher {
                 }
             }
         }
-        crate::usage::record_subagents(
+        let boards = crate::usage::record_subagents(
             &self.service.store,
             followed.spend.into_iter().map(|(_, turn)| turn).collect(),
         );
+        self.announce_spend(boards);
     }
 
     /// A subagent stopped: end it where it's open.

@@ -5110,7 +5110,7 @@ message Plan {
   // A paged read can carry a chunk of an oversized row instead of complete rows.
   PlanRowChunk row_chunk = 25;
   // The plan's revision when it was read (ov-1764). Absent from a runner
-  // before it, and from a detail or overview page.
+  // before it. Detail and overview pages carry it too.
   optional uint64 revision = 26;
   // Set only on an answer to `since_revision`.
   optional PlanSince since = 27;

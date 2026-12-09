@@ -57,14 +57,18 @@ fn now_ms() -> i64 {
 
 /// A terminal agent's turns, as its session log told them. `harness` is the
 /// log's format (`claude`, `codex`), which is what the log can vouch for.
-pub(crate) fn record_log(store: &Store, terminal: Uuid, harness: &str, turns: Vec<LoggedTurn>) {
+///
+/// Returns the boards whose plan carries what was written (ov-1764).
+pub(crate) fn record_log(store: &Store, terminal: Uuid, harness: &str, turns: Vec<LoggedTurn>) -> Vec<Uuid> {
     if turns.is_empty() {
-        return;
+        return Vec::new();
     }
-    record_placed(store, place(store, terminal), harness, turns);
+    record_placed(store, place(store, terminal), harness, turns)
 }
 
-fn record_placed(store: &Store, p: Place, harness: &str, turns: Vec<LoggedTurn>) {
+fn record_placed(store: &Store, p: Place, harness: &str, turns: Vec<LoggedTurn>) -> Vec<Uuid> {
+    let board = p.workspace.or_else(|| p.task.and_then(|t| store.get_task(t).ok()).map(|t| t.workspace_id));
+    let mut written = false;
     for t in turns {
         let models = t
             .models
@@ -97,8 +101,9 @@ fn record_placed(store: &Store, p: Place, harness: &str, turns: Vec<LoggedTurn>)
             models,
             kind: if t.subagent { TurnKind::Subagent } else { TurnKind::Turn },
         };
-        write(store, &turn);
+        written |= write(store, &turn);
     }
+    board.filter(|_| written).into_iter().collect()
 }
 
 /// The task a subagent's `claude-log:agent:<agentId>` key is recorded on.
@@ -110,22 +115,32 @@ fn subagent_task(store: &Store, key: &str) -> Option<Uuid> {
 /// Subagent runs the worker follower read (`watch::workers`), on their own
 /// and not through any pane's log: each is filed to the task it's recorded
 /// on, and to the pane its orchestrator runs in when that's known.
-pub(crate) fn record_subagents(store: &Store, turns: Vec<LoggedTurn>) {
+pub(crate) fn record_subagents(store: &Store, turns: Vec<LoggedTurn>) -> Vec<Uuid> {
+    let mut boards = Vec::new();
     for t in turns {
         let Some(agent) = t.key.strip_prefix("claude-log:agent:") else { continue };
         let Some(worker) = store.workers_of_agent("claude", agent).ok().and_then(|w| w.into_iter().next()) else {
             continue;
         };
         let p = worker.orchestrator_terminal.map_or_else(Place::default, |pane| place(store, pane));
-        record_placed(store, p, "claude", vec![t]);
+        for board in record_placed(store, p, "claude", vec![t]) {
+            if !boards.contains(&board) {
+                boards.push(board);
+            }
+        }
     }
+    boards
 }
 
-fn write(store: &Store, turn: &NewTurn) {
-    if let Err(error) = store.record_turn(turn) {
-        // Spend is bookkeeping: a failed write costs a report a row, and is
-        // never a reason to disturb the agent that did the work.
-        tracing::warn!(key = %turn.key, %error, "could not record an agent turn's usage");
+fn write(store: &Store, turn: &NewTurn) -> bool {
+    match store.record_turn(turn) {
+        Ok(new) => new,
+        Err(error) => {
+            // Spend is bookkeeping: a failed write costs a report a row, and is
+            // never a reason to disturb the agent that did the work.
+            tracing::warn!(key = %turn.key, %error, "could not record an agent turn's usage");
+            false
+        }
     }
 }
 

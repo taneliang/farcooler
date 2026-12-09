@@ -189,6 +189,23 @@ impl Watcher {
         self.schedule_count_notice();
     }
 
+    /// An agent on `terminal`'s board moved: its live state or its doing-now
+    /// line. The plan's slots carry both.
+    pub(crate) fn announce_slots_moved(&self, terminal: Uuid) {
+        let board = self.service.store.get_terminal(terminal).ok().and_then(|t| t.workspace_id);
+        if let Some(board) = board {
+            self.announce_plan_parts(board, Actor::Runner, Parts::SLOTS);
+        }
+    }
+
+    /// Turns were recorded against `boards`: the themes' spend and the agents'
+    /// spend moved.
+    pub(crate) fn announce_spend(&self, boards: Vec<Uuid>) {
+        for board in boards {
+            self.announce_plan_parts(board, Actor::Runner, Parts::THEMES.or(Parts::SLOTS));
+        }
+    }
+
     fn send_plan_changed(&self, board: Uuid) {
         flush(&self.events, &self.plan_revisions, board);
     }
@@ -263,5 +280,55 @@ mod tests {
             r.note(b, "a", Parts::LINE, t);
         }
         assert_eq!(r.since(b, held), Since::Reread);
+    }
+
+    fn turn(key: &str) -> farcooler_core::session_log::usage::LoggedTurn {
+        farcooler_core::session_log::usage::LoggedTurn {
+            key: key.into(),
+            started_at_ms: Some(1),
+            ended_at_ms: Some(2),
+            active_ms: None,
+            models: vec![(Some("claude-opus-5".into()), farcooler_core::usage::TokenCounts { input: 10, ..Default::default() })],
+            state: farcooler_core::session_log::usage::UsageState::Reported,
+            subagent: false,
+            description: None,
+        }
+    }
+
+    /// An agent's live state and what a recorded turn costs both move the
+    /// revision, and `since` names the parts the plan carries them in
+    /// (ov-1764): without this a client that waits for `plan_changed` and then
+    /// reads `since` is told nothing moved while a slot's state is stale.
+    #[tokio::test]
+    async fn an_agents_activity_and_a_recorded_turn_move_the_revision() {
+        use farcooler_agent_core::event::{AgentEvent, Role};
+        let (_dir, svc, repo) = crate::test_support::fixture().await;
+        crate::reconcile::repository(&svc, repo).await.unwrap();
+        let worktree = svc.store.list_worktrees_for_repository(repo).unwrap().remove(0);
+        let board = svc.store.ensure_main_workspace(repo).unwrap().id;
+        let pane = svc.create_terminal(worktree.id, "Agent", "claude").await.expect("a pane").id;
+        svc.store.set_terminal_workspace(pane, board).unwrap();
+        let watcher = Watcher::new(svc.clone());
+        let revisions = &watcher.plan_revisions;
+        let held = revisions.current(board);
+
+        let said = AgentEvent::Message { role: Role::Agent, text: "On it".into(), parent: None };
+        svc.agents().record(pane, vec![said.clone()], &|_, _| {});
+        assert_eq!(revisions.since(board, held), Since::Parts(Parts::SLOTS), "the agent went to work");
+        let held = revisions.current(board);
+        svc.agents().record(pane, vec![said], &|_, _| {});
+        assert_eq!(revisions.since(board, held), Since::Same, "no change of state, no write");
+
+        let spent = crate::usage::record_log(&svc.store, pane, "claude", vec![turn("claude-log:t1")]);
+        assert_eq!(spent, vec![board]);
+        watcher.announce_spend(spent);
+        assert_eq!(revisions.since(board, held), Since::Parts(Parts::THEMES.or(Parts::SLOTS)));
+        let held = revisions.current(board);
+        let again = crate::usage::record_log(&svc.store, pane, "claude", vec![turn("claude-log:t1")]);
+        assert!(again.is_empty(), "a turn read twice is not new spend");
+        assert_eq!(revisions.since(board, held), Since::Same);
+
+        watcher.announce_slots_moved(pane);
+        assert_eq!(revisions.since(board, held), Since::Parts(Parts::SLOTS), "a doing-now line moved");
     }
 }

@@ -53,18 +53,24 @@ impl WorkerSeen {
     /// Fold in what new lines of its transcript said. Only ever moves the
     /// time forward, and keeps what it was doing when the new lines named
     /// nothing.
-    pub fn note(&self, agent: &str, at_ms: Option<i64>, doing: Option<String>, model: Option<String>) {
+    ///
+    /// True when what it is doing or its model changed: what a plan shows.
+    pub fn note(&self, agent: &str, at_ms: Option<i64>, doing: Option<String>, model: Option<String>) -> bool {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let seen = inner.seen.entry(agent.to_string()).or_default();
         if let Some(at) = at_ms {
             seen.last_activity_at = seen.last_activity_at.max(at);
         }
+        let mut moved = false;
         if let Some(doing) = doing {
+            moved |= seen.doing != doing;
             seen.doing = doing;
         }
         if let Some(model) = model {
+            moved |= seen.model != model;
             seen.model = model;
         }
+        moved
     }
 
     pub fn get(&self, agent: &str) -> Option<SeenWorker> {

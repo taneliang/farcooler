@@ -2761,6 +2761,13 @@ impl Watcher {
                 watcher.announce_needs_you();
             }
         });
+        // A hook moved an agent's live state: the plan's slots show it (ov-1764).
+        let weak = Arc::downgrade(&watcher);
+        watcher.service.agents().on_activity_moved(move |terminal| {
+            if let Some(watcher) = weak.upgrade() {
+                watcher.announce_slots_moved(terminal);
+            }
+        });
         crate::claude_login_renewal::listen_for_auth_failures(&watcher.service, &watcher);
         // An engine build stuck on a question, or no longer (ov-1077).
         crate::engine_stuck::listen(&watcher);
@@ -4626,7 +4633,8 @@ impl Watcher {
         let Ok((mut log, steps)) = log else { return (LogReading::default(), Vec::new()) };
         let spent = log.usage.take();
         if let Some(harness) = log.usage_harness.filter(|_| !spent.is_empty()) {
-            crate::usage::record_log(&self.service.store, id, harness, spent);
+            let boards = crate::usage::record_log(&self.service.store, id, harness, spent);
+            self.announce_spend(boards);
         }
         // A copy rather than a move: the pane goes on holding the question
         // until its own log says otherwise, and this call is a reading of that
@@ -5285,6 +5293,11 @@ impl Watcher {
             if activity_moved.is_some() {
                 self.announce_needs_you();
                 self.turn_moved(id);
+            }
+            // The plan's agent rows carry the live state and the doing-now
+            // line (ov-1764).
+            if activity_moved.is_some() || signals_moved {
+                self.announce_slots_moved(id);
             }
 
             // Worth telling the owner about, and only on the transition.

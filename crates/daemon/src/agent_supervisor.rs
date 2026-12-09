@@ -72,6 +72,8 @@ type AsksMoved = Arc<dyn Fn() + Send + Sync>;
 
 /// What `AgentSupervisor::on_auth_failed` installs.
 type AuthFailed = Arc<dyn Fn(Uuid) + Send + Sync>;
+/// What `AgentSupervisor::on_activity_moved` installs.
+type ActivityMoved = Arc<dyn Fn(Uuid) + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub struct AgentSupervisor {
@@ -92,6 +94,9 @@ pub struct AgentSupervisor {
     /// failure (ov-587): the watcher maps its pane to a login. `None` until
     /// a watcher installs it.
     auth_failed: Arc<Mutex<Option<AuthFailed>>>,
+    /// Told the terminal whenever a hook moves its agent's live activity
+    /// (ov-1764): the plan's slots carry it.
+    activity_moved: Arc<Mutex<Option<ActivityMoved>>>,
 }
 
 impl AgentSupervisor {
@@ -155,6 +160,14 @@ impl AgentSupervisor {
         }
     }
 
+    /// Call `f` with the terminal whenever hook events change its agent's live
+    /// activity. One listener; a second replaces the first.
+    pub fn on_activity_moved(&self, f: impl Fn(Uuid) + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.activity_moved.lock() {
+            *slot = Some(Arc::new(f));
+        }
+    }
+
     /// The ask `terminal` is waiting on, if any: the last `Permission` in its
     /// transcript with no later `Resolved` of the same id and no turn ending
     /// or session starting after it, as (id, options, when it arrived).
@@ -211,8 +224,10 @@ impl AgentSupervisor {
     where
         F: Fn(Uuid, Vec<Sequenced>),
     {
+        let mut activity_moved = false;
         if let Ok(mut sessions) = self.sessions.lock() {
             let entry = sessions.entry(terminal).or_default();
+            let before = entry.activity;
             for event in &events {
                 entry.activity = fold_activity(entry.activity, event);
                 match event {
@@ -231,6 +246,10 @@ impl AgentSupervisor {
                     _ => {}
                 }
             }
+            activity_moved = entry.activity != before;
+        }
+        if activity_moved && let Some(tell) = self.activity_moved.lock().ok().and_then(|slot| slot.clone()) {
+            tell(terminal);
         }
 
         let authentication_failed = events
