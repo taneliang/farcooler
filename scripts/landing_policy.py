@@ -887,7 +887,7 @@ def beside_target(repo, name):
     return str((Path(repo) / base) / name)
 
 
-# The web job's two builds in the gate's target, widened to the archive's package
+# The web job's builds in the gate's target, widened to the archive's package
 # selection. Cargo resolves features over the packages selected, so `-p` alone
 # built the daemon's dependency tree a second time (ov-1744). Only --lib and one
 # --example are built: neither writes the binaries the running tests spawn.
@@ -895,6 +895,9 @@ WEB_ARCHIVE_BUILDS = (
     ("-p farcooler-daemon --lib ov1486_a_board", "--workspace --lib ov1486_a_board"),
     ("-p farcooler-client --example work_view_bin", "--workspace --example work_view_bin"),
 )
+# The third is a hook inside `npm test` (services/web/package.json, pretest:needs),
+# which takes its package selection from this variable.
+WEB_PLAN_VIEW_SELECT = "FARCOOLER_PLAN_VIEW_SELECT"
 WEB_WASM_CHECK = "cargo check --locked -p farcooler-client "
 WEB_FIXTURE = "ov1486_a_board"
 
@@ -911,6 +914,8 @@ def web_shares_archive_build(steps, profile):
             run = run.replace(narrow, wide)
         if run != step.run or run.startswith(WEB_WASM_CHECK):
             step.run, step.env = run, {**step.env, **profile}
+        elif run.strip() == "npm test":
+            step.env = {**step.env, **profile, WEB_PLAN_VIEW_SELECT: "--workspace"}
 
 
 def lints_follow_the_builds(plans, chosen):

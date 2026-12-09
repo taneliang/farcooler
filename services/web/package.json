@@ -7,7 +7,7 @@
     "dev": "wrangler dev",
     "lint:tokens": "node scripts/token-lint.mjs --self-test && node scripts/token-lint.mjs",
     "test": "node scripts/run-tests.mjs",
-    "pretest:needs": "cargo build --manifest-path ../../Cargo.toml -p farcooler-client --example plan_view_bin",
+    "pretest:needs": "cargo build --manifest-path ../../Cargo.toml ${FARCOOLER_PLAN_VIEW_SELECT:--p farcooler-client} --example plan_view_bin",
     "test:needs": "vitest run --config vitest.needs.config.ts",
     "test:workflow": "node scripts/workflow-test.mjs",
     "pretest:engine": "cd ../.. && FARCOOLER_ENGINE_FIXTURE=\"$PWD/services/web/engine-fixture.json\" cargo test -p farcooler-daemon --lib ov1486_a_board -j 6",
