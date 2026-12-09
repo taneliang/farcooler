@@ -22,9 +22,9 @@ export function Spinner() {
 }
 
 export type Status = 'todo' | 'run' | 'ask' | 'done' | 'fail'
-export const STATUS_WORDS: Record<Status, string> = {
+export const STATUS_WORDS: Readonly<Record<Status, string>> = Object.freeze({
   todo: 'Up next', run: 'Building', ask: 'Needs you', done: 'Landed', fail: 'Failed',
-}
+})
 
 /// The one place a row says its state, by shape first and color second: a
 /// ring, a ring filling like a clock, a ring with a centre, a tick, a cross.

@@ -110,18 +110,21 @@ export function Tooltip({ name, keys, children, open }: {
 export type Notice = { title: string; kind?: 'info' | 'error' | 'loading'; action?: { label: string; run: () => void } }
 
 /// A toast is only for what isn't already on screen. One at a time; an error
-/// stays until dismissed and carries its fix.
-export const toasts = BaseToast.createToastManager()
-
-export function notify({ title, kind = 'info', action }: Notice): string {
-  return toasts.add({
+/// stays until dismissed and carries its fix. The app's root makes the one
+/// notifier and hands it to `Toasts`; this module holds no state (ov-1754).
+export function createNotifier() {
+  const manager = BaseToast.createToastManager()
+  const notify = ({ title, kind = 'info', action }: Notice): string => manager.add({
     title,
     type: kind,
     timeout: kind === 'info' ? undefined : 0,
     priority: kind === 'error' ? 'high' : 'low',
     actionProps: action ? { children: action.label, onClick: action.run } : undefined,
   })
+  return { manager, notify }
 }
+
+export type Notifier = ReturnType<typeof createNotifier>
 
 function ToastList() {
   const { toasts: shown } = BaseToast.useToastManager()
@@ -137,8 +140,8 @@ function ToastList() {
 }
 
 /// Mount once, near the root.
-export function Toasts() {
-  return <BaseToast.Provider toastManager={toasts} limit={1}>
+export function Toasts({ notifier }: { notifier: Notifier }) {
+  return <BaseToast.Provider toastManager={notifier.manager} limit={1}>
     <BaseToast.Portal>
       <BaseToast.Viewport className="ui-toasts">
         <ToastList />

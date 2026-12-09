@@ -79,10 +79,10 @@ function Legacy({ view, state, className }: { view: LegacyView; state: ShellStat
 
 const TABS: ShellTab[] = ['terminals', 'needs', 'board', 'plan']
 const TOOLS: ShellTool[] = ['orchestrator', 'engine', 'workflow', 'commands']
-const ICONS: Record<ShellTab | ShellTool, IconName> = {
+const ICONS: Readonly<Record<ShellTab | ShellTool, IconName>> = Object.freeze({
   terminals: 'square-terminal', needs: 'inbox', board: 'kanban', plan: 'route',
   orchestrator: 'message-square', engine: 'gauge', workflow: 'workflow', commands: 'command',
-}
+})
 
 /// A page's heading. Needs You's nav label carries its count; the heading
 /// doesn't.

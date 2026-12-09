@@ -5,6 +5,6 @@
 export { Button, IconButton, type ButtonVariant } from './button'
 export { Field, Select, type SelectItem } from './field'
 export { ListRow, SidebarItem, Tabs, type TabItem } from './list'
-export { Dialog, Menu, notify, toasts, Toasts, Tooltip, TOOLTIP_DELAY_MS, type MenuEntry, type Notice } from './overlay'
+export { createNotifier, Dialog, Menu, Toasts, Tooltip, TOOLTIP_DELAY_MS, type MenuEntry, type Notice, type Notifier } from './overlay'
 export { CommandPalette, matching, type PaletteCommand } from './palette'
 export { EmptyState, Icon, Skeleton, Spinner, StatusGlyph, STATUS_WORDS, type IconName, type Status } from './states'

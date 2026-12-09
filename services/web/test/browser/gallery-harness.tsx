@@ -10,7 +10,7 @@ import { useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import {
-  Button, CommandPalette, Dialog, EmptyState, Field, IconButton, ListRow, Menu, notify, Select, SidebarItem, Skeleton,
+  Button, CommandPalette, Dialog, EmptyState, Field, IconButton, ListRow, createNotifier, Menu, Select, SidebarItem, Skeleton,
   StatusGlyph, Tabs, Toasts, Tooltip, type MenuEntry, type PaletteCommand, type Status,
 } from '../../src/client/ui'
 
@@ -18,6 +18,7 @@ const STATES = ['rest', 'hover', 'focus', 'active', 'disabled', 'loading'] as co
 type State = (typeof STATES)[number]
 const props = (state: State) => ({ disabled: state === 'disabled', loading: state === 'loading' })
 const NONE = () => {}
+const NOTIFIER = createNotifier()
 
 /// One component's row: the same specimen in each state. `part` names the
 /// element the state is on, for the check.
@@ -127,8 +128,8 @@ function Gallery() {
 
     <Section id="toast" title="Toast" note="Only for what isn't on screen. One at a time; errors stay and carry their fix.">
       <div className="g-line">
-        <Button id="toast-error" onClick={() => notify({ title: 'Lost the runner. Reconnecting…', kind: 'error', action: { label: 'Retry now', run: () => setRan('retry') } })}>Show an error</Button>
-        <Button id="toast-loading" onClick={() => notify({ title: 'Reconnecting to studio…', kind: 'loading' })}>Show a loading toast</Button>
+        <Button id="toast-error" onClick={() => NOTIFIER.notify({ title: 'Lost the runner. Reconnecting…', kind: 'error', action: { label: 'Retry now', run: () => setRan('retry') } })}>Show an error</Button>
+        <Button id="toast-loading" onClick={() => NOTIFIER.notify({ title: 'Reconnecting to studio…', kind: 'loading' })}>Show a loading toast</Button>
       </div>
     </Section>
 
@@ -177,7 +178,7 @@ function Gallery() {
     </Section>
 
     <p className="g-ran" role="status">{ran && `Ran: ${ran}`}</p>
-    <Toasts />
+    <Toasts notifier={NOTIFIER} />
   </main>
 }
 
