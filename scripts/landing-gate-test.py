@@ -79,7 +79,9 @@ exec sleep 30
                  redirect_stdout(io.StringIO()) as report:
                 result, seconds, _, ok, _, output = lane.run_step_safely(step, root, env, root, root, landing=True)
             self.assertFalse(ok)
-            self.assertLess(seconds, 4)
+            # Two un-killed `sleep 30`s would take 60s; 15s leaves a loaded gate host
+            # room for two 0.25s timeouts plus process start and kill.
+            self.assertLess(seconds, 15)
             self.assertEqual((root / "attempts").read_text().splitlines(), ["attempt", "attempt"])
             self.assertFalse((root / "checked-baseline").exists())
             self.assertIn("retrying once", output)
