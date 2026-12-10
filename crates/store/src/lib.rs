@@ -84,6 +84,7 @@ pub mod engine_cutover;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod workspaces;
+mod vanished_worktree;
 
 pub use models::{
     AcceptanceItem, Actor, ClaimSource, IdempotencyRecord, NoteHit, NoteKind, Repository, RepositoryRoot,
