@@ -144,3 +144,7 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 .runner-sheet .runner-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .sheet-account { margin-top: var(--sp-3); }
 .g-page > .page > .bare-foot { flex: none; display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-4); }
+
+/* Needs you is Glacier's screen (ov-1755): the old page stays mounted after it, holding the terminals' DOM, unshown. */
+.g-page > .g-needs { flex: 1; height: auto; }
+.g-page > .g-needs ~ .page { display: none; }

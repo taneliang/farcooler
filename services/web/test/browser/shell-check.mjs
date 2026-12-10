@@ -248,8 +248,18 @@ await test('before a workspace there is only the page', async page => {
 // held hidden behind Needs you.
 await test('before a workspace, a URL naming Needs you still shows the status screen', async page => {
   assert.equal(await page.locator('.g-page #status').isVisible(), true, 'the status screen is hidden')
-  assert.equal(await page.locator('.g-legacy-held').count(), 0)
+  assert.equal(await page.locator('.g-needs').count(), 0)
 }, { query: '?screen=status&view=needs' })
+
+await test('on Needs you the old page is held unshown, and Needs you has the page', async page => {
+  await page.getByRole('link', { name: /^Needs you/ }).first().click()
+  await page.waitForSelector('.g-page > .g-needs')
+  assert.equal(await page.locator('.g-page #board').isVisible(), false, 'the old Board shows behind Needs you')
+  assert.equal(await page.locator('.g-page .page-head').isVisible(), false, 'the old page head shows over Needs you')
+  assert.equal(await page.locator('.g-page > .page #board').count(), 1, 'the old page was taken down')
+  const needs = await page.locator('.g-needs').boundingBox()
+  assert.ok(needs.height > 300, `Needs you is ${JSON.stringify(needs)}`)
+})
 
 await test('a page the frame has no screen for (a terminal) shows on a phone, and Home still reaches the orchestrator', async page => {
   assert.equal(await page.locator('.g-page').isVisible(), true, 'the old page is hidden behind the orchestrator')

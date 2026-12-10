@@ -969,7 +969,8 @@ async function everyRunner(page) {
   await page.reload()
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await atWork(page, { timeout: 120_000 })
+  // The reload was on Needs you, which holds the old work page hidden behind it: connected is the work page attached, not visible.
+  await atWork(page, { state: 'attached', timeout: 120_000 })
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelector('.g-needs-runner')?.textContent?.includes('build-box'), null, { timeout: 60_000 })
   // Studio's own list is read over its own connection, and may land after the note.
@@ -1004,8 +1005,9 @@ async function workspaceWalk(page) {
   const billing = ['billing agent', 'billing shell']
 
   // Main is showing: its twelve shells, and nothing of Billing's.
-  await waitForOptions(page, options => options.includes('Billing · Studio (2)'))
-  if (!same(await picker(), ['Main · Studio (1)', 'Billing · Studio (2)', 'Sandbox · Studio'])) failures.push(`the picker says ${JSON.stringify(await picker())}`)
+  // The picker names each workspace and counts nothing: what waits is counted on Needs you, across them all (ov-1755).
+  await waitForOptions(page, options => options.includes('Billing · Studio'))
+  if (!same(await picker(), ['Main · Studio', 'Billing · Studio', 'Sandbox · Studio'])) failures.push(`the picker says ${JSON.stringify(await picker())}`)
   const main = await titles()
   if (main.length !== 12 || main.some(t => /billing/.test(t))) failures.push(`Main lists ${JSON.stringify(main)}`)
 
@@ -1023,7 +1025,7 @@ async function workspaceWalk(page) {
   await page.locator('#start-work[open]').getByRole('button', { name: 'New Worktree' }).waitFor()
   await page.click('#work-done')
 
-  await pickSpace(page, 'Main · Studio (1)')
+  await pickSpace(page, 'Main · Studio')
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
   if (!same(await rows(), everything)) failures.push(`Needs You lists ${JSON.stringify(await rows())} on Main`)
@@ -1038,7 +1040,7 @@ async function workspaceWalk(page) {
   await shoot(page, 'workspace-main')
 
   // Billing: its own terminals, Needs You and plan.
-  await pickSpace(page, 'Billing · Studio (2)')
+  await pickSpace(page, 'Billing · Studio')
   await page.waitForFunction(() => document.querySelector('#plan')?.textContent?.includes('PDF export'), null, { timeout: 30_000 })
   const plan = await page.textContent('#plan')
   if (plan.includes('Visual language') || !plan.includes('Invoice export') || (await page.$('.plan-board'))) failures.push(`Billing's plan reads ${JSON.stringify(plan.slice(0, 200))}`)

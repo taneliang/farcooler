@@ -225,10 +225,10 @@ function FramePage({ route, store, phone, board, nav, needs }: {
   const own = working && screen === 'needs' && new URL(location.href).searchParams.get('view') === 'needs'
   const page = <LegacyPage store={store} screen={glacierBoard} onSettings={() => openSheet('settings')} />
   return <>
-    {own ? <>
-      {needs}
-      <div className="g-legacy-held" hidden>{page}</div>
-    </> : page}
+    {/* The old page keeps its place whatever the screen, so it is never remounted: Needs you hides it (shell.css),
+        holding the terminals' DOM for when you go back. */}
+    {own ? needs : null}
+    {page}
     {body && createPortal(<RunnerSheet store={store} close={close} />, body)}
   </>
 }
