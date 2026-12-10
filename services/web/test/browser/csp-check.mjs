@@ -1156,7 +1156,9 @@ async function workstationWalk(page) {
 
   await showPlan(page)
   await page.locator('#plan .plan-ticket').waitFor()
-  await page.locator('.g-sidebar .g-agent[data-kind="orchestrator"]').or(page.locator('.g-sidebar .g-agent', { hasText: 'billing agent' })).first().click()
+  // The orchestrator into its pane, as the old footer's Orchestrator did: the palette's now (ov-1778). Billing's agent
+  // holds the seat; opening its row would put it in the page as a terminal, a history entry of its own.
+  await runCommand(page, 'Orchestrator')
   await side.getByRole('button', { name: 'Chat', exact: true }).click()
   if (measureFile) {
     measured.chatTyping = await typing(page, draft, 'the quick brown fox jumps over the lazy dog 0123456789')

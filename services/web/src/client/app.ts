@@ -414,7 +414,9 @@ function showTab(tab: Tab): void {
 /// none (`frame.ts`) is left to the page the history restored.
 function followFrame(screen: string, ticket: string | null): void {
   if (!navigation) return
-  const space = chosenSpace
+  // The workspace the frame's URL names: on Back or Forward across a workspace switch the frame moves before the
+  // page has picked that workspace, and the one still picked would overwrite the entry (ov-1778).
+  const space = new URL(location.href).searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return void shell.handlers.tool('engine')
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
   else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined }, false, true)
