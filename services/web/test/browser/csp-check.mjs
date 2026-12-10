@@ -40,9 +40,10 @@
 //   does in production: a WebRTC data channel, signaled through a stub relay,
 //   to a runner end that splices it to that sshd (rtc-stub.mjs, ov-1536);
 // - one runner with several workspaces (ov-871, ov-1445): a picker scopes the terminals,
-//   Needs You and the plan to one workspace at a time and remembers the pick;
-//   a card opens its detail from a Needs You item and from a plan card, where a
-//   decision is answered and a note is added; an agent's pane switches between
+//   and the plan to one workspace at a time and remembers the pick, while
+//   Needs you lists every workspace's items; Enter on a Needs you item opens
+//   its ticket, a plan card opens its detail, where a note is added, and a
+//   decision is answered on Needs you; an agent's pane switches between
 //   its conversation and its terminal; images attached, pasted and dropped
 //   reach the agent as one compose, and one past the limit is refused;
 // - on an authenticator with PRF (ov-779): a sealed copy reaches the relay;
@@ -922,12 +923,18 @@ async function everyRunner(page) {
   await page.click('#status-action')
   await atWork(page, { timeout: 120_000 })
   await showNeeds(page)
-  const rows = () => page.$$eval('#needs .need', rows => rows.map(r => ({ text: r.textContent, runner: r.querySelector('.need-runner')?.textContent ?? '' })))
-  const deferred = page.locator('.need-runner-note').filter({ hasText: 'build-box' })
+  // Glacier's Needs you (ov-1755): a row's data-need is the item's id, after
+  // its runner's id and a bar when the runner is behind the one in front, and
+  // a runner Needs you can't list is a .g-needs-runner note.
+  const named = { '': 'studio', r2: 'build-box' }
+  const rows = () => page.$$eval('.g-needs .g-need', rows => rows.map(r => ({
+    text: r.querySelector('.g-title')?.textContent ?? '', from: r.dataset.need.includes('|') ? r.dataset.need.split('|')[0] : '',
+  }))).then(list => list.map(({ text, from }) => ({ text, runner: named[from] ?? from })))
+  const deferred = page.locator('.g-needs-runner').filter({ hasText: 'build-box' })
   const connectOther = deferred.getByRole('button', { name: 'Connect', exact: true })
-  const secondCard = page.locator('#needs .need').nth(1)
+  const secondCard = page.locator('.g-needs .g-need').nth(1)
   await connectOther.waitFor({ timeout: 60_000 })
-  const deferredText = await deferred.evaluate(note => note.firstChild?.textContent)
+  const deferredText = await deferred.evaluate(note => note.firstElementChild?.textContent)
   if (deferredText !== 'build-box is not connected yet. Select Connect, then touch your passkey when your browser asks.') {
     failures.push(`the deferred runner notice says ${JSON.stringify(deferredText)}`)
   }
@@ -937,16 +944,20 @@ async function everyRunner(page) {
   const both = await rows()
   const names = both.map(r => r.runner).sort()
   if (JSON.stringify(names) !== JSON.stringify(['build-box', 'studio'])) failures.push(`the rows name ${JSON.stringify(names)}, not both runners`)
-  for (const r of both) if (!r.text.includes(`Run the tests on ${r.runner}?`)) failures.push(`the ${r.runner} row says ${JSON.stringify(r.text)}`)
+  for (const r of both) if (r.text !== `Run the tests on ${r.runner}?`) failures.push(`the ${r.runner} row says ${JSON.stringify(r.text)}`)
+  // The list splits by runner, so build-box's ask sits under its group's head.
+  const heads = await page.locator('.g-needs .g-need-head').allInnerTexts()
+  if (!heads.some(h => h.startsWith('On other runners'))) failures.push(`the list's heads are ${JSON.stringify(heads)}`)
   if (touches - before !== 2) failures.push(`connecting to two runners cost ${touches - before} touches, not 2`)
   if ((await needsCount(page)) !== 2) failures.push(`the Needs you counts ${await needsCount(page)}`)
   await shoot(page, 'every-runner')
   console.log('csp-check: Needs You listed both runners’ asks, each row naming its runner, at one touch each')
 
   // An answer reaches the runner the row is on, and only that one.
-  const card = page.locator('#needs .need', { hasText: 'Run the tests on build-box?' })
+  const card = page.locator('.g-needs .g-need', { hasText: 'Run the tests on build-box?' })
+  await card.locator('.g-need-line').click()
   await card.getByRole('button', { name: 'Allow' }).click()
-  await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 30_000 })
+  await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 1, null, { timeout: 30_000 })
   const left = (await rows())[0]
   if (left.runner !== 'studio') failures.push(`after answering build-box's ask the list holds ${JSON.stringify(left)}`)
   if (JSON.stringify(second.answers()) !== JSON.stringify(['ask-build-box allow'])) failures.push(`build-box was answered ${JSON.stringify(second.answers())}`)
@@ -960,13 +971,13 @@ async function everyRunner(page) {
   await page.click('#status-action')
   await atWork(page, { timeout: 120_000 })
   await showNeeds(page)
-  await page.waitForFunction(() => document.querySelector('.need-runner-note')?.textContent?.includes('build-box'), null, { timeout: 60_000 })
+  await page.waitForFunction(() => document.querySelector('.g-needs-runner')?.textContent?.includes('build-box'), null, { timeout: 60_000 })
   // Studio's own list is read over its own connection, and may land after the note.
-  await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 60_000 })
-  const note = await page.textContent('.need-runner-note')
+  await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 1, null, { timeout: 60_000 })
+  const note = await page.locator('.g-needs-runner span').first().textContent()
   const kept = await rows()
   if (kept.length !== 1 || kept[0].runner !== 'studio') failures.push(`with build-box unreachable the list holds ${JSON.stringify(kept)}`)
-  if (!(await page.locator('.need-runner-note button', { hasText: 'Connect' }).count())) failures.push(`the note for the unreachable runner has no Connect button: ${note}`)
+  if (!(await page.locator('.g-needs-runner button', { hasText: /^(Connect|Reconnect)$/ }).count())) failures.push(`the note for the unreachable runner has no Connect button: ${note}`)
   await shoot(page, 'runner-unreachable')
   console.log(`csp-check: with build-box offline, studio's ask stayed listed and the page said "${note.trim()}"`)
 }
@@ -985,7 +996,9 @@ async function workspaceWalk(page) {
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
   const titles = () => agentTitles(page)
   const picker = () => spaceOptions(page)
-  const rows = () => page.$$eval('#needs .need-question', r => r.map(x => x.textContent))
+  // Needs you is every workspace's (ov-1755: the one place that lists everything waiting on the owner).
+  const rows = () => page.$$eval('.g-needs .g-need .g-title', r => r.map(x => x.textContent))
+  const everything = ['Run the tests on studio?', 'Run the invoice tests?', 'Which invoice format first?']
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   // Billing's agent first, then its shell: the Agents list's order (ov-1778).
   const billing = ['billing agent', 'billing shell']
@@ -1012,15 +1025,16 @@ async function workspaceWalk(page) {
 
   await pickSpace(page, 'Main · Studio (1)')
   await showNeeds(page)
-  await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 30_000 })
-  if (!same(await rows(), ['Run the tests on studio?'])) failures.push(`Main's Needs You lists ${JSON.stringify(await rows())}`)
-  // The sidebar's count is the runner's: every workspace's asks, which is the bar's fleet count of 3.
+  await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
+  if (!same(await rows(), everything)) failures.push(`Needs You lists ${JSON.stringify(await rows())} on Main`)
+  // The sidebar's count is the runner's: every workspace's asks. The footer count is gone (ov-1755).
   if ((await needsCount(page)) !== 3) failures.push(`Main's Needs you counts ${await needsCount(page)}, not the fleet's 3`)
+  if (await page.$('#bar-count')) failures.push('the footer still counts what needs you')
   await showPlan(page)
   // Main's one initiative has nothing moving, so the column folds it into its quiet line.
   await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Nothing moving: Visual language'), null, { timeout: 30_000 })
   if ((await page.textContent('#plan')).includes('Invoices')) failures.push("Main's plan shows Billing's theme")
-  console.log('csp-check: Main showed its twelve terminals, its one ask and its plan. Sandbox was on its first run, the pane over its Board and no Terminals page.')
+  console.log('csp-check: Main showed its twelve terminals and its plan, and Needs you every workspace\'s three items. Sandbox was on its first run, the pane over its Board and no Terminals page.')
   await shoot(page, 'workspace-main')
 
   // Billing: its own terminals, Needs You and plan.
@@ -1031,14 +1045,14 @@ async function workspaceWalk(page) {
   await planColumnWalk(page)
   await page.click('#close-split')
   await showNeeds(page)
-  await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 2, null, { timeout: 30_000 })
-  if (!same(await rows(), ['Run the invoice tests?', 'Which invoice format first?'])) failures.push(`Billing's Needs You lists ${JSON.stringify(await rows())}`)
+  await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
+  if (!same(await rows(), everything)) failures.push(`Needs You lists ${JSON.stringify(await rows())} on Billing`)
   if ((await needsCount(page)) !== 3) failures.push(`Billing's Needs you counts ${await needsCount(page)}, not the fleet's 3`)
   await shoot(page, 'workspace-needs')
   await openTerminal(page, 'billing shell')
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   if (!same(await titles(), billing)) failures.push(`Billing lists ${JSON.stringify(await titles())}`)
-  console.log('csp-check: picking Billing swapped the terminals, Needs You (2) and the plan, and opened its first terminal')
+  console.log('csp-check: picking Billing swapped the terminals and the plan, and opened its first terminal; Needs you still listed all three')
   await shoot(page, 'workspace-billing')
 
   // The workspace pick is retained when returning to the app without a deep link.
@@ -1257,13 +1271,28 @@ async function workstationWalk(page) {
   console.log('csp-check: split, pane focus, palette and remapping, history and draft restoration passed')
 }
 
-/// A card's detail (ov-871), after `workspaceWalk`, on Billing.
+/// A card's detail (ov-871), after `workspaceWalk`, on Billing. Needs you
+/// is Glacier's (ov-1755): Enter on an item opens its ticket on the Board, and
+/// its answers are the row's own; the card's sheet opens from the plan.
 async function detailWalk(page) {
-  // From a Needs You item: its words, its answer, a note.
+  // From a Needs You item: Enter opens its ticket.
   await showNeeds(page)
-  await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 2, null, { timeout: 30_000 })
-  const decision = page.locator('#needs .need', { hasText: 'Which invoice format first?' })
-  await decision.getByRole('button', { name: 'Details' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
+  const decision = page.locator('.g-needs .g-need', { hasText: 'Which invoice format first?' })
+  await decision.locator('.g-need-line').click()
+  await decision.locator('.g-need-ref', { hasText: 'bil-7' }).waitFor({ timeout: 30_000 })
+  await page.locator('.g-needs [role="listbox"]').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('ticket') === 'bil-7', null, { timeout: 30_000 })
+    .catch(() => failures.push(`Enter on bil-7's question went to ${page.url()}, not its ticket`))
+  await page.goBack()
+  await showNeeds(page)
+
+  // From a ticket on the plan: the card's sheet, its words, its answer, a note.
+  await showPlan(page)
+  const ticket = page.locator('#plan .plan-ticket', { hasText: 'bil-7' })
+  await ticket.waitFor({ timeout: 30_000 })
+  await ticket.click()
   await page.waitForSelector('#detail[open] .detail-note', { timeout: 30_000 })
   const sheet = await page.textContent('#detail')
   for (const word of ['bil-7', 'Invoice export', 'In Progress', 'Customers download an invoice as a file.', 'A PDF opens in Preview', 'PDF or CSV first?', 'Waiting on You'])
@@ -1275,34 +1304,19 @@ async function detailWalk(page) {
   await waitForFile(join(runner.dir, 'notes'), '6 Looks right')
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.getElementById('detail').open)
-  const focused = await page.evaluate(() => document.activeElement?.textContent)
-  if (focused !== 'Details') failures.push(`closing the sheet left focus on ${JSON.stringify(focused)}, not the button that opened it`)
-  // Answered from the sheet: the card leaves Needs You, and focus goes to the tab.
-  await decision.getByRole('button', { name: 'Details' }).click()
-  await page.waitForSelector('#detail[open] .detail-answers', { timeout: 30_000 })
-  await page.locator('#detail .detail-answers').getByRole('button', { name: 'PDF' }).click()
-  await waitForFile(join(runner.dir, 'notes'), '4 PDF')
-  await page.waitForFunction(() => !document.querySelector('#detail .detail-answers'), null, { timeout: 30_000 })
-  await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.getElementById('detail').open)
-  // History navigation restores focus after the page changes.
-  const landed = await page.waitForFunction(() => document.activeElement?.matches('.g-sb-group a, .g-tabbar a') && /^Needs you/.test(document.activeElement.textContent), null, { timeout: 5000 }).then(
-    () => true,
-    () => false,
-  )
-  if (!landed) failures.push(`with its card gone, closing the sheet left focus on ${JSON.stringify(await page.evaluate(() => document.activeElement?.id))}, not the Needs you link`)
-  await page.waitForFunction(() => document.querySelectorAll('#needs .need').length === 1, null, { timeout: 30_000 })
-  console.log('csp-check: Details opened the card, a note and the PDF answer reached the runner, and closing it put focus back')
+  if (!(await page.evaluate(() => !!document.activeElement?.closest('#plan .plan-ticket')))) {
+    failures.push(`closing the sheet left focus on ${JSON.stringify(await page.evaluate(() => document.activeElement?.textContent))}, not the ticket that opened it`)
+  }
+  console.log('csp-check: Enter on a Needs you item opened its ticket; a plan ticket opened its card, a note reached the runner, and closing it put focus back')
 
-  // And from a ticket on the plan.
-  await showPlan(page)
-  await page.waitForSelector('#plan .plan-ticket', { timeout: 30_000 })
-  await page.locator('#plan .plan-ticket', { hasText: 'bil-7' }).click()
-  await page.waitForSelector('#detail[open] .detail-note', { timeout: 30_000 })
-  if (!(await page.textContent('#detail-title')).includes('Invoice export')) failures.push('a plan ticket did not open its card')
-  else console.log('csp-check: a plan ticket opened its card’s detail')
-  await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.getElementById('detail').open)
+  // Answered on Needs you: the row's own answer reaches the runner, and the row goes without a read.
+  await showNeeds(page)
+  await decision.locator('.g-need-line').click()
+  await decision.getByRole('button', { name: 'PDF' }).click()
+  await waitForFile(join(runner.dir, 'notes'), '4 PDF')
+  await decision.waitFor({ state: 'detached', timeout: 30_000 })
+  if ((await needsCount(page)) !== 2) failures.push(`after the answer Needs you counts ${await needsCount(page)}, not 2`)
+  console.log('csp-check: the PDF answer on Needs you reached the runner and its row went')
   await openTerminal(page, 'billing shell')
 }
 
@@ -1561,7 +1575,9 @@ async function remoteWorkday({ context, page, passkeys }) {
   console.log('workday: competing connection was read-only, and the selected pane came back by itself after its session dropped')
 
   await showNeeds(page)
-  const decision = page.locator('#needs .need').filter({ hasText: 'Run the deployment checks?' }).filter({ hasNot: page.locator('.need-runner', { hasText: 'studio' }) })
+  // build-box is in front: its rows' ids carry no runner before a bar (Glacier's Needs you, ov-1755).
+  const decision = page.locator('.g-needs .g-need:not([data-need*="|"])').filter({ hasText: 'Run the deployment checks?' })
+  await decision.locator('.g-need-line').click(wait)
   await decision.getByRole('button', { name: 'Run checks', exact: true }).click()
   await decision.waitFor({ state: 'detached', ...wait })
 
