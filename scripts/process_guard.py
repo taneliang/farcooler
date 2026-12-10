@@ -173,9 +173,39 @@ def end_session(child):
     child.wait()
 
 
+def proc_cpu():
+    """Linux CPU in clock ticks; `ps time=` there counts whole seconds (ov-1771).
+
+    A child held to a third of a core by a loaded host adds a whole second
+    only every few seconds, which a short idle window reads as no activity.
+    macOS ps already prints hundredths, so it keeps the ps listing.
+    """
+    children, times = {}, {}
+    for entry in os.scandir('/proc'):
+        if not entry.name.isdigit():
+            continue
+        try:
+            with open(f'/proc/{entry.name}/stat') as f:
+                stat = f.read()
+        except OSError:
+            continue  # exited since the listing
+        # The command name is parenthesized and may hold spaces or ')'.
+        fields = stat[stat.rindex(')') + 2:].split()
+        pid, parent = int(entry.name), int(fields[1])
+        times[pid] = int(fields[11]) + int(fields[12])  # utime + stime
+        children.setdefault(parent, []).append(pid)
+    return children, times
+
+
 def tree_cpu(root):
-    """Cumulative CPU by PID, including descendants in other process groups."""
+    """Cumulative CPU by PID, including descendants in other process groups.
+
+    Values are comparable only with other samples from the same host.
+    """
     try:
+        if os.path.isfile('/proc/self/stat'):
+            children, times = proc_cpu()
+            return tree_from(root, children, times)
         listing = subprocess.run(['/bin/ps', '-axo', 'pid=,ppid=,time='],
                                  capture_output=True, text=True, check=True, timeout=5)
         children = {}
@@ -189,8 +219,12 @@ def tree_cpu(root):
                 seconds = seconds * 60 + float(part)
             times[pid] = seconds + (int(days) * 86400 if sep else 0)
             children.setdefault(parent, []).append(pid)
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return None
+    return tree_from(root, children, times)
+
+
+def tree_from(root, children, times):
     if root not in times:
         return None
     found = {}

@@ -92,6 +92,8 @@ exec sleep 30
             root = Path(directory)
             commands = (
                 ("sleep 30", False),
+                # ov-1771: a live but sleeping child is still idle.
+                (f'"{sys.executable}" -c "import time; time.sleep(30)" & wait', False),
                 ("for i in 1 2 3 4 5 6; do echo progress; sleep 0.3; done", True),
                 (f'"{sys.executable}" -c "import time; end = time.monotonic() + 5\nwhile time.monotonic() < end: pass" & wait', True),
             )
