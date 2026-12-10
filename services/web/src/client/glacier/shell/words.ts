@@ -3,6 +3,7 @@
 /// core; the budget check's fixture and the gallery stand in until
 /// crates/client carries them.
 
+import type { ThreadWords } from '../components/composer/words'
 import type { Screen } from '../route/route'
 
 export interface ShellWords {
@@ -40,4 +41,6 @@ export interface ShellWords {
   lost: (n: number) => string
   /// Tooltip for the Needs you count.
   count: (n: number) => string
+  /// The orchestrator pane's own (ov-1743).
+  thread: ThreadWords
 }

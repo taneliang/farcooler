@@ -7,7 +7,7 @@
 import { memo, useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
-import { Board, MemoryRunner, mountGlacier, Thread } from '../../src/client/glacier/app'
+import { Board, MemoryRunner, mountGlacier, Orchestrator, type ThreadWords } from '../../src/client/glacier/app'
 import { VirtualList } from '../../src/client/glacier/components/list/VirtualList'
 import { boardLines, groupOf, ticketOf } from '../../src/client/glacier/select/board'
 import { useGlacier, useSelector, useTopic } from '../../src/client/glacier/select/hooks'
@@ -89,6 +89,24 @@ const rows = fixture.rows as Entity<'row'>[]
 runner.keepHistory(threadTopic, 'row', rows.slice(0, -200))
 runner.push(threadTopic, { row: { put: rows.slice(-200) } })
 
+// The orchestrator, as the Agents list names it: the pane reads its thread from there.
+const agentsTopic = { kind: 'agents', workspace } as const
+runner.push(agentsTopic, { agent: { put: [{ id: 'orch', v: 1, terminal, label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true }] } })
+
+const threadWords: ThreadWords = {
+  thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', older: 'Earlier messages',
+  reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings', notSent: 'Not sent.', noOrchestrator: '',
+  firstRun: { intro: '', prompt: '', asks: [] },
+}
+const never = () => false
+const nothing = () => {}
+/// The orchestrator pane as the app draws it, with the frame's part (the Agents list's topic) beside it.
+function Pane(): ReactNode {
+  useTopic(agentsTopic)
+  return <section className="g-orch-host"><Orchestrator words={threadWords} label="Orchestrator" openOnNeeds={never} onOpenNeeds={nothing}
+    onOpenLanding={nothing} onOpenAgent={nothing} age={() => ''} /></section>
+}
+
 const boardHost = document.getElementById('board')!
 const threadHost = document.getElementById('thread')!
 const age = (ms: number) => `${Math.max(0, Math.round((fixture.now - ms) / 86_400_000))}d`
@@ -155,7 +173,7 @@ function render(): void {
       : variant === 'all' || variant === 'cv'
       ? <AllRowsBoard workspace={workspace} tab={tab} age={age} skip={variant === 'cv'} />
       : <Board workspace={workspace} title="Board" label="Tickets" tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
-    {threadOn && createPortal(<Thread terminal={terminal} label="Orchestrator" />, threadHost)}
+    {threadOn && createPortal(<Pane />, threadHost)}
   </>))
 }
 

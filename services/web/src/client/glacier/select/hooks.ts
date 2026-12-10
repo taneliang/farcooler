@@ -19,6 +19,8 @@ export interface Glacier {
     answer(need: string, option: string): Promise<boolean>
     approve(need: string): Promise<boolean>
     retry(ticket: string): Promise<boolean>
+    say(terminal: string, text: string, pasted?: readonly string[]): Promise<boolean>
+    stop(terminal: string): Promise<boolean>
     activate(list: string, key: string): void
     togglePane(shown: 'docked' | 'collapsed' | 'overlay'): void
     setSheet(open: boolean): void

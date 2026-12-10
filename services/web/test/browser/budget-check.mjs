@@ -96,12 +96,13 @@ const bundle = await build({
 })
 const css = client === 'today'
   ? styles().toString()
-  : readFileSync('src/client/tokens.css', 'utf8') + readFileSync('src/client/glacier/glacier.css', 'utf8')
+  : ['src/client/tokens.css', 'src/client/components.css', 'src/client/glacier/glacier.css', 'src/client/glacier/pane.css'].map(file => readFileSync(file, 'utf8')).join('\n')
 const layout = `html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 main.budget { display: grid; grid-template-columns: minmax(0, 1fr) 456px; height: 100vh; }
 #board, #thread { height: 100vh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 #board > *, #thread > * { flex: 1; min-height: 0; }
-#thread .terminal-host { display: flex; flex-direction: column; height: 100%; }`
+#thread .terminal-host { display: flex; flex-direction: column; height: 100%; }
+.g-orch-host { display: flex; flex-direction: column; height: 100%; }`
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Budget</title>
 <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/layout.css"><script type="module" src="/app.js"></script></head>
 <body><div id="root" hidden></div><main class="budget"><section id="board" class="board"></section><section id="thread"></section></main></body></html>`

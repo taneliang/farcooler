@@ -1,0 +1,71 @@
+/* The orchestrator pane (ov-1743; ov-1751's orchestrator page). Tokens only
+   (tokens.css). The thread at the pane's measure, a question as the one
+   filled card with the window's one accent button, live lines for agents and
+   landings, the faint last line, and the composer at the foot. */
+
+.g-orch { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.g-orch-thread { flex: 1; min-height: 0; }
+/* The list keeps no padding of its own: its bottom anchor is the last row's edge (VirtualList). */
+
+/* The rows. The person's words keep their line breaks; prose reads at the body size. */
+.g-thread-row { box-sizing: border-box; padding: var(--sp-2) var(--thread-pad); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-thread-row[data-active="true"] { background: var(--bg-selected); }
+/* The person's message: a bubble at the right, never a card (the question is the thread's one filled card). */
+.g-thread-row[data-kind="turn"] { display: flex; flex-direction: column; align-items: flex-end; padding-top: var(--thread-gap); }
+.g-thread-row[data-kind="turn"] > .g-row-text { max-width: 80%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-xl); background: var(--bg-selected); }
+.g-thread-row[data-kind="prose"] { line-height: var(--lh-prose); }
+.g-thread-row[data-kind="tool"] { display: flex; align-items: center; gap: var(--sp-2); padding-block: var(--sp-0); color: var(--text-faint); font-family: var(--font-mono); font-size: var(--fs-mono); white-space: nowrap; }
+.g-thread-row[data-kind="tool"] > .g-row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-tool-mark { flex: none; width: var(--dot); height: var(--dot); border-radius: var(--r-pill); border: var(--stroke) solid var(--text-faint); box-sizing: border-box; }
+.g-tool-mark[data-state="done"] { background: var(--text-faint); }
+.g-tool-mark[data-state="fail"] { border-color: var(--danger); background: var(--danger); }
+.g-thread-row[data-kind="notice"] { padding-block: var(--sp-1); color: var(--text-faint); font-size: var(--fs-sm); }
+.g-row-note { display: block; margin-top: var(--sp-1); color: var(--text-faint); font-size: var(--fs-sm); }
+
+/* A live line: a started agent, a landing, a question open on Needs you. One line, a glyph, its words, a time. */
+.g-live, .g-landing, .g-question-line { padding-block: var(--sp-1); }
+.g-live-button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--row-h-list); padding: var(--sp-1) var(--sp-2); margin-inline: calc(-1 * var(--sp-2)); box-sizing: content-box; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; text-align: start; white-space: nowrap; cursor: default; }
+.g-live-button:hover { background: var(--bg-hover); }
+.g-live-button:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.g-live-button > .ui-icon, .g-live-button > .ui-status { flex: none; color: var(--text-faint); }
+.g-live-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.g-live-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-live-text > .g-live-detail { color: var(--text-faint); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
+.g-question-line .g-live-line { flex: 1; color: var(--text-muted); }
+.g-time { flex: none; color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* A question: the thread's only filled card. */
+.g-thread-row[data-kind="question"]:not([data-shrunk]) { padding-block: var(--sp-3); }
+/* It hangs into the gutter by its own padding, so its text keeps the thread's edge. */
+.g-question { margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); white-space: normal; }
+.g-question-head { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); }
+.g-question-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-question-text { margin: var(--sp-2) 0 0; font-weight: var(--w-strong); white-space: pre-wrap; }
+.g-question-detail { margin: var(--sp-1) 0 0; color: var(--text-muted); white-space: pre-wrap; }
+.g-question-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+
+/* First run: two sentences and three asks, at the pane's measure. */
+.g-first { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--sp-3); padding: var(--thread-pad); overflow-y: auto; }
+.g-first p { margin: 0; line-height: var(--lh-prose); }
+.g-first p:first-child { color: var(--text); }
+.g-first p { color: var(--text-muted); }
+.g-first-asks { display: grid; gap: var(--sp-1); margin: var(--sp-1) calc(-1 * var(--sp-2)) 0; }
+.g-first-asks .ui-button { justify-content: flex-start; height: var(--row-h-list); color: var(--text); }
+.g-first-note { color: var(--text-faint); font-size: var(--fs-sm); }
+
+/* The faint last line: what the orchestrator is doing now. */
+.g-doing { flex: none; margin: 0; padding: var(--sp-1) var(--thread-pad); color: var(--text-faint); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The composer: the box and Send, which is Stop while the orchestrator works. */
+.g-composer { flex: none; display: flex; align-items: flex-end; gap: var(--sp-2); margin: 0 var(--composer-inset) var(--composer-inset); padding: var(--sp-1) var(--sp-1) var(--sp-1) calc(var(--thread-pad) - var(--composer-inset)); border-radius: var(--r-xl); background: var(--bg-card); box-shadow: inset 0 0 0 var(--hairline) var(--border-strong); }
+.g-composer:focus-within { box-shadow: inset 0 0 0 var(--hairline) var(--focus), 0 0 0 var(--focus-w) var(--accent-soft); }
+.g-composer textarea { flex: 1; min-width: 0; min-height: var(--send); max-height: var(--max-composer-h); box-sizing: border-box; padding: var(--composer-pad-y) 0; border: 0; background: transparent; color: var(--text); font: var(--fs-body)/var(--lh-prose) var(--font-ui); resize: none; field-sizing: content; }
+.g-composer textarea:focus { outline: none; }
+.g-composer textarea::placeholder { color: var(--text-faint); }
+.g-composer .g-send { flex: none; width: var(--send); height: var(--send); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }
+.g-composer .g-send:disabled { background: var(--bg-selected); color: var(--text-faint); opacity: 1; }
+.g-composer .g-send[data-stop] { background: var(--text); color: var(--bg-panel); }
+.g-not-sent { flex: none; margin: 0 var(--composer-inset) var(--composer-inset); color: var(--danger-text); font-size: var(--fs-sm); }
+
+/* A phone: the composer sits above the tab bar, at a touch target's height. */
+.g-shell[data-viewport="phone"] .g-composer .g-send { width: var(--touch-h); height: var(--touch-h); }

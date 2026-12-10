@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -1316,7 +1316,7 @@ function installShellHandlers(): void {
 }
 
 async function boot(): Promise<void> {
-  frame.mount($('shell'), { projections: { agents: glacierAgents, needs: glacierNeeds }, words: glacierWords })
+  frame.mount($('shell'), { projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow }, words: glacierWords })
   installShellHandlers()
   $('reload').addEventListener('click', () => location.reload())
   $('bar-count').addEventListener('click', () => showTab('needs'))

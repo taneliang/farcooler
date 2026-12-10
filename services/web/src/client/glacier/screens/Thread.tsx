@@ -1,49 +1,203 @@
-/// An agent's thread, as the skeleton ov-1743 (the orchestrator pane) and a
-/// ticket's Activity build on: bottom-anchored, rows measured, older rows
-/// paged in as you scroll up, J / K through every row. Rows are drawn as
-/// plain text here; the pane's own row kinds are ov-1743's.
+/// The orchestrator's thread (ov-1743; ov-1751's orchestrator page): one
+/// virtualized list, bottom-anchored, its rows measured, older rows paged in
+/// from the newest as you scroll up, J / K through every line.
+///
+/// Its lines are the selector's (select/thread.ts): the orchestrator's rows
+/// with the landings among them, then a live line per started agent, then
+/// each open question as the only filled card. Each line selects its own
+/// entity, so an agent's glyph filling or a row growing redraws that line and
+/// nothing else.
 
-import { memo, useCallback, type ReactNode } from 'react'
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
 
+import { Button, Icon, StatusGlyph } from '../../ui'
+import type { ThreadWords } from '../components/composer/words'
 import { VirtualList } from '../components/list/VirtualList'
-import { rowOf, threadRows } from '../select/board'
-import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
+import { agentOf } from '../select/agents'
+import { rowOf } from '../select/board'
+import { sameThread, threadView, landingOf, needOf } from '../select/thread'
+import { useGlacier, useSelector, useTopic } from '../select/hooks'
+import type { Entity } from '../protocol/messages'
 
-export function Thread(props: { terminal: string; label: string }): ReactNode {
+export interface ThreadProps {
+  /// The orchestrator's terminal, or null before there is one.
+  terminal: string | null
+  label: string
+  /// The pane's words; a thread without them (the budget check) draws its rows only.
+  words?: ThreadWords
+  /// The question is open on Needs you: its card shrinks to one line here.
+  openOnNeeds?(need: Entity<'need'>): boolean
+  onOpenNeeds?(need: Entity<'need'>): void
+  onOpenLanding?(landing: Entity<'landing'>): void
+  onOpenAgent?(agent: Entity<'agent'>): void
+  /// A question's Reply: the composer.
+  onReply?(): void
+  /// The time since `ms`, in the core's short form ("6m").
+  age?(ms: number): string
+}
+
+/// The callbacks every line shares, held still so a line renders only for its own entity.
+interface Lines {
+  words?: ThreadWords
+  openOnNeeds(need: Entity<'need'>): boolean
+  onOpenNeeds(need: Entity<'need'>): void
+  onOpenLanding(landing: Entity<'landing'>): void
+  onOpenAgent(agent: Entity<'agent'>): void
+  onReply(): void
+  age(ms: number): string
+}
+
+const none = (): void => {}
+
+export function Thread(props: ThreadProps): ReactNode {
   const { terminal } = props
   const { actions, sync } = useGlacier()
-  const topic = { kind: 'thread', terminal } as const
+  const topic = useMemo(() => terminal ? { kind: 'thread', terminal } as const : null, [terminal])
   useTopic(topic)
-  const select = useCallback((state: Parameters<typeof threadRows>[0]) => threadRows(state, terminal), [terminal])
-  const ids = useSelector(select, sameItems)
-  const list = `thread:${terminal}`
+  const select = useMemo(() => threadView(terminal), [terminal])
+  const view = useSelector(select, sameThread)
+  const list = `thread:${terminal ?? ''}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
-  const keyOf = useCallback((i: number) => ids[i], [ids])
-  const row = useCallback((i: number, isActive: boolean) => <ThreadRow id={ids[i]} active={isActive} />, [ids])
+  const { lines } = view
+  const keyOf = useCallback((i: number) => lines[i], [lines])
+  const shared: Lines = useMemo(() => ({
+    words: props.words,
+    openOnNeeds: props.openOnNeeds ?? (() => false),
+    onOpenNeeds: props.onOpenNeeds ?? none,
+    onOpenLanding: props.onOpenLanding ?? none,
+    onOpenAgent: props.onOpenAgent ?? none,
+    onReply: props.onReply ?? none,
+    age: props.age ?? (() => ''),
+  }), [props.words, props.openOnNeeds, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.age])
+  const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
+  const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
   return (
-    <section className="g-screen" aria-label={props.label}>
-      <div className="g-body">
-        <VirtualList
-          label={props.label}
-          idPrefix="g-thread"
-          entry
-          count={ids.length}
-          keyOf={keyOf}
-          row={row}
-          estimate={44}
-          anchor="bottom"
-          activeKey={activeKey}
-          onActive={key => actions.activate(list, key)}
-          onNearStart={() => void sync.older(topic)}
-        />
-      </div>
-    </section>
+    <VirtualList
+      label={props.label}
+      idPrefix="g-thread"
+      className="g-thread"
+      entry
+      count={lines.length}
+      keyOf={keyOf}
+      row={row}
+      estimate={44}
+      anchor="bottom"
+      activeKey={activeKey}
+      onActive={key => actions.activate(list, key)}
+      onNearStart={onNearStart}
+    />
   )
 }
 
-const ThreadRow = memo(function ThreadRow(props: { id: string; active: boolean }): ReactNode {
-  const select = useCallback(rowOf(props.id), [props.id])
+const Line = memo(function Line(props: { line: string; active: boolean; shared: Lines }): ReactNode {
+  const { line, active, shared } = props
+  const colon = line.indexOf(':')
+  const prefix = colon > 0 ? line.slice(0, colon) : ''
+  const id = line.slice(colon + 1)
+  if (prefix === 'agent') return <AgentLine id={id} active={active} shared={shared} />
+  if (prefix === 'need') return <Question id={id} active={active} shared={shared} />
+  if (prefix === 'landing') return <LandingLine id={id} active={active} shared={shared} />
+  return <Row id={line} active={active} />
+})
+
+function Row(props: { id: string; active: boolean }): ReactNode {
+  const select = useMemo(() => rowOf(props.id), [props.id])
   const row = useSelector(select)
   if (!row) return null
-  return <div className="g-thread-row" data-kind={row.kind} data-active={props.active}>{row.text}</div>
-})
+  return (
+    <div className="g-thread-row" data-kind={row.kind} data-state={row.state} data-active={props.active}>
+      {row.kind === 'tool' && <span className="g-tool-mark" data-state={row.state} aria-hidden />}
+      <span className="g-row-text">{row.text}</span>
+      {row.note && <span className="g-row-note">{row.note}</span>}
+    </div>
+  )
+}
+
+/// One live line per started agent (ov-1751): its glyph fills and its words
+/// change in place as the core sends them.
+function AgentLine(props: { id: string; active: boolean; shared: Lines }): ReactNode {
+  const select = useMemo(() => agentOf(props.id), [props.id])
+  const agent = useSelector(select)
+  if (!agent?.line) return null
+  return (
+    <div className="g-thread-row g-live" data-kind="agent" data-active={props.active}>
+      <button type="button" className="g-live-button" onClick={() => props.shared.onOpenAgent(agent)}>
+        <StatusGlyph status={agent.glyph} progress={agent.progress} />
+        <span className="g-live-text">
+          <span className="g-live-line">{agent.line}</span>
+          <span className="g-live-detail">{agent.label}</span>
+        </span>
+      </button>
+    </div>
+  )
+}
+
+/// One line per landing or failed gate, with its counts; it opens the landing
+/// on Landings.
+function LandingLine(props: { id: string; active: boolean; shared: Lines }): ReactNode {
+  const select = useMemo(() => landingOf(props.id), [props.id])
+  const landing = useSelector(select)
+  if (!landing) return null
+  return (
+    <div className="g-thread-row g-landing" data-kind="landing" data-failed={landing.failed || undefined} data-active={props.active}>
+      <button type="button" className="g-live-button" title={props.shared.words?.openLanding} onClick={() => props.shared.onOpenLanding(landing)}>
+        {landing.failed ? <StatusGlyph status="fail" /> : <Icon of="git-merge" />}
+        <span className="g-live-text">
+          <span className="g-live-line">{landing.text}</span>
+          {landing.detail && <span className="g-live-detail">{landing.detail}</span>}
+        </span>
+        <span className="g-time">{landing.time}</span>
+      </button>
+    </div>
+  )
+}
+
+/// A question (ov-1751): the thread's one filled card, with its answer
+/// buttons, the first of them the window's one primary. While Needs you has
+/// it open it shrinks to one line here, so the window draws it once. An
+/// answer in either place drops it from the store, which clears both.
+function Question(props: { id: string; active: boolean; shared: Lines }): ReactNode {
+  const { shared } = props
+  const { actions } = useGlacier()
+  const select = useMemo(() => needOf(props.id), [props.id])
+  const need = useSelector(select)
+  const [answering, setAnswering] = useState<string | null>(null)
+  if (!need?.options) return null
+  if (shared.openOnNeeds(need)) {
+    return (
+      <div className="g-thread-row g-question-line" data-kind="question" data-shrunk data-active={props.active}>
+        <button type="button" className="g-live-button" onClick={() => shared.onOpenNeeds(need)}>
+          <StatusGlyph status="ask" />
+          <span className="g-live-line">{need.who}: {need.text}</span>
+          <span className="g-time">{shared.words?.openOnNeeds}</span>
+        </button>
+      </div>
+    )
+  }
+  const answer = async (option: string): Promise<void> => {
+    setAnswering(option)
+    const ok = await actions.answer(need.id, option)
+    // On success the card has gone with the item; on a refusal it is back, and its buttons with it.
+    if (!ok) setAnswering(null)
+  }
+  return (
+    <div className="g-thread-row" data-kind="question" data-active={props.active}>
+      <section className="g-question" aria-label={need.who}>
+        <header className="g-question-head">
+          <StatusGlyph status="ask" />
+          <span className="g-question-who">{need.who}</span>
+          <span className="g-time">{shared.age(need.since)}</span>
+        </header>
+        <p className="g-question-text">{need.text}</p>
+        {need.detail && <p className="g-question-detail">{need.detail}</p>}
+        <div className="g-question-actions">
+          {need.options.map((option, i) => (
+            <Button key={option.id} variant={i === 0 ? 'primary' : 'secondary'} loading={answering === option.id}
+              disabled={answering !== null && answering !== option.id} onClick={() => void answer(option.id)}>{option.label}</Button>
+          ))}
+          {shared.words && <Button variant="ghost" onClick={shared.onReply}>{shared.words.reply}</Button>}
+        </div>
+      </section>
+    </div>
+  )
+}

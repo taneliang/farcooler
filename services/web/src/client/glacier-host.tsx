@@ -20,13 +20,14 @@
 /// Copies, Web Push, Sign Out); one line under Agents opens the lost
 /// terminals; Workflow Runs, Commands and New Terminal are in the palette.
 
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { mountGlacierShell, PushTransport, type MountedShell, type Route, type Screen, type ShellWords } from './glacier/app'
+import { mountGlacierShell, Orchestrator, PushTransport, type Entity, type MountedShell, type PaneAt, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
+import { age } from './needs'
 import { URL_MOVED } from './url-moves'
 
 export interface Frame {
@@ -62,6 +63,10 @@ function silent(): ShellWords {
     runner: '',
     lost: none,
     count: none,
+    thread: {
+      thread: '', composer: '', send: '', stop: '', older: '', reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '',
+      firstRun: { intro: '', prompt: '', asks: [] },
+    } satisfies ThreadWords,
   }
 }
 
@@ -144,6 +149,26 @@ function FramePage({ route, store }: { route: Route; store: ShellStore }): React
   </>
 }
 
+/// The pane slot: the orchestrator pane (ov-1743). While the old pages hold a
+/// split (a second terminal beside the page, which ov-1751 moves to a ticket's
+/// Terminal tab with ov-1760), that split is the pane's.
+function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words: ShellWords }): ReactNode {
+  const split = useSyncExternalStore(store.subscribe, () => store.read().split)
+  const { route, open } = at
+  // A question is open on Needs you while that page shows it: the whole list, or the ticket it names.
+  const openOnNeeds = useCallback((need: Entity<'need'>) => route.screen === 'needs' && (!route.ticket || route.ticket === need.ticket), [route])
+  const onOpenNeeds = useCallback((need: Entity<'need'>) => open({ ...route, screen: 'needs', ticket: need.ticket ?? null, tab: null }), [route, open])
+  const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
+  const onOpenAgent = useCallback((agent: Entity<'agent'>) => {
+    if (agent.ticket) open({ ...route, ticket: agent.ticket })
+    else store.handlers.openTerminal(agent.terminal)
+  }, [route, open, store])
+  const ago = useCallback((ms: number) => age(ms, Date.now()), [])
+  if (split) return <LegacyPane store={store} />
+  return <Orchestrator words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
+    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} />
+}
+
 export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   const store = deps.store ?? legacy
   const transport = new PushTransport({
@@ -153,12 +178,14 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     },
   })
   const words = (): ShellWords => { try { return wordsFrom(deps.words()) } catch { return silent() } }
+  // The words the pane draws with: silent until the core's arrive with the wasm module.
+  let current = silent()
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
     page: route => <FramePage route={route} store={store} />,
-    pane: () => <LegacyPane store={store} />,
+    pane: (_mode, at) => <FramePane at={at} store={store} words={current} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),
     onRunner: () => openSheet('runner-sheet'),
@@ -192,6 +219,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       if (!spoken) {
         try {
           say = { words: words() }
+          current = say.words ?? current
           spoken = true
         } catch { /* not loaded yet */ }
       }

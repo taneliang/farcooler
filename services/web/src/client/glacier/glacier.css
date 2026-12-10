@@ -31,7 +31,4 @@
 .g-title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .g-age { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
-.g-thread-row { padding: var(--sp-2) var(--sp-4); white-space: pre-wrap; overflow-wrap: anywhere; }
-.g-thread-row[data-kind="turn"] { font-weight: var(--w-strong); }
-.g-thread-row[data-kind="tool"] { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--fs-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.g-thread-row[data-active="true"] { background: var(--bg-selected); }
+/* A thread's rows are the orchestrator pane's (pane.css). */

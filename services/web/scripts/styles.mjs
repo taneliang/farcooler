@@ -1,6 +1,6 @@
 // The client's stylesheets, in cascade order: xterm's own first, so the
 // page's rules come after it; the tokens (ov-1510) before every rule that
-// reads them, then the design system's components (ov-1741); the old shell's, then Glacier's list, screens and frame (ov-1754, ov-1742). build.mjs concatenates them into app.css, and
+// reads them, then the design system's components (ov-1741); the old shell's, then Glacier's list, screens, frame and pane (ov-1754, ov-1742, ov-1743). build.mjs concatenates them into app.css, and
 // the browser checks serve the same concatenation.
 
 import { readFileSync } from 'node:fs'
@@ -16,6 +16,7 @@ export const STYLESHEETS = [
   'src/client/shell.css',
   'src/client/glacier/glacier.css',
   'src/client/glacier/shell.css',
+  'src/client/glacier/pane.css',
 ]
 
 export const styles = () => Buffer.concat(STYLESHEETS.map(file => readFileSync(file)))

@@ -72,6 +72,9 @@ export function touches(topic: Topic, event: RunnerEvent): boolean {
         || (event.kind === 'task_changed'
           && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace))
     case 'thread': return false
+    // ov-1765's event; a runner without it never says.
+    case 'landings':
+      return event.kind === 'landing_changed' && (!event.workspace || event.workspace === topic.workspace)
   }
 }
 

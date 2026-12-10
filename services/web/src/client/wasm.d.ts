@@ -116,6 +116,11 @@ declare module 'fc-web' {
   export function glacierWords(): string
   export function glacierAgents(request: string): string
   export function glacierNeeds(list: string): string
+  /// The orchestrator pane's thread (ov-1743): a page of `agentRows` as
+  /// `{changes, more, after}`, and `agentRowsFollow`'s answer as `{changes,
+  /// after}`, or `null` when the thread is to be read again.
+  export function glacierRows(page: string, thread: string): string
+  export function glacierRowsFollow(answer: string, thread: string, epoch: number): string
   export function runnerHealth(runner: string, connection: string): string
   export function needsAttention(count: number): string | undefined
   export function needsYouView(request: string): string

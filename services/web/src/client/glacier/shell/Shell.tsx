@@ -20,6 +20,7 @@ import { CommandPalette, Dialog } from '../../ui'
 import type { Entity } from '../protocol/messages'
 import { parseRoute, routeUrl, type Route, type Screen } from '../route/route'
 import { orchestratorUrgent } from '../select/agents'
+import { orchestratorTerminal } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import { paneMode, sidebarMode, viewportOf, type Viewport } from '../select/layout'
 import type { PaneMode } from '../store/store'
@@ -67,12 +68,20 @@ export interface ShellProps {
   desktop: DesktopBridge | null
   /// The page for `route`: the screen's own head and list.
   page(route: Route): ReactNode
-  /// The pane's thread and composer, in its current mode.
-  pane(mode: PaneMode): ReactNode
+  /// The pane's thread and composer, in its current mode, beside the page at
+  /// `at.route`; `at.open` moves the page (a question to Needs you, a landing
+  /// to Landings, an agent to its ticket).
+  pane(mode: PaneMode, at: PaneAt): ReactNode
   onWorkspace(id: string): void
   onSettings(): void
   /// A plain shell was opened from the Agents list.
   onShell?(terminal: string): void
+}
+
+/// Where the page beside the pane is, and how the pane moves it.
+export interface PaneAt {
+  route: Route
+  open(route: Route): void
 }
 
 const subscribeViewport = (notify: () => void): (() => void) => {
@@ -92,6 +101,11 @@ export function Shell(props: ShellProps): ReactNode {
   const screen: Screen = route.screen === 'home' && !phone ? 'board' : route.screen
   useTopic(props.bare ? null : { kind: 'needs' })
   useTopic(props.bare ? null : { kind: 'agents', workspace: props.workspace })
+  // The orchestrator's thread is the frame's, like Needs you and the Agents list: it stays open while the pane folds,
+  // opens as a sheet or docks again, so reopening the pane reads nothing (ov-1500).
+  const orchestrator = useSelector(orchestratorTerminal)
+  useTopic(props.bare || !orchestrator ? null : { kind: 'thread', terminal: orchestrator })
+  useTopic(props.bare ? null : { kind: 'landings', workspace: props.workspace })
 
   // First run takes over the landing only (props.firstRun: the Terminals page with no orchestrator), read from the URL as it
   // moves: a terminal it names (a link, the Agents list) shows, and so does a screen it names with `view`, so the asks
@@ -126,6 +140,13 @@ export function Shell(props: ShellProps): ReactNode {
     nav.screen(parseRoute(new URL(nav.read()), 'board'), target)
     actions.setSidebarOver(false)
   }, [nav, actions])
+  const paneAt = useMemo((): PaneAt => ({
+    route: { ...route, screen },
+    open: next => {
+      nav.go(next)
+      actions.setSidebarOver(false)
+    },
+  }), [route, screen, nav, actions])
   const hrefOf = useCallback((target: Screen): string => {
     return routeUrl(new URL('https://app.invalid/'), { ...route, screen: target, ticket: null, tab: null }).search
   }, [route])
@@ -312,7 +333,7 @@ export function Shell(props: ShellProps): ReactNode {
           <Pane words={words} mode={mode} mac={mac} canDock={viewport !== 'compact'} urgent={urgent}
             onFold={() => actions.togglePane(mode === 'docked' ? 'docked' : 'collapsed')}
             onOpenSheet={() => actions.setSheet(true)} onCloseSheet={() => actions.setSheet(false)} onDock={() => actions.dockPane()}>
-            {props.pane(mode)}
+            {props.pane(mode, paneAt)}
           </Pane>
         )}
       </div>

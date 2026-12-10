@@ -56,7 +56,8 @@ export interface Entities {
     /// Its place among all groups: tabs in the order of their first group.
     order: number
   }
-  /// One row of an agent's thread (the runner's `agent.rows`), by row id.
+  /// One row of an agent's thread (the runner's `agent.rows`), by row id,
+  /// as the core projects it for the pane (crates/client glacier_thread.rs).
   row: {
     id: string
     v: number
@@ -64,9 +65,35 @@ export interface Entities {
     thread: string
     /// Its place, never renumbered: the history cursor.
     ord: number
-    /// How it is drawn; the words are the core's.
+    /// How it is drawn; the words are the core's. `turn` is the person's
+    /// message, `prose` the agent's, `tool` one line for a call, `notice`
+    /// anything nobody typed.
     kind: 'turn' | 'prose' | 'tool' | 'ask' | 'notice'
     text: string
+    /// The newest turn, while the agent is on it: Send becomes Stop.
+    working?: boolean
+    /// A tool line's state.
+    state?: 'run' | 'done' | 'fail'
+    /// A note under the row, in the core's words ("Waiting to send").
+    note?: string
+    /// When it happened (ms), where the row says: what places a landing
+    /// among the rows.
+    at?: number
+  }
+  /// A landing on main or a failed gate, as one line in the orchestrator's
+  /// thread (ov-1751): what landed, its counts, and when. It opens the
+  /// landing on the Landings page.
+  landing: {
+    id: string
+    v: number
+    /// The ticket it landed or failed, and the core's line and counts.
+    ticket?: string
+    text: string
+    detail?: string
+    /// When, in milliseconds since the epoch, and the core's words for it.
+    at: number
+    time: string
+    failed?: boolean
   }
   /// One row of the sidebar's Agents list (ov-1751 §2): the orchestrator,
   /// each agent with its status glyph, and plain shells, as the core orders
@@ -95,6 +122,9 @@ export interface Entities {
     glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail'
     /// A building agent's fill, 0 to 1.
     progress?: number
+    /// The orchestrator pane's live line for a started agent, in the core's
+    /// words: who, and what it is doing now.
+    line?: string
     /// Its place in the list, lowest first: the orchestrator, agents, shells.
     rank: number
     /// The workspace whose Agents list it is in; none for a shell the runner places in none.
@@ -108,12 +138,18 @@ export interface Entities {
     kind: string
     text: string
     since: number
+    /// A question the pane draws as a card: who asks, in the core's words,
+    /// what it adds, and the buttons that answer it. Absent for an item this
+    /// browser can't answer.
+    who?: string
+    detail?: string
+    options?: readonly { id: string; label: string; primary: boolean }[]
   }
 }
 
 export type Kind = keyof Entities
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need', 'agent'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need', 'agent', 'landing'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
@@ -126,6 +162,7 @@ export type Topic =
   | { kind: 'needs' }
   | { kind: 'agents'; workspace: string }
   | { kind: 'thread'; terminal: string }
+  | { kind: 'landings'; workspace: string }
 
 export const topicKey = (topic: Topic): string => {
   switch (topic.kind) {
@@ -133,6 +170,7 @@ export const topicKey = (topic: Topic): string => {
     case 'needs': return 'needs'
     case 'agents': return `agents:${topic.workspace}`
     case 'thread': return `thread:${topic.terminal}`
+    case 'landings': return `landings:${topic.workspace}`
   }
 }
 

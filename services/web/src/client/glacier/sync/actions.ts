@@ -34,6 +34,18 @@ export class Actions {
     return this.send({ action: 'retry', ticket }, shown)
   }
 
+  /// Send `text` to the agent at `terminal` as the person's message, as
+  /// typed. Nothing is shown before the runner takes it: the message comes
+  /// back as the thread's own row, and until then the words stay in the box.
+  async say(terminal: string, text: string, pasted: readonly string[] = []): Promise<boolean> {
+    return this.plain({ action: 'say', terminal, text, pasted })
+  }
+
+  /// Stop the turn the agent at `terminal` is on.
+  async stop(terminal: string): Promise<boolean> {
+    return this.plain({ action: 'stop', terminal })
+  }
+
   /// Move the keyboard's row in the list `list` to the row keyed `key`.
   activate(list: string, key: string): void {
     const active = this.store.read().ui.active
@@ -71,6 +83,17 @@ export class Actions {
   /// ⌘\ at 1280 px and up: fold the sidebar to its rail, or unfold it.
   foldSidebar(folded: boolean): void {
     this.store.ui({ sidebarFolded: folded, sidebarOver: false })
+  }
+
+  /// A write with nothing to show before the runner answers. A refusal is
+  /// the caller's to show: the composer keeps the words and says so.
+  private async plain(write: Write): Promise<boolean> {
+    try {
+      await this.transport.write(write)
+      return true
+    } catch {
+      return false
+    }
   }
 
   private async send(write: Write, shown: Changes): Promise<boolean> {

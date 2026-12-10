@@ -128,14 +128,17 @@ export function tickets(boardJson) {
   }))
 }
 
-/// A thread's rows as Glacier's row entities.
+/// A thread's rows as Glacier's row entities, shaped as crates/client's
+/// glacier_thread.rs `page` makes them. Every row is kept (thinking and gaps
+/// drawn as notices), so the thread is the full 10,000 lines.
 export function threadRows(rowsJson, thread) {
   return rowsJson.map(r => {
     const row = JSON.parse(r.row)
     const [name, body] = Object.entries(row.kind)[0]
-    const kind = name === 'Turn' ? 'turn' : name === 'Tool' ? 'tool' : name === 'Notice' ? 'notice' : 'prose'
+    const kind = name === 'Turn' ? 'turn' : name === 'Tool' ? 'tool' : name === 'Prose' ? 'prose' : 'notice'
     const text = body?.prompt ?? body?.text ?? (body?.summary ? `${body.name} · ${body.summary}` : body?.description ?? name)
-    return { id: r.id, v: r.rev, thread, ord: r.ord, kind, text }
+    const at = body?.started_ms ?? body?.at_ms
+    return { id: r.id, v: r.rev, thread, ord: r.ord, kind, text, ...(kind === 'tool' ? { state: 'done' } : {}), ...(at ? { at } : {}) }
   })
 }
 

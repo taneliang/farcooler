@@ -25,6 +25,11 @@ export type Write =
   | { action: 'approve'; need: string }
   | { action: 'retry'; ticket: string }
   | { action: 'move'; ticket: string; status: string }
+  /// A message to an agent, as the person typed it (ov-1739): `pasted` is
+  /// what of `text` they pasted, which the runner puts in as a paste.
+  | { action: 'say'; terminal: string; text: string; pasted: readonly string[] }
+  /// Stop the turn the agent is on.
+  | { action: 'stop'; terminal: string }
 
 /// Bytes a transport has carried, for the budget's bytes-per-minute.
 export interface Metered {
