@@ -14,6 +14,9 @@ import { useGlacier, useSelector, useTopic } from '../../src/client/glacier/sele
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 import { budgetPage, type Fixture } from './budget-page'
 
+/// The Board's words, as the core's `glacierBoardWords` says them.
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+
 /// The state model under test: Glacier's selectors (the default), or
 /// `?variant=context`, the alternative of one subscription at the screen's
 /// top that renders the screen and every drawn row on any change, as a
@@ -172,7 +175,7 @@ function render(): void {
       ? <ContextBoard workspace={workspace} tab={tab} age={age} />
       : variant === 'all' || variant === 'cv'
       ? <AllRowsBoard workspace={workspace} tab={tab} age={age} skip={variant === 'cv'} />
-      : <Board workspace={workspace} title="Board" label="Tickets" tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
+      : <Board workspace={workspace} title="Board" words={BOARD_WORDS} tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
     {threadOn && createPortal(<Pane />, threadHost)}
   </>))
 }
@@ -194,7 +197,7 @@ budgetPage({
   board: {
     show: () => { boardShownAt = performance.now(); boardOn = true; render() },
     hide: () => { boardOn = false; render() },
-    firstRow: '.g-line[data-ticket]',
+    firstRow: '#board [data-ticket]',
     scroller: '#board .v-list',
     rows: () => document.querySelectorAll('#board .v-row, #board .v-row-all').length,
     lineCount: () => glacier.store.read().server.ticket.byId.size,
@@ -214,7 +217,7 @@ budgetPage({
   /// delta from the runner.
   edit(n: number) {
     edits++
-    const visible = [...document.querySelectorAll<HTMLElement>('#board .g-line[data-ticket]')].map(node => node.dataset.ticket)
+    const visible = [...document.querySelectorAll<HTMLElement>('#board [data-ticket]')].map(node => node.dataset.ticket)
     const changed: Entity<'ticket'>[] = []
     for (const ticket of tickets.values()) {
       if (changed.length >= n) break

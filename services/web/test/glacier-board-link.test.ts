@@ -1,0 +1,196 @@
+// The Board's reads (ov-1756): the first tab is read once and then only
+// `since` its revision when an event says the board moved, so one ticket
+// changing sends the store that ticket alone; the other tabs read a page at a
+// time and never again on an event; nothing reads on a clock.
+
+import { describe, expect, it } from 'vitest'
+
+import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
+import type { Message } from '../src/client/glacier/protocol/messages'
+import { MemoryRunner } from '../src/client/glacier/protocol/memory'
+import { Store } from '../src/client/glacier/store/store'
+import { Sync } from '../src/client/glacier/sync/sync'
+import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
+import { startOfDay } from '../src/client/glacier-board-link'
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+const delay: Delay = { after: () => () => {} }
+
+interface Row { id: string; key: string; title: string; status: string; since: number; rank: number; agent: string }
+const row = (id: string, status: string, title = id): Row => ({ id, key: `ov-${id}`, title, status, since: 1, rank: 0, agent: '' })
+
+const READS = {
+  first: [{ status: 'todo' }, { status: 'done', pageSize: 2 }],
+  tabs: { done: [{ status: 'done', pageSize: 2 }, { status: 'cancelled', pageSize: 2 }] },
+}
+
+/// A runner's board as `boardSummary` answers it, and what it was asked.
+function board(revisions = true) {
+  const rows = new Map<string, Row>()
+  let revision = 10
+  let changed: string[] = []
+  let removed: string[] = []
+  let restarted = false
+  const asked: Record<string, unknown>[] = []
+  let hear: ((json: string) => void) | undefined
+  const runner: LinkedRunner = {
+    subscribe: listener => { hear = listener },
+    terminals: async () => '[]',
+    needsYou: async () => '{"items":[]}',
+    boardSummary: async (_workspace, text) => {
+      const read = JSON.parse(text) as { status?: string; since?: number; pageSize?: number; pageAfter?: string }
+      asked.push(read)
+      const rev = revisions ? revision : null
+      if (read.since !== undefined) {
+        if (restarted) return JSON.stringify({ summaries: [], revision: rev, next: null, removed: [], readAgain: true })
+        const out = { summaries: changed.map(id => rows.get(id)).filter(Boolean), revision: rev, next: null, removed, readAgain: false }
+        changed = []
+        removed = []
+        return JSON.stringify(out)
+      }
+      const all = [...rows.values()].filter(r => r.status === read.status)
+      const start = read.pageAfter ? all.findIndex(r => r.id === read.pageAfter) + 1 : 0
+      const end = read.pageSize ? start + read.pageSize : all.length
+      const page = all.slice(start, end)
+      const next = end < all.length ? page[page.length - 1].id : null
+      return JSON.stringify({ summaries: page, revision: rev, next, removed: [], readAgain: false })
+    },
+  }
+  const project = {
+    agents: () => '{"changes":{}}',
+    needs: () => '{"changes":{}}',
+    reads: () => JSON.stringify(READS),
+    // As the core does: each ticket's `v` is a hash of what it says.
+    board: (text: string) => {
+      const { summaries, drop } = JSON.parse(text) as { summaries: Row[]; drop: string[] }
+      const put = summaries.map(r => ({ id: r.id, v: JSON.stringify(r).length * 1000 + r.title.charCodeAt(r.title.length - 1), key: r.key, title: r.title, group: r.status, since: r.since, rank: r.rank }))
+      return JSON.stringify({ changes: { group: { put: [{ id: 'todo', v: 1, title: 'Up next', tab: 'active', tabTitle: 'Active', order: 0 }] }, ticket: { put, ...(drop.length ? { drop } : {}) } } })
+    },
+  }
+  return {
+    runner, project, rows, asked,
+    change(next: Row) { rows.set(next.id, next); changed.push(next.id); revision++ },
+    remove(id: string) { rows.delete(id); removed.push(id); revision++ },
+    /// The runner restarted: no revision it issued before means anything now.
+    forget() { restarted = true },
+    say: (event: object) => hear?.(JSON.stringify(event)),
+  }
+}
+
+function open(b: ReturnType<typeof board>, topic: Parameters<PushTransport['open']>[0] = { kind: 'board', workspace: 'w' }) {
+  const transport = new PushTransport(delay)
+  transport.connect(runnerLink(b.runner, b.project))
+  const got: Message[] = []
+  transport.open(topic, null, message => got.push(message))
+  return { transport, got }
+}
+
+describe('the Board link', () => {
+  it('reads the first tab once, then only what changed since its revision', async () => {
+    const b = board()
+    for (const r of [row('a', 'todo'), row('b', 'todo'), row('c', 'done')]) b.rows.set(r.id, r)
+    const { got } = open(b)
+    await settle()
+    expect(got.map(m => m.type)).toEqual(['snapshot'])
+    expect(b.asked).toEqual(READS.first)
+    if (got[0].type === 'snapshot') expect(got[0].changes.ticket?.put?.map(t => t.id).sort()).toEqual(['a', 'b', 'c'])
+
+    // An event on another board, or of another kind, reads nothing.
+    b.say({ kind: 'task_changed', workspace: 'elsewhere' })
+    b.say({ kind: 'plan_changed' })
+    await settle()
+    expect(b.asked.length).toBe(2)
+
+    b.change(row('a', 'todo', 'Renamed'))
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    expect(b.asked.slice(2)).toEqual([{ since: 10 }])
+    const delta = got[1]
+    expect(delta.type).toBe('delta')
+    // One ticket of three reached the store: the one that changed.
+    if (delta.type === 'delta') expect(delta.changes.ticket).toEqual({ put: [expect.objectContaining({ id: 'a', title: 'Renamed' })] })
+
+    b.remove('b')
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    expect(b.asked.slice(3)).toEqual([{ since: 11 }])
+    if (got[2].type === 'delta') expect(got[2].changes.ticket).toEqual({ drop: ['b'] })
+  })
+
+  it('reads the board whole again only when the runner says to', async () => {
+    const b = board()
+    b.rows.set('a', row('a', 'todo'))
+    const { got } = open(b)
+    await settle()
+    b.forget()
+    b.rows.set('z', row('z', 'todo'))
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    expect(b.asked.slice(2)).toEqual([{ since: 10 }, ...READS.first])
+    if (got[1].type === 'delta') expect(got[1].changes.ticket?.put?.map(t => t.id)).toEqual(['z'])
+  })
+
+  it('reads a runner without revisions whole on its events, and never on a clock', async () => {
+    const b = board(false)
+    b.rows.set('a', row('a', 'todo'))
+    open(b)
+    await settle()
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(b.asked.length).toBe(2)
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    expect(b.asked.slice(2)).toEqual(READS.first)
+  })
+
+  it('pages a tab in as the list asks, through each of its reads in turn, and never re-reads it on an event', async () => {
+    const b = board()
+    for (const id of ['d1', 'd2', 'd3']) b.rows.set(id, row(id, 'done'))
+    b.rows.set('x1', row('x1', 'cancelled'))
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    const tab = { kind: 'board', workspace: 'w', tab: 'done' } as const
+    sync.want(tab)
+    await settle()
+    await settle()
+    expect([...store.read().server.ticket.byId.keys()]).toEqual(['d1', 'd2'])
+    expect(store.read().topics['board:w:done']?.more).toBe('0:d2')
+    await sync.older(tab)
+    expect(store.read().topics['board:w:done']?.more).toBe('1:')
+    await sync.older(tab)
+    expect(store.read().topics['board:w:done']?.more).toBeNull()
+    expect([...store.read().server.ticket.byId.keys()].sort()).toEqual(['d1', 'd2', 'd3', 'x1'])
+    const asked = b.asked.length
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    expect(b.asked.length).toBe(asked)
+    sync.dispose()
+  })
+
+  it('counts landings from the start of the day', () => {
+    const noon = new Date(2026, 11, 9, 12, 30)
+    expect(startOfDay(noon)).toBe(new Date(2026, 11, 9).getTime())
+  })
+})
+
+describe('the Board over the memory runner', () => {
+  it('a delta for one ticket changes that ticket alone in the store', async () => {
+    const runner = new MemoryRunner()
+    const topic = { kind: 'board', workspace: 'w' } as const
+    const tickets = Array.from({ length: 3 }, (_, i) => ({ id: `t${i}`, v: 1, key: `ov-${i}`, title: `T${i}`, group: 'g', since: 0, rank: i }))
+    runner.push(topic, { ticket: { put: tickets } })
+    const store = new Store()
+    const sync = new Sync(store, runner)
+    sync.want(topic)
+    await settle()
+    const before = store.read().server.ticket.byId
+    runner.push(topic, { ticket: { put: [{ ...tickets[1], v: 2, title: 'Changed' }] } })
+    await settle()
+    const after = store.read().server.ticket.byId
+    expect(after.get('t0')).toBe(before.get('t0'))
+    expect(after.get('t2')).toBe(before.get('t2'))
+    expect(after.get('t1')?.title).toBe('Changed')
+    sync.dispose()
+  })
+})

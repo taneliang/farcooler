@@ -67,8 +67,10 @@ export interface Delay {
 export function touches(topic: Topic, event: RunnerEvent): boolean {
   switch (topic.kind) {
     case 'needs': return event.kind === 'needs_you_changed'
+    // A tab read in pages learns of changes through the first tab's topic,
+    // which asks for only what moved: it is never read again on an event.
     case 'board':
-      return event.kind === 'task_changed'
+      return !topic.tab && event.kind === 'task_changed'
         && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace)
     // An agent's row moves with its terminal, the fleet, or its ticket, and
     // its ask glyph and urgent flag come from Needs You: that event moves it too
@@ -284,7 +286,7 @@ export class PushTransport implements Transport {
       open.deliver({ type: 'snapshot', topic, cursor: String(open.cursor), changes: now.changes, more: now.more })
       return
     }
-    const changes = diff(open.held, fresh)
+    const changes = dropped(diff(open.held, fresh), now.changes)
     open.held = fresh
     if (changes) this.send(open, changes)
   }
@@ -313,6 +315,19 @@ function index(changes: Changes): Held {
   const out: Held = new Map()
   for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string; v: number }[] }][]) {
     out.set(kind, new Map((change.put ?? []).map(entity => [entity.id, entity])))
+  }
+  return out
+}
+
+/// `changes` with the drops a read names itself: entities this topic never
+/// delivered (a page of another topic brought them) that are gone.
+export function dropped(changes: Changes | null, read: Changes): Changes | null {
+  let out = changes
+  for (const [kind, change] of Object.entries(read) as [Kind, { drop?: string[] }][]) {
+    if (!change.drop?.length) continue
+    const was = (out?.[kind] ?? {}) as { put?: unknown[]; drop?: string[] }
+    const drop = [...new Set([...(was.drop ?? []), ...change.drop])]
+    out = { ...(out ?? {}), [kind]: { ...was, drop } } as Changes
   }
   return out
 }

@@ -1,0 +1,241 @@
+//! Glacier's Board (ov-1756, ov-1751 §3): which group a ticket is drawn
+//! under, what each group and tab is called, the glyph a row shows and the
+//! Board's own words, from the core (R-112), so the web client compares no
+//! status word of its own.
+//!
+//! Four groups in the order you act on them, on the first tab: Needs you,
+//! In progress, Up next, Landed today. Backlog and Done (with Canceled) are
+//! tabs of their own, read a page at a time when they open.
+//!
+//! The rows come from `task.list`'s summary form (ov-1763), which
+//! `Session::web_board_summary` reads; `tickets` answers in the browser's
+//! `Changes` shape, each entity with a `v` that is a hash of what it says,
+//! so the push transport sends the store only the rows that changed.
+
+use serde_json::{Value, json};
+
+/// The groups, in order: id, title, tab, tab's title.
+const GROUPS: [(&str, &str, &str, &str); 7] = [
+    ("needs", "Needs you", "active", "Active"),
+    ("progress", "In progress", "active", "Active"),
+    ("next", "Up next", "active", "Active"),
+    ("landed", "Landed today", "active", "Active"),
+    ("backlog", "Backlog", "backlog", "Backlog"),
+    ("done", "Done", "done", "Done"),
+    ("cancelled", "Canceled", "done", "Done"),
+];
+
+/// A finished ticket's rank, so the newest sorts first. Above any `since` in
+/// milliseconds for the next few centuries, and exact in a JS number.
+const NEWEST_FIRST: i64 = 9_999_999_999_999;
+
+/// The Board's words, besides the groups' and tabs' own.
+pub fn words() -> Value {
+    json!({
+        "label": "Tickets",
+        "tabs": "Show",
+        "loading": "Loading tickets",
+        "empty": { "active": "Nothing is waiting, running or queued.", "backlog": "The backlog is empty.", "done": "Nothing has landed yet." },
+        "more": "Loading more",
+    })
+}
+
+/// What the Board reads, by tab: the first tab's reads together (a paged one
+/// for its first page alone, which holds today's landings), and each other
+/// tab's in turn, a page at a time as the list nears its end. Each read is
+/// `Session::web_board_summary`'s `BoardRead`.
+pub fn reads() -> Value {
+    json!({
+        "first": [
+            { "status": "needs_decision" }, { "status": "in_progress" }, { "status": "in_review" }, { "status": "todo" },
+            { "status": "done", "pageSize": 50 },
+        ],
+        "tabs": {
+            "backlog": [{ "status": "backlog", "pageSize": 100 }],
+            "done": [{ "status": "done", "pageSize": 100 }, { "status": "cancelled", "pageSize": 100 }],
+        },
+    })
+}
+
+/// The group entities.
+pub fn groups() -> Vec<Value> {
+    GROUPS.iter().enumerate().map(|(order, (id, title, tab, tab_title))| {
+        crate::glacier_shell::entity(json!({ "id": id, "title": title, "tab": tab, "tabTitle": tab_title, "order": order }))
+    }).collect()
+}
+
+/// The group a summary row is drawn under. `today` is the start of the
+/// viewer's day, in Unix milliseconds: a ticket done since then has landed
+/// today. None for a status the Board doesn't show.
+fn group_of(status: &str, since: i64, today: i64) -> Option<&'static str> {
+    Some(match status {
+        "needs_decision" => "needs",
+        "in_progress" | "in_review" => "progress",
+        "todo" => "next",
+        "backlog" => "backlog",
+        "done" if since >= today => "landed",
+        "done" => "done",
+        "cancelled" => "cancelled",
+        _ => return None,
+    })
+}
+
+/// The glyph, and the word its tooltip starts with.
+fn glyph_of(status: &str) -> (&'static str, &'static str) {
+    match status {
+        "needs_decision" => ("ask", "Needs you"),
+        "in_progress" => ("run", "In progress"),
+        "in_review" => ("run", "In review"),
+        "done" => ("done", "Landed"),
+        "cancelled" => ("fail", "Canceled"),
+        "backlog" => ("todo", "Backlog"),
+        _ => ("todo", "Up next"),
+    }
+}
+
+/// The agent's name as a person reads it, for the tooltip.
+fn agent_name(agent: &str) -> Option<&'static str> {
+    match agent {
+        "claude" => Some("Claude"),
+        "codex" => Some("Codex"),
+        "cursor" => Some("Cursor"),
+        _ => None,
+    }
+}
+
+/// One ticket entity from one summary row (`Session::web_board_summary`'s
+/// shape: id, key, title, status, since, rank, agent).
+pub fn ticket(row: &Value, today: i64) -> Option<Value> {
+    let id = row["id"].as_str().filter(|id| !id.is_empty())?;
+    let status = row["status"].as_str().unwrap_or("unknown");
+    let since = row["since"].as_i64().unwrap_or(0);
+    let group = group_of(status, since, today)?;
+    let rank = if matches!(status, "done" | "cancelled") { NEWEST_FIRST - since } else { row["rank"].as_i64().unwrap_or(0) };
+    let (glyph, state) = glyph_of(status);
+    let detail = match row["agent"].as_str().and_then(agent_name) {
+        Some(agent) => format!("{state} · {agent}"),
+        None => state.to_string(),
+    };
+    let mut ticket = json!({
+        "id": id, "key": row["key"].as_str().unwrap_or_default(), "title": row["title"].as_str().unwrap_or_default(),
+        "group": group, "since": since, "rank": rank, "glyph": glyph, "detail": detail,
+    });
+    if let Some(agent) = row["agent"].as_str().filter(|a| !a.is_empty()) { ticket["agent"] = json!(agent) }
+    Some(crate::glacier_shell::entity(ticket))
+}
+
+/// `request`: `{today, summaries: [row], drop?: [id]}`. The groups, every row
+/// the Board shows as a ticket, and `drop`'s ids (and rows it no longer
+/// shows) as removals.
+pub fn tickets(request: &Value) -> Value {
+    let today = request["today"].as_i64().unwrap_or(0);
+    let empty = Vec::new();
+    let mut put = Vec::new();
+    let mut drop: Vec<Value> = request["drop"].as_array().unwrap_or(&empty).clone();
+    for row in request["summaries"].as_array().unwrap_or(&empty) {
+        match ticket(row, today) {
+            Some(entity) => put.push(entity),
+            None => if let Some(id) = row["id"].as_str() { drop.push(json!(id)) },
+        }
+    }
+    let mut ticket = json!({ "put": put });
+    if !drop.is_empty() { ticket["drop"] = json!(drop) }
+    json!({ "changes": { "group": { "put": groups() }, "ticket": ticket } })
+}
+
+/// How old something is, as a row's age column says it: "now", "6m", "4h",
+/// "3d", "5w", then "2y".
+pub fn age(at: i64, now: i64) -> String {
+    let minutes = (now - at).max(0) / 60_000;
+    match minutes {
+        0 => "now".into(),
+        1..60 => format!("{minutes}m"),
+        60..1440 => format!("{}h", minutes / 60),
+        1440..20160 => format!("{}d", minutes / 1440),
+        20160..525_600 => format!("{}w", minutes / 10_080),
+        _ => format!("{}y", minutes / 525_600),
+    }
+}
+
+/// `tickets`, as the browser calls it: JSON text in and out.
+pub fn tickets_json(request: &str) -> String {
+    serde_json::from_str(request).map(|r| tickets(&r)).unwrap_or_else(|_| json!({ "changes": {} })).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: &str, status: &str, since: i64) -> Value {
+        json!({ "id": id, "key": format!("ov-{id}"), "title": "T", "status": status, "since": since, "rank": 7, "agent": "" })
+    }
+
+    #[test]
+    fn statuses_land_in_the_four_groups_and_the_tabs() {
+        let today = 1_000;
+        let out = tickets(&json!({ "today": today, "summaries": [
+            row("a", "needs_decision", 5), row("b", "in_review", 5), row("c", "todo", 5),
+            row("d", "done", 1_500), row("e", "done", 500), row("f", "cancelled", 900), row("g", "backlog", 5),
+            row("h", "unknown", 5),
+        ]}));
+        let put = out["changes"]["ticket"]["put"].as_array().unwrap();
+        let group = |id: &str| put.iter().find(|t| t["id"] == id).map(|t| t["group"].as_str().unwrap().to_string());
+        assert_eq!(group("a").as_deref(), Some("needs"));
+        assert_eq!(group("b").as_deref(), Some("progress"));
+        assert_eq!(group("c").as_deref(), Some("next"));
+        assert_eq!(group("d").as_deref(), Some("landed"));
+        assert_eq!(group("e").as_deref(), Some("done"));
+        assert_eq!(group("f").as_deref(), Some("cancelled"));
+        assert_eq!(group("g").as_deref(), Some("backlog"));
+        assert_eq!(group("h"), None);
+        assert_eq!(out["changes"]["ticket"]["drop"], json!(["h"]));
+        assert_eq!(out["changes"]["group"]["put"].as_array().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn finished_tickets_sort_newest_first_and_open_ones_keep_the_board_order() {
+        let t = |status: &str, since: i64| ticket(&row("x", status, since), 0).unwrap()["rank"].as_i64().unwrap();
+        assert!(t("done", 2_000) < t("done", 1_000));
+        assert_eq!(t("todo", 2_000), 7);
+    }
+
+    #[test]
+    fn the_agent_goes_in_the_tooltip_and_the_version_moves_only_with_the_row() {
+        let mut r = row("a", "in_progress", 5);
+        r["agent"] = json!("claude");
+        let one = ticket(&r, 0).unwrap();
+        assert_eq!(one["detail"], "In progress · Claude");
+        assert_eq!(one["glyph"], "run");
+        assert_eq!(one["v"], ticket(&r, 0).unwrap()["v"]);
+        r["title"] = json!("U");
+        assert_ne!(one["v"], ticket(&r, 0).unwrap()["v"]);
+    }
+
+    #[test]
+    fn ages_are_short() {
+        let m = 60_000;
+        assert_eq!(age(0, 30_000), "now");
+        assert_eq!(age(0, 6 * m), "6m");
+        assert_eq!(age(0, 4 * 60 * m), "4h");
+        assert_eq!(age(0, 3 * 1440 * m), "3d");
+        assert_eq!(age(0, 15 * 1440 * m), "2w");
+        assert_eq!(age(0, 800 * 1440 * m), "2y");
+    }
+
+    #[test]
+    fn every_group_is_read_by_its_tab() {
+        let reads = reads();
+        let tabs = reads["tabs"].as_object().unwrap();
+        for group in groups() {
+            let tab = group["tab"].as_str().unwrap();
+            assert!(tab == "active" || tabs.contains_key(tab), "{tab}");
+        }
+        let statuses: Vec<_> = reads["first"].as_array().unwrap().iter().map(|r| r["status"].as_str().unwrap()).collect();
+        assert!(statuses.iter().all(|s| matches!(group_of(s, 1, 0), Some("needs" | "progress" | "next" | "landed"))));
+    }
+
+    #[test]
+    fn bad_input_is_nothing() {
+        assert_eq!(tickets_json("nope"), r#"{"changes":{}}"#);
+    }
+}

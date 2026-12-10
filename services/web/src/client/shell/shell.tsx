@@ -63,14 +63,14 @@ const VIEWS = {
   unenrolled: parked('side-unenrolled'),
 }
 
-function Legacy({ view, state, className }: { view: LegacyView; state: ShellState; className?: string }) {
+function Legacy({ view, state, className, hidden }: { view: LegacyView; state: ShellState; className?: string; hidden?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     view.mount(host.current!)
     return () => view.dispose()
   }, [view])
   useLayoutEffect(() => view.update(state), [view, state])
-  return <div className={className} ref={host} />
+  return <div className={className} ref={host} hidden={hidden} />
 }
 
 /// A page's heading. Needs You's nav label carries its count; the heading
@@ -117,13 +117,19 @@ const NOWHERE = stay()
 /// (Connect, enrolling, Add Runner) the frame is bare, with no sidebar and so no
 /// Settings in it: a Settings button at the foot keeps the account's controls
 /// and Sign Out in reach there, as the old footer did (ov-1778).
-export function LegacyPage({ store = defaultStore, onSettings }: { store?: ShellStore; onSettings?: () => void }): ReactNode {
+///
+/// `screen` is a Glacier screen that stands in for the old page showing (the
+/// Board, ov-1756): it takes the head's and the body's place, and the old
+/// nodes stay mounted, hidden, for the code that finds them by id.
+export function LegacyPage({ store = defaultStore, onSettings, screen }: { store?: ShellStore; onSettings?: () => void; screen?: (state: ShellState) => ReactNode }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)
   const work = state.screen === 'work'
+  const glacier = work ? screen?.(state) : null
   return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
     <Legacy view={VIEWS.banners} state={state} className="banners" />
-    {work && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
-    <Legacy view={VIEWS.screens} state={state} className="page-body" />
+    {work && !glacier && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
+    {glacier}
+    <Legacy view={VIEWS.screens} state={state} className="page-body" hidden={!!glacier} />
     {!work && !state.local && onSettings && <footer className="bare-foot">
       <Button variant="ghost" id="open-settings" aria-haspopup="dialog" onClick={onSettings}>Settings</Button>
     </footer>}

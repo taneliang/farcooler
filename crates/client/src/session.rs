@@ -26,6 +26,7 @@ use crate::ssh;
 mod board_reads;
 mod changes;
 mod web_board;
+pub mod glacier_board;
 mod web_review;
 mod board_order;
 pub use board_order::task_reorder_request;

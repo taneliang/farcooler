@@ -32,3 +32,21 @@
 .g-age { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* A thread's rows are the orchestrator pane's (pane.css). */
+
+/* The Board (ov-1756; ov-1751 board.html): the title with its tabs beside it,
+   then one list inset from the panel's edge. A group's head is a list line of
+   its own, its space above inside the line, since every line is one height. */
+.g-board-head { gap: var(--sp-4); padding-inline: var(--page-pad); border-bottom: 0; }
+.g-board-head h1 { flex: none; letter-spacing: var(--head-tracking); }
+.g-board .g-body { display: flex; flex-direction: column; }
+.g-board .g-body > * { flex: 1; min-height: 0; }
+.g-board .g-body > .ui-empty, .g-board .g-body > .ui-skeleton { flex: none; margin: var(--sp-2) var(--list-inset); }
+.g-board .v-row { left: var(--list-inset); right: var(--list-inset); }
+.g-group { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--sp-2); height: 100%; padding: 0 var(--sp-4) var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.g-group-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
+.g-ticket { height: 100%; }
+.g-ticket[data-active] { background: var(--bg-selected); }
+.g-ticket[data-pending] { color: var(--text-muted); }
+.g-board[data-phone] .g-board-head { padding-inline: var(--sp-4); }
+.g-board[data-phone] .g-ticket { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
+.g-board[data-phone] .g-ticket .ui-row-id { display: none; }

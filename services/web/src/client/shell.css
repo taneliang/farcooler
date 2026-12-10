@@ -132,6 +132,7 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
    the old orchestrator pane fill the slots the frame gives them. */
 #shell > .g-shell { flex: 1; min-width: 0; min-height: 0; }
 .g-page > .page { flex: 1; }
+.g-page > .page > .g-screen { flex: 1; min-height: 0; }
 .page[data-screen="work"] .page-body { overflow: hidden; }
 .g-pane-body > .side-pane { flex: 1; width: auto; border-left: 0; }
 

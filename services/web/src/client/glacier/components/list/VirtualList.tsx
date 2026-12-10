@@ -39,6 +39,9 @@ export interface VirtualListProps {
   onOpen?(index: number): void
   /// The view is within a screen of the first row: page older rows in.
   onNearStart?(): void
+  /// The view is within a screen of the last row: page the next rows in
+  /// (a Board tab read a page at a time).
+  onNearEnd?(): void
   /// Rows drawn beyond each edge of the view, in px.
   overscan?: number
   className?: string
@@ -163,6 +166,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     stuck.current = anchor === 'bottom' && top + node.clientHeight >= extent.total - 2
     setView(view => (view.top === top && view.height === node.clientHeight ? view : { top, height: node.clientHeight }))
     if (props.onNearStart && extent.indexAt(top) < 20) props.onNearStart()
+    if (props.onNearEnd && extent.indexAt(top + 2 * node.clientHeight) >= count - 1) props.onNearEnd()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {

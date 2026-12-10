@@ -41,6 +41,11 @@ export interface Entities {
     /// Its place within its group, lowest first, as the core orders it.
     rank: number
     agent?: string
+    /// The row's status glyph and the tooltip that names its state (and its
+    /// agent), as the core chose them (ov-1756). The client never maps a
+    /// status word to either.
+    glyph?: 'todo' | 'run' | 'ask' | 'done' | 'fail'
+    detail?: string
     /// A write on it is on its way to the runner (set only by an optimistic
     /// layer): which action, so the row can say so in the core's words.
     pending?: string
@@ -170,7 +175,10 @@ export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
 /// topic's own name; two screens asking for the same key share one
 /// subscription.
 export type Topic =
-  | { kind: 'board'; workspace: string }
+  /// The Board's groups and the tickets of its first tab, kept told of every
+  /// change on the board; with `tab`, a tab read a page at a time (Backlog,
+  /// Done), whose changes arrive through the first.
+  | { kind: 'board'; workspace: string; tab?: string }
   | { kind: 'needs' }
   | { kind: 'agents'; workspace: string }
   | { kind: 'thread'; terminal: string }
@@ -178,7 +186,7 @@ export type Topic =
 
 export const topicKey = (topic: Topic): string => {
   switch (topic.kind) {
-    case 'board': return `board:${topic.workspace}`
+    case 'board': return topic.tab ? `board:${topic.workspace}:${topic.tab}` : `board:${topic.workspace}`
     case 'needs': return 'needs'
     case 'agents': return `agents:${topic.workspace}`
     case 'thread': return `thread:${topic.terminal}`

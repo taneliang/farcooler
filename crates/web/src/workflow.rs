@@ -70,6 +70,29 @@ pub fn glacier_agents(request: &str) -> String {
     farcooler_client::glacier_shell::agents_json(request)
 }
 
+/// Glacier's Board (ov-1756): its rows as `Changes` from `{today, summaries,
+/// drop}`, a row's short age, and the Board's own words as JSON.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierBoard))]
+pub fn glacier_board(request: &str) -> String {
+    farcooler_client::glacier_board::tickets_json(request)
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierAge))]
+pub fn glacier_age(at: f64, now: f64) -> String {
+    farcooler_client::glacier_board::age(at as i64, now as i64)
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierBoardWords))]
+pub fn glacier_board_words() -> String {
+    farcooler_client::glacier_board::words().to_string()
+}
+
+/// Which reads make up each of the Board's tabs (`glacier_board::reads`).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierBoardReads))]
+pub fn glacier_board_reads() -> String {
+    farcooler_client::glacier_board::reads().to_string()
+}
+
 /// The Needs you rows as `Changes`, from `needs_you.list`.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierNeeds))]
 pub fn glacier_needs(list: &str) -> String {

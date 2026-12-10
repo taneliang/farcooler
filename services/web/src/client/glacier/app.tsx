@@ -140,7 +140,7 @@ export function mountGlacierShell(
   }
 }
 
-export { Board } from './screens/Board'
+export { Board, type BoardWords } from './screens/Board'
 export { Thread } from './screens/Thread'
 export { Orchestrator, type OrchestratorProps } from './screens/Orchestrator'
 export type { ThreadWords } from './components/composer/words'
@@ -148,7 +148,7 @@ export type { Entity } from './protocol/messages'
 export { MemoryRunner } from './protocol/memory'
 export { PushTransport, type Delay, type PushLink, type TopicRead } from './protocol/push'
 export { parseRoute, routeUrl, type Route, type Screen } from './route/route'
-export type { Topic } from './protocol/messages'
+export type { Changes, Page, Topic } from './protocol/messages'
 export type { Write } from './protocol/transport'
 export type { Refusal } from './store/store'
 export { Navigator } from './shell/navigator'

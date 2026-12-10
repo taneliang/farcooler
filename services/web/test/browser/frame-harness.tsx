@@ -8,6 +8,9 @@
 import { Board, MemoryRunner, mountGlacierShell, Thread, type ShellWords } from '../../src/client/glacier/app'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 
+/// The Board's words, as the core's `glacierBoardWords` says them.
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+
 const words: ShellWords = {
   sidebar: 'Workspace', page: 'Page', pane: 'Orchestrator', skip: 'Skip to the page',
   screens: { home: 'Home', needs: 'Needs you', board: 'Board', plan: 'Plan', landings: 'Landings' },
@@ -84,7 +87,7 @@ const host = document.getElementById('root')!
 
 function Page({ screen }: { screen: string }) {
   if (screen === 'board') {
-    return <Board workspace="w" title="Board" label="Tickets" tab={null} onTab={() => {}} onOpen={() => {}} age={age} />
+    return <Board workspace="w" title="Board" words={BOARD_WORDS} tab={null} onTab={() => {}} onOpen={() => {}} age={age} />
   }
   return (
     <section className="g-screen" data-page={screen}>

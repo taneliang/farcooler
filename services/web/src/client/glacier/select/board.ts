@@ -41,6 +41,20 @@ export function boardLines(state: State, tab: string): BoardLine[] {
   return lines
 }
 
+/// How many tickets each of `tab`'s groups holds, for its head. One pass
+/// over the tickets; `sameCounts` keeps the old object when no count moved.
+export function groupCounts(state: State, tab: string): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {}
+  for (const group of state.server.group.byId.values()) if (group.tab === tab) counts[group.id] = 0
+  for (const ticket of state.server.ticket.byId.values()) if (ticket.group in counts) counts[ticket.group]++
+  return counts
+}
+
+export function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key])
+}
+
 export const groupOf = (id: string) => (state: State): Entity<'group'> | undefined => state.server.group.byId.get(id)
 
 export const ticketOf = (id: string) => (state: State): Entity<'ticket'> | undefined => state.server.ticket.byId.get(id)
