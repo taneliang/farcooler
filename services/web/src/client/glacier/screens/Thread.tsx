@@ -51,7 +51,7 @@ const none = (): void => {}
 
 export function Thread(props: ThreadProps): ReactNode {
   const { terminal } = props
-  const { actions, sync } = useGlacier()
+  const { actions, store, sync } = useGlacier()
   const topic = useMemo(() => terminal ? { kind: 'thread', terminal } as const : null, [terminal])
   useTopic(topic)
   const select = useMemo(() => threadView(terminal), [terminal])
@@ -71,6 +71,23 @@ export function Thread(props: ThreadProps): ReactNode {
   }), [props.words, props.openOnNeeds, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.age])
   const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
   const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
+  // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you. A question's
+  // own buttons are the active line's tab stops instead (the thread is one stop; J / K move between lines).
+  const onOpen = useCallback((i: number) => {
+    const line = lines[i]
+    const id = line.slice(line.indexOf(':') + 1)
+    const state = store.read()
+    if (line.startsWith('agent:')) {
+      const agent = agentOf(id)(state)
+      if (agent) shared.onOpenAgent(agent)
+    } else if (line.startsWith('landing:')) {
+      const landing = landingOf(id)(state)
+      if (landing) shared.onOpenLanding(landing)
+    } else if (line.startsWith('need:')) {
+      const need = needOf(id)(state)
+      if (need && shared.openOnNeeds(need)) shared.onOpenNeeds(need)
+    }
+  }, [lines, store, shared])
   return (
     <VirtualList
       label={props.label}
@@ -85,6 +102,7 @@ export function Thread(props: ThreadProps): ReactNode {
       activeKey={activeKey}
       onActive={key => actions.activate(list, key)}
       onNearStart={onNearStart}
+      onOpen={onOpen}
     />
   )
 }
@@ -121,7 +139,7 @@ function AgentLine(props: { id: string; active: boolean; shared: Lines }): React
   if (!agent?.line) return null
   return (
     <div className="g-thread-row g-live" data-kind="agent" data-active={props.active}>
-      <button type="button" className="g-live-button" onClick={() => props.shared.onOpenAgent(agent)}>
+      <button type="button" className="g-live-button" tabIndex={-1} onClick={() => props.shared.onOpenAgent(agent)}>
         <StatusGlyph status={agent.glyph} progress={agent.progress} />
         <span className="g-live-text">
           <span className="g-live-line">{agent.line}</span>
@@ -140,7 +158,7 @@ function LandingLine(props: { id: string; active: boolean; shared: Lines }): Rea
   if (!landing) return null
   return (
     <div className="g-thread-row g-landing" data-kind="landing" data-failed={landing.failed || undefined} data-active={props.active}>
-      <button type="button" className="g-live-button" title={props.shared.words?.openLanding} onClick={() => props.shared.onOpenLanding(landing)}>
+      <button type="button" className="g-live-button" tabIndex={-1} title={props.shared.words?.openLanding} onClick={() => props.shared.onOpenLanding(landing)}>
         {landing.failed ? <StatusGlyph status="fail" /> : <Icon of="git-merge" />}
         <span className="g-live-text">
           <span className="g-live-line">{landing.text}</span>
@@ -166,7 +184,7 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   if (shared.openOnNeeds(need)) {
     return (
       <div className="g-thread-row g-question-line" data-kind="question" data-shrunk data-active={props.active}>
-        <button type="button" className="g-live-button" onClick={() => shared.onOpenNeeds(need)}>
+        <button type="button" className="g-live-button" tabIndex={-1} onClick={() => shared.onOpenNeeds(need)}>
           <StatusGlyph status="ask" />
           <span className="g-live-line">{need.who}: {need.text}</span>
           <span className="g-time">{shared.words?.openOnNeeds}</span>
@@ -174,6 +192,8 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
       </div>
     )
   }
+  // The active line's buttons are tab stops after the thread; the others are reached by moving to their line.
+  const stop = props.active ? 0 : -1
   const answer = async (option: string): Promise<void> => {
     setAnswering(option)
     const ok = await actions.answer(need.id, option)
@@ -192,10 +212,10 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
         {need.detail && <p className="g-question-detail">{need.detail}</p>}
         <div className="g-question-actions">
           {need.options.map((option, i) => (
-            <Button key={option.id} variant={i === 0 ? 'primary' : 'secondary'} loading={answering === option.id}
+            <Button key={option.id} variant={i === 0 ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
               disabled={answering !== null && answering !== option.id} onClick={() => void answer(option.id)}>{option.label}</Button>
           ))}
-          {shared.words && <Button variant="ghost" onClick={shared.onReply}>{shared.words.reply}</Button>}
+          {shared.words && <Button variant="ghost" tabIndex={stop} onClick={shared.onReply}>{shared.words.reply}</Button>}
         </div>
       </section>
     </div>

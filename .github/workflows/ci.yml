@@ -946,6 +946,11 @@ jobs:
       # list's virtualization. It reads no bundle and no wasm.
       - name: Check Glacier's frame in Chrome
         run: node test/browser/frame-check.mjs
+      # The orchestrator pane (ov-1743) in Chrome: ov-1751's five states, a
+      # question answered in either place, the composer's words as typed, and
+      # a 10,000-row thread paged from the newest. No bundle and no wasm.
+      - name: Check the orchestrator pane in Chrome
+        run: node test/browser/pane-check.mjs
 
   # The web client's two bundles, built once (ov-1654). The check jobs below
   # download the canary build: dist/ for the walks that serve it, and the wasm

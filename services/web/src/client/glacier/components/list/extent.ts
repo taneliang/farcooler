@@ -34,6 +34,23 @@ export class Extent {
     this.count = count
   }
 
+  /// The list's rows are now `next`, and were `was` (each by its key): every
+  /// row kept keeps its measured height wherever it moved, so a row added
+  /// above the last ones (a thread's new row above its live lines) doesn't
+  /// leave a height at the wrong index. O(rows); called when the count changes.
+  remap(was: readonly string[], next: readonly string[]): void {
+    if (this.fixed === null) {
+      const held = new Map<string, number>()
+      for (let i = 0; i < was.length && i < this.count; i++) held.set(was[i], this.heights[i])
+      const heights = new Float64Array(next.length)
+      for (let i = 0; i < next.length; i++) heights[i] = held.get(next[i]) ?? this.estimate
+      this.heights = heights
+      this.offsets = new Float64Array(next.length + 1)
+      this.stale = 0
+    }
+    this.count = next.length
+  }
+
   get length(): number {
     return this.count
   }

@@ -55,6 +55,12 @@ the pane's four modes, the keyboard map, the palette and the Electron hooks)
 to ov-1751's layout in Chrome. `node test/browser/frame-check.mjs DIR` also
 writes its screenshots to DIR.
 
+`test/browser/pane-check.mjs` holds the orchestrator pane (ov-1743) to
+ov-1751's five states in Chrome: talking, an agent working, a question, a
+landing and first run; a question answered here or on Needs you; the
+composer's words sent as typed; and a 10,000-row thread paged from the newest.
+`node test/browser/pane-check.mjs DIR` writes its screenshots to DIR.
+
 `test/browser/budget-check.mjs` holds Glacier to its performance budget
 (`test/browser/budget.json`) over a 1,560-ticket board and a 10,000-row
 thread in Chrome. The landing gate runs it with `--counts`, which fails only

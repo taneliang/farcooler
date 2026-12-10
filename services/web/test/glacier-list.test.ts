@@ -37,6 +37,20 @@ describe('Extent', () => {
     expect(extent.total).toBe(4 * 40 + 10)
   })
 
+  it('a row added above the last ones leaves every measured height with its own row (ov-1743)', () => {
+    const extent = new Extent(null, 40)
+    extent.remap([], ['r1', 'r2', 'card'])
+    extent.measure(2, 180)
+    // A new row arrives above the thread's question card.
+    extent.remap(['r1', 'r2', 'card'], ['r1', 'r2', 'r3', 'card'])
+    expect(extent.heightOf(3)).toBe(180)
+    expect(extent.heightOf(2)).toBe(40)
+    expect(extent.total).toBe(3 * 40 + 180)
+    // History paged in at the start, and the card answered and gone.
+    extent.remap(['r1', 'r2', 'r3', 'card'], ['r0', 'r1', 'r2', 'r3'])
+    expect(extent.total).toBe(4 * 40)
+  })
+
   it('reveal scrolls only as far as it must', () => {
     const extent = new Extent(36)
     extent.resize(100)

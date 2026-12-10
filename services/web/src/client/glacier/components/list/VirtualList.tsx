@@ -85,6 +85,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   /// Bottom-anchored and at the bottom: new rows keep it there.
   const stuck = useRef(anchor === 'bottom')
   const first = useRef<{ key: string | null; count: number }>({ key: null, count: 0 })
+  /// A measured list's keys when its count last changed: what its heights belong to.
+  const keys = useRef<readonly string[]>([])
   const placed = useRef(false)
   /// Where the active row was last render: the first place to look for it,
   /// and the fallback when its key has gone.
@@ -98,7 +100,14 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     const at = count - was.count
     if (at > 0 && at < count && keyOf(at) === was.key) shift = at
   }
-  if (extent.length !== count) extent.resize(count, shift)
+  if (extent.length !== count) {
+    // A measured list carries its heights by key, so rows that moved keep theirs; a fixed one has nothing to carry.
+    if (rowHeight === undefined) {
+      const next = Array.from({ length: count }, (_, i) => keyOf(i))
+      extent.remap(keys.current, next)
+      keys.current = next
+    } else extent.resize(count, shift)
+  }
 
   const { start, end } = extent.window(view.top, view.height, overscan)
 
