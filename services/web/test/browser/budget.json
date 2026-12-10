@@ -1,5 +1,5 @@
 {
-  "_": "The Glacier client's performance budget (ov-1754). Each number's reason is in services/web/src/client/ARCHITECTURE.md, 'The budget'. budget-check.mjs fails when a measurement passes its limit, except the wall-clock frame numbers (framesP95Ms, droppedFramesPct, oneTicketWorkMs), which a shared machine moves and which it reports; frameCpuMs, the main thread's CPU per frame, is their gate.",
+  "_": "The Glacier client's performance budget (ov-1754). Each number's reason is in services/web/src/client/ARCHITECTURE.md, 'The budget'. budget-check.mjs fails when a measurement passes its limit, except the wall-clock frame numbers (framesP95Ms, droppedFramesPct, oneTicketWorkMs, and firstRowColdMs's wall clock), which a shared machine moves and which it reports; frameCpuMs, the main thread's CPU per frame, is their gate, and firstRowColdMs gates the cold first row's main-thread CPU.",
   "board": {
     "firstRowColdMs": 250,
     "firstRowWarmMs": 100,

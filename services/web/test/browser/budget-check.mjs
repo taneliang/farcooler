@@ -213,7 +213,10 @@ const note = (what, value, limit) => console.log(`${value <= limit ? 'ok  ' : 'o
 for (const which of ['board', 'thread']) {
   const b = budget[which]
   const r = results[which]
-  check(`${which}: first row, cold (ms)`, r.first.ms, b.firstRowColdMs)
+  // Cold happens once per page, so it can't be taken again as the others
+  // are: its main-thread CPU is the gate, its wall clock is reported (ov-1785).
+  check(`${which}: first row, cold (main-thread CPU ms)`, r.first.cpuMs, b.firstRowColdMs)
+  note(`${which}: first row, cold (ms)`, r.first.ms, b.firstRowColdMs)
   if (r.warm) check(`${which}: first row, switched back (ms)`, r.warm.ms, b.firstRowWarmMs)
   check(`${which}: main-thread CPU per frame while sweeping (ms)`, r.sweep.frameCpuMs, b.frameCpuMs)
   note(`${which}: sweep frames p95 (ms)`, r.sweep.frames.p95, b.framesP95Ms)

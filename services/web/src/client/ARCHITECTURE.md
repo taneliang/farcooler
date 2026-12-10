@@ -139,7 +139,7 @@ The tests in `test/glacier-store.test.ts` cover a layer surviving a server patch
 | Budget | Limit | Reason |
 |---|---|---|
 | Screen switch to first rows, data held (warm) | ≤ 100 ms | About 100 ms is where a response stops feeling instant (RAIL's "response" target). The data is in the store, so only rendering is left |
-| Screen switch to first rows, cold, excluding the network | ≤ 250 ms | Applying one snapshot and drawing one screen of rows. The network part is limited by bytes instead: a screen's first page is at most 64 KB (data plan) |
+| Screen switch to first rows, cold, excluding the network | ≤ 250 ms | Applying one snapshot and drawing one screen of rows. The network part is limited by bytes instead: a screen's first page is at most 64 KB (data plan). The check gates its main-thread CPU and reports its wall clock: it happens once per page, so it can't be retried as the other timings are when a shared machine is busy |
 | Frame while scrolling 1,500 rows and a 10,000-row thread: the main thread's CPU per frame | ≤ 8 ms | Half of a 60 Hz frame, which leaves the rest for style, compositing and the OS. This is the gate, because CPU time doesn't change when the machine is busy |
 | The same, by the wall clock: p95 frame, frames dropped | ≤ 25 ms; ≤ 5% | p95 within one vsync of 16.7 ms; at most 1 in 20 frames late. Reported but not gated: on a shared machine at load 20 to 27, identical runs moved from 17 to 32 ms |
 | Long tasks while scrolling | ≤ 1, none over 100 ms | A task over 50 ms is a stutter you can see. One is allowed for a GC or compile; over 100 ms is a hitch every time |
