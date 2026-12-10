@@ -994,12 +994,11 @@ async function workspaceWalk(page) {
 
   await pickSpace(page, 'Sandbox · Studio')
   // No orchestrator and no terminals is Sandbox's first run (ov-1751 §4): the pane takes over its landing, the
-  // Board, with the empty-workspace notice behind it. Commands is the palette's (ov-1778).
-  await page.waitForSelector('#pane-note:not([hidden])', { state: 'attached' })
+  // Board. The old Terminals page and its empty-workspace notice (#pane-note) are gone from under the frame
+  // (ov-1778): Sandbox's Agents list is empty and the old terminal pane stays hidden. Commands is the palette's.
   await page.waitForFunction(() => document.querySelector('.g-shell')?.getAttribute('data-pane') === 'takeover', null, { timeout: 30_000 })
-  const notice = await page.textContent('#pane-note')
-  if (notice !== 'Sandbox has no terminals yet. Use New Terminal to open one.' || (await titles()).length) {
-    failures.push(`the empty workspace lists ${JSON.stringify(await titles())} and says ${JSON.stringify(notice)}`)
+  if ((await titles()).length || !(await page.locator('#pane').isHidden())) {
+    failures.push(`the empty workspace lists ${JSON.stringify(await titles())} or shows the old Terminals page`)
   }
   await showNeeds(page)
   await runCommand(page, 'Commands')
