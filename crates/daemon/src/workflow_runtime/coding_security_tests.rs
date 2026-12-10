@@ -119,16 +119,23 @@ fn workflow_coding_security_fifo_receipts_are_bounded_and_never_replayed() {
     }
     // A Tokio timeout cannot interrupt a synchronous FIFO open. A separate
     // process bounds the actual runtime owner, and is killed/reaped on failure.
+    // The child's TMPDIR is a folder this process owns and removes on drop,
+    // even on the panic below, since a killed child never drops its own
+    // TempDirs (ov-1771's gate: a 61.7 s first run left one behind).
     let name = concat!(module_path!(), "::workflow_coding_security_fifo_receipts_are_bounded_and_never_replayed");
     let name = name.split_once("::").unwrap().1;
+    let scratch = tempfile::tempdir().unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--nocapture"]).env(CHILD, "1").spawn().unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        .args(["--exact", name, "--nocapture"]).env(CHILD, "1").env("TMPDIR", scratch.path())
+        .spawn().unwrap();
+    // 7 s alone and past 60 s in a loaded gate run: 100 s stays under the gate
+    // profile's 120 s kill, which would skip the cleanup above.
+    let deadline = std::time::Instant::now() + Duration::from_secs(100);
     loop {
         if let Some(status) = child.try_wait().unwrap() { assert!(status.success()); break; }
         if std::time::Instant::now() >= deadline {
             child.kill().unwrap(); child.wait().unwrap();
-            panic!("receipt runtime exceeded 60s without any FIFO writer");
+            panic!("receipt runtime exceeded 100s without any FIFO writer");
         }
         std::thread::sleep(Duration::from_millis(20));
     }
