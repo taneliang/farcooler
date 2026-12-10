@@ -1453,6 +1453,8 @@ async function remoteWorkday({ context, page, passkeys }) {
   assert(touches === healthTouches, 'runner health changed without a new passkey sign-in')
   console.log('workday: runner health showed tmux degradation and recovery on the same connection')
 
+  // Back from tmux's outage the Agents list reads the runner again: Codex is listed (ov-1778).
+  await terminalRows(page).filter({ hasText: 'Codex' }).waitFor(wait)
   // A lost terminal is one line under Agents, and its sheet lists it (ov-1778).
   const sidebar = page.locator('#lost-sheet')
   const lost = sidebar.getByRole('link', { name: 'Lost workday agent', exact: true })

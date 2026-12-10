@@ -171,6 +171,8 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   let spoken = false
   let held = ''
   let page = store.read().page
+  let runtime = store.read().runner.runtime
+  let linked: ReturnType<typeof runnerLink> | null = null
   // ov-1751 §4: a terminal wants its columns, so the pane folds to its rail while the old Terminals page is on screen.
   // A split's second leaf sits in the pane's slot, so the pane stays open while there is one.
   const hold = (): void => mounted.actions.holdPane(store.read().screen === 'work' && store.read().page === 'terminals' && !store.read().split)
@@ -200,6 +202,11 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       page = state.page
       mounted.nav.sync()
     }
+    // The runner's health moved (tmux out of reach, then back): its terminals may have too, with no event to say so.
+    if (state.runner.runtime !== runtime) {
+      runtime = state.runner.runtime
+      linked?.reread()
+    }
     // The lost terminals' sheet lists nothing once the last is recovered (here or from another window), and the sidebar's
     // line that opened it is gone: an open sheet with only its sentence left would cover the page (ov-1778).
     if (state.lost === 0) {
@@ -211,7 +218,9 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   let front: LinkedRunner | null = null
   const beside = new Map<string, LinkedRunner>()
   const link = (): void => {
-    if (front) transport.connect(runnerLink(front, deps.projections, [...beside.values()]))
+    if (!front) return
+    linked = runnerLink(front, deps.projections, [...beside.values()])
+    transport.connect(linked)
   }
   return {
     connect(runner) {

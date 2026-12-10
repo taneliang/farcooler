@@ -150,3 +150,19 @@ describe('runnerLink beside the plan tab', () => {
     expect(calls.terminals).toBe(3)
   })
 })
+
+describe('runnerLink.reread', () => {
+  // tmux out of reach reads as no terminals, and its return sends no event: the page asks for a read (ov-1778).
+  it('reads the agents again when asked, as a fleet change would', async () => {
+    const { runner, project, calls } = fake()
+    const transport = new PushTransport(delay)
+    const link = runnerLink(runner, project)
+    transport.connect(link)
+    transport.open({ kind: 'agents', workspace: 'w' }, null, () => {})
+    await settle()
+    expect(calls.terminals).toBe(1)
+    link.reread()
+    await settle()
+    expect(calls.terminals).toBe(2)
+  })
+})

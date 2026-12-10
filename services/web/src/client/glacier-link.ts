@@ -34,15 +34,17 @@ export interface Projections {
 /// topic is the union of their lists, read again on any of their
 /// `needs_you_changed`, and nothing else of theirs reaches the frame. A
 /// runner that can't be reached right now adds nothing.
-export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly LinkedRunner[] = []): PushLink {
+export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly LinkedRunner[] = []): PushLink & { reread(): void } {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   const stops: (() => void)[] = []
+  let heard: ((json: string) => void) | undefined
   return {
     // Through each runner's one event feed (runner-events.ts): `WebRunner.subscribe` holds a single listener, so
     // calling it here would be replaced by the plan tab's, and the Agents list would stop hearing terminals come and
     // go once Plan had been open (ov-1778).
     subscribe: listener => {
       stops.splice(0).forEach(stop => stop())
+      heard = listener
       if (!listener) return
       stops.push(eventFeed(runner).listen(listener))
       for (const other of beside) {
@@ -65,5 +67,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     follow: () => Promise.resolve(null),
     older: () => Promise.resolve({ changes: {}, more: null }),
     write: () => Promise.reject(new Error('unsupported')),
+    // The runner's terminals can move with no event of theirs: tmux out of reach reads as none, and its return says
+    // nothing (ov-1778). The page asks the Agents list to read them again then, as a fleet change would.
+    reread: () => heard?.(JSON.stringify({ kind: 'fleet_changed' })),
   }
 }
