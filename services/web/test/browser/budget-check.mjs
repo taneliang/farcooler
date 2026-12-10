@@ -114,6 +114,23 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const errors = []
 const loads = []
 
+/// The CPU time, in ms, of each task the page's main thread ran in a trace:
+/// the renderer's main thread that ran the most.
+const TASKS = new Set(['ThreadControllerImpl::RunTask', 'RunTask'])
+function mainThreadTasks(trace) {
+  const events = trace.traceEvents ?? trace
+  const mains = new Set(events.filter(e => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map(e => `${e.pid}:${e.tid}`))
+  const byThread = new Map()
+  for (const e of events) {
+    if (e.ph !== 'X' || !TASKS.has(e.name) || e.tdur === undefined || !mains.has(`${e.pid}:${e.tid}`)) continue
+    const key = `${e.pid}:${e.tid}`
+    if (!byThread.has(key)) byThread.set(key, [])
+    byThread.get(key).push(e.tdur / 1000)
+  }
+  const sum = list => list.reduce((a, b) => a + b, 0)
+  return [...byThread.values()].sort((a, b) => sum(b) - sum(a))[0] ?? []
+}
+
 /// One run: a fresh page (a cold store, cold caches), every timed
 /// measurement once. The last run also takes the ones that aren't timed
 /// (bytes, memory, the keyboard, the soak), which a repeat wouldn't change.
@@ -146,9 +163,17 @@ async function measureOnce(last) {
     const cpuMs = Math.round(((await threadMs()) - before) * 10) / 10
     return typeof result === 'object' && result !== null ? { ...result, cpuMs } : result
   }
+  /// A sweep, traced: each of the main thread's tasks with the CPU time it
+  /// took (a top-level task's `tdur`), the twin of the long tasks' wall clock.
   const swept = async which => {
+    await browser.startTracing(page, { categories: ['toplevel'] })
     const r = await run('sweep', which)
-    return { ...r, frameCpuMs: Math.round((r.cpuMs / r.frames.n) * 10) / 10 }
+    const tasks = mainThreadTasks(JSON.parse((await browser.stopTracing()).toString()))
+    const long = tasks.filter(ms => ms > 50)
+    return {
+      ...r, frameCpuMs: Math.round((r.cpuMs / r.frames.n) * 10) / 10,
+      longTasksCpu: long.length, longestTaskCpuMs: Math.round(Math.max(0, ...tasks)),
+    }
   }
 
   const r = {}
@@ -269,8 +294,10 @@ for (const which of ['board', 'thread']) {
   timed(`${which}: main-thread CPU per frame while sweeping (ms)`, r(x => x.sweep.frameCpuMs), b.frameCpuMs)
   note(`${which}: sweep frames p95 (ms)`, r(x => x.sweep.frames.p95), b.framesP95Ms)
   note(`${which}: sweep frames dropped (%)`, r(x => x.sweep.droppedPct), b.droppedFramesPct)
-  timed(`${which}: long tasks while sweeping`, r(x => x.sweep.longTasks), b.longTasks)
-  timed(`${which}: longest task while sweeping (ms)`, r(x => x.sweep.longestTask), b.longestTaskMs)
+  timed(`${which}: long tasks while sweeping (over 50 ms of main-thread CPU)`, r(x => x.sweep.longTasksCpu), b.longTasks)
+  wall(`${which}: long tasks while sweeping`, r(x => x.sweep.longTasks), b.longTasks)
+  timed(`${which}: longest task while sweeping (main-thread CPU ms)`, r(x => x.sweep.longestTaskCpuMs), b.longestTaskMs)
+  wall(`${which}: longest task while sweeping (ms)`, r(x => x.sweep.longestTask), b.longestTaskMs)
   check(`${which}: rows in the DOM`, Math.max(...r(x => Math.max(x.sweep.domRows, x.domRowsAtRest ?? 0))), b.domRowsMax)
 }
 timed('thread: paging in history (CPU ms per 1,000 rows)', each(x => x.thread.pageIn.cpuMsPer1000), budget.thread.pageInCpuMsPer1000Rows)
