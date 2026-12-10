@@ -138,7 +138,7 @@ function FramePage({ route, store }: { route: Route; store: ShellStore }): React
   const body = document.getElementById('runner-sheet-body')
   const close = (): void => (document.getElementById('runner-sheet') as HTMLDialogElement | null)?.close()
   return <>
-    <LegacyPage store={store} />
+    <LegacyPage store={store} onSettings={() => openSheet('settings')} />
     {body && createPortal(<RunnerSheet store={store} close={close} />, body)}
   </>
 }

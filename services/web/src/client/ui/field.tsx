@@ -26,9 +26,12 @@ export function Field({ label, hint, error, loading = false, disabled, className
 
 export type SelectItem = { id: string; label: string; disabled?: boolean }
 
-export function Select({ id, label, hideLabel = false, hint, error, loading = false, disabled, items, value, onChange }:
+export function Select({ id, label, hideLabel = false, hint, error, loading = false, disabled, items, value, onChange, container }:
   Shared & {
     id?: string; hideLabel?: boolean; items: SelectItem[]; value: string | null; disabled?: boolean; onChange?: (id: string) => void
+    /// Where the options are drawn: inside a modal `<dialog>` that holds the select, since everything outside one is
+    /// inert while it is open. The page's body otherwise.
+    container?: HTMLElement | null
   }) {
   const chosen = items.find(item => item.id === value)?.label
   return <Base.Root className="ui-field" disabled={disabled} invalid={!!error}>
@@ -40,7 +43,7 @@ export function Select({ id, label, hideLabel = false, hint, error, loading = fa
         <BaseSelect.Value className="ui-select-value" />
         {loading ? <Spinner /> : <BaseSelect.Icon className="ui-select-icon" aria-hidden><Icon of="chevron-down" /></BaseSelect.Icon>}
       </BaseSelect.Trigger>
-      <BaseSelect.Portal>
+      <BaseSelect.Portal container={container ?? undefined}>
         <BaseSelect.Positioner className="ui-position" align="start" sideOffset={4} alignItemWithTrigger={false}>
           <BaseSelect.Popup className="ui-menu">
             <BaseSelect.List>

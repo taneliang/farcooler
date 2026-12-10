@@ -142,3 +142,4 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 .runner-sheet .runner-health { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
 .runner-sheet .runner-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .sheet-account { margin-top: var(--sp-3); }
+.g-page > .page > .bare-foot { flex: none; display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-4); }

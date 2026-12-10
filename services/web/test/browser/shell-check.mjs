@@ -178,6 +178,10 @@ await test('the runner in the sidebar opens its sheet: health, switch runner, Ad
   await sheet.waitFor()
   assert.equal(await sheet.locator('#runner-health').innerText(), 'Connected')
   assert.equal(await sheet.locator('#runner-picker').isVisible(), true)
+  // Its options are drawn in the sheet: outside a modal dialog they could not be picked.
+  await sheet.getByRole('combobox', { name: 'Switch Runner' }).click()
+  await sheet.getByRole('option', { name: 'mini', exact: true }).click({ timeout: 5_000 })
+  assert.deepEqual((await asked(page)).at(-1), ['runner', 'mini'])
   await sheet.locator('#show-devices').click()
   assert.equal(await sheet.isVisible(), false, 'the sheet stays over Devices')
   assert.deepEqual((await asked(page)).at(-1), ['devices'])

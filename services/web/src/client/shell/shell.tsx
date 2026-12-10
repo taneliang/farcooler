@@ -113,14 +113,20 @@ function stay(): Navigator {
 const NOWHERE = stay()
 
 /// What fills the frame's page slot: the banners, the head (at work, but not
-/// over a terminal: its own bar names it), and the old screens.
-export function LegacyPage({ store = defaultStore }: { store?: ShellStore }): ReactNode {
+/// over a terminal: its own bar names it), and the old screens. Before work
+/// (Connect, enrolling, Add Runner) the frame is bare, with no sidebar and so no
+/// Settings in it: a Settings button at the foot keeps the account's controls
+/// and Sign Out in reach there, as the old footer did (ov-1778).
+export function LegacyPage({ store = defaultStore, onSettings }: { store?: ShellStore; onSettings?: () => void }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)
   const work = state.screen === 'work'
   return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
     <Legacy view={VIEWS.banners} state={state} className="banners" />
     {work && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
     <Legacy view={VIEWS.screens} state={state} className="page-body" />
+    {!work && !state.local && onSettings && <footer className="bare-foot">
+      <Button variant="ghost" id="open-settings" aria-haspopup="dialog" onClick={onSettings}>Settings</Button>
+    </footer>}
   </div>
 }
 
@@ -134,6 +140,7 @@ export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStor
     <div className="runner-status" role="group" aria-label="Runner">
       <p className="runner-name">{state.runner.label}</p>
       {state.runners.length > 1 && <Select id="runner-picker" label="Switch Runner" items={state.runners} value={state.runner.id}
+        container={document.getElementById('runner-sheet')}
         onChange={id => { if (id !== state.runner.id) store.handlers.pickRunner(id) }} />}
       <p className="runner-health">
         <span id="runner-health" role="status">{state.runner.health}</span>

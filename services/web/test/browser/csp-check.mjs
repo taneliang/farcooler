@@ -1891,11 +1891,10 @@ try {
     await sibling.close()
 
     // Sign Out takes the passkey's id and the runners with it. It lives in
-    // Settings (ov-1778): the sidebar's Settings, or ⌘, where the sidebar is
-    // folded away.
+    // Settings (ov-1778): the sidebar's at work, the foot's Settings on a
+    // screen before it (here, Connect), where the frame has no sidebar.
     const settingsStop = page.locator('.g-sb-foot [data-stop="settings"]')
-    if (await settingsStop.isVisible()) await settingsStop.click()
-    else await page.keyboard.press('ControlOrMeta+,')
+    await (await settingsStop.isVisible() ? settingsStop : page.locator('#open-settings')).click()
     await page.locator('#settings form[action="/sign-out"] button').click()
     await page.waitForFunction(() => document.body?.innerText === 'signed out', null, { timeout: 30_000 })
     await page.goto(`${origin}/version.json`)

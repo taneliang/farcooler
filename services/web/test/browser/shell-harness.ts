@@ -50,6 +50,7 @@ shell.handle({
   startWork: () => asked.push(['start work']),
   addRunner: () => asked.push(['add runner']),
   devices: () => asked.push(['devices']),
+  pickRunner: id => asked.push(['runner', id]),
 })
 
 function show(name: string): void {
