@@ -94,7 +94,9 @@ exec sleep 30
                 ("sleep 30", False),
                 # ov-1771: a live but sleeping child is still idle.
                 (f'"{sys.executable}" -c "import time; time.sleep(30)" & wait', False),
-                ("for i in 1 2 3 4 5 6; do echo progress; sleep 0.3; done", True),
+                # ov-1771: 10 x 0.3s = 3s, well past the 2s idle window, so output
+                # (not a quick exit) is what keeps this step alive.
+                ("for i in 1 2 3 4 5 6 7 8 9 10; do echo progress; sleep 0.3; done", True),
                 (f'"{sys.executable}" -c "import time; end = time.monotonic() + 5\nwhile time.monotonic() < end: pass" & wait', True),
             )
             for command, passes in commands:
