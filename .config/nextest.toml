@@ -74,6 +74,13 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 filter = 'package(farcooler-daemon) and test(=task_ops::tests::a_long_board_lists_within_the_frame_cap)'
 slow-timeout = { period = "60s", terminate-after = 10 }
 
+# The ov board's shape, 1,761 tasks seeded one write at a time: 25 s alone on
+# the Linux runner, past 120 s in a full gate run, and the stopped run's
+# folders failed the leak check (ov-1775).
+[[profile.gate.overrides]]
+filter = 'package(farcooler-daemon) and test(=rpc_task_summaries::tests::a_large_boards_first_read_is_small_and_done_is_paged)'
+slow-timeout = { period = "60s", terminate-after = 10 }
+
 
 # tmux tests that wrap the real `tmux` in a script that sleeps 1.5 s per verb.
 # Their timings are the point of them, and `SlowTmux` in
