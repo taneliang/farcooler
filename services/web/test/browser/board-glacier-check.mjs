@@ -64,9 +64,12 @@ async function open({ width, height = 800, colorScheme = 'light', query = BOARD 
     document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
     window.__loads = (window.__loads ?? 0) + 1
   })
-  await page.goto(`${origin}/${query}`)
-  await page.waitForFunction(() => window.__frame?.ready)
-  await page.waitForSelector('.g-board .g-ticket')
+  // The cold boot alone gets a long wait: on a loaded gate host it has taken
+  // over 30 s (load 66 on 12 cores). What the cases check keeps the default.
+  const boot = { timeout: 120_000 }
+  await page.goto(`${origin}/${query}`, boot)
+  await page.waitForFunction(() => window.__frame?.ready, undefined, boot)
+  await page.waitForSelector('.g-board .g-ticket', boot)
   await settled(page)
   return { context, page, problems }
 }

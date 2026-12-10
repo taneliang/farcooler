@@ -67,3 +67,17 @@ Each row selects its own ticket, and each ticket's `v` is a hash of what it says
 - **Canceled rows** use ov-1741's `fail` glyph, the only crossed shape, with "Canceled" in its tooltip. No new glyph or token was added.
 - **The first tab's revision** is the lowest one its reads returned, so asking `since` it misses nothing.
 - **Harnesses of the old pages** give the frame no Board words, so those browser checks keep exercising the old Board's ticket page.
+
+## Fix round 1 (Dec 9)
+
+The ticket was turned back with no reviewer note. Its only new entry is the engine's finding that the last build left a `cargo test` and its shells running. So this round checks everything again from scratch and leaves nothing running.
+
+- **ov-1754's gate.** `budget-check` is within budget (26 s run, load about 35 on 12 cores). At load 66–71 it went over, but only on wall-clock lines (cold first row 426 ms, long tasks while sweeping). The thread screen, which this ticket doesn't touch, went over the same way. The CPU-per-frame lines stayed within budget even then: board 2.6 ms, one ticket 2.5 ms and 1 DOM node.
+- **The other checks:**
+  - `board-glacier-check` and `frame-check` pass.
+  - vitest: 51 files, 563 tests.
+  - The client's `tsc` passes.
+  - `glacier-lint`, `token-lint`, `shared-core-lint`, `file-size-budget` and `web-client-tree-check` pass.
+  - `cargo clippy -p farcooler-client --all-targets -D warnings` passes, as does `crates/web`'s clippy for wasm32. The warnings left are older than this ticket.
+  - `cargo test -p farcooler-client --lib`: 466 pass. The 2 `ffi::rows_phone_tests` fail only because they need a built `farcoolerd`.
+- **Change: `board-glacier-check` gives the cold boot 120 s.** At load 66, its first case missed the 30 s default waiting for the frame to boot, so the gate would have flaked on a busy host. Only the boot wait changed. Every behaviour the cases check keeps the default timeout.
