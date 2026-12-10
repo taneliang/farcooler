@@ -1,0 +1,118 @@
+// Needs you in Glacier (ov-1755): the list's order and group heads, the item
+// that opens after an answer, an answered ask clearing its agent's glyph, and
+// an answer leaving the list with no read of it.
+
+import { describe, expect, it } from 'vitest'
+
+import type { Changes, Entity } from '../src/client/glacier/protocol/messages'
+import { PushTransport, type PushLink, type TopicRead } from '../src/client/glacier/protocol/push'
+import { glyphOf, needCount, orchestratorUrgent } from '../src/client/glacier/select/agents'
+import { needLines, nextOpen } from '../src/client/glacier/select/needs'
+import { ageIn } from '../src/client/glacier/shell/words'
+import { Store } from '../src/client/glacier/store/store'
+import { Actions } from '../src/client/glacier/sync/actions'
+import { Sync } from '../src/client/glacier/sync/sync'
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+const need = (id: string, rank: number, group = 'yours', more: Partial<Entity<'need'>> = {}): Entity<'need'> => ({
+  id, v: 1, runner: '', group, groupTitle: group, groupOrder: 0, rank, key: 'ov-1', title: id,
+  about: 'Decision on', body: id, since: 0, counted: true, glyph: 'ask', answers: [], ...more,
+})
+
+const agent = (id: string, more: Partial<Entity<'agent'>> = {}): Entity<'agent'> =>
+  ({ id, v: 1, terminal: id, label: id, glyph: 'ask', calm: 'run', rank: 0, ...more })
+
+function storeWith(changes: Changes): Store {
+  const store = new Store()
+  store.apply(changes)
+  return store
+}
+
+describe('needLines', () => {
+  it('orders by the core\'s rank and draws no head while the list doesn\'t split', () => {
+    const store = storeWith({ need: { put: [need('b', 2), need('a', 1)] } })
+    expect(needLines(store.read())).toEqual(['a', 'b'])
+  })
+
+  it('heads each group when the list splits, and always heads the runner\'s own items', () => {
+    const store = storeWith({ need: { put: [
+      need('a', 0), need('o', 1, 'others'), need('o2', 2, 'others'), need('login', 3, 'runner', { headed: true }),
+    ] } })
+    expect(needLines(store.read())).toEqual(['^a', '^o', 'o2', '^login'])
+    const alone = storeWith({ need: { put: [need('a', 0), need('login', 1, 'runner', { headed: true })] } })
+    expect(needLines(alone.read())).toEqual(['a', '^login'])
+  })
+
+  it('opens the next item after an answer, or the one before at the end', () => {
+    expect(nextOpen(['a', '^b', 'c'], 'a')).toBe('b')
+    expect(nextOpen(['a', '^b', 'c'], 'c')).toBe('b')
+    expect(nextOpen(['a'], 'a')).toBeNull()
+  })
+
+  it('counts what waits, not a quiet note', () => {
+    const store = storeWith({ need: { put: [need('a', 0), need('note', 1, 'yours', { counted: false, glyph: 'todo' })] } })
+    expect(needCount(store.read())).toBe(1)
+  })
+
+  it('says ages in the core\'s words', () => {
+    const ages = { now: 'now', m: '{n}m', h: '{n}h', d: '{n}d' }
+    const now = 10 * 86_400_000
+    expect([ageIn(ages, now - 5_000, now), ageIn(ages, now - 6 * 60_000, now), ageIn(ages, now - 3 * 3_600_000, now), ageIn(ages, now - 2 * 86_400_000, now), ageIn(ages, 0, now)])
+      .toEqual(['now', '6m', '3h', '2d', ''])
+  })
+})
+
+describe('an answer', () => {
+  it('clears the asking agent\'s glyph and the pane\'s urgent mark at once', async () => {
+    const store = storeWith({
+      need: { put: [need('n', 0, 'yours', { terminal: 'builder' }), need('m', 1, 'yours', { terminal: 'seat' })] },
+      agent: { put: [agent('builder'), agent('seat', { orchestrator: true, urgent: true })] },
+    })
+    expect(glyphOf('builder')(store.read())).toBe('ask')
+    expect(orchestratorUrgent()(store.read())?.id).toBe('seat')
+    const actions = new Actions(store, { open: () => () => {}, older: async () => ({ changes: {}, more: null }), write: () => new Promise(() => {}) })
+    void actions.answer('n', { how: 'ask', terminal: 'builder', ask: 'a', option: 'yes' })
+    void actions.answer('m', { how: 'decide', task: 't', body: 'yes' })
+    expect(glyphOf('builder')(store.read())).toBe('run')
+    expect(orchestratorUrgent()(store.read())).toBeNull()
+  })
+
+  it('leaves the list before any read, and comes back if the runner asks again', async () => {
+    let items: Entity<'need'>[] = [need('n', 0), need('k', 1)]
+    let hear: ((json: string) => void) | undefined
+    const written: unknown[] = []
+    const link: PushLink = {
+      subscribe: listener => { hear = listener },
+      read: async (): Promise<TopicRead> => { return { changes: { need: { put: items } } } },
+      follow: async () => null,
+      older: async () => ({ changes: {}, more: null }),
+      // The runner drops the item as it takes the answer.
+      write: async action => { written.push(action); items = items.filter(item => !('need' in action) || item.id !== action.need) },
+    }
+    const transport = new PushTransport({ after: () => () => {} })
+    transport.connect(link)
+    const store = new Store()
+    const sync = new Sync(store, transport)
+    const actions = new Actions(store, transport)
+    sync.want({ kind: 'needs' })
+    await settle()
+    expect(store.read().server.need.byId.size).toBe(2)
+
+    expect(await actions.answer('n', { how: 'decide', task: 't', body: 'yes' })).toBe(true)
+    expect([...store.read().server.need.byId.keys()]).toEqual(['k'])
+    expect(written).toHaveLength(1)
+
+    // The runner's event: the list no longer has it, and nothing changes.
+    hear?.(JSON.stringify({ kind: 'needs_you_changed' }))
+    await settle()
+    expect([...store.read().server.need.byId.keys()]).toEqual(['k'])
+
+    // It asks again with the same item: it is listed again.
+    items = [need('n', 0), need('k', 1)]
+    hear?.(JSON.stringify({ kind: 'needs_you_changed' }))
+    await settle()
+    expect([...store.read().server.need.byId.keys()].sort()).toEqual(['k', 'n'])
+    sync.dispose()
+  })
+})

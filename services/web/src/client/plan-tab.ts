@@ -3,7 +3,7 @@
 /// this and nothing else of the plan.
 
 import { type CardRef, type Plan, PLAN_FALLBACK_MS, PlanBoard, type PlanBoardView } from './plan'
-import type { CountKind, NeedsItem } from './plan-column'
+import type { CountKind } from './plan-column'
 import { type PlanPresenter, type PlanViewModel, presentPlan } from './plan-present'
 import { renderPlan } from './plan-view'
 import type { WebRunner } from 'fc-web'
@@ -14,8 +14,6 @@ export interface PlanTab {
   show(front: boolean): void
   /// Another workspace's plan.
   choose(workspace: string | null): void
-  /// Needs You in this workspace, for the column's own list.
-  setNeeds(items: NeedsItem[]): void
   /// The plan as last read with its view, and a footer count's size, for
   /// that count's list.
   listing(kind: CountKind): { plan: Plan; view: PlanViewModel; count: number } | null
@@ -54,7 +52,6 @@ export function startPlanTab(
     return r
   }
   let drawn = ''
-  let items: NeedsItem[] = []
   let last: PlanBoardView | null = null
   const board: PlanBoard = new PlanBoard({
     runner,
@@ -87,7 +84,6 @@ export function startPlanTab(
           retry: () => void board.refresh(),
         },
         drawn,
-        items,
         present,
       )
       afterDraw?.(view.raw)
@@ -151,14 +147,9 @@ export function startPlanTab(
     choose(id) {
       board.choose(id)
     },
-    setNeeds(next) {
-      if (JSON.stringify(next) === JSON.stringify(items)) return
-      items = next
-      if (last && !last.editing) board.redraw()
-    },
     listing(kind) {
       if (!last?.plan) return null
-      const view = presentPlan(present, last.raw, { needsYou: items.length })
+      const view = presentPlan(present, last.raw, { needsYou: 0 })
       return view ? { plan: last.plan, view, count: view.column.footer.find(c => c.kind === kind)?.count ?? 0 } : null
     },
     stop() {

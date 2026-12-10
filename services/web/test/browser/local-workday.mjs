@@ -437,8 +437,10 @@ async function workday() {
     await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
   })
 
+  // Needs you is Glacier's screen (ov-1755): open the item, then answer it.
   await showNeeds(page)
-  const decision = page.locator('#needs .need').filter({ hasText: 'Run the deployment checks?' })
+  const decision = page.locator('.g-need').filter({ hasText: 'Run the deployment checks?' })
+  await decision.locator('.g-need-line').click(wait)
   await decision.getByRole('button', { name: 'Run checks', exact: true }).click()
   await decision.waitFor({ state: 'detached', ...wait })
 

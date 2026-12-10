@@ -7,8 +7,13 @@
 ///   (`touches` in glacier/protocol/push.ts), so a runner where nothing
 ///   happens is sent nothing, and only the rows whose `v` changed reach the
 ///   store.
-/// - `needs` is `needs_you.list` (`glacierNeeds`), read again on
-///   `needs_you_changed`.
+/// - `needs` is each runner's `needs_you.list` (`glacierNeeds`), read again
+///   on `needs_you_changed`: only what is open, and the push transport hands
+///   the store only the rows that changed. The Engine's drafts waiting for
+///   approval are among its decisions, so nothing else is read (ov-1755).
+/// - An answer, on Needs you or on the pane's question card, is written to
+///   the runner the item came from: an agent's ask (`answer`) or a ticket's
+///   question (`answerDecision`, a draft's Approve and a reply among them).
 ///
 /// - `board:<workspace>` and its tabs are glacier-board-link.ts's (ov-1756):
 ///   read once, then only what changed since the board's revision.
@@ -18,8 +23,7 @@
 ///   scrolls up. The core projects them (`glacierRows`). Nothing re-reads the
 ///   transcript: a page is read only when the runner can't say what changed.
 /// - The pane's writes: a message as typed (`compose`, with what was pasted,
-///   ov-1739), Stop (`interrupt`), and a question's answer (`answer`, or
-///   `answerDecision` for a decision), by the Needs You item last read.
+///   ov-1739) and Stop (`interrupt`).
 ///
 /// Landings wait on the runner's `landing.list` (ov-1765): their topic reads
 /// as empty, and nothing here polls.
@@ -43,6 +47,12 @@ export interface LinkedRunner extends BoardRunner {
   answerDecision?(task: string, body: string): Promise<void>
 }
 
+/// A runner connected behind the one in front, by the id its items carry.
+export interface Beside {
+  id: string
+  runner: LinkedRunner
+}
+
 /// The core's projections (`fc-web`'s `glacierAgents`, `glacierNeeds`,
 /// `glacierRows` and `glacierRowsFollow`, and the
 /// Board's `glacierBoard` and `glacierBoardReads`).
@@ -59,32 +69,16 @@ export const OLDER_ROWS = 200
 /// How long the runner holds a follow while nothing changes (ms).
 export const FOLLOW_WAIT_MS = 20_000
 
-/// How the core says a question is answered (`via` on a need).
-type Via = { terminal: string; ask: string } | { task: string }
-
 /// `beside` are the runners connected behind the one in front, for their
 /// Needs you alone (the old page counted every runner's asks): the `needs`
 /// topic is the union of their lists, read again on any of their
 /// `needs_you_changed`, and nothing else of theirs reaches the frame. A
 /// runner that can't be reached right now adds nothing.
-export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly LinkedRunner[] = []): PushLink & { reread(): void } {
+export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = []): PushLink & { reread(): void } {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   const stops: (() => void)[] = []
   let heard: ((json: string) => void) | undefined
-  /// Which runner listed each Needs You item last read, by id, and how the
-  /// core says each question is answered: where an answer goes.
-  let listed = new Map<string, LinkedRunner>()
-  let via = new Map<string, Via>()
-  const keep = (lists: (string | null)[], projected: TopicRead): void => {
-    const from = [runner, ...beside]
-    listed = new Map()
-    lists.forEach((list, i) => {
-      for (const item of list ? (JSON.parse(list) as { items?: { id: string }[] }).items ?? [] : []) listed.set(item.id, from[i])
-    })
-    via = new Map()
-    for (const need of (projected.changes.need?.put ?? [])) if (need.via) via.set(need.id, need.via)
-  }
-  /// Each write the pane makes, by its action (the Write's own names, not the runner's words). Each resolves true
+  /// Each write the pane and Needs you make, by its action (the Write's own names, not the runner's words). Each resolves true
   /// once sent, or undefined when this runner can't make it.
   const writes: { [A in Write['action']]?: (write: Extract<Write, { action: A }>) => Promise<true | undefined> } = {
     say: async write => {
@@ -97,11 +91,14 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       await runner.interrupt(write.terminal)
       return true
     },
+    // To the runner the item came from: an agent's ask, or a ticket's question as a note (a decision, a
+    // draft's Approve, a reply). The item itself carries which.
     answer: async write => {
-      const how = via.get(write.need)
-      const from = listed.get(write.need)
-      if (how && from && 'ask' in how && from.answer) await from.answer(how.terminal, how.ask, write.option)
-      else if (how && from && 'task' in how && from.answerDecision) await from.answerDecision(how.task, write.option)
+      const target = write.runner === '' ? runner : beside.find(other => other.id === write.runner)?.runner
+      if (!target) throw new Error('closed')
+      const { press } = write
+      if (press.how === 'ask' && target.answer) await target.answer(press.terminal, press.ask, press.option)
+      else if (press.how === 'decide' && target.answerDecision) await target.answerDecision(press.task, press.body)
       else return undefined
       return true
     },
@@ -120,17 +117,16 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       heard = listener
       if (!listener) return
       stops.push(eventFeed(runner).listen(listener))
-      for (const other of beside) {
+      for (const { runner: other } of beside) {
         stops.push(eventFeed(other).listen(json => { if ((JSON.parse(json) as { kind?: string }).kind === 'needs_you_changed') listener(json) }))
       }
     },
     async read(topic: Topic): Promise<TopicRead> {
       if (topic.kind === 'needs') {
-        const lists = await Promise.all([runner.needsYou(), ...beside.map(other => other.needsYou().catch(() => null))])
-        const items = lists.flatMap(list => list ? (JSON.parse(list) as { items?: unknown[] }).items ?? [] : [])
-        const projected = JSON.parse(project.needs(JSON.stringify({ items }))) as TopicRead
-        keep(lists, projected)
-        return projected
+        const lists = await Promise.all([runner.needsYou(), ...beside.map(({ runner: other }) => other.needsYou().catch(() => null))])
+        const ids = ['', ...beside.map(other => other.id)]
+        const runners = lists.flatMap((list, i) => list ? [{ id: ids[i], items: (JSON.parse(list) as { items?: unknown[] }).items ?? [] }] : [])
+        return JSON.parse(project.needs(JSON.stringify({ runners }))) as TopicRead
       }
       if (topic.kind === 'agents') {
         const [terminals, needs] = await Promise.all([runner.terminals(), runner.needsYou()])

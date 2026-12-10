@@ -13,9 +13,9 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { Button, Icon, StatusGlyph } from '../../ui'
 import type { ThreadWords } from '../components/composer/words'
 import { VirtualList } from '../components/list/VirtualList'
-import { agentOf } from '../select/agents'
+import { agentOf, glyphOf } from '../select/agents'
 import { rowOf } from '../select/board'
-import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf, type ThreadView } from '../select/thread'
+import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf, sent, type ThreadView } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import type { Refusal, State } from '../store/store'
 import type { Entity } from '../protocol/messages'
@@ -155,13 +155,16 @@ function Row(props: { id: string; active: boolean }): ReactNode {
 function AgentLine(props: { id: string; active: boolean; shared: Lines }): ReactNode {
   const select = useMemo(() => agentOf(props.id), [props.id])
   const agent = useSelector(select)
-  if (!agent?.line) return null
+  // An ask answered a moment ago leaves the line, and its glyph, saying what comes after (ov-1755).
+  const glyph = useSelector(useMemo(() => glyphOf(props.id), [props.id]))
+  if (!agent?.line || !glyph) return null
+  const line = glyph === agent.glyph ? agent.line : agent.calmLine ?? agent.line
   return (
     <div className="g-thread-row g-live" data-kind="agent" data-active={props.active}>
       <button type="button" className="g-live-button" tabIndex={-1} onClick={() => props.shared.onOpenAgent(agent)}>
-        <StatusGlyph status={agent.glyph} progress={agent.progress} />
+        <StatusGlyph status={glyph} progress={agent.progress} />
         <span className="g-live-text">
-          <span className="g-live-line">{agent.line}</span>
+          <span className="g-live-line">{line}</span>
           <span className="g-live-detail">{agent.label}</span>
         </span>
       </button>
@@ -209,14 +212,14 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   const refusal = useSelector(selectRefusal)
   const [answering, setAnswering] = useState<string | null>(null)
   // Told from here, so the page's own action yields only while the card is drawn.
-  const holds = primary && !!need?.options && !shared.openOnNeeds(need)
+  const holds = primary && !!need && sent(need).length > 0 && !shared.openOnNeeds(need)
   const { onPrimary } = shared
   useEffect(() => {
     if (!holds) return
     onPrimary(true)
     return () => onPrimary(false)
   }, [holds, onPrimary])
-  if (!need?.options) return null
+  if (!need || !sent(need).length) return null
   if (shared.openOnNeeds(need)) {
     return (
       <div className="g-thread-row g-question-line" data-kind="question" data-shrunk data-active={props.active}>
@@ -230,9 +233,9 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   }
   // The active line's buttons are tab stops after the thread; the others are reached by moving to their line.
   const stop = props.active ? 0 : -1
-  const answer = async (option: string): Promise<void> => {
-    setAnswering(option)
-    const ok = await actions.answer(need.id, option)
+  const answer = async (option: ReturnType<typeof sent>[number]): Promise<void> => {
+    setAnswering(option.id)
+    const ok = await actions.answer(need.id, option.press)
     // On success the card has gone with the item; on a refusal it is back, and its buttons with it.
     if (!ok) setAnswering(null)
   }
@@ -248,9 +251,10 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
         <p className="g-question-text">{need.text}</p>
         {need.detail && <p className="g-question-detail">{need.detail}</p>}
         <div className="g-question-actions">
-          {need.options.map(option => (
-            <Button key={option.id} variant={primary && option.primary ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
-              disabled={answering !== null && answering !== option.id} onClick={() => void answer(option.id)}>{option.label}</Button>
+          {sent(need).map(option => (
+            <Button key={option.id} variant={primary && option.marked ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
+              disabled={answering !== null && answering !== option.id} data-destructive={option.destructive || undefined}
+              onClick={() => void answer(option)}>{option.title}</Button>
           ))}
           {shared.words && <Button variant="ghost" tabIndex={stop} onClick={shared.onReply}>{shared.words.reply}</Button>}
         </div>

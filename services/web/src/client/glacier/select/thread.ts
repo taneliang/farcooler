@@ -19,7 +19,7 @@
 /// its topics, and so its agents and landings, open for a while (sync's
 /// `linger`), and none of them may be drawn here or written to.
 
-import type { Entity } from '../protocol/messages'
+import type { Entity, NeedAnswer } from '../protocol/messages'
 import { NO_DRAFT, type Collection, type Draft, type Refusal, type ServerState, type State } from '../store/store'
 import { agentIn } from './agents'
 import { sameItems } from './hooks'
@@ -88,9 +88,15 @@ export function agentLines(state: State, workspace?: string): ThreadLine[] {
 /// Whether a question is `workspace`'s. With no workspace on show (a runner without them), every one is.
 const needIn = (need: Entity<'need'>, workspace?: string): boolean => !workspace || need.workspace === workspace
 
+/// An item's answers that send something from here: what the pane's card has buttons for. An Open answer is
+/// Needs you's alone.
+export function sent(need: Entity<'need'>): (NeedAnswer & { press: Exclude<NeedAnswer['press'], { how: 'open' }> })[] {
+  return need.answers.filter(a => a.press.how !== 'open') as ReturnType<typeof sent>
+}
+
 /// `workspace`'s open questions this browser can answer, oldest first.
 export function questionLines(state: State, workspace?: string): ThreadLine[] {
-  return [...state.server.need.byId.values()].filter(need => need.options?.length && needIn(need, workspace)).sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
+  return [...state.server.need.byId.values()].filter(need => sent(need).length && needIn(need, workspace)).sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
     .map(need => `need:${need.id}`)
 }
 
@@ -101,7 +107,7 @@ export function questionLines(state: State, workspace?: string): ThreadLine[] {
 export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean, workspace?: string) => (state: State): string | null => {
   let newest: Entity<'need'> | null = null
   for (const need of state.server.need.byId.values()) {
-    if (!needIn(need, workspace) || !need.options?.some(option => option.primary) || shrunk(need)) continue
+    if (!needIn(need, workspace) || !sent(need).some(answer => answer.marked) || shrunk(need)) continue
     if (!newest || need.since > newest.since || (need.since === newest.since && need.id > newest.id)) newest = need
   }
   return newest?.id ?? null

@@ -14,6 +14,10 @@ import { applyChanges, initialState, Store } from '../src/client/glacier/store/s
 import { Actions } from '../src/client/glacier/sync/actions'
 import { Sync } from '../src/client/glacier/sync/sync'
 
+const need = (id: string): Entity<'need'> => ({
+  id, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: 0, key: 'ov-1', title: '?',
+  about: 'Decision on', body: '?', since: 0, counted: true, glyph: 'ask', answers: [],
+})
 const ticket = (id: string, group = 'progress', v = 1, rank = 0): Entity<'ticket'> =>
   ({ id, v, key: `ov-${id}`, title: `Ticket ${id}`, group, since: 1000 + Number(id), rank })
 /// Groups as the core sends them: titles, tabs and order are its words.
@@ -218,16 +222,30 @@ describe('Actions', () => {
   it('answer takes the item off at once and settles with the runner', async () => {
     const runner = new MemoryRunner()
     const store = new Store()
-    store.apply({ need: { put: [{ id: 'n', v: 1, kind: 'ask', text: '?', since: 0 }] } })
+    store.apply({ need: { put: [need('n')] } })
     const actions = new Actions(store, runner)
     let answer!: () => void
-    runner.onWrite = () => new Promise(resolve => { answer = () => resolve(null) })
-    const done = actions.answer('n', 'yes')
+    runner.onWrite = () => new Promise(resolve => { answer = () => resolve({ type: 'delta', topic: 'needs', from: '', cursor: '', changes: { need: { drop: ['n'] } } }) })
+    const press = { how: 'ask', terminal: 't', ask: 'a', option: 'yes' } as const
+    const done = actions.answer('n', press)
     expect(store.read().server.need.byId.size).toBe(0)
     answer()
     expect(await done).toBe(true)
     expect(store.pending).toBe(0)
-    expect(runner.writes).toEqual([{ action: 'answer', need: 'n', option: 'yes' }])
+    // Taken: it stays gone with no read of the list.
+    expect(store.read().server.need.byId.size).toBe(0)
+    expect(runner.writes).toEqual([{ action: 'answer', need: 'n', runner: '', press }])
+  })
+
+  it('a refused answer puts the item back', async () => {
+    const runner = new MemoryRunner()
+    const store = new Store()
+    store.apply({ need: { put: [need('n')] } })
+    const actions = new Actions(store, runner)
+    runner.onWrite = async () => { throw new Error('ask_gone') }
+    expect(await actions.answer('n', { how: 'decide', task: 't', body: 'yes' })).toBe(false)
+    expect(store.read().server.need.byId.has('n')).toBe(true)
+    expect(store.read().ui.refused).toEqual([{ action: 'answer', error: 'ask_gone', need: 'n' }])
   })
 
   it('a refused write rolls back and says why', async () => {
@@ -431,7 +449,7 @@ describe('PushTransport', () => {
     expect(first.reads.sort()).toEqual(['board:w', 'needs'])
     first.reads.length = 0
     first.say({ kind: 'lost' })
-    await expect(transport.write({ action: 'approve', need: 'n' })).rejects.toThrow('closed')
+    await expect(transport.write({ action: 'answer', need: 'n', runner: '', press: { how: 'decide', task: 't', body: 'b' } })).rejects.toThrow('closed')
     const second = fakeLink(() => [ticket('3')])
     transport.connect(second.link)
     await settle()

@@ -28,6 +28,8 @@ interface Item { id: string; v?: number }
 /// A row as the core words it: `v` is a hash of what it says, so it may be lower for what was said later.
 interface Said { id: string; v: number; ord: number; text?: string; kind?: 'turn' | 'prose'; working?: boolean }
 
+const yes = { how: 'ask', terminal: 't', ask: 'ask:1', option: 'yes' } as const
+
 function fake() {
   let items: Item[] = [{ id: 'ask:1' }]
   let epoch = 1
@@ -67,8 +69,9 @@ function fake() {
   }
   const project = {
     agents: () => '{"changes":{}}',
-    needs: (list: string) => JSON.stringify({ changes: { need: { put: (JSON.parse(list) as { items: Item[] }).items.map(item => ({
-      id: item.id, v: item.v ?? 1, kind: 'ask', text: 'Run it?', since: 0, via: { terminal: 't', ask: item.id }, options: [{ id: 'yes', label: 'Yes', primary: true }] })) } } }),
+    needs: (list: string) => JSON.stringify({ changes: { need: { put: (JSON.parse(list) as { runners: { items: Item[] }[] }).runners.flatMap(r => r.items).map(item => ({
+      id: item.id, v: item.v ?? 1, runner: '', text: 'Run it?', since: 0,
+      answers: [{ id: 'yes', title: 'Yes', marked: true, press: { how: 'ask', terminal: 't', ask: item.id, option: 'yes' } }] })) } } }),
     rows: (page: string, thread: string) => {
       const p = JSON.parse(page) as { epoch: number; rows: Said[]; more: boolean }
       return JSON.stringify({
@@ -112,7 +115,7 @@ describe('an answered question', () => {
     await settle()
     const seen = drawn(runner.store)
     // The runner drops the item as it takes the answer, and says so later.
-    const answered = runner.actions.answer('ask:1', 'yes')
+    const answered = runner.actions.answer('ask:1', yes)
     runner.lists([])
     expect(await answered).toBe(true)
     await settle()
@@ -134,7 +137,7 @@ describe('an answered question', () => {
     runner.held.needs = read.shut
     runner.say('needs_you_changed')
     await settle()
-    await runner.actions.answer('ask:1', 'yes')
+    await runner.actions.answer('ask:1', yes)
     runner.lists([])
     read.open()
     await settle()
@@ -147,7 +150,7 @@ describe('an answered question', () => {
     runner.sync.want({ kind: 'needs' })
     await settle()
     const seen = drawn(runner.store)
-    await runner.actions.answer('ask:1', 'yes')
+    await runner.actions.answer('ask:1', yes)
     await settle()
     expect(seen).toEqual([false, true])
   })
@@ -158,14 +161,14 @@ describe('an answered question', () => {
     await settle()
     const seen = drawn(runner.store)
     runner.answer.refuse = Object.assign(new Error('refused'), { code: 'conflict', what: 'not_delivered' })
-    expect(await runner.actions.answer('ask:1', 'yes')).toBe(false)
+    expect(await runner.actions.answer('ask:1', yes)).toBe(false)
     await settle()
     expect(seen).toEqual([false, true])
     expect(refusalOf('ask:1')(runner.store.read())).toEqual({ action: 'answer', error: 'refused', need: 'ask:1', code: 'conflict', what: 'not_delivered' })
     // A second try forgets what the first one said.
     runner.answer.refuse = null
     runner.lists([])
-    expect(await runner.actions.answer('ask:1', 'yes')).toBe(true)
+    expect(await runner.actions.answer('ask:1', yes)).toBe(true)
     expect(refusalOf('ask:1')(runner.store.read())).toBeUndefined()
   })
 })

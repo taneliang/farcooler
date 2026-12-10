@@ -50,3 +50,37 @@
 .g-board[data-phone] .g-board-head { padding-inline: var(--sp-4); }
 .g-board[data-phone] .g-ticket { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
 .g-board[data-phone] .g-ticket .ui-row-id { display: none; }
+
+/* Needs you (ov-1751 §3, ov-1755): 36 px rows, one open item as the page's
+   one filled card; 48 px rows without the id on a phone. */
+.g-needs-note { margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--danger-text); font-size: var(--fs-sm); }
+.g-needs-runner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }
+.g-needs-empty { padding: var(--sp-4); }
+.g-needs .ui-skeleton { padding: var(--sp-2) 0; }
+.g-need { padding: 0 var(--sp-2); }
+.g-need-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); margin-top: var(--sp-4); padding: 0 var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.v-row[data-index="0"] .g-need-head { margin-top: 0; }
+.g-need-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
+.g-need-line { display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-2); border-radius: var(--r-md); white-space: nowrap; cursor: default; }
+.g-need-line:hover { background: var(--bg-hover); }
+.g-need-line .g-key { width: auto; overflow: hidden; color: var(--text-faint); }
+.g-need-line .g-age { min-width: var(--age-w); color: var(--text-faint); font-size: var(--fs-sm); text-align: end; }
+.g-need-line[data-pending] { color: var(--text-muted); }
+.g-need-meta { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.g-need-card { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-1) 0 var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); }
+.g-need-card .g-need-line:hover { background: none; }
+.g-need-body { display: grid; gap: var(--sp-3); padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-2) + var(--glyph) + var(--sp-3)); }
+.g-need-body p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; white-space: pre-wrap; }
+.g-need-about { color: var(--text-muted); font-size: var(--fs-sm); }
+.g-need-ref { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+.g-need-ref:hover { color: var(--text); }
+.g-need-answers { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.g-need-reply { display: grid; gap: var(--sp-2); }
+.g-need-reply textarea { box-sizing: border-box; width: 100%; max-width: var(--measure); min-height: calc(2 * var(--row-h-list)); padding: var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: inherit; resize: vertical; }
+.g-need-reply textarea:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+.g-shell[data-viewport="phone"] .g-need { padding: 0; }
+.g-shell[data-viewport="phone"] .g-need-line { grid-template-columns: var(--glyph) minmax(0, 1fr) auto auto; height: var(--sp-12); padding: 0 var(--sp-4); }
+.g-shell[data-viewport="phone"] .g-need-line .g-key { display: none; }
+.g-shell[data-viewport="phone"] .g-need-card { border-radius: 0; }
+.g-shell[data-viewport="phone"] .g-need-body { padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
+.g-shell[data-viewport="phone"] .g-need-answers .ui-button { height: var(--sp-10); }

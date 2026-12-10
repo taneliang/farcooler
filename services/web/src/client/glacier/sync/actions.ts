@@ -9,21 +9,20 @@
 /// answered item leaves Needs you; the retried ticket says it is being
 /// retried), never a guess at what else the runner will do.
 
-import type { Changes, Entity } from '../protocol/messages'
+import type { Changes, Entity, Press } from '../protocol/messages'
 import type { Transport, Write } from '../protocol/transport'
 import { NO_DRAFT, type Draft, type Store } from '../store/store'
 
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}
 
-  /// Answer a question on Needs you with one of its options.
-  answer(need: string, option: string): Promise<boolean> {
-    return this.send({ action: 'answer', need, option }, { need: { drop: [need] } }, need)
-  }
-
-  /// Approve a draft or a review waiting on Needs you.
-  approve(need: string): Promise<boolean> {
-    return this.send({ action: 'approve', need }, { need: { drop: [need] } }, need)
+  /// Answer a Needs you item: `press` is one of its answers' (an Approve on
+  /// a draft is one), or a reply. The item leaves Needs you at once, wherever
+  /// it is drawn (the screen and the pane's card read one store), and the
+  /// agent that asked shows its glyph without the ask. A refusal puts it back.
+  answer(need: string, press: Exclude<Press, { how: 'open' }>): Promise<boolean> {
+    const held = this.store.read().server.need.byId.get(need)
+    return this.send({ action: 'answer', need, runner: held?.runner ?? '', press }, { need: { drop: [need] } }, need)
   }
 
   /// Retry a failed ticket: it shows the retry on its way until the runner

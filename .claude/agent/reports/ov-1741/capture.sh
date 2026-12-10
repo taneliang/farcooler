@@ -8,7 +8,6 @@ export PLAN_VIEW_BIN="$FARCOOLER_SCRATCH/target/debug/examples/plan_view_bin"
 run() { local name=$1; shift; timeout 420 "$@" > "$logs/$name.log" 2>&1; echo "$name $?"; }
 run screens node test/browser/screens-capture.mjs "$out/screens"
 run shell node test/browser/shell-check.mjs "$out/shell"
-run needs node test/browser/needs-capture.mjs "$out/needs"
 run plan node test/browser/plan-capture.mjs "$out/plan"
 run workflow node test/browser/workflow-cancelled-capture.mjs "$out/workflow"
 run connect node test/browser/connect-capture.mjs "$out/connect"

@@ -9,7 +9,8 @@
 /// the runner offered, send the one chosen, and say in words why a refusal
 /// was one.
 ///
-/// The DOM is needs-view.ts. The presenter bridge is injected so tests can
+/// Glacier draws Needs you now (ov-1755); this is what the old fleet still
+/// reads for a card's answers. The presenter bridge is injected so tests can
 /// call the same Rust entry point with a runner they play by hand.
 
 import { answerRefusal, aggregate } from './needs-present'

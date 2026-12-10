@@ -64,8 +64,6 @@ get('pane-title').textContent = 'shell'
 get('view-conversation').textContent = 'Chat'
 get('view-terminal').textContent = 'Raw Terminal'
 get('who').textContent = 'owner@example.com'
-get('bar-count').hidden = false
-get('bar-count').textContent = '60 items need your attention'
 get('side-unenrolled').hidden = false
 get('side-unenrolled-list').replaceChildren(Object.assign(document.createElement('li'), { textContent: 'laptop · Set Up' }))
 get('board').replaceChildren(...['ov-1778 Web: Glacier shows only Glacier', 'ov-1743 Web: the orchestrator pane', 'ov-1757 Web: a ticket page'].map(title =>

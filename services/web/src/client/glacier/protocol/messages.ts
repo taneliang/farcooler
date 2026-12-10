@@ -134,37 +134,92 @@ export interface Entities {
     /// highlights in the sidebar.
     ticket?: string
     glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail'
+    /// The glyph once its asks are answered, when `glyph` is the ask's: an
+    /// answer on Needs you drops the item at once, and the row (and the
+    /// collapsed pane's rail) shows this without waiting for the runner
+    /// (ov-1755).
+    calm?: 'todo' | 'run' | 'done' | 'fail'
     /// A building agent's fill, 0 to 1.
     progress?: number
     /// The orchestrator pane's live line for a started agent, in the core's
     /// words: who, and what it is doing now.
     line?: string
+    /// That line once its asks are answered, when it says it asks.
+    calmLine?: string
     /// Its place in the list, lowest first: the orchestrator, agents, shells.
     rank: number
     /// The workspace whose Agents list it is in; none for a shell the runner places in none.
     workspace?: string
   }
-  /// A thing waiting on a person (`needs_you.list`).
+  /// A thing waiting on a person: one row of Needs you (ov-1755), from each
+  /// runner's `needs_you.list` as the core projects it (`glacier_shell::needs`).
+  /// Every word is the core's, and each answer carries what pressing it sends,
+  /// so the client compares no kind.
   need: {
     id: string
     v: number
+    /// The connection it came from: "" for the runner in front.
+    runner: string
+    /// Its group, the group's head and the group's place (Yours, Everyone
+    /// else, On other runners, Runner). A `headed` group shows its head even
+    /// when the list doesn't split.
+    group: string
+    groupTitle: string
+    groupOrder: number
+    headed?: boolean
+    /// Its place in the whole list, lowest first.
+    rank: number
+    /// The row: the id column (a ticket's key, or the runner's name), its
+    /// words, and what it adds at the right (a review's size).
+    key: string
+    title: string
+    meta?: string
+    /// The open item: what it is, named once ("Decision"), and its whole text.
+    about: string
+    body: string
     ticket?: string
-    kind: string
-    text: string
+    ticketTitle?: string
+    /// The terminal that asked, if one did: its agent's glyph clears with it.
+    terminal?: string
     since: number
     /// The workspace it was asked in, whose orchestrator thread draws it; none for an item the runner places in none.
     workspace?: string
-    /// A question the pane draws as a card: who asks, in the core's words,
-    /// what it adds, and the buttons that answer it. Absent for an item this
-    /// browser can't answer.
+    /// The question's words, which the pane's card and its one-line form draw.
+    text: string
+    /// Who asks, in the core's words, on an item this browser can answer
+    /// (the pane draws those as cards), and what it adds to the question.
     who?: string
     detail?: string
-    options?: readonly { id: string; label: string; primary: boolean }[]
-    /// How the core says an answer goes: to an ask's held hook on its
-    /// terminal, or as a note on a task (a decision).
-    via?: { terminal: string; ask: string } | { task: string }
+    /// It adds to the count (a quiet note does not).
+    counted: boolean
+    glyph: 'ask' | 'todo'
+    answers: NeedAnswer[]
+    /// R writes a reply, sent as the answer to the ticket's question.
+    reply?: { task: string }
+    /// Set only by an optimistic layer.
+    pending?: string
   }
 }
+
+/// One of an item's answers: its words and what pressing it sends.
+export interface NeedAnswer {
+  id: string
+  title: string
+  /// Needs you's recommended answer: every open item has one.
+  primary?: boolean
+  /// The runner (or a draft) names it primary: what the pane's card fills.
+  marked?: boolean
+  destructive?: boolean
+  press: Press
+}
+
+/// What an answer does on its runner: answers an agent's ask, writes the
+/// answer to a ticket's question (a decision, a draft's Approve), or opens the
+/// agent's terminal and sends nothing.
+export type Press =
+  | { how: 'ask'; terminal: string; ask: string; option: string }
+  | { how: 'decide'; task: string; body: string }
+  | { how: 'open'; terminal: string }
 
 export type Kind = keyof Entities
 export type Entity<K extends Kind = Kind> = Entities[K]

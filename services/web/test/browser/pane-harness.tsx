@@ -116,15 +116,24 @@ if (long) {
   }
 }
 
-const needs: Entity<'need'>[] = has('question') ? [{
-  id: 'n1747', v: 1, workspace: 'w', kind: 'ask', ticket: 'ov-1747', since: now - 6 * min, who: 'ov-1747\'s agent asks',
+/// A Needs you item as the core projects it: `buttons` are what answers it from here, `[id, title, marked]`.
+function need(item: Partial<Entity<'need'>> & Pick<Entity<'need'>, 'id' | 'since' | 'text'>, buttons: [string, string, boolean?][] = []): Entity<'need'> {
+  const title = item.ticket ?? item.who ?? item.text
+  return {
+    v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: 0, key: title, title: item.text, about: '', body: item.text,
+    counted: true, glyph: 'ask', ...item,
+    answers: buttons.map(([id, title, marked]) => ({ id, title, ...(marked ? { marked, primary: true } : {}), press: { how: 'ask', terminal: SEAT, ask: item.id, option: id } })),
+  }
+}
+
+const needs: Entity<'need'>[] = has('question') ? [need({
+  id: 'n1747', workspace: 'w', ticket: 'ov-1747', since: now - 6 * min, who: 'ov-1747\'s agent asks',
   text: 'Run the dead-hold test 50 times on studio to confirm the fix?',
   detail: 'It takes about 25 minutes and holds the gate runner, so ov-1744\'s landing waits.',
-  options: [{ id: 'run50', label: 'Run 50 times', primary: true }, { id: 'run10', label: 'Run 10', primary: false }, { id: 'skip', label: 'Skip', primary: false }],
-}, { id: 'n-review', v: 1, workspace: 'w', kind: 'review', ticket: 'ov-1741', since: now - 52 * min, text: 'ov-1741 is ready for review' }] : state === 'chrome' ? [{
-  id: 'n-chrome', v: 1, workspace: 'w', kind: 'ask', since: now - min, who: 'claude asks', text: 'Claude wants to use your browser.',
-  options: [{ id: 'chrome_off', label: 'Keep Browser Off', primary: false }, { id: 'chrome_on', label: 'Use My Browser', primary: false }],
-}] : []
+}, [['run50', 'Run 50 times', true], ['run10', 'Run 10'], ['skip', 'Skip']]),
+need({ id: 'n-review', workspace: 'w', ticket: 'ov-1741', since: now - 52 * min, text: 'ov-1741 is ready for review' })] : state === 'chrome' ? [need({
+  id: 'n-chrome', workspace: 'w', since: now - min, who: 'claude asks', text: 'Claude wants to use your browser.',
+}, [['chrome_off', 'Keep Browser Off'], ['chrome_on', 'Use My Browser']])] : []
 const landings: Entity<'landing'>[] = has('landing') ? [
   { id: 'l1748', v: 1, workspace: 'w', ticket: 'ov-1748', text: 'ov-1748 landed on main', detail: '1 commit · 2 files · +85 −1 · checks passed', at: at(5, 8), time: '05:08' },
   { id: 'l1736', v: 1, workspace: 'w', ticket: 'ov-1736', text: 'ov-1736 failed the gate', detail: 'rust-tests timed out in relay::connect · split from ov-1744', at: at(5, 31), time: '05:31', failed: true },
@@ -135,10 +144,9 @@ runner.push({ kind: 'board', workspace: 'w' }, {
   group: { put: [{ id: 'doing', v: 1, title: 'In progress', tab: 'active', tabTitle: 'Active', order: 0 }] },
   ticket: { put: [1743, 1744, 1747, 1751].map((n, i) => ({ id: `ov-${n}`, v: 1, key: `ov-${n}`, title: `Ticket ${n}`, group: 'doing', since: now - i * 9 * min, rank: i })) },
 })
-if (query.get('ask') === 'b') needs.push({
-  id: 'n-b', v: 1, workspace: 'b', kind: 'ask', since: now - min, who: 'bi-9\'s agent asks', text: 'Charge the test card?',
-  options: [{ id: 'yes', label: 'Charge it', primary: true }],
-})
+if (query.get('ask') === 'b') needs.push(need({
+  id: 'n-b', workspace: 'b', since: now - min, who: 'bi-9\'s agent asks', text: 'Charge the test card?',
+}, [['yes', 'Charge it', true]]))
 runner.push({ kind: 'needs' }, { need: { put: needs } })
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })
 runner.push({ kind: 'landings', workspace: 'w' }, { landing: { put: landings } })
@@ -202,7 +210,7 @@ function NeedsPage(): ReactNode {
         {[...all.values()].map(need => (
           <article key={need.id} className="g-needs-item" data-need={need.id}>
             <p><strong>{need.who ?? need.ticket}</strong> {need.text}</p>
-            {need.options?.map((o, i) => <Button key={o.id} variant={i === 0 ? 'primary' : 'secondary'} onClick={() => void actions.answer(need.id, o.id)}>{o.label}</Button>)}
+            {need.answers.map(({ id, title, press }, i) => press.how !== 'open' && <Button key={id} variant={i === 0 ? 'primary' : 'secondary'} onClick={() => void actions.answer(need.id, press)}>{title}</Button>)}
           </article>
         ))}
       </div>

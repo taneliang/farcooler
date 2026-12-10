@@ -143,7 +143,7 @@ await test('first run on the landing, the Board (ov-1778): the pane takes over',
 
 // ov-1778: none of the old app's own frame is drawn, on any page, at any width.
 const OLD = ['.rail-footer', '.rail-terminals', '#show-terminals', '#show-engine', '#show-workflow', '#show-commands', '#show-orchestrator',
-  '#terminal-list', '#workspace-link', '#bar-count', '#runner-picker', '#add-runner', '#show-devices', '#runner-health', '#who', '#show-account', '#sign-out-form', '.lost-terminal']
+  '#terminal-list', '#workspace-link', '#runner-picker', '#add-runner', '#show-devices', '#runner-health', '#who', '#show-account', '#sign-out-form', '.lost-terminal']
 for (const width of [390, 1100, 1280, 1600]) {
   for (const query of ['?page=board&view=board', '?page=needs&view=needs', '?page=terminals&terminal=t1', '?page=engine', '?page=terminals']) {
     await test(`only Glacier at ${width}, ${query}`, async page => {

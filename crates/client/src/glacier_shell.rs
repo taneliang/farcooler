@@ -7,7 +7,11 @@
 //! - `agents`: the sidebar's Agents list, from `terminal.list` and Needs You:
 //!   the orchestrator first, then agents, then plain shells, each with the
 //!   glyph the core chose.
-//! - `needs`: the Needs you count's rows, from `needs_you.list`.
+//! - `needs`: the Needs you screen's rows (ov-1755), from each runner's
+//!   `needs_you.list`: which group each is in, the row's words, the open
+//!   item's text, and its answers with what pressing each one sends. A
+//!   workflow draft waiting for approval is one of the list's decisions, and
+//!   its answers are Approve (the primary) and Decline.
 //!
 //! `agents` and `needs` answer in the browser's `Changes` shape: `{kind:
 //! {put: [entity]}}`. An entity's `v` is a hash of what it says, so the push
@@ -40,6 +44,21 @@ pub fn words() -> Value {
         },
         "count": "{n} waiting",
         "thread": crate::glacier_thread::words(),
+        "needs": needs_words(),
+    })
+}
+
+/// The Needs you screen's words (ov-1755). Apart from `words`: together they are
+/// more than one `json!` expands.
+fn needs_words() -> Value {
+    json!({
+        "title": "Needs you", "label": "Waiting on you", "empty": "Nothing is waiting on you.",
+        "opening": "Reading what is waiting…", "reply": "Reply…", "replyLabel": "Your reply",
+        "send": "Send", "cancel": "Cancel", "openTicket": "Open the ticket (Enter)",
+        "answering": "Sending…", "refused": "That answer didn’t reach the runner. The item is back.",
+        "keys": "J / K move · 1–9 answer · R reply · Enter opens the ticket",
+        "ages": { "now": "now", "m": "{n}m", "h": "{n}h", "d": "{n}d" },
+        "tab": "Far Cooler", "tabCount": "({n}) Far Cooler",
     })
 }
 
@@ -90,7 +109,11 @@ pub fn agents(request: &Value) -> Value {
         let orchestrator = terminal["orchestrator"].as_bool().unwrap_or(false);
         if orchestrator && std::mem::replace(&mut seated, true) { continue }
         let agent = terminal["agent"].as_bool().unwrap_or(false);
-        let glyph = if asking(id) { "ask" } else { "run" };
+        // `calm` is the glyph once its asks are answered: Needs you drops an answered
+        // item at once, and the row shows this without waiting for the runner. Only a
+        // live terminal is listed (ov-1778), so that is always "run".
+        let calm = "run";
+        let glyph = if asking(id) { "ask" } else { calm };
         let title = terminal["title"].as_str().unwrap_or_default();
         let (label, rank) = if orchestrator {
             ("Orchestrator", 0)
@@ -100,6 +123,7 @@ pub fn agents(request: &Value) -> Value {
         let mut row = json!({
             "id": id, "terminal": id, "label": label, "glyph": glyph, "rank": rank,
         });
+        if glyph != calm { row["calm"] = json!(calm) }
         if orchestrator {
             row["orchestrator"] = json!(true);
             if glyph != "run" { row["urgent"] = json!(true) }
@@ -117,57 +141,207 @@ pub fn agents(request: &Value) -> Value {
         // and what it is doing now, redrawn in place as its glyph changes.
         if agent && !orchestrator {
             let who = ticket_of(id).unwrap_or(title);
-            let doing = match glyph { "ask" => "asks", "fail" => "stopped", "done" => "is done", "run" => "is working", _ => "is waiting" };
-            row["line"] = json!(format!("{who} {doing}"));
+            let says = |glyph: &str| {
+                let doing = match glyph { "ask" => "asks", "fail" => "stopped", "done" => "is done", "run" => "is working", _ => "is waiting" };
+                json!(format!("{who} {doing}"))
+            };
+            row["line"] = says(glyph);
+            // And once its asks are answered, with the glyph below.
+            if glyph != calm { row["calmLine"] = says(calm) }
         }
         rows.push(entity(row));
     }
     json!({ "changes": { "agent": { "put": rows } } })
 }
 
-/// The Needs you rows, from `needs_you.list`.
-pub fn needs(list: &Value) -> Value {
-    let rows: Vec<Value> = list["items"].as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(|item| {
-        let id = item["id"].as_str()?;
-        let text = item["question"].as_str().filter(|t| !t.is_empty()).or(item["kind"].as_str()).unwrap_or_default();
-        let kind = item["kind"].as_str().unwrap_or("unknown");
-        let mut row = json!({
-            "id": id, "kind": kind, "text": text,
-            "since": item["since"].as_i64().unwrap_or(0),
-        });
-        if let Some(key) = item["task"]["key"].as_str() { row["ticket"] = json!(key) }
-        // Whose thread a question's card sits in. Needs you lists them all.
-        if let Some(workspace) = item["workspace_id"].as_str() { row["workspace"] = json!(workspace) }
-        // A question the orchestrator pane draws as a card (ov-1751): who asks,
-        // and the buttons that answer it here. Only what this browser can press:
-        // an ask needs its id (absent below Control), a decision its task.
-        // `via` is how an answer goes, so the browser never switches on the kind: an ask to its terminal's
-        // held hook (`terminal.agent_answer`), a decision or a review thread as a note on its task.
-        let via = match kind {
-            "ask" => match (item["ask_id"].as_str().filter(|a| !a.is_empty()), item["terminal"]["id"].as_str()) {
-                (Some(ask), Some(terminal)) => Some(json!({ "terminal": terminal, "ask": ask })),
+/// A group of the Needs you list: its id, its head and its place. `headed`
+/// groups show their head even when the list doesn't split (ov-1751: the
+/// runner's own items group under Runner).
+struct Group { id: &'static str, title: &'static str, order: u32, headed: bool }
+
+const YOURS: Group = Group { id: "yours", title: "Yours", order: 0, headed: false };
+const OTHERS: Group = Group { id: "others", title: "Everyone else", order: 1, headed: false };
+const ELSEWHERE: Group = Group { id: "elsewhere", title: "On other runners", order: 2, headed: false };
+const RUNNER: Group = Group { id: "runner", title: "Runner", order: 3, headed: true };
+
+fn known(kind: &str) -> bool {
+    matches!(kind, "ask" | "blocked" | "decision" | "review" | "pr_review" | "pr_thread" | "claude_login" | "fyi")
+}
+
+/// What an item is, as the open item's faint line names it once.
+fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "ask" => "Asks to run", "blocked" => "Blocked", "decision" => "Decision", "review" => "Ready for review",
+        "pr_review" => "Pull request to review", "pr_thread" => "Review thread", "claude_login" => "Claude sign-in",
+        "fyi" => "Note", _ => "Needs you",
+    }
+}
+
+/// `1140` as `1,140`.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(',') }
+        out.push(c);
+    }
+    out
+}
+
+/// The approve answer of a workflow draft's question, if `item` is one: the
+/// Engine's test (`engine_page::asked`), on what Needs You carries. Its options
+/// are exactly `approve <code>` and `decline`, and the question shows the code.
+fn draft_approval(item: &Value) -> Option<&str> {
+    if item["kind"] != "decision" { return None }
+    let ids: Vec<&str> = item["actions"].as_array()?.iter().filter_map(|a| a["id"].as_str()).collect();
+    let [approve, "decline"] = ids.as_slice() else { return None };
+    let shown = item["question"].as_str()?.contains(&format!("`{approve}`"));
+    (approve.starts_with("approve ") && shown).then_some(*approve)
+}
+
+fn first_line(text: &str) -> &str {
+    text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default()
+}
+
+/// One Needs you row, or None for an item with no id. `runner` is the id of
+/// the connection it came from ("" for the runner in front).
+fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64, Value)> {
+    let id = item["id"].as_str()?;
+    let kind = item["kind"].as_str().unwrap_or("unknown");
+    let question = item["question"].as_str().unwrap_or_default();
+    let task = &item["task"];
+    let terminal = item["terminal"]["id"].as_str();
+    let ticket = task["key"].as_str().filter(|k| !k.is_empty());
+    let ticket_title = task["title"].as_str().unwrap_or_default();
+    let draft = draft_approval(item);
+    let group = if kind == "claude_login" || (task.is_null() && terminal.is_none()) { RUNNER }
+        else if !runner.is_empty() { ELSEWHERE }
+        else if item["concern"]["yours"] == false { OTHERS }
+        else { YOURS };
+
+    let summary = first_line(question);
+    let title = match (kind, draft) {
+        (_, Some(_)) => format!("Approve a workflow change: {}", first_line(question).trim_start_matches('#').trim()),
+        ("review", _) if !ticket_title.is_empty() => format!("Ready for review: {ticket_title}"),
+        ("blocked", _) => format!("Blocked: {summary}"),
+        _ if summary.is_empty() => kind_label(kind).to_string(),
+        _ => summary.to_string(),
+    };
+    let label = if draft.is_some() { "Workflow draft" } else { kind_label(kind) };
+    // The open item's faint line: what it is, named once, and the ticket it is on (linked).
+    let about = if ticket.is_some() { format!("{label} on") } else { label.to_string() };
+    let mut body = question.to_string();
+    if let Some(detail) = item["detail"].as_str().filter(|d| !d.trim().is_empty() && kind != "review") {
+        body = if body.is_empty() { detail.to_string() } else { format!("{body}\n\n{detail}") };
+    }
+
+    let task_id = task["id"].as_str();
+    let mut answers = Vec::new();
+    for action in item["actions"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let (Some(option), Some(label)) = (action["id"].as_str(), action["title"].as_str()) else { continue };
+        let press = if option == "open" {
+            terminal.map(|t| json!({ "how": "open", "terminal": t }))
+        } else if kind == "ask" {
+            match (terminal, item["ask_id"].as_str()) {
+                (Some(t), Some(ask)) => Some(json!({ "how": "ask", "terminal": t, "ask": ask, "option": option })),
                 _ => None,
-            },
-            "decision" | "pr_thread" => item["task"]["id"].as_str().map(|task| json!({ "task": task })),
-            _ => None,
-        };
-        let answerable = via.is_some();
-        let options: Vec<Value> = item["actions"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
-            .filter(|a| a["id"].as_str().is_some_and(|id| id != "open"))
-            .map(|a| json!({ "id": a["id"], "label": a["title"], "primary": a["primary"].as_bool().unwrap_or(false) }))
-            .collect();
-        if answerable && !options.is_empty() {
-            let who = match (item["task"]["key"].as_str(), item["terminal"]["label"].as_str()) {
-                (Some(key), _) => format!("{key}'s agent asks"),
-                (None, Some(label)) if !label.is_empty() => format!("{label} asks"),
-                _ => "An agent asks".to_string(),
-            };
-            row["who"] = json!(who);
-            row["options"] = json!(options);
-            row["via"] = via.unwrap_or_default();
-            if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
+            }
+        } else if matches!(kind, "decision" | "pr_thread") {
+            task_id.map(|task| json!({ "how": "decide", "task": task, "body": option }))
+        } else { None };
+        let Some(press) = press else { continue };
+        let mut answer = json!({ "id": option, "title": label, "press": press });
+        // `marked` is a primary the runner (or the draft) names, which the pane's card fills; `primary` below
+        // is Needs you's recommended answer, which every open item has.
+        match draft {
+            Some(approve) if option == approve => {
+                answer["title"] = json!("Approve");
+                answer["primary"] = json!(true);
+                answer["marked"] = json!(true);
+            }
+            Some(_) => { answer["title"] = json!("Decline"); answer["destructive"] = json!(true) }
+            None => {
+                if action["primary"] == true { answer["primary"] = json!(true); answer["marked"] = json!(true) }
+                if action["destructive"] == true { answer["destructive"] = json!(true) }
+            }
         }
-        Some(entity(row))
+        answers.push(answer);
+    }
+    // One recommended answer: the runner's, or else the first that sends something and isn't destructive.
+    if !answers.iter().any(|a| a["primary"] == true) {
+        if let Some(first) = answers.iter_mut().find(|a| a["destructive"] != true && a["press"]["how"] != "open") {
+            first["primary"] = json!(true);
+        }
+    }
+
+    // Whether this browser can answer it: an ask needs its id (absent below Control), a decision its task.
+    let answerable = answers.iter().any(|a| a["press"]["how"] != "open");
+    let counted = kind != "fyi";
+    let key = ticket.or(item["terminal"]["label"].as_str().filter(|l| !l.is_empty()))
+        .unwrap_or(runner_name);
+    let mut row = json!({
+        "id": if runner.is_empty() { id.to_string() } else { format!("{runner}|{id}") },
+        "runner": runner, "group": group.id, "groupTitle": group.title, "groupOrder": group.order,
+        "key": key, "title": title, "about": about, "body": body,
+        "since": item["since"].as_i64().unwrap_or(0), "counted": counted,
+        "glyph": if counted { "ask" } else { "todo" }, "answers": answers, "rank": 0,
+        "text": if question.is_empty() { kind } else { question },
+    });
+    // Whose orchestrator thread draws its card. Needs you lists them all.
+    if let Some(workspace) = item["workspace_id"].as_str() { row["workspace"] = json!(workspace) }
+    // The pane's card (ov-1751): who asks, and what it adds to the question.
+    if answerable {
+        let who = match (ticket, item["terminal"]["label"].as_str()) {
+            (Some(key), _) => format!("{key}'s agent asks"),
+            (None, Some(label)) if !label.is_empty() => format!("{label} asks"),
+            _ => "An agent asks".to_string(),
+        };
+        row["who"] = json!(who);
+        if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
+    }
+    if group.headed { row["headed"] = json!(true) }
+    if let Some(key) = ticket { row["ticket"] = json!(key) }
+    if !ticket_title.is_empty() { row["ticketTitle"] = json!(ticket_title) }
+    if let Some(t) = terminal { row["terminal"] = json!(t) }
+    if kind == "review" {
+        let tree = &item["worktree"];
+        if let (Some(ins), Some(del)) = (tree["insertions"].as_u64(), tree["deletions"].as_u64()) {
+            row["meta"] = json!(format!("+{} −{}", grouped(ins), grouped(del)));
+        }
+    }
+    if draft.is_none() && matches!(kind, "decision" | "pr_thread") {
+        if let Some(task) = task_id { row["reply"] = json!({ "task": task }) }
+    }
+    let rank = item["rank"].as_u64().unwrap_or(u64::from(u32::MAX));
+    Some((group.order, !known(kind), rank, row))
+}
+
+/// The Needs you rows, from `{runners: [{id, name, items}]}`: the runner in
+/// front has the id "", and those behind it theirs. A bare `needs_you.list`
+/// (`{items}`) is the runner in front's alone. Rows are ordered by group, then
+/// as the runner ranked them; `rank` is that place.
+pub fn needs(request: &Value) -> Value {
+    let empty = Vec::new();
+    let runners: Vec<(String, String, &Vec<Value>)> = match request["runners"].as_array() {
+        Some(runners) => runners.iter().map(|r| (
+            r["id"].as_str().unwrap_or_default().to_string(),
+            r["name"].as_str().unwrap_or_default().to_string(),
+            r["items"].as_array().unwrap_or(&empty),
+        )).collect(),
+        None => vec![(String::new(), String::new(), request["items"].as_array().unwrap_or(&empty))],
+    };
+    let mut rows = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (runner, name, items) in &runners {
+        for item in *items {
+            let Some(row) = need(runner, name, item) else { continue };
+            if seen.insert(row.3["id"].as_str().unwrap_or_default().to_string()) { rows.push(row) }
+        }
+    }
+    rows.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    let rows: Vec<Value> = rows.into_iter().enumerate().map(|(place, (_, _, _, mut row))| {
+        row["rank"] = json!(place);
+        entity(row)
     }).collect();
     json!({ "changes": { "need": { "put": rows } } })
 }
@@ -211,6 +385,7 @@ mod tests {
         assert_eq!(rows[1]["ticket"], "ov-1");
         assert_eq!(rows[2]["shell"], true);
         assert_eq!(rows[1]["line"], "ov-1 asks");
+        assert_eq!(rows[1]["calmLine"], "ov-1 is working");
         assert!(rows[0].get("line").is_none() && rows[2].get("line").is_none());
     }
 
@@ -250,15 +425,21 @@ mod tests {
     fn an_answerable_ask_carries_who_and_its_buttons() {
         let out = needs(&json!({ "items": [
             { "id": "n", "kind": "ask", "question": "Run it 50 times?", "ask_id": "hook-1", "terminal": { "id": "t", "label": "claude" },
-              "task": { "id": "u", "key": "ov-1747" },
+              "task": { "id": "u", "key": "ov-1747" }, "detail": "about 40 s", "workspace_id": "w",
               "actions": [{ "id": "a", "title": "Run 50 times", "primary": true }, { "id": "b", "title": "Skip" }, { "id": "open", "title": "Open" }] },
             { "id": "m", "kind": "ask", "question": "Read only", "ask_id": null, "terminal": { "id": "t" }, "actions": [{ "id": "a", "title": "Yes" }] },
+            { "id": "o", "kind": "decision", "task": { "id": "u" }, "question": "Which?", "actions": [{ "id": "A", "title": "A" }] },
         ] }));
         let rows = out["changes"]["need"]["put"].as_array().unwrap();
-        assert_eq!(rows[0]["who"], "ov-1747's agent asks");
-        assert_eq!(rows[0]["options"], json!([{ "id": "a", "label": "Run 50 times", "primary": true }, { "id": "b", "label": "Skip", "primary": false }]));
-        assert_eq!(rows[0]["via"], json!({ "terminal": "t", "ask": "hook-1" }));
-        assert!(rows[1].get("options").is_none());
+        let row = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
+        let n = row("n");
+        assert_eq!((n["who"].as_str(), n["text"].as_str(), n["detail"].as_str(), n["workspace"].as_str()),
+            (Some("ov-1747's agent asks"), Some("Run it 50 times?"), Some("about 40 s"), Some("w")));
+        assert_eq!((n["answers"][0]["marked"].as_bool(), n["answers"][1].get("marked")), (Some(true), None));
+        assert!(row("m").get("who").is_none(), "one this browser can't press is no card");
+        assert!(row("m").get("workspace").is_none(), "one placed in no workspace names none");
+        // The screen recommends one answer where the runner names none; the pane's card fills only the runner's.
+        assert_eq!((row("o")["answers"][0]["primary"].as_bool(), row("o")["answers"][0].get("marked")), (Some(true), None));
     }
 
     #[test]
@@ -270,15 +451,84 @@ mod tests {
         assert_ne!(one("running"), asked);
     }
 
+    fn rows(out: &Value) -> Vec<Value> { out["changes"]["need"]["put"].as_array().unwrap().clone() }
+
     #[test]
-    fn needs_rows_carry_the_question() {
-        let out = needs(&json!({ "items": [{ "id": "n", "kind": "ask", "question": "Run it?", "since": 5, "task": { "key": "ov-2" } }] }));
-        let row = &out["changes"]["need"]["put"][0];
-        assert_eq!((row["text"].as_str(), row["ticket"].as_str(), row["since"].as_i64()), (Some("Run it?"), Some("ov-2"), Some(5)));
-        assert!(row.get("workspace").is_none(), "one placed in no workspace names none");
-        // Whose thread draws its card.
-        let out = needs(&json!({ "items": [{ "id": "n", "kind": "ask", "workspace_id": "w" }] }));
-        assert_eq!(out["changes"]["need"]["put"][0]["workspace"], "w");
+    fn needs_rows_carry_the_question_and_the_presses() {
+        let out = needs(&json!({ "items": [{
+            "id": "ask:1", "kind": "ask", "question": "Run it?", "since": 5, "rank": 3, "ask_id": "a1",
+            "task": { "id": "t", "key": "ov-2", "title": "Fix it" }, "terminal": { "id": "term", "label": "claude" },
+            "actions": [{ "id": "yes", "title": "Yes" }, { "id": "no", "title": "No", "destructive": true }, { "id": "open", "title": "Open" }],
+        }] }));
+        let row = &rows(&out)[0];
+        assert_eq!((row["title"].as_str(), row["ticket"].as_str(), row["since"].as_i64()), (Some("Run it?"), Some("ov-2"), Some(5)));
+        assert_eq!(row["group"], "yours");
+        assert_eq!(row["about"], "Asks to run on");
+        assert_eq!(row["answers"][0]["press"], json!({ "how": "ask", "terminal": "term", "ask": "a1", "option": "yes" }));
+        assert_eq!(row["answers"][0]["primary"], true, "the first safe answer is the recommended one");
+        assert_eq!(row["answers"][1]["destructive"], true);
+        assert_eq!(row["answers"][2]["press"], json!({ "how": "open", "terminal": "term" }));
+        assert!(row.get("reply").is_none(), "an ask has no free reply");
+    }
+
+    #[test]
+    fn a_workflow_draft_is_approved_or_declined() {
+        let out = needs(&json!({ "items": [{
+            "id": "decision:t", "kind": "decision", "rank": 1, "task": { "id": "t", "key": "ov-9", "title": "Workflow draft" },
+            "question": "Coding workflow: add a lint stage\n\nAnswer `approve ab12cd` to publish it.",
+            "actions": [{ "id": "approve ab12cd", "title": "approve ab12cd" }, { "id": "decline", "title": "decline" }],
+        }] }));
+        let row = &rows(&out)[0];
+        assert_eq!(row["title"], "Approve a workflow change: Coding workflow: add a lint stage");
+        assert_eq!((row["answers"][0]["title"].as_str(), row["answers"][0]["primary"].as_bool()), (Some("Approve"), Some(true)));
+        assert_eq!(row["answers"][0]["press"], json!({ "how": "decide", "task": "t", "body": "approve ab12cd" }));
+        assert_eq!((row["answers"][1]["title"].as_str(), row["answers"][1]["destructive"].as_bool()), (Some("Decline"), Some(true)));
+        assert!(row.get("reply").is_none(), "a draft takes only its two answers");
+        let plain = needs(&json!({ "items": [{ "id": "d", "kind": "decision", "rank": 1, "task": { "id": "t" }, "question": "Which?",
+            "actions": [{ "id": "A", "title": "A" }] }] }));
+        assert_eq!(rows(&plain)[0]["reply"], json!({ "task": "t" }));
+    }
+
+    #[test]
+    fn groups_order_the_list_and_ids_stay_apart_across_runners() {
+        let item = |id: &str, rank: u64, yours: bool| json!({ "id": id, "kind": "ask", "question": id, "rank": rank,
+            "task": { "id": "t", "key": "k" }, "concern": { "yours": yours } });
+        let login = json!({ "id": "login", "kind": "claude_login", "question": "Sign in again", "rank": 0 });
+        let out = needs(&json!({ "runners": [
+            { "id": "", "name": "carson", "items": [item("b", 2, true), item("o", 1, false), login, item("a", 1, true)] },
+            { "id": "studio", "name": "studio", "items": [item("a", 0, true)] },
+        ] }));
+        let list = rows(&out);
+        let mut ordered = list.clone();
+        ordered.sort_by_key(|r| r["rank"].as_u64().unwrap());
+        let ids: Vec<_> = ordered.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["a", "b", "o", "studio|a", "login"]);
+        assert_eq!(ordered[4]["group"], "runner");
+        assert_eq!(ordered[4]["headed"], true);
+        assert_eq!(ordered[4]["key"], "carson");
+        assert_eq!(ordered[3]["runner"], "studio");
+    }
+
+    #[test]
+    fn a_review_says_its_size() {
+        let out = needs(&json!({ "items": [{ "id": "r", "kind": "review", "rank": 1, "question": "Ready for review",
+            "task": { "id": "t", "key": "ov-1741", "title": "Glacier tokens" }, "worktree": { "insertions": 1140, "deletions": 612 } }] }));
+        let row = &rows(&out)[0];
+        assert_eq!((row["title"].as_str(), row["meta"].as_str()), (Some("Ready for review: Glacier tokens"), Some("+1,140 −612")));
+    }
+
+    #[test]
+    fn an_asking_agent_says_its_glyph_without_the_ask() {
+        let out = agents(&json!({
+            "workspace": "w",
+            "terminals": [terminal("a", "Builder", true, false, "running"), terminal("o", "seat", true, true, "running")],
+            "needs": { "items": [{ "id": "n", "terminal": { "id": "a" } }, { "id": "m", "terminal": { "id": "o" } }] },
+        }));
+        let rows = out["changes"]["agent"]["put"].as_array().unwrap();
+        let a = rows.iter().find(|r| r["id"] == "a").unwrap();
+        assert_eq!((a["glyph"].as_str(), a["calm"].as_str()), (Some("ask"), Some("run")));
+        let o = rows.iter().find(|r| r["id"] == "o").unwrap();
+        assert_eq!((o["urgent"].as_bool(), o["calm"].as_str()), (Some(true), Some("run")));
     }
 
     #[test]

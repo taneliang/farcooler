@@ -12,8 +12,8 @@
 
 import { planFailure } from './copy'
 import { planRetryLabel } from './core-phrases'
-import { age } from './needs'
-import { type CountKind, type NeedsItem, type NeedsRow, needsRows } from './plan-column'
+import { FactKind } from './generated/wire-types'
+import type { CountKind } from './plan-column'
 import { type ColumnAgent, type ColumnTicket, type Column, type Count, type Fact, type Initiative, type PlanPresenter, presentPlan, type PlanViewModel, type Role } from './plan-present'
 import { openRulings, pastRulings, type CardRef, type Plan, type PlanBoardView, rulingStateTitle, type Ruling, WORDS } from './plan'
 import { spriteIcon } from './ui/icon'
@@ -94,7 +94,10 @@ function glyph(agent: ColumnAgent): SVGElement {
 
 /// The facts line: each fact whole; the line breaks between them, never
 /// inside one.
-function factsLine(facts: Fact[]): HTMLElement | null {
+/// The facts, less the two that counted what needs the owner ("N need you",
+/// "N tickets need you"): the sidebar's Needs you count says it once (ov-1751).
+function factsLine(all: Fact[]): HTMLElement | null {
+  const facts = all.filter(fact => fact.kind !== FactKind.NeedsYou && fact.kind !== FactKind.Stuck)
   if (facts.length === 0) return null
   const p = make('p', 'plan-facts')
   for (const fact of facts) {
@@ -103,34 +106,6 @@ function factsLine(facts: Fact[]): HTMLElement | null {
     p.append(span)
   }
   return p
-}
-
-function needsSection(rows: NeedsRow[], now: number, on: PlanHandlers): HTMLElement | null {
-  if (rows.length === 0) return null
-  const wrap = make('section', 'plan-section plan-needs')
-  wrap.append(heading('Needs You', rows.length, true))
-  const list = make('div', 'plan-needs-list')
-  for (const row of rows) {
-    const b = make('button', 'plan-need')
-    b.type = 'button'
-    b.title = 'Quote this in the orchestrator’s input'
-    b.append(make('span', 'plan-dot'))
-    const words = make('span', 'plan-need-words')
-    words.append(make('strong', '', row.title))
-    if (row.detail) words.append(document.createTextNode(' '), make('span', 'plan-dim', row.detail))
-    b.append(words)
-    const when = age(row.since, now)
-    if (when) b.append(make('span', 'plan-time', when))
-    b.onclick = async () => {
-      list.querySelector('.plan-notice')?.remove()
-      if (await on.quote(row.quote)) return
-      const n = notice('Couldn’t quote this in the orchestrator’s input. Open its conversation and try again.')
-      if (n) b.after(n)
-    }
-    list.append(b)
-  }
-  wrap.append(list)
-  return wrap
 }
 
 function initiativeCard(i: Initiative, view: PlanBoardView, on: PlanHandlers): HTMLElement {
@@ -322,10 +297,10 @@ function rulingCard(r: Ruling, view: PlanBoardView, on: PlanHandlers): HTMLEleme
   return li
 }
 
-function draw(plan: Plan, model: PlanViewModel, needs: NeedsRow[], view: PlanBoardView, now: number, on: PlanHandlers): HTMLElement[] {
+function draw(plan: Plan, model: PlanViewModel, view: PlanBoardView, on: PlanHandlers): HTMLElement[] {
   const out: HTMLElement[] = []
   const column = model.column
-  const empty = !(model.landings?.length || model.landingGroups?.length) && column.facts.length === 0 && column.pipeline.length === 0 && column.roster.length === 0 && column.initiativeCount === 0 && column.footer.length === 0 && plan.themes.length === 0 && plan.rulings.length === 0 && needs.length === 0
+  const empty = !(model.landings?.length || model.landingGroups?.length) && column.facts.length === 0 && column.pipeline.length === 0 && column.roster.length === 0 && column.initiativeCount === 0 && column.footer.length === 0 && plan.themes.length === 0 && plan.rulings.length === 0
   if (empty) {
     const wrap = make('div', 'plan-none')
     wrap.append(make('h2', 'plan-clear', WORDS.nothingPlanned), make('p', 'plan-empty', WORDS.nothingPlannedDetail))
@@ -352,7 +327,7 @@ function draw(plan: Plan, model: PlanViewModel, needs: NeedsRow[], view: PlanBoa
     }
     out.push(section)
   }
-  for (const part of [factsLine(column.facts), needsSection(needs, now, on), initiativesSection(column, view, on), pipelineSection(column, on), footerLine(column.footer, on)]) {
+  for (const part of [factsLine(column.facts), initiativesSection(column, view, on), pipelineSection(column, on), footerLine(column.footer, on)]) {
     if (part) out.push(part)
   }
 
@@ -390,8 +365,8 @@ function draw(plan: Plan, model: PlanViewModel, needs: NeedsRow[], view: PlanBoa
 /// Draw `view` into `root`, or leave it be when it would look the same (a poll
 /// that found nothing new must not take a button out from under a click, or an
 /// open fold closed). Returns what was drawn, to hand back as `last`.
-export function renderPlan(root: HTMLElement, view: PlanBoardView, now: number, on: PlanHandlers, last: string, items: NeedsItem[], present: PlanPresenter): string {
-  const signature = JSON.stringify([items, view.state, view.banner, view.raw, view.workspace, view.workspaces, on.order?.label, view.editing?.theme ?? null, [...view.busy], [...view.notices], Math.floor(now / 60_000)])
+export function renderPlan(root: HTMLElement, view: PlanBoardView, now: number, on: PlanHandlers, last: string, present: PlanPresenter): string {
+  const signature = JSON.stringify([view.state, view.banner, view.raw, view.workspace, view.workspaces, on.order?.label, view.editing?.theme ?? null, [...view.busy], [...view.notices], Math.floor(now / 60_000)])
   if (signature === last) return last
 
   // An open fold stays open across a redraw.
@@ -408,13 +383,9 @@ export function renderPlan(root: HTMLElement, view: PlanBoardView, now: number, 
   }
   if (view.state === 'loading') children.push(make('p', 'plan-empty', 'Reading the plan…'))
   else if (view.state === 'ready' && view.plan) {
-    // Needs You's count is the view's input, and its rows include the
-    // initiatives asking the owner, which only the view knows: ask once, then
-    // again with the count that includes them.
-    let model = presentPlan(present, view.raw, { needsYou: items.length })
-    let needs = needsRows(model, view.plan, items)
-    if (model && needs.length !== items.length) model = presentPlan(present, view.raw, { needsYou: needs.length })
-    if (model) children.push(...draw(view.plan, model, needs, view, now, on))
+    // What waits on the owner is Needs you's (ov-1755), so the Plan asks for no count of it.
+    const model = presentPlan(present, view.raw, { needsYou: 0 })
+    if (model) children.push(...draw(view.plan, model, view, on))
     else children.push(readBanner(planFailure('protocol', view.runner), present, on.retry))
   } else if (view.state === 'ready') children.push(make('h2', 'plan-clear', WORDS.nothingPlanned))
   root.replaceChildren(...children)

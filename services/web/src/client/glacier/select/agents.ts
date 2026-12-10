@@ -19,14 +19,38 @@ export function agentIds(state: State, workspace?: string): string[] {
 
 export const agentOf = (id: string) => (state: State): Entity<'agent'> | undefined => state.server.agent.byId.get(id)
 
-/// How many things wait on the person: the sidebar's Needs you count.
-export const needCount = (state: State): number => state.server.need.byId.size
+/// How many things wait on the person: the sidebar's Needs you count and the
+/// tab's title. A quiet note is listed but not counted.
+export function needCount(state: State): number {
+  let n = 0
+  for (const need of state.server.need.byId.values()) if (need.counted !== false) n++
+  return n
+}
+
+/// Whether anything on Needs you is still asked by `terminal`.
+function asking(state: State, terminal: string): boolean {
+  for (const need of state.server.need.byId.values()) if (need.terminal === terminal) return true
+  return false
+}
+
+/// An agent's glyph as it stands: once Needs you holds none of its asks (one
+/// was just answered there), the core's `calm` glyph (ov-1755).
+export const glyphOf = (id: string) => (state: State): Entity<'agent'>['glyph'] | undefined => {
+  const agent = state.server.agent.byId.get(id)
+  if (!agent) return undefined
+  return agent.calm && !asking(state, agent.terminal) ? agent.calm : agent.glyph
+}
 
 /// The orchestrator's row while it has something to say, for the collapsed
 /// pane's rail: one glyph under its icon, with the core's words as its
 /// tooltip (ov-1751 §7, 8).
 export const orchestratorUrgent = (workspace?: string) => (state: State): Entity<'agent'> | null => {
-  for (const agent of state.server.agent.byId.values()) if (agent.orchestrator && agent.urgent && agentIn(agent, workspace)) return agent
+  for (const agent of state.server.agent.byId.values()) {
+    if (!agent.orchestrator || !agentIn(agent, workspace)) continue
+    // Once its asks are answered a listed agent is running (ov-1778), which says nothing.
+    const settled = !!agent.calm && !asking(state, agent.terminal)
+    if (!settled && agent.urgent) return agent
+  }
   return null
 }
 

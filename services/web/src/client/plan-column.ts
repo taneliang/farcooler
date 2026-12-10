@@ -42,17 +42,7 @@ export function listOf(plan: Plan, view: PlanViewModel, kind: CountKind): { key:
     .map(c => ({ key: c.key, task: c.task, title: c.title || c.key, theme: themeOf(c.task) }))
 }
 
-// MARK: Needs You
-
-/// One Needs You line: its title, what it asks, how long it has waited, and
-/// the words a click leaves in the orchestrator's input.
-export interface NeedsRow {
-  id: string
-  title: string
-  detail: string
-  since: number | null
-  quote: string
-}
+// MARK: One line
 
 /// `raw` as one line that does nothing when it reaches a composer: escape
 /// sequences, control characters, line breaks and invisible format characters
@@ -96,36 +86,4 @@ export function oneLine(raw: string): string {
     } else out += chars[i]
   }
   return out.split(' ').filter(Boolean).join(' ')
-}
-
-/// What a Needs You row leaves in the orchestrator's input: a reference for
-/// the person to finish, never sent. "About ov-1 (“Site copy”): ".
-export function quote(key: string | null, title: string): string {
-  if (key) return `About ${oneLine(key)} (“${oneLine(title)}”): `
-  return `About “${oneLine(title)}”: `
-}
-
-/// The shape of a Needs You item this needs.
-export interface NeedsItem {
-  id: string
-  since: number | null
-  question: string
-  task: { key: string; title: string } | null
-  terminal: { label: string } | null
-}
-
-/// The rows: each initiative asking the owner first (the view says which do;
-/// the ask's own words are the plan's), then the runner's list.
-export function needsRows(view: PlanViewModel | null, plan: Plan | null, items: NeedsItem[]): NeedsRow[] {
-  const rows: NeedsRow[] = []
-  for (const i of view ? view.column.initiatives.filter(i => i.asksOwner) : []) {
-    const ask = plan?.themes.find(t => t.id === i.id)?.ask ?? ''
-    if (ask) rows.push({ id: `theme:${i.id}`, title: i.name, detail: ask, since: null, quote: quote(null, `${i.name}: ${ask}`) })
-  }
-  for (const item of items) {
-    const title = item.task?.title || item.question
-    const detail = item.task ? item.question : item.terminal?.label ?? ''
-    rows.push({ id: item.id, title, detail, since: item.since, quote: quote(item.task?.key || null, title) })
-  }
-  return rows
 }

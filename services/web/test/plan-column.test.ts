@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 import golden from '../../../test/fixtures/plan-view-apple.json'
 import { parsePlan } from '../src/client/plan'
-import { listOf, needsRows, oneLine, quote, statusesOf } from '../src/client/plan-column'
+import { listOf, oneLine, statusesOf } from '../src/client/plan-column'
 import type { PlanViewModel } from '../src/client/plan-present'
 
 const view = golden.answer.view as unknown as PlanViewModel
@@ -33,21 +33,8 @@ describe('the footer’s lists', () => {
   })
 })
 
-describe('Needs You', () => {
-  it('quotes a task by key and title, else the words, on one line and with nothing that acts in a terminal', () => {
-    expect(quote('ov-1', 'Site copy')).toBe('About ov-1 (“Site copy”): ')
-    expect(quote(null, 'Allow\nBash?')).toBe('About “Allow Bash?”: ')
+describe('oneLine', () => {
+  it('keeps nothing that acts in a terminal', () => {
     expect(oneLine('a\u001b[201~b\u0003 c​d\u001b]0;x\u0007e')).toBe('ab cde')
-  })
-
-  it('lists each initiative the view says asks the owner first, then the runner’s items, each with what a click quotes', () => {
-    const rows = needsRows(view, plan(), [
-      { id: 'a', since: 5, question: 'Allow Bash?', task: null, terminal: { label: 'Builder 1' } },
-      { id: 'b', since: null, question: 'Pick one', task: { key: 'ov-9', title: 'Site copy' }, terminal: null },
-    ])
-    expect(rows.map(r => [r.title, r.detail])).toEqual([['Marketing', 'How do we ship the site?'], ['Allow Bash?', 'Builder 1'], ['Site copy', 'Pick one']])
-    expect(rows[0].quote).toBe('About “Marketing: How do we ship the site?”: ')
-    expect(rows[2].quote).toBe('About ov-9 (“Site copy”): ')
-    expect(needsRows(null, null, [])).toEqual([])
   })
 })

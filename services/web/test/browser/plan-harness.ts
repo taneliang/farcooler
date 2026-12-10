@@ -93,9 +93,6 @@ const fixture = (window as any).fixture
 const long = fixture === 'long'
 const text = JSON.stringify(fixture === 'runs' ? runsPlan.plan : fixture === 'runs-before' ? runsBefore.plan : long ? longPlan.plan : wire)
 const refuse = (window as any).refuse === true
-const needs = [
-  { id: 'n1', since: NOW - 12 * MIN, question: 'Allow Bash to run the Android unit tests?', task: { key: key(880), title: 'The Android app no longer crashes on a cold start after the Play update' }, terminal: null },
-]
 const quoted: string[] = ((window as any).quoted = [])
 // The view model is Rust's, which a page here can't load as wasm: the capture
 // script plays the requests the page makes through crates/client (see
@@ -136,7 +133,6 @@ const board: PlanBoard = new PlanBoard({
         retry: () => void board.refresh(),
       },
       drawn,
-      needs,
       present,
     )
   },

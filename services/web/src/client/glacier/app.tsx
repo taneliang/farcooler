@@ -146,6 +146,8 @@ export function mountGlacierShell(
 }
 
 export { Board, type BoardWords } from './screens/Board'
+export { Needs, type NeedsNote, type NeedsProps } from './screens/Needs'
+export { needCount } from './select/agents'
 export { Thread } from './screens/Thread'
 export { Orchestrator, type OrchestratorProps } from './screens/Orchestrator'
 export type { ThreadWords } from './components/composer/words'
@@ -159,6 +161,6 @@ export type { Write } from './protocol/transport'
 export type { Refusal } from './store/store'
 export { Navigator } from './shell/navigator'
 export { Shell, type PaneAt, type ShellProps } from './shell/Shell'
-export type { ShellWords } from './shell/words'
+export type { NeedsWords, ShellWords } from './shell/words'
 export type { DesktopBridge } from './shell/desktop'
 export { TRAFFIC_FULL, TRAFFIC_RAIL } from './shell/desktop'

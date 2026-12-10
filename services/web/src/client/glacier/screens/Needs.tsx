@@ -1,0 +1,253 @@
+/// Needs you (ov-1751 §3, ov-1755): everything waiting on the owner, oldest
+/// first, answered one after another without opening anything.
+///
+/// - 36 px rows (48 on a phone, without the id); one item is open inline with
+///   its answers, the window's one filled card and one accent button.
+/// - J / K move the open item, 1–9 press its answers in order, R writes a
+///   reply, Enter opens its ticket.
+/// - It reads the `needs` topic, which the runner's `needs_you_changed` moves:
+///   only open items, and only the rows that changed reach the store.
+/// - An answer drops the item at once (an optimistic layer), opens the next,
+///   and clears the asking agent's glyph in the sidebar and the pane's rail;
+///   once the runner takes it, that is the truth, with no read of the list.
+///
+/// It reads the store through selectors and draws through VirtualList; it
+/// holds no timer and no connection.
+
+import { memo, useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+
+import { Button, EmptyState, Skeleton, StatusGlyph } from '../../ui'
+import { VirtualList } from '../components/list/VirtualList'
+import type { Entity, NeedAnswer } from '../protocol/messages'
+import { groupSize, lineNeed, needLines, needOf, nextOpen } from '../select/needs'
+import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
+import { refusalOf } from '../select/thread'
+import type { Refusal } from '../store/store'
+import { ageIn, type NeedsWords } from '../shell/words'
+
+/// A closed row's height (ov-1751); the open item and a row under a group's
+/// head are measured.
+export const NEED_ROW_HEIGHT = 36
+const LIST = 'needs'
+
+export interface NeedsProps {
+  words: NeedsWords
+  /// Now, for the rows' ages: the host's clock as of this render.
+  now: number
+  /// Enter, or the open item's ticket link.
+  onTicket(key: string): void
+  /// An Open answer: the agent's terminal.
+  onTerminal(terminal: string): void
+  /// Why the runner didn't take an answer, as a sentence (the core's, by way of the app layer).
+  notTaken?(refusal: Refusal): string
+  /// What is wrong with a runner whose items can't be listed (it can't be
+  /// reached, or waits to be connected), each with its one action.
+  notes?: readonly NeedsNote[]
+}
+
+export interface NeedsNote {
+  runner: string
+  text: string
+  /// The button's words (Connect, Reconnect), when there is something to do.
+  action?: string
+  run?(): void
+}
+
+type Answerable = Exclude<NeedAnswer['press'], { how: 'open' }>
+
+export function Needs(props: NeedsProps): ReactNode {
+  const { words } = props
+  const { actions, store } = useGlacier()
+  useTopic({ kind: 'needs' })
+  const lines = useSelector(needLines, sameItems)
+  const chosen = useSelector(state => state.ui.active[LIST] ?? null)
+  const opening = useSelector(state => state.topics.needs?.status !== 'live')
+  // The open item: the one chosen, while it is listed, or else the first.
+  const open = chosen !== null && lines.some(line => lineNeed(line) === chosen) ? chosen : lines.length ? lineNeed(lines[0]) : null
+  const [replying, setReplying] = useState<string | null>(null)
+  // The item whose answer was last refused here, and why, in the store's record of it.
+  const [refused, setRefused] = useState<string | null>(null)
+  const refusal = useSelector(useCallback(state => refused === null ? undefined : refusalOf(refused)(state), [refused]))
+  const why = refusal && (props.notTaken?.(refusal) || words.refused)
+  const list = useRef<HTMLDivElement | null>(null)
+
+  const answer = useCallback((need: Entity<'need'>, press: NeedAnswer['press'] | Answerable): void => {
+    if (press.how === 'open') return props.onTerminal(press.terminal)
+    const next = nextOpen(needLines(store.read()), need.id)
+    if (next) actions.activate(LIST, next)
+    setReplying(null)
+    setRefused(null)
+    list.current?.focus()
+    void actions.answer(need.id, press).then(ok => {
+      if (!ok) {
+        // It is back in the list: open it again, and say why.
+        actions.activate(LIST, need.id)
+        setRefused(need.id)
+      }
+    })
+  }, [actions, store, props.onTerminal])
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || !open) return
+    const target = event.target as HTMLElement
+    if (target.closest('textarea, input')) return
+    const need = store.read().server.need.byId.get(open)
+    if (!need) return
+    if (/^[1-9]$/.test(event.key)) {
+      const chosenAnswer = need.answers[Number(event.key) - 1]
+      if (!chosenAnswer) return
+      event.preventDefault()
+      answer(need, chosenAnswer.press)
+    } else if ((event.key === 'r' || event.key === 'R') && need.reply && !event.shiftKey) {
+      event.preventDefault()
+      setReplying(need.id)
+    }
+  }
+
+  const keyOf = useCallback((i: number) => lineNeed(lines[i]), [lines])
+  const row = useCallback((i: number) => {
+    const line = lines[i]
+    const id = lineNeed(line)
+    return (
+      <NeedRow id={id} head={line.startsWith('^')} open={id === open} words={words} now={props.now}
+        replying={replying === id} onAnswer={answer} onReply={() => setReplying(id)}
+        onCancelReply={() => { setReplying(null); list.current?.focus() }}
+        onTicket={props.onTicket} onChoose={() => actions.activate(LIST, id)} />
+    )
+  }, [lines, open, words, props.now, replying, answer, props.onTicket, actions])
+
+  return (
+    <section className="g-screen g-needs" aria-labelledby="g-needs-title">
+      <header className="g-head">
+        <h1 id="g-needs-title">{words.title}</h1>
+      </header>
+      {why && <p className="g-needs-note" role="status">{why}</p>}
+      {props.notes?.map(note => (
+        <p key={note.runner} className="g-needs-runner" role="status" data-runner={note.runner}>
+          <span>{note.text}</span>
+          {note.action && note.run && <Button variant="ghost" onClick={note.run}>{note.action}</Button>}
+        </p>
+      ))}
+      <div className="g-body" aria-busy={opening} onKeyDown={onKeyDown} title={words.keys}>
+        {opening && !lines.length ? <Skeleton rows={4} label={words.opening} />
+          : !lines.length ? <div className="g-needs-empty"><EmptyState title={words.empty} /></div>
+          : (
+            <VirtualList
+              label={words.label}
+              idPrefix="g-needs"
+              entry
+              listRef={list}
+              count={lines.length}
+              keyOf={keyOf}
+              row={row}
+              estimate={NEED_ROW_HEIGHT}
+              activeKey={open}
+              onActive={key => actions.activate(LIST, key)}
+              onOpen={index => {
+                const need = store.read().server.need.byId.get(lineNeed(lines[index]))
+                if (need?.ticket) props.onTicket(need.ticket)
+              }}
+            />
+          )}
+      </div>
+    </section>
+  )
+}
+
+interface RowProps {
+  id: string
+  /// Its group's head goes above it.
+  head: boolean
+  open: boolean
+  replying: boolean
+  words: NeedsWords
+  now: number
+  onAnswer(need: Entity<'need'>, press: NeedAnswer['press']): void
+  onReply(): void
+  onCancelReply(): void
+  onTicket(key: string): void
+  onChoose(): void
+}
+
+/// One item: renders when it changes, opens, or closes, and at no other time.
+const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
+  const need = useSelector(useCallback(needOf(props.id), [props.id]))
+  if (!need) return null
+  const line = (
+    <div className="g-need-line" data-pending={need.pending} onClick={props.onChoose}>
+      <StatusGlyph status={need.glyph} />
+      <span className="g-key">{need.key}</span>
+      <span className="g-title">{need.title}</span>
+      {need.meta && <span className="g-need-meta">{need.meta}</span>}
+      <span className="g-age">{ageIn(props.words.ages, need.since, props.now)}</span>
+    </div>
+  )
+  return (
+    <div className="g-need" data-open={props.open || undefined} data-need={need.id} data-ticket={need.ticket}>
+      {props.head && <GroupHead group={need.group} title={need.groupTitle} />}
+      {props.open ? (
+        <div className="g-need-card">
+          {line}
+          <OpenItem need={need} {...props} />
+        </div>
+      ) : line}
+    </div>
+  )
+})
+
+function GroupHead(props: { group: string; title: string }): ReactNode {
+  const size = useSelector(useCallback(groupSize(props.group), [props.group]))
+  return <div className="g-need-head" role="presentation">{props.title}<span className="g-need-count">{size}</span></div>
+}
+
+/// The open item: what it is and the ticket it is on, its whole text, and its
+/// answers, the recommended one filled. A key or click inside it stays inside
+/// it: Enter on a button presses the button, not the list's Enter.
+function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
+  const { need, words } = props
+  const [text, setText] = useState('')
+  const send = (): void => {
+    const body = text.trim()
+    if (!body || !need.reply) return
+    props.onAnswer(need, { how: 'decide', task: need.reply.task, body })
+    setText('')
+  }
+  const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
+  return (
+    <div className="g-need-body" onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}>
+      <p className="g-need-about">
+        {need.about}
+        {need.ticket && <>{' '}<a className="g-need-ref" href={`?ticket=${encodeURIComponent(need.ticket)}`} title={words.openTicket}
+          onClick={event => { event.preventDefault(); props.onTicket(need.ticket!) }}>
+          {need.ticket}{need.ticketTitle ? ` · ${need.ticketTitle}` : ''}
+        </a></>}
+      </p>
+      {paragraphs.map((paragraph, i) => <p key={i} className="g-need-text">{paragraph}</p>)}
+      {props.replying ? (
+        <form className="g-need-reply" onSubmit={event => { event.preventDefault(); send() }}>
+          <textarea aria-label={words.replyLabel} placeholder={words.replyLabel} rows={2} value={text} autoFocus
+            onChange={event => setText(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); props.onCancelReply() }
+              else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
+            }} />
+          <div className="g-need-answers">
+            <Button variant="primary" type="submit" disabled={!text.trim()}>{words.send}</Button>
+            <Button variant="ghost" onClick={props.onCancelReply}>{words.cancel}</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="g-need-answers">
+          {need.answers.map((answer, i) => (
+            <Button key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} data-destructive={answer.destructive || undefined}
+              aria-keyshortcuts={i < 9 ? String(i + 1) : undefined} title={i < 9 ? String(i + 1) : undefined}
+              onClick={() => props.onAnswer(need, answer.press)}>
+              {answer.title}
+            </Button>
+          ))}
+          {need.reply && <Button variant="ghost" aria-keyshortcuts="R" title="R" onClick={props.onReply}>{words.reply}</Button>}
+        </div>
+      )}
+    </div>
+  )
+}

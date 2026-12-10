@@ -54,7 +54,6 @@
   "services/web/src/client/detail.ts": 10,
   "services/web/src/client/device.ts": 4,
   "services/web/src/client/fleet.ts": 1,
-  "services/web/src/client/needs-view.ts": 15,
   "services/web/src/client/needs.ts": 12,
   "services/web/src/client/plan-column.ts": 2,
   "services/web/src/client/plan-list.ts": 4,

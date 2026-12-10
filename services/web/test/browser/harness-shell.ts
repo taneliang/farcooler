@@ -28,6 +28,13 @@ export const FRAME_WORDS = JSON.stringify({
       asks: ['Plan this week from the open tickets', 'Write a ticket from an idea', 'What landed on main this week?'],
     },
   },
+  needs: {
+    title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
+    reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)',
+    answering: 'Sending…', refused: 'That answer didn’t reach the runner. The item is back.',
+    keys: 'J / K move · 1–9 answer · R reply · Enter opens the ticket',
+    ages: { now: 'now', m: '{n}m', h: '{n}h', d: '{n}d' }, tab: 'Far Cooler', tabCount: '({n}) Far Cooler',
+  },
 })
 
 
@@ -40,13 +47,16 @@ import { shell, type ShellState } from '../../src/client/shell/store'
 export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents: Record<string, unknown>[] = []) {
   const none = () => '{"changes":{}}'
   const waiting = () => JSON.stringify({
-    changes: { need: { put: Array.from({ length: needs }, (_, i) => ({ id: `n${i}`, v: '1', kind: 'ask', text: `Question ${i}`, since: 0 })) } },
+    changes: { need: { put: Array.from({ length: needs }, (_, i) => ({
+      id: `n${i}`, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: i, key: `ov-${i}`, title: `Question ${i}`,
+      about: 'Decision on', body: `Question ${i}`, since: 0, counted: true, glyph: 'ask', answers: [],
+    })) } },
   })
   const listed = () => JSON.stringify({ changes: { agent: { put: agents.map(agent => ({ v: '1', ...agent })) } } })
   const frame = mountFrame(document.getElementById('shell')!, {
     projections: { agents: agents.length ? listed : none, needs: needs ? waiting : none, board: none, reads: () => '{"first":[],"tabs":{}}' }, words: () => FRAME_WORDS,
   })
-  if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}', boardSummary: async () => '{"summaries":[]}' })
+  if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}', boardSummary: async () => '{"summaries":[]}', answer: async () => {}, answerDecision: async () => {} })
   shell.set({ screen: 'work', ...state })
   // As app.ts's show() does: the chosen screen, and no other, is showing.
   const screen = shell.read().screen

@@ -1,11 +1,11 @@
 /// Glacier's frame in a page (ov-1742), over an in-memory runner, with the
-/// Far Cooler content ov-1751 drew: the Board of ov-1751's mock, the agents
-/// in the sidebar, the orchestrator's pane. frame-check.mjs drives
-/// `window.__frame`. The words and the projections of tickets, groups and
+/// Far Cooler content ov-1751 drew: the Board of ov-1751's mock, Needs you
+/// (ov-1755), the agents in the sidebar, the orchestrator's pane.
+/// frame-check.mjs and needs-check.mjs drive `window.__frame`. The words and the projections of tickets, groups and
 /// agents stand in for the core's, as the budget fixture does (ARCHITECTURE.md).
 
 
-import { Board, MemoryRunner, mountGlacierShell, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
+import { Board, MemoryRunner, mountGlacierShell, Needs, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
@@ -28,6 +28,13 @@ const words: ShellWords = {
   runner: 'Runner',
   lost: n => `${n} lost terminals`,
   count: n => `${n} waiting`,
+  needs: {
+    title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
+    reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)',
+    answering: 'Sending…', refused: 'That answer didn’t reach the runner. The item is back.',
+    keys: 'J / K move · 1–9 answer · R reply · Enter opens the ticket',
+    ages: { now: 'now', m: '{n}m', h: '{n}h', d: '{n}d' }, tab: 'Far Cooler', tabCount: '({n}) Far Cooler',
+  },
 }
 
 const now = Date.UTC(2026, 11, 8, 9, 40)
@@ -78,8 +85,8 @@ const agent = (id: string, label: string, glyph: Entity<'agent'>['glyph'], rank:
 const agents: Entity<'agent'>[] = [
   agent('orch', 'Orchestrator', 'ask', 0, { orchestrator: true, urgent: true, detail: 'ov-1747\'s agent asks: run the dead-hold test 50 times?' }),
   agent('a1744', 'Lander · ov-1744', 'run', 1, { ticket: 'ov-1744', progress: 0.6, detail: 'ov-1744 · lander' }),
-  agent('a1747', 'Dead-hold test flake', 'ask', 2, { ticket: 'ov-1747', detail: 'ov-1747 · builder' }),
-  agent('a1742', 'The Glacier shell', 'ask', 3, { ticket: 'ov-1742', detail: 'ov-1742 · builder' }),
+  agent('a1747', 'Dead-hold test flake', 'ask', 2, { ticket: 'ov-1747', detail: 'ov-1747 · builder', calm: 'run' }),
+  agent('a1742', 'The Glacier shell', 'ask', 3, { ticket: 'ov-1742', detail: 'ov-1742 · builder', calm: 'run' }),
   agent('a1743', 'The orchestrator pane', 'run', 4, { ticket: 'ov-1743', progress: 0.38, detail: 'ov-1743 · builder' }),
   agent('a1751', 'Key screen layouts', 'run', 5, { ticket: 'ov-1751', progress: 0.75, detail: 'ov-1751 · designer' }),
   agent('sh', 'Shell · main', 'todo', 9, { shell: true }),
@@ -92,7 +99,51 @@ const thread: Entity<'row'>[] = [
   ['prose', 'ov-1742 starts when ov-1741 lands, and it is waiting for review. That is the first thing on your list.'],
   ['ask', 'ov-1747\'s agent asks: run the dead-hold test 50 times on studio? It takes about 25 minutes and holds the landing queue.'],
 ].map(([kind, text], i) => ({ id: `r${i}`, v: 1, thread: 't-orch', ord: i, kind: kind as Entity<'row'>['kind'], text }))
-const needs: Entity<'need'>[] = [1, 2, 3, 4].map(n => ({ id: `n${n}`, v: 1, kind: 'ask', text: `Need ${n}`, since: now - n * min }))
+/// ov-1751's Needs you, as the core projects it (glacier_shell::needs): a
+/// decision, an ask, a review, a workflow draft, and the runner's own item.
+const need = (id: string, rank: number, ago: number, extra: Partial<Entity<'need'>> & Pick<Entity<'need'>, 'key' | 'title' | 'about' | 'body'>): Entity<'need'> =>
+  ({ id, v: 1, text: extra.body, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank, since: now - ago * min, counted: true, glyph: 'ask', answers: [], ...extra })
+const decide = (task: string, body: string) => ({ how: 'decide' as const, task, body })
+const needs: Entity<'need'>[] = [
+  need('decision:ov-1747', 0, 6, {
+    key: 'ov-1747', title: 'Run the dead-hold test 50 times on studio?', about: 'Decision on', ticket: 'ov-1747',
+    ticketTitle: 'Tests: the dead-hold test stops flaking on a loaded host', terminal: 't-a1747',
+    body: 'The fix makes the hold wait for tmux to reap its child before the test checks it. On a loaded host the old test failed about one run in eight, so 50 clean runs would show the fix holds. It takes about 25 minutes on studio and holds the gate runner, so ov-1744\'s landing waits.',
+    answers: [
+      { id: 'Run 50 times', title: 'Run 50 times', primary: true, press: decide('t1747', 'Run 50 times') },
+      { id: 'Run 10', title: 'Run 10', press: decide('t1747', 'Run 10') },
+      { id: 'Skip', title: 'Skip', press: decide('t1747', 'Skip') },
+    ],
+    reply: { task: 't1747' },
+  }),
+  need('ask:1742', 1, 14, {
+    key: 'ov-1742', title: 'Asks to run npm --prefix services/web install lucide-static', about: 'Asks to run on', ticket: 'ov-1742',
+    ticketTitle: 'Web: the Glacier shell, sidebar and keyboard map', terminal: 't-a1742',
+    body: 'Bash: npm --prefix services/web install lucide-static',
+    answers: [
+      { id: 'allow', title: 'Allow', primary: true, press: { how: 'ask', terminal: 't-a1742', ask: 'ask-1742', option: 'allow' } },
+      { id: 'deny', title: 'Deny', destructive: true, press: { how: 'ask', terminal: 't-a1742', ask: 'ask-1742', option: 'deny' } },
+      { id: 'open', title: 'Open', press: { how: 'open', terminal: 't-a1742' } },
+    ],
+  }),
+  need('review:ov-1741', 2, 52, {
+    key: 'ov-1741', title: 'Ready for review: Glacier tokens and components', about: 'Ready for review on', ticket: 'ov-1741',
+    ticketTitle: 'Web: Glacier tokens and components', meta: '+1,140 −612', body: 'Ready for review',
+  }),
+  need('decision:ov-1760', 3, 95, {
+    key: 'ov-1760', title: 'Approve a workflow change: Coding workflow: add the budget check to the gate', about: 'Workflow draft on',
+    ticket: 'ov-1760', ticketTitle: 'Workflow draft',
+    body: 'Coding workflow: add the budget check to the gate\n\nAnswer `approve 4f2a9c` to publish it, or `decline`.',
+    answers: [
+      { id: 'approve 4f2a9c', title: 'Approve', primary: true, press: decide('t1760', 'approve 4f2a9c') },
+      { id: 'decline', title: 'Decline', destructive: true, press: decide('t1760', 'decline') },
+    ],
+  }),
+  need('login', 4, 180, {
+    key: 'studio', title: 'Claude sign-in expires in 2 days; new agents will stop starting', about: 'Claude sign-in',
+    body: 'Claude sign-in expires in 2 days; new agents will stop starting.', group: 'runner', groupTitle: 'Runner', groupOrder: 3, headed: true,
+  }),
+]
 
 const runner = new MemoryRunner()
 runner.push({ kind: 'board', workspace: 'w' }, { group: { put: groups }, ticket: { put: tickets } })
@@ -138,6 +189,10 @@ function Page({ route, phone }: { route: Route; phone: boolean }) {
     return <Board workspace={route.workspace ?? 'w'} title="Board" words={BOARD_WORDS} tab={route.tab} phone={phone} age={age}
       onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket })} />
   }
+  if (screen === 'needs') {
+    const record = (what: string) => (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(what)
+    return <Needs words={words.needs} now={now} onTicket={key => record(`ticket ${key}`)} onTerminal={terminal => record(`terminal ${terminal}`)} />
+  }
   return (
     <section className="g-screen" data-page={screen}>
       <header className="g-head"><h1>{words.screens[screen as 'needs']}</h1></header>
@@ -167,7 +222,7 @@ const mounted = mountGlacierShell(host, runner, {
 
 Object.assign(window, {
   __frame: {
-    ready: true, nav: mounted.nav, store: mounted.store, update: mounted.update, runner, workspaceAsked: '', settingsAsked: 0,
+    ready: true, nav: mounted.nav, store: mounted.store, update: mounted.update, runner, workspaceAsked: '', settingsAsked: 0, opened: [] as string[],
     /// n more agents, for the sidebar's list.
     addAgents(n: number) {
       runner.push({ kind: 'agents', workspace: 'w' }, {

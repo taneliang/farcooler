@@ -16,7 +16,7 @@ import { VirtualList } from '../components/list/VirtualList'
 import type { Entity } from '../protocol/messages'
 import type { State } from '../store/store'
 import { routeUrl, type Route, type Screen } from '../route/route'
-import { agentIds, agentOf, agentOfTicket, needCount } from '../select/agents'
+import { agentIds, agentOf, agentOfTicket, glyphOf, needCount } from '../select/agents'
 import { sameItems, useGlacier, useSelector } from '../select/hooks'
 import { SCREEN_ORDER } from './commands'
 import { chord, GO_KEYS } from './keys'
@@ -197,13 +197,14 @@ const AgentRow = memo(function AgentRow(props: {
 }): ReactNode {
   const select = useCallback(agentOf(props.id), [props.id])
   const agent = useSelector(select)
-  if (!agent) return null
+  const glyph = useSelector(useCallback(glyphOf(props.id), [props.id]))
+  if (!agent || !glyph) return null
   return (
     <div className="ui-sidebar-item g-agent" data-ui="sidebar-item" data-terminal={agent.terminal}
       data-kind={agent.orchestrator ? 'orchestrator' : agent.shell ? 'shell' : 'agent'} data-active={props.active || undefined} data-collapsed={props.rail || undefined}
       aria-current={props.current ? 'page' : undefined} title={agent.detail ?? agent.label} onClick={() => props.onOpen(agent)}>
       {agent.shell ? <Icon of="square-terminal" /> : agent.orchestrator ? <Icon of="message-square" />
-        : <StatusGlyph status={agent.glyph} progress={agent.progress} />}
+        : <StatusGlyph status={glyph} progress={agent.progress} />}
       {!props.rail && <span className="ui-sidebar-label">{agent.label}</span>}
     </div>
   )

@@ -91,10 +91,8 @@ try {
     await page.close()
   }
   const page = await browser.newPage({ viewport: { width: 320, height: 800 } })
-  await page.setContent(html.replace('<head>', '<head><script>window.checkQuote=true</script>'))
+  await page.setContent(html)
   await page.waitForFunction(() => window.done === true)
-  await page.locator('#plan').getByRole('button', { name: 'Quote delivery check' }).click()
-  await page.locator('#plan .plan-notice').filter({ hasText: /Couldn’t quote this/ }).waitFor({ timeout: 2000 })
   // ov-1105: the current Plan renderer keeps a queue-only plan reachable and
   // wraps every supplied member/failure line at a narrow phone width.
   await page.evaluate(() => { document.getElementById('plan').hidden = true })

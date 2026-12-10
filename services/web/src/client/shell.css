@@ -48,7 +48,6 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 .account .who { flex: 1 0 100%; min-width: 0; font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account .who:empty { display: none; }
 .account button { padding: var(--sp-1) var(--sp-3); font: var(--w-regular) var(--fs-sm) / var(--lh-body) var(--font-ui); }
-.account .count { flex: 1 0 100%; text-align: start; color: var(--warn-text); background: var(--warn-soft); border-color: transparent; font-variant-numeric: tabular-nums; }
 .account .note-line { flex: 1 0 100%; font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); }
 .account form { margin: 0; }
 
@@ -83,7 +82,7 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
   .app > .page { grid-row: 1; }
   .app > .side-pane { grid-column: 2; grid-row: 2; width: auto; height: var(--stacked-pane-h); border-left: 0; border-top: var(--hairline) solid var(--border); }
   .app > .rail-footer { grid-column: 1 / span 2; grid-row: 3; border-right: 0; }
-  .account .who, .account .count, .account .note-line { flex: 0 1 auto; }
+  .account .who, .account .note-line { flex: 0 1 auto; }
   .page-head { padding-inline: var(--sp-6); }
 }
 

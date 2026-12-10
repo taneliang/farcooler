@@ -24,16 +24,15 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierAge, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierAge, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
-import { type BoardView, buttonsFor, countLabel, countOf, isCounted, pageTitle } from './needs'
-import { renderNeeds } from './needs-view'
+import { type BoardView, buttonsFor, pageTitle } from './needs'
 import { type PlanTab, startPlanTab } from './plan-tab'
 import { PlanList } from './plan-list'
-import { optionLabel, scopeBoard, type Space, waitingIn } from './scope'
+import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
 import { mountBoard } from './board-screen'
 import { openChanges } from './changes-view'
@@ -372,9 +371,10 @@ const paneBudgets = new Map<string, Budget>()
 
 // MARK: Needs You
 
-/// How often the page refreshes Needs You and the workspace inventory while
-/// visible, including changes made on another device.
-const NEEDS_POLL_MS = 5000
+/// How often the page refreshes the runner's health and the workspace
+/// inventory while visible. Needs You is not on it: Glacier's screen hears the
+/// runner's `needs_you_changed` (ov-1755).
+const POLL_MS = 5000
 
 /// Every enrolled runner's Needs You on the page, read again every few seconds.
 let fleet: Fleet | null = null
@@ -384,7 +384,6 @@ let boardTimer = 0
 let others: Reconnector<WebRunner, RunnerConn>[] = []
 /// What a runner's note button does, by runner id.
 const retries = new Map<string, () => void>()
-let drawn = ''
 
 /// The terminal buttons by id, which is what an Open on an item can go to.
 let workScreen: ReturnType<typeof mountWork> | null = null
@@ -438,39 +437,17 @@ function drawSpaces(waiting: Map<string, number>): void {
   shell.set({ spaces: spaces.map(space => ({ id: space.id, label: optionLabel(space, waiting.get(space.id) ?? 0) })), space: chosenSpace })
 }
 
-/// Put the board's view on the page: the list for the workspace showing, the
-/// count on the button, the bar and the tab's title. The bar and the title
-/// count everything waiting, in every workspace and on every runner; the
-/// button counts what the list shows, and the picker says how many wait in
-/// each workspace.
+/// The fleet's view. Needs you is Glacier's screen now (ov-1755), read from
+/// each runner's events, so nothing here draws the list or counts it (the
+/// frame's sidebar and tab title do). What the fleet still says is what is
+/// wrong with a runner it dials (unreachable, waiting for Connect), as notes
+/// on that screen, and which answers a card offers.
 function drawNeeds(view: BoardView): void {
   lastView = view
-  const scoped = scopeBoard(view, spaces, chosenSpace, frontRunner)
-  planTab?.setNeeds(scoped.items.filter(i => isCounted(i) && !i.elsewhere))
-  const total = countOf(view.items)
-  shell.command('nav', 'needs', { label: countLabel(countOf(scoped.items)) })
-  const bar = $<HTMLButtonElement>('bar-count')
-  bar.hidden = total === 0
-  const attention = needsAttention(total) ?? ''
-  if (bar.textContent !== attention) bar.textContent = attention
-  document.title = pageTitle(total)
-  drawSpaces(waitingIn(view, spaces, frontRunner))
-  drawn = renderNeeds(
-    $('needs'),
-    scoped,
-    Date.now(),
-    {
-      canOpen: (terminal, item) => fleet?.canOpenItem(terminal, item) ?? false,
-      press: (item, press) => {
-        void fleet?.press(item, press)
-      },
-      retry: runner => retries.get(runner)?.(),
-      detail: item => {
-        if (item.task) openCard(item.runner ?? frontRunner, item.task)
-      },
-    },
-    drawn,
-  )
+  frame.notes((view.runners ?? []).map(note => ({
+    runner: note.runner, text: note.text, action: note.retry,
+    run: note.retry ? () => retries.get(note.runner)?.() : undefined,
+  })))
   if (sheet?.isOpen) sheet.redraw()
 }
 
@@ -496,6 +473,8 @@ function showCard(ticket: NonNullable<Route['ticket']>, scope: string, afterDraw
   const subject: Subject = ticket
   const board = new DetailBoard({ runner: member.label, task: id => read(id), addNote: (id, body) => write(id, body), show: view => { sheet?.draw(view); afterDraw() } }, subject)
   const key = `${scope}:ticket:${JSON.stringify([ticket.runner, ticket.id])}:draft`
+  // Its answers are the fleet's, read when the card opens: nothing polls Needs You now.
+  void fleet?.refresh()
   sheet.open(board, () => answersFor(ticket.runner, ticket.id), readLocal(key), text => writeLocal(key, text))
 }
 
@@ -539,12 +518,10 @@ function stopNeeds(): void {
   others = []
   beside.clear()
   retries.clear()
-  drawn = ''
   lastView = null
   spaces = []
   chosenSpace = null
   document.title = pageTitle(0)
-  $('bar-count').hidden = true
   shell.reset()
   installShellHandlers()
 }
@@ -1042,8 +1019,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
         firstRender = false
         if (route.page === 'terminals') mounted.restoreFocus(true)
       }
-      if (lastView) drawNeeds(lastView)
-      else drawSpaces(new Map())
+      drawSpaces(new Map())
     },
   })
   workScreen = screen
@@ -1107,9 +1083,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     if (changedSpace || pendingTerminal || changedWorktree) void screen?.show(route.space, pendingTerminal?.id, route.worktree)
     else if (inventoryWorkspace === route.space) presentLayout(route.page)
     planTab?.show(route.page === 'plan')
-    if (lastView) drawNeeds(lastView)
-    else drawSpaces(new Map())
-    if (route.page === 'needs') void mine.refresh()
+    drawSpaces(new Map())
     if (route.page === 'engine' && chosenSpace) {
       engineSheet = openEngine($<HTMLDialogElement>('engine'), () => reconnector.current, chosenSpace,
         JSON.parse(engineWords()) as Record<string, string>,
@@ -1141,11 +1115,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   boardTimer = window.setInterval(() => {
     if (document.visibilityState !== 'visible') return
     void refreshRuntimeHealth()
-    void mine.refresh()
     void screen?.refresh()
     restoreScroll('ticket')
-    restoreScroll('needs')
-  }, NEEDS_POLL_MS)
+  }, POLL_MS)
 }
 
 /// What reads and answers for the runner `rec` is connected to.
@@ -1329,7 +1301,6 @@ async function boot(): Promise<void> {
   })
   installShellHandlers()
   $('reload').addEventListener('click', () => location.reload())
-  $('bar-count').addEventListener('click', () => showTab('needs'))
   window.addEventListener('focus', () => void checkVersion())
   document.addEventListener('keydown', event => {
     if ($('work').hidden || event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal') ||

@@ -16,6 +16,12 @@ const withChanges = (state: State, changes: Changes): State => ({ ...state, serv
 const row = (id: string, ord: number, kind: Entity<'row'>['kind'], at?: number, extra: Partial<Entity<'row'>> = {}): Entity<'row'> =>
   ({ id, v: 1, thread: 'seat', ord, kind, text: id, ...(at === undefined ? {} : { at }), ...extra })
 
+const need = (id: string, since: number, workspace?: string): Entity<'need'> => ({
+  id, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: 0, key: id, title: id, about: '', body: id, text: id,
+  since, counted: true, glyph: 'ask', ...(workspace ? { workspace } : {}),
+  answers: [{ id: 'y', title: 'Yes', marked: true, primary: true, press: { how: 'ask', terminal: 't', ask: id, option: 'y' } }],
+})
+
 describe('threadView', () => {
   const base = withChanges(initialState(), {
     row: { put: [row('b', 1, 'prose', 20), row('a', 0, 'turn', 10), row('c', 2, 'turn', 30, { working: true }), row('d', 3, 'tool', 31, { state: 'run' }), row('x', 0, 'prose', 5, { thread: 'other' })] },
@@ -26,9 +32,9 @@ describe('threadView', () => {
       { id: 'b1', v: 1, terminal: 't1', label: 'A', glyph: 'ask', rank: 1, line: 'ov-1 asks' },
     ] },
     need: { put: [
-      { id: 'q2', v: 1, kind: 'ask', text: 'Second?', since: 2, options: [{ id: 'y', label: 'Yes', primary: true }] },
-      { id: 'q1', v: 1, kind: 'ask', text: 'First?', since: 1, options: [{ id: 'y', label: 'Yes', primary: true }] },
-      { id: 'r', v: 1, kind: 'review', text: 'Review', since: 0 },
+      need('q2', 2), need('q1', 1),
+      // One with only an Open answer is Needs you's alone.
+      { ...need('r', 0), answers: [{ id: 'open', title: 'Open', press: { how: 'open', terminal: 't' } }] },
     ] },
   })
 
@@ -111,9 +117,7 @@ describe('two workspaces in the store', () => {
   })
 
   it('draws each workspace only its own questions, and gives the primary to its own', () => {
-    const ask = (id: string, since: number, workspace?: string): Entity<'need'> =>
-      ({ id, v: 1, kind: 'ask', text: id, since, ...(workspace ? { workspace } : {}), options: [{ id: 'y', label: 'Yes', primary: true }] })
-    const asked = withChanges(both, { need: { put: [ask('qa', 1, 'A'), ask('qb', 2, 'B'), ask('none', 3)] } })
+    const asked = withChanges(both, { need: { put: [need('qa', 1, 'A'), need('qb', 2, 'B'), need('none', 3)] } })
     expect(threadView('seat-A', 'A')(asked).lines).toEqual(['landing:l-A', 'agent:b-A', 'need:qa'])
     expect(threadView('seat-B', 'B')(asked).lines).toEqual(['landing:l-B', 'agent:b-B', 'need:qb'])
     expect(primaryQuestion(() => false, 'A')(asked)).toBe('qa')
