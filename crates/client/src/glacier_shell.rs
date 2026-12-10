@@ -59,8 +59,12 @@ fn entity(mut value: Value) -> Value {
 }
 
 /// The Agents list. `request`: `{workspace, terminals: [work_view::Terminal],
-/// needs: needs_you.list}`. Terminals of another workspace are left out; a
-/// plain shell with no workspace is every workspace's.
+/// needs: needs_you.list}`, and from a runner's inventory `worktrees` and
+/// `workspaces` (work_view's `Worktree` and `Workspace`). Terminals of another
+/// workspace are left out. A plain shell with no workspace belongs where the
+/// old Terminals list put it (work_view's `owner`): its worktree's workspace,
+/// else its repository's main one (ov-1778: Billing listed Main's shells).
+/// Without the inventory it is every workspace's.
 ///
 /// Only live terminals are agents (ov-1778): one that exited, failed or was
 /// lost is not working on anything, so it is not listed (the old Terminals
@@ -76,11 +80,23 @@ pub fn agents(request: &Value) -> Value {
     let ticket_of = |terminal: &str| {
         items.iter().find(|i| i["terminal"]["id"].as_str() == Some(terminal)).and_then(|i| i["task"]["key"].as_str())
     };
+    let spaces = request["workspaces"].as_array().unwrap_or(&empty);
+    let trees = request["worktrees"].as_array().unwrap_or(&empty);
+    fn owner<'a>(terminal: &'a Value, trees: &'a [Value], spaces: &'a [Value]) -> Option<&'a str> {
+        terminal["workspace"].as_str().or_else(|| {
+            let tree = trees.iter().find(|t| t["id"].as_str().is_some() && t["id"] == terminal["worktree"])?;
+            tree["workspace"].as_str().or_else(|| {
+                let repository = tree["repository"].as_str()?;
+                let in_repo = || spaces.iter().filter(move |w| w["repository"].as_str() == Some(repository));
+                in_repo().find(|w| w["isMain"].as_bool() == Some(true)).or_else(|| in_repo().next())?["id"].as_str()
+            })
+        })
+    }
     let mut rows = Vec::new();
     let mut seated = false;
     for (place, terminal) in terminals.iter().enumerate() {
         let id = terminal["id"].as_str().unwrap_or_default();
-        let here = terminal["workspace"].as_str();
+        let here = owner(terminal, trees, spaces);
         if id.is_empty() || (here.is_some() && workspace.is_some() && here != workspace) { continue }
         let state = terminal["state"].as_str().unwrap_or("unknown");
         if !matches!(state, "running" | "starting") { continue }
@@ -184,6 +200,30 @@ mod tests {
         assert_eq!(ids, ["o0", "b", "s"]);
         assert_eq!(rows.iter().filter(|r| r["orchestrator"] == true).count(), 1);
         assert_eq!(rows[1]["label"], "ov-1778");
+    }
+
+    /// A shell with no workspace of its own is its worktree's workspace's, or
+    /// its repository's main one: Billing does not list Main's shells.
+    #[test]
+    fn a_shell_with_no_workspace_is_its_worktrees() {
+        let shell = |id: &str, tree: &str| json!({ "id": id, "title": id, "agent": false, "state": "running", "worktree": tree });
+        let request = |workspace: &str| json!({
+            "workspace": workspace,
+            "terminals": [shell("main-shell", "t-main"), shell("billing-shell", "t-billing"), shell("loose", "t-unknown")],
+            "worktrees": [
+                { "id": "t-main", "label": "main", "repository": "r", "workspace": null },
+                { "id": "t-billing", "label": "billing", "repository": "r", "workspace": "billing" },
+            ],
+            "workspaces": [
+                { "id": "billing", "name": "Billing", "isMain": false, "repository": "r" },
+                { "id": "main", "name": "Main", "isMain": true, "repository": "r" },
+            ],
+        });
+        let ids = |workspace: &str| agents(&request(workspace))["changes"]["agent"]["put"].as_array().unwrap()
+            .iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids("main"), ["main-shell", "loose"]);
+        assert_eq!(ids("billing"), ["billing-shell", "loose"]);
+        assert_eq!(ids("sandbox"), ["loose"]);
     }
 
     #[test]
