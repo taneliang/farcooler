@@ -107,7 +107,10 @@ exec sleep 30
                     if passes:
                         self.assertGreater(seconds, 2.0)
                     else:
-                        self.assertLess(seconds, 6)
+                        # Well before the 30s sleep would end. A loaded host
+                        # slows the supervisor's start and each sample, so a
+                        # 2s window has taken 7s end to end (ov-1771).
+                        self.assertLess(seconds, 15)
                         self.assertIn("without output or CPU activity", result)
                         self.assertIn(lane.STEP_TIMEOUT, report.getvalue())
 
