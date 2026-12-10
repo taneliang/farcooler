@@ -1,8 +1,7 @@
 /// A `PushLink` over the browser's `WebRunner` (ov-1762, ov-1742): what the
 /// frame's two topics read from the real runner.
 ///
-/// - `agents:<workspace>` is the work inventory (`terminal.list` with its
-///   worktrees and workspaces) and Needs You, projected by the
+/// - `agents:<workspace>` is `terminal.list` and Needs You, projected by the
 ///   core (`glacierAgents`): the Agents list. It is read when the topic opens
 ///   and again only when a terminal, fleet or task event says it moved
 ///   (`touches` in glacier/protocol/push.ts), so a runner where nothing
@@ -20,9 +19,6 @@ import type { PushLink, Topic, TopicRead } from './glacier/app'
 export interface LinkedRunner {
   subscribe(listener: ((json: string) => void) | undefined): void
   terminals(): Promise<string>
-  /// The work screen's inventory (work_view's `Inventory`): its terminals, with the worktrees and workspaces that
-  /// say which workspace a shell with none of its own belongs to (ov-1778). Without it, `terminals()` alone.
-  work_inventory?(): Promise<string>
   needsYou(): Promise<string>
 }
 
@@ -54,11 +50,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         return JSON.parse(project.needs(JSON.stringify({ items }))) as TopicRead
       }
       if (topic.kind === 'agents') {
-        const listed = runner.work_inventory
-          ? runner.work_inventory().then(inventory => JSON.parse(inventory) as { terminals: unknown; worktrees: unknown; workspaces: unknown })
-          : runner.terminals().then(terminals => ({ terminals: JSON.parse(terminals) as unknown, worktrees: [], workspaces: [] }))
-        const [{ terminals, worktrees, workspaces }, needs] = await Promise.all([listed, runner.needsYou()])
-        const request = JSON.stringify({ workspace: topic.workspace, terminals, worktrees, workspaces, needs: JSON.parse(needs) })
+        const [terminals, needs] = await Promise.all([runner.terminals(), runner.needsYou()])
+        const request = JSON.stringify({ workspace: topic.workspace, terminals: JSON.parse(terminals), needs: JSON.parse(needs) })
         return JSON.parse(project.agents(request)) as TopicRead
       }
       return nothing()
