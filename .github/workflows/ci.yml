@@ -931,8 +931,9 @@ jobs:
           node test/browser/engine-check.mjs "$fixture"
       # The Glacier client's performance budget (ov-1754): its store, sync
       # layer and lists over a 1,560-ticket board and a 10,000-row thread in
-      # Chrome, against test/browser/budget.json. About 20 s; it reads no
-      # bundle and no wasm.
+      # Chrome, against test/browser/budget.json: the median of 5 fresh
+      # pages, gated on main-thread CPU time (ov-1773). About 2 minutes; it
+      # reads no bundle and no wasm.
       - name: Check the Glacier performance budget in Chrome
         run: node test/browser/budget-check.mjs
       # Glacier's frame (ov-1742) in Chrome: widths, the pane's four modes,

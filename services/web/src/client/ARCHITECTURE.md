@@ -134,15 +134,22 @@ The tests in `test/glacier-store.test.ts` cover a layer surviving a server patch
 
 ## The budget
 
-`services/web/test/browser/budget.json` holds the limits. `test/browser/budget-check.mjs` measures them in headless Chrome over a 1,560-ticket board (1,500 Done) and a 10,000-row thread, and fails when one is broken. CI's web-tests job runs it, so the landing gate does too. It takes about 20 s.
+`services/web/test/browser/budget.json` holds the limits. `test/browser/budget-check.mjs` measures them in headless Chrome over a 1,560-ticket board (1,500 Done) and a 10,000-row thread, and fails when one is broken. CI's web-tests job runs it, so the landing gate does too. It takes about 2 minutes.
+
+It is built to hold on a busy machine (ov-1773). The landing gate shares its machine with builds, and on 2026-12-09 it read the thread's cold first row at 555 ms at load 50, where the board measured 56 ms. So:
+
+- Each timing is taken in 5 fresh pages and judged on its median. The report lists every run's value.
+- The gate is the main thread's CPU time, which waiting for a core doesn't add to: `ThreadTime` around each measurement, and each task's thread time in a trace of each sweep. At load 75, five cold boards took 23.5 to 25.8 ms of CPU and 89 to 753 ms by the wall clock.
+- A wall-clock timing with a CPU twin still fails the check while the machine is quiet (1-minute load under its core count) and is only reported while it is busy.
+- `--slow-thread MS` adds MS of CPU work to the thread's first render. `--slow-thread 20`, three times its ~10 ms, fails it.
 
 | Budget | Limit | Reason |
 |---|---|---|
-| Screen switch to first rows, data held (warm) | ≤ 100 ms | About 100 ms is where a response stops feeling instant (RAIL's "response" target). The data is in the store, so only rendering is left |
-| Screen switch to first rows, cold, excluding the network | ≤ 250 ms | Applying one snapshot and drawing one screen of rows. The network part is limited by bytes instead: a screen's first page is at most 64 KB (data plan). The check gates its main-thread CPU and reports its wall clock: it happens once per page, so it can't be retried as the other timings are when a shared machine is busy |
+| Screen switch to first rows, data held (warm) | ≤ 100 ms; ≤ 16 ms main-thread CPU | About 100 ms is where a response stops feeling instant (RAIL's "response" target). The data is in the store, so only rendering is left: one frame of script. The CPU limit is the gate (8 ms measured) |
+| Screen switch to first rows, cold, excluding the network | ≤ 250 ms; ≤ 50 ms main-thread CPU for the Board, ≤ 20 ms for the thread | Applying one snapshot and drawing one screen of rows. The network part is limited by bytes instead: a screen's first page is at most 64 KB (data plan). The CPU limits are the gate, about twice what was measured (24.5 ms for 1,560 tickets, 10 ms for a 200-row page), so a render three times slower fails |
 | Frame while scrolling 1,500 rows and a 10,000-row thread: the main thread's CPU per frame | ≤ 8 ms | Half of a 60 Hz frame, which leaves the rest for style, compositing and the OS. This is the gate, because CPU time doesn't change when the machine is busy |
 | The same, by the wall clock: p95 frame, frames dropped | ≤ 25 ms; ≤ 5% | p95 within one vsync of 16.7 ms; at most 1 in 20 frames late. Reported but not gated: on a shared machine at load 20 to 27, identical runs moved from 17 to 32 ms |
-| Long tasks while scrolling | ≤ 1, none over 100 ms | A task over 50 ms is a stutter you can see. One is allowed for a GC or compile; over 100 ms is a hitch every time |
+| Long tasks while scrolling | ≤ 1, none over 100 ms | A task over 50 ms is a stutter you can see. One is allowed for a GC or compile; over 100 ms is a hitch every time. Gated on each task's CPU time; at load 56 the wall clock read up to 37 long tasks where the CPU time had none over 9 ms |
 | Rows in the DOM | ≤ 120 | The view and its overscan at 36 px, with room to spare. It doesn't grow with the list, which is what keeps memory and style cost flat |
 | Update cost: one ticket changes | ≤ 8 ms main-thread CPU, ≤ 12 DOM nodes changed, painted within 33 ms | In proportion to the change: one row's text, not the list. Within two frames of the message |
 | Update cost: a hundred tickets change | ≤ 16 ms CPU | One frame's worth. Off-screen tickets cost a store write and nothing in the DOM |
