@@ -1889,8 +1889,13 @@ try {
     console.log(`csp-check: the shell served from ${SIBLING} couldn't make a passkey for ${HOST}`)
     await sibling.close()
 
-    // Sign Out takes the passkey's id and the runners with it.
-    await page.click('form[action="/sign-out"] button')
+    // Sign Out takes the passkey's id and the runners with it. It lives in
+    // Settings (ov-1778): the sidebar's Settings, or ⌘, where the sidebar is
+    // folded away.
+    const settingsStop = page.locator('.g-sb-foot [data-stop="settings"]')
+    if (await settingsStop.isVisible()) await settingsStop.click()
+    else await page.keyboard.press('ControlOrMeta+,')
+    await page.locator('#settings form[action="/sign-out"] button').click()
     await page.waitForFunction(() => document.body?.innerText === 'signed out', null, { timeout: 30_000 })
     await page.goto(`${origin}/version.json`)
     if (await device(page)) failures.push('Sign Out left the passkey and runners behind')
