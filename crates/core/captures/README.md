@@ -230,3 +230,12 @@ them back with their line breaks (`composer::draft`).
 | `claude-2.1.292-draft-working-after-ctrl-u-100x40-e.txt` | the same after one ctrl+u: the last line gone, and `Ctrl+Y to paste deleted text` above the box |
 | `claude-2.1.292-draft-pasted-100x40-e.txt` | a four-line paste collapsed to `[Pasted text #1 +3 lines]`, then typed text |
 | `claude-2.1.292-draft-tall-100x40-e.txt` | twenty lines: the box shows 15, rows 6 to 20, `❯` drawn on row 6 |
+
+## The auto mode dialog mid-session (ov-1777)
+
+`claude-auto-mode-mid-session-2026-12.txt` is Claude Code's "Teach auto mode about your environment?" dialog as a
+builder met it on 2026-12-09, after a follow-up prompt. It was not taken with `capture-pane` from a live claude:
+it is the runner's own receipt of that pane's output (the last full redraw before the builder was held), replayed
+into a scratch 120x40 tmux and captured with `tmux capture-pane -p`. The claude was the runner's at the time
+(2.1.341 or just before). Mid-session the dialog sits above claude's input box (rule, `❯`, rule, status), and its
+footer is lower case: `enter to confirm · esc to cancel`.

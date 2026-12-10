@@ -305,6 +305,66 @@ sleep 600
     assert!(listed("ov-auto").is_empty(), "{:?}", listed("ov-auto"));
 }
 
+/// ov-1777: the dialog came mid-session, after a follow-up prompt, and the builder sat at it until the stall check.
+/// A stand-in claude finishes a turn, takes a follow-up, then draws the real captured screen and waits on keys.
+#[tokio::test]
+async fn the_auto_mode_dialog_after_a_follow_up_prompt_is_answered_not_now() {
+    use crate::engine_auto_mode::tests::MID_SESSION;
+    let dir = farcooler_core::scratch::dir("engine-auto-mode-mid");
+    let (screen, script) = (dir.join("dialog.txt"), dir.join("claude.sh"));
+    std::fs::write(&screen, MID_SESSION).unwrap();
+    std::fs::write(&script, format!(r#"
+echo "⏺ First turn done."
+echo "WAITING FOR A FOLLOW-UP"
+IFS= read -r prompt
+clear
+printf '%s' "$(cat '{}')"
+at=1
+while :; do
+  IFS= read -rsn1 k
+  if [ "$k" = "$(printf '\033')" ]; then IFS= read -rsn2 rest; case "$rest" in '[B') [ $at -lt 3 ] && at=$((at+1));; '[A') [ $at -gt 1 ] && at=$((at-1));; esac
+  elif [ -z "$k" ]; then break; fi
+done
+clear
+echo "CHOSE OPTION $at AFTER: $prompt"
+echo "SESSION CONTINUES"
+sleep 600
+"#, screen.display())).unwrap();
+    let pane = Pane::showing_command(&dir, &format!("bash '{}'", script.display())).await;
+    let logged = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = logged.clone();
+    let startup = Startup::new("ws-test", "ov-auto-mid", "claude").logging_to(Box::new(move |line| sink.lock().unwrap().push(line.to_owned())));
+    let heard = AtomicBool::new(true);
+    let mut watching = std::pin::pin!(watch(startup, &pane.tmux, &pane.id, &heard, None, None));
+    let shows = |text: &'static str| {
+        let tmux = &pane.tmux;
+        let id = &pane.id;
+        async move {
+            loop {
+                let screen = tmux.capture_screen(id).await.unwrap();
+                if screen.contains(text) { break screen; }
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+        }
+    };
+    tokio::select! {
+        never = &mut watching => match never {},
+        shown = tokio::time::timeout(Duration::from_secs(10), shows("WAITING FOR A FOLLOW-UP")) => { shown.expect("the first turn"); }
+    }
+    // Several looks into the session: no dialog yet, so nothing is pressed or logged.
+    let _ = tokio::time::timeout(Duration::from_millis(600), &mut watching).await;
+    assert!(logged.lock().unwrap().is_empty());
+    pane.tmux.send_keys(&pane.id, "run the tests again\n").await.unwrap();
+    let screen = tokio::select! {
+        never = &mut watching => match never {},
+        screen = tokio::time::timeout(Duration::from_secs(15), shows("SESSION CONTINUES")) => screen.expect("the mid-session dialog was never answered"),
+    };
+    assert!(screen.contains("CHOSE OPTION 2 AFTER: run the tests again"), "{screen}");
+    let _ = tokio::time::timeout(Duration::from_millis(300), &mut watching).await;
+    assert_eq!(*logged.lock().unwrap(), [crate::engine_auto_mode::LOGGED]);
+    assert!(listed("ov-auto-mid").is_empty(), "{:?}", listed("ov-auto-mid"));
+}
+
 /// Any other dialog is left alone, and Needs You carries all of its text.
 #[tokio::test]
 async fn another_dialog_is_not_answered_and_is_listed_with_its_full_text() {

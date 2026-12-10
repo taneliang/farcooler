@@ -5,8 +5,10 @@
 //! answers it, always with **Not now**. Yes changes the owner's setup and Don't show again writes to their
 //! settings, so neither is ever pressed, and nothing here touches `~/.claude`.
 //!
-//! **Matched by its text only.** The dialog is the last thing drawn; its words above the options mention auto
-//! mode; its three options read Yes…, Not now and Don't show again, in that order, and nothing else is numbered.
+//! **Matched by its text only.** The dialog is the last thing drawn, save claude's input box below it when it comes
+//! mid-session (ov-1777); its words above the options mention auto mode; its three options read Yes…, Not now and
+//! Don't show again, in that order, and nothing else is numbered. The watch reads every look of the session, so the
+//! dialog is answered whenever it appears, not only before the first turn.
 //! Any other dialog is not this one: `unknown_dialog` words it for Needs You with all of its text.
 use farcooler_core::activity::footer_lines;
 
@@ -39,14 +41,32 @@ fn options(lines: &[String]) -> Vec<(bool, u32, String, usize)> {
     found
 }
 
+fn rule(line: &str) -> bool {
+    !line.is_empty() && line.chars().all(|c| matches!(c, '─' | '━'))
+}
+
+/// What follows the options: at most two lines of footer, then nothing, or claude's input box (ov-1777). Mid-session
+/// the dialog is drawn above the box: a rule, the `❯` prompt with any draft, a rule, and up to three lines of status.
+fn only_footer_then_input_box(after: &[String]) -> bool {
+    let (footer, rest) = match after.iter().position(|l| rule(l)) {
+        Some(at) => after.split_at(at),
+        None => (after, &[][..]),
+    };
+    if footer.iter().filter(|l| !l.is_empty()).count() > 2 { return false; }
+    let Some((_, inside)) = rest.split_first() else { return true };
+    if !inside.first().is_some_and(|l| l.starts_with('❯')) { return false; }
+    let Some(close) = inside.iter().position(|l| rule(l)) else { return false };
+    inside[close + 1..].iter().filter(|l| !l.is_empty()).count() <= 3
+}
+
 /// The auto mode setup dialog on `screen`, if that is what it shows.
 pub(crate) fn read(screen: &str) -> Option<Dialog> {
     let lines = footer_lines(screen, WINDOW);
     let menu = options(&lines);
     let [(_, 1, yes, first), (_, 2, not_now, _), (_, 3, never, last)] = menu.as_slice() else { return None };
     if !yes.starts_with("Yes") || not_now != NOT_NOW || !dont_show(never) { return None; }
-    // The last thing drawn: only a footer or a description follows the options.
-    if lines[*last + 1..].iter().filter(|l| !l.is_empty()).count() > 2 { return None; }
+    // The last thing drawn: only a footer or a description follows the options, then at most claude's input box.
+    if !only_footer_then_input_box(&lines[*last + 1..]) { return None; }
     if !lines[..*first].join(" ").to_lowercase().contains("auto mode") { return None; }
     let on: Vec<usize> = menu.iter().enumerate().filter(|(_, o)| o.0).map(|(i, _)| i).collect();
     Some(Dialog { cursor: if let [one] = on.as_slice() { Some(*one) } else { None } })

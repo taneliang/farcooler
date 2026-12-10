@@ -52,3 +52,29 @@ fn other_dialogs_are_not_it_and_are_worded_whole_for_needs_you() {
     assert!(read(permission).is_none());
     assert_eq!(unknown_dialog(include_str!("../../core/captures/claude-idle-fresh.txt")), None);
 }
+
+/// The dialog as a builder met it mid-session, after a follow-up prompt (ov-1777): drawn above claude's input box.
+pub(crate) const MID_SESSION: &str = include_str!("../../core/captures/claude-auto-mode-mid-session-2026-12.txt");
+
+#[test]
+fn the_real_dialog_above_claudes_input_box_is_read_and_answered_not_now() {
+    let dialog = read(MID_SESSION).expect("the real mid-session dialog");
+    assert_eq!(dialog.not_now().expect("a cursor").moves, [DOWN]);
+    // A suggestion or a draft left in the box changes nothing.
+    let drafted = MID_SESSION.replace("❯\u{a0}", "❯ run the cli and client tests");
+    assert_eq!(read(&drafted), Some(Dialog { cursor: Some(0) }));
+}
+
+#[test]
+fn the_dialog_quoted_in_the_transcript_is_not_the_dialog() {
+    // Output after the options, before the box: the dialog is history, not what claude waits on.
+    let quoted = MID_SESSION.replace("  enter to confirm · esc to cancel\n",
+        "  enter to confirm · esc to cancel\n\n⏺ That was the dialog.\n  Next I run the tests.\n  Then I commit.\n");
+    assert!(read(&quoted).is_none());
+    // Something other than claude's box under the rule.
+    let not_a_box = MID_SESSION.replacen("❯\u{a0}\n", "Some other output\n", 1);
+    assert!(read(&not_a_box).is_none());
+    // A permission prompt mid-session is never this dialog.
+    let permission = MID_SESSION.replace("2. Not now", "2. Yes, and don't ask again").replace("3. Don't show again", "3. No");
+    assert!(read(&permission).is_none());
+}

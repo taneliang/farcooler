@@ -1,0 +1,40 @@
+  - The five states:
+    - Talking: your messages, the orchestrator's replies, and one faint line per tool it used.
+    - An agent working: one live line per agent, updated in place, plus a faint "doing…" line above the composer.
+    - A question: a card with answer buttons, one of them primary.
+    - A landing: a line placed by time that opens Landings.
+    - First run: a short intro and three asks.
+  - Questions: a question that is open on Needs you shows as one line in the thread. Answering it in either place clears
+    both.
+  - Long threads: the pane opens with the newest 100 rows and loads older history 200 at a time as you scroll up.
+    Folding and reopening the pane reads nothing again, and a 10,000-row thread stays within the performance budget.
+  - Composer: it sends your text exactly as typed and says which parts were pasted. If the runner refuses, your words
+    stay in the box. Send becomes Stop while the orchestrator works and the box is empty; if you type something, it's
+    Send again and the message waits its turn.
+
+  Problems the new checks caught, now fixed
+  - The new browser check (pane-check.mjs) found a bug in the shared virtual list. A row added above the live lines left
+    row heights at the wrong positions, so the thread slid off the bottom. Heights are now matched to rows by key.
+  - The shared-core lint flagged that the web was deciding where an answer goes from a Needs You word. The core now
+    sends that with each question, and the web just follows it.
+
+  Checks: the new pane check, the frame and budget checks, the full web unit suite (565 tests), the Rust glacier tests,
+  type checks, all lints and the wasm build all pass. The pane check is added to CI's web-tests job.
+
+  Not done yet
+  - Landing lines are built but stay empty with the real runner until it can list landings (ov-1765).
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Teach auto mode about your environment?
+
+  Auto mode works better when it knows your environment. Takes about a minute.
+
+  ❯ 1. Yes
+    2. Not now
+    3. Don't show again
+
+  enter to confirm · esc to cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
