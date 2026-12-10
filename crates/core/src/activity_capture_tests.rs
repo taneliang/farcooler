@@ -50,6 +50,8 @@ fn every_capture_classifies_as_it_was_read() {
         ("claude-2.1.309-shells-owner-59x41-e.txt", "claude", Working),
         ("claude-after-a-keyboard-yes.txt", "claude", Working),
         ("claude-asking.txt", "claude", Blocked),
+        // ov-1777: the box below the dialog reads idle; the runner answers it (engine_auto_mode).
+        ("claude-auto-mode-mid-session-2026-12.txt", "claude", Idle),
         ("claude-background-agent-main-idle-40col.txt", "claude", Working),
         ("claude-background-agents-main-idle.txt", "claude", Working),
         ("claude-background-shell-main-idle-80col.txt", "claude", Working),
