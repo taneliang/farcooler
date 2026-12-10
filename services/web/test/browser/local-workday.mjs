@@ -328,6 +328,8 @@ async function workday() {
   await page.locator('#terminal-state').filter({ hasText: /^Lost$/ }).waitFor(wait)
   await page.locator('[data-stop="lost"]').click()
   await sidebar.getByRole('button', { name: 'Recover Lost workday agent', exact: true }).click()
+  // Recover closes the sheet: the recovered terminal opens on the page, not under it (ov-1778).
+  await sidebar.waitFor({ state: 'hidden', ...wait })
   await page.locator('#terminal-state').filter({ hasText: /^Running$/ }).waitFor(wait)
   await page.locator('#terminal-name').filter({ hasText: /^Lost workday agent$/ }).waitFor(wait)
   const terminalUrl = page.url()
