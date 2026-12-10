@@ -5,9 +5,13 @@
 import type { Entity } from '../protocol/messages'
 import type { State } from '../store/store'
 
-/// Agent ids in the core's order: the orchestrator, agents, then shells.
-export function agentIds(state: State): string[] {
-  return [...state.server.agent.byId.values()].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1)).map(agent => agent.id)
+/// Agent ids in the core's order: the orchestrator, agents, then shells. With `workspace`, only its rows and those of
+/// no workspace: a workspace left a moment ago keeps its topic open a while (sync's `linger`), and its rows with it,
+/// but they are not this workspace's agents (ov-1778).
+export function agentIds(state: State, workspace?: string): string[] {
+  return [...state.server.agent.byId.values()]
+    .filter(agent => !workspace || !agent.workspace || agent.workspace === workspace)
+    .sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1)).map(agent => agent.id)
 }
 
 export const agentOf = (id: string) => (state: State): Entity<'agent'> | undefined => state.server.agent.byId.get(id)

@@ -123,6 +123,9 @@ pub fn agents(request: &Value) -> Value {
             row["ticket"] = json!(key);
             row["detail"] = json!(key);
         }
+        // Whose list it is in, so a workspace's list leaves out another's
+        // rows its topic still holds; a shell placed in none is every one's.
+        if let (Some(_), Some(workspace)) = (here, workspace) { row["workspace"] = json!(workspace) }
         rows.push(entity(row));
     }
     json!({ "changes": { "agent": { "put": rows } } })
@@ -224,6 +227,9 @@ mod tests {
         assert_eq!(ids("main"), ["main-shell", "loose"]);
         assert_eq!(ids("billing"), ["billing-shell", "loose"]);
         assert_eq!(ids("sandbox"), ["loose"]);
+        let rows = agents(&request("billing"))["changes"]["agent"]["put"].clone();
+        assert_eq!(rows[0]["workspace"], "billing");
+        assert!(rows[1].get("workspace").is_none(), "a shell placed nowhere is every workspace's");
     }
 
     #[test]

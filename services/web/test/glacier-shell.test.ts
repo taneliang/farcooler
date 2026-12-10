@@ -303,6 +303,14 @@ describe('the sidebar and pane data', () => {
     expect(orchestratorUrgent(state)?.id).toBe('o')
   })
 
+  it('a workspace lists its own agents and the shells of none, not a workspace left a moment ago (ov-1778)', () => {
+    const store = new Store()
+    store.apply({ agent: { put: [agent('m', { rank: 1, workspace: 'main' }), agent('b', { rank: 2, workspace: 'billing' }), agent('s', { rank: 3 })] } })
+    expect(agentIds(store.read(), 'billing')).toEqual(['b', 's'])
+    expect(agentIds(store.read(), 'sandbox')).toEqual(['s'])
+    expect(agentIds(store.read())).toEqual(['m', 'b', 's'])
+  })
+
   it('one agent changing replaces that agent and nothing else', () => {
     const store = new Store()
     store.apply({ agent: { put: [agent('a'), agent('b')] } })

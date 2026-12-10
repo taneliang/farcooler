@@ -14,6 +14,7 @@ import { IconButton, SidebarItem, Tooltip } from '../../ui'
 import { Icon, StatusGlyph } from '../../ui/states'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity } from '../protocol/messages'
+import type { State } from '../store/store'
 import { routeUrl, type Route, type Screen } from '../route/route'
 import { agentIds, agentOf, agentOfTicket, needCount } from '../select/agents'
 import { sameItems, useGlacier, useSelector } from '../select/hooks'
@@ -41,6 +42,8 @@ export interface SidebarProps {
   /// A first run says no count: nothing has happened yet.
   firstRun: boolean
   workspace: string
+  /// The workspace's id: its Agents list lists only its own rows.
+  here?: string
   runner: { label: string; detail: string }
   mac: boolean
   /// This is the sidebar F6 reaches (the sheet's, while one is open).
@@ -62,7 +65,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const rail = mode === 'rail'
   const { actions, store } = useGlacier()
   const needs = useSelector(needCount)
-  const ids = useSelector(agentIds, sameItems)
+  const ids = useSelector(useCallback((state: State) => agentIds(state, props.here), [props.here]), sameItems)
   const ticketAgent = useSelector(useCallback(agentOfTicket(route.ticket), [route.ticket]))
   const list = 'sidebar:agents'
   const activeKey = useSelector(state => state.ui.active[list] ?? null)

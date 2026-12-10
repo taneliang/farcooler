@@ -97,6 +97,8 @@ export interface Entities {
     progress?: number
     /// Its place in the list, lowest first: the orchestrator, agents, shells.
     rank: number
+    /// The workspace whose Agents list it is in; none for a shell the runner places in none.
+    workspace?: string
   }
   /// A thing waiting on a person (`needs_you.list`).
   need: {
