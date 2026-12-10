@@ -3,6 +3,7 @@
 //
 //   node test/browser/budget-check.mjs [--client glacier|today [--wasm DIR]] [--board FILE] [--rows FILE]
 //                                      [--variant context|all|cv] [--out FILE] [--soak SECONDS]
+//                                      [--runs N] [--slow-thread MS]
 //
 // Over a 1,560-ticket board (1,500 of them Done) and a 10,000-row
 // orchestrator thread (budget-fixture.mjs), it measures what budget.json
@@ -14,6 +15,16 @@
 // - a new row at the bottom of the thread keeps it at the bottom;
 // - bytes the runner sends while nothing changes;
 // - the JS heap and DOM nodes with all of it open, after a GC.
+//
+// Every timing is taken in `--runs` fresh pages (5, the least it takes) and
+// judged on its median; the report lists each run's value (ov-1773). A busy
+// machine stretches the wall clock but not the main thread's CPU time, so
+// each wall-clock timing has a CPU-time twin, and the twin is the gate. The
+// wall clock is gated too while the machine is quiet (its load under its
+// core count), and only reported while it is busy: ov-1742's gate read a
+// 555 ms cold thread at load 50, where the same build measured 56 ms.
+// `--slow-thread MS` burns MS of main-thread time in the task that draws the
+// thread's first rows, to show the gate still catches a slower render.
 //
 // `--client glacier`, the default and what the landing gate runs, measures
 // Glacier's skeleton (src/client/glacier) and reads no wasm. `--client today`
@@ -27,6 +38,7 @@
 
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { cpus, loadavg } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { build } from 'esbuild'
@@ -41,6 +53,10 @@ const client = flag('--client') ?? 'glacier'
 if (!['glacier', 'today'].includes(client)) throw new Error('--client is glacier or today')
 const soak = Number(flag('--soak') ?? 0)
 const variant = flag('--variant')
+const RUNS = Number(flag('--runs') ?? 5)
+if (!(RUNS >= 5)) throw new Error('--runs is 5 or more: a median of fewer is one bad run away from a flake')
+const slowThread = Number(flag('--slow-thread') ?? 0)
+if (slowThread && client !== 'glacier') throw new Error('--slow-thread is for --client glacier')
 const budget = JSON.parse(readFileSync(new URL('./budget.json', import.meta.url), 'utf8'))
 const began = Date.now()
 
@@ -95,159 +111,192 @@ const server = createServer((req, res) => {
 await new Promise(ready => server.once('listening', ready))
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined })
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
 const errors = []
-page.on('pageerror', error => errors.push(error.message))
-page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
-await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`)))
-await page.goto(`http://127.0.0.1:${server.address().port}/${variant ? `?variant=${variant}` : ''}`)
-await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
-const cdp = await page.context().newCDPSession(page)
-await cdp.send('Performance.enable')
-const memory = async () => {
-  await cdp.send('HeapProfiler.collectGarbage')
-  const { metrics } = await cdp.send('Performance.getMetrics')
-  const get = name => metrics.find(m => m.name === name)?.value ?? 0
-  return { heapMB: Math.round(get('JSHeapUsedSize') / 1e5) / 10, domNodes: get('Nodes') }
-}
-const evaluate = (fn, ...rest) => page.evaluate(([name, more]) => window.__budget[name](...more), [fn, rest])
-/// The page's main thread's CPU time, in ms: what a busy machine doesn't
-/// inflate, unlike the wall clock.
-const threadMs = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'ThreadTime').value * 1000
-/// A measurement, with the main thread's CPU time it took.
-const run = async (fn, ...rest) => {
-  const before = await threadMs()
-  const result = await evaluate(fn, ...rest)
-  const cpuMs = Math.round(((await threadMs()) - before) * 10) / 10
-  return typeof result === 'object' && result !== null ? { ...result, cpuMs } : result
-}
+const loads = []
 
-// The measurements. A timing can only be made worse by the machine (a
-// landing gate shares it with builds), never better, so a timing over its
-// limit is taken again, up to three times in all, and the best one counts.
-// A real regression, such as every row in the DOM, misses all three.
-const TRIES = 3
-async function best(measure, within, score) {
-  let kept = null
-  for (let i = 0; i < TRIES; i++) {
-    const got = await measure()
-    if (!kept || score(got) < score(kept)) kept = got
-    if (within(kept)) return { ...kept, tries: i + 1 }
+/// One run: a fresh page (a cold store, cold caches), every timed
+/// measurement once. The last run also takes the ones that aren't timed
+/// (bytes, memory, the keyboard, the soak), which a repeat wouldn't change.
+async function measureOnce(last) {
+  loads.push(loadavg()[0])
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const page = await context.newPage()
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`)))
+  const query = new URLSearchParams({ ...(variant ? { variant } : {}), ...(slowThread ? { slowThread: String(slowThread) } : {}) })
+  await page.goto(`http://127.0.0.1:${server.address().port}/${query.size ? `?${query}` : ''}`)
+  await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const memory = async () => {
+    await cdp.send('HeapProfiler.collectGarbage')
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    const get = name => metrics.find(m => m.name === name)?.value ?? 0
+    return { heapMB: Math.round(get('JSHeapUsedSize') / 1e5) / 10, domNodes: get('Nodes') }
   }
-  return { ...kept, tries: TRIES }
-}
-const swept = which => best(async () => {
-  const r = await run('sweep', which)
-  return { ...r, frameCpuMs: Math.round((r.cpuMs / r.frames.n) * 10) / 10 }
-}, r => r.frameCpuMs <= budget[which].frameCpuMs && r.longTasks <= budget[which].longTasks && r.longestTask <= budget[which].longestTaskMs,
-r => r.longestTask * 1e4 + r.frameCpuMs)
-
-const results = { client, variant: variant ?? 'selectors', tickets: boardJson.tasks.length, done, threadRows: rowsJson.length }
-results.board = { first: await run('firstRow', 'board') }
-results.board.warm = await best(() => run('switchBack', 'board'), r => r.ms <= budget.board.firstRowWarmMs, r => r.ms)
-results.board.domRowsAtRest = await run('rows', 'board')
-results.board.sweep = await swept('board')
-results.update = {
-  one: await best(() => run('edit', 1), r => r.cpuMs <= budget.update.oneTicketCpuMs && r.ms <= budget.update.oneTicketToFrameMs, r => r.cpuMs),
-  hundred: await best(() => run('edit', 100), r => r.cpuMs <= budget.update.hundredTicketsCpuMs, r => r.cpuMs),
-}
-results.thread = { first: await run('firstRow', 'thread') }
-const paged = await run('loadThread')
-results.thread.pageIn = { ...paged, cpuMsPer1000: Math.round((paged.cpuMs / Math.max(1, paged.rows)) * 1000) }
-results.thread.sweep = await swept('thread')
-results.thread.append = client === 'glacier' ? await run('append') : null
-const idleMs = client === 'glacier' ? 5000 : 15_000
-const idle = await run('idle', idleMs)
-results.idle = { ...idle, bytesPerMinute: Math.round((idle.bytes * 60_000) / idleMs) }
-results.memory = await memory()
-if (client === 'glacier') results.churn = await run('churn', 50)
-
-// J / K through rows that aren't drawn: End from the top reaches the last
-// ticket, and the list names it.
-if (client === 'glacier') {
-  await page.focus('#board .v-list')
-  await page.keyboard.press('Home')
-  await page.keyboard.press('End')
-  await page.keyboard.press('k')
-  results.keyboard = await page.evaluate(() => {
-    const list = document.querySelector('#board .v-list')
-    const id = list.getAttribute('aria-activedescendant')
-    const row = id && document.getElementById(id)
-    return { active: id, drawn: !!row, visible: !!row && row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1 }
-  })
-  // A ticket pushed in above it: the keyboard's row stays on its ticket.
-  const activeTicket = () => page.evaluate(() => {
-    const id = document.querySelector('#board .v-list').getAttribute('aria-activedescendant')
-    return (id && document.getElementById(id)?.querySelector('[data-ticket]')?.dataset.ticket) || null
-  })
-  const before = await activeTicket()
-  await page.evaluate(() => { window.__insertTop() })
-  for (let i = 0; i < 2; i++) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))))
-  results.keyboard.kept = { before, after: await activeTicket() }
-}
-
-if (soak > 0) {
-  results.soak = []
-  const start = Date.now()
-  results.soak.push({ s: 0, ...(await memory()) })
-  while (Date.now() - start < soak * 1000) {
-    await page.waitForTimeout(Math.min(60_000, soak * 1000 - (Date.now() - start)))
-    // The runner changes a ticket each minute, as a working board does.
-    await run('edit', 1)
-    results.soak.push({ s: Math.round((Date.now() - start) / 1000), ...(await memory()), bytes: await run('bytes') })
-    console.log(`soak ${results.soak.at(-1).s} s: ${results.soak.at(-1).heapMB} MB, ${results.soak.at(-1).domNodes} nodes`)
+  const evaluate = (fn, ...rest) => page.evaluate(([name, more]) => window.__budget[name](...more), [fn, rest])
+  /// The page's main thread's CPU time, in ms: what a busy machine doesn't
+  /// inflate, unlike the wall clock.
+  const threadMs = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'ThreadTime').value * 1000
+  /// A measurement, with the main thread's CPU time it took.
+  const run = async (fn, ...rest) => {
+    const before = await threadMs()
+    const result = await evaluate(fn, ...rest)
+    const cpuMs = Math.round(((await threadMs()) - before) * 10) / 10
+    return typeof result === 'object' && result !== null ? { ...result, cpuMs } : result
   }
+  const swept = async which => {
+    const r = await run('sweep', which)
+    return { ...r, frameCpuMs: Math.round((r.cpuMs / r.frames.n) * 10) / 10 }
+  }
+
+  const r = {}
+  r.board = { first: await run('firstRow', 'board') }
+  r.board.warm = await run('switchBack', 'board')
+  r.board.domRowsAtRest = await run('rows', 'board')
+  r.board.sweep = await swept('board')
+  r.update = { one: await run('edit', 1), hundred: await run('edit', 100) }
+  r.thread = { first: await run('firstRow', 'thread') }
+  const paged = await run('loadThread')
+  r.thread.pageIn = { ...paged, cpuMsPer1000: Math.round((paged.cpuMs / Math.max(1, paged.rows)) * 1000) }
+  r.thread.sweep = await swept('thread')
+  if (!last) {
+    await context.close()
+    return r
+  }
+
+  r.thread.append = client === 'glacier' ? await run('append') : null
+  const idleMs = client === 'glacier' ? 5000 : 15_000
+  const idle = await run('idle', idleMs)
+  r.idle = { ...idle, bytesPerMinute: Math.round((idle.bytes * 60_000) / idleMs) }
+  r.memory = await memory()
+  if (client === 'glacier') r.churn = await run('churn', 50)
+
+  // J / K through rows that aren't drawn: End from the top reaches the last
+  // ticket, and the list names it.
+  if (client === 'glacier') {
+    await page.focus('#board .v-list')
+    await page.keyboard.press('Home')
+    await page.keyboard.press('End')
+    await page.keyboard.press('k')
+    r.keyboard = await page.evaluate(() => {
+      const list = document.querySelector('#board .v-list')
+      const id = list.getAttribute('aria-activedescendant')
+      const row = id && document.getElementById(id)
+      return { active: id, drawn: !!row, visible: !!row && row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1 }
+    })
+    // A ticket pushed in above it: the keyboard's row stays on its ticket.
+    const activeTicket = () => page.evaluate(() => {
+      const id = document.querySelector('#board .v-list').getAttribute('aria-activedescendant')
+      return (id && document.getElementById(id)?.querySelector('[data-ticket]')?.dataset.ticket) || null
+    })
+    const before = await activeTicket()
+    await page.evaluate(() => { window.__insertTop() })
+    for (let i = 0; i < 2; i++) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))))
+    r.keyboard.kept = { before, after: await activeTicket() }
+  }
+
+  if (soak > 0) {
+    r.soak = []
+    const start = Date.now()
+    r.soak.push({ s: 0, ...(await memory()) })
+    while (Date.now() - start < soak * 1000) {
+      await page.waitForTimeout(Math.min(60_000, soak * 1000 - (Date.now() - start)))
+      // The runner changes a ticket each minute, as a working board does.
+      await run('edit', 1)
+      r.soak.push({ s: Math.round((Date.now() - start) / 1000), ...(await memory()), bytes: await run('bytes') })
+      console.log(`soak ${r.soak.at(-1).s} s: ${r.soak.at(-1).heapMB} MB, ${r.soak.at(-1).domNodes} nodes`)
+    }
+  }
+  await context.close()
+  return r
 }
+
+const runs = []
+for (let i = 0; i < RUNS; i++) runs.push(await measureOnce(i === RUNS - 1))
 await browser.close()
 server.close()
 
-// Against the budget.
+// Against the budget. Every timing is the median of the runs, and the line
+// lists each run's value in the order taken.
+const results = { client, variant: variant ?? 'selectors', tickets: boardJson.tasks.length, done, threadRows: rowsJson.length, runs }
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : Math.round(((sorted[mid - 1] + sorted[mid]) / 2) * 10) / 10
+}
+const each = pick => runs.map(pick)
+const last = runs.at(-1)
+const cores = cpus().length
+const load = median(loads)
+/// The machine is busy when more threads want to run than it has cores: its
+/// wall clock then measures the queue as much as the client.
+const busy = load / cores >= 1
+console.log(`machine: load ${load.toFixed(1)} on ${cores} cores (${busy ? 'busy: wall-clock timings are reported, CPU time is the gate' : 'quiet: wall-clock timings are gated too'})`)
+
 const failures = []
-const check = (what, value, limit, ok = value <= limit) => {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${value} (budget ${limit})`)
+const line = (mark, what, value, limit, values, tail = '') =>
+  console.log(`${mark} ${what}: ${value} (budget ${limit}${tail})${values ? `  runs: ${values.join(' ')}` : ''}`)
+/// A count, a flag, or a main-thread CPU time: the gate, whatever the load.
+const check = (what, value, limit, ok = value <= limit, values = null) => {
+  line(ok ? 'ok  ' : 'FAIL', what, value, limit, values)
   if (!ok) failures.push(what)
 }
-/// A wall-clock number a busy machine moves: reported against its budget,
-/// never failed on (its CPU-time twin is the gate).
-const note = (what, value, limit) => console.log(`${value <= limit ? 'ok  ' : 'over'} ${what}: ${value} (budget ${limit}; wall clock, reported)`)
+const timed = (what, values, limit) => check(what, median(values), limit, median(values) <= limit, values)
+/// A wall-clock timing with a CPU-time twin: gated on a quiet machine,
+/// reported on a busy one, where contention moves it and its twin decides.
+const wall = (what, values, limit) => {
+  const value = median(values)
+  if (value <= limit) return line('ok  ', what, value, limit, values, '; wall clock')
+  if (busy) return line('over', what, value, limit, values, `; wall clock on a busy machine, reported`)
+  line('FAIL', what, value, limit, values, '; wall clock')
+  failures.push(what)
+}
+/// A wall-clock number a shared machine moves even when quiet: reported
+/// against its budget, never failed on (its CPU-time twin is the gate).
+const note = (what, values, limit) => line(median(values) <= limit ? 'ok  ' : 'over', what, median(values), limit, values, '; wall clock, reported')
+
 for (const which of ['board', 'thread']) {
   const b = budget[which]
-  const r = results[which]
-  // Cold happens once per page, so it can't be taken again as the others
-  // are: its main-thread CPU is the gate, its wall clock is reported (ov-1785).
-  check(`${which}: first row, cold (main-thread CPU ms)`, r.first.cpuMs, b.firstRowColdMs)
-  note(`${which}: first row, cold (ms)`, r.first.ms, b.firstRowColdMs)
-  if (r.warm) check(`${which}: first row, switched back (ms)`, r.warm.ms, b.firstRowWarmMs)
-  check(`${which}: main-thread CPU per frame while sweeping (ms)`, r.sweep.frameCpuMs, b.frameCpuMs)
-  note(`${which}: sweep frames p95 (ms)`, r.sweep.frames.p95, b.framesP95Ms)
-  note(`${which}: sweep frames dropped (%)`, r.sweep.droppedPct, b.droppedFramesPct)
-  check(`${which}: long tasks while sweeping`, r.sweep.longTasks, b.longTasks)
-  check(`${which}: longest task while sweeping (ms)`, r.sweep.longestTask, b.longestTaskMs)
-  check(`${which}: rows in the DOM`, Math.max(r.sweep.domRows, r.domRowsAtRest ?? 0), b.domRowsMax)
+  const r = pick => each(run => pick(run[which]))
+  timed(`${which}: first row, cold (main-thread CPU ms)`, r(x => x.first.cpuMs), b.firstRowColdCpuMs)
+  wall(`${which}: first row, cold (ms)`, r(x => x.first.ms), b.firstRowColdMs)
+  if (b.firstRowWarmMs) {
+    timed(`${which}: first row, switched back (main-thread CPU ms)`, r(x => x.warm.cpuMs), b.firstRowWarmCpuMs)
+    wall(`${which}: first row, switched back (ms)`, r(x => x.warm.ms), b.firstRowWarmMs)
+  }
+  timed(`${which}: main-thread CPU per frame while sweeping (ms)`, r(x => x.sweep.frameCpuMs), b.frameCpuMs)
+  note(`${which}: sweep frames p95 (ms)`, r(x => x.sweep.frames.p95), b.framesP95Ms)
+  note(`${which}: sweep frames dropped (%)`, r(x => x.sweep.droppedPct), b.droppedFramesPct)
+  timed(`${which}: long tasks while sweeping`, r(x => x.sweep.longTasks), b.longTasks)
+  timed(`${which}: longest task while sweeping (ms)`, r(x => x.sweep.longestTask), b.longestTaskMs)
+  check(`${which}: rows in the DOM`, Math.max(...r(x => Math.max(x.sweep.domRows, x.domRowsAtRest ?? 0))), b.domRowsMax)
 }
-check('thread: paging in history (CPU ms per 1,000 rows)', results.thread.pageIn.cpuMsPer1000, budget.thread.pageInCpuMsPer1000Rows)
-if (results.thread.append) check('thread: a new row keeps it at the bottom', results.thread.append.atBottom, true, results.thread.append.atBottom)
-check('update: one ticket (main-thread CPU ms)', results.update.one.cpuMs, budget.update.oneTicketCpuMs)
-note('update: one ticket, message to DOM (ms)', results.update.one.workMs, budget.update.oneTicketWorkMs)
-check('update: one ticket, message to painted frame (ms)', results.update.one.ms, budget.update.oneTicketToFrameMs)
-check('update: one ticket (DOM nodes added, removed or changed)', results.update.one.mutations, budget.update.oneTicketMutationsMax)
-check('update: a hundred tickets (main-thread CPU ms)', results.update.hundred.cpuMs, budget.update.hundredTicketsCpuMs)
-check('idle: bytes per minute', results.idle.bytesPerMinute, budget.idleBytesPerMinute)
-check('memory: JS heap after GC (MB)', results.memory.heapMB, budget.memory.heapMB)
-check('memory: DOM nodes', results.memory.domNodes, budget.memory.domNodes)
-if (results.keyboard) check('keyboard: End then K reaches an undrawn row and draws it', results.keyboard.drawn && results.keyboard.visible, true, results.keyboard.drawn && results.keyboard.visible)
-if (results.keyboard) {
-  const { before, after } = results.keyboard.kept
+timed('thread: paging in history (CPU ms per 1,000 rows)', each(x => x.thread.pageIn.cpuMsPer1000), budget.thread.pageInCpuMsPer1000Rows)
+if (last.thread.append) check('thread: a new row keeps it at the bottom', last.thread.append.atBottom, true, last.thread.append.atBottom)
+timed('update: one ticket (main-thread CPU ms)', each(x => x.update.one.cpuMs), budget.update.oneTicketCpuMs)
+note('update: one ticket, message to DOM (ms)', each(x => x.update.one.workMs), budget.update.oneTicketWorkMs)
+wall('update: one ticket, message to painted frame (ms)', each(x => x.update.one.ms), budget.update.oneTicketToFrameMs)
+check('update: one ticket (DOM nodes added, removed or changed)', Math.max(...each(x => x.update.one.mutations)), budget.update.oneTicketMutationsMax)
+timed('update: a hundred tickets (main-thread CPU ms)', each(x => x.update.hundred.cpuMs), budget.update.hundredTicketsCpuMs)
+check('idle: bytes per minute', last.idle.bytesPerMinute, budget.idleBytesPerMinute)
+check('memory: JS heap after GC (MB)', last.memory.heapMB, budget.memory.heapMB)
+check('memory: DOM nodes', last.memory.domNodes, budget.memory.domNodes)
+if (last.keyboard) {
+  const { drawn, visible, kept: { before, after } } = last.keyboard
+  check('keyboard: End then K reaches an undrawn row and draws it', drawn && visible, true, drawn && visible)
   check(`keyboard: a ticket pushed in above keeps the row on its ticket (${before} -> ${after})`, after === before && before !== null, true, after === before && before !== null)
 }
-if (results.soak?.length > 1) {
-  const growth = Math.round((results.soak.at(-1).heapMB - results.soak[0].heapMB) * 10) / 10
+if (last.soak?.length > 1) {
+  const growth = Math.round((last.soak.at(-1).heapMB - last.soak[0].heapMB) * 10) / 10
   check(`memory: heap growth over ${soak} s (MB, budget per 30 min)`, growth, budget.memory.growthMBPer30Min)
 }
 check('no page errors or CSP violations', errors.length, 0)
 for (const error of errors.slice(0, 5)) console.log(`     ${error}`)
+results.machine = { load, cores, busy }
 results.seconds = Math.round((Date.now() - began) / 1000)
 results.failures = failures
 if (flag('--out')) writeFileSync(flag('--out'), JSON.stringify(results, null, 2))
-console.log(`budget: ${failures.length ? `${failures.length} over budget` : 'within budget'} in ${results.seconds} s`)
+console.log(`budget: ${failures.length ? `${failures.length} over budget` : 'within budget'} over ${RUNS} runs in ${results.seconds} s`)
 process.exit(failures.length ? 1 : 0)
