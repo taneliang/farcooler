@@ -191,7 +191,7 @@ await test('a phone: 48 px rows without the id, 40 px answers', async page => {
 
 // Each width and theme: nothing scrolls sideways, and a screenshot beside ov-1751's.
 const ov1751 = pathToFileURL(resolve('../../.claude/agent/reports/ov-1751/needs.html')).href
-for (const [name, size, frame] of [['1280', { width: 1280, height: 800 }, 1], ['phone', PHONE, 2]]) {
+for (const [name, size, frame] of [['1280', { width: 1280, height: 800 }, 0], ['phone', PHONE, 1]]) {
   for (const colorScheme of ['light', 'dark']) {
     await test(`${name} ${colorScheme}: no sideways scroll`, async page => {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page scrolls sideways')

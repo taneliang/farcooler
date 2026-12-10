@@ -5,6 +5,9 @@
 
 import type { ThreadWords } from '../components/composer/words'
 import type { Screen } from '../route/route'
+import type { NeedsWords } from '../select/needs'
+
+export type { NeedsWords }
 
 export interface ShellWords {
   /// Landmarks and the skip link.
@@ -45,37 +48,4 @@ export interface ShellWords {
   thread: ThreadWords
   /// The Needs you screen's (ov-1755).
   needs: NeedsWords
-}
-
-export interface NeedsWords {
-  title: string
-  /// The list's accessible name.
-  label: string
-  empty: string
-  opening: string
-  reply: string
-  replyLabel: string
-  send: string
-  cancel: string
-  openTicket: string
-  answering: string
-  /// Said when an answer was refused and the item came back.
-  refused: string
-  /// The list's keys, as its tooltip.
-  keys: string
-  /// An age: `{n}` is the number.
-  ages: { now: string; m: string; h: string; d: string }
-  /// The tab's title, and with the count in front (`{n}`) while something waits.
-  tab: string
-  tabCount: string
-}
-
-/// How long ago `since` was, in the core's words: "now", "6m", "3h", "2d".
-export function ageIn(ages: NeedsWords['ages'], since: number, now: number): string {
-  const minutes = Math.floor(Math.max(0, now - since) / 60_000)
-  if (!since || minutes < 1) return since ? ages.now : ''
-  if (minutes < 60) return ages.m.replace('{n}', String(minutes))
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return ages.h.replace('{n}', String(hours))
-  return ages.d.replace('{n}', String(Math.floor(hours / 24)))
 }

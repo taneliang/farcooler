@@ -19,11 +19,10 @@ import { memo, useCallback, useRef, useState, type KeyboardEvent, type ReactNode
 import { Button, EmptyState, Skeleton, StatusGlyph } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity, NeedAnswer } from '../protocol/messages'
-import { groupSize, lineNeed, needLines, needOf, nextOpen } from '../select/needs'
+import { ageIn, groupSize, lineNeed, needLines, needOf, nextOpen, type NeedsWords } from '../select/needs'
 import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
 import { refusalOf } from '../select/thread'
 import type { Refusal } from '../store/store'
-import { ageIn, type NeedsWords } from '../shell/words'
 
 /// A closed row's height (ov-1751); the open item and a row under a group's
 /// head are measured.

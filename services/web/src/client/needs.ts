@@ -124,30 +124,6 @@ export function countLabel(count: number): string {
   return count > 0 ? `Needs You (${count})` : 'Needs You'
 }
 
-/// What an item is, in a word or three.
-export function kindLabel(kind: Kind): string {
-  switch (kind) {
-    case 'ask':
-      return 'Asks to Run'
-    case 'blocked':
-      return 'Blocked'
-    case 'decision':
-      return 'Decision'
-    case 'review':
-      return 'Ready for Review'
-    case 'pr_review':
-      return 'Pull Request to Review'
-    case 'pr_thread':
-      return 'Review Thread'
-    case 'claude_login':
-      return 'Claude Sign-In'
-    case 'fyi':
-      return 'Note'
-    case 'unknown':
-      return 'Needs You'
-  }
-}
-
 /// How long ago, from the runner's `since`: nothing when it didn't say.
 export function age(since: number | null, now: number): string {
   if (since === null) return ''

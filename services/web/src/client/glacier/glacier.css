@@ -72,7 +72,7 @@
 .g-need-body { display: grid; gap: var(--sp-3); padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-2) + var(--glyph) + var(--sp-3)); }
 .g-need-body p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; white-space: pre-wrap; }
 .g-need-about { color: var(--text-muted); font-size: var(--fs-sm); }
-.g-need-ref { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+.g-need-ref { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); }
 .g-need-ref:hover { color: var(--text); }
 .g-need-answers { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .g-need-reply { display: grid; gap: var(--sp-2); }
@@ -84,3 +84,4 @@
 .g-shell[data-viewport="phone"] .g-need-card { border-radius: 0; }
 .g-shell[data-viewport="phone"] .g-need-body { padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 .g-shell[data-viewport="phone"] .g-need-answers .ui-button { height: var(--sp-10); }
+.g-shell[data-viewport="phone"] .g-need-head { padding: 0 var(--sp-4); }
