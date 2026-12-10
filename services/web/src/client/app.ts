@@ -959,7 +959,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const openTerminal = (id: string, fromPage: boolean) => {
     if (!screen?.hasTerminal(id) || !navigation) return false
     const route = navigation.route
-    const slot = fromPage ? 'main' : focusedSlot
+    // The focused pane takes it only while the page shows terminals: from the Board or another screen, the one picked
+    // becomes the page (ov-1778), not a pane beside a Board left on show.
+    const slot = fromPage || route.page !== 'terminals' ? 'main' : focusedSlot
     const next = slot === 'main'
       ? { space: chosenSpace, page: 'terminals', tab: 'terminals', terminal: id, slot } as const
       : { ...route, terminal: id, slot }
