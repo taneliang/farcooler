@@ -338,7 +338,7 @@ pub fn needs(request: &Value) -> Value {
             if seen.insert(row.3["id"].as_str().unwrap_or_default().to_string()) { rows.push(row) }
         }
     }
-    rows.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    rows.sort_by_key(|a| (a.0, a.1, a.2));
     let rows: Vec<Value> = rows.into_iter().enumerate().map(|(place, (_, _, _, mut row))| {
         row["rank"] = json!(place);
         entity(row)
