@@ -46,7 +46,7 @@ export interface FrameDeps {
   store?: ShellStore
 }
 
-type Spoken = Omit<ShellWords, 'count' | 'lost'> & { count: string; lost: string }
+type Spoken = Omit<ShellWords, 'count' | 'lost' | 'thread'> & { count: string; lost: string; thread?: ShellWords['thread'] }
 
 /// No words yet: every label empty, so nothing is drawn that the core has not said.
 function silent(): ShellWords {
@@ -73,7 +73,8 @@ function silent(): ShellWords {
 export function wordsFrom(json: string): ShellWords {
   const spoken = JSON.parse(json) as Spoken
   const fill = (words: string) => (n: number) => words.replace('{n}', String(n))
-  return { ...spoken, count: fill(spoken.count), lost: fill(spoken.lost) }
+  // Words without the pane's (an older core) leave the pane silent rather than take the frame down.
+  return { ...spoken, thread: spoken.thread ?? silent().thread, count: fill(spoken.count), lost: fill(spoken.lost) }
 }
 
 /// What a legacy state says to the frame.
