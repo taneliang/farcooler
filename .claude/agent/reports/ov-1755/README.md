@@ -27,7 +27,16 @@ ov-1751's Needs you screen (needs.html), built in Glacier: the one place that li
 - `frame-check.mjs` and `shell-check.mjs`, whose harnesses now draw this screen.
 - `npx tsc --noEmit` for both configs; token-lint, glacier-lint and shared-core-lint are clean.
 
-Not run here: `csp-check.mjs` and `local-workday.mjs` need the wasm build and a real runner. `local-workday` is retargeted to the new screen; `csp-check`'s multi-runner Needs You steps still name the old `#needs .need` list and need retargeting where they run.
+- `node test/browser/csp-check.mjs --fake-daemon … --workstation-only` on the real wasm build (crates/web/build.sh, then build.sh), after the review (see below).
+
+Not run here: `local-workday.mjs` and csp-check's workday walk (`--workday-runner`) need the real daemon. Both are retargeted to the new screen.
+
+## After review
+
+- **Runner items are named by their runner.** `frame.connect` and `frame.join` take the runner's label (app.ts passes `target.label`); `runnerLink` sends `{runners: [{id, name, items}]}`, so an item with no ticket or terminal (a Claude sign-in) shows its runner's name in the id column. `glacier-link.test.ts` checks both names reach the projection.
+- **csp-check drives Glacier's screen**: `.g-need` rows (the runner from `data-need`), `.g-needs-runner` notes with Connect, every workspace's items on Needs you, Enter on an item to its ticket, the decision answered by the row's own button. The card's sheet is opened from the plan ticket, since Needs you has no Details button.
+- Running it found two bugs in the first round, both fixed and covered by `shell-check.mjs`. First, reloading on Needs you before the runner connected hid the status screen's Connect: Needs you now takes the page only on the work screen. Second, Needs you hid the old page's footer, which holds Terminals, Commands, the runner's health and the runner switcher. The old page now keeps its place and shows only its footer under the screen.
+- **The workspace picker counts nothing.** Its per-workspace counts came from the fleet's Needs You poll, which went in the first round. ov-1751 keeps the count on the Needs you item and in the tab title, and counting per workspace would mean polling again.
 
 ## Decisions taken without asking
 

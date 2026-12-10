@@ -1068,8 +1068,7 @@ async function workspaceWalk(page) {
 
 /// The plan column (ov-875), on Billing's plan: its initiative with progress
 /// and Next, its builder (with its ticket count) and the ticket once, in its pipeline stage, the key in monospace,
-/// a Needs You row quoted into the orchestrator's box without sending, a ticket
-/// opening its card, and an agent opening its terminal.
+/// no Needs You section (ov-1755), a ticket opening its card, and an agent opening its terminal.
 async function planColumnWalk(page) {
   const text = async sel => (await page.locator(sel).allTextContents()).map(t => t.replace(/\s+/g, ' ').trim())
   const init = await text('#plan .plan-initiative')
@@ -1090,17 +1089,8 @@ async function planColumnWalk(page) {
   if (flat) failures.push('something in the plan draws a rule')
   console.log('csp-check: the plan column showed the initiative with its progress and Next, the builder with its one ticket, the key in monospace, and no rules')
 
-  // A Needs You row quotes itself into the orchestrator's box and sends nothing.
-  const rowsText = await text('#plan .plan-need')
-  if (rowsText.length !== 2) failures.push(`the plan's Needs You lists ${JSON.stringify(rowsText)}`)
-  const composes = () => (existsSync(join(runner.dir, 'composed')) ? readFileSync(join(runner.dir, 'composed'), 'utf8') : '')
-  const before = composes()
-  await page.locator('#plan .plan-need').first().click()
-  await page.waitForFunction(() => !document.getElementById('plan').hidden && document.querySelector('#side-stage .chat-host:not([hidden]) .chat-input')?.value.includes('About'), null, { timeout: 30_000 })
-  const boxText = await page.inputValue('.chat-host:not([hidden]) .chat-input')
-  if (boxText !== 'About \u201CRun the invoice tests?\u201D: ') failures.push(`the quote reads ${JSON.stringify(boxText)}`)
-  if (composes() !== before) failures.push('quoting sent a message')
-  console.log('csp-check: a Needs You row left its quote in the orchestrator’s box, unsent')
+  // The plan's Needs You section is gone (ov-1755): what waits is on Needs you alone.
+  if (await page.locator('#plan .plan-need').count()) failures.push('the plan still lists what needs you')
 
   // A ticket opens its card; the sheet closes back to the plan.
   await showPlan(page)
