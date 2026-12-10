@@ -64,7 +64,6 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
       console.log(`workday: ${label}: ${name}`)
     } catch (e) {
       await shoot(page, `workday-failed-${name.split(' ')[0]}`)
-      console.log('PROBE', label, name, page.url(), JSON.stringify(await page.$$eval('.g-sidebar .g-agent', rs => rs.map(r => [r.dataset.kind, r.dataset.terminal, r.textContent.trim()]))), JSON.stringify(listed().flatMap(t => t.terminals).map(t => [t.id, t.role, t.state, t.title])))
       failures.push(`workday: ${label}: ${name}: ${e.message.replace(/\s+/g, ' ').slice(0, 600)}`)
       if (await work.isVisible()) await work.getByRole('button', { name: 'Done' }).click()
     }
