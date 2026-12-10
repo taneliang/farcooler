@@ -92,6 +92,20 @@ runner.push(threadTopic, { row: { put: rows.slice(-200) } })
 const boardHost = document.getElementById('board')!
 const threadHost = document.getElementById('thread')!
 const age = (ms: number) => `${Math.max(0, Math.round((fixture.now - ms) / 86_400_000))}d`
+/// `?slowThread=MS` (budget-check.mjs `--slow-thread`): the thread's first
+/// render costs MS more of the main thread. The burn runs in the commit's
+/// own task, between the first rows reaching the DOM and their first frame,
+/// as a slower render would.
+const slowThread = Number(new URL(location.href).searchParams.get('slowThread') ?? 0)
+if (slowThread > 0) {
+  const slow = new MutationObserver(() => {
+    if (!threadHost.querySelector('.g-thread-row')) return
+    slow.disconnect()
+    const until = performance.now() + slowThread
+    while (performance.now() < until) { /* burn */ }
+  })
+  slow.observe(threadHost, { childList: true, subtree: true })
+}
 let tab = 'done'
 let boardOn = false
 let threadOn = false

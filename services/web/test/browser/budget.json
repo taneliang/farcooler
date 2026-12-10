@@ -1,7 +1,9 @@
 {
-  "_": "The Glacier client's performance budget (ov-1754). Each number's reason is in services/web/src/client/ARCHITECTURE.md, 'The budget'. budget-check.mjs fails when a measurement passes its limit, except the wall-clock frame numbers (framesP95Ms, droppedFramesPct, oneTicketWorkMs, and firstRowColdMs's wall clock), which a shared machine moves and which it reports; frameCpuMs, the main thread's CPU per frame, is their gate, and firstRowColdMs gates the cold first row's main-thread CPU.",
+  "_": "The Glacier client's performance budget (ov-1754). Each number's reason is in services/web/src/client/ARCHITECTURE.md, 'The budget'. budget-check.mjs takes every timing in 5 fresh pages and fails when a median passes its limit. The main thread's CPU time is the gate (firstRowColdCpuMs, firstRowWarmCpuMs, frameCpuMs, oneTicketCpuMs). Their wall-clock twins (firstRowColdMs, firstRowWarmMs, oneTicketToFrameMs) fail it only while the machine is quiet, its load under its core count, and are reported while it is busy (ov-1773). The wall-clock frame numbers (framesP95Ms, droppedFramesPct, oneTicketWorkMs) move even on a quiet shared machine and are only reported.",
   "board": {
+    "firstRowColdCpuMs": 50,
     "firstRowColdMs": 250,
+    "firstRowWarmCpuMs": 16,
     "firstRowWarmMs": 100,
     "frameCpuMs": 8,
     "framesP95Ms": 25,
@@ -11,6 +13,7 @@
     "domRowsMax": 120
   },
   "thread": {
+    "firstRowColdCpuMs": 20,
     "firstRowColdMs": 250,
     "frameCpuMs": 8,
     "framesP95Ms": 25,
