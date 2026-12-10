@@ -1045,7 +1045,8 @@ async function workspaceWalk(page) {
   const plan = await page.textContent('#plan')
   if (plan.includes('Visual language') || !plan.includes('Invoice export') || (await page.$('.plan-board'))) failures.push(`Billing's plan reads ${JSON.stringify(plan.slice(0, 200))}`)
   await planColumnWalk(page)
-  await page.click('#close-split')
+  // The plan's Needs You quote opened a split; with that section gone (ov-1755) there is one only if something else opened it.
+  if (await page.locator('#close-split').isVisible()) await page.click('#close-split')
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
   if (!same(await rows(), everything)) failures.push(`Needs You lists ${JSON.stringify(await rows())} on Billing`)
