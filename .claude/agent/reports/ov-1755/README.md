@@ -45,3 +45,13 @@ Not run here: `local-workday.mjs` and csp-check's workday walk (`--workday-runne
 - **The old fleet stays** for the runners it dials behind the one in front (their "can't reach" notes and Connect buttons now show on the screen) and for a card's answers, read once when a card opens. It goes with the ticket page (ov-1757).
 - **Ages refresh when the screen renders**, not on a clock: the Glacier lint forbids timers.
 - **The old pages stay mounted, hidden, behind the screen**, so the terminals' DOM they hold is there when you go back.
+
+## Rebase onto 4d5c0b69c (Dec 10)
+
+The 12 commits were rebased onto landing base 4d5c0b69c. The rebase applied without conflicts: the six commits between the old base (5f8b11889) and 4d5c0b69c (ov-1766, ov-1775) change Rust crates, the proto and gate scripts, but nothing under `services/web`. The listed files (app.ts, glacier-host.tsx, glacier-link.ts, glacier/app.tsx, glacier.css, frame-harness.tsx, harness-shell.ts, glacier-link.test.ts) carry this branch's changes unchanged.
+
+Checks run after the rebase:
+- `npm run lint:tokens`: passes
+- `npx tsc --noEmit`: clean
+- `npx vitest run`: 98 of 101 tests passed in the full run. The one failure was `tunnel.test.ts` "a runner that ends the session with timeout is no_path", a vitest worker timeout ("Timeout calling onTaskUpdate") on a loaded host. This branch does not touch the tunnel code. Run again on its own with `glacier-link.test.ts`: 59 of 59 pass.
+- `npm run test:needs`: 53 of 53 pass.
