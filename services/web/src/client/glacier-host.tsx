@@ -219,7 +219,10 @@ function FramePage({ route, store, phone, board, nav, needs }: {
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
   const body = document.getElementById('runner-sheet-body')
   const close = (): void => (document.getElementById('runner-sheet') as HTMLDialogElement | null)?.close()
-  const own = screen === 'needs' && new URL(location.href).searchParams.get('view') === 'needs'
+  // Only on the work screen: before a runner is connected the old page holds the status and enrollment screens
+  // (Connect, sign-in), which must not be hidden behind Needs you on a reload.
+  const working = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work')
+  const own = working && screen === 'needs' && new URL(location.href).searchParams.get('view') === 'needs'
   const page = <LegacyPage store={store} screen={glacierBoard} onSettings={() => openSheet('settings')} />
   return <>
     {own ? <>

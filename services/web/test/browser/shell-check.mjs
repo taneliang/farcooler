@@ -244,6 +244,13 @@ await test('before a workspace there is only the page', async page => {
   assert.equal(await page.locator('.g-page #status').count(), 1)
 }, { query: '?screen=status' })
 
+// A reload on Needs you before the runner is connected (ov-1755): the status screen's Connect is the page, not
+// held hidden behind Needs you.
+await test('before a workspace, a URL naming Needs you still shows the status screen', async page => {
+  assert.equal(await page.locator('.g-page #status').isVisible(), true, 'the status screen is hidden')
+  assert.equal(await page.locator('.g-legacy-held').count(), 0)
+}, { query: '?screen=status&view=needs' })
+
 await test('a page the frame has no screen for (a terminal) shows on a phone, and Home still reaches the orchestrator', async page => {
   assert.equal(await page.locator('.g-page').isVisible(), true, 'the old page is hidden behind the orchestrator')
   assert.equal(await page.locator('.g-pane').count(), 0)
