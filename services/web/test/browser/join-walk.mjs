@@ -202,7 +202,9 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   async function open(page, label, capture) {
     await statusSays(page, `Connect to ${label}`)
     await page.click('#status-action')
-    await page.waitForSelector('.g-sidebar .g-agent', wait)
+    // The runner's terminals reached the sidebar: an agent's row, or the one Lost Terminals line for a runner whose
+    // only terminal is lost (studio's), as lost terminals are not agents (ov-1778).
+    await page.waitForSelector('.g-sidebar .g-agent, .g-sidebar [data-stop="lost"]', wait)
     await page.locator('#runner-health').filter({ hasText: /^Connected directly$/ }).waitFor({ ...wait, state: 'attached' })
     await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.workspace, null, wait)
     if (capture) await shot(page, capture)
@@ -222,11 +224,13 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   assert((await spaceOptions(a)).length, 'the workspaces are in the palette')
   console.log('join: a new browser’s first screen was Add Runner, and farcooler join added the runner and its workspaces with no reload')
 
-  // 2. The account's other runner is listed here, with the step to add it.
+  // 2. The account's other runner is listed in the runner's sheet, from the runner at the sidebar's foot (ov-1778),
+  // with the step to add it.
+  await a.locator('[data-stop="runner"]').click()
   await a.locator('#side-unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
   assert(!(await a.textContent('#side-unenrolled')).includes('studio'), 'a runner this browser opens isn’t listed')
   await fits(a, 'the work screen')
-  // On a phone the runner's list stays in the page's foot.
+  // On a phone the sheet keeps the list in reach.
   await a.setViewportSize({ width: 320, height: 640 })
   await a.getByRole('button', { name: 'Set Up build-box' }).waitFor({ state: 'visible', ...wait })
   await fits(a, 'the work screen, unfolded')
@@ -234,6 +238,8 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   assert(heading && heading.height > 4, 'a phone says these runners aren’t set up in this browser')
   await shot(a, 'unenrolled-sidebar')
   await a.getByRole('button', { name: 'Set Up build-box' }).click()
+  // Set Up opens Add Runner on the page, and the sheet gets out of its way.
+  await a.locator('#runner-sheet').waitFor({ state: 'hidden', ...wait })
   await a.locator('#unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
   await a.locator('#join-command').filter({ hasText: / join / }).waitFor(wait)
   assert((await a.textContent('#unenrolled')).includes('run the command in step 2'), 'the step to set it up is said')

@@ -97,13 +97,13 @@ function initFor(state: ShellState): {
 }
 
 /// Open one of the sheets in index.html (Settings, the runner's, the lost terminals'). Its Close button, a terminal
-/// it lists, a lost terminal's Recover and a control that opens another dialog (Account, Saved Copies) close it:
-/// a recovered terminal opens on the page, and a sheet left over it would cover it (ov-1778).
+/// it lists, a lost terminal's Recover, a runner's Set Up and a control that opens another dialog (Account, Saved
+/// Copies) close it: what they open is on the page, and a sheet left over it would cover it (ov-1778).
 function openSheet(id: string): void {
   const sheet = document.getElementById(id)
   if (!(sheet instanceof HTMLDialogElement) || sheet.open) return
   sheet.onclick = event => {
-    if ((event.target as Element | null)?.closest('[data-close], a[href], .lost-terminal button, #show-account, #show-saved-copies')) sheet.close()
+    if ((event.target as Element | null)?.closest('[data-close], a[href], .lost-terminal button, .unenrolled-list button, #show-account, #show-saved-copies')) sheet.close()
   }
   sheet.showModal()
 }
