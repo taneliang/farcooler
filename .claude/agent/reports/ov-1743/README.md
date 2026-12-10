@@ -1,0 +1,49 @@
+# The orchestrator pane in Glacier · ov-1743
+
+Step 3 of the Glacier UI. This is the pane from ov-1751 in the frame ov-1742 built, using ov-1741's tokens and components and following ov-1754's data plan. The code is `services/web/src/client/glacier/screens/Orchestrator.tsx` and `Thread.tsx`, `select/thread.ts`, `components/composer/`, `glacier/pane.css`, the link's thread topic in `client/glacier-link.ts`, and the core's projection in `crates/client/src/glacier_thread.rs`. `ARCHITECTURE.md` ("The orchestrator pane") explains how the pieces fit together.
+
+`node test/browser/pane-check.mjs [DIR]` (run it in `services/web`) drives the pane in Chromium. It uses the real stylesheets and the app's strict style policy, and it writes the screenshots below to DIR. CI's web-tests job runs it after the frame check. The pane check, the frame check and the budget check all pass.
+
+## What was built
+
+| Acceptance item | Where |
+|---|---|
+| Talking: your words in a bubble on the right, the orchestrator's prose, its tools on one faint line each | `Thread.tsx` (`Row`), `pane.css`. The core maps transcript rows to turn, prose, tool and notice (`glacier_thread.rs`) |
+| An agent working: one live line per agent, updated in place, and the faint last line saying what the orchestrator is doing | `AgentLine` takes its text from the core's `line` on the `agents` topic. `doing` is the newest running tool while the newest turn works |
+| A question card with answer buttons, and the window's one primary button | `Question` in `Thread.tsx`. The core sends `who`, `options` (the first is primary) and `via` (where the answer goes) on each need it can answer |
+| A landing line that opens Landings | `LandingLine`. Landings are placed among the rows by time and open `landings` with the ticket |
+| First run with three asks | `Orchestrator.tsx` shows the core's `firstRun` words. An ask is sent as the first message. With no orchestrator yet, it waits in the box |
+| A question open on Needs you shrinks to one line, and answering in either place clears both | The thread shows one line while the route is Needs you (for that ticket). An answer drops the need from the shared store |
+| Virtualized; history paged from the newest; reopening reads nothing again; 10,000 rows within budget | `VirtualList` (bottom-anchored). The first read is the newest 100 rows, older pages are 200 each, and the thread follows by `epoch:rev`. The shell holds the thread's topic open. The budget check renders the whole pane over 10,000 rows |
+| Composer: text sent as typed, Send becomes Stop while the orchestrator works | `Orchestrator.tsx` sends the text verbatim with its pasted ranges (`Pasted`, ported from ov-1739). Stop sends `interrupt`. A refused send keeps your words and says so |
+| Screenshots: desktop and phone, light and dark | `screens/` here |
+
+## Screenshots
+
+The page beside the pane is a stand-in Board, so the screenshots show only the pane's own states.
+
+| | Light | Dark |
+|---|---|---|
+| Talking | ![](screens/pane-talking-light.png) | ![](screens/pane-talking-dark.png) |
+| An agent working | ![](screens/pane-working-light.png) | ![](screens/pane-working-dark.png) |
+| A question | ![](screens/pane-question-light.png) | ![](screens/pane-question-dark.png) |
+| Landings | ![](screens/pane-landing-light.png) | ![](screens/pane-landing-dark.png) |
+| First run | ![](screens/pane-first-light.png) | ![](screens/pane-first-dark.png) |
+| Phone (Home) | ![](screens/pane-phone-light.png) | ![](screens/pane-phone-dark.png) |
+
+`pane-question-on-needs-light.png` shows a question open on Needs you, drawn as one line in the thread.
+
+## Decisions
+
+- **Questions come from Needs you, not from the transcript.** A question is a card only while Needs you lists it and can answer it here. Otherwise the transcript's ask is a one-line notice ("Asked: …" / "Answered: …"). Because there is only one source, answering in either place clears both.
+- **Send becomes Stop only while the orchestrator works and the box is empty.** If you type while it works, the button is Send again, and the message waits its turn in the runner's queue.
+- **The shell holds the thread open, not the pane.** Folding the pane, closing its sheet or switching to the phone's Home reads nothing again. Reloading the app reads only the newest 100 rows, because the runner keeps the projection (ov-1500).
+- **A short thread sits at the foot of the pane, next to the composer**, the way a conversation does.
+- **The virtual list now carries measured heights by key.** The pane check found that a row added above the thread's live lines and question left heights at the old indices, so the thread fell off the bottom (`Extent.remap`).
+
+## Not done here
+
+- **Landings data.** The `landings:<workspace>` topic and its lines are built, but they read empty from the real runner until it has `landing.list` (ov-1765).
+- **ov-1739's runner side.** The composer reports pasted ranges to `compose`. The current runner ignores that argument until ov-1739 lands.
+- **Starting an orchestrator.** The web can't start one yet. With none running, first run's asks fill the composer and say so.
+- **The old split view.** When an old page opens `LegacyPane`, it still shows the old pane until ov-1760. `chat*.ts` still draws the Orchestrator page and a ticket's terminal, so it can't be deleted yet (ov-1757, ov-1760).
