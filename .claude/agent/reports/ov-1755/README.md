@@ -21,10 +21,11 @@ ov-1751's Needs you screen (needs.html), built in Glacier: the one place that li
 ## Checks run
 
 - `cargo test -p farcooler-client --lib glacier_shell`: 8 passed.
-- `npx vitest run`: the web suite, including `test/glacier-needs.test.ts` (new), `glacier-store`, `glacier-link`, `plan-column`.
+- `npx vitest run`: the web suite, 565 tests in 51 files, including `test/glacier-needs.test.ts` (new), `glacier-store`, `glacier-link`, `plan-column`; and `test:needs` (needs, fleet, scope), 53 tests.
 - `node test/browser/needs-check.mjs`: rows, keys, answers, a draft, a reply, a refusal, phone sizes, no sideways scroll, no console error or CSP violation, in light and dark.
 - `node test/browser/budget-check.mjs`: within budget.
-- `npx tsc --noEmit` for both configs.
+- `frame-check.mjs` and `shell-check.mjs`, whose harnesses now draw this screen.
+- `npx tsc --noEmit` for both configs; token-lint, glacier-lint and shared-core-lint are clean.
 
 Not run here: `csp-check.mjs` and `local-workday.mjs` need the wasm build and a real runner. `local-workday` is retargeted to the new screen; `csp-check`'s multi-runner Needs You steps still name the old `#needs .need` list and need retargeting where they run.
 
