@@ -78,7 +78,10 @@ export class WorkspaceLayout {
     document.addEventListener('keydown', event => this.key(event), { ...options, capture: true })
     for (const slot of ['main', 'side'] as const) {
       const element = node(`workspace-${slot}`)
-      const focused = () => {
+      const focused = (event: Event) => {
+        // The terminal's bar (its name, Rename, Close, Restart) sits in the main leaf but speaks for the focused one:
+        // reaching for it must not move focus, or the orchestrator's Restart goes away as it is pressed (ov-1778).
+        if ((event.target as Element | null)?.closest?.('#terminal-manage, #terminal-recovery')) return
         if (this.view?.focus !== slot) this.dispatch({ kind: 'focus', slot })
       }
       element.addEventListener('pointerdown', focused, options)

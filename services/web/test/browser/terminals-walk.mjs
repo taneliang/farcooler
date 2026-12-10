@@ -25,12 +25,15 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
   }
   const state = word => page.locator('#terminal-state').filter({ hasText: new RegExp(`^${word}$`) }).waitFor(wait)
   const selected = () => new URL(page.url()).searchParams.get('terminal')
-  const attached = '#terminal .terminal-host:not(.chat-host):not([hidden])[data-attached="true"]:visible'
-  /// Keystrokes in the browser's pane, read off the runner's screen.
-  async function typeAndSee(id, keys, expected) {
-    const live = page.locator(attached)
+  const attached = '.terminal-host:not(.chat-host):not([hidden])[data-attached="true"]:visible'
+  // The page, and the frame's pane, which holds the orchestrator (ov-1778): each has its own raw terminal and Writer.
+  const onPage = page.getByRole('main', { name: 'Page', exact: true })
+  const inPane = page.getByRole('complementary', { name: 'Orchestrator', exact: true })
+  /// Keystrokes in a raw terminal (the page's, or `root`'s), read off the runner's screen.
+  async function typeAndSee(id, keys, expected, root = onPage) {
+    const live = root.locator(attached)
     await live.waitFor(wait)
-    await page.locator('.terminal-writer:not([hidden]):visible').getByText('Writer', { exact: true }).waitFor(wait)
+    await root.locator('.terminal-writer:not([hidden]):visible').getByText('Writer', { exact: true }).waitFor(wait)
     await live.click()
     await page.keyboard.type(keys)
     await page.keyboard.press('Enter')
@@ -112,23 +115,25 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
       seat = listed().flatMap(tree => tree.terminals).find(t => t.role === 'orchestrator')
       return seat
     })
-    // The orchestrator's row in Agents opens the pane; its terminal opens on the page as any other's (ov-1778).
+    // The orchestrator's row in Agents brings it into the pane, which has its own Raw Terminal; the page's bar names
+    // it and holds Restart Orchestrator (ov-1778).
     await page.locator(`.g-sidebar .g-agent[data-terminal="${seat.id}"]`).click()
+    await page.locator('#terminal-name').filter({ hasText: /^orchestrator$/i }).waitFor(wait)
     await state('Running')
-    const raw = page.locator('#view-terminal')
-    await raw.click()
-    await typeAndSee(seat.id, 'before-the-restart', 'before-the-restart')
+    await inPane.getByRole('button', { name: 'Raw Terminal', exact: true }).click()
+    await typeAndSee(seat.id, 'before-the-restart', 'before-the-restart', inPane)
     const { epoch } = pane(seat.id)
     await shoot(page, 'workday-restart-orchestrator')
     // The pane on screen is the process being replaced. Typing counts only
     // once a new one is attached in its place.
-    const replaced = await page.locator(attached).elementHandle()
+    const replaced = await inPane.locator(attached).elementHandle()
     page.once('dialog', dialog => dialog.accept())
+    // The bar speaks for the pane's orchestrator while the pane has focus, and pressing its button keeps it so (ov-1778).
     await page.getByRole('button', { name: 'Restart Orchestrator', exact: true }).click()
     await eventually('a new epoch', () => pane(seat.id).epoch > epoch)
     await page.waitForFunction(old => !old.isConnected, replaced, wait)
     await state('Running')
-    await typeAndSee(seat.id, 'after-the-restart', 'after-the-restart')
+    await typeAndSee(seat.id, 'after-the-restart', 'after-the-restart', inPane)
   })
 }
 
