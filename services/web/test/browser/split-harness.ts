@@ -34,10 +34,12 @@ const runner = {
 const terminal = (id: string, title: string) => ({ id, title, sidebarTitle: title, sidebarBadge: null, live: true, lost: false, agent: true, running: true, state: 'running', access: '', attach: true, attachNote: '', rename: null, close: null, recover: null })
 
 await init({ module_or_path: '/farcooler_web.wasm' })
-harnessShell({ runner: { ...runnerNamed('studio'), health: 'Connected', runtime: '' }, page: 'terminals' })
+const shell = harnessShell({ runner: { ...runnerNamed('studio'), health: 'Connected', runtime: '' }, page: 'terminals' })
 const panes = new WorkspacePanes('split-check', 'studio', { max: 7 }, () => runner as any, () => {}, () => {})
 const layout = new WorkspaceLayout('split-check', 'studio', workspaceLayout, (view, intent) => {
   panes.render(view, intent === 'open' || view.effect.kind === 'refresh_pane')
+  // As app.ts does: an open split's second leaf takes the frame's pane slot (ov-1743).
+  shell.set({ split: Boolean(view.side) })
   for (const [id, action] of [
     ['view-conversation', 'conversation'], ['side-conversation', 'conversation'],
     ['view-terminal', 'raw_terminal'], ['side-terminal', 'raw_terminal'], ['close-split', 'close_split'],
