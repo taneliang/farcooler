@@ -968,6 +968,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     return true
   }
   paneControls = { open: id => openTerminal(id, true) }
+  // The frame's Agents list opens a terminal where the old Terminals list did (ov-1778): in the focused pane, so a
+  // split's second pane takes the one picked.
+  shell.handle({ openTerminal: id => { if (!openTerminal(id, false)) navigation?.navigate({ space: chosenSpace, page: 'terminals', tab: 'terminals', terminal: id }) } })
 
   /// The page header's breadcrumb names the workspace's repository.
   const presentRepository = () => {

@@ -75,7 +75,7 @@ import { chromium } from 'playwright-core'
 import { scrolling, typing } from './measure.mjs'
 import { startRtc } from './rtc-stub.mjs'
 import { filledButtons } from './shell-audit.mjs'
-import { needsCount, pickedSpace, pickSpace, showBoard, showNeeds, showPlan, spaceOptions } from './frame-steps.mjs'
+import { agentTitles, needsCount, openTerminal, pickedSpace, pickSpace, runCommand, showBoard, showNeeds, showPlan, shownTerminal, spaceOptions, terminalRows } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 import { joinWalk, startJoinStub } from './join-walk.mjs'
 
@@ -699,12 +699,13 @@ function signedReply(offer, unsigned = false) {
 /// The terminal in front, once its runner has accepted the attach.
 const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"]'
 
-/// Connect from the button, and wait for the terminal to take focus, which it
-/// does as its attach starts; `live` waits for the runner to accept it too.
+/// Connect from the button, open the first terminal from the Agents list (the landing is the Board, ov-1778), and
+/// wait for it to take focus, which it does as its attach starts; `live` waits for the runner to accept it too.
 async function connect(page, live = true) {
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: 120_000 })
+  await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
+  await terminalRows(page).first().click()
   await page.waitForFunction(() => document.activeElement?.closest('#terminal .xterm'), null, { timeout: 30_000 })
   if (live) await page.waitForSelector(LIVE, { timeout: 60_000 })
 }
@@ -741,11 +742,11 @@ class WalkDone extends Error {}
 /// eight panes opened in a row cost one refusal, the first, and no more. The
 /// page says nothing about it.
 async function lowLimit(page) {
-  const buttons = page.locator('.terminal-choice')
+  const buttons = terminalRows(page)
   const mark = channels().end
   for (let i = 0; i < 8; i++) {
     await buttons.nth(i).click()
-    await page.waitForFunction(i => document.querySelectorAll('.terminal-choice')[i]?.getAttribute('aria-current') === 'true', i)
+    await page.waitForFunction(rowLit, i)
     await page.waitForSelector(LIVE, { timeout: 60_000 })
   }
   await page.waitForTimeout(500)
@@ -763,13 +764,16 @@ async function lowLimit(page) {
 /// How many `seq 1 2000000` are started at once in the loaded pane.
 const LOADS = 4
 
+/// Whether the `i`th terminal row of the Agents list is lit (the page shows it).
+const rowLit = i => [...document.querySelectorAll('.g-sidebar .g-agent:not([data-kind="orchestrator"])')][i]?.getAttribute('aria-current') === 'page'
+
 /// Many panes on one connection (ov-774): twelve opened one after another
 /// never hold more than ten of sshd's channels, a pane let go of attaches
 /// again when it is returned to, Japanese IME text commits once and whole,
 /// and a keystroke's echo in one pane stays quick while `seq 1 2000000` fills
 /// another.
 async function panes(page) {
-  const buttons = page.locator('.terminal-choice')
+  const buttons = terminalRows(page)
   const total = await buttons.count()
   if (total !== 12) failures.push(`the runner lists ${total} terminals, not 12`)
   await page.evaluate(() => {
@@ -782,7 +786,7 @@ async function panes(page) {
 
   for (let i = 0; i < 12; i++) {
     await buttons.nth(i).click()
-    await page.waitForFunction(i => document.querySelectorAll('.terminal-choice')[i]?.getAttribute('aria-current') === 'true', i)
+    await page.waitForFunction(rowLit, i)
     await page.waitForSelector(LIVE, { timeout: 60_000 })
   }
   await page.waitForTimeout(500)
@@ -974,13 +978,13 @@ async function workspaceWalk(page) {
   await page.goto(origin)
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: 120_000 })
-  const titles = () => page.$$eval('.terminal-choice', b => b.map(x => x.textContent))
+  await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
+  const titles = () => agentTitles(page)
   const picker = () => spaceOptions(page)
   const rows = () => page.$$eval('#needs .need-question', r => r.map(x => x.textContent))
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  // Billing's agent holds its orchestrator seat, so it leads the sidebar.
-  const billing = ['Orchestratorbilling agent', 'billing shell']
+  // Billing's agent first, then its shell: the Agents list's order (ov-1778).
+  const billing = ['billing agent', 'billing shell']
 
   // Main is showing: its twelve shells, and nothing of Billing's.
   await waitForOptions(page, options => options.includes('Billing · Studio (2)'))
@@ -990,7 +994,7 @@ async function workspaceWalk(page) {
 
   await pickSpace(page, 'Sandbox · Studio')
   // No orchestrator and no terminals is Sandbox's first run (ov-1751 §4): the pane takes over its landing, the
-  // Terminals page with its notice behind it. Commands is on every chosen screen's page, so a person goes to one.
+  // Board, with the empty-workspace notice behind it. Commands is the palette's (ov-1778).
   await page.waitForSelector('#pane-note:not([hidden])', { state: 'attached' })
   await page.waitForFunction(() => document.querySelector('.g-shell')?.getAttribute('data-pane') === 'takeover', null, { timeout: 30_000 })
   const notice = await page.textContent('#pane-note')
@@ -998,7 +1002,7 @@ async function workspaceWalk(page) {
     failures.push(`the empty workspace lists ${JSON.stringify(await titles())} and says ${JSON.stringify(notice)}`)
   }
   await showNeeds(page)
-  await page.click('#show-commands')
+  await runCommand(page, 'Commands')
   await page.locator('#workspace-commands').getByRole('button', { name: 'New Terminal', exact: true }).click()
   await page.locator('#start-work[open]').getByRole('button', { name: 'New Worktree' }).waitFor()
   await page.click('#work-done')
@@ -1009,7 +1013,6 @@ async function workspaceWalk(page) {
   if (!same(await rows(), ['Run the tests on studio?'])) failures.push(`Main's Needs You lists ${JSON.stringify(await rows())}`)
   // The sidebar's count is the runner's: every workspace's asks, which is the bar's fleet count of 3.
   if ((await needsCount(page)) !== 3) failures.push(`Main's Needs you counts ${await needsCount(page)}, not the fleet's 3`)
-  if ((await page.textContent('#bar-count')) !== '3 items need your attention') failures.push(`the bar did not show the fleet count: ${await page.textContent('#bar-count')}`)
   await showPlan(page)
   // Main's one initiative has nothing moving, so the column folds it into its quiet line.
   await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Nothing moving: Visual language'), null, { timeout: 30_000 })
@@ -1029,7 +1032,7 @@ async function workspaceWalk(page) {
   if (!same(await rows(), ['Run the invoice tests?', 'Which invoice format first?'])) failures.push(`Billing's Needs You lists ${JSON.stringify(await rows())}`)
   if ((await needsCount(page)) !== 3) failures.push(`Billing's Needs you counts ${await needsCount(page)}, not the fleet's 3`)
   await shoot(page, 'workspace-needs')
-  await page.click('#show-terminals')
+  await openTerminal(page, 'billing shell')
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   if (!same(await titles(), billing)) failures.push(`Billing lists ${JSON.stringify(await titles())}`)
   console.log('csp-check: picking Billing swapped the terminals, Needs You (2) and the plan, and opened its first terminal')
@@ -1039,7 +1042,7 @@ async function workspaceWalk(page) {
   await page.goto(origin)
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: 120_000 })
+  await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
   if (!(await pickedSpace(page)) || !same(await titles(), billing)) failures.push('the pick was not remembered')
   else console.log('csp-check: the pick survived a reload')
 }
@@ -1091,7 +1094,7 @@ async function planColumnWalk(page) {
   // An agent opens its terminal.
   await showPlan(page)
   await page.locator('#plan .plan-agent-head').first().click()
-  await page.waitForFunction(() => document.querySelector('.terminal-choice[aria-current="true"]')?.textContent === 'billing shell', null, { timeout: 30_000 })
+  await page.waitForFunction(() => document.querySelector('.g-sidebar .g-agent[aria-current="page"]')?.textContent.trim() === 'billing shell', null, { timeout: 30_000 })
   console.log('csp-check: a ticket opened its card and the builder opened its terminal')
   await showPlan(page)
   await shoot(page, 'workspace-plan')
@@ -1105,14 +1108,14 @@ async function workstationWalk(page) {
   const side = page.locator('#workspace-side')
   const draft = side.getByRole('textbox', { name: 'Message', exact: true })
   const focus = async slot => page.waitForFunction(slot => document.getElementById(`workspace-${slot}`)?.dataset.focused === 'true', slot)
-  const commands = () => page.click('#show-commands')
+  const commands = () => runCommand(page, 'Commands')
   const action = label => palette.getByRole('button', { name: new RegExp(`^${label}`) })
 
-  await page.click('#show-terminals')
+  await openTerminal(page, 'billing shell')
   await commands()
   await action('Split Pane').click()
   await focus('side')
-  await page.locator('.terminal-choice', { hasText: 'billing agent' }).click()
+  await openTerminal(page, 'billing agent')
   await side.getByRole('button', { name: 'Raw Terminal' }).click()
   await side.locator('.xterm').waitFor()
   await page.waitForSelector('#side-stage [data-attached="true"]:not([hidden])')
@@ -1154,7 +1157,7 @@ async function workstationWalk(page) {
 
   await showPlan(page)
   await page.locator('#plan .plan-ticket').waitFor()
-  await page.click('#show-orchestrator')
+  await page.locator('.g-sidebar .g-agent[data-kind="orchestrator"]').or(page.locator('.g-sidebar .g-agent', { hasText: 'billing agent' })).first().click()
   await side.getByRole('button', { name: 'Chat', exact: true }).click()
   if (measureFile) {
     measured.chatTyping = await typing(page, draft, 'the quick brown fox jumps over the lazy dog 0123456789')
@@ -1205,7 +1208,7 @@ async function workstationWalk(page) {
   await page.keyboard.press('Enter')
   await page.locator('#detail[open] .detail-note').waitFor()
   assert(await kept.inputValue() === 'Keep the invoice export draft here.', 'ticket lost the orchestrator draft')
-  await page.click('#show-workflow')
+  await runCommand(page, 'Workflow Runs')
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
   assert(await kept.inputValue() === 'Keep the invoice export draft here.', 'workflow lost the orchestrator draft')
   await oneFilled(page, 'workflow runs')
@@ -1235,7 +1238,7 @@ async function workstationWalk(page) {
   await page.keyboard.press('Alt+Shift+Q')
   await focus('side')
   await page.click('#close-split')
-  await page.click('#show-terminals')
+  await openTerminal(page, 'billing shell')
   const billing = await pickedSpace(page)
   await pickSpace(page, (await spaceOptions(page))[0])
   await page.goBack()
@@ -1293,12 +1296,12 @@ async function detailWalk(page) {
   else console.log('csp-check: a plan ticket opened its card’s detail')
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.getElementById('detail').open)
-  await page.click('#show-terminals')
+  await openTerminal(page, 'billing shell')
 }
 
 /// An agent's conversation and its images (ov-871), after `workspaceWalk`.
 async function imageWalk(page) {
-  await page.locator('.terminal-choice', { hasText: 'billing agent' }).click()
+  await openTerminal(page, 'billing agent')
   await page.waitForSelector('.chat-host:not([hidden]) .bubble', { timeout: 30_000 })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
   const chooser = page.waitForEvent('filechooser')
@@ -1392,8 +1395,8 @@ async function remoteWorkday({ context, page, passkeys }) {
     await statusSays(tab, `Connect to ${label}`)
     await tab.click('#status-action')
     await tab.locator('#work:not([hidden])').waitFor(wait)
-    await tab.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
-    await tab.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor(wait)
+    await tab.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
+    await tab.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
   }
 
   await page.goto(origin)
@@ -1403,12 +1406,14 @@ async function remoteWorkday({ context, page, passkeys }) {
   console.log('workday: new browser accepted a directly transferred enrollment and opened a runner')
 
   second = await startRunner('build-box')
-  await page.click('#add-runner')
+  await runCommand(page, 'Add Runner')
   await approve(second)
   // The runner just added is the one offered next (ov-1490).
   await connectRunner(page, 'build-box')
   // The runner switcher is the same kind of select as the workspace picker.
+  // It is in the runner's sheet (ov-1778).
   async function switchRunner(label) {
+    await runCommand(page, 'Runner')
     await page.getByRole('combobox', { name: 'Switch Runner' }).click()
     await page.getByRole('option', { name: label, exact: true }).click()
     await page.getByRole('listbox').waitFor({ state: 'detached' })
@@ -1419,7 +1424,7 @@ async function remoteWorkday({ context, page, passkeys }) {
 
   const work = page.getByRole('dialog', { name: 'New Terminal' })
   async function chooseCheckout() {
-    await page.locator('#show-start-work').click()
+    await runCommand(page, 'New Terminal')
     await work.getByLabel('Repository').selectOption({ label: 'workday' })
     const worktree = work.getByLabel('Worktree', { exact: true })
     const checkout = await worktree.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value')
@@ -1438,23 +1443,26 @@ async function remoteWorkday({ context, page, passkeys }) {
   const healthTouches = touches
   writeFileSync(inventoryUnavailable, '')
   try {
-    await page.locator('#runtime-health').filter({ hasText: /^Runner degraded\. Check tmux on this runner\.$/ }).waitFor(wait)
-    await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+    await page.locator('#runtime-health').filter({ hasText: /^Runner degraded\. Check tmux on this runner\.$/ }).waitFor({ ...wait, state: 'attached' })
+    await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
   } finally {
     unlinkSync(inventoryUnavailable)
   }
-  await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor(wait)
+  await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
   assert(touches === healthTouches, 'runner health changed without a new passkey sign-in')
   console.log('workday: runner health showed tmux degradation and recovery on the same connection')
 
-  const sidebar = page.locator('#terminal-list')
+  // A lost terminal is one line under Agents, and its sheet lists it (ov-1778).
+  const sidebar = page.locator('#lost-sheet')
   const lost = sidebar.getByRole('link', { name: 'Lost workday agent', exact: true })
+  await page.locator('[data-stop="lost"]').click()
   if (shots) {
     await lost.waitFor(wait)
     await shoot(page, 'workday-lost-terminal')
   }
   await lost.click()
   await page.locator('#terminal-state').filter({ hasText: /^Lost$/ }).waitFor(wait)
+  await page.locator('[data-stop="lost"]').click()
   await sidebar.getByRole('button', { name: 'Recover Lost workday agent', exact: true }).click()
   await page.locator('#terminal-state').filter({ hasText: /^Running$/ }).waitFor(wait)
   await page.locator('#terminal-name').filter({ hasText: /^Lost workday agent$/ }).waitFor(wait)
@@ -1533,7 +1541,7 @@ async function remoteWorkday({ context, page, passkeys }) {
   })
   for (const socket of second.sockets) socket.destroy()
   await page.waitForFunction(() => globalThis.__healthSeen.some(word => /^Reconnecting|^Disconnected$/.test(word)), null, wait)
-  await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+  await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
   const seen = await page.evaluate(() => globalThis.__healthSeen)
   assert(!seen.includes('Disconnected'), `the page asked for Reconnect after a dropped session: ${seen.join(' → ')}`)
   await page.waitForSelector(LIVE, wait)
@@ -1541,13 +1549,12 @@ async function remoteWorkday({ context, page, passkeys }) {
   await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
   console.log('workday: competing connection was read-only, and the selected pane came back by itself after its session dropped')
 
-  await page.locator('#bar-count').filter({ hasText: /need(s)? your attention/ }).waitFor(wait)
-  await page.locator('#bar-count').click()
+  await showNeeds(page)
   const decision = page.locator('#needs .need').filter({ hasText: 'Run the deployment checks?' }).filter({ hasNot: page.locator('.need-runner', { hasText: 'studio' }) })
   await decision.getByRole('button', { name: 'Run checks', exact: true }).click()
   await decision.waitFor({ state: 'detached', ...wait })
 
-  await page.click('#show-terminals')
+  await terminalRows(page).first().click()
   await chooseCheckout()
   await work.getByRole('button', { name: 'Review Changes' }).click()
   const changes = page.getByRole('dialog', { name: 'Review Changes' })
@@ -1762,7 +1769,7 @@ try {
       await showPlan(page)
       await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Visual language'), null, { timeout: 30_000 })
       console.log('csp-check: the Plan tab showed the runner’s theme')
-      await page.click('#show-terminals')
+      await terminalRows(page).first().click()
       await shoot(page, 'terminal')
 
       if (maxSessions < 10) {

@@ -154,7 +154,7 @@ export function legacyTools(state: ShellState): { id: string; label: string; dis
   if (state.screen !== 'work') return []
   const tools: { id: string; label: string; disabled?: boolean; keys?: string }[] = []
   if (state.startWork) tools.push({ id: 'start', label: state.startWork })
-  for (const tool of ['workflow', 'engine', 'commands'] as const satisfies readonly ShellTool[]) {
+  for (const tool of ['orchestrator', 'workflow', 'engine', 'commands'] as const satisfies readonly ShellTool[]) {
     tools.push({ id: tool, label: state.tools[tool].label, disabled: state.tools[tool].disabled })
   }
   tools.push({ id: 'runner', label: state.runner.label ? `Runner: ${state.runner.label}` : 'Runner' })

@@ -4,6 +4,7 @@
 
 import { execFileSync } from 'node:child_process'
 
+import { terminalRows } from './frame-steps.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
 /// New shell and agent terminals, and restarting one that exited and the
@@ -41,7 +42,7 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
     }
   }
   async function openNew(type, model) {
-    await page.click('#show-terminals')
+    await terminalRows(page).first().click()
     const had = new Set(listed().flatMap(tree => tree.terminals.map(t => t.id)))
     await chooseCheckout()
     await work.getByLabel('Terminal Type').selectOption(type)
@@ -108,8 +109,8 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
       seat = listed().flatMap(tree => tree.terminals).find(t => t.role === 'orchestrator')
       return seat
     })
-    await page.click('#show-terminals')
-    await page.locator(`#terminal-list a[data-terminal="${seat.id}"]`).click()
+    // The orchestrator's row in Agents opens the pane; its terminal opens on the page as any other's (ov-1778).
+    await page.locator(`.g-sidebar .g-agent[data-terminal="${seat.id}"]`).click()
     await state('Running')
     const raw = page.locator('#view-terminal')
     await raw.click()

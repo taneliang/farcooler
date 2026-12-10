@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 import { harnessHtml, styles } from '../../scripts/styles.mjs'
-import { needsCount } from './frame-steps.mjs'
+import { needsCount, runCommand } from './frame-steps.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
 const origin = 'https://board.test'
@@ -113,7 +113,7 @@ async function layoutPage(width, openSplit = true) {
   await tab.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   await tab.locator('#board-title').waitFor({ state: 'attached' })
   if (openSplit) {
-    await tab.locator('#show-orchestrator').click()
+    await runCommand(tab, 'Orchestrator')
     await tab.getByRole('region', { name: 'Orchestrator', exact: true }).waitFor()
   }
   return tab

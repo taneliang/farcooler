@@ -154,6 +154,11 @@ const panes = new PaneSet<WebRunner>(id => {
   return pane
 })
 harnessShell({ runner: runnerNamed('Production macOS runner for Continuous Delivery and release verification', runner) })
+// work-screen still draws the terminal links, the lost terminals' rows and the workspace link that the frame's
+// Agents list, its lost-terminals sheet and its switcher stand for (ov-1778). The app shows none of them; this
+// harness puts them on the page, as they were, to drive work-screen's own controls.
+document.getElementById('live-terminals')!.after(document.getElementById('lost-terminals')!)
+document.getElementById('work')!.prepend(document.getElementById('workspace-link')!, document.getElementById('terminal-list')!)
 document.getElementById('status')!.hidden = true
 document.getElementById('work')!.hidden = false
 const screen = mountWork({

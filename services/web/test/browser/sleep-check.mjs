@@ -69,6 +69,7 @@ import { pathToFileURL } from 'node:url'
 import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
+import { runCommand, terminalRows } from './frame-steps.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
 import { enroll, launch, passkeyParts, removeScratch, router, SCREEN_WITHIN_MS, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
@@ -160,13 +161,15 @@ async function connected(s, first) {
   if (first) await enroll(page, { sshd, rtc, me })
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('.page[data-screen="work"] .terminal-choice', { timeout: SCREEN_WITHIN_MS })
+  // The landing is the Board (ov-1778): a terminal is opened from the Agents list.
+  await page.waitForSelector('.g-sidebar .g-agent', { timeout: SCREEN_WITHIN_MS })
+  await terminalRows(page).first().click()
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   if (!split) return
   if (first) {
-    await page.click('#show-commands')
+    await runCommand(page, 'Commands')
     await page.locator('#workspace-commands').getByRole('button', { name: /^Split Pane/ }).click()
-    await page.locator('.terminal-choice').nth(1).click()
+    await terminalRows(page).nth(1).click()
   }
   await page.waitForSelector(SIDE_LIVE, { timeout: 15_000 })
   if ((await state(page)).touches !== 1) {

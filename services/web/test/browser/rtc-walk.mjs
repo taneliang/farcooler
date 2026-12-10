@@ -63,7 +63,7 @@ import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
 
-import { pickSpace } from './frame-steps.mjs'
+import { openTerminal, pickSpace, runCommand, terminalRows } from './frame-steps.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
 import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
@@ -203,7 +203,7 @@ const pathSays = (page, want) => waitFor(`the runner line to say "${want}"`, asy
 /// its reply and delivers a message.
 async function terminalAndChat(page, tag) {
   await pickSpace(page, /Main · /)
-  await page.locator('.terminal-choice').first().click()
+  await terminalRows(page).first().click()
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   await page.locator(`${LIVE} .xterm`).click()
   await page.keyboard.type(`term-${tag}`)
@@ -212,7 +212,7 @@ async function terminalAndChat(page, tag) {
     throw new Error(`${error.message} (${where} ${JSON.stringify(sshd.typed().slice(-40))})`)
   })
   await pickSpace(page, /Billing · /)
-  await page.locator('.terminal-choice', { hasText: 'billing agent' }).click()
+  await openTerminal(page, 'billing agent')
   await page.waitForSelector(`${CHAT} .bubble`, { timeout: 30_000 })
   await page.fill(`${CHAT} .chat-input`, `chat-${tag}`)
   await page.press(`${CHAT} .chat-input`, 'Enter')
@@ -236,6 +236,9 @@ async function layout(s, name, text) {
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: width < 700 ? 640 : 800 })
     await sleepMs(300)
+    // The runner line is in the runner's sheet, opened from the sidebar's runner or the palette (ov-1778).
+    await runCommand(page, 'Runner')
+    await page.locator('#runner-sheet[open]').waitFor()
     const box = await page.locator('#runner-health').evaluate(el => {
       const r = el.getBoundingClientRect()
       return { left: r.left, right: r.right, height: r.height, cut: el.scrollWidth - el.clientWidth, page: document.documentElement.scrollWidth - innerWidth }
@@ -244,6 +247,8 @@ async function layout(s, name, text) {
     assert(box.height > 0 && box.left >= 0 && box.right <= width, `at ${width} the runner line is off the screen: ${JSON.stringify(box)}`)
     assert(box.cut <= 0 && box.page <= 0, `at ${width} the runner line or the page overflows: ${JSON.stringify(box)}`)
     if (shots) await shoot(s, join(shots, `${name}-${width}.png`))
+    await page.keyboard.press('Escape')
+    await page.locator('#runner-sheet[open]').waitFor({ state: 'detached' })
   }
   await page.setViewportSize({ width: 1280, height: 800 })
 }

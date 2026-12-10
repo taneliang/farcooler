@@ -60,6 +60,8 @@ export interface ShellProps {
   onLost?(): void
   /// The runner in the sidebar foot: its health, switching runner, adding one, Devices (ov-1751 §5).
   onRunner?(): void
+  /// The orchestrator was asked for (its row in Agents): the pane should hold it.
+  onOrchestrator?(): void
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
@@ -129,13 +131,14 @@ export function Shell(props: ShellProps): ReactNode {
   }, [route])
   const openAgent = useCallback((agent: Entity<'agent'>): void => {
     if (agent.orchestrator) {
+      props.onOrchestrator?.()
       if (phone) go('home')
       else if (mode === 'collapsed') actions.setSheet(true)
       askComposer(n => n + 1)
     } else if (agent.ticket) {
       nav.go({ ...parseRoute(new URL(nav.read()), 'board'), ticket: agent.ticket })
     } else props.onShell?.(agent.terminal)
-  }, [phone, mode, go, nav, actions, props.onShell])
+  }, [phone, mode, go, nav, actions, props.onShell, props.onOrchestrator])
 
   /// ⌘\\: at 1280 px and up fold the sidebar or unfold it; below, open the
   /// full one over the page, or close it.

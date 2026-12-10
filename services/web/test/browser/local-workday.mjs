@@ -44,7 +44,7 @@ import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
 import { WebSocket } from 'ws'
 
-import { showPlan } from './frame-steps.mjs'
+import { runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 
 const args = process.argv.slice(2)
@@ -208,7 +208,7 @@ const watch = page => page.on('pageerror', e => failures.push(`page error: ${e.s
 
 async function opened(page) {
   await page.locator('#work:not([hidden])').waitFor(wait)
-  await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+  await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
 }
 
 async function until(what, ready) {
@@ -262,7 +262,7 @@ async function workday() {
 
   await page.goto(bridge.url)
   await opened(page)
-  await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor(wait)
+  await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
   assert(!page.url().includes('launch='), 'the launch token left the address')
   assert(await page.locator('#add-runner').count() === 0, 'a local page offers no Add Runner')
   assert(await page.locator('#show-account').isHidden(), 'a local page has no account')
@@ -297,7 +297,7 @@ async function workday() {
 
   const work = page.getByRole('dialog', { name: 'New Terminal' })
   async function chooseCheckout() {
-    await page.locator('#show-start-work').click()
+    await runCommand(page, 'New Terminal')
     await work.getByLabel('Repository').selectOption({ label: 'workday' })
     const worktree = work.getByLabel('Worktree', { exact: true })
     const checkout = await worktree.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value')
@@ -313,17 +313,20 @@ async function workday() {
 
   writeFileSync(core.inventoryUnavailable, '')
   try {
-    await page.locator('#runtime-health').filter({ hasText: /^Runner degraded\. Check tmux on this runner\.$/ }).waitFor(wait)
-    await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+    await page.locator('#runtime-health').filter({ hasText: /^Runner degraded\. Check tmux on this runner\.$/ }).waitFor({ ...wait, state: 'attached' })
+    await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
   } finally {
     unlinkSync(core.inventoryUnavailable)
   }
-  await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor(wait)
+  await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
   console.log('local: runner health showed tmux degradation and recovery on the same connection')
 
-  const sidebar = page.locator('#terminal-list')
+  // A lost terminal is offered once, under Agents, and its sheet lists it (ov-1778).
+  await page.locator('[data-stop="lost"]').click()
+  const sidebar = page.locator('#lost-sheet')
   await sidebar.getByRole('link', { name: 'Lost workday agent', exact: true }).click()
   await page.locator('#terminal-state').filter({ hasText: /^Lost$/ }).waitFor(wait)
+  await page.locator('[data-stop="lost"]').click()
   await sidebar.getByRole('button', { name: 'Recover Lost workday agent', exact: true }).click()
   await page.locator('#terminal-state').filter({ hasText: /^Running$/ }).waitFor(wait)
   await page.locator('#terminal-name').filter({ hasText: /^Lost workday agent$/ }).waitFor(wait)
@@ -390,7 +393,7 @@ async function workday() {
     // Killed, so its run never ends: the next run must end it.
     await bridge.stop('SIGKILL')
     // No retry can bring this run back (ov-1653): the page stops trying at once.
-    await page.locator('#runner-health').filter({ hasText: /^Unavailable$/ }).waitFor(wait)
+    await page.locator('#runner-health').filter({ hasText: /^Unavailable$/ }).waitFor({ ...wait, state: 'attached' })
     await page.locator(LIVE).waitFor({ state: 'detached', ...wait })
 
     const squatter = await squat(oldPort)
@@ -430,13 +433,12 @@ async function workday() {
     await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
   })
 
-  await page.locator('#bar-count').filter({ hasText: /need(s)? your attention/ }).waitFor(wait)
-  await page.locator('#bar-count').click()
+  await showNeeds(page)
   const decision = page.locator('#needs .need').filter({ hasText: 'Run the deployment checks?' })
   await decision.getByRole('button', { name: 'Run checks', exact: true }).click()
   await decision.waitFor({ state: 'detached', ...wait })
 
-  await page.click('#show-terminals')
+  await terminalRows(page).first().click()
   await chooseCheckout()
   await work.getByRole('button', { name: 'Review Changes' }).click()
   const changes = page.getByRole('dialog', { name: 'Review Changes' })
@@ -513,7 +515,7 @@ async function daemonRestart() {
   const from = received.length
   run('daemon', 'stop')
   await page.waitForFunction(() => globalThis.__healthSeen.some(word => !/^Connected/.test(word)), null, wait)
-  await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor(wait)
+  await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
   const seen = await page.evaluate(() => globalThis.__healthSeen)
   assert(!seen.includes('Disconnected') && !seen.includes('Unavailable'), `the page asked for Reconnect after the core restarted: ${seen.join(' → ')}`)
   await page.waitForSelector(LIVE, wait)

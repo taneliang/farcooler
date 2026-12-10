@@ -71,8 +71,20 @@ async function test(name, run, { query = '', width = 1280, sharedWriter = false 
   }
 }
 
+/// Run a command from the frame's palette (⌘K), with focus out of the terminal.
+const palette = async (page, name) => {
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.keyboard.press('Control+k')
+  // The palette's own dialog: the command may open another.
+  const dialog = page.getByRole('dialog').filter({ has: page.locator('.ui-palette-input') })
+  await dialog.waitFor()
+  await page.keyboard.type(name)
+  await dialog.getByRole('option', { name: new RegExp(`^${name}`) }).first().click()
+  await page.locator('.ui-palette-input').waitFor({ state: 'detached' })
+}
+// New Terminal is the palette's (ov-1778): a terminal's page has no old page head.
 const work = async page => {
-  await page.getByRole('button', { name: 'New Terminal', exact: true }).click()
+  await palette(page, 'New Terminal')
   return page.getByRole('dialog', { name: 'New Terminal' })
 }
 const rpc = async (page, action) => page.evaluate(a => window.calls.filter(c => c.action === a).at(-1), action)
@@ -204,7 +216,7 @@ try {
       const reason = 'This browser has read-only access to the runner. A device with control access can open the terminal and make changes.'
       await page.locator('#terminal-list a[data-terminal=seat]').click()
       await disabledBecause(page, page.getByRole('button', { name: 'Restart Orchestrator', exact: true }), reason)
-      assert.deepEqual(await filledButtons(page), ['#show-start-work New Terminal'])
+      assert.deepEqual(await filledButtons(page), [])
       assert.equal(await page.getByRole('button', { name: 'Recover orchestrator', exact: true }).isDisabled(), true)
       if (out) await page.screenshot({ path: join(out, `restart-read-only-${width}.png`) })
       const dialog = await work(page)
@@ -224,7 +236,7 @@ try {
         'Only this workspace’s lead or the runner’s owner can restart its orchestrator.')
       if (out) await page.screenshot({ path: join(out, `restart-not-lead-${width}.png`) })
       // The command palette doesn't offer what the button won't do.
-      await page.locator('#show-commands').click()
+      await palette(page, 'Commands')
       assert.equal(await page.locator('#workspace-commands').getByRole('button', { name: /Restart Orchestrator/ }).count(), 0)
     }, { width, query: '?sidebar&member' })
 
@@ -232,7 +244,7 @@ try {
       await page.locator('#terminal-list a[data-terminal=seat]').click()
       await page.getByText('Writer', { exact: true }).filter({ visible: true }).waitFor()
       await page.getByRole('button', { name: 'Restart Orchestrator', exact: true }).waitFor()
-      assert.deepEqual(await filledButtons(page), ['#show-start-work New Terminal'])
+      assert.deepEqual(await filledButtons(page), [])
       // Nothing is wrong, so the strip matches the terminal's header: not the
       // warning's color, and not the dark terminal behind it.
       const surface = id => page.locator(id).evaluate(el => getComputedStyle(el).backgroundColor)

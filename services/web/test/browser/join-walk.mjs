@@ -24,7 +24,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { spaceOptions } from './frame-steps.mjs'
+import { runCommand, spaceOptions } from './frame-steps.mjs'
 
 const hex = () => randomBytes(32).toString('hex')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
@@ -202,8 +202,8 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   async function open(page, label, capture) {
     await statusSays(page, `Connect to ${label}`)
     await page.click('#status-action')
-    await page.waitForSelector('.page[data-screen="work"] .terminal-choice', wait)
-    await page.locator('#runner-health').filter({ hasText: /^Connected directly$/ }).waitFor(wait)
+    await page.waitForSelector('.g-sidebar .g-agent', wait)
+    await page.locator('#runner-health').filter({ hasText: /^Connected directly$/ }).waitFor({ ...wait, state: 'attached' })
     await page.waitForFunction(() => document.querySelector('.g-shell')?.dataset.workspace, null, wait)
     if (capture) await shot(page, capture)
   }
@@ -253,7 +253,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   await shot(b, 'approve-new-device')
   const bPasskey = (await b.textContent('#offer-fingerprint')).split(': ')[1]
 
-  await a.click('#show-devices')
+  await runCommand(a, 'Devices')
   const sheet = a.locator('#devices')
   await sheet.locator('#devices-list li').first().waitFor(wait)
   await fits(a, 'Devices')
@@ -291,7 +291,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
 
   // 4. Removed, it loses access at once.
   await sheet.locator('#devices-close').click()
-  await a.click('#show-devices')
+  await runCommand(a, 'Devices')
   await sheet.locator('#devices-list li').nth(1).waitFor(wait)
   await sheet.getByRole('button', { name: /^Remove / }).click()
   await fits(a, 'Remove')
@@ -299,7 +299,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   const asked = Date.now()
   await sheet.getByRole('button', { name: /^Confirm Remove / }).click()
   await sheet.locator('#device-result').filter({ hasText: 'can no longer open studio' }).waitFor(wait)
-  await b.locator('#runner-health').filter({ hasNotText: /^Connected/ }).waitFor({ timeout: 15_000 })
+  await b.locator('#runner-health').filter({ hasNotText: /^Connected/ }).waitFor({ timeout: 15_000, state: 'attached' })
   console.log(`join: the removed browser lost its connection ${Date.now() - asked} ms after Confirm Remove`)
   await shot(a, 'removed')
   assert(lines().length === 1, 'the removed browser’s line is gone')

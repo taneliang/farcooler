@@ -103,3 +103,30 @@ export async function waitForNeedsCount(page, n, timeout = 30_000) {
 
 /// The Needs you link, for a check of where focus went.
 export const needsLink = page => link(page, 'Needs you')
+
+// ov-1778: the old Terminals list, footer and nav row are gone. A terminal is opened from the Agents list (an agent
+// with no ticket, or a plain shell; the orchestrator's row opens the pane), and the footer's tools are the palette's.
+
+/// The Agents list's rows that open a terminal on the page, in the sidebar's order.
+export const terminalRows = page => page.locator('.g-sidebar .g-agent:not([data-kind="orchestrator"])')
+
+/// Every row's words, the orchestrator's too.
+export const agentTitles = page => page.$$eval('.g-sidebar .g-agent', rows => rows.map(row => row.textContent.trim()))
+
+/// Open the terminal with these words from the Agents list.
+export const openTerminal = (page, name) => terminalRows(page).filter({ hasText: name }).first().click()
+
+/// The words of the terminal the page shows, as the Agents list lights it.
+export const shownTerminal = page => page.evaluate(() => document.querySelector('.g-sidebar .g-agent[aria-current="page"]')?.textContent.trim() ?? null)
+
+/// Run one of the palette's commands (⌘K) by its words, with focus out of any terminal or field.
+export async function runCommand(page, name) {
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.keyboard.press(`${mod}+k`)
+  // The palette's own dialog: the command may open another.
+  const dialog = page.getByRole('dialog').filter({ has: page.locator('.ui-palette-input') })
+  await dialog.waitFor()
+  await page.keyboard.type(name)
+  await dialog.getByRole('option', { name: new RegExp(`^${name}`) }).first().click()
+  await page.locator('.ui-palette-input').waitFor({ state: 'detached' })
+}

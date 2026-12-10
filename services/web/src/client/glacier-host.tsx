@@ -110,7 +110,7 @@ function openSheet(id: string): void {
 /// A palette command of the app's own (`legacyTools`).
 function runTool(store: ShellStore, id: string): void {
   if (id === 'start') store.handlers.startWork()
-  else if (id === 'workflow' || id === 'engine' || id === 'commands') store.handlers.tool(id)
+  else if (id === 'orchestrator' || id === 'workflow' || id === 'engine' || id === 'commands') store.handlers.tool(id)
   else if (id === 'runner') openSheet('runner-sheet')
   else if (id === 'add-runner') store.handlers.addRunner()
   else if (id === 'devices') store.handlers.devices()
@@ -161,6 +161,8 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     onRunner: () => openSheet('runner-sheet'),
     onLost: () => openSheet('lost-sheet'),
     onTool: id => runTool(store, id),
+    // The Agents list's orchestrator puts it back in the pane when nothing is there (a split closed).
+    onOrchestrator: () => { if (!store.read().split) store.handlers.tool('orchestrator') },
     onShell: terminal => store.handlers.openTerminal(terminal),
   })
   let spoken = false
