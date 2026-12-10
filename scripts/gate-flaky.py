@@ -17,6 +17,11 @@ into its own log directory), the same rows are appended there too. The wrapper n
 gates: a gate that edits a tracked file fails the landing (ov-1295). A test that fails its rerun is printed as FAILED AGAIN and the exit
 code is the original one, exactly as it was before this wrapper existed. A run that failed without naming a
 failed test (a build error, a crash, a leak check) is never forgiven.
+
+Under scripts/test-leak-check.py (ov-1779) each rerun runs with FC_LEAK_RERUN set, so its runner records the
+rerun's own temp folder apart from the killed run's, and each FLAKY row is appended to the file FC_LEAK_FLAKY
+names as `<binary id>\t<test>\t<first result>`. The leak check then excuses what a test killed by timeout left
+in its own folder: a killed process never runs its cleanup, and its passing rerun showed the test itself tidy.
 """
 import datetime as dt
 import os
@@ -101,13 +106,17 @@ def run_extracted(command, say=print, log=None):
     for binary, test, first, kind in bad:
         rerun = tail + ["-E", f"binary_id({exact(binary)}) & test({exact(test)})", "--test-threads", "1"]
         started = time.monotonic()
-        code = subprocess.call(rerun)
+        code = subprocess.call(rerun, env={**os.environ, "FC_LEAK_RERUN": "1"})
         secs = time.monotonic() - started
         (flaky if code == 0 else still).append((binary, test, first, secs, kind))
     for binary, test, first, secs, kind in flaky:
         say(f"FLAKY: {binary} {test}: first {first:.1f}s ({kind}), rerun {secs:.1f}s (passed)")
     for binary, test, first, secs, kind in still:
         say(f"FAILED AGAIN: {binary} {test}: first {first:.1f}s ({kind}), rerun {secs:.1f}s (failed)")
+    handoff = os.environ.get("FC_LEAK_FLAKY")
+    if flaky and handoff:
+        with open(handoff, "a") as f:
+            f.writelines(f"{binary}\t{test}\t{kind}\n" for binary, test, _first, _secs, kind in flaky)
     if flaky and log:
         record(flaky, log)
         say(f"gate-flaky: {len(flaky)} flaky test(s) appended to {log}")

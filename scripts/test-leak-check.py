@@ -22,8 +22,14 @@ time, so nothing in a run noticed. This notices.
                one binary is one process, so the report names the binary. A
                runner the caller set is left alone, and then nothing is named.
 
-It only reports. It never deletes anything, and it never looks at a file that
-was there before the run.
+It only reports, and it never looks at a file that was there before the run.
+One exception (ov-1779): a test that the gate's scripts/gate-flaky.py marks
+FLAKY after the run killed it for its timeout, and that then passed alone,
+could not clean up: a killed process runs no cleanup. What it left in its own
+folder is listed and removed, and does not fail the run. gate-flaky names those
+tests in the file FC_LEAK_FLAKY points to, and its reruns carry FC_LEAK_RERUN,
+which the runner records, so a leftover of the rerun itself still fails. So does
+one of any test that passed on its first run, or failed without being killed.
 
 It also fails a run that leaves an entry in the machine's heavy-job lock
 (`/tmp/lane-gate.lock*`, ov-1736): a new ticket or light slot that names a
@@ -103,6 +109,7 @@ while [ -e "$FC_LEAK_BASE/$name" ]; do name=${name}_; done
 if mkdir "$FC_LEAK_BASE/$name" 2>/dev/null; then
   if [ -n "${NEXTEST_TEST_NAME:-}" ]; then
     who="test ${NEXTEST_BINARY_ID:-} $NEXTEST_TEST_NAME"
+    if [ -n "${FC_LEAK_RERUN:-}" ]; then who="$who (gate rerun)"; fi
   else
     who="`printf '%s' "$*" | tr '\t\n' '  ' | cut -c1-300`"
     who="\`$who\`"
@@ -148,6 +155,39 @@ def left_in(base, owners=None):
 def tool_scratch(base, owners=None):
     """The names under `base` that `NOISE` lets pass."""
     return [e[0] for e in listing(base, owners) if NOISE.search(e[0])]
+
+
+def killed_then_passed(flaky):
+    """The runner's `who` for each test gate-flaky marked FLAKY after a timeout killed it (ov-1779).
+
+    Its rerun's folder is recorded with "(gate rerun)" after the name, so it is never among these."""
+    try:
+        with open(flaky, encoding="utf-8", errors="replace") as f:
+            rows = [line.rstrip("\n").split("\t") for line in f]
+    except OSError:
+        return set()
+    return {f"test {row[0]} {row[1]}" for row in rows if len(row) == 3 and row[2] == "timed out"}
+
+
+def excuse(temp, flaky, attributing):
+    """`temp` without what tests killed by timeout, then passed alone, left in their own folders.
+
+    Those are listed and removed."""
+    forgiven = killed_then_passed(flaky)
+    excused = [e for e in temp if e[2] is not None and e[2] in forgiven]
+    if not excused:
+        return temp
+    print(f"test-leak-check: note: removed {len(excused)} entries left by tests marked FLAKY, which a timeout "
+          "killed before they could clean up and whose rerun alone passed; these do not fail the run:", file=sys.stderr)
+    for entry in excused:
+        for line in describe(entry, attributing):
+            print(f"  {line}", file=sys.stderr)
+        if os.path.isdir(entry[1]) and not os.path.islink(entry[1]):
+            shutil.rmtree(entry[1], ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                os.unlink(entry[1])
+    return [e for e in temp if e not in excused]
 
 
 def holds(path, limit=12):
@@ -401,6 +441,8 @@ def run(command, grace=GRACE_SECONDS, lock=None):
     # splits the variable at spaces, so the path must have none.
     meta = tempfile.mkdtemp(prefix="fcl-meta-", dir=root)
     owners = None
+    flaky = os.path.join(meta, "flaky")
+    env["FC_LEAK_FLAKY"] = flaky
     try:
         variable = runner_variable()
         # An outer run's runner is replaced, so this run's tests land in this run's folder.
@@ -414,7 +456,7 @@ def run(command, grace=GRACE_SECONDS, lock=None):
         # CI nests the tmux checker here. Its lifetime pipe alone cannot
         # notice this outer wrapper dying while that checker is still alive.
         rc = process_guard.run(command, env=env, check_leaks=True).returncode
-        temp = leaks(base, grace, owners)
+        temp = excuse(leaks(base, grace, owners), flaky, bool(own_folders(owners)))
         # After the grace, which gives an ending process time to give its place up; before `base` goes.
         entries = [(path, text) for path in sorted(lock_entries(lock) - held_before)
                    if (text := entry_of_run(path, base)) is not None]
@@ -432,8 +474,8 @@ def run(command, grace=GRACE_SECONDS, lock=None):
             if rc == 0 and not entries:
                 # Last, so it is what a reader of a failed step sees: a FLAKY line above reads as the cause (ov-1517).
                 print(
-                    "test-leak-check: FAILED on leftovers alone: the command passed (exit 0). If a test above is "
-                    "marked FLAKY, its rerun passed and it did not fail this run.",
+                    "test-leak-check: FAILED on leftovers alone: the command passed (exit 0). A test marked FLAKY "
+                    "above did not fail this run, and what a timeout's kill left of one was removed, not counted.",
                     file=sys.stderr,
                 )
             return rc or 1
@@ -442,6 +484,39 @@ def run(command, grace=GRACE_SECONDS, lock=None):
     finally:
         shutil.rmtree(base, ignore_errors=True)
         shutil.rmtree(meta, ignore_errors=True)
+
+
+# A stand-in for `cargo nextest run` under scripts/gate-flaky.py (ov-1779). Every test starts through the
+# leak check's runner, as nextest's do. The main run starts mod::slow, which makes `.tmp8cpnyu` and hangs;
+# it is killed, as nextest kills a test at its timeout, and the JUnit report says so. gate-flaky's rerun
+# (`-E`) passes, tidy unless RERUN_LEAKS. ALSO_LEAKY adds a test that passes and leaves a file; KIND=failed
+# reports mod::slow as failed instead of timed out.
+FAKE_GATE_CARGO = r"""#!/usr/bin/env python3
+import os, subprocess, sys, time
+runner = os.environ.get("RUNNER_VARIABLE", "").split()
+def test(name, body):
+    env = dict(os.environ, NEXTEST_BINARY_ID="crate::bin", NEXTEST_TEST_NAME=name)
+    return subprocess.Popen(runner + [sys.executable, "-c", body], env=env)
+if "-E" in sys.argv:
+    body = ("import os; open(os.path.join(os.environ['TMPDIR'], 'rerun-left'), 'w').close()" if os.environ.get("RERUN_LEAKS")
+            else "import os, tempfile; os.rmdir(tempfile.mkdtemp(prefix='.tmp'))")
+    sys.exit(test("mod::slow", body).wait())
+slow = test("mod::slow", "import os, time; d = os.path.join(os.environ['TMPDIR'], '.tmp8cpnyu'); "
+            "os.mkdir(d + '.part'); open(d + '.part/held', 'w').close(); os.rename(d + '.part', d); time.sleep(120)")
+made = os.path.join(os.environ["FC_LEAK_BASE"], str(slow.pid), ".tmp8cpnyu")
+deadline = time.time() + 30
+while not os.path.isdir(made) and time.time() < deadline:
+    time.sleep(0.02)
+slow.kill()
+slow.wait()
+if os.environ.get("ALSO_LEAKY"):
+    test("mod::leaky", "import os; open(os.path.join(os.environ['TMPDIR'], '.tmpKeep1'), 'w').close()").wait()
+kind = "test failure" if os.environ.get("KIND") == "failed" else "test timeout"
+with open(os.environ["GATE_JUNIT"], "w") as f:
+    f.write('<testsuites><testsuite name="crate::bin"><testcase name="mod::slow" time="61.7">'
+            f'<failure type="{kind}"/></testcase><testcase name="mod::leaky" time="0.1"/></testsuite></testsuites>')
+sys.exit(100)
+"""
 
 
 def self_test():
@@ -505,6 +580,45 @@ def self_test():
         text = said.getvalue()
         if (rc != 0) != bool(want_rc) or any(w not in text for w in wanted) or any(w in text for w in unwanted):
             failures.append(f"{what}: exit {rc}, said {text!r}")
+    # The landing gate's own sequence (ov-1779), through the real scripts/gate-flaky.py: a test makes a
+    # folder, the run kills it at its timeout, and it passes its rerun alone. What the killed run left is
+    # removed and listed, not a failure; a leftover of a test that passed first time, of the rerun itself,
+    # or of a flaky test that failed without being killed, still fails.
+    fake = os.path.join(scratch, "fake-cargo")
+    os.makedirs(fake)
+    with open(os.path.join(fake, "cargo"), "w") as f:
+        f.write(FAKE_GATE_CARGO.replace("RUNNER_VARIABLE", runner_variable()))
+    os.chmod(os.path.join(fake, "cargo"), 0o755)
+    flaky_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate-flaky.py")
+    saved = {k: os.environ.pop(k, None) for k in ("GATE_FLAKY_LOG", "GATE_DISK_REPO", "PATH", "KIND", "ALSO_LEAKY", "RERUN_LEAKS")}
+    try:
+        for what, extra, want_rc, wanted, unwanted in (
+            ("a test killed by its timeout that passed alone", {}, 0,
+             ["removed 1 entries left by tests marked FLAKY", ".tmp8cpnyu  made by test crate::bin mod::slow", "holds: held"],
+             ["FAILED", "the run left"]),
+            ("that, and a test that passed first time and leaked", {"ALSO_LEAKY": "1"}, 1,
+             ["removed 1 entries", ".tmp8cpnyu  made by test crate::bin mod::slow",
+              "the run left 1 temp entries", ".tmpKeep1  made by test crate::bin mod::leaky", "FAILED on leftovers alone"],
+             []),
+            ("a killed test whose rerun leaks too", {"RERUN_LEAKS": "1"}, 1,
+             ["removed 1 entries", "the run left 1 temp entries", "made by test crate::bin mod::slow (gate rerun)"], []),
+            ("a flaky test that failed without being killed", {"KIND": "failed"}, 1,
+             ["the run left 1 temp entries", ".tmp8cpnyu  made by test crate::bin mod::slow"], ["removed 1 entries"]),
+        ):
+            os.environ.update(extra, PATH=f"{fake}{os.pathsep}{saved['PATH'] or ''}")
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
+                rc = run([sys.executable, flaky_script, "run", "--", "cargo", "nextest", "run", "--profile", "gate"], grace=0.5)
+            for k in extra:
+                del os.environ[k]
+            text = said.getvalue()
+            if rc != want_rc or any(w not in text for w in wanted) or any(w in text for w in unwanted):
+                failures.append(f"{what}: exit {rc} (wanted {want_rc}), said {text!r}")
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
     # The system reuses process ids, so a test can find its folder's name taken.
     # Its TMPDIR must still hold only what the daemon takes in a stand-in path
     # (`stand_in_program`): letters, digits and `/._-`. `exec` keeps the id.
