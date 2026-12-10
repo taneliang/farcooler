@@ -178,9 +178,11 @@ const words: ShellWords = {
   search: 'Search', agents: 'Agents', settings: 'Settings', keyboard: 'Keyboard map',
   orchestrator: 'Orchestrator', foldPane: 'Fold the pane', openPane: 'Open the pane', dockPane: 'Dock the pane', closePane: 'Close the pane',
   hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace', back: 'Back', tabBar: 'Sections',
-  palette: { go: 'Go to', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator' },
+  palette: { go: 'Go to', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator', tools: 'Workspace' },
   help: { title: 'Keyboard map', close: 'Done' },
   keys: { palette: 'Palette', composer: 'Composer', pane: 'Pane', sidebar: 'Sidebar', workspace: 'Workspace', back: 'Back', settings: 'Settings', help: 'Help', region: 'Region', go: 'Go' },
+  runner: 'Runner',
+  lost: n => `${n} lost terminals`,
   count: n => `${n} need you`,
 }
 

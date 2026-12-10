@@ -27,8 +27,10 @@ pub fn words() -> Value {
         "back": "Back", "tabBar": "Sections",
         "palette": {
             "go": "Go to", "agents": "Agents", "workspaces": "Workspaces", "window": "Window",
-            "openWorkspace": "Open", "focusComposer": "Message the orchestrator",
+            "openWorkspace": "Open", "focusComposer": "Message the orchestrator", "tools": "Workspace",
         },
+        "runner": "Runner",
+        "lost": "{n} lost terminals",
         "help": { "title": "Keyboard map", "close": "Done" },
         "keys": {
             "palette": "Search and run a command", "composer": "The orchestrator's composer, and back",
@@ -59,6 +61,12 @@ fn entity(mut value: Value) -> Value {
 /// The Agents list. `request`: `{workspace, terminals: [work_view::Terminal],
 /// needs: needs_you.list}`. Terminals of another workspace are left out; a
 /// plain shell with no workspace is every workspace's.
+///
+/// Only live terminals are agents (ov-1778): one that exited, failed or was
+/// lost is not working on anything, so it is not listed (the old Terminals
+/// page offered lost ones Recover; the frame offers them once, apart). A
+/// workspace has one orchestrator: the first live one listed is it, and any
+/// other terminal flagged as an orchestrator is a leftover, not an agent.
 pub fn agents(request: &Value) -> Value {
     let workspace = request["workspace"].as_str();
     let empty = Vec::new();
@@ -69,17 +77,17 @@ pub fn agents(request: &Value) -> Value {
         items.iter().find(|i| i["terminal"]["id"].as_str() == Some(terminal)).and_then(|i| i["task"]["key"].as_str())
     };
     let mut rows = Vec::new();
+    let mut seated = false;
     for (place, terminal) in terminals.iter().enumerate() {
         let id = terminal["id"].as_str().unwrap_or_default();
         let here = terminal["workspace"].as_str();
         if id.is_empty() || (here.is_some() && workspace.is_some() && here != workspace) { continue }
-        let orchestrator = terminal["orchestrator"].as_bool().unwrap_or(false);
-        let agent = terminal["agent"].as_bool().unwrap_or(false);
         let state = terminal["state"].as_str().unwrap_or("unknown");
-        let failed = matches!(state, "error" | "lost");
-        let glyph = if asking(id) { "ask" } else if failed { "fail" } else {
-            match state { "running" | "starting" => "run", "exited" => "done", _ => "todo" }
-        };
+        if !matches!(state, "running" | "starting") { continue }
+        let orchestrator = terminal["orchestrator"].as_bool().unwrap_or(false);
+        if orchestrator && std::mem::replace(&mut seated, true) { continue }
+        let agent = terminal["agent"].as_bool().unwrap_or(false);
+        let glyph = if asking(id) { "ask" } else { "run" };
         let title = terminal["title"].as_str().unwrap_or_default();
         let (label, rank) = if orchestrator {
             ("Orchestrator", 0)
@@ -91,7 +99,7 @@ pub fn agents(request: &Value) -> Value {
         });
         if orchestrator {
             row["orchestrator"] = json!(true);
-            if glyph != "run" && glyph != "todo" { row["urgent"] = json!(true) }
+            if glyph != "run" { row["urgent"] = json!(true) }
         } else if !agent {
             row["shell"] = json!(true);
         }
@@ -152,19 +160,39 @@ mod tests {
         let mut rows = out["changes"]["agent"]["put"].as_array().unwrap().clone();
         rows.sort_by_key(|r| r["rank"].as_u64().unwrap());
         let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["o", "a", "x", "sh"]);
+        assert_eq!(ids, ["o", "a", "sh"]);
         assert_eq!(rows[0]["label"], "Orchestrator");
         assert_eq!(rows[1]["glyph"], "ask");
         assert_eq!(rows[1]["ticket"], "ov-1");
-        assert_eq!(rows[2]["glyph"], "fail");
-        assert_eq!(rows[3]["shell"], true);
+        assert_eq!(rows[2]["shell"], true);
+    }
+
+    /// ov-1778: the owner's runner listed ten "Orchestrator" rows and two old
+    /// tickets that had failed. One row per live agent, one orchestrator.
+    #[test]
+    fn lists_live_agents_once_and_one_orchestrator() {
+        let mut terminals = vec![terminal("old", "seat", true, true, "lost")];
+        terminals.extend((0..10).map(|i| terminal(&format!("o{i}"), "seat", true, true, "running")));
+        terminals.extend((0..15).map(|i| terminal(&format!("lost{i}"), "gone", true, false, "lost")));
+        terminals.push(terminal("e1", "ov-788", true, false, "error"));
+        terminals.push(terminal("e2", "ov-1021", true, false, "exited"));
+        terminals.push(terminal("b", "ov-1778", true, false, "running"));
+        terminals.push(terminal("s", "Shell · main", false, false, "starting"));
+        let out = agents(&json!({ "workspace": "w", "terminals": terminals }));
+        let rows = out["changes"]["agent"]["put"].as_array().unwrap();
+        let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["o0", "b", "s"]);
+        assert_eq!(rows.iter().filter(|r| r["orchestrator"] == true).count(), 1);
+        assert_eq!(rows[1]["label"], "ov-1778");
     }
 
     #[test]
     fn a_row_changes_its_version_only_when_it_changes() {
         let one = |state: &str| agents(&json!({ "workspace": "w", "terminals": [terminal("a", "A", true, false, state)] }))["changes"]["agent"]["put"][0]["v"].clone();
         assert_eq!(one("running"), one("running"));
-        assert_ne!(one("running"), one("exited"));
+        let asked = agents(&json!({ "workspace": "w", "terminals": [terminal("a", "A", true, false, "running")],
+            "needs": { "items": [{ "id": "n", "terminal": { "id": "a" } }] } }))["changes"]["agent"]["put"][0]["v"].clone();
+        assert_ne!(one("running"), asked);
     }
 
     #[test]

@@ -23,7 +23,7 @@ import { orchestratorUrgent } from '../select/agents'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import { paneMode, sidebarMode, viewportOf, type Viewport } from '../select/layout'
 import type { PaneMode } from '../store/store'
-import { commandRoute, paletteCommands, SCREEN_ORDER } from './commands'
+import { commandRoute, paletteCommands, SCREEN_ORDER, type Tool } from './commands'
 import { trafficPosition, type DesktopBridge } from './desktop'
 import { focusRegion, nextRegion, regionOf, regionsIn } from './focus'
 import { chord, contextOf, Keymap, type Do } from './keys'
@@ -49,6 +49,17 @@ export interface ShellProps {
   /// frame's (Terminals, Engine, Workflow, a card from Needs you or the Plan)
   /// is the page, not the orchestrator's Home.
   legacy?: boolean
+  /// The screen the old page on show stands for while the URL names no view (ov-1778): the sidebar lights it,
+  /// not the Board the route falls back to. Null, or left out, lights none (a terminal opened from Agents).
+  current?: Screen | null
+  /// What the app offers that has no screen of its own, for the palette (the old footer's tools).
+  tools?: readonly Tool[]
+  onTool?(id: string): void
+  /// The workspace's lost terminals: one line under Agents offers them, out of the way (ov-1778).
+  lost?: number
+  onLost?(): void
+  /// The runner in the sidebar foot: its health, switching runner, adding one, Devices (ov-1751 §5).
+  onRunner?(): void
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
@@ -83,14 +94,21 @@ export function Shell(props: ShellProps): ReactNode {
   // First run takes over the landing only (props.firstRun: the Terminals page with no orchestrator), read from the URL as it
   // moves: a terminal it names (a link, the Agents list) shows, and so does a screen it names with `view`, so the asks
   // waiting on it stay reachable with no orchestrator yet.
-  const firstRun = props.firstRun && !new URL(href).searchParams.has('view') && !new URL(href).searchParams.has('terminal')
+  // The landing is the Board (ov-1778), so `view=board` is still the landing; another screen, a ticket or a
+  // terminal is not.
+  const params = new URL(href).searchParams
+  const firstRun = props.firstRun && !params.has('terminal') && !params.has('ticket') && (params.get('view') ?? 'board') === 'board'
+
   const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, firstRun), [viewport, firstRun]))
   const sidebarOver = useSelector(state => state.ui.sidebarOver)
   const folded = useSelector(state => state.ui.sidebarFolded)
   const urgent = useSelector(orchestratorUrgent)
   const side = props.bare ? 'none' : sidebarMode(viewport, folded)
   // On a phone the pane is the home tab; on the others it takes over only at first run.
-  const legacy = !!props.legacy && !new URL(href).searchParams.has('view')
+  const legacy = !!props.legacy && !params.has('view')
+  // What the sidebar lights: the frame's screen, or while an old page shows, the screen it stands for (none for a terminal).
+  const lit: Screen | null = firstRun ? null : legacy ? props.current ?? null : screen
+  const terminal = legacy ? params.get('terminal') : null
   const paneHidden = props.bare || (mode === 'takeover' && phone && (screen !== 'home' || legacy) && !firstRun)
   const pageHidden = !props.bare && mode === 'takeover' && !paneHidden
 
@@ -229,6 +247,7 @@ export function Shell(props: ShellProps): ReactNode {
       words, mac,
       screens: phone ? ['home', ...SCREEN_ORDER] : SCREEN_ORDER,
       agents: [...store.read().server.agent.byId.values()].sort((a, b) => a.rank - b.rank),
+      tools: props.tools,
       workspaces: props.workspaces,
       workspace: props.workspace,
       paneDocked: mode === 'docked',
@@ -236,12 +255,13 @@ export function Shell(props: ShellProps): ReactNode {
       sidebar: side === 'full' || sidebarOver,
     })
     return palette === 'workspaces' ? all.filter(command => command.id.startsWith('w:')) : all
-  }, [words, mac, phone, store, props.workspaces, props.workspace, mode, nav, route.ticket, side, sidebarOver, palette])
+  }, [words, mac, phone, store, props.workspaces, props.workspace, props.tools, mode, nav, route.ticket, side, sidebarOver, palette])
   const runCommand = (id: string): void => {
     setPalette(null)
     const what = commandRoute(id)
     if (what.run === 'go') go(what.screen)
     else if (what.run === 'workspace') props.onWorkspace(what.id)
+    else if (what.run === 'tool') props.onTool?.(what.id)
     else if (what.run === 'agent') {
       const agent = store.read().server.agent.byId.get(what.id)
       if (agent) openAgent(agent)
@@ -251,9 +271,10 @@ export function Shell(props: ShellProps): ReactNode {
   const desktop = props.desktop ? props.desktop.platform : undefined
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
-      words={words} mode={over ? 'full' : side} route={route} screen={firstRun ? null : screen} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
-      runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'}
+      words={words} mode={over ? 'full' : side} route={route} screen={lit} terminal={terminal} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
+      runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'} lost={props.lost ?? 0}
       onGo={go} onSearch={() => setPalette('all')} onSwitch={() => setPalette('workspaces')} onSettings={props.onSettings}
+      onRunner={props.onRunner ?? props.onSettings} onLost={props.onLost}
       onToggle={toggleSidebar} onOpenAgent={openAgent}
     />
   )

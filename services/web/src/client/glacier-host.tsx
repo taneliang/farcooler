@@ -12,12 +12,20 @@
 ///
 /// The frame's own words come from the core (`glacierWords`), loaded with the
 /// wasm module; until then the frame has none to draw, and draws only the page.
+///
+/// Only Glacier's frame is drawn (ov-1778): the old app's footer, nav row and
+/// Terminals list are gone, and what they held is in the frame's places. The
+/// runner in the sidebar's foot opens its sheet (health, switch runner, Add
+/// Runner, Devices); Settings (⌘,) opens the account's (who, Account, Saved
+/// Copies, Web Push, Sign Out); one line under Agents opens the lost
+/// terminals; Workflow Runs, Commands and New Terminal are in the palette.
 
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
-import { mountGlacierShell, PushTransport, type MountedShell, type Route, type ShellWords } from './glacier/app'
+import { mountGlacierShell, PushTransport, type MountedShell, type Route, type Screen, type ShellWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
-import { LegacyPage, LegacyPane } from './shell/shell'
+import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
 import { URL_MOVED } from './url-moves'
 
@@ -37,7 +45,7 @@ export interface FrameDeps {
   store?: ShellStore
 }
 
-type Spoken = Omit<ShellWords, 'count'> & { count: string }
+type Spoken = Omit<ShellWords, 'count' | 'lost'> & { count: string; lost: string }
 
 /// No words yet: every label empty, so nothing is drawn that the core has not said.
 function silent(): ShellWords {
@@ -48,35 +56,65 @@ function silent(): ShellWords {
     screens: { home: '', needs: '', board: '', plan: '', landings: '' },
     search: '', agents: '', settings: '', keyboard: '', orchestrator: '', foldPane: '', openPane: '', dockPane: '', closePane: '',
     hideSidebar: '', showSidebar: '', switchWorkspace: '', back: '', tabBar: '',
-    palette: { go: '', agents: '', workspaces: '', window: '', openWorkspace: '', focusComposer: '' },
+    palette: { go: '', agents: '', workspaces: '', window: '', openWorkspace: '', focusComposer: '', tools: '' },
     help: { title: '', close: '' },
     keys: Object.fromEntries(keys.map(key => [key, none()])) as ShellWords['keys'],
+    runner: '',
+    lost: none,
     count: none,
   }
 }
 
 export function wordsFrom(json: string): ShellWords {
   const spoken = JSON.parse(json) as Spoken
-  return { ...spoken, count: n => spoken.count.replace('{n}', String(n)) }
+  const fill = (words: string) => (n: number) => words.replace('{n}', String(n))
+  return { ...spoken, count: fill(spoken.count), lost: fill(spoken.lost) }
 }
 
 /// What a legacy state says to the frame.
-function initFor(state: ShellState): { workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean; legacy: boolean; firstRun: boolean } {
+function initFor(state: ShellState): {
+  workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean
+  legacy: boolean; current: Screen | null; firstRun: boolean; lost: number; tools: ReturnType<typeof legacyTools>
+} {
   return {
     workspaces: state.spaces.map(space => ({ id: space.id, label: space.label })),
     workspace: state.space ?? '',
-    runner: { label: state.runner.label, detail: state.runner.health },
+    runner: { label: state.runner.label, detail: [state.runner.health, state.runner.runtime].filter(Boolean).join(' · ') },
     bare: state.screen !== 'work',
-    // The old pages show something the URL doesn't name a screen of the frame's for (Terminals, Engine,
+    // The old pages show something the URL doesn't name a screen of the frame's for (a terminal, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
+    // What the sidebar lights for that page (ov-1778): the Engine is Landings until Landings is drawn; a terminal,
+    // Workflow Runs and a card stand for no screen.
+    current: state.page === 'engine' ? 'landings' : null,
     // First run is a workspace with nothing in it yet: no orchestrator and no terminals. It takes over only the
-    // landing: the Terminals page (the app's fallback route, app.ts) with no terminal named. Shell.tsx reads the rest
-    // from the URL as it moves (`terminal`, `view`), so a terminal opened from a link or Back shows at once; a card,
-    // Engine or Workflow page stays up. A workspace with terminals keeps its landing: the old Terminals page holds
-    // what the frame has no place for yet (the runner's health, Commands, Devices; ov-1760), and the pane hid it.
-    firstRun: state.screen === 'work' && !state.orchestrator && !state.hasTerminals && state.page === 'terminals',
+    // landing, which is the Board (app.ts, ov-1778). Shell.tsx reads the rest from the URL as it moves (`terminal`,
+    // `view`, `ticket`), so a terminal opened from a link or Back shows at once, and so does another screen.
+    firstRun: state.screen === 'work' && !state.orchestrator && !state.hasTerminals && (state.page === 'board' || state.page === 'terminals'),
+    lost: state.lost,
+    tools: legacyTools(state),
   }
+}
+
+/// Open one of the sheets in index.html (Settings, the runner's, the lost terminals'). Its Close button and a
+/// terminal it lists close it.
+function openSheet(id: string): void {
+  const sheet = document.getElementById(id)
+  if (!(sheet instanceof HTMLDialogElement) || sheet.open) return
+  sheet.onclick = event => {
+    if ((event.target as Element | null)?.closest('[data-close], a[href]')) sheet.close()
+  }
+  sheet.showModal()
+}
+
+/// A palette command of the app's own (`legacyTools`).
+function runTool(store: ShellStore, id: string): void {
+  if (id === 'start') store.handlers.startWork()
+  else if (id === 'workflow' || id === 'engine' || id === 'commands') store.handlers.tool(id)
+  else if (id === 'runner') openSheet('runner-sheet')
+  else if (id === 'add-runner') store.handlers.addRunner()
+  else if (id === 'devices') store.handlers.devices()
+  else if (id === 'lost') openSheet('lost-sheet')
 }
 
 /// The page slot: the old pages, which move to follow the frame's route.
@@ -94,7 +132,13 @@ function FramePage({ route, store }: { route: Route; store: ShellStore }): React
     if (new URL(location.href).searchParams.get('view') === null) return
     store.handlers.follow(screen, ticket)
   }, [screen, ticket, store])
-  return <LegacyPage store={store} />
+  // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
+  const body = document.getElementById('runner-sheet-body')
+  const close = (): void => (document.getElementById('runner-sheet') as HTMLDialogElement | null)?.close()
+  return <>
+    <LegacyPage store={store} />
+    {body && createPortal(<RunnerSheet store={store} close={close} />, body)}
+  </>
 }
 
 export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
@@ -113,7 +157,10 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     page: route => <FramePage route={route} store={store} />,
     pane: () => <LegacyPane store={store} />,
     onWorkspace: id => store.handlers.pickSpace(id),
-    onSettings: () => document.getElementById('show-account')?.click(),
+    onSettings: () => openSheet('settings'),
+    onRunner: () => openSheet('runner-sheet'),
+    onLost: () => openSheet('lost-sheet'),
+    onTool: id => runTool(store, id),
     onShell: terminal => store.handlers.openTerminal(terminal),
   })
   let spoken = false

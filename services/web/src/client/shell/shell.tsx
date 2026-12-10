@@ -3,8 +3,14 @@
 /// owns the sidebar, the navigation and the keyboard; this hosts what is
 /// still the old screens in its page slot: the banners, the page head with
 /// the view's title and at most one filled action, the status and
-/// enrollment screens, Terminals, Needs You, the Board and the Plan, and in
-/// its pane slot the old orchestrator pane.
+/// enrollment screens, Needs You, the Board, the Plan and a terminal opened
+/// from the Agents list, and in its pane slot the old orchestrator pane.
+///
+/// Nothing of the old app's own frame is drawn (ov-1778): no Terminals list
+/// or workspace link, no footer, no nav row. What they held has a place in
+/// Glacier's: the runner's sheet (`RunnerSheet`, opened from the sidebar's
+/// runner), Settings (the account's controls, `#settings`), the lost
+/// terminals' sheet, and the palette (Workflow Runs, Commands, New Terminal).
 ///
 /// Each of those keeps its DOM and mounts through `LegacyView`: a set of
 /// parked nodes, moved into place on mount and back on dispose, so code that
@@ -50,15 +56,11 @@ export function parked(...ids: string[]): LegacyView {
   }
 }
 
-const TOOLS: ShellTool[] = ['orchestrator', 'engine', 'workflow', 'commands']
-
 const VIEWS = {
   banners: parked('update', 'notify-invite', 'copy-note'),
   screens: parked('status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'),
-  account: parked('bar-count', 'who', 'web-push', 'web-push-note', 'show-account', 'show-saved-copies', 'sign-out-form'),
   side: parked('workspace-side'),
   unenrolled: parked('side-unenrolled'),
-  terminals: parked('workspace-link', 'terminal-list'),
 }
 
 function Legacy({ view, state, className }: { view: LegacyView; state: ShellState; className?: string }) {
@@ -110,42 +112,55 @@ function stay(): Navigator {
 }
 const NOWHERE = stay()
 
-/// What fills the frame's page slot: the banners, the head (only at work),
-/// the old screens, and the account's controls where the rail's footer was.
+/// What fills the frame's page slot: the banners, the head (at work, but not
+/// over a terminal: its own bar names it), and the old screens.
 export function LegacyPage({ store = defaultStore }: { store?: ShellStore }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)
   const work = state.screen === 'work'
   return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
     <Legacy view={VIEWS.banners} state={state} className="banners" />
-    {work && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
-    {work && state.page === 'terminals' && <Legacy view={VIEWS.terminals} state={state} className="rail-terminals" />}
+    {work && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
     <Legacy view={VIEWS.screens} state={state} className="page-body" />
-    <footer className="rail-footer" aria-label="Account">
-      {work && <div className="runner-status" role="group" aria-label="Runner">
-        {/* The runner's health, and the switch between runners: the frame's foot has the name only, as a tooltip. */}
-        {state.runners.length > 1 && <Select id="runner-picker" label="Switch Runner" hideLabel items={state.runners} value={state.runner.id}
-          onChange={id => { if (id !== state.runner.id) store.handlers.pickRunner(id) }} />}
-        <p className="runner-health">
-          <span id="runner-health" role="status">{state.runner.health}</span>
-          {state.runner.runtime && <span id="runtime-health">{state.runner.runtime}</span>}
-        </p>
-        <Legacy view={VIEWS.unenrolled} state={state} />
-      </div>}
-      {work && <div className="runner-tools" role="group" aria-label="Workspace tools">
-        {/* What the frame has no screen for yet: they leave as ov-1760 moves each over. */}
-        <Button variant="ghost" id="show-terminals" aria-current={state.page === 'terminals' || undefined}
-          onClick={() => store.handlers.showTab('terminals')}>{state.nav.terminals.label}</Button>
-        {TOOLS.map(tool => <Button key={tool} variant="ghost" id={`show-${tool}`} disabled={state.tools[tool].disabled}
-          aria-keyshortcuts={state.tools[tool].keys} aria-haspopup={tool === 'commands' ? 'dialog' : undefined}
-          onClick={() => store.handlers.tool(tool)}>{state.tools[tool].label}</Button>)}
-      </div>}
-      {work && !state.local && <div className="runner-tools">
-        <Button variant="ghost" id="add-runner" onClick={() => store.handlers.addRunner()}>Add Runner</Button>
-        <Button variant="ghost" id="show-devices" aria-haspopup="dialog" onClick={() => store.handlers.devices()}>Devices</Button>
-      </div>}
-      <Legacy view={VIEWS.account} state={state} className="account" />
-    </footer>
   </div>
+}
+
+/// The runner's sheet, opened from the runner in the sidebar's foot (ov-1751 §5: "Switching runner, adding one and
+/// Devices go in its menu"): its health, the switch between runners, Add Runner, Devices, and the runners not set up
+/// in this browser. What the old footer showed under every page.
+export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStore; close(): void }): ReactNode {
+  const state = useSyncExternalStore(store.subscribe, store.read)
+  const work = state.screen === 'work'
+  return <div className="runner-sheet">
+    <div className="runner-status" role="group" aria-label="Runner">
+      <p className="runner-name">{state.runner.label}</p>
+      {state.runners.length > 1 && <Select id="runner-picker" label="Switch Runner" items={state.runners} value={state.runner.id}
+        onChange={id => { if (id !== state.runner.id) store.handlers.pickRunner(id) }} />}
+      <p className="runner-health">
+        <span id="runner-health" role="status">{state.runner.health}</span>
+        {state.runner.runtime && <span id="runtime-health">{state.runner.runtime}</span>}
+      </p>
+      {work && <Legacy view={VIEWS.unenrolled} state={state} />}
+    </div>
+    {work && !state.local && <div className="runner-tools">
+      <Button variant="ghost" id="add-runner" onClick={() => { close(); store.handlers.addRunner() }}>Add Runner</Button>
+      <Button variant="ghost" id="show-devices" aria-haspopup="dialog" onClick={() => { close(); store.handlers.devices() }}>Devices</Button>
+    </div>}
+  </div>
+}
+
+/// The app's own commands with no screen in the frame, for its palette (ov-1751 §5: Workflow Runs and Commands go to
+/// the palette; New Terminal too), each by the words the old footer and head said.
+export function legacyTools(state: ShellState): { id: string; label: string; disabled?: boolean; keys?: string }[] {
+  if (state.screen !== 'work') return []
+  const tools: { id: string; label: string; disabled?: boolean; keys?: string }[] = []
+  if (state.startWork) tools.push({ id: 'start', label: state.startWork })
+  for (const tool of ['workflow', 'engine', 'commands'] as const satisfies readonly ShellTool[]) {
+    tools.push({ id: tool, label: state.tools[tool].label, disabled: state.tools[tool].disabled })
+  }
+  tools.push({ id: 'runner', label: state.runner.label ? `Runner: ${state.runner.label}` : 'Runner' })
+  if (!state.local) tools.push({ id: 'add-runner', label: 'Add Runner' }, { id: 'devices', label: 'Devices' })
+  if (state.lost) tools.push({ id: 'lost', label: `Lost Terminals (${state.lost})` })
+  return tools
 }
 
 /// The old orchestrator pane, in the frame's pane slot.

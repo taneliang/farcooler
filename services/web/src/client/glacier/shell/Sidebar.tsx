@@ -34,6 +34,10 @@ export interface SidebarProps {
   /// The screen showing: `route.screen`, as the window shows it. Null on a
   /// first run, when the orchestrator has the panel and nothing is current.
   screen: Screen | null
+  /// The terminal the page shows, when it shows one: its row is lit (ov-1778).
+  terminal?: string | null
+  /// The workspace's lost terminals, offered on one line under Agents.
+  lost?: number
   /// A first run says no count: nothing has happened yet.
   firstRun: boolean
   workspace: string
@@ -47,6 +51,8 @@ export interface SidebarProps {
   onSearch(): void
   onSwitch(): void
   onSettings(): void
+  onRunner?(): void
+  onLost?(): void
   onToggle(): void
   onOpenAgent(agent: Entity<'agent'>): void
 }
@@ -116,8 +122,9 @@ export function Sidebar(props: SidebarProps): ReactNode {
   }
   const keyOf = useCallback((i: number) => ids[i], [ids])
   const row = useCallback((i: number, active: boolean) => (
-    <AgentRow id={ids[i]} active={active} rail={rail} current={ids[i] === ticketAgent} onOpen={props.onOpenAgent} />
-  ), [ids, rail, ticketAgent, props.onOpenAgent])
+    <AgentRow id={ids[i]} active={active} rail={rail} current={ids[i] === ticketAgent || (!!props.terminal && ids[i] === props.terminal)} onOpen={props.onOpenAgent} />
+  ), [ids, rail, ticketAgent, props.terminal, props.onOpenAgent])
+  const lost = props.lost ?? 0
   return (
     <nav ref={root} className="g-sidebar" data-region={props.region ? 'sidebar' : undefined} data-mode={mode} aria-label={words.sidebar} onKeyDown={arrows}>
       <div className="g-sb-top" data-drag data-lights={props.lights || undefined}>
@@ -161,10 +168,15 @@ export function Sidebar(props: SidebarProps): ReactNode {
             onEdge={step => move(listbox.current!, step)}
           />
         </div>
+        {lost > 0 && props.onLost && (
+          <Tooltip name={words.lost(lost)}>
+            <SidebarItem {...stopProps('lost')} icon="square-terminal" label={words.lost(lost)} collapsed={rail} titled={false} onClick={props.onLost} />
+          </Tooltip>
+        )}
       </div>
       <div className="g-sb-foot">
         <Tooltip name={props.runner.detail}>
-          <SidebarItem {...stopProps('runner')} icon="server" label={props.runner.label} collapsed={rail} titled={false} onClick={props.onSettings} />
+          <SidebarItem {...stopProps('runner')} icon="server" label={props.runner.label} collapsed={rail} titled={false} onClick={props.onRunner ?? props.onSettings} />
         </Tooltip>
         <Tooltip name={words.settings} keys={chord(mac, ',')}>
           <IconButton {...stopProps('settings')} icon="settings-2" label={words.settings} onClick={props.onSettings} />

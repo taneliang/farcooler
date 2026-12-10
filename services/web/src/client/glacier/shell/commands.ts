@@ -1,8 +1,8 @@
 /// The palette's commands (ov-1741's CommandPalette, ov-1751 §4: "Cmd+K
 /// reaches every screen"). Pure: the shell hands in what is on screen and
 /// gets back the list in the order shown, each with the key that does it.
-/// Ids are `g:` + a screen, `a:` + an agent, `w:` + a workspace, or the bare
-/// name of a window command. `commandRoute` is the other half: what running an id means.
+/// Ids are `g:` + a screen, `a:` + an agent, `w:` + a workspace, `h:` + one
+/// of the app's own commands (`tools`), or the bare name of a window command. `commandRoute` is the other half: what running an id means.
 
 import type { PaletteCommand } from '../../ui/palette'
 import type { Entity } from '../protocol/messages'
@@ -34,6 +34,17 @@ export interface PaletteInput {
   paneDocked: boolean
   canGoBack: boolean
   sidebar: boolean
+  /// What the app offers that has no screen (ov-1778: the old footer's
+  /// Workflow Runs, Commands, Add Runner, Devices, New Terminal), by its own words.
+  tools?: readonly Tool[]
+}
+
+/// One of the app's commands, run by the host (`ShellProps.onTool`).
+export interface Tool {
+  id: string
+  label: string
+  disabled?: boolean
+  keys?: string
 }
 
 export function paletteCommands(input: PaletteInput): PaletteCommand[] {
@@ -47,6 +58,9 @@ export function paletteCommands(input: PaletteInput): PaletteCommand[] {
   }
   for (const space of input.workspaces) {
     out.push({ id: `w:${space.id}`, label: space.label, key: null, enabled: space.id !== input.workspace, group: words.palette.workspaces })
+  }
+  for (const tool of input.tools ?? []) {
+    out.push({ id: `h:${tool.id}`, label: tool.label, key: tool.keys ?? null, enabled: !tool.disabled, group: words.palette.tools })
   }
   const window = words.palette.window
   out.push(
@@ -65,6 +79,7 @@ export type Run =
   | { run: 'go'; screen: Screen }
   | { run: 'agent'; id: string }
   | { run: 'workspace'; id: string }
+  | { run: 'tool'; id: string }
   | { run: 'window'; id: string }
 
 /// What a palette command id asks for.
@@ -76,5 +91,6 @@ export function commandRoute(id: string): Run {
   if (head === 'g') return { run: 'go', screen: rest as Screen }
   if (head === 'a') return { run: 'agent', id: rest }
   if (head === 'w') return { run: 'workspace', id: rest }
+  if (head === 'h') return { run: 'tool', id: rest }
   return { run: 'window', id }
 }

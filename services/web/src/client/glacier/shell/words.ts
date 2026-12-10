@@ -30,10 +30,14 @@ export interface ShellWords {
   back: string
   tabBar: string
   /// The palette's headings and its commands.
-  palette: { go: string; agents: string; workspaces: string; window: string; openWorkspace: string; focusComposer: string }
+  palette: { go: string; agents: string; workspaces: string; window: string; openWorkspace: string; focusComposer: string; tools: string }
   help: { title: string; close: string }
   /// What the keyboard map's rows say, in the order they are listed.
   keys: Readonly<Record<'palette' | 'composer' | 'pane' | 'sidebar' | 'workspace' | 'back' | 'settings' | 'help' | 'region' | 'go', string>>
+  /// The runner's item in the sidebar foot, and its palette command.
+  runner: string
+  /// The one line under Agents offering the workspace's lost terminals (ov-1778).
+  lost: (n: number) => string
   /// Tooltip for the Needs you count.
   count: (n: number) => string
 }

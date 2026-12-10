@@ -133,10 +133,12 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 #shell > .g-shell { flex: 1; min-width: 0; min-height: 0; }
 .g-page > .page { flex: 1; }
 .page[data-screen="work"] .page-body { overflow: hidden; }
-.g-page > .page > .rail-footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: var(--hairline) solid var(--border); }
 .g-pane-body > .side-pane { flex: 1; width: auto; border-left: 0; }
 
-/* Terminals' list, in the page above the terminal until ov-1760 moves it over: a strip, whatever the width. */
-.g-page > .page > .rail-terminals { flex: none; padding: var(--sp-2) var(--sp-4); border-bottom: var(--hairline) solid var(--border); }
-.g-page > .page > .rail-terminals .terminal-list { flex-direction: row; flex-wrap: wrap; overflow: auto; max-height: var(--max-detail-h); }
-.g-page > .page > .rail-footer .runner-status { flex: 1 1 100%; min-width: 0; }
+/* The sheets that hold what the old footer did (ov-1778): the runner's, Settings and the lost terminals. */
+.sheet .devices-bar h2 { margin: 0; }
+.runner-sheet { display: flex; flex-direction: column; gap: var(--sp-3); }
+.runner-sheet .runner-name { margin: 0; color: var(--text); font-weight: var(--w-strong); overflow-wrap: anywhere; }
+.runner-sheet .runner-health { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
+.runner-sheet .runner-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.sheet-account { margin-top: var(--sp-3); }

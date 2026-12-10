@@ -1039,11 +1039,17 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   })
   workScreen = screen
 
+  // ov-1778: there is no Terminals page under Glacier's frame. Its route with no terminal named (the old landing,
+  // every old `#page=terminals` link, a workspace switch) is the Board, or Needs You with no workspace to board;
+  // a terminal named, or a worktree to start in, still shows on it.
+  const landing = (workspace: boolean): Route['tab'] => workspacePageAvailable('board', workspace, false) ? 'board' : 'needs'
   const resolve = (route: Route): Route => {
     const workspace = spaces.some(space => space.id === route.space)
     const ticket = !!(route.ticket && fleet?.cardsOf(route.ticket.runner)?.deps?.task)
+    if (route.tab === 'terminals') route = { ...route, tab: landing(workspace) }
+    if (route.page === 'terminals' && !route.terminal && !route.worktree) return { space: route.space, tab: route.tab, page: route.tab }
     if (workspacePageAvailable(route.page, workspace, ticket)) return route
-    const tab = workspacePageAvailable(route.tab, workspace, false) ? route.tab : 'terminals'
+    const tab = workspacePageAvailable(route.tab, workspace, false) ? route.tab : landing(workspace)
     return { space: route.space, tab, page: tab }
   }
   const renderRoute = (route: Route) => {

@@ -15,13 +15,15 @@ const words: ShellWords = {
   orchestrator: 'Orchestrator', foldPane: 'Fold the orchestrator', openPane: 'Open the orchestrator', dockPane: 'Dock the orchestrator',
   closePane: 'Close', hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace',
   back: 'Back', tabBar: 'Sections',
-  palette: { go: 'Go to', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator' },
+  palette: { go: 'Go to', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator', tools: 'Workspace' },
   help: { title: 'Keyboard map', close: 'Done' },
   keys: {
     palette: 'Search and run a command', composer: 'The orchestrator\'s composer, and back', pane: 'Fold or dock the orchestrator',
     sidebar: 'Show or hide the sidebar', workspace: 'Switch workspace', back: 'Back', settings: 'Settings', help: 'This map',
     region: 'Next region (Shift: previous)', go: 'Go to Needs you, Board, Plan, Landings',
   },
+  runner: 'Runner',
+  lost: n => `${n} lost terminals`,
   count: n => `${n} waiting`,
 }
 

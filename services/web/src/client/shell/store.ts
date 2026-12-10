@@ -59,6 +59,8 @@ export interface ShellState {
   /// Reconnect beside a lost connection (every view).
   terminalLost: boolean
   linkLost: boolean
+  /// How many of the workspace's terminals were lost: the frame offers them on one line (ov-1778).
+  lost: number
   /// Where each view lives, for links that open in a new tab.
   hrefs: Partial<Record<ShellTab, string>>
 }
@@ -99,6 +101,7 @@ export const INITIAL: ShellState = {
   startWork: null,
   terminalLost: false,
   linkLost: false,
+  lost: 0,
   hrefs: {},
 }
 

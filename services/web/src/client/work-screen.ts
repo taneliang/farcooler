@@ -372,6 +372,7 @@ export function mountWork(options: Options) {
     liveList.hidden = liveLinks.length === 0
     lostList.replaceChildren(...lostRows)
     lostList.hidden = lostRows.length === 0
+    shell.set({ lost: lostRows.length })
     unavailableList.replaceChildren(...unavailableLinks)
     unavailable.hidden = unavailableLinks.length === 0
     if (drawnWorkspace !== view.workspace || unavailable.hidden) unavailable.open = false
@@ -555,7 +556,7 @@ export function mountWork(options: Options) {
       recover.hidden = true
       why('terminal-reason')
       lock(false)
-      shell.set({ startWork: null, terminalLost: false, busy: false })
+      shell.set({ startWork: null, terminalLost: false, busy: false, lost: 0 })
       shell.handle({ startWork: () => {} })
     },
   }

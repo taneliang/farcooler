@@ -22,12 +22,6 @@
 <div id="shell"></div>
 <div id="legacy" hidden>
 <button class="count" id="bar-count" type="button" aria-live="polite" hidden></button>
-<span class="who" id="who"></span>
-<button class="quiet" id="web-push" type="button" aria-pressed="false" hidden>Web Push</button>
-<span class="note-line" id="web-push-note" role="status" hidden>Couldn’t change browser notifications. Check browser permissions and try again.</span>
-<button class="quiet" id="show-account" type="button">Account</button>
-<button class="quiet" id="show-saved-copies" type="button">Saved Copies</button>
-<form id="sign-out-form" method="post" action="/sign-out"><button class="quiet" type="submit">Sign Out</button></form>
 <div class="update" id="update" hidden>
   <span>A newer version of Far Cooler is ready.</span>
   <button id="reload" type="button">Reload</button>
@@ -247,7 +241,6 @@
 </div>
 <div class="terminal-sidebar" id="terminal-list">
   <div class="terminal-list" id="live-terminals"></div>
-  <div class="terminal-list lost-terminals" id="lost-terminals" hidden></div>
   <details class="unavailable-terminals" id="unavailable-terminals" hidden>
     <summary>Unavailable Terminals</summary>
     <div class="terminal-list" id="unavailable-terminal-list"></div>
@@ -316,6 +309,37 @@
   </div>
   <p class="compare-code" id="device-compare" aria-live="polite" hidden></p>
   <p class="note" id="device-result" role="status" hidden></p>
+</dialog>
+<!-- Glacier's places for what the old footer and Terminals page held (ov-1778): the sidebar's Settings, its runner, and
+     the one line under Agents for lost terminals. glacier-host.tsx opens them and fills the runner's. -->
+<dialog class="saved-copies devices sheet" id="settings" aria-labelledby="settings-title">
+  <header class="devices-bar">
+    <h2 id="settings-title">Settings</h2>
+    <button class="quiet" type="button" data-close>Close</button>
+  </header>
+  <div class="account sheet-account">
+    <span class="who" id="who"></span>
+    <button class="quiet" id="web-push" type="button" aria-pressed="false" hidden>Web Push</button>
+    <span class="note-line" id="web-push-note" role="status" hidden>Couldn’t change browser notifications. Check browser permissions and try again.</span>
+    <button class="quiet" id="show-account" type="button">Account</button>
+    <button class="quiet" id="show-saved-copies" type="button">Saved Copies</button>
+    <form id="sign-out-form" method="post" action="/sign-out"><button class="quiet" type="submit">Sign Out</button></form>
+  </div>
+</dialog>
+<dialog class="saved-copies devices sheet" id="runner-sheet" aria-labelledby="runner-sheet-title">
+  <header class="devices-bar">
+    <h2 id="runner-sheet-title">Runner</h2>
+    <button class="quiet" type="button" data-close>Close</button>
+  </header>
+  <div id="runner-sheet-body"></div>
+</dialog>
+<dialog class="saved-copies devices sheet" id="lost-sheet" aria-labelledby="lost-sheet-title">
+  <header class="devices-bar">
+    <h2 id="lost-sheet-title">Lost Terminals</h2>
+    <button class="quiet" type="button" data-close>Close</button>
+  </header>
+  <p>Their processes were lost. Recover one to start it again where it was.</p>
+  <div class="terminal-list lost-terminals" id="lost-terminals" hidden></div>
 </dialog>
 <dialog class="saved-copies account-sheet" id="account" aria-labelledby="account-title"></dialog>
 <dialog class="saved-copies" id="saved-copies" aria-label="Saved Copies"></dialog>
