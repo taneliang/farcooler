@@ -96,13 +96,13 @@ function initFor(state: ShellState): {
   }
 }
 
-/// Open one of the sheets in index.html (Settings, the runner's, the lost terminals'). Its Close button and a
-/// terminal it lists close it.
+/// Open one of the sheets in index.html (Settings, the runner's, the lost terminals'). Its Close button, a terminal
+/// it lists and a control that opens another dialog (Account, Saved Copies) close it.
 function openSheet(id: string): void {
   const sheet = document.getElementById(id)
   if (!(sheet instanceof HTMLDialogElement) || sheet.open) return
   sheet.onclick = event => {
-    if ((event.target as Element | null)?.closest('[data-close], a[href]')) sheet.close()
+    if ((event.target as Element | null)?.closest('[data-close], a[href], #show-account, #show-saved-copies')) sheet.close()
   }
   sheet.showModal()
 }

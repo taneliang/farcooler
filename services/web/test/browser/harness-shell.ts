@@ -25,16 +25,18 @@ import { mountFrame } from '../../src/client/glacier-host'
 import { shell, type ShellState } from '../../src/client/shell/store'
 
 /// `needs`: how many items Needs you holds, as the frame's `needs` topic would
-/// read them from a runner that has that many.
-export function harnessShell(state: Partial<ShellState> = {}, needs = 0) {
+/// read them from a runner that has that many. `agents`: the Agents list's rows,
+/// as the core's `glacierAgents` answers.
+export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents: Record<string, unknown>[] = []) {
   const none = () => '{"changes":{}}'
   const waiting = () => JSON.stringify({
     changes: { need: { put: Array.from({ length: needs }, (_, i) => ({ id: `n${i}`, v: '1', kind: 'ask', text: `Question ${i}`, since: 0 })) } },
   })
+  const listed = () => JSON.stringify({ changes: { agent: { put: agents.map(agent => ({ v: '1', ...agent })) } } })
   const frame = mountFrame(document.getElementById('shell')!, {
-    projections: { agents: none, needs: needs ? waiting : none }, words: () => FRAME_WORDS,
+    projections: { agents: agents.length ? listed : none, needs: needs ? waiting : none }, words: () => FRAME_WORDS,
   })
-  if (needs) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}' })
+  if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}' })
   shell.set({ screen: 'work', ...state })
   // As app.ts's show() does: the chosen screen, and no other, is showing.
   const screen = shell.read().screen

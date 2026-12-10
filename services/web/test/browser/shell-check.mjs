@@ -10,6 +10,11 @@
 //   each asks the old pages to follow, once, with the route's screen;
 // - before a workspace is shown (the sign-in and status screens) there is
 //   only the page: no sidebar, no pane, no tab bar;
+// - only Glacier (ov-1778): at 390, 1100, 1280 and 1600 px no old footer, nav
+//   row, Terminals list or workspace link is drawn on any page; the sidebar
+//   lights the page shown (a terminal lights its row, the Engine Landings);
+//   the runner's sheet, Settings and the palette hold what the footer did;
+//   lost terminals are one line under Agents that opens their sheet;
 // - at 390, 1100 and 1280 px: no sideways scroll, no page error.
 //
 //   node test/browser/shell-check.mjs
@@ -70,7 +75,6 @@ const asked = page => page.evaluate(() => window.asked)
 await test('the old pages sit in the frame\'s slots', async page => {
   assert.equal(await page.locator('.g-page #work').count(), 1)
   assert.equal(await page.locator('.g-page #board').count(), 1)
-  assert.equal(await page.locator('.g-page #bar-count').count(), 1)
   assert.equal(await page.locator('.g-pane #workspace-side').count(), 1)
   assert.equal(await page.locator('.g-shell [data-region="sidebar"]').count(), 1)
   assert.equal(await page.locator('.sidebar').count(), 0, 'the old sidebar is still drawn')
@@ -121,11 +125,99 @@ await test('first run, then a terminal opened (the Agents list, a link): the pan
   assert.equal(await page.locator('.g-page').isHidden(), true)
 }, { query: '?orchestrator=none&terminals=none&page=terminals' })
 
-await test('a workspace with terminals and no orchestrator is past its first run: its landing shows, with the runner and its Commands', async page => {
+await test('a workspace with terminals and no orchestrator is past its first run: its landing shows', async page => {
   assert.notEqual(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
   assert.equal(await page.locator('.g-page').isVisible(), true, 'the pane hides a workspace\'s terminals')
-  assert.equal(await page.locator('.g-page #show-commands').isVisible(), true)
-}, { query: '?orchestrator=none&page=terminals' })
+}, { query: '?orchestrator=none&page=board&view=board' })
+
+await test('first run on the landing, the Board (ov-1778): the pane takes over', async page => {
+  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
+}, { query: '?orchestrator=none&terminals=none&page=board&view=board' })
+
+// ov-1778: none of the old app's own frame is drawn, on any page, at any width.
+const OLD = ['.rail-footer', '.rail-terminals', '#show-terminals', '#show-engine', '#show-workflow', '#show-commands', '#show-orchestrator',
+  '#terminal-list', '#workspace-link', '#bar-count', '#runner-picker', '#add-runner', '#show-devices', '#runner-health', '#who', '#show-account', '#sign-out-form', '.lost-terminal']
+for (const width of [390, 1100, 1280, 1600]) {
+  for (const query of ['?page=board&view=board', '?page=needs&view=needs', '?page=terminals&terminal=t1', '?page=engine', '?page=terminals']) {
+    await test(`only Glacier at ${width}, ${query}`, async page => {
+      for (const selector of OLD) {
+        assert.equal(await page.locator(selector).locator('visible=true').count(), 0, `${selector} is drawn`)
+      }
+    }, { width, query: query + '&lost=15' })
+  }
+}
+
+/// The sidebar items lit, by their words.
+const lit = page => page.locator('.g-shell [data-region="sidebar"] [aria-current="page"]').allInnerTexts()
+
+await test('the sidebar lights the page shown, for every route', async page => {
+  assert.deepEqual(await lit(page), ['Board'])
+  await page.getByRole('link', { name: /^Needs you/ }).click()
+  await page.waitForFunction(() => location.search.includes('view=needs'))
+  assert.deepEqual(await lit(page), ['Needs you'])
+  // A plain shell opened from the Agents list: no screen is lit, the shell's row is.
+  await page.locator('.g-agent[data-terminal="t1"]').click()
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('terminal') === 't1')
+  await page.waitForFunction(() => document.querySelector('.g-agent[data-terminal="t1"]')?.getAttribute('aria-current') === 'page')
+  assert.deepEqual((await lit(page)).map(text => text.trim()), ['Shell · main'])
+  await page.goBack()
+  await page.waitForFunction(() => location.search.includes('view=needs'))
+  assert.deepEqual(await lit(page), ['Needs you'])
+}, { query: '?page=board&view=board' })
+
+for (const [query, expected] of [['?page=terminals&terminal=t1', ['Shell · main']], ['?page=engine', ['Landings']], ['?page=terminals', []], ['?page=plan&view=plan', ['Plan']]]) {
+  await test(`an old link, ${query}, lights ${JSON.stringify(expected)}`, async page => {
+    if (expected.length) await page.waitForFunction(() => document.querySelector('.g-shell [aria-current="page"]'))
+    assert.deepEqual((await lit(page)).map(text => text.trim()), expected)
+  }, { query })
+}
+
+await test('the runner in the sidebar opens its sheet: health, switch runner, Add Runner, Devices', async page => {
+  await page.locator('.g-sb-foot [data-stop="runner"]').click()
+  const sheet = page.locator('#runner-sheet')
+  await sheet.waitFor()
+  assert.equal(await sheet.locator('#runner-health').innerText(), 'Connected')
+  assert.equal(await sheet.locator('#runner-picker').isVisible(), true)
+  await sheet.locator('#show-devices').click()
+  assert.equal(await sheet.isVisible(), false, 'the sheet stays over Devices')
+  assert.deepEqual((await asked(page)).at(-1), ['devices'])
+})
+
+await test('Settings (and ⌘,) opens the account\'s sheet: who, Account, Saved Copies, Sign Out', async page => {
+  await page.locator('.g-sb-foot [data-stop="settings"]').click()
+  const sheet = page.locator('#settings')
+  await sheet.waitFor()
+  assert.equal(await sheet.locator('#who').innerText(), 'owner.with.a.long.address@example.com')
+  for (const id of ['#show-account', '#show-saved-copies', '#sign-out-form button']) assert.equal(await sheet.locator(id).isVisible(), true, `${id} is not in Settings`)
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await sheet.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Control+,')
+  await sheet.waitFor()
+})
+
+await test('the palette runs what the old footer and head did: Workflow Runs, Commands, New Terminal, Add Runner', async page => {
+  for (const [name, wanted] of [['Workflow Runs', ['tool', 'workflow']], ['Commands', ['tool', 'commands']], ['Start Work', ['start work']], ['Add Runner', ['add runner']]]) {
+    await page.keyboard.press('Control+k')
+    const dialog = page.getByRole('dialog')
+    await dialog.waitFor()
+    await page.keyboard.type(name)
+    await dialog.getByRole('option', { name: new RegExp(`^${name}`) }).first().click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.deepEqual((await asked(page)).at(-1), wanted, name)
+  }
+})
+
+await test('lost terminals: one line under Agents, not a row of Recover buttons; it opens their sheet', async page => {
+  const line = page.locator('[data-stop="lost"]')
+  assert.equal(await line.innerText(), '15 lost terminals')
+  assert.equal(await page.locator('.g-page .lost-terminal').count(), 0)
+  await line.click()
+  await page.locator('#lost-sheet').waitFor()
+}, { query: '?page=board&view=board&lost=15' })
+
+await test('no lost terminals: no line', async page => {
+  assert.equal(await page.locator('[data-stop="lost"]').count(), 0)
+})
 
 // The app's own states with no orchestrator: a card (page=ticket, no view), Engine, and Terminals named by a link
 // keep the page the person opened; a chosen screen (view=) shows its page too.
@@ -141,14 +233,14 @@ await test('before a workspace there is only the page', async page => {
   assert.equal(await page.locator('.g-page #status').count(), 1)
 }, { query: '?screen=status' })
 
-await test('a page the frame has no screen for (Terminals) shows on a phone, and Home still reaches the orchestrator', async page => {
+await test('a page the frame has no screen for (a terminal) shows on a phone, and Home still reaches the orchestrator', async page => {
   assert.equal(await page.locator('.g-page').isVisible(), true, 'the old page is hidden behind the orchestrator')
   assert.equal(await page.locator('.g-pane').count(), 0)
   await page.getByRole('link', { name: /Home/ }).click()
   await page.waitForFunction(() => location.search.includes('view=home'))
   assert.equal(await page.locator('.g-page').isHidden(), true)
   assert.equal(await page.locator('.g-pane').count(), 1)
-}, { width: 390, query: '?page=terminals' })
+}, { width: 390, query: '?page=terminals&terminal=t1' })
 
 for (const width of [390, 1100, 1280]) {
   await test(`no sideways scroll at ${width}`, async page => {

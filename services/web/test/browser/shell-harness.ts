@@ -23,7 +23,12 @@ harnessShell({
   repository: 'Platform Infrastructure and Deployment Automation',
   page: (params.get('page') ?? 'board') as 'board' | 'terminals',
   startWork: 'Start Work',
-})
+  runners: [{ id: 'studio', label: 'studio' }, { id: 'mini', label: 'mini' }],
+  lost: Number(params.get('lost') ?? 0),
+}, 0, [
+  { id: 'seat', terminal: 'seat', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true },
+  { id: 't1', terminal: 't1', label: 'Shell · main', glyph: 'run', rank: 1000, shell: true },
+])
 if (params.get('orchestrator') === 'none') shell.set({ orchestrator: false })
 if (params.get('terminals') === 'none') shell.set({ hasTerminals: false })
 shell.command('nav', 'board', { label: 'Board', disabled: false })
@@ -43,12 +48,14 @@ shell.handle({
   },
   tool: tool => asked.push(['tool', tool]),
   startWork: () => asked.push(['start work']),
+  addRunner: () => asked.push(['add runner']),
+  devices: () => asked.push(['devices']),
 })
 
 function show(name: string): void {
   const tab = name === 'needs' || name === 'plan' || name === 'board' ? name : null
   for (const id of ['needs', 'plan', 'board'] as const) get(id).hidden = id !== tab
-  get('pane').hidden = true
+  get('pane').hidden = name !== 'terminals'
   if (tab) shell.set({ page: tab })
 }
 
@@ -58,5 +65,6 @@ if (screen === 'work') {
   get('status').hidden = true
   get('work').hidden = false
   show(params.get('page') ?? 'board')
+  if (params.get('page') === 'engine') shell.set({ page: 'engine' })
 } else get('status').hidden = false
 Object.assign(window, { asked, ready: true, openTerminal: (id: string) => shell.handlers.openTerminal(id) })
