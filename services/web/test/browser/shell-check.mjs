@@ -242,6 +242,14 @@ await test('a page the frame has no screen for (a terminal) shows on a phone, an
   assert.equal(await page.locator('.g-pane').count(), 1)
 }, { width: 390, query: '?page=terminals&terminal=t1' })
 
+await test('from a terminal (no view named), Board in the sidebar brings the Board back', async page => {
+  assert.equal(await page.locator('.g-sb-group a[aria-current="page"]').count(), 0, 'a terminal lights a screen')
+  await page.locator('.g-sb-group a', { hasText: 'Board' }).click()
+  await page.waitForFunction(() => location.search.includes('view=board'))
+  await page.waitForFunction(() => window.asked.some(a => a[0] === 'follow' && a[1] === 'board'), null, { timeout: 5_000 })
+  assert.equal(await page.locator('.g-sb-group a[aria-current="page"]').innerText().then(t => t.split('\n')[0]), 'Board')
+}, { width: 1280, query: '?page=terminals&terminal=t1' })
+
 for (const width of [390, 1100, 1280]) {
   await test(`no sideways scroll at ${width}`, async page => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways')

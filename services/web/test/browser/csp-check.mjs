@@ -1016,7 +1016,7 @@ async function workspaceWalk(page) {
   // Main's one initiative has nothing moving, so the column folds it into its quiet line.
   await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Nothing moving: Visual language'), null, { timeout: 30_000 })
   if ((await page.textContent('#plan')).includes('Invoices')) failures.push("Main's plan shows Billing's theme")
-  console.log('csp-check: Main showed its twelve terminals, its one ask and its plan. Sandbox was on its first run, with the empty-workspace notice behind the pane.')
+  console.log('csp-check: Main showed its twelve terminals, its one ask and its plan. Sandbox was on its first run, the pane over its Board and no Terminals page.')
   await shoot(page, 'workspace-main')
 
   // Billing: its own terminals, Needs You and plan.

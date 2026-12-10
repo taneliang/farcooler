@@ -121,17 +121,19 @@ function runTool(store: ShellStore, id: string): void {
 function FramePage({ route, store }: { route: Route; store: ShellStore }): ReactNode {
   const first = useRef(true)
   const { screen, ticket } = route
+  // A URL that names no view is a page the frame has no screen for (a terminal): the old pages are already showing it.
+  // Its route still reads as the landing's screen, so leaving it for that screen (Board, from a terminal) changes
+  // only whether a view is named, and that must move the old pages too (ov-1778).
+  const named = new URL(location.href).searchParams.get('view') !== null
   useEffect(() => {
     // The first draw is the page the history restored, not a move.
     if (first.current) {
       first.current = false
       return
     }
-    // A URL that names no view is a page the frame has no screen for
-    // (Terminals): the old pages are already showing it.
-    if (new URL(location.href).searchParams.get('view') === null) return
+    if (!named) return
     store.handlers.follow(screen, ticket)
-  }, [screen, ticket, store])
+  }, [screen, ticket, named, store])
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
   const body = document.getElementById('runner-sheet-body')
   const close = (): void => (document.getElementById('runner-sheet') as HTMLDialogElement | null)?.close()

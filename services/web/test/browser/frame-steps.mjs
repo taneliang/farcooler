@@ -110,14 +110,17 @@ export const needsLink = page => link(page, 'Needs you')
 /// The Agents list's rows that open a terminal on the page, in the sidebar's order.
 export const terminalRows = page => page.locator('.g-sidebar .g-agent:not([data-kind="orchestrator"])')
 
-/// Every row's words, the orchestrator's too.
-export const agentTitles = page => page.$$eval('.g-sidebar .g-agent', rows => rows.map(row => row.textContent.trim()))
+/// Every row's words, the orchestrator's too: its label, not the status glyph's spoken word ("Building").
+export const agentTitles = page => page.$$eval('.g-sidebar .g-agent', rows => rows.map(row => (row.querySelector('.ui-sidebar-label') ?? row).textContent.trim()))
 
 /// Open the terminal with these words from the Agents list.
 export const openTerminal = (page, name) => terminalRows(page).filter({ hasText: name }).first().click()
 
 /// The words of the terminal the page shows, as the Agents list lights it.
-export const shownTerminal = page => page.evaluate(() => document.querySelector('.g-sidebar .g-agent[aria-current="page"]')?.textContent.trim() ?? null)
+export const shownTerminal = page => page.evaluate(() => {
+  const row = document.querySelector('.g-sidebar .g-agent[aria-current="page"]')
+  return row ? (row.querySelector('.ui-sidebar-label') ?? row).textContent.trim() : null
+})
 
 /// Run one of the palette's commands (⌘K) by its words, with focus out of any terminal or field.
 export async function runCommand(page, name) {
