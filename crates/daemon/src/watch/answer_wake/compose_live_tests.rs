@@ -240,6 +240,8 @@ async fn compose_live_typed_arrives_as_typed_and_a_paste_as_a_paste() {
     if !live::enabled("compose_live_typed_arrives_as_typed_and_a_paste_as_a_paste") {
         return;
     }
+    // The daemon's own lines, so a refusal says which read-back refused it.
+    let _ = tracing_subscriber::fmt().with_test_writer().with_ansi(false).try_init();
     let b = board().await;
     let (port, asked) = model().await;
     let pane = b.agent("Agent 2", "claude").await;
