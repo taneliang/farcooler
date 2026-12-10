@@ -86,7 +86,7 @@ impl Exec {
     }
 }
 
-fn total_bytes(paths: impl IntoIterator<Item = PathBuf>) -> Option<u64> {
+pub(super) fn total_bytes(paths: impl IntoIterator<Item = PathBuf>) -> Option<u64> {
     let mut bytes = 0u64;
     let mut seen = BTreeSet::new();
     for path in paths {

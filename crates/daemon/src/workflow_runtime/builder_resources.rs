@@ -40,8 +40,14 @@ fn free_bytes(path: &Path) -> std::io::Result<u64> {
 }
 
 /// What the ticket says while its build waits for space. The runner checks again about once a minute.
-pub(super) fn low_disk(free: u64, floor: DiskFloor) -> String {
-    format!("{RESOURCE_HOLD_PREFIX}{BUILD_DISK_WAIT} {} GB is free, and builds start at {} GB so a landing check keeps the {} GB it needs. \
+pub(super) fn low_disk(free: u64, floor: DiskFloor) -> String { low_disk_reserving(free, floor, 0) }
+
+/// The same, when `reserved` of the free space is set aside for the running builds to grow to their caps (ov-1776).
+pub(super) fn low_disk_reserving(free: u64, floor: DiskFloor, reserved: u64) -> String {
+    let running = if reserved == 0 { String::new() } else {
+        format!(" {} GB of that is set aside for the running builds to grow to their target_cap_gb.", reserved.div_ceil(GIB))
+    };
+    format!("{RESOURCE_HOLD_PREFIX}{BUILD_DISK_WAIT} {} GB is free, and builds start at {} GB so a landing check keeps the {} GB it needs.{running} \
         It starts by itself once space is free.", free / GIB, floor.min_free() / GIB, floor.need / GIB)
 }
 
@@ -52,10 +58,17 @@ impl Exec {
         self.short_of_space(tree, self.disk_floor().min_free())
     }
 
-    /// The same, for a build that needs `need` free to start.
+    /// The same, for a build that needs `need` free to start. What the running builds may still grow, each from its
+    /// measured size up to its target_cap_gb, is set aside first (ov-1776): four builds started together at 95 GB
+    /// free on Dec 9 then took the disk under the floor.
     pub(super) fn short_of_space(&self, tree: &Path, need: u64) -> Result<Option<u64>> {
         let free = self.available_bytes(tree)?;
-        Ok((free < need).then_some(free))
+        Ok((free < need.saturating_add(self.reserved_for_builds())).then_some(free))
+    }
+
+    /// What a ticket says while its build waits for `free` bytes.
+    pub(super) fn low_disk(&self, free: u64) -> String {
+        low_disk_reserving(free, self.disk_floor(), self.reserved_for_builds())
     }
 
     fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
@@ -92,9 +105,13 @@ impl Exec {
     pub(super) fn build_disk_status(&self, workspace: &str) -> serde_json::Value {
         let min_free = self.published_floor(workspace).min_free();
         let free = self.available_bytes(&self.root).ok();
-        let warning = free.filter(|&bytes| bytes < min_free).map(|bytes| format!(
-            "The engine has {} GB free. Builds need {} GB free to start.", bytes / GIB, min_free / GIB));
-        serde_json::json!({ "free_bytes": free, "min_free_bytes": min_free, "warning": warning })
+        let reserved = self.reserved_for_builds();
+        let warning = free.filter(|&bytes| bytes < min_free.saturating_add(reserved)).map(|bytes| match reserved {
+            0 => format!("The engine has {} GB free. Builds need {} GB free to start.", bytes / GIB, min_free / GIB),
+            _ => format!("The engine has {} GB free, {} GB of it set aside for running builds to grow to their target_cap_gb. \
+                Builds need {} GB free besides to start.", bytes / GIB, reserved.div_ceil(GIB), min_free / GIB),
+        });
+        serde_json::json!({ "free_bytes": free, "min_free_bytes": min_free, "reserved_bytes": reserved, "warning": warning })
     }
 }
 

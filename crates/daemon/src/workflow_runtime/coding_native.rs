@@ -778,8 +778,11 @@ impl Exec {
             a.settle();
             a.session.store(false, std::sync::atomic::Ordering::SeqCst);
         });
-        let cancelled = matches!(turn, Ok(Turn::Cancelled));
+        // A turn the runner stopped for its build folder's size failed, saying why; it was not cancelled (ov-1776).
+        let capped = matches!(turn, Ok(Turn::Cancelled)).then(|| self.build_cap_stop(binding)).flatten();
+        let cancelled = matches!(turn, Ok(Turn::Cancelled)) && capped.is_none();
         let (completed, hooks, failure) = match turn {
+            _ if capped.is_some() => (Some(false), Vec::new(), capped),
             Ok(Turn::Completed((passed, hooks, failure))) => (Some(passed), hooks, failure),
             Ok(Turn::TimedOut) => (Some(false), Vec::new(), Some(out_of_time_reason(Duration::from_millis(command.timeout_ms)))),
             Ok(Turn::Cancelled | Turn::Stopped) => (None, Vec::new(), None),

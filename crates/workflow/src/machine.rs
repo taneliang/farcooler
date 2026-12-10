@@ -28,7 +28,9 @@ pub struct Machine {
     /// GiB of room left for the builds already running to grow while a new one starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_margin_gib: Option<u32>,
-    /// GB one lane's Rust target folder may reach before its caches go (`FARCOOLER_TARGET_MAX_GB`).
+    /// GB one lane's Rust target folder may reach before its caches go (`FARCOOLER_TARGET_MAX_GB`). A Build or Review's
+    /// `$FARCOOLER_BUILD_DIR` is held to it too: trimmed, cleared, or the step stopped, and a new build sets aside what
+    /// the running ones may still grow up to it (ov-1776).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cap_gb: Option<u32>,
     /// Agent sessions (builds and agent reviews) the runner runs at once, across its workspaces.
