@@ -130,7 +130,7 @@ await test('1100 to 1279: a 72 px rail, the page 564 px at 1100, and the pane st
   assert.equal((await box(page, '.g-pane')).w, 456)
   assert.equal(await page.locator('.g-sidebar').getAttribute('data-mode'), 'rail')
   // The rail keeps the Needs you count and the agents' glyphs, and drops the words.
-  assert.equal(await page.locator('.g-rail-count').innerText(), '4')
+  assert.equal(await page.locator('.g-rail-count').innerText(), '5')
   assert.equal(await page.locator('.g-agent .ui-sidebar-label').count(), 0)
   assert.ok(await page.locator('.g-agent .ui-status').count() >= 5)
   await resize(page, 1279)
