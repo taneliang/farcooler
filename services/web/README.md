@@ -40,6 +40,16 @@ one stylesheet, both served from `/a/` under the strict CSP.
   `scripts/glacier-lint.mjs` checks its import layers and that no module
   gains module-level state or a `setInterval`.
 
+Under the frame there is only Glacier (ov-1778): no old footer, nav row or
+Terminals list. The landing, and every old `#page=terminals` link, is the
+Board; a terminal opens from the Agents list, which lists live agents and one
+orchestrator. The runner at the sidebar's foot opens its sheet (health, switch
+runner, Add Runner, Devices), Settings opens the account's (Account, Saved
+Copies, Web Push, Sign Out), one line under Agents opens the lost terminals,
+and the palette runs Workflow Runs, Commands, New Terminal and the rest.
+`test/browser/shell-check.mjs` holds it at 390, 1100, 1280 and 1600 px, and
+`test/browser/owner-capture.mjs` draws it on a state like the owner's.
+
 `test/browser/frame-check.mjs` holds Glacier's frame (ov-1742: the sidebar,
 the pane's four modes, the keyboard map, the palette and the Electron hooks)
 to ov-1751's layout in Chrome. `node test/browser/frame-check.mjs DIR` also
@@ -85,7 +95,8 @@ runner's side of each press is tested in
 over it; `runner-dial.ts` works out which of the account's runners to ask.
 Signaling is this origin's `/api/relay/rtc/{open,send,poll}`, and the ICE
 servers come with each session from the relay. A connection that dies is dialed
-again as a new session, with no reload. The runner line says "Connected
+again as a new session, with no reload. The runner line (in the runner's sheet,
+opened from the runner at the sidebar's foot) says "Connected
 directly" or "Connected through a relay".
 
 The shell's `connect-src` is `'self'` alone: no browser engine holds an ICE
@@ -119,7 +130,7 @@ passkeys" before any connection is tried (ov-1553).
 
 ## Saved recovery copies
 
-The header's **Saved Copies** lists the signed-in account's passkey credential
+Settings' **Saved Copies** (the sidebar's Settings, ⌘,) lists the signed-in account's passkey credential
 ids, marks this browser's passkey, and lets the owner clear any copy, including
 unreadable junk. Clearing removes recovery for every browser sharing that
 passkey; it does not revoke the passkey or remove local runners. An active
