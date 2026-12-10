@@ -45,6 +45,8 @@ function mountLayout(work: WorkView): WorkspaceLayout {
       const action = view.actions.find(item => item.id === command)!
       get(id).textContent = action.label
     }
+    // As app.ts does: an open split's second leaf takes the frame's pane slot (ov-1743).
+    shell.set({ split: Boolean(view.side) })
     const side = get('workspace-side')
     side.hidden = !view.side
     if (view.side) {
