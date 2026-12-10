@@ -75,3 +75,17 @@ pub fn glacier_agents(request: &str) -> String {
 pub fn glacier_needs(list: &str) -> String {
     farcooler_client::glacier_shell::needs_json(list)
 }
+
+/// A page of an agent's rows (`agentRows`' JSON) as the orchestrator pane's
+/// `{changes, more, after}` (ov-1743).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierRows))]
+pub fn glacier_rows(page: &str, thread: &str) -> String {
+    farcooler_client::glacier_thread::page_json(page, thread)
+}
+
+/// `agentRowsFollow`'s JSON as `{changes, after}`, or `null` when the thread
+/// is to be read again (a new projection, or the runner can't say).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierRowsFollow))]
+pub fn glacier_rows_follow(answer: &str, thread: &str, epoch: f64) -> String {
+    farcooler_client::glacier_thread::follow_json(answer, thread, epoch)
+}

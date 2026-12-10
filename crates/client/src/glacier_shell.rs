@@ -39,6 +39,7 @@ pub fn words() -> Value {
             "region": "Next region (Shift: previous)", "go": "Go to Needs you, Board, Plan, Landings",
         },
         "count": "{n} waiting",
+        "thread": crate::glacier_thread::words(),
     })
 }
 
@@ -110,6 +111,13 @@ pub fn agents(request: &Value) -> Value {
         // Whose list it is in, so a workspace's list leaves out another's
         // rows its topic still holds; a shell placed in none is every one's.
         if let (Some(_), Some(workspace)) = (here, workspace) { row["workspace"] = json!(workspace) }
+        // The orchestrator pane's live line for a started agent (ov-1751): who,
+        // and what it is doing now, redrawn in place as its glyph changes.
+        if agent && !orchestrator {
+            let who = ticket_of(id).unwrap_or(title);
+            let doing = match glyph { "ask" => "asks", "fail" => "stopped", "done" => "is done", "run" => "is working", _ => "is waiting" };
+            row["line"] = json!(format!("{who} {doing}"));
+        }
         rows.push(entity(row));
     }
     json!({ "changes": { "agent": { "put": rows } } })
@@ -120,11 +128,34 @@ pub fn needs(list: &Value) -> Value {
     let rows: Vec<Value> = list["items"].as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(|item| {
         let id = item["id"].as_str()?;
         let text = item["question"].as_str().filter(|t| !t.is_empty()).or(item["kind"].as_str()).unwrap_or_default();
+        let kind = item["kind"].as_str().unwrap_or("unknown");
         let mut row = json!({
-            "id": id, "kind": item["kind"].as_str().unwrap_or("unknown"), "text": text,
+            "id": id, "kind": kind, "text": text,
             "since": item["since"].as_i64().unwrap_or(0),
         });
         if let Some(key) = item["task"]["key"].as_str() { row["ticket"] = json!(key) }
+        // A question the orchestrator pane draws as a card (ov-1751): who asks,
+        // and the buttons that answer it here. Only what this browser can press:
+        // an ask needs its id (absent below Control), a decision its task.
+        let answerable = match kind {
+            "ask" => !item["ask_id"].as_str().unwrap_or_default().is_empty() && item["terminal"]["id"].is_string(),
+            "decision" | "pr_thread" => item["task"]["id"].is_string(),
+            _ => false,
+        };
+        let options: Vec<Value> = item["actions"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
+            .filter(|a| a["id"].as_str().is_some_and(|id| id != "open"))
+            .map(|a| json!({ "id": a["id"], "label": a["title"], "primary": a["primary"].as_bool().unwrap_or(false) }))
+            .collect();
+        if answerable && !options.is_empty() {
+            let who = match (item["task"]["key"].as_str(), item["terminal"]["label"].as_str()) {
+                (Some(key), _) => format!("{key}'s agent asks"),
+                (None, Some(label)) if !label.is_empty() => format!("{label} asks"),
+                _ => "An agent asks".to_string(),
+            };
+            row["who"] = json!(who);
+            row["options"] = json!(options);
+            if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
+        }
         Some(entity(row))
     }).collect();
     json!({ "changes": { "need": { "put": rows } } })
@@ -168,6 +199,8 @@ mod tests {
         assert_eq!(rows[1]["glyph"], "ask");
         assert_eq!(rows[1]["ticket"], "ov-1");
         assert_eq!(rows[2]["shell"], true);
+        assert_eq!(rows[1]["line"], "ov-1 asks");
+        assert!(rows[0].get("line").is_none() && rows[2].get("line").is_none());
     }
 
     /// ov-1778: the owner's runner listed ten "Orchestrator" rows and two old
@@ -200,6 +233,20 @@ mod tests {
         ] }))["changes"]["agent"]["put"].clone();
         assert_eq!(rows[0]["workspace"], "billing");
         assert!(rows[1].get("workspace").is_none(), "a shell of no workspace is every workspace's");
+    }
+
+    #[test]
+    fn an_answerable_ask_carries_who_and_its_buttons() {
+        let out = needs(&json!({ "items": [
+            { "id": "n", "kind": "ask", "question": "Run it 50 times?", "ask_id": "hook-1", "terminal": { "id": "t", "label": "claude" },
+              "task": { "id": "u", "key": "ov-1747" },
+              "actions": [{ "id": "a", "title": "Run 50 times", "primary": true }, { "id": "b", "title": "Skip" }, { "id": "open", "title": "Open" }] },
+            { "id": "m", "kind": "ask", "question": "Read only", "ask_id": null, "terminal": { "id": "t" }, "actions": [{ "id": "a", "title": "Yes" }] },
+        ] }));
+        let rows = out["changes"]["need"]["put"].as_array().unwrap();
+        assert_eq!(rows[0]["who"], "ov-1747's agent asks");
+        assert_eq!(rows[0]["options"], json!([{ "id": "a", "label": "Run 50 times", "primary": true }, { "id": "b", "label": "Skip", "primary": false }]));
+        assert!(rows[1].get("options").is_none());
     }
 
     #[test]
