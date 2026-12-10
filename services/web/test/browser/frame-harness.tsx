@@ -5,11 +5,11 @@
 /// agents stand in for the core's, as the budget fixture does (ARCHITECTURE.md).
 
 
-import { Board, MemoryRunner, mountGlacierShell, Thread, type ShellWords } from '../../src/client/glacier/app'
+import { Board, MemoryRunner, mountGlacierShell, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
-const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: { active: 'Nothing is waiting, running or queued.', backlog: 'The backlog is empty.', done: 'Nothing has landed yet.' } }
 
 const words: ShellWords = {
   sidebar: 'Workspace', page: 'Page', pane: 'Orchestrator', skip: 'Skip to the page',
@@ -32,28 +32,47 @@ const words: ShellWords = {
 
 const now = Date.UTC(2026, 11, 8, 9, 40)
 const min = 60_000
-const ticket = (n: number, title: string, group: string, ago: number, rank: number, agent?: string): Entity<'ticket'> =>
-  ({ id: `ov-${n}`, v: 1, key: `ov-${n}`, title, group, since: now - ago * min, rank, agent })
+/// Glyph and tooltip by group, as crates/client's glacier_board picks them.
+const LOOK: Record<string, [NonNullable<Entity<'ticket'>['glyph']>, string]> = {
+  needs: ['ask', 'Needs you'], progress: ['run', 'In progress'], next: ['todo', 'Up next'], landed: ['done', 'Landed'],
+  backlog: ['todo', 'Backlog'], done: ['done', 'Landed'], cancelled: ['fail', 'Canceled'],
+}
+const ticket = (n: number, title: string, group: string, ago: number, rank: number, agent?: string): Entity<'ticket'> => {
+  const [glyph, state] = LOOK[group]
+  return { id: `ov-${n}`, v: 1, key: `ov-${n}`, title, group, since: now - ago * min, rank, agent, glyph, detail: agent ? `${state} · ${agent}` : state }
+}
+const group = (id: string, title: string, tab: string, tabTitle: string, order: number): Entity<'group'> => ({ id, v: 1, title, tab, tabTitle, order })
 const groups: Entity<'group'>[] = [
-  { id: 'needs', v: 1, title: 'Needs you', tab: 'active', tabTitle: 'Active', order: 0 },
-  { id: 'doing', v: 1, title: 'In progress', tab: 'active', tabTitle: 'Active', order: 1 },
-  { id: 'next', v: 1, title: 'Up next', tab: 'active', tabTitle: 'Active', order: 2 },
-  { id: 'landed', v: 1, title: 'Landed today', tab: 'active', tabTitle: 'Active', order: 3 },
+  group('needs', 'Needs you', 'active', 'Active', 0),
+  group('progress', 'In progress', 'active', 'Active', 1),
+  group('next', 'Up next', 'active', 'Active', 2),
+  group('landed', 'Landed today', 'active', 'Active', 3),
+  group('backlog', 'Backlog', 'backlog', 'Backlog', 4),
+  group('done', 'Done', 'done', 'Done', 5),
+  group('cancelled', 'Canceled', 'done', 'Done', 6),
 ]
 const tickets = [
-  ticket(1747, 'Tests: the dead-hold test stops flaking on a loaded host', 'needs', 6, 0),
-  ticket(1742, 'Web: the Glacier shell, sidebar and keyboard map', 'needs', 14, 1),
+  ticket(1747, 'Tests: the dead-hold test stops flaking on a loaded host', 'needs', 6, 0, 'Claude'),
+  ticket(1742, 'Web: the Glacier shell, sidebar and keyboard map', 'needs', 14, 1, 'Claude'),
   ticket(1741, 'Web: Glacier tokens and components', 'needs', 52, 2),
-  ticket(1743, 'Web: the orchestrator pane, its questions and landings', 'doing', 38, 0),
-  ticket(1751, 'Design: the layout of the key screens and the orchestrator', 'doing', 75, 1),
-  ticket(1744, 'Gate: one compile serves the binaries and the tests', 'doing', 60, 2),
-  ticket(1738, 'Engine: give the long-board test the gate\'s ten minutes', 'next', 190, 0),
-  ticket(1739, 'Web: a long typed message arrives as typed, not as a paste', 'next', 240, 1),
-  ticket(1726, 'Cache: prune local crates in Cargo 1.100\'s layout', 'next', 300, 2),
+  ticket(1743, 'Web: the orchestrator pane, its questions and landings', 'progress', 38, 0, 'Claude'),
+  ticket(1751, 'Design: the layout of the key screens and the orchestrator', 'progress', 75, 1, 'Codex'),
+  ticket(1744, 'Gate: one compile serves the binaries and the tests', 'progress', 60, 2, 'Claude'),
+  ticket(1738, 'Engine: give the long-board test the gate\'s ten minutes', 'next', 1500, 0),
+  ticket(1739, 'Web: a long typed message arrives as typed, not as a paste', 'next', 1600, 1),
+  ticket(1726, 'Cache: prune local crates in Cargo 1.100\'s layout', 'next', 3000, 2),
   ticket(1748, 'Main\'s red is a dead-hold test flake from ov-1734, not ov-1745', 'landed', 272, 0),
   ticket(1745, 'Landing: retry candidates\' CI like main\'s', 'landed', 410, 1),
   ticket(1731, 'Tests: the hold keeps reaping after its agent exits', 'landed', 394, 2),
+  ticket(1737, 'Tests: the many-accounts connect test passes under load', 'landed', 420, 3),
 ]
+/// The Done tab: 1,500 finished tickets, newest first, the newest 100 with
+/// the tab and the rest a page at a time as the list nears its end.
+const DONE_TITLES = ['Web: the plan reads only what moved', 'Runner: task.list sends a summary form', 'Engine: a landing retries its CI once',
+  'Tests: the hold keeps reaping', 'Gate: the wasm module builds once', 'Cache: prune the registry index']
+const finished = Array.from({ length: 1500 }, (_, i) =>
+  ticket(1700 - i, DONE_TITLES[i % DONE_TITLES.length], i % 11 === 10 ? 'cancelled' : 'done', 1440 + i * 97, 1e13 - (now - (1440 + i * 97) * min)))
+const backlog = Array.from({ length: 40 }, (_, i) => ticket(1800 + i, `Idea ${i + 1}: ${DONE_TITLES[(i + 2) % DONE_TITLES.length].toLowerCase()}`, 'backlog', 5000 + i * 300, i))
 const agent = (id: string, label: string, glyph: Entity<'agent'>['glyph'], rank: number, extra: Partial<Entity<'agent'>> = {}): Entity<'agent'> =>
   ({ id, v: 1, terminal: `t-${id}`, label, glyph, rank, ...extra })
 const agents: Entity<'agent'>[] = [
@@ -77,17 +96,31 @@ const needs: Entity<'need'>[] = [1, 2, 3, 4].map(n => ({ id: `n${n}`, v: 1, kind
 
 const runner = new MemoryRunner()
 runner.push({ kind: 'board', workspace: 'w' }, { group: { put: groups }, ticket: { put: tickets } })
+runner.push({ kind: 'board', workspace: 'w', tab: 'backlog' }, { ticket: { put: backlog } })
+runner.keepHistory({ kind: 'board', workspace: 'w', tab: 'done' }, 'ticket', finished.slice(100).reverse())
+runner.push({ kind: 'board', workspace: 'w', tab: 'done' }, { ticket: { put: finished.slice(0, 100) } })
 runner.push({ kind: 'needs' }, { need: { put: needs } })
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })
 runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: thread } })
 
-const age = (ms: number) => `${Math.max(1, Math.round((now - ms) / min))}m`
+/// A row's age, as crates/client's glacier_board::age says it.
+const age = (ms: number): string => {
+  const m = Math.max(0, Math.floor((now - ms) / min))
+  if (m < 1) return 'now'
+  if (m < 60) return `${m}m`
+  if (m < 1440) return `${Math.floor(m / 60)}h`
+  if (m < 20160) return `${Math.floor(m / 1440)}d`
+  if (m < 525600) return `${Math.floor(m / 10080)}w`
+  return `${Math.floor(m / 525600)}y`
+}
 const query = new URL(location.href).searchParams
 const host = document.getElementById('root')!
 
-function Page({ screen }: { screen: string }) {
+function Page({ route, phone }: { route: Route; phone: boolean }) {
+  const { screen } = route
   if (screen === 'board') {
-    return <Board workspace="w" title="Board" words={BOARD_WORDS} tab={null} onTab={() => {}} onOpen={() => {}} age={age} />
+    return <Board workspace="w" title="Board" words={BOARD_WORDS} tab={route.tab} phone={phone} age={age}
+      onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket })} />
   }
   return (
     <section className="g-screen" data-page={screen}>
@@ -103,7 +136,7 @@ const mounted = mountGlacierShell(host, runner, {
   workspace: 'w',
   runner: { label: 'studio', detail: 'Runner studio, connected directly' },
   firstRun: query.has('first'),
-  page: route => <Page screen={route.screen} />,
+  page: (route, phone) => <Page route={route} phone={phone} />,
   pane: () => (
     <>
       <div className="g-body"><Thread terminal="t-orch" label="Orchestrator" /></div>
@@ -124,6 +157,12 @@ Object.assign(window, {
       runner.push({ kind: 'agents', workspace: 'w' }, {
         agent: { put: Array.from({ length: n }, (_, i) => agent(`extra${i}`, `Agent ${i}`, 'run', 20 + i, { ticket: `ov-9${i}` })) },
       })
+    },
+    /// A new title for one ticket of the Board's first tab, as one delta.
+    renameTicket(key: string, title: string) {
+      const at = tickets.findIndex(t => t.key === key)
+      tickets[at] = { ...tickets[at], v: tickets[at].v + 1, title }
+      runner.push({ kind: 'board', workspace: 'w' }, { ticket: { put: [tickets[at]] } })
     },
     changeAgent(id: string, glyph: Entity<'agent'>['glyph']) {
       const held = agents.find(a => a.id === id)!

@@ -80,31 +80,26 @@ export function Board(props: BoardProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sync, workspace, tab, !!paged])
 
-  let body: ReactNode
-  if (lines.length) {
-    body = (
-      <VirtualList
-        label={words.label}
-        idPrefix="g-board"
-        entry
-        count={lines.length}
-        keyOf={keyOf}
-        row={row}
-        rowHeight={props.phone ? PHONE_ROW_HEIGHT : ROW_HEIGHT}
-        activeKey={activeKey}
-        onActive={key => actions.activate(list, key)}
-        onOpen={index => {
-          const line = lines[index]
-          if (line.startsWith('ticket:')) props.onOpen(line.slice('ticket:'.length))
-        }}
-        onNearEnd={paged ? more : undefined}
-      />
-    )
-  } else if (live) {
-    body = <EmptyState title={words.empty[tab] ?? ''} />
-  } else {
-    body = <Skeleton rows={8} label={words.loading} />
-  }
+  // The list is always there, so focus has its place before the first rows arrive.
+  const listbox = (
+    <VirtualList
+      label={words.label}
+      idPrefix="g-board"
+      entry
+      count={lines.length}
+      keyOf={keyOf}
+      row={row}
+      rowHeight={props.phone ? PHONE_ROW_HEIGHT : ROW_HEIGHT}
+      activeKey={activeKey}
+      onActive={key => actions.activate(list, key)}
+      onOpen={index => {
+        const line = lines[index]
+        if (line.startsWith('ticket:')) props.onOpen(line.slice('ticket:'.length))
+      }}
+      onNearEnd={paged ? more : undefined}
+    />
+  )
+  const note = lines.length ? null : live ? <EmptyState title={words.empty[tab] ?? ''} /> : <Skeleton rows={8} label={words.loading} />
   return (
     <section className="g-screen g-board" data-phone={props.phone || undefined} aria-labelledby="g-board-title">
       <header className="g-head g-board-head" data-drag>
@@ -113,7 +108,7 @@ export function Board(props: BoardProps): ReactNode {
           <Tabs label={words.tabs} items={tabs.map(each => ({ id: each.id, label: each.title }))} value={tab} onChange={props.onTab} />
         )}
       </header>
-      <div className="g-body" aria-busy={!live}>{body}</div>
+      <div className="g-body" aria-busy={!live}>{note}{listbox}</div>
     </section>
   )
 }

@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+// Glacier's Board (ov-1756) in Chromium, in the frame (frame-harness.tsx),
+// over the real stylesheets and the icon sprite, under the strict style
+// policy:
+//
+// - four groups in the order you act on them (Needs you, In progress, Up next,
+//   Landed today), each head with its count; rows of a glyph, an id, a title
+//   and an age; Backlog and Done as tabs; no Unread, Mark read, Refresh or
+//   agent name on the page (the agent is the glyph's tooltip);
+// - the list is virtualized, and the Done tab (1,500 tickets) loads a page at
+//   a time as it scrolls, not when the Board opens;
+// - one ticket changing redraws that row alone, and nothing is read on a
+//   clock;
+// - J / K and Enter open a ticket, by the URL, with no reload;
+// - a phone draws 48 px rows without the id; no sideways scroll at 1280 or
+//   390, light or dark; no console error or CSP violation.
+//
+//   node test/browser/board-glacier-check.mjs [screenshot dir]
+//
+// With a directory it also draws the Board at 1280 and at phone width, light
+// and dark, each beside ov-1751's drawing of the same screen
+// (.claude/agent/reports/ov-1751/board.html).
+
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { build } from 'esbuild'
+import { chromium } from 'playwright-core'
+
+import { SPRITE } from '../../scripts/sprite.mjs'
+import { styles } from '../../scripts/styles.mjs'
+
+const out = process.argv[2] ? resolve(process.argv[2]) : null
+if (out) mkdirSync(out, { recursive: true })
+const design = resolve('../../.claude/agent/reports/ov-1751/board.html')
+
+const bundle = await build({
+  entryPoints: ['test/browser/frame-harness.tsx'], bundle: true, write: false, format: 'esm', target: 'es2022', jsx: 'automatic',
+  minify: true, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'error',
+})
+const script = bundle.outputFiles[0].text
+const origin = 'https://board.test'
+const css = `${styles()}\nhtml, body { margin: 0; height: 100%; }\n.g-composer { flex: none; padding: var(--sp-3); } .g-composer textarea { width: 100%; box-sizing: border-box; }`
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body>${readFileSync(SPRITE, 'utf8')}<div id="root"></div><script type="module" src="/frame.js"></script></body></html>`
+const csp = `default-src 'none'; script-src ${origin}/frame.js; style-src 'self'; img-src data:`
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+const failures = []
+const BOARD = '?view=board&workspace=w'
+
+async function open({ width, height = 800, colorScheme = 'light', query = BOARD }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+  await context.route(origin + '/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
+    if (path === '/app.css') return route.fulfill({ contentType: 'text/css', body: css })
+    return route.fulfill({ contentType: 'text/html', body: html, headers: { 'content-security-policy': csp } })
+  })
+  const page = await context.newPage()
+  const problems = []
+  page.on('pageerror', error => problems.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
+    window.__loads = (window.__loads ?? 0) + 1
+  })
+  await page.goto(`${origin}/${query}`)
+  await page.waitForFunction(() => window.__frame?.ready)
+  await page.waitForSelector('.g-board .g-ticket')
+  await settled(page)
+  return { context, page, problems }
+}
+
+const settled = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))))
+const route = page => page.evaluate(() => Object.fromEntries(new URL(location.href).searchParams))
+
+async function test(name, run) {
+  try {
+    await run()
+    console.log(`ok   ${name}`)
+  } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join('\n     ')}`)
+  }
+}
+
+async function withPage(options, run) {
+  const { context, page, problems } = await open(options)
+  try {
+    await run(page)
+    assert.deepEqual(problems, [], 'no console error or CSP violation')
+  } finally {
+    await context.close()
+  }
+}
+
+await test('the first tab: four groups in order, each row a glyph, an id, a title and an age', () => withPage({ width: 1280 }, async page => {
+  const heads = await page.locator('.g-board .g-group').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' ').trim()))
+  assert.deepEqual(heads, ['Needs you 3', 'In progress 3', 'Up next 3', 'Landed today 4'])
+  const tabs = await page.locator('.g-board-head [role="tab"]').allInnerTexts()
+  assert.deepEqual(tabs, ['Active', 'Backlog', 'Done'])
+  const row = page.locator('.g-ticket[data-ticket="ov-1747"]')
+  assert.deepEqual(await row.evaluate(n => [...n.children].map(c => c.className.baseVal ?? c.className)), ['ui-status', 'ui-row-id', 'ui-row-title', 'ui-row-age'])
+  assert.equal(await row.locator('.ui-status').getAttribute('data-status'), 'ask')
+  assert.equal(await row.locator('.ui-row-age').innerText(), '6m')
+  // The agent is in the tooltip, never on the row.
+  assert.equal(await row.getAttribute('title'), 'Needs you · Claude')
+  assert.ok(!(await row.innerText()).includes('Claude'))
+  const text = await page.locator('.g-page').innerText()
+  for (const gone of ['Unread', 'Mark', 'Refresh', 'Claude', 'Codex']) assert.ok(!text.includes(gone), `“${gone}” is not on the page`)
+  assert.equal((await row.boundingBox()).height, 36)
+}))
+
+await test('the Done tab loads in pages as it scrolls, with about a screen of rows in the DOM', () => withPage({ width: 1280 }, async page => {
+  const done = () => page.evaluate(() => [...window.__frame.store.read().server.ticket.byId.values()].filter(t => t.group === 'done' || t.group === 'cancelled').length)
+  assert.equal(await done(), 0, 'nothing of Done is read until its tab opens')
+  await page.getByRole('tab', { name: 'Done' }).click()
+  await page.waitForSelector('.g-ticket[data-ticket="ov-1700"]')
+  assert.equal((await route(page)).tab, 'done')
+  assert.equal(await done(), 100)
+  const heads = await page.locator('.g-board .g-group').allInnerTexts()
+  assert.match(heads[0], /^Done/)
+  for (let i = 0; i < 6; i++) {
+    await page.locator('.g-board .v-list').evaluate(n => { n.scrollTop = n.scrollHeight })
+    await settled(page)
+  }
+  const after = await done()
+  assert.ok(after > 100 && after <= 1500, `${after} done tickets after scrolling`)
+  const rows = await page.locator('.g-board .v-row').count()
+  assert.ok(rows < 120, `${rows} rows in the DOM`)
+  assert.equal(await page.evaluate(() => window.__loads), 1, 'no reload')
+}))
+
+await test('one ticket changing redraws that row alone; nothing is read on a clock', () => withPage({ width: 1280 }, async page => {
+  await page.evaluate(() => {
+    window.__muts = 0
+    window.__seen = new Set()
+    new MutationObserver(records => {
+      for (const r of records) {
+        window.__muts++
+        window.__seen.add(r.target.parentElement?.closest('[data-ticket]')?.dataset.ticket ?? r.target.closest?.('[data-ticket]')?.dataset.ticket ?? 'outside')
+      }
+    }).observe(document.querySelector('.g-board .v-space'), { subtree: true, childList: true, characterData: true, attributes: true })
+  })
+  await page.evaluate(() => window.__frame.renameTicket('ov-1743', 'Web: the orchestrator pane, renamed'))
+  await settled(page)
+  assert.equal(await page.locator('.g-ticket[data-ticket="ov-1743"] .ui-row-title').innerText(), 'Web: the orchestrator pane, renamed')
+  assert.deepEqual(await page.evaluate(() => [...window.__seen]), ['ov-1743'])
+  const before = await page.evaluate(() => window.__frame.runner.bytesIn)
+  await page.waitForTimeout(6000)
+  assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before, 'no bytes while nothing changes, past the old 5 s poll')
+}))
+
+await test('the keyboard: J moves through the rows, Enter opens a ticket by the URL', () => withPage({ width: 1280 }, async page => {
+  await page.locator('.g-board .v-list').focus()
+  // The first J passes the group's head, onto its first ticket; K goes back up.
+  await page.keyboard.press('j')
+  await page.keyboard.press('j')
+  await page.keyboard.press('k')
+  await settled(page)
+  assert.equal(await page.locator('.g-ticket[data-active]').getAttribute('data-ticket'), 'ov-1747')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal((await route(page)).ticket, 'ov-1747')
+  assert.equal(await page.evaluate(() => window.__loads), 1)
+}))
+
+await test('a phone: 48 px rows without the id, the tabs at the top, no sideways scroll', () => withPage({ width: 390, height: 844 }, async page => {
+  const row = page.locator('.g-ticket[data-ticket="ov-1747"]')
+  assert.equal((await row.boundingBox()).height, 48)
+  assert.equal(await row.locator('.ui-row-id').isVisible(), false)
+  assert.ok(await page.getByRole('tab', { name: 'Done' }).isVisible())
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+}))
+
+for (const colorScheme of ['light', 'dark']) {
+  await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }))
+}
+
+// Screenshots: the Board beside ov-1751's drawing of it, at each width and theme.
+if (out) {
+  const shots = []
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [name, width, height] of [['1280', 1280, 800], ['phone', 390, 844]]) {
+      const { context, page } = await open({ width, height, colorScheme })
+      const ours = `${out}/board-${name}-${colorScheme}.png`
+      // The drawing shows no focus; the frame puts it on the list at start.
+      await page.evaluate(() => document.activeElement?.blur())
+      await settled(page)
+      await page.screenshot({ path: ours })
+      if (name === '1280' && colorScheme === 'light') {
+        await page.getByRole('tab', { name: 'Done' }).click()
+        await page.waitForSelector('.g-ticket[data-ticket="ov-1700"]')
+        await page.screenshot({ path: `${out}/board-1280-done-light.png` })
+      }
+      await context.close()
+      shots.push({ name, colorScheme, ours, width, height })
+    }
+  }
+  if (existsSync(design)) {
+    for (const shot of shots) {
+      const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, colorScheme: shot.colorScheme })
+      const page = await context.newPage()
+      await page.goto(`file://${design}`)
+      await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), shot.colorScheme)
+      const theirs = `${out}/ov-1751-${shot.name}-${shot.colorScheme}.png`
+      await page.locator(shot.name === 'phone' ? '.win.ph' : '.win:not(.ph)').first().screenshot({ path: theirs })
+      // Side by side: ov-1751's drawing on the left, the built Board on the right.
+      const pair = (file, label) => `<figure><figcaption>${label}</figcaption><img src="data:image/png;base64,${readFileSync(file).toString('base64')}"></figure>`
+      await page.setViewportSize({ width: shot.name === 'phone' ? 900 : 2640, height: 1000 })
+      await page.setContent(`<!doctype html><style>body{margin:0;padding:16px;display:flex;gap:24px;align-items:flex-start;background:${shot.colorScheme === 'dark' ? '#0E1012' : '#EDEFF2'};color:${shot.colorScheme === 'dark' ? '#E5E7EA' : '#15181C'};font:13px system-ui}figure{margin:0}figcaption{margin-bottom:8px}img{display:block;border-radius:12px}</style>${pair(theirs, 'ov-1751 (design)')}${pair(shot.ours, 'ov-1756 (built)')}`)
+      await page.screenshot({ path: `${out}/compare-${shot.name}-${shot.colorScheme}.png`, fullPage: true })
+      await context.close()
+    }
+  }
+}
+
+await browser.close()
+if (failures.length) {
+  console.log(`board-glacier-check: ${failures.length} failed`)
+  process.exit(1)
+}
+console.log('board-glacier-check: ok')
