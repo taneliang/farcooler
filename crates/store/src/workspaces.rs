@@ -792,6 +792,12 @@ impl Store {
         give_worktree(&self.conn(), worktree, workspace, ClaimSource::Explicit).expect("given");
     }
 
+    /// Hand `task` to the engine as `workspace`'s item `item`, the way a run takes a card.
+    pub fn own_task_for_test(&self, workspace: Uuid, item: &str, task: Uuid) {
+        self.conn().execute("INSERT INTO workflow_owned_items(workspace,item,task_id) VALUES(?1,?2,?3)",
+            params![workspace.to_string(), item, uuid_blob(task)]).expect("owned");
+    }
+
     /// A running `claude` terminal in `worktree`, doing `workspace`'s work.
     pub fn create_terminal_for_test(&self, worktree: Uuid, workspace: Uuid) -> Uuid {
         let terminal = self

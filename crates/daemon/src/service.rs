@@ -2074,6 +2074,8 @@ pub struct Service {
     /// tens, and a registry that removes entries has to prove nobody is waiting
     /// on the one it is removing. Shared with the workflow runtime's named worktrees (ov-967).
     repo_locks: crate::workflow_runtime::RepoLocks,
+    /// Vanished worktrees whose drop was refused, waiting out a backoff (ov-1785).
+    pub(crate) vanished_refusals: crate::reconcile::Refusals,
     /// Each followed agent pane's bracketed-paste record, for a tmux too old
     /// to report it (`paste_mode`).
     paste_modes: Arc<crate::paste_mode::Following>,
@@ -2197,6 +2199,7 @@ impl Service {
             default_branches: std::sync::Mutex::new(std::collections::HashMap::new()),
             repo_urls: std::sync::Mutex::new(std::collections::HashMap::new()),
             repo_locks: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            vanished_refusals: Default::default(),
             paste_modes: Arc::new(crate::paste_mode::Following::new()),
             worker_seen: Default::default(),
         };

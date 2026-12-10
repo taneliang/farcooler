@@ -293,9 +293,31 @@ pub async fn repository(svc: &Service, repository_id: Uuid) -> Result<Outcome> {
         let empty = svc.store.list_terminals_for_worktree(ws.id)?.is_empty();
 
         if empty {
-            match svc.store.delete_worktree(ws.id, ws.resource_version) {
-                Ok(()) => outcome.dropped += 1,
-                Err(e) => tracing::warn!(error = ?e, "could not drop a vanished worktree"),
+            // A drop that was refused waits out its backoff rather than being
+            // asked again every pass (ov-1785).
+            if !svc.vanished_refusals.due(ws.id) {
+                continue;
+            }
+            match svc.store.drop_vanished_worktree(ws.id, ws.resource_version) {
+                Ok(()) => {
+                    outcome.dropped += 1;
+                    svc.vanished_refusals.forget(ws.id);
+                }
+                Err(e) => {
+                    let (changed, retry_in) = svc.vanished_refusals.refused(ws.id, &e);
+                    if changed {
+                        tracing::warn!(path = %ws.worktree_path, error = ?e, retry_in_s = retry_in.as_secs(), "could not drop a vanished worktree");
+                    } else {
+                        tracing::debug!(path = %ws.worktree_path, error = ?e, retry_in_s = retry_in.as_secs(), "could not drop a vanished worktree");
+                    }
+                    // Still say it's gone: the row stays until the engine lets it go.
+                    if !ws.worktree_missing {
+                        match svc.store.set_worktree_flags(ws.id, ws.resource_version, ws.hidden, true) {
+                            Ok(_) => outcome.missing += 1,
+                            Err(e) => tracing::warn!(error = ?e, "could not flag a vanished worktree"),
+                        }
+                    }
+                }
             }
         } else if !ws.worktree_missing {
             match svc.store.set_worktree_flags(ws.id, ws.resource_version, ws.hidden, true) {
@@ -306,6 +328,60 @@ pub async fn repository(svc: &Service, repository_id: Uuid) -> Result<Outcome> {
     }
 
     Ok(outcome)
+}
+
+/// Vanished worktrees whose drop was refused, and when each may be tried again (ov-1785).
+///
+/// A row an engine-owned card still names can't be dropped until its run ends, and a refusal asked again every
+/// pass was 11,153 warnings in 25 minutes on Dec 10, with the database busy enough that `workflow.get` took 13 s.
+/// So each refusal doubles the wait before the next try, from `FIRST_WAIT` up to `LONGEST_WAIT`, and is logged as
+/// a warning only when it is new or its reason changed. In memory only: a restarted daemon tries each once more.
+#[derive(Default)]
+pub struct Refusals(std::sync::Mutex<std::collections::HashMap<Uuid, Refusal>>);
+
+struct Refusal {
+    reason: String,
+    wait: std::time::Duration,
+    next: std::time::Instant,
+}
+
+const FIRST_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+impl Refusals {
+    fn map(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<Uuid, Refusal>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether `worktree` may be tried now: never refused, or its wait is over.
+    pub fn due(&self, worktree: Uuid) -> bool {
+        self.map().get(&worktree).is_none_or(|r| std::time::Instant::now() >= r.next)
+    }
+
+    /// Record a refusal. Says whether it is news (first, or a different reason) and how long until the next try.
+    pub fn refused(&self, worktree: Uuid, error: &farcooler_core::DomainError) -> (bool, std::time::Duration) {
+        let reason = format!("{error:?}");
+        let mut map = self.map();
+        let (changed, wait) = match map.get(&worktree) {
+            Some(r) if r.reason == reason => (false, (r.wait * 2).min(LONGEST_WAIT)),
+            _ => (true, FIRST_WAIT),
+        };
+        map.insert(worktree, Refusal { reason, wait, next: std::time::Instant::now() + wait });
+        (changed, wait)
+    }
+
+    /// The worktree went: nothing left to wait for.
+    pub fn forget(&self, worktree: Uuid) {
+        self.map().remove(&worktree);
+    }
+
+    /// Let every refused worktree be tried on the next pass, as if its wait were over.
+    #[cfg(test)]
+    pub fn expire_for_test(&self) {
+        for r in self.map().values_mut() {
+            r.next = std::time::Instant::now();
+        }
+    }
 }
 
 /// Reconcile every registered repository.
@@ -861,6 +937,127 @@ mod tests {
         assert_eq!(out.adopted, 0);
         assert_eq!(names(&svc, repo), vec!["repo".to_string()]);
     }
+    #[derive(Clone, Default)]
+    struct Sink(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Sink {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Sink {
+        type Writer = Sink;
+        fn make_writer(&'a self) -> Sink {
+            self.clone()
+        }
+    }
+
+    /// A worktree on the line of a card the engine owns, its run ended or still going, and then its folder deleted.
+    async fn an_owned_worktree_gone(ended: bool) -> (crate::test_support::ScratchDir, std::sync::Arc<Service>, Uuid, Uuid) {
+        use farcooler_store::models::{Actor, TaskStatus};
+        let (dir, svc, repo) = fixture().await;
+        let side = dir.path().join("ov-1");
+        git::git(&dir.path().join("repo"), &["worktree", "add", "-q", "-b", "ov-1", side.to_str().unwrap()])
+            .await
+            .unwrap();
+        repository(&svc, repo).await.unwrap();
+        let worktree = svc
+            .store
+            .list_worktrees_for_repository(repo)
+            .unwrap()
+            .into_iter()
+            .find(|w| !w.is_main_checkout)
+            .unwrap();
+        let workspace = svc.store.ensure_main_workspace(repo).unwrap();
+        let task = svc.store.create_task(workspace.id, "Owned", Actor::User).unwrap();
+        svc.store
+            .put_on_line(
+                task.id,
+                &farcooler_store::ticket_lines::NewTicketLine {
+                    reason: String::new(),
+                    branch: "ov-1".into(),
+                    worktree_id: Some(worktree.id),
+                    worktree_path: worktree.worktree_path.clone(),
+                    stack_parent: None,
+                },
+                Actor::User,
+            )
+            .unwrap();
+        if ended {
+            svc.store.set_task_status(task.id, TaskStatus::Done, Actor::User).unwrap();
+        }
+        svc.store.own_task_for_test(workspace.id, "ov-1", task.id);
+        std::fs::remove_dir_all(&side).unwrap();
+        (dir, svc, repo, worktree.id)
+    }
+
+    /// ov-1785: a vanished worktree a running card still names can't be dropped. It's tried once, warned about
+    /// once, flagged missing, and then left alone for its backoff, however many passes run meanwhile.
+    #[tokio::test]
+    async fn a_vanished_worktree_the_engine_still_holds_is_warned_once_and_not_retried_every_pass() {
+        let (_dir, svc, repo, worktree) = an_owned_worktree_gone(false).await;
+        let sink = Sink::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(sink.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::DEBUG)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        tracing::callsite::rebuild_interest_cache();
+
+        let first = repository(&svc, repo).await.unwrap();
+        assert_eq!((first.dropped, first.missing), (0, 1), "{first:?}");
+        for _ in 0..50 {
+            let again = repository(&svc, repo).await.unwrap();
+            assert!(again.is_quiet(), "nothing changes while it waits: {again:?}");
+        }
+        let logged = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+        let tries = logged.matches("could not drop a vanished worktree").count();
+        assert_eq!(tries, 1, "tried once in 51 passes, not every pass: {logged}");
+        assert_eq!(logged.matches("WARN").count(), 1, "{logged}");
+        assert!(svc.store.get_worktree(worktree).unwrap().worktree_missing, "still shown as gone");
+
+        // Its wait over, it's tried again; the same refusal is no news, so no second warning.
+        svc.vanished_refusals.expire_for_test();
+        repository(&svc, repo).await.unwrap();
+        let logged = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(logged.matches("could not drop a vanished worktree").count(), 2, "{logged}");
+        assert_eq!(logged.matches("WARN").count(), 1, "logged as a warning once per change: {logged}");
+    }
+
+    /// ov-1785: once the card's run has ended, the vanished worktree's row goes, so it leaves `worktree list`.
+    #[tokio::test]
+    async fn a_vanished_worktree_of_an_ended_run_is_dropped() {
+        let (_dir, svc, repo, worktree) = an_owned_worktree_gone(true).await;
+        let out = repository(&svc, repo).await.unwrap();
+        assert_eq!(out.dropped, 1, "{out:?}");
+        assert!(matches!(svc.store.get_worktree(worktree), Err(farcooler_core::DomainError::NotFound)));
+        assert!(repository(&svc, repo).await.unwrap().is_quiet());
+    }
+
+    /// Refusals back off by doubling, to an hour at most, and a new reason is news again.
+    #[test]
+    fn refusals_back_off_and_say_when_the_reason_changes() {
+        let refusals = Refusals::default();
+        let id = Uuid::now_v7();
+        let owned = farcooler_core::DomainError::Conflict { what: "engine_owned" };
+        assert!(refusals.due(id));
+        assert_eq!(refusals.refused(id, &owned), (true, FIRST_WAIT));
+        assert!(!refusals.due(id));
+        assert_eq!(refusals.refused(id, &owned), (false, FIRST_WAIT * 2));
+        for _ in 0..20 {
+            refusals.refused(id, &owned);
+        }
+        assert_eq!(refusals.refused(id, &owned), (false, LONGEST_WAIT));
+        assert_eq!(refusals.refused(id, &farcooler_core::DomainError::ResourceConflict), (true, FIRST_WAIT));
+        refusals.forget(id);
+        assert!(refusals.due(id));
+    }
 }
 
 /// Two installs on one host do not adopt each other's worktrees.
@@ -921,4 +1118,5 @@ mod isolation_tests {
         let outcome = super::repository(&b, repo_b).await.unwrap();
         assert_eq!(outcome.adopted, 1, "an unmarked worktree is still adopted");
     }
+
 }
