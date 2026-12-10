@@ -49,7 +49,11 @@ try {
       const same = (what, actual, expected) => {
         if (JSON.stringify(actual) !== JSON.stringify(expected)) out.push(`${what}: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`)
       }
-      same('facts', [...root.querySelectorAll('.plan-fact')].map(text), c.facts.map(f => f.text))
+      // The Plan leaves out the facts that count what needs the owner; the
+      // sidebar's Needs you count says that once (ov-1755).
+      const shown = c.facts.filter(f => f.kind !== 'needs_you' && f.kind !== 'stuck')
+      same('facts', [...root.querySelectorAll('.plan-fact')].map(text), shown.map(f => f.text))
+      if (c.facts.length && !c.facts.some(f => f.kind)) out.push('golden facts carry no kind')
       const stages = [...root.querySelectorAll('.plan-stage')]
       same('stage order', stages.map(s => s.dataset.stage), c.pipeline.map(g => g.stage))
       const cards = [...root.querySelectorAll('[data-agent]')]
