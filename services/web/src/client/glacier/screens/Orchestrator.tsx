@@ -28,6 +28,8 @@ export interface OrchestratorProps {
   label: string
   /// The question is open on Needs you (the page beside the pane has it).
   openOnNeeds(need: Entity<'need'>): boolean
+  /// The page beside the pane holds the window's one primary (an open card with its own answers): no question here takes it.
+  pagePrimary?: boolean
   onOpenNeeds(need: Entity<'need'>): void
   onOpenLanding(landing: Entity<'landing'>): void
   onOpenAgent(agent: Entity<'agent'>): void
@@ -115,7 +117,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
         </div>
       ) : (
         <div className="g-orch-thread">
-          <Thread terminal={terminal} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} onOpenNeeds={props.onOpenNeeds}
+          <Thread terminal={terminal} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} pagePrimary={props.pagePrimary} onOpenNeeds={props.onOpenNeeds}
             onOpenLanding={props.onOpenLanding} onOpenAgent={props.onOpenAgent} onReply={reply} age={props.age} />
         </div>
       )}

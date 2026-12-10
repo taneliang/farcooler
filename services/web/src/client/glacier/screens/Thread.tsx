@@ -27,6 +27,8 @@ export interface ThreadProps {
   words?: ThreadWords
   /// The question is open on Needs you: its card shrinks to one line here.
   openOnNeeds?(need: Entity<'need'>): boolean
+  /// The page beside the pane holds the window's one primary: no question card here takes it.
+  pagePrimary?: boolean
   onOpenNeeds?(need: Entity<'need'>): void
   onOpenLanding?(landing: Entity<'landing'>): void
   onOpenAgent?(agent: Entity<'agent'>): void
@@ -40,6 +42,7 @@ export interface ThreadProps {
 interface Lines {
   words?: ThreadWords
   openOnNeeds(need: Entity<'need'>): boolean
+  pagePrimary: boolean
   onOpenNeeds(need: Entity<'need'>): void
   onOpenLanding(landing: Entity<'landing'>): void
   onOpenAgent(agent: Entity<'agent'>): void
@@ -63,12 +66,13 @@ export function Thread(props: ThreadProps): ReactNode {
   const shared: Lines = useMemo(() => ({
     words: props.words,
     openOnNeeds: props.openOnNeeds ?? (() => false),
+    pagePrimary: props.pagePrimary ?? false,
     onOpenNeeds: props.onOpenNeeds ?? none,
     onOpenLanding: props.onOpenLanding ?? none,
     onOpenAgent: props.onOpenAgent ?? none,
     onReply: props.onReply ?? none,
     age: props.age ?? (() => ''),
-  }), [props.words, props.openOnNeeds, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.age])
+  }), [props.words, props.openOnNeeds, props.pagePrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.age])
   const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
   const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
   // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you. A question's
@@ -172,7 +176,8 @@ function LandingLine(props: { id: string; active: boolean; shared: Lines }): Rea
 
 /// A question (ov-1751): the thread's one filled card, with its answer
 /// buttons, the first of them the window's one primary; with several open,
-/// only the oldest card's (the others' are secondary). While Needs you has
+/// only the oldest card's (the others' are secondary), and none while the
+/// page beside the pane holds the window's primary. While Needs you has
 /// it open it shrinks to one line here, so the window draws it once. An
 /// answer in either place drops it from the store, which clears both.
 function Question(props: { id: string; active: boolean; shared: Lines }): ReactNode {
@@ -181,7 +186,7 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   const select = useMemo(() => needOf(props.id), [props.id])
   const need = useSelector(select)
   const selectPrimary = useMemo(() => primaryQuestion(shared.openOnNeeds), [shared.openOnNeeds])
-  const primary = useSelector(selectPrimary) === props.id
+  const primary = useSelector(selectPrimary) === props.id && !shared.pagePrimary
   const [answering, setAnswering] = useState<string | null>(null)
   if (!need?.options) return null
   if (shared.openOnNeeds(need)) {

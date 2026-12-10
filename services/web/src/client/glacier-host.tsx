@@ -158,6 +158,9 @@ function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words:
   // The old Needs You page, reached by a URL that names no `view` (its sidebar link, a card's Details): the frame's
   // route reads that as the Board, but the page lists every question.
   const oldNeeds = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work' && store.read().page === 'needs')
+  // An old card (a Needs You item's Details, a plan ticket) carries that item's own answers, the first of them the
+  // window's one primary (ov-1510), so no question in the pane takes it while one is open.
+  const oldCard = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work' && store.read().page === 'ticket')
   const { route, open } = at
   // A question is open on Needs you while that page shows it: the whole list, or the ticket it names.
   const openOnNeeds = useCallback((need: Entity<'need'>) =>
@@ -170,7 +173,7 @@ function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words:
   }, [route, open, store])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   if (split) return <LegacyPane store={store} />
-  return <Orchestrator words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
+  return <Orchestrator words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard} onOpenNeeds={onOpenNeeds}
     onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} />
 }
 
