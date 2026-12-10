@@ -20,6 +20,11 @@ Where the old footer's controls went, at 1280 light: [the runner's sheet](after-
 [Settings](after-1280-light-settings.png), [the lost terminals](after-1280-light-lost.png) and
 [the palette](after-1280-light-palette.png).
 
+The lost terminals' sheet above is the owner harness's state, which fills the list itself. The same sheet filled by
+the app on a real runner (csp-check's workday walk, `--screenshots`): 1280 [light](after-1280-light-lost-real-runner.png)
+and [dark](after-1280-dark-lost-real-runner.png), 320 [light](after-320-light-lost-real-runner.png) and
+[dark](after-320-dark-lost-real-runner.png). Recover closes the sheet, and so does the last lost terminal coming back.
+
 ## What changed, by the owner's five points
 
 1. **The sidebar lights the page shown.** `#page=terminals` (the landing, and every old link to it) is the Board
