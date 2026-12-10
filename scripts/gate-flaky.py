@@ -20,8 +20,9 @@ failed test (a build error, a crash, a leak check) is never forgiven.
 
 Under scripts/test-leak-check.py (ov-1779) each rerun runs with FC_LEAK_RERUN set, so its runner records the
 rerun's own temp folder apart from the killed run's, and each FLAKY row is appended to the file FC_LEAK_FLAKY
-names as `<binary id>\t<test>\t<first result>`. The leak check then excuses what a test killed by timeout left
-in its own folder: a killed process never runs its cleanup, and its passing rerun showed the test itself tidy.
+names as `<binary id>\t<test>\t<first result>`. The leak check then excuses what any FLAKY test left in its
+own folder during the main run, failed or timed out: a killed process never runs its cleanup (nextest's timeout,
+or the test's own deadline killing its child, as on Dec 9), and its passing rerun showed the test itself tidy.
 """
 import datetime as dt
 import os
