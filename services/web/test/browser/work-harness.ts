@@ -158,7 +158,12 @@ harnessShell({ runner: runnerNamed('Production macOS runner for Continuous Deliv
 // Agents list, its lost-terminals sheet and its switcher stand for (ov-1778). The app shows none of them; this
 // harness puts them on the page, as they were, to drive work-screen's own controls.
 document.getElementById('live-terminals')!.after(document.getElementById('lost-terminals')!)
-document.getElementById('work')!.prepend(document.getElementById('workspace-link')!, document.getElementById('terminal-list')!)
+// A strip at the screen's foot, above the shell and out of the terminal's bar at a phone's width.
+const fixture = document.createElement('nav')
+fixture.setAttribute('aria-label', 'Harness terminals')
+fixture.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:100;max-height:30vh;overflow:auto;background:Canvas'
+fixture.append(document.getElementById('workspace-link')!, document.getElementById('terminal-list')!)
+document.body.append(fixture)
 document.getElementById('status')!.hidden = true
 document.getElementById('work')!.hidden = false
 const screen = mountWork({
