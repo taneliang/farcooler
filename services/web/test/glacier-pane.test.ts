@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Pasted } from '../src/client/glacier/components/composer/pasted'
 import type { Entity } from '../src/client/glacier/protocol/messages'
-import { orchestratorTerminal, sameThread, threadView } from '../src/client/glacier/select/thread'
+import { orchestratorTerminal, primaryQuestion, sameThread, threadView } from '../src/client/glacier/select/thread'
 import { applyChanges, initialState, type State } from '../src/client/glacier/store/store'
 import type { Changes } from '../src/client/glacier/protocol/messages'
 
@@ -29,6 +29,12 @@ describe('threadView', () => {
       { id: 'q1', v: 1, kind: 'ask', text: 'First?', since: 1, options: [{ id: 'y', label: 'Yes', primary: true }] },
       { id: 'r', v: 1, kind: 'review', text: 'Review', since: 0 },
     ] },
+  })
+
+  it('gives the window one primary: the oldest question drawn as a card', () => {
+    expect(primaryQuestion(() => false)(base)).toBe('q1')
+    expect(primaryQuestion(need => need.id === 'q1')(base)).toBe('q2')
+    expect(primaryQuestion(() => true)(base)).toBe(null)
   })
 
   it('orders rows by ord with landings by time, then live lines, then questions', () => {

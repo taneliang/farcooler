@@ -155,9 +155,13 @@ function FramePage({ route, store }: { route: Route; store: ShellStore }): React
 /// Terminal tab with ov-1760), that split is the pane's.
 function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words: ShellWords }): ReactNode {
   const split = useSyncExternalStore(store.subscribe, () => store.read().split)
+  // The old Needs You page, reached by a URL that names no `view` (its sidebar link, a card's Details): the frame's
+  // route reads that as the Board, but the page lists every question.
+  const oldNeeds = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work' && store.read().page === 'needs')
   const { route, open } = at
   // A question is open on Needs you while that page shows it: the whole list, or the ticket it names.
-  const openOnNeeds = useCallback((need: Entity<'need'>) => route.screen === 'needs' && (!route.ticket || route.ticket === need.ticket), [route])
+  const openOnNeeds = useCallback((need: Entity<'need'>) =>
+    route.screen === 'needs' ? !route.ticket || route.ticket === need.ticket : oldNeeds, [route, oldNeeds])
   const onOpenNeeds = useCallback((need: Entity<'need'>) => open({ ...route, screen: 'needs', ticket: need.ticket ?? null, tab: null }), [route, open])
   const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
   const onOpenAgent = useCallback((agent: Entity<'agent'>) => {

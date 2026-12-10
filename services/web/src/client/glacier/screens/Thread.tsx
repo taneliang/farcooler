@@ -15,7 +15,7 @@ import type { ThreadWords } from '../components/composer/words'
 import { VirtualList } from '../components/list/VirtualList'
 import { agentOf } from '../select/agents'
 import { rowOf } from '../select/board'
-import { sameThread, threadView, landingOf, needOf } from '../select/thread'
+import { sameThread, threadView, landingOf, needOf, primaryQuestion } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import type { Entity } from '../protocol/messages'
 
@@ -171,7 +171,8 @@ function LandingLine(props: { id: string; active: boolean; shared: Lines }): Rea
 }
 
 /// A question (ov-1751): the thread's one filled card, with its answer
-/// buttons, the first of them the window's one primary. While Needs you has
+/// buttons, the first of them the window's one primary; with several open,
+/// only the oldest card's (the others' are secondary). While Needs you has
 /// it open it shrinks to one line here, so the window draws it once. An
 /// answer in either place drops it from the store, which clears both.
 function Question(props: { id: string; active: boolean; shared: Lines }): ReactNode {
@@ -179,6 +180,8 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   const { actions } = useGlacier()
   const select = useMemo(() => needOf(props.id), [props.id])
   const need = useSelector(select)
+  const selectPrimary = useMemo(() => primaryQuestion(shared.openOnNeeds), [shared.openOnNeeds])
+  const primary = useSelector(selectPrimary) === props.id
   const [answering, setAnswering] = useState<string | null>(null)
   if (!need?.options) return null
   if (shared.openOnNeeds(need)) {
@@ -212,7 +215,7 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
         {need.detail && <p className="g-question-detail">{need.detail}</p>}
         <div className="g-question-actions">
           {need.options.map((option, i) => (
-            <Button key={option.id} variant={i === 0 ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
+            <Button key={option.id} variant={primary && i === 0 ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
               disabled={answering !== null && answering !== option.id} onClick={() => void answer(option.id)}>{option.label}</Button>
           ))}
           {shared.words && <Button variant="ghost" tabIndex={stop} onClick={shared.onReply}>{shared.words.reply}</Button>}
