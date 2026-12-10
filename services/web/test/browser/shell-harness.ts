@@ -1,6 +1,6 @@
 /// shell-check.mjs's page: Glacier's frame (ov-1742) over index.html's parked
 /// pages, as app.ts mounts it: the old Needs You, Board, Plan and Terminals
-/// in the page slot, the old orchestrator in the pane slot. What the frame
+/// in the page slot, the orchestrator pane (ov-1743) in the pane slot. What the frame
 /// asked of the old pages is in `window.asked`.
 
 import { harnessShell, runnerNamed } from './harness-shell'
@@ -68,4 +68,4 @@ if (screen === 'work') {
   show(params.get('page') ?? 'board')
   if (params.get('page') === 'engine') shell.set({ page: 'engine' })
 } else get('status').hidden = false
-Object.assign(window, { asked, ready: true, openTerminal: (id: string) => shell.handlers.openTerminal(id) })
+Object.assign(window, { asked, ready: true, shell, openTerminal: (id: string) => shell.handlers.openTerminal(id) })
