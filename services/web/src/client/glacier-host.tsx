@@ -200,6 +200,12 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       page = state.page
       mounted.nav.sync()
     }
+    // The lost terminals' sheet lists nothing once the last is recovered (here or from another window), and the sidebar's
+    // line that opened it is gone: an open sheet with only its sentence left would cover the page (ov-1778).
+    if (state.lost === 0) {
+      const sheet = document.getElementById('lost-sheet')
+      if (sheet instanceof HTMLDialogElement && sheet.open) sheet.close()
+    }
     hold()
   })
   let front: LinkedRunner | null = null
