@@ -81,3 +81,18 @@ The ticket was turned back with no reviewer note. Its only new entry is the engi
   - `cargo clippy -p farcooler-client --all-targets -D warnings` passes, as does `crates/web`'s clippy for wasm32. The warnings left are older than this ticket.
   - `cargo test -p farcooler-client --lib`: 466 pass. The 2 `ffi::rows_phone_tests` fail only because they need a built `farcoolerd`.
 - **Change: `board-glacier-check` gives the cold boot 120 s.** At load 66, its first case missed the 30 s default waiting for the frame to boot, so the gate would have flaked on a busy host. Only the boot wait changed. Every behaviour the cases check keeps the default timeout.
+
+## ov-1784: restart on Opus (Dec 10)
+
+The reviewed candidate (8e7c47726) was merged with main (2c1ae6eb2, ov-1771's gate repairs; no conflicts) and handed back unchanged. These checks ran against a built canary wasm module (`crates/web/build.sh --channel canary`, wasm-bindgen 0.2.129) and `dist/` (`./build.sh --channel canary`; size-gate passes at 1,574,670 bytes brotli). Each check was invoked as CI's web jobs invoke it.
+
+| Check | Result |
+|---|---|
+| board-check, chat-check, chat-files-check, engine-check (fixture from `ov1486_a_board`), passkey-keep-check, pins-check, plan-render-check, real-refusals-fingerprint-check, review-check (with the `web_review_browser_bridge` fixture), shell-check, split-check, ticket-check, work-check | pass |
+| csp-check `--fake-daemon --tunnel-delay 100` | Run 1 failed on one line only: keystroke echo under load, p95 173.7 ms against a 100 ms limit, at host load ~23 on 12 cores. Every functional step passed. Run 2 passed at load ~11, with p95 88.1 ms |
+| join-walk (`csp-check --join`, real runner and CLI) | pass |
+| terminals-walk (`csp-check --workday-runner`, real runner and CLI) | pass |
+| sleep-check `--engines chromium --split` | pass |
+| rtc-walk (Chromium, WebKit, Firefox; turnsrv) | pass |
+| budget-check (ov-1754's gate) | within budget in 21 s. One ticket: 2.7 ms CPU and 1 DOM node. Idle: 0 B/min. 418 DOM nodes |
+| board-glacier-check, frame-check | pass |
