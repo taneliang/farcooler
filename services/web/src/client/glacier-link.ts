@@ -14,6 +14,7 @@
 /// their topics read as empty, and nothing here polls.
 
 import type { PushLink, Topic, TopicRead } from './glacier/app'
+import { eventFeed } from './runner-events'
 
 /// The parts of a `WebRunner` the link uses.
 export interface LinkedRunner {
@@ -35,12 +36,17 @@ export interface Projections {
 /// runner that can't be reached right now adds nothing.
 export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly LinkedRunner[] = []): PushLink {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
+  const stops: (() => void)[] = []
   return {
+    // Through each runner's one event feed (runner-events.ts): `WebRunner.subscribe` holds a single listener, so
+    // calling it here would be replaced by the plan tab's, and the Agents list would stop hearing terminals come and
+    // go once Plan had been open (ov-1778).
     subscribe: listener => {
-      runner.subscribe(listener)
-      if (!listener) return void beside.forEach(other => other.subscribe(undefined))
+      stops.splice(0).forEach(stop => stop())
+      if (!listener) return
+      stops.push(eventFeed(runner).listen(listener))
       for (const other of beside) {
-        other.subscribe(json => { if ((JSON.parse(json) as { kind?: string }).kind === 'needs_you_changed') listener(json) })
+        stops.push(eventFeed(other).listen(json => { if ((JSON.parse(json) as { kind?: string }).kind === 'needs_you_changed') listener(json) }))
       }
     },
     async read(topic: Topic): Promise<TopicRead> {

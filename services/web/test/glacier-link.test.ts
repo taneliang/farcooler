@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
 import type { Message } from '../src/client/glacier/protocol/messages'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
+import { eventFeed } from '../src/client/runner-events'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 const delay: Delay = { after: () => () => {} }
@@ -124,5 +125,28 @@ describe('runnerLink', () => {
     expect(await link.read({ kind: 'board', workspace: 'w' })).toEqual({ changes: {}, more: null })
     expect(await link.follow({ kind: 'needs' }, '1')).toBeNull()
     expect(calls).toEqual({ terminals: 0, needs: 0 })
+  })
+})
+
+describe('runnerLink beside the plan tab', () => {
+  // `WebRunner.subscribe` holds one listener. The plan tab listens through the runner's event feed; the frame must
+  // too, or opening Plan takes the frame's events and closing it drops them, and the Agents list stops moving (ov-1778).
+  it('keeps hearing terminal events after another listener on the same runner comes and goes', async () => {
+    const { runner, project, calls, say } = fake()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, project))
+    transport.open({ kind: 'agents', workspace: 'w' }, null, () => {})
+    await settle()
+    expect(calls.terminals).toBe(1)
+
+    const plan = eventFeed(runner).listen(() => {})
+    say({ kind: 'terminal_changed', terminal: 'a' })
+    await settle()
+    expect(calls.terminals).toBe(2)
+
+    plan()
+    say({ kind: 'terminal_changed', terminal: 'b' })
+    await settle()
+    expect(calls.terminals).toBe(3)
   })
 })

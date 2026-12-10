@@ -42,7 +42,9 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
     }
   }
   async function openNew(type, model) {
-    await terminalRows(page).first().click()
+    // Off whatever screen the last step left (Plan): a terminal's row, when the runner has one listed. A runner whose
+    // only terminal is lost lists none, as the Agents list leaves lost terminals to their sheet (ov-1778).
+    if (await terminalRows(page).count()) await terminalRows(page).first().click()
     const had = new Set(listed().flatMap(tree => tree.terminals.map(t => t.id)))
     await chooseCheckout()
     await work.getByLabel('Terminal Type').selectOption(type)
@@ -59,6 +61,7 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
       console.log(`workday: ${label}: ${name}`)
     } catch (e) {
       await shoot(page, `workday-failed-${name.split(' ')[0]}`)
+      console.log('PROBE', label, name, page.url(), JSON.stringify(await page.$$eval('.g-sidebar .g-agent', rs => rs.map(r => [r.dataset.kind, r.dataset.terminal, r.textContent.trim()]))), JSON.stringify(listed().flatMap(t => t.terminals).map(t => [t.id, t.role, t.state, t.title])))
       failures.push(`workday: ${label}: ${name}: ${e.message.replace(/\s+/g, ' ').slice(0, 600)}`)
       if (await work.isVisible()) await work.getByRole('button', { name: 'Done' }).click()
     }
