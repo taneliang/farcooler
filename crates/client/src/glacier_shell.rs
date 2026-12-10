@@ -137,11 +137,17 @@ pub fn needs(list: &Value) -> Value {
         // A question the orchestrator pane draws as a card (ov-1751): who asks,
         // and the buttons that answer it here. Only what this browser can press:
         // an ask needs its id (absent below Control), a decision its task.
-        let answerable = match kind {
-            "ask" => !item["ask_id"].as_str().unwrap_or_default().is_empty() && item["terminal"]["id"].is_string(),
-            "decision" | "pr_thread" => item["task"]["id"].is_string(),
-            _ => false,
+        // `via` is how an answer goes, so the browser never switches on the kind: an ask to its terminal's
+        // held hook (`terminal.agent_answer`), a decision or a review thread as a note on its task.
+        let via = match kind {
+            "ask" => match (item["ask_id"].as_str().filter(|a| !a.is_empty()), item["terminal"]["id"].as_str()) {
+                (Some(ask), Some(terminal)) => Some(json!({ "terminal": terminal, "ask": ask })),
+                _ => None,
+            },
+            "decision" | "pr_thread" => item["task"]["id"].as_str().map(|task| json!({ "task": task })),
+            _ => None,
         };
+        let answerable = via.is_some();
         let options: Vec<Value> = item["actions"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
             .filter(|a| a["id"].as_str().is_some_and(|id| id != "open"))
             .map(|a| json!({ "id": a["id"], "label": a["title"], "primary": a["primary"].as_bool().unwrap_or(false) }))
@@ -154,6 +160,7 @@ pub fn needs(list: &Value) -> Value {
             };
             row["who"] = json!(who);
             row["options"] = json!(options);
+            row["via"] = via.unwrap_or_default();
             if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
         }
         Some(entity(row))
@@ -246,6 +253,7 @@ mod tests {
         let rows = out["changes"]["need"]["put"].as_array().unwrap();
         assert_eq!(rows[0]["who"], "ov-1747's agent asks");
         assert_eq!(rows[0]["options"], json!([{ "id": "a", "label": "Run 50 times", "primary": true }, { "id": "b", "label": "Skip", "primary": false }]));
+        assert_eq!(rows[0]["via"], json!({ "terminal": "t", "ask": "hook-1" }));
         assert!(rows[1].get("options").is_none());
     }
 

@@ -23,7 +23,7 @@
 /// wait on the runner's `landing.list` (ov-1765): their topics read as empty,
 /// and nothing here polls.
 
-import type { PushLink, Topic, TopicRead } from './glacier/app'
+import type { PushLink, Topic, TopicRead, Write } from './glacier/app'
 import { eventFeed } from './runner-events'
 
 /// The parts of a `WebRunner` the link uses. The thread's and the writes'
@@ -56,14 +56,8 @@ export const OLDER_ROWS = 200
 /// How long the runner holds a follow while nothing changes (ms).
 export const FOLLOW_WAIT_MS = 20_000
 
-/// A Needs You item, as much of it as an answer needs.
-interface Item {
-  id: string
-  kind: string
-  ask_id?: string | null
-  terminal?: { id: string } | null
-  task?: { id: string } | null
-}
+/// How the core says a question is answered (`via` on a need).
+type Via = { terminal: string; ask: string } | { task: string }
 
 /// `beside` are the runners connected behind the one in front, for their
 /// Needs you alone (the old page counted every runner's asks): the `needs`
@@ -74,16 +68,40 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   const stops: (() => void)[] = []
   let heard: ((json: string) => void) | undefined
-  /// The Needs You items last read, by id, with the runner that listed each:
-  /// what a question's answer is sent with, and where.
-  let items = new Map<string, { item: Item; from: LinkedRunner }>()
-  const keep = (lists: (string | null)[]): void => {
+  /// Which runner listed each Needs You item last read, by id, and how the
+  /// core says each question is answered: where an answer goes.
+  let listed = new Map<string, LinkedRunner>()
+  let via = new Map<string, Via>()
+  const keep = (lists: (string | null)[], projected: TopicRead): void => {
     const from = [runner, ...beside]
-    const next = new Map<string, { item: Item; from: LinkedRunner }>()
+    listed = new Map()
     lists.forEach((list, i) => {
-      for (const item of list ? (JSON.parse(list) as { items?: Item[] }).items ?? [] : []) next.set(item.id, { item, from: from[i] })
+      for (const item of list ? (JSON.parse(list) as { items?: { id: string }[] }).items ?? [] : []) listed.set(item.id, from[i])
     })
-    items = next
+    via = new Map()
+    for (const need of (projected.changes.need?.put ?? [])) if (need.via) via.set(need.id, need.via)
+  }
+  /// Each write the pane makes, by its action (the Write's own names, not the runner's words). Each resolves true
+  /// once sent, or undefined when this runner can't make it.
+  const writes: { [A in Write['action']]?: (write: Extract<Write, { action: A }>) => Promise<true | undefined> } = {
+    say: async write => {
+      if (!runner.compose) return undefined
+      await runner.compose(write.terminal, write.text, [...write.pasted])
+      return true
+    },
+    stop: async write => {
+      if (!runner.interrupt) return undefined
+      await runner.interrupt(write.terminal)
+      return true
+    },
+    answer: async write => {
+      const how = via.get(write.need)
+      const from = listed.get(write.need)
+      if (how && from && 'ask' in how && from.answer) await from.answer(how.terminal, how.ask, write.option)
+      else if (how && from && 'task' in how && from.answerDecision) await from.answerDecision(how.task, write.option)
+      else return undefined
+      return true
+    },
   }
   const rows = async (terminal: string, before: number | undefined, limit: number): Promise<TopicRead> => {
     if (!runner.agentRows || !project.rows) return nothing()
@@ -105,9 +123,10 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     async read(topic: Topic): Promise<TopicRead> {
       if (topic.kind === 'needs') {
         const lists = await Promise.all([runner.needsYou(), ...beside.map(other => other.needsYou().catch(() => null))])
-        keep(lists)
         const items = lists.flatMap(list => list ? (JSON.parse(list) as { items?: unknown[] }).items ?? [] : [])
-        return JSON.parse(project.needs(JSON.stringify({ items }))) as TopicRead
+        const projected = JSON.parse(project.needs(JSON.stringify({ items }))) as TopicRead
+        keep(lists, projected)
+        return projected
       }
       if (topic.kind === 'agents') {
         const [terminals, needs] = await Promise.all([runner.terminals(), runner.needsYou()])
@@ -129,24 +148,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       return { changes: page.changes, more: page.more ?? null }
     },
     async write(action) {
-      switch (action.action) {
-        case 'say':
-          if (!runner.compose) break
-          await runner.compose(action.terminal, action.text, [...action.pasted])
-          return
-        case 'stop':
-          if (!runner.interrupt) break
-          return runner.interrupt(action.terminal)
-        case 'answer': {
-          const held = items.get(action.need)
-          if (!held) break
-          const { item, from } = held
-          if (item.kind === 'ask' && item.ask_id && item.terminal && from.answer) return from.answer(item.terminal.id, item.ask_id, action.option)
-          if (item.kind !== 'ask' && item.task && from.answerDecision) return from.answerDecision(item.task.id, action.option)
-          break
-        }
-      }
-      throw new Error('unsupported')
+      const done = await writes[action.action]?.(action as never)
+      if (done === undefined) throw new Error('unsupported')
     },
     // The runner's terminals can move with no event of theirs: tmux out of reach reads as none, and its return says
     // nothing (ov-1778). The page asks the Agents list to read them again then, as a fleet change would.

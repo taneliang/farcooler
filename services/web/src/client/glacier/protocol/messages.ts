@@ -144,6 +144,9 @@ export interface Entities {
     who?: string
     detail?: string
     options?: readonly { id: string; label: string; primary: boolean }[]
+    /// How the core says an answer goes: to an ask's held hook on its
+    /// terminal, or as a note on a task (a decision).
+    via?: { terminal: string; ask: string } | { task: string }
   }
 }
 

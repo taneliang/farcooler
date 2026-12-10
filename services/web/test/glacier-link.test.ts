@@ -119,12 +119,95 @@ describe('runnerLink', () => {
     expect(calls.needs).toBe(reads + 1)
   })
 
-  it('leaves the Board and threads to the old screens, and polls nothing', async () => {
+  it('leaves the Board to the old screens, and polls nothing', async () => {
     const { runner, project, calls } = fake()
     const link = runnerLink(runner, project)
     expect(await link.read({ kind: 'board', workspace: 'w' })).toEqual({ changes: {}, more: null })
     expect(await link.follow({ kind: 'needs' }, '1')).toBeNull()
     expect(calls).toEqual({ terminals: 0, needs: 0 })
+  })
+
+  it('reads a thread\'s newest page once, then follows it; older pages come 200 at a time (ov-1743)', async () => {
+    const asked: string[] = []
+    let follows = 0
+    let release: (() => void) | null = null
+    const runner: LinkedRunner = {
+      subscribe: () => {},
+      terminals: async () => '[]',
+      needsYou: async () => '{"items":[]}',
+      agentRows: async (terminal, before, limit) => { asked.push(`rows ${terminal} ${before} ${limit}`); return JSON.stringify({ epoch: 7, rev: 3, before, limit }) },
+      agentRowsFollow: async (terminal, epoch, rev, wait) => {
+        asked.push(`follow ${terminal} ${epoch}:${rev} ${wait}`)
+        if (++follows > 1) await new Promise<void>(resolve => { release = resolve })
+        return JSON.stringify({ epoch, rev: rev + 1 })
+      },
+    }
+    const project = {
+      agents: () => '{"changes":{}}',
+      needs: () => '{"changes":{}}',
+      rows: (page: string, thread: string) => {
+        const p = JSON.parse(page) as { before?: number; epoch: number; rev: number }
+        const ord = p.before === undefined ? 100 : p.before - 1
+        return JSON.stringify({ changes: { row: { put: [{ id: `r${ord}`, v: 1, thread, ord, kind: 'prose', text: 'x' }] } }, more: String(ord), after: `${p.epoch}:${p.rev}` })
+      },
+      rowsFollow: (answer: string, thread: string, epoch: number) => {
+        const a = JSON.parse(answer) as { rev: number }
+        return JSON.stringify({ changes: { row: { put: [{ id: `f${a.rev}`, v: 1, thread, ord: 200 + a.rev, kind: 'prose', text: 'y' }] } }, after: `${epoch}:${a.rev}` })
+      },
+    }
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, project))
+    const got: Message[] = []
+    const close = transport.open({ kind: 'thread', terminal: 'seat' }, null, message => got.push(message))
+    await settle()
+    await settle()
+    expect(asked).toEqual(['rows seat undefined 100', 'follow seat 7:3 20000', 'follow seat 7:4 20000'])
+    expect(got.map(m => m.type)).toEqual(['snapshot', 'delta'])
+    if (got[1].type === 'delta') expect(got[1].changes.row?.put?.map(r => r.id)).toEqual(['f4'])
+    const older = await transport.older({ kind: 'thread', terminal: 'seat' }, '100')
+    expect(asked.pop()).toBe('rows seat 100 200')
+    expect(older.more).toBe('99')
+    close()
+    ;(release as (() => void) | null)?.()
+  })
+
+  it('sends a message as typed, Stop, and an answer where the core says it goes, on the runner that listed it', async () => {
+    const sent: unknown[] = []
+    const items = { items: [{ id: 'n1' }, { id: 'n2' }] }
+    const front: LinkedRunner = {
+      subscribe: () => {},
+      terminals: async () => '[]',
+      needsYou: async () => JSON.stringify({ items: [items.items[0]] }),
+      compose: async (...args) => { sent.push(['compose', ...args]); return false },
+      interrupt: async terminal => { sent.push(['interrupt', terminal]) },
+      answer: async (...args) => { sent.push(['front answer', ...args]) },
+    }
+    const other: LinkedRunner = {
+      subscribe: () => {},
+      terminals: async () => '[]',
+      needsYou: async () => JSON.stringify({ items: [items.items[1]] }),
+      answerDecision: async (...args) => { sent.push(['other decision', ...args]) },
+    }
+    const project = {
+      agents: () => '{"changes":{}}',
+      needs: () => JSON.stringify({ changes: { need: { put: [
+        { id: 'n1', v: 1, kind: 'ask', text: '', since: 0, via: { terminal: 't1', ask: 'hook-1' } },
+        { id: 'n2', v: 1, kind: 'decision', text: '', since: 0, via: { task: 'task-2' } },
+      ] } } }),
+    }
+    const link = runnerLink(front, project, [other])
+    await link.read({ kind: 'needs' })
+    await link.write({ action: 'say', terminal: 'seat', text: '  two\n\nlines  ', pasted: ['lines'] })
+    await link.write({ action: 'stop', terminal: 'seat' })
+    await link.write({ action: 'answer', need: 'n1', option: 'yes' })
+    await link.write({ action: 'answer', need: 'n2', option: 'Ship it' })
+    await expect(link.write({ action: 'answer', need: 'gone', option: 'x' })).rejects.toThrow('unsupported')
+    expect(sent).toEqual([
+      ['compose', 'seat', '  two\n\nlines  ', ['lines']],
+      ['interrupt', 'seat'],
+      ['front answer', 't1', 'hook-1', 'yes'],
+      ['other decision', 'task-2', 'Ship it'],
+    ])
   })
 })
 

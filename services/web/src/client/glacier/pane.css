@@ -5,7 +5,10 @@
 
 .g-orch { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .g-orch-thread { flex: 1; min-height: 0; }
-/* The list keeps no padding of its own: its bottom anchor is the last row's edge (VirtualList). */
+/* The list keeps no padding of its own: its bottom anchor is the last row's edge (VirtualList). A thread shorter
+   than the pane sits at its foot, by the composer, as a conversation does. */
+.g-thread { display: flex; flex-direction: column; }
+.g-thread > .v-space { flex: none; margin-top: auto; }
 
 /* The rows. The person's words keep their line breaks; prose reads at the body size. */
 .g-thread-row { box-sizing: border-box; padding: var(--sp-2) var(--thread-pad); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }

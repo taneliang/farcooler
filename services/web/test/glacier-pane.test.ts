@@ -1,0 +1,77 @@
+// The orchestrator pane's selectors and paste ranges (ov-1743), without a
+// browser: the thread's lines (rows by ord with landings placed by time, then
+// live agent lines, then questions), whether the orchestrator is working, and
+// what of the box was pasted.
+
+import { describe, expect, it } from 'vitest'
+
+import { Pasted } from '../src/client/glacier/components/composer/pasted'
+import type { Entity } from '../src/client/glacier/protocol/messages'
+import { orchestratorTerminal, sameThread, threadView } from '../src/client/glacier/select/thread'
+import { applyChanges, initialState, type State } from '../src/client/glacier/store/store'
+import type { Changes } from '../src/client/glacier/protocol/messages'
+
+const withChanges = (state: State, changes: Changes): State => ({ ...state, server: applyChanges(state.server, changes) })
+const row = (id: string, ord: number, kind: Entity<'row'>['kind'], at?: number, extra: Partial<Entity<'row'>> = {}): Entity<'row'> =>
+  ({ id, v: 1, thread: 'seat', ord, kind, text: id, ...(at === undefined ? {} : { at }), ...extra })
+
+describe('threadView', () => {
+  const base = withChanges(initialState(), {
+    row: { put: [row('b', 1, 'prose', 20), row('a', 0, 'turn', 10), row('c', 2, 'turn', 30, { working: true }), row('d', 3, 'tool', 31, { state: 'run' }), row('x', 0, 'prose', 5, { thread: 'other' })] },
+    landing: { put: [{ id: 'l', v: 1, text: 'landed', at: 25, time: '00:25' }, { id: 'm', v: 1, text: 'late', at: 99, time: '01:39' }] },
+    agent: { put: [
+      { id: 'o', v: 1, terminal: 'seat', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true },
+      { id: 'b2', v: 1, terminal: 't2', label: 'B', glyph: 'run', rank: 2, line: 'ov-2 is working' },
+      { id: 'b1', v: 1, terminal: 't1', label: 'A', glyph: 'ask', rank: 1, line: 'ov-1 asks' },
+    ] },
+    need: { put: [
+      { id: 'q2', v: 1, kind: 'ask', text: 'Second?', since: 2, options: [{ id: 'y', label: 'Yes', primary: true }] },
+      { id: 'q1', v: 1, kind: 'ask', text: 'First?', since: 1, options: [{ id: 'y', label: 'Yes', primary: true }] },
+      { id: 'r', v: 1, kind: 'review', text: 'Review', since: 0 },
+    ] },
+  })
+
+  it('orders rows by ord with landings by time, then live lines, then questions', () => {
+    const view = threadView('seat')(base)
+    expect(view.lines).toEqual(['a', 'b', 'landing:l', 'c', 'd', 'landing:m', 'agent:b1', 'agent:b2', 'need:q1', 'need:q2'])
+    expect(view.working).toBe(true)
+    expect(view.doing).toBe('d')
+    expect(orchestratorTerminal(base)).toBe('seat')
+  })
+
+  it('is not working once the newest turn is done, and says nothing it is doing', () => {
+    const done = withChanges(base, { row: { put: [row('c', 2, 'turn', 30, { v: 2 })] } })
+    const view = threadView('seat')(done)
+    expect([view.working, view.doing]).toEqual([false, null])
+  })
+
+  it('works the rows out again only when rows or landings change', () => {
+    const select = threadView('seat')
+    const one = select(base)
+    const answered = withChanges(base, { need: { drop: ['q1'] } })
+    const two = select(answered)
+    expect(two.lines.at(-1)).toBe('need:q2')
+    expect(two.lines.slice(0, 6)).toEqual(one.lines.slice(0, 6))
+    expect(sameThread(one, select(base))).toBe(true)
+  })
+
+  it('is empty with nothing at all: first run', () => {
+    expect(threadView(null)(initialState()).empty).toBe(true)
+    expect(orchestratorTerminal(initialState())).toBeNull()
+  })
+})
+
+describe('Pasted', () => {
+  it('holds what was pasted as the box is edited around it', () => {
+    const pasted = new Pasted()
+    pasted.edited('Look: ')
+    pasted.edited('Look: a\nb\nc', { start: 6, end: 6 }, true)
+    pasted.edited('Look: a\nb\nc and more')
+    expect(pasted.standing()).toEqual(['a\nb\nc'])
+    // Typing inside a paste keeps it a paste; writing over the whole of it forgets it.
+    pasted.edited('Look: a\nbb\nc and more', { start: 9, end: 9 })
+    expect(pasted.standing()).toEqual(['a\nbb\nc'])
+    pasted.edited('Look:  and more', { start: 6, end: 12 })
+    expect(pasted.standing()).toEqual([])
+  })
+})
