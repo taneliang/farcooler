@@ -113,18 +113,18 @@ describe('runnerLink', () => {
     const project = {
       agents: () => '{"changes":{}}',
       needs: (request: string) => {
-        for (const each of (JSON.parse(request) as { runners: { id: string; items: { id: string }[] }[] }).runners) {
-          asked.push(...each.items.map(i => `${each.id}|${i.id}`))
+        for (const each of (JSON.parse(request) as { runners: { id: string; name: string; items: { id: string }[] }[] }).runners) {
+          asked.push(...each.items.map(i => `${each.id}|${each.name}|${i.id}`))
         }
         return '{"changes":{}}'
       },
     }
     const transport = new PushTransport(delay)
-    transport.connect(runnerLink(runner, project, [{ id: 'studio', runner: beside }, { id: 'gone', runner: lost }]))
+    transport.connect(runnerLink(runner, project, [{ id: 'studio', name: 'Studio Mac', runner: beside }, { id: 'gone', name: 'Gone', runner: lost }], 'Desk'))
     transport.open({ kind: 'needs' }, null, () => {})
     await settle()
-    // Each runner's items under its own id; the one in front is "".
-    expect(asked).toEqual(['studio|b1'])
+    // Each runner's items under its own id and name; the one in front is "".
+    expect(asked).toEqual(['studio|Studio Mac|b1'])
     const reads = calls.needs
     hearBeside?.(JSON.stringify({ kind: 'terminal_changed', terminal: 'x' }))
     await settle()
@@ -134,12 +134,28 @@ describe('runnerLink', () => {
     expect(calls.needs).toBe(reads + 1)
   })
 
+  it('names each runner on the needs read, so an item with no ticket or terminal shows its runner', async () => {
+    const { runner } = fake()
+    const front: LinkedRunner = { ...runner, needsYou: async () => JSON.stringify({ items: [{ id: 'signin' }] }) }
+    const behind: LinkedRunner = { ...runner, subscribe: () => {}, needsYou: async () => JSON.stringify({ items: [{ id: 'b1' }] }) }
+    const sent: unknown[] = []
+    const project = { agents: () => '{"changes":{}}', needs: (request: string) => { sent.push(JSON.parse(request)); return '{"changes":{}}' } }
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(front, project, [{ id: 'studio', name: 'Studio Mac', runner: behind }], 'Desk'))
+    transport.open({ kind: 'needs' }, null, () => {})
+    await settle()
+    expect(sent[0]).toEqual({ runners: [
+      { id: '', name: 'Desk', items: [{ id: 'signin' }] },
+      { id: 'studio', name: 'Studio Mac', items: [{ id: 'b1' }] },
+    ] })
+  })
+
   it('writes an answer to the runner the item came from, and reads nothing after it', async () => {
     const { runner, project, calls } = fake()
     const said: string[] = []
     const front: LinkedRunner = { ...runner, answer: async (t, a, o) => { said.push(`front ask ${t} ${a} ${o}`) } }
     const other: LinkedRunner = { ...runner, answerDecision: async (t, b) => { said.push(`studio decide ${t} ${b}`) } }
-    const link = runnerLink(front, project, [{ id: 'studio', runner: other }])
+    const link = runnerLink(front, project, [{ id: 'studio', name: 'Studio Mac', runner: other }])
     await link.write({ action: 'answer', need: 'n', runner: '', press: { how: 'ask', terminal: 't', ask: 'a', option: 'yes' } })
     await link.write({ action: 'answer', need: 'studio|d', runner: 'studio', press: { how: 'decide', task: 'k', body: 'approve ab12cd' } })
     expect(said).toEqual(['front ask t a yes', 'studio decide k approve ab12cd'])

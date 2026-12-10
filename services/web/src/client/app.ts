@@ -645,7 +645,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
         : connect(conn, target.host_key, target.user, session.keyLine, automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey))
       // The frame reads the Agents list and the Needs you count from the
       // runner in front, and from its replacement after a reconnect.
-      frame.connect(runner)
+      frame.connect(runner, target.label)
       return runner
     },
     resume: async next => {
@@ -1167,7 +1167,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
         onLost,
       )
       // The frame's Needs you count includes this runner's asks.
-      frame.join(target.id, runner)
+      frame.join(target.id, runner, target.label)
       return runner
     },
     resume: async () => {},

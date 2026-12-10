@@ -47,9 +47,12 @@ export interface LinkedRunner extends BoardRunner {
   answerDecision?(task: string, body: string): Promise<void>
 }
 
-/// A runner connected behind the one in front, by the id its items carry.
+/// A runner connected behind the one in front, by the id its items carry;
+/// `name` is what Needs you calls it (an item with no ticket or terminal,
+/// such as a Claude sign-in, is shown by its runner's name).
 export interface Beside {
   id: string
+  name: string
   runner: LinkedRunner
 }
 
@@ -73,8 +76,9 @@ export const FOLLOW_WAIT_MS = 20_000
 /// Needs you alone (the old page counted every runner's asks): the `needs`
 /// topic is the union of their lists, read again on any of their
 /// `needs_you_changed`, and nothing else of theirs reaches the frame. A
-/// runner that can't be reached right now adds nothing.
-export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = []): PushLink & { reread(): void } {
+/// runner that can't be reached right now adds nothing. `name` is the runner
+/// in front's, for Needs you as `Beside.name` is.
+export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = [], name = ''): PushLink & { reread(): void } {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   const stops: (() => void)[] = []
   let heard: ((json: string) => void) | undefined
@@ -124,8 +128,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     async read(topic: Topic): Promise<TopicRead> {
       if (topic.kind === 'needs') {
         const lists = await Promise.all([runner.needsYou(), ...beside.map(({ runner: other }) => other.needsYou().catch(() => null))])
-        const ids = ['', ...beside.map(other => other.id)]
-        const runners = lists.flatMap((list, i) => list ? [{ id: ids[i], items: (JSON.parse(list) as { items?: unknown[] }).items ?? [] }] : [])
+        const who = [{ id: '', name }, ...beside.map(other => ({ id: other.id, name: other.name }))]
+        const runners = lists.flatMap((list, i) => list ? [{ ...who[i], items: (JSON.parse(list) as { items?: unknown[] }).items ?? [] }] : [])
         return JSON.parse(project.needs(JSON.stringify({ runners }))) as TopicRead
       }
       if (topic.kind === 'agents') {

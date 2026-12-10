@@ -56,7 +56,7 @@ export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents:
   const frame = mountFrame(document.getElementById('shell')!, {
     projections: { agents: agents.length ? listed : none, needs: needs ? waiting : none, board: none, reads: () => '{"first":[],"tabs":{}}' }, words: () => FRAME_WORDS,
   })
-  if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}', boardSummary: async () => '{"summaries":[]}', answer: async () => {}, answerDecision: async () => {} })
+  if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}', boardSummary: async () => '{"summaries":[]}', answer: async () => {}, answerDecision: async () => {} }, 'Runner 1')
   shell.set({ screen: 'work', ...state })
   // As app.ts's show() does: the chosen screen, and no other, is showing.
   const screen = shell.read().screen

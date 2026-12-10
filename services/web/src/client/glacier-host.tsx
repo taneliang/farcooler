@@ -33,14 +33,14 @@ import { sendFailure } from './chat-copy'
 import { URL_MOVED } from './url-moves'
 
 export interface Frame {
-  /// Read the Agents list and Needs you from `runner`; it replaces the one before.
-  connect(runner: LinkedRunner): void
+  /// Read the Agents list and Needs you from `runner`, called `name`; it replaces the one before.
+  connect(runner: LinkedRunner, name: string): void
   /// What Needs you says about the runners it can't list (unreachable, or
   /// waiting to be connected), from the old fleet that dials them.
   notes(notes: readonly NeedsNote[]): void
   /// Count the asks of a runner connected behind the one in front; `id` names
-  /// it, so its replacement after a reconnect takes its place.
-  join(id: string, runner: LinkedRunner): void
+  /// it, so its replacement after a reconnect takes its place; `name` is what Needs you calls it.
+  join(id: string, runner: LinkedRunner, name: string): void
   dispose(): void
 }
 
@@ -374,20 +374,20 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   })
   // "Landed today" turns over at local midnight, with nothing read (ov-1784).
   const stopDay = mounted.clock.onNewDay(() => transport.reproject())
-  let front: LinkedRunner | null = null
-  const behind = new Map<string, LinkedRunner>()
+  let front: { runner: LinkedRunner; name: string } | null = null
+  const behind = new Map<string, { runner: LinkedRunner; name: string }>()
   const link = (): void => {
     if (!front) return
-    linked = runnerLink(front, deps.projections, [...behind].map(([id, runner]) => ({ id, runner })))
+    linked = runnerLink(front.runner, deps.projections, [...behind].map(([id, other]) => ({ id, ...other })), front.name)
     transport.connect(linked)
   }
   return {
-    connect(runner) {
-      front = runner
+    connect(runner, name) {
+      front = { runner, name }
       link()
     },
-    join(id, runner) {
-      behind.set(id, runner)
+    join(id, runner, name) {
+      behind.set(id, { runner, name })
       link()
     },
     notes(notes) {
@@ -406,17 +406,17 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
 /// The page's one frame, for app.ts: mounted at boot, and given each runner
 /// as it connects (the first, and each that replaces a lost one). What it
 /// holds is in the closure, not at module level.
-function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner): void; join(id: string, runner: LinkedRunner): void; notes(notes: readonly NeedsNote[]): void } {
+function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner, name: string): void; join(id: string, runner: LinkedRunner, name: string): void; notes(notes: readonly NeedsNote[]): void } {
   let mounted: Frame | null = null
   return {
     mount(host, deps) {
       mounted ??= mountFrame(host, deps)
     },
-    connect(runner) {
-      mounted?.connect(runner)
+    connect(runner, name) {
+      mounted?.connect(runner, name)
     },
-    join(id, runner) {
-      mounted?.join(id, runner)
+    join(id, runner, name) {
+      mounted?.join(id, runner, name)
     },
     notes(notes) {
       mounted?.notes(notes)
