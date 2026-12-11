@@ -3,7 +3,7 @@
 //
 //   node test/browser/budget-check.mjs [--client glacier|today [--wasm DIR]] [--board FILE] [--rows FILE]
 //                                      [--variant context|all|cv] [--out FILE] [--soak SECONDS]
-//                                      [--runs N] [--slow-thread MS]
+//                                      [--runs N] [--slow-thread MS] [--slow-board FACTOR] [--counts]
 //
 // Over a 1,560-ticket board (1,500 of them Done) and a 10,000-row
 // orchestrator thread (budget-fixture.mjs), it measures what budget.json
@@ -16,17 +16,25 @@
 // - bytes the runner sends while nothing changes;
 // - the JS heap and DOM nodes with all of it open, after a GC.
 //
-// Every timing is taken in `--runs` fresh pages (5, the least it takes) and
-// judged on its median; the report lists each run's value (ov-1773). A busy
-// machine stretches the wall clock but not the main thread's CPU time, so
-// each wall-clock timing has a CPU-time twin, and the twin is the gate. The
-// wall clock is gated too while the machine is quiet (its load under its
-// core count), and only reported while it is busy: ov-1742's gate read a
-// 555 ms cold thread at load 50, where the same build measured 56 ms.
-// `--slow-thread MS` burns MS of main-thread time in the task that draws the
-// thread's first rows, to show the gate still catches a slower render.
+// `--counts` is what the landing gate runs (ov-1773): one fresh page, and
+// only what a busy machine can't move fails it: rows in the DOM, DOM nodes a
+// one-ticket change touches, bytes while idle, heap and DOM nodes, the
+// keyboard, the bottom of the thread, page errors. Its timings are printed,
+// never judged. The gate's Mac runs at loads of 30 to 66, where a timing
+// measures the queue: four landings unrelated to speed failed on them.
 //
-// `--client glacier`, the default and what the landing gate runs, measures
+// Without `--counts` (the Perf workflow, on main and nightly on a quiet CI
+// runner), every timing is taken in `--runs` fresh pages (5, the least it
+// takes) and judged on its median against budget.json, and each median is
+// recorded (perf.mjs) for perf-compare.mjs to judge against its stored
+// baseline in perf-baseline.json. A busy machine stretches the wall clock
+// but not the main thread's CPU time, so each wall-clock timing has a
+// CPU-time twin; the wall clock is only reported while the machine is busy.
+// `--slow-thread MS` burns MS of main-thread time in the task that draws the
+// thread's first rows. `--slow-board FACTOR` makes the Board's first render
+// FACTOR times as long, the regression the Perf workflow must report.
+//
+// `--client glacier`, the default and what CI runs, measures
 // Glacier's skeleton (src/client/glacier) and reads no wasm. `--client today`
 // measures today's Board and chat (board-screen.ts, chat.ts) and needs
 // `--wasm`, a built crates/web wasm directory, for the chat; it fails
@@ -45,6 +53,7 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 
 import * as make from './budget-fixture.mjs'
+import { record } from './perf.mjs'
 import { styles } from '../../scripts/styles.mjs'
 
 const args = process.argv.slice(2)
@@ -53,10 +62,13 @@ const client = flag('--client') ?? 'glacier'
 if (!['glacier', 'today'].includes(client)) throw new Error('--client is glacier or today')
 const soak = Number(flag('--soak') ?? 0)
 const variant = flag('--variant')
-const RUNS = Number(flag('--runs') ?? 5)
-if (!(RUNS >= 5)) throw new Error('--runs is 5 or more: a median of fewer is one bad run away from a flake')
+const countsOnly = args.includes('--counts')
+const RUNS = Number(flag('--runs') ?? (countsOnly ? 1 : 5))
+if (!countsOnly && !(RUNS >= 5)) throw new Error('--runs is 5 or more: a median of fewer is one bad run away from a flake')
 const slowThread = Number(flag('--slow-thread') ?? 0)
 if (slowThread && client !== 'glacier') throw new Error('--slow-thread is for --client glacier')
+const slowBoard = Number(flag('--slow-board') ?? 1)
+if (slowBoard !== 1 && (client !== 'glacier' || !(slowBoard > 1))) throw new Error('--slow-board takes a factor over 1, for --client glacier')
 const budget = JSON.parse(readFileSync(new URL('./budget.json', import.meta.url), 'utf8'))
 const began = Date.now()
 
@@ -141,7 +153,9 @@ async function measureOnce(last) {
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`)))
-  const query = new URLSearchParams({ ...(variant ? { variant } : {}), ...(slowThread ? { slowThread: String(slowThread) } : {}) })
+  const query = new URLSearchParams({
+    ...(variant ? { variant } : {}), ...(slowThread ? { slowThread: String(slowThread) } : {}), ...(slowBoard !== 1 ? { slowBoard: String(slowBoard) } : {}),
+  })
   await page.goto(`http://127.0.0.1:${server.address().port}/${query.size ? `?${query}` : ''}`)
   await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
   const cdp = await context.newCDPSession(page)
@@ -258,20 +272,31 @@ const load = median(loads)
 /// The machine is busy when more threads want to run than it has cores: its
 /// wall clock then measures the queue as much as the client.
 const busy = load / cores >= 1
-console.log(`machine: load ${load.toFixed(1)} on ${cores} cores (${busy ? 'busy: wall-clock timings are reported, CPU time is the gate' : 'quiet: wall-clock timings are gated too'})`)
+console.log(`machine: load ${load.toFixed(1)} on ${cores} cores (${countsOnly
+  ? 'counts only: timings are printed, and judged by the Perf workflow' : busy
+  ? 'busy: wall-clock timings are reported, CPU time is judged' : 'quiet: wall-clock timings are judged too'})`)
 
 const failures = []
 const line = (mark, what, value, limit, values, tail = '') =>
   console.log(`${mark} ${what}: ${value} (budget ${limit}${tail})${values ? `  runs: ${values.join(' ')}` : ''}`)
-/// A count, a flag, or a main-thread CPU time: the gate, whatever the load.
+/// A count or a flag, which load can't move: judged in every mode.
 const check = (what, value, limit, ok = value <= limit, values = null) => {
   line(ok ? 'ok  ' : 'FAIL', what, value, limit, values)
   if (!ok) failures.push(what)
 }
-const timed = (what, values, limit) => check(what, median(values), limit, median(values) <= limit, values)
-/// A wall-clock timing with a CPU-time twin: gated on a quiet machine,
+/// A timing's median, recorded for its baseline (perf.mjs). With --counts it
+/// is printed and nothing more.
+const recorded = (what, values) => {
+  record('budget', what, median(values), what.includes('%') ? '%' : what.includes('long tasks') ? 'tasks' : 'ms', `runs: ${values.join(' ')}`)
+  return countsOnly
+}
+/// A main-thread CPU time (or a count of CPU-long tasks): judged against
+/// budget.json whatever the load, but never in the landing gate.
+const timed = (what, values, limit) => recorded(what, values) || check(what, median(values), limit, median(values) <= limit, values)
+/// A wall-clock timing with a CPU-time twin: judged on a quiet machine,
 /// reported on a busy one, where contention moves it and its twin decides.
 const wall = (what, values, limit) => {
+  if (recorded(what, values)) return
   const value = median(values)
   if (value <= limit) return line('ok  ', what, value, limit, values, '; wall clock')
   if (busy) return line('over', what, value, limit, values, `; wall clock on a busy machine, reported`)
@@ -279,8 +304,9 @@ const wall = (what, values, limit) => {
   failures.push(what)
 }
 /// A wall-clock number a shared machine moves even when quiet: reported
-/// against its budget, never failed on (its CPU-time twin is the gate).
-const note = (what, values, limit) => line(median(values) <= limit ? 'ok  ' : 'over', what, median(values), limit, values, '; wall clock, reported')
+/// against its budget, never failed on (its CPU-time twin is judged).
+const note = (what, values, limit) => recorded(what, values) ||
+  line(median(values) <= limit ? 'ok  ' : 'over', what, median(values), limit, values, '; wall clock, reported')
 
 for (const which of ['board', 'thread']) {
   const b = budget[which]
@@ -322,8 +348,9 @@ if (last.soak?.length > 1) {
 check('no page errors or CSP violations', errors.length, 0)
 for (const error of errors.slice(0, 5)) console.log(`     ${error}`)
 results.machine = { load, cores, busy }
+results.countsOnly = countsOnly
 results.seconds = Math.round((Date.now() - began) / 1000)
 results.failures = failures
 if (flag('--out')) writeFileSync(flag('--out'), JSON.stringify(results, null, 2))
-console.log(`budget: ${failures.length ? `${failures.length} over budget` : 'within budget'} over ${RUNS} runs in ${results.seconds} s`)
+console.log(`budget: ${failures.length ? `${failures.length} over budget` : 'within budget'} over ${RUNS} run${RUNS === 1 ? '' : 's'} in ${results.seconds} s${countsOnly ? ' (counts only)' : ''}`)
 process.exit(failures.length ? 1 : 0)

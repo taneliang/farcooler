@@ -78,6 +78,7 @@ import { filledButtons } from './shell-audit.mjs'
 import { needsCount, pickedSpace, pickSpace, showBoard, showNeeds, showPlan, spaceOptions } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 import { joinWalk, startJoinStub } from './join-walk.mjs'
+import { record } from './perf.mjs'
 
 const args = process.argv.slice(2)
 const flag = name => {
@@ -882,7 +883,10 @@ async function panes(page) {
       `csp-check: echo while ${LOADS} x seq 1 2000000 ran in another pane, keydown to xterm's parse callback, not paint, with the configured 2 x tunnel delay (${2 * delay} ms) taken off, not a measured one, cpu throttle ${throttle}x: ` +
         `n=${under.length} p50=${percentile(under, 0.5).toFixed(1)} ms p95=${p95.toFixed(1)} ms max=${Math.max(...under).toFixed(1)} ms, ${chunks} chunks of load parsed`,
     )
-    if (p95 > 100) failures.push(`keystroke echo under load was ${p95.toFixed(1)} ms at p95, over 100 ms`)
+    // Recorded, not judged here (ov-1773): it measures the machine's load as
+    // much as the pane's, and the landing gate's Mac runs at loads of 30 to
+    // 66. The Perf workflow judges it against its baseline in perf-baseline.json.
+    record('echo', 'keystroke echo under load, p95', Math.round(p95 * 10) / 10, 'ms', `n=${under.length}`)
   }
 }
 

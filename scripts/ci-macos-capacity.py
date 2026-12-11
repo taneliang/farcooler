@@ -44,6 +44,8 @@ LINUX = {
     "relay.yml": "group: relay-${{ inputs.environment || 'canary' }}\ncancel-in-progress: false\nqueue: max",
     "site.yml": "group: site\ncancel-in-progress: false\nqueue: max",
     "web.yml": "",
+    # The web client's timings, judged on main and nightly, never in a landing (ov-1773).
+    "perf.yml": "group: perf-${{ github.ref }}\ncancel-in-progress: false",
 }
 SOAK = "macos-rust-soak.yml"
 SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"

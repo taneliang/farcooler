@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 import { harnessHtml, styles } from '../../scripts/styles.mjs'
+import { record } from './perf.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
 const [fixturePath, captures] = process.argv.slice(2)
@@ -23,8 +24,10 @@ const html = harnessHtml().replaceAll('{{app.css}}', '/app.css').replaceAll('{{a
 const origin = 'https://engine.test'
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
 const failures = []
-/** From the page's open to every row on screen, on this machine with the read already answered. */
-const RENDER_BUDGET_MS = 3000
+// How long every row takes to show is recorded, not judged here (ov-1773):
+// the landing gate's Mac ran it at loads of 30 to 66. The Perf workflow judges
+// it against its baseline in perf-baseline.json. That one read draws all of
+// them is judged here, since load can't move it.
 
 const rows = [...fixture.page.view.stations, ...fixture.page.view.landings].flatMap(s => s.tickets)
 const rowIds = new Set(rows.map(t => t.id))
@@ -87,10 +90,10 @@ assert(fixture.stateBytes > 1024 * 1024 && fixture.replyBytes <= 1024 * 1024,
 
 for (const width of [320, 1280]) {
   await test(`every ticket of a ${rowIds.size}-ticket board shows with its step and state at ${width}`, async page => {
-    await page.waitForFunction(n => document.querySelectorAll('#engine li.engine-ticket').length === n, rowIds.size)
+    // A wait, not a budget: on a busy machine every row may take longer than the page's 5 s default.
+    await page.waitForFunction(n => document.querySelectorAll('#engine li.engine-ticket').length === n, rowIds.size, { timeout: 60_000 })
     const took = await page.evaluate(() => performance.now() - window.engine.started)
-    assert(took < RENDER_BUDGET_MS, `rows took ${Math.round(took)} ms`)
-    console.log(`   ${rowIds.size} rows in ${Math.round(took)} ms; one read of ${fixture.replyBytes} bytes`)
+    record('engine', `every row of the large board shows at ${width} px`, Math.round(took), 'ms', `${rowIds.size} rows; one read of ${fixture.replyBytes} bytes`)
     assert.equal((await sent(page, 'engine.read')).length, 1, 'one read draws the view')
     const missing = await page.evaluate(rows => rows.filter(t => {
       const node = document.querySelector(`#engine li.engine-ticket[data-item="${t.id}"]`)

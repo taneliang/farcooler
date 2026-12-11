@@ -92,14 +92,12 @@ runner.push(threadTopic, { row: { put: rows.slice(-200) } })
 const boardHost = document.getElementById('board')!
 const threadHost = document.getElementById('thread')!
 const age = (ms: number) => `${Math.max(0, Math.round((fixture.now - ms) / 86_400_000))}d`
-/// `?slowThread=MS` (budget-check.mjs `--slow-thread`): the thread's first
-/// render costs MS more of the main thread's CPU. The work runs in the
-/// commit's own task, between the first rows reaching the DOM and their
-/// first frame, as a slower render would. It is a fixed amount of work, not
-/// a wait on the clock, so a busy machine can't shrink it: the rate is the
-/// fastest of many short samples, the ones nothing preempted.
-const slowThread = Number(new URL(location.href).searchParams.get('slowThread') ?? 0)
-if (slowThread > 0) {
+/// A fixed amount of the main thread's work: `burn(ms)` costs about `ms` of
+/// CPU time, not a wait on the clock, so a busy machine can't shrink it. The
+/// rate is the fastest of many short samples, the ones nothing preempted.
+let burn: ((ms: number) => void) | null = null
+function burner(): (ms: number) => void {
+  if (burn) return burn
   const sink = { x: 0 }
   const spin = (n: number) => { let x = sink.x; for (let i = 0; i < n; i++) x = (Math.imul(x, 31) + i) | 0; sink.x = x }
   const sample = 1_000_000
@@ -111,12 +109,38 @@ if (slowThread > 0) {
     fastest = Math.min(fastest, performance.now() - start)
   }
   const perMs = sample / Math.max(fastest, 0.01)
+  return (burn = ms => spin(Math.round(ms * perMs)))
+}
+const search = new URL(location.href).searchParams
+/// `?slowThread=MS` (budget-check.mjs `--slow-thread`): the thread's first
+/// render costs MS more of the main thread's CPU. The work runs in the
+/// commit's own task, between the first rows reaching the DOM and their
+/// first frame, as a slower render would.
+const slowThread = Number(search.get('slowThread') ?? 0)
+if (slowThread > 0) {
+  const spend = burner()
   const slow = new MutationObserver(() => {
     if (!threadHost.querySelector('.g-thread-row')) return
     slow.disconnect()
-    spin(Math.round(slowThread * perMs))
+    spend(slowThread)
   })
   slow.observe(threadHost, { childList: true, subtree: true })
+}
+/// `?slowBoard=FACTOR` (budget-check.mjs `--slow-board`, ov-1773): the
+/// Board's first render takes FACTOR times as long. Its own render, from
+/// show() to its first rows reaching the DOM, is timed, and (FACTOR - 1)
+/// times that is burned in the same task before the first frame. The Perf
+/// workflow must report it as a regression.
+const slowBoard = Number(search.get('slowBoard') ?? 1)
+let boardShownAt = 0
+if (slowBoard > 1) {
+  const spend = burner()
+  const slow = new MutationObserver(() => {
+    if (!boardHost.querySelector('.g-line[data-ticket]')) return
+    slow.disconnect()
+    spend((slowBoard - 1) * (performance.now() - boardShownAt))
+  })
+  slow.observe(boardHost, { childList: true, subtree: true })
 }
 let tab = 'done'
 let boardOn = false
@@ -150,7 +174,7 @@ budgetPage({
   client: 'glacier',
   variant,
   board: {
-    show: () => { boardOn = true; render() },
+    show: () => { boardShownAt = performance.now(); boardOn = true; render() },
     hide: () => { boardOn = false; render() },
     firstRow: '.g-line[data-ticket]',
     scroller: '#board .v-list',
