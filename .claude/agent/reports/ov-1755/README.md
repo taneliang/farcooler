@@ -55,3 +55,36 @@ Checks run after the rebase:
 - `npx tsc --noEmit`: clean
 - `npx vitest run`: 98 of 101 tests passed in the full run. The one failure was `tunnel.test.ts` "a runner that ends the session with timeout is no_path", a vitest worker timeout ("Timeout calling onTaskUpdate") on a loaded host. This branch does not touch the tunnel code. Run again on its own with `glacier-link.test.ts`: 59 of 59 pass.
 - `npm run test:needs`: 53 of 53 pass.
+
+## Restart as ov-1782 (Dec 11)
+
+The last three landings failed on test-leak-check leftovers from load-timed-out tests (ov-1771 and ov-1779's leak-check gap), not on this change. The branch was rebased onto 2c1ae6eb2, which holds ov-1771's repairs. The rebase applied without conflicts, because those commits touch no file under `services/web`.
+
+The wasm (`crates/web/build.sh --channel canary`, wasm-bindgen 0.2.129 as `crates/web/Cargo.lock` holds) and `dist/` (`services/web/build.sh --channel canary`) were built, then every browser check ran in the foreground:
+
+| Check | Result |
+|---|---|
+| board-check.mjs (work_view_bin) | pass |
+| chat-check.mjs | pass |
+| chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass, after one fix (below) |
+| csp-check.mjs --join (join-walk.mjs) | pass |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass |
+| engine-check.mjs (fixture from `ov1486_a_board`) | pass |
+| passkey-keep-check.mjs | pass |
+| pins-check.mjs | pass on the second run. The first run timed out at 60 s while a cargo build had the load at 24 |
+| plan-render-check.mjs | pass |
+| real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs (`web_review_browser_bridge` fixture) | pass |
+| rtc-walk.mjs | pass |
+| shell-check.mjs | pass |
+| sleep-check.mjs --engines chromium --split | pass |
+| split-check.mjs | pass |
+| ticket-check.mjs | pass |
+| work-check.mjs | pass |
+| budget-check.mjs (ov-1754's gate) | within budget |
+| frame-check.mjs, needs-check.mjs | pass |
+
+Also: `npx vitest run` (566/566), `npm run test:needs` (53/53), both `tsc --noEmit` configs, token-lint, glacier-lint, `cargo test -p farcooler-client --lib glacier_shell` (8/8), and `cargo clippy -p farcooler-client --all-targets -D warnings` (clean).
+
+**The fix.** The full fake-daemon csp-check had never run on this branch, because the earlier rounds ran `--workstation-only`. It failed with "build-box was answered []". Needs you drops a row as the answer is sent, so the row is gone before the fake daemon writes its answers file. The walk now waits up to 30 s for that write before it reads the file.
