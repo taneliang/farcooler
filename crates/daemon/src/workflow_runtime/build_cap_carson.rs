@@ -1,0 +1,102 @@
+//! Shown on carson (ov-1776): four concurrent Rust builds keep the main disk above the build floor.
+//!
+//! Not run by default: it builds this repository four times over, for real, in `$FARCOOLER_BUILD_DIR`'s volume.
+//! Run it on the machine with
+//! `cargo test -p farcooler-daemon --lib build_cap_carson -- --ignored --nocapture`.
+//! Each build is admitted by the engine's own rule (free space at least the floor plus what the running builds may
+//! still grow to their caps), its folder is held to the cap by `look()` about every two seconds, and a build `look()`
+//! says is over while cargo builds is killed, as the engine stops its step. The free space is sampled throughout and
+//! printed.
+use super::*;
+use super::super::machine_limits::DiskFloor;
+use std::process::{Child, Command};
+
+fn free(path: &Path) -> u64 {
+    let stat = rustix::fs::statvfs(path).unwrap();
+    stat.f_bavail.saturating_mul(stat.f_frsize)
+}
+
+fn gib(bytes: u64) -> String { format!("{:.1}", bytes as f64 / GIB as f64) }
+
+/// What one builder runs, one cargo command after another, with an idle gap between them as an agent leaves one.
+const COMMANDS: &[&[&str]] = &[
+    &["build", "-p", "farcooler-store"],
+    &["test", "--no-run", "-p", "farcooler-store"],
+    &["test", "--no-run", "-p", "farcooler-workflow"],
+    &["test", "--no-run", "-p", "farcooler-protocol"],
+];
+
+#[test]
+#[ignore = "builds this repository four times over on the machine's disk"]
+fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
+    let base = PathBuf::from(std::env::var("FARCOOLER_BUILD_DIR").expect("FARCOOLER_BUILD_DIR")).join("carson-demo");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let floor = DiskFloor::default();
+    let cap: u64 = std::env::var("CARSON_CAP_MIB").ok().and_then(|v| v.parse().ok()).unwrap_or(1024) * 1024 * 1024;
+    let start = free(&base);
+    println!("start: {} GiB free, floor (min_free) {} GiB, cap {} GiB", gib(start), gib(floor.min_free()), gib(cap));
+    let live = LiveBuilds::default();
+    let dirs: Vec<PathBuf> = (0..4).map(|n| base.join(format!("farcooler-build-{n}"))).collect();
+    let mut step: Vec<usize> = vec![0; 4];
+    let mut child: Vec<Option<Child>> = (0..4).map(|_| None).collect();
+    let mut admitted = [false; 4];
+    let mut idle_since: Vec<Option<Instant>> = vec![None; 4];
+    let (mut lowest, mut stops, mut clears, mut trims, mut waits) = (start, 0, 0, 0, 0);
+    let mut biggest = 0u64;
+    let began = Instant::now();
+    loop {
+        // Admit a waiting build by the engine's rule, and run each one's commands in turn.
+        for n in 0..4 {
+            if !admitted[n] {
+                let now = free(&base);
+                if now < floor.min_free().saturating_add(live.reserved(&base)) { waits += 1; continue; }
+                admitted[n] = true;
+                live.set(&dirs[n], 0, cap);
+                println!("{:>5.0}s build {n} admitted at {} GiB free, {} GiB set aside", began.elapsed().as_secs_f64(),
+                    gib(now), gib(live.reserved(&base) - cap));
+            }
+            if let Some(running) = child[n].as_mut() {
+                if running.try_wait().unwrap().is_some() { child[n] = None; step[n] += 1; idle_since[n] = Some(Instant::now()); }
+            } else if step[n] < COMMANDS.len() && idle_since[n].is_none_or(|at| at.elapsed() > Duration::from_secs(4)) {
+                child[n] = Some(Command::new("cargo").args(COMMANDS[step[n]]).current_dir(&repo)
+                    .env("CARGO_TARGET_DIR", dirs[n].join("target"))
+                    .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
+            }
+        }
+        // Hold each running folder to the cap.
+        for n in (0..4).filter(|&n| admitted[n] && step[n] < COMMANDS.len()) {
+            match look(&dirs[n], cap) {
+                Some(Look::Fine(size)) => live.set(&dirs[n], size, cap),
+                Some(Look::Trimmed(from, to)) => { trims += 1; biggest = biggest.max(from); live.set(&dirs[n], to, cap); }
+                Some(Look::Cleared(from, to)) => {
+                    clears += 1; biggest = biggest.max(from); live.set(&dirs[n], to, cap);
+                    println!("{:>5.0}s build {n} cleared between commands: {} -> {} GiB", began.elapsed().as_secs_f64(), gib(from), gib(to));
+                }
+                Some(Look::Over(size) | Look::OverOutside(size, _)) => {
+                    stops += 1; biggest = biggest.max(size);
+                    if let Some(mut running) = child[n].take() { let _ = running.kill(); let _ = running.wait(); }
+                    println!("{:>5.0}s build {n} stopped over its cap at {} GiB", began.elapsed().as_secs_f64(), gib(size));
+                    step[n] = COMMANDS.len();
+                }
+                None => {}
+            }
+            if step[n] >= COMMANDS.len() { live.forget(&dirs[n]); }
+        }
+        let now = free(&base);
+        lowest = lowest.min(now);
+        if began.elapsed().as_secs() % 30 < 2 {
+            let sizes: Vec<String> = dirs.iter().map(|d| gib(super::super::disk_usage::total_bytes([d.clone()]).unwrap_or(0))).collect();
+            println!("{:>5.0}s free {} GiB, folders {:?} GiB, set aside {} GiB", began.elapsed().as_secs_f64(), gib(now), sizes,
+                gib(live.reserved(&base)));
+        }
+        if (0..4).all(|n| admitted[n] && step[n] >= COMMANDS.len()) { break; }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    println!("done in {:.0}s: lowest free {} GiB (floor {} GiB, start {} GiB), biggest folder seen {} GiB, \
+        {trims} trims, {clears} clears, {stops} stops, {waits} admission waits",
+        began.elapsed().as_secs_f64(), gib(lowest), gib(floor.min_free()), gib(start), gib(biggest));
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(lowest >= floor.min_free(), "the disk went under the floor: {} GiB", gib(lowest));
+}

@@ -171,3 +171,62 @@ async fn a_build_over_its_cap_between_cargo_commands_is_cleared_and_carries_on()
     let state = finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{:?}", state.items["one"].failure);
 }
+
+/// Over the cap with more than the cap outside the target and cargo idle: clearing the target can't bring the folder
+/// back under, so it is left as it is and the step is to stop, rather than cleared again every look (ov-1776 review).
+#[test]
+fn over_the_cap_outside_the_target_the_step_is_to_stop_and_the_target_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = target(dir.path(), MB, MB);
+    write(&dir.path().join("bench-data/big"), 8 * MB);
+    let Some(Look::OverOutside(size, outside)) = look(dir.path(), 4 * MB) else { panic!("over outside") };
+    assert!(size > 8 * MB && outside >= 8 * MB && outside <= size, "{size} {outside}");
+    assert!(target.join("debug/deps/libserde.rlib").exists(), "the target the build still needs stays");
+    // Looked at again, the same: nothing is cleared, and the step is still to stop.
+    assert!(matches!(look(dir.path(), 4 * MB), Some(Look::OverOutside(..))));
+    assert!(target.join("debug/deps/libserde.rlib").exists());
+    let reason = stopped_outside_reason(30 << 30, 25 << 30, 10 << 30);
+    assert!(reason.contains("reached 30 GB") && reason.contains("25 GB of it is outside its target")
+        && reason.contains("10 GB target_cap_gb") && reason.contains("stopped the step"), "{reason}");
+    assert!(reason.len() < farcooler_workflow::MAX_REWORK_REASON_BYTES, "{}", reason.len());
+}
+
+/// With no target at all there is nothing to clear: a folder over the cap is to stop, not said to be cleared.
+#[test]
+fn over_the_cap_with_no_target_the_step_is_to_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("out/big"), 8 * MB);
+    assert!(matches!(look(dir.path(), 4 * MB), Some(Look::OverOutside(size, outside)) if size == outside && size > 4 * MB));
+}
+
+/// Over the cap outside the target but under it once the target is cleared: the target is cleared, the build carries on.
+#[test]
+fn over_the_cap_partly_outside_the_target_the_target_is_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = target(dir.path(), MB, 6 * MB);
+    write(&dir.path().join("bench-data/big"), 2 * MB);
+    let Some(Look::Cleared(from, to)) = look(dir.path(), 4 * MB) else { panic!("cleared") };
+    assert!(from > 8 * MB && to < 4 * MB, "{from} {to}");
+    assert!(!target.join("debug/deps").exists());
+}
+
+/// A build that puts more than the cap in its build folder outside the target fails saying so, without its target
+/// cleared over and over and the ticket told so every look (ov-1776 review).
+#[tokio::test]
+async fn a_build_over_its_cap_outside_its_target_fails_saying_so() {
+    let (dir, mut runtime) = configured(false, "pass").await;
+    runtime.target_cap_bytes = Some(2 * MB);
+    let path = dir.path().join("adapter.py");
+    let script = std::fs::read_to_string(&path).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
+        build = pathlib.Path(os.environ['CARGO_TARGET_DIR']).parent\n    \
+        (build / 'data').mkdir(parents=True, exist_ok=True)\n    \
+        (build / 'data' / 'big').write_bytes(b'x' * (8 << 20))\n    time.sleep(30)\n", 1);
+    std::fs::write(&path, script).unwrap();
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    let state = finish(&mut runtime, "w").await;
+    assert_eq!(state.items["one"].phase, Phase::Failed);
+    let reason = runtime.read_get("w").unwrap()["state"]["items"]["one"]["reason"].as_str().unwrap_or_default().to_owned();
+    assert!(reason.contains("outside its target") && reason.contains("stopped the step"), "{reason}");
+    assert_eq!(runtime.reserved_for_builds(), 0, "a stopped build no longer counts as running");
+}

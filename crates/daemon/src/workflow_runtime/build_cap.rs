@@ -10,6 +10,8 @@
 //! - Over the cap with no cargo holding the folder's `.cargo-lock`, it clears the target, holding those locks so no cargo
 //!   starts meanwhile. The build carries on, and its next cargo command builds from scratch.
 //! - Over the cap while cargo builds in it, it stops the step, which fails saying why.
+//! - Over the cap with more than the cap outside the target, which clearing it can't bring back under, or still over
+//!   once it is cleared, it stops the step too, without clearing the target when that alone can't help.
 //!
 //! Each of these is said on the ticket. And a new build starts only if the space the running builds may still take,
 //! each from its measured size up to its cap, leaves the floor free (`reserved`).
@@ -27,7 +29,7 @@ const LOOK: Duration = Duration::from_secs(30);
 const LOOK: Duration = Duration::from_millis(50);
 /// The share of the cap past which finished incremental sessions are removed, before the cap is reached.
 const TRIM_AT: (u64, u64) = (4, 5);
-/// How seldom a trim that let the build carry on is told on the ticket again.
+/// How seldom a trim or a clear that let the build carry on is told on the ticket again.
 const TRIM_NOTE_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// Each running build folder's last measured size and its cap, shared by every copy of the engine.
@@ -69,6 +71,15 @@ pub(super) fn stopped_reason(size: u64, cap: u64) -> String {
         {} GB target_cap_gb, so the runner stopped the step. Finished incremental caches were removed first. Build \
         fewer packages or targets at once (cargo -p), or raise target_cap_gb in the workflow's machine section. The \
         work stays in the worktree for the step's next attempt, a retry or a send-back.", gb(size), gb(cap))
+}
+
+/// Why a step was stopped: its build folder is over the cap outside its target, which the runner doesn't remove, so
+/// clearing the target can't bring it back under.
+pub(super) fn stopped_outside_reason(size: u64, outside: u64, cap: u64) -> String {
+    format!("The build folder ($FARCOOLER_BUILD_DIR) reached {} GB, over this machine's {} GB target_cap_gb, and {} GB \
+        of it is outside its target, which the runner does not remove, so it stopped the step. Remove what you no longer \
+        need from $FARCOOLER_BUILD_DIR, or raise target_cap_gb in the workflow's machine section. The work stays in the \
+        worktree for the step's next attempt, a retry or a send-back.", gb(size), gb(cap), gb(outside))
 }
 
 /// What a step's build folder holds, in allocated bytes; `None` when it can't be read.
@@ -157,6 +168,9 @@ pub(super) enum Look {
     Cleared(u64, u64),
     /// Over the cap while cargo builds: the step is to stop.
     Over(u64),
+    /// Over the cap at the first size with the second outside the target, so clearing it can't help, or still over the
+    /// cap once it was cleared: the step is to stop.
+    OverOutside(u64, u64),
 }
 
 /// Measure `dir`, and hold it to `cap`: trim, clear or say it is over. `None` when it can't be read.
@@ -167,8 +181,13 @@ pub(super) fn look(dir: &Path, cap: u64) -> Option<Look> {
     trim_incremental(&target);
     let trimmed = measure(dir)?;
     if trimmed <= cap { return Some(if trimmed < size { Look::Trimmed(size, trimmed) } else { Look::Fine(trimmed) }); }
-    if clear_if_idle(&target) { return Some(Look::Cleared(size, measure(dir)?)); }
-    Some(Look::Over(trimmed))
+    // Clearing the target can't bring back what is outside it: stop, and leave the target the build still needs.
+    let outside = |total: u64| total.saturating_sub(measure(&target).unwrap_or(0));
+    if outside(trimmed) > cap { return Some(Look::OverOutside(trimmed, outside(trimmed))); }
+    if !clear_if_idle(&target) { return Some(Look::Over(trimmed)); }
+    let cleared = measure(dir)?;
+    if cleared > cap { return Some(Look::OverOutside(cleared, outside(cleared))); }
+    Some(Look::Cleared(size, cleared))
 }
 
 impl Exec {
@@ -203,40 +222,48 @@ impl Exec {
         // Counted from the start, at nothing yet grown, so builds launched together each reserve their whole cap.
         live.set(dir, 0, cap);
         let task = tokio::spawn(async move {
-            let mut told: Option<Instant> = None;
+            let (mut told, mut cleared_told): (Option<Instant>, Option<Instant>) = (None, None);
             loop {
                 let path = dir_owned.clone();
                 let looked = tokio::task::spawn_blocking(move || look(&path, cap)).await.ok().flatten();
                 let say = |kind, line: String| exec.note_build_cap(&binding, kind, &line);
+                // A trim or a clear that let the build carry on is told at most every TRIM_NOTE_EVERY.
+                let due = |at: &mut Option<Instant>| {
+                    let due = at.is_none_or(|at| at.elapsed() >= TRIM_NOTE_EVERY);
+                    if due { *at = Some(Instant::now()); }
+                    due
+                };
                 use farcooler_store::models::NoteKind::{Finding, Progress};
-                match looked {
-                    None => {}
-                    Some(Look::Fine(size)) => exec.live_builds.set(&dir_owned, size, cap),
+                let (size, reason) = match looked {
+                    None => { tokio::time::sleep(LOOK).await; continue; }
+                    Some(Look::Fine(size)) => (size, None),
                     Some(Look::Trimmed(from, to)) => {
-                        exec.live_builds.set(&dir_owned, to, cap);
-                        if told.is_none_or(|at| at.elapsed() >= TRIM_NOTE_EVERY) {
-                            told = Some(Instant::now());
+                        if due(&mut told) {
                             say(Progress, format!("The build folder reached {} GB, near this machine's {} GB target_cap_gb: \
                                 the runner removed its finished incremental caches ({} GB now), and the build carries on.",
                                 gb(from), gb(cap), gb(to)));
                         }
+                        (to, None)
                     }
                     Some(Look::Cleared(from, to)) => {
-                        exec.live_builds.set(&dir_owned, to, cap);
-                        say(Progress, format!("The build folder reached {} GB, over this machine's {} GB target_cap_gb, \
-                            with no cargo running in it: the runner cleared its target ({} GB now). The build carries on; its \
-                            next cargo command builds from scratch.", gb(from), gb(cap), gb(to)));
-                    }
-                    Some(Look::Over(size)) => {
-                        exec.live_builds.set(&dir_owned, size, cap);
-                        let reason = stopped_reason(size, cap);
-                        if let Err(error) = durable(&exec.build_cap_path(&binding), reason.as_bytes()) {
-                            tracing::warn!(%error, "could not record why the build was stopped");
+                        if due(&mut cleared_told) {
+                            say(Progress, format!("The build folder reached {} GB, over this machine's {} GB target_cap_gb, \
+                                with no cargo running in it: the runner cleared its target ({} GB now). The build carries \
+                                on; its next cargo command builds from scratch.", gb(from), gb(cap), gb(to)));
                         }
-                        say(Finding, reason);
-                        let _ = stop.send(true);
-                        return;
+                        (to, None)
                     }
+                    Some(Look::Over(size)) => (size, Some(stopped_reason(size, cap))),
+                    Some(Look::OverOutside(size, outside)) => (size, Some(stopped_outside_reason(size, outside, cap))),
+                };
+                exec.live_builds.set(&dir_owned, size, cap);
+                if let Some(reason) = reason {
+                    if let Err(error) = durable(&exec.build_cap_path(&binding), reason.as_bytes()) {
+                        tracing::warn!(%error, "could not record why the build was stopped");
+                    }
+                    say(Finding, reason);
+                    let _ = stop.send(true);
+                    return;
                 }
                 tokio::time::sleep(LOOK).await;
             }
@@ -256,3 +283,7 @@ impl Exec {
 #[cfg(test)]
 #[path = "build_cap_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "build_cap_carson.rs"]
+mod carson;
