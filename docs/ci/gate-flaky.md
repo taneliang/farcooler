@@ -20,7 +20,10 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
 - A rerun names its one test (nextest: a filter and `--test-threads 1`; vitest: `vitest run <config> <file> -t
   <name>`). The base run is from a detached worktree of the base (`GATE_BASE`, the gate's resolved base) under
   `FARCOOLER_BUILD_DIR`, built apart from the candidate's target (Rust) or after `npm ci` there (vitest), and
-  removed after. No load or soak run: only the failing tests run, one after another.
+  removed after. A vitest run on the base also runs the pre-hook of the npm script that is that run (web's
+  `pretest:needs`, which builds `plan_view_bin` for the needs tests), with `CARGO_TARGET_DIR` the base's own
+  target, so the base's tests never exec the candidate's binary. Web's `npm test` (`scripts/run-tests.mjs`) runs
+  that same build before its vitest runs. No load or soak run: only the failing tests run, one after another.
 - A run that failed without naming every failure is never forgiven: a build error, a crash, a vitest file that
   did not load, an unhandled error, or any failure outside the suite's tests. For vitest each service's
   `scripts/run-tests.mjs` hands the gate every run's exit code, JSON report and run facts through

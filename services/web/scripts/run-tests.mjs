@@ -1,4 +1,5 @@
-// `npm test` for the web service (ov-1807): the token lint, then both vitest runs, the workerd one
+// `npm test` for the web service (ov-1807): the token lint, the plan_view_bin build the needs tests exec
+// (`npm run pretest:needs`, which calling vitest directly would otherwise skip), then both vitest runs, the workerd one
 // (vitest.config.ts) and the host one (vitest.needs.config.ts), the second whatever the first did.
 // It exits non-zero if the lint or either run failed.
 //
@@ -6,8 +7,8 @@
 // tests after a failure in the first run. Under the landing gate (GATE_VITEST_DIR set) each run
 // is also written there (scripts/gate-vitest-record.mjs), with its JSON report and run facts, so
 // scripts/gate-flaky.py can rerun each failing test alone 3 times, then on the landing base, and
-// pass the ones the change did not cause. A lint failure stops here, before any run: the gate
-// never forgives a failure it was not shown as a failing test.
+// pass the ones the change did not cause. A lint or build failure stops here, before any run: the
+// gate never forgives a failure it was not shown as a failing test.
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -46,6 +47,8 @@ function vitest(args) {
 
 const lint = spawnSync('npm', ['run', 'lint:tokens'], { stdio: 'inherit', cwd: ROOT })
 if (lint.status !== 0) process.exit(lint.status ?? 1)
+const build = spawnSync('npm', ['run', 'pretest:needs'], { stdio: 'inherit', cwd: ROOT })
+if (build.status !== 0) process.exit(build.status ?? 1)
 let code = 0
 for (const args of RUNS) {
   const r = vitest(args)

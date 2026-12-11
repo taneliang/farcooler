@@ -28,7 +28,8 @@ one test and `--test-threads 1`. On the base, nextest runs that one test from a 
 vitest: the wrapper runs `npm test` with GATE_VITEST_DIR set; each service's scripts/run-tests.mjs writes there,
 for each vitest run, its exit code, JSON report and run facts (services/relay/scripts/run-facts-reporter.mjs).
 A rerun is `vitest run <its config> <file> -t <its name>`; on the base, the same after `npm ci` in the base's
-copy of the service.
+copy of the service and the pre-hook of the npm script that is that vitest run (web's `pretest:needs` builds
+plan_view_bin, which the needs tests exec), with CARGO_TARGET_DIR the base's own target, never the candidate's.
 
 Under scripts/test-leak-check.py (ov-1779) each rerun runs with FC_LEAK_RERUN set, so its runner records the
 rerun's own temp folder apart from the killed run's, and each test the gate passed (a flake, or one that fails
@@ -246,6 +247,18 @@ def vitest_failures(records, rc, suite):
     return found, ""
 
 
+def pre_hook(where, args):
+    """The npm pre-hook of the script in `where`'s package.json that is `vitest run <args>`, or None: web's
+    `pretest:needs` builds plan_view_bin, which its needs tests exec, so a run on the base runs it first."""
+    try:
+        scripts = json.loads(pathlib.Path(where, "package.json").read_text()).get("scripts") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    want = " ".join(["vitest", "run", *args])
+    name = next((k for k, v in scripts.items() if not k.startswith("pre") and " ".join(str(v).split()) == want), None)
+    return f"pre{name}" if name and f"pre{name}" in scripts else None
+
+
 def vitest_once(cwd, f, env):
     """(outcome, report) of `vitest run` for the one test in `cwd`: "passed", "failed", "absent" or "unknown"."""
     with tempfile.TemporaryDirectory(prefix="gate-vitest-rerun-") as tmp:
@@ -297,7 +310,7 @@ def run_vitest(command, suite, say=print, log=None, repo=None):
 
     repo = repo or repo_root(os.getcwd())
     tree = gv.BaseTree(repo, os.environ.get("GATE_BASE", ""), say)
-    installed = {}
+    installed, hooked = {}, {}
 
     def on_base(f):
         path = tree.path()
@@ -310,7 +323,15 @@ def run_vitest(command, suite, say=print, log=None, repo=None):
         if not installed[where]:
             return "unknown", f"base {tree.sha()}: npm ci failed there, so it is not shown to fail without the change"
         with tempfile.TemporaryDirectory(prefix="tmp-", dir=path.parent) as tmp:
-            state = vitest_once(where, f, gv.base_env(tmp))
+            env = gv.base_env(tmp)
+            env["CARGO_TARGET_DIR"] = str(path / "target")  # the base's own build, never the candidate's
+            hook = pre_hook(where, f.extra["args"])
+            if hook and (where, hook) not in hooked:
+                say(f"gate-flaky: running `npm run {hook}` in the landing base {tree.sha()}")
+                hooked[(where, hook)] = subprocess.call(["npm", "run", hook], cwd=where, env=env) == 0
+            if hook and not hooked[(where, hook)]:
+                return "unknown", f"base {tree.sha()}: `npm run {hook}` failed there, so it is not shown to fail without the change"
+            state = vitest_once(where, f, env)
         phrase = {"passed": "passed", "failed": "failed", "absent": "is not there (a new test)"}.get(
             state, "could not run it, so it is not shown to fail without the change")
         return state, f"base {tree.sha()} {phrase}"
@@ -369,6 +390,7 @@ full = os.environ["FULL_NAME"]
 assert args[args.index("-t") + 1] == re.sub(r"[.*+?^${}()|\[\]\\]", lambda m: "\\" + m.group(0), full) + "$"
 out = next(a.split("=", 1)[1] for a in args if a.startswith("--outputFile.json="))
 if "gate-base-" in os.getcwd():
+    assert "gate-base-" in os.environ.get("CARGO_TARGET_DIR", ""), "the base's tests use the base's own build"
     b = json.loads(os.environ["BASE"]).get(full, "pass")
     ok = b == "pass"
 else:
@@ -392,7 +414,13 @@ if sys.argv[1:2] == ["ci"]:
     if not target.exists():
         target.symlink_to(os.environ["FAKE_VITEST"])
     sys.exit(0)
+if sys.argv[1:2] == ["run"]:
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(json.dumps({"npm": sys.argv[1:], "cwd": os.getcwd(), "target": os.environ.get("CARGO_TARGET_DIR", "")}) + "\n")
+    sys.exit(0)
 rec = json.loads(pathlib.Path(os.environ["RECORD"]).read_text())
+if os.environ.get("RECORD_ARGS"):
+    rec["args"] = json.loads(os.environ["RECORD_ARGS"])
 rec["cwd"] = os.getcwd()
 for f in rec["report"]["testResults"]:
     f["name"] = os.path.join(os.getcwd(), f["name"])
@@ -411,7 +439,9 @@ def _fixture_repo(tmp):
     git("config", "user.email", "gate@example.invalid")
     git("config", "user.name", "gate self-test")
     (repo / "services" / "relay").mkdir(parents=True)
-    (repo / "services" / "relay" / "package.json").write_text("{}\n")
+    (repo / "services" / "relay" / "package.json").write_text(json.dumps({"scripts": {
+        "test:needs": "vitest run --config vitest.needs.config.ts",
+        "pretest:needs": "cargo build -p farcooler-client --example plan_view_bin"}}) + "\n")
     git("add", ".")
     git("commit", "-qm", "base")
     base = git("rev-parse", "HEAD")
@@ -530,7 +560,7 @@ def self_test():
             os.environ["FAKE_VITEST"] = str(tmp / "vitest")
             cwd = os.getcwd()
 
-            def vitest(case, fixture, outcomes, base_says=None):
+            def vitest(case, fixture, outcomes, base_says=None, args=None):
                 rec = json.loads((FIXTURES / fixture).read_text())
                 t = rec["report"]["testResults"][0]["assertionResults"][0]
                 full = t["fullName"]
@@ -538,7 +568,8 @@ def self_test():
                 os.environ.update({"RECORD": str(FIXTURES / fixture), "FULL_NAME": full, "FAKE_LOG": str(log),
                                    "FAKE_STATE": str(tmp / f"v{case}.state"), "OUTCOMES": outcomes,
                                    "BASE": json.dumps(base_says or {}), "CARD_LOG": str(cards_log), "CARDS": "[]",
-                                   "FC_LEAK_FLAKY": str(tmp / f"v{case}.handoff")})
+                                   "FC_LEAK_FLAKY": str(tmp / f"v{case}.handoff"),
+                                   "RECORD_ARGS": json.dumps(args) if args is not None else ""})
                 os.chdir(relay)
                 try:
                     rc = run_vitest(["npm", "test"], "relay", out.append, tmp / f"v{case}.tsv", repo)
@@ -561,6 +592,16 @@ def self_test():
 
             rc, text, calls, cards, _ = vitest("red", "relay-real.json", "fff", {full: "fail"})
             expect("a relay test that fails on the base too passes", (rc, "VERDICT: fails on base: relay" in text), (0, True))
+
+            # A needs-config test (web's vitest.needs.config.ts) on the base: the base first runs that script's
+            # pre-hook (it builds plan_view_bin), into the base's own target dir, and the test runs against it.
+            rc, text, calls, *_ = vitest("needs", "relay-real.json", "fff", {}, ["--config", "vitest.needs.config.ts"])
+            hooks = [c for c in calls if "npm" in c]
+            expect("the base builds what the needs tests exec, once, into its own target",
+                   [(c["npm"], "gate-base-" in c["cwd"], "gate-base-" in c["target"]) for c in hooks],
+                   [(["run", "pretest:needs"], True, True)])
+            expect("then the needs test runs on the base", (rc, [("gate-base-" in c["cwd"]) for c in calls if "argv" in c]),
+                   (1, [False, False, False, True]))
 
             rc, text, calls, *_ = vitest("untrusted", "relay-unhandled.json", "ppp")
             expect("a run with an unhandled error is never forgiven", (rc, calls), (1, []))
