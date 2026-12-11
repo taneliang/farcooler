@@ -231,9 +231,15 @@ export function rerunAlone(args, tests, run = vitest, say = console.log, log = p
 // files that never ran. On Dec 10 workerd died ('Error running worker: Network connection
 // lost', unhandled) after one file and 26 never ran; one timeout in that one file, rerun
 // alone and passing, would otherwise have passed the whole run.
-export function untrusted(report, facts) {
+//
+// `expected`, when given, is the files the first run was asked to run: after a whole-run retry
+// the retry must have been asked for every one of them too, not only finish what it was asked.
+export function untrusted(report, facts, expected = []) {
   if (!report) return 'vitest wrote no JSON report'
   if (!facts) return 'vitest did not say which files it was asked to run'
+  const asked = new Set(facts.specs ?? [])
+  const left = expected.filter((f) => !asked.has(f))
+  if (left.length) return `the retry was asked to run ${left.length} file(s) fewer than the first run, first ${relative(ROOT, left[0]) || left[0]}`
   if (facts.unhandled?.length) return `${facts.unhandled.length} unhandled error(s): ${facts.unhandled[0].split('\n')[0]}`
   if (facts.reason === 'interrupted') return 'the run was interrupted'
   const finished = new Set(facts.finished ?? [])
@@ -246,6 +252,7 @@ export function untrusted(report, facts) {
 
 export function runWithRetry(args, run = vitest, say = console.log) {
   let r = run(args)
+  const first = r
   if (r.code !== 0 && r.report && onlyDroppedConnection(r.report)) {
     console.error(`\nrelay tests: workerd dropped its connection ("Network connection lost") and that and timeouts were the only failures; rerunning vitest run ${args.join(' ')} once (ov-1772)\n`)
     r = run(args)
@@ -257,7 +264,7 @@ export function runWithRetry(args, run = vitest, say = console.log) {
   const tests = r.report && rerunnable(r.report)
   if (!tests) return r.code
   // Only a run whose report explains its failure may be forgiven by reruns of what it names.
-  const why = untrusted(r.report, r.facts)
+  const why = untrusted(r.report, r.facts, r === first ? [] : (first.facts?.specs ?? []))
   if (why) {
     say(`\nrelay tests: not rerunning the ${tests.length} test(s) that timed out or lost workerd's connection alone, because ${why}; the run fails (ov-1786)\n`)
     return r.code

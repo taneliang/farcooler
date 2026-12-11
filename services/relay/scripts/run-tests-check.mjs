@@ -186,6 +186,20 @@ const unpaired = named('failed', timeout, 'takes a name back when its runner is 
   ])
   assert.equal(runWithRetry([], g.run, () => {}), 1, 'a retry that ran fewer files than asked fails')
   assert.equal(g.calls.length, 2)
+  // A retry asked for fewer files than the first run is not trusted either, even when it
+  // finished all it was asked and shows only one timeout: it is measured against the first.
+  const short = { specs: [ran.name], finished: [ran.name], unhandled: [], reason: 'failed' }
+  const k = fake([
+    { code: 1, report: { testResults: [relayFile([test('failed', lost)])] }, facts: { ...died, unhandled: [] } },
+    { code: 1, report: { testResults: [ran] }, facts: short },
+    alone('passed'),
+  ])
+  const saidK = []
+  assert.equal(runWithRetry([], k.run, (l) => saidK.push(l)), 1, 'a retry asked for fewer files than the first run fails')
+  assert.equal(k.calls.length, 2, 'nothing rerun alone')
+  assert.ok(saidK.some((l) => /retry was asked to run 26 file\(s\) fewer than the first run/.test(l)))
+  assert.equal(untrusted(report, short, died.specs).startsWith('the retry was asked to run 26'), true)
+  assert.equal(untrusted(report, short), null, 'without a first run to compare, its own facts count')
   // A nonzero exit with no failure in the report is not explained by it, and fails.
   const h = fake([{ code: 1, report: { testResults: [relayFile([test('passed')])] } }])
   assert.equal(runWithRetry([], h.run, () => {}), 1)
