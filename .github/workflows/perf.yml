@@ -48,7 +48,7 @@ jobs:
       run:
         working-directory: services/web
     env:
-      SLOW_BOARD: ${{ inputs.slow_board_render || '1' }}
+      SLOW_BOARD: ${{ inputs.slow_board_render || '3' }}
       # The wasm tools, pinned as ci.yml's web-bundles job pins them.
       WASM_BINDGEN_VERSION: 0.2.129
       WASM_BINDGEN_SHA256: 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
