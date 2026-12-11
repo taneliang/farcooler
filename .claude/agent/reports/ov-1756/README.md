@@ -96,3 +96,19 @@ The reviewed candidate (8e7c47726) was merged with main (2c1ae6eb2, ov-1771's ga
 | rtc-walk (Chromium, WebKit, Firefox; turnsrv) | pass |
 | budget-check (ov-1754's gate) | within budget in 21 s. One ticket: 2.7 ms CPU and 1 DOM node. Idle: 0 B/min. 418 DOM nodes |
 | board-glacier-check, frame-check | pass |
+
+## ov-1784: checks again on the landing base (Dec 10, after the workflow change)
+
+The branch was merged twice more since the table above (cf4e87174, ov-1779's relay retry; b4f5084e5, ov-1765's `landing.list`). Neither merge touches `services/web` or `crates/web`, but ov-1765 adds a capability to `crates/protocol`, which the wasm module compiles in. So the canary wasm module and `dist/` were built again from 8c550d477 (`crates/web/build.sh --channel canary`, wasm-bindgen 0.2.129; `./build.sh --channel canary`), and every check was run again against them, as CI's web jobs invoke it. Host load was 11 to 45 on 12 cores.
+
+| Check | Result |
+|---|---|
+| board-check, chat-check, chat-files-check, engine-check (fixture from `ov1486_a_board`), passkey-keep-check, plan-render-check, real-refusals-fingerprint-check, review-check (with the `web_review_browser_bridge` fixture), shell-check, split-check, ticket-check, work-check | pass |
+| pins-check | Run 1 failed: A's enrollment never showed its compare code in 60 s, and the four later cases need A's passkey. It ran beside work-check and board-check at load ~34. Run 2, alone: every case passed |
+| csp-check `--fake-daemon --tunnel-delay 100` | Run 1 stopped at the same step, waiting 60 s for the compare code, while other browser checks ran beside it. Run 2, alone at load ~12: passed, keystroke echo p95 75.4 ms |
+| join-walk (`csp-check --join`, real runner and CLI) | pass |
+| terminals-walk (`csp-check --workday-runner`, real runner and CLI) | pass |
+| sleep-check `--engines chromium --split` | pass |
+| rtc-walk (Chromium, WebKit, Firefox; turnsrv) | pass |
+| budget-check (ov-1754's gate) | within budget in 21 s. One ticket: 2.9 ms CPU and 1 DOM node. 418 DOM nodes |
+| board-glacier-check, frame-check | pass |
