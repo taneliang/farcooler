@@ -83,8 +83,38 @@ async fn profile_copied_board() {
         if std::time::Instant::now() >= until { break; }
     }
     if let Some(cli) = std::env::var_os("FARCOOLER_PROFILE_CLI") {
-        profile_cli(&svc, handle, board, Path::new(&cli)).await;
+        profile_cli(&svc, handle.clone(), board, Path::new(&cli)).await;
     }
+    if let Some(serve) = std::env::var("FARCOOLER_PROFILE_SERVE").ok().map(|value| value.parse::<u64>().unwrap()) {
+        serve_copied_board(&svc, handle, Duration::from_secs(serve)).await;
+    }
+}
+
+/// Serves the copied database's RPCs on a scratch socket for `period`, so a Board client such as
+/// `board_idle_probe` can drive this process while `pidstat` and a stack sampler watch it (ov-1770).
+/// The process lets any process of this user attach to it (ptrace_scope 1 allows only a parent otherwise),
+/// for a sampler such as `gdb -p` to read its stacks. Nothing else runs: no watcher loop, no engine effects.
+async fn serve_copied_board(svc: &Arc<crate::service::Service>, handle: CommandHandle, period: Duration) {
+    use farcooler_transport::{HandshakeConfig, UnixListenerServer};
+    // SAFETY: PR_SET_PTRACER with PR_SET_PTRACER_ANY only widens who may ptrace this process.
+    unsafe { libc::prctl(libc::PR_SET_PTRACER, libc::c_ulong::MAX, 0, 0, 0) };
+    let socket_root = farcooler_core::scratch::short("fc-1770-");
+    let socket = socket_root.path().join("farcoolerd.sock");
+    let server = UnixListenerServer::bind(&socket).unwrap();
+    let svc = svc.clone();
+    let watcher = crate::watch::Watcher::new(svc.clone());
+    let stop = Arc::new(tokio::sync::Notify::new());
+    println!("serving {} for {} s", socket.display(), period.as_secs());
+    let server = tokio::spawn(async move {
+        server.serve(move |_| {
+            let factory = crate::rpc::RpcFactory::new(svc.clone(), watcher.clone(), stop.clone(),
+                Peer { client_id: None, scope: Scope::Control }).with_workflow_fixture(handle.clone());
+            Some((HandshakeConfig { daemon_version: farcooler_protocol::BUILD.into() }, factory))
+        }).await.unwrap();
+    });
+    tokio::time::sleep(period).await;
+    server.abort();
+    let _ = server.await;
 }
 
 async fn profile_cli(
