@@ -33,7 +33,9 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let floor = DiskFloor::default();
+    // The floor the engine keeps, unless CARSON_FLOOR_GIB sets another (as when the machine is already under it).
+    let floor = std::env::var("CARSON_FLOOR_GIB").ok().and_then(|v| v.parse::<u64>().ok())
+        .map_or_else(DiskFloor::default, |gib| DiskFloor { need: gib * GIB, margin: 0 });
     let cap: u64 = std::env::var("CARSON_CAP_MIB").ok().and_then(|v| v.parse().ok()).unwrap_or(1024) * 1024 * 1024;
     let start = free(&base);
     println!("start: {} GiB free, floor (min_free) {} GiB, cap {} GiB", gib(start), gib(floor.min_free()), gib(cap));
@@ -93,6 +95,10 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
                 gib(live.reserved(&base)));
         }
         if (0..4).all(|n| admitted[n] && step[n] >= COMMANDS.len()) { break; }
+        if (0..4).all(|n| !admitted[n] || step[n] >= COMMANDS.len()) && began.elapsed() > Duration::from_secs(120) {
+            println!("no build is running and the rest wait for space: {} GiB free under the floor", gib(now));
+            break;
+        }
         std::thread::sleep(Duration::from_secs(2));
     }
     println!("done in {:.0}s: lowest free {} GiB (floor {} GiB, start {} GiB), biggest folder seen {} GiB, \
