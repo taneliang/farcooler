@@ -40,6 +40,7 @@ fn free_bytes(path: &Path) -> std::io::Result<u64> {
 }
 
 /// What the ticket says while its build waits for space. The runner checks again about once a minute.
+#[cfg(test)]
 pub(super) fn low_disk(free: u64, floor: DiskFloor) -> String { low_disk_reserving(free, floor, 0) }
 
 /// The same, when `reserved` of the free space is set aside for the running builds to grow to their caps (ov-1776).
