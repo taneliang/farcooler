@@ -45,6 +45,13 @@ pub(super) const SHELL_QUIET: Duration = Duration::from_secs(10 * 60);
 #[cfg(test)]
 pub(super) const SHELL_QUIET: Duration = Duration::from_secs(4);
 
+/// How often an idle build's tree is read again for uncommitted work while it waits beside background shells, and,
+/// once its turn may be over, before that is decided (ov-1770). Read on every 250 ms look, a committed build beside a
+/// shell ran `git status --untracked-files=all` and `rev-list` four times a second for up to `SHELL_QUIET`, each
+/// fsynced to its receipt: on carson the largest single cost of an idle daemon.
+const TREE_REREAD_WAITING: Duration = Duration::from_secs(5);
+const TREE_REREAD_SETTLED: Duration = Duration::from_secs(1);
+
 /// How long a Claude agent's hooks are quiet before its prompt is read for waiting direction though no `Stop` was
 /// heard, and how often after (ov-1729). A `Stop` lost on the way, or one from a directory outside the worktree, left
 /// nothing reading the prompt, and a message waited there until the step ended. Under half a minute, so one is typed
@@ -412,6 +419,8 @@ impl Exec {
         let mut startup = BuildStartup::default();
         let mut token_check = tokio::time::Instant::now();
         let mut unfinished: Option<Duration> = None;
+        // When `unfinished_build` last read the tree while Claude sat at its prompt.
+        let mut tree_read: Option<Duration> = None;
         #[cfg(not(test))]
         let unfinished_quiet = UNFINISHED_QUIET;
         // Expiry tests use a short wait. The resumed-turn fixture instead
@@ -494,7 +503,12 @@ impl Exec {
                         if verdict.is_some() { return Ok((true, hooks, None)); }
                         let now = clock.now();
                         let Some(settled) = stop.idle(&tmux, &owner.pane, now, heard, building.then_some(SHELL_QUIET)).await else { continue };
-                        if unfinished.is_none() && building && self.unfinished_build(binding, &tree).await.ok().flatten().is_some() {
+                        let reread = if settled { TREE_REREAD_SETTLED } else { TREE_REREAD_WAITING };
+                        let stale = tree_read.is_none_or(|at: Duration| now.saturating_sub(at) >= reread);
+                        if unfinished.is_none() && building && stale && {
+                            tree_read = Some(now);
+                            self.unfinished_build(binding, &tree).await.ok().flatten().is_some()
+                        } {
                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
                             unfinished = Some(now);
                             #[cfg(test)]
@@ -622,6 +636,8 @@ impl Exec {
             if continued || check_claude {
                 claude_stop = (!continued).then(ClaudeStop::default);
                 unfinished = None;
+                // A new turn's end reads the tree it left at once.
+                tree_read = None;
                 continue;
             }
             if prompted {

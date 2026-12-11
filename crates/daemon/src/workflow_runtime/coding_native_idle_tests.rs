@@ -94,6 +94,32 @@ at_prompt()
     assert!(!alive(shell), "the background shell (PID {shell}) outlived the build");
 }
 
+/// ov-1770: while a committed build waits at its prompt beside a shell, its tree is read every few seconds, not on every
+/// 250 ms look. Each read is a `git status --untracked-files=all` and a `rev-list`, fsynced to the step's receipt; on
+/// carson one such build ran them four times a second.
+#[tokio::test]
+async fn a_committed_claude_build_beside_shells_reads_its_tree_every_few_seconds() {
+    let AtPrompt { dir: _dir, runtime, binding, command, _service_dir, .. } = at_prompt(r#"
+prompt_file = os.environ.get('TEST_LAUNCHED_PROMPT_FILE')
+hook('UserPromptSubmit', prompt=pathlib.Path(prompt_file).read_text() if prompt_file else os.environ['TEST_LAUNCHED_PROMPT'])
+commit('candidate beside a shell')
+at_prompt()
+"#).await;
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let started = tokio::time::Instant::now();
+    let completion = runtime.exec.run_native(&binding, &command, cancelled).await.unwrap();
+    let waited = started.elapsed();
+    assert_eq!(completion.code, Some(0));
+    let receipts = runtime.process_log(&binding).parent().unwrap().to_path_buf();
+    let git = std::fs::read_to_string(receipts.join(format!("{}.git.jsonl", binding.effect.id))).unwrap_or_default();
+    let reads = git.lines().filter(|line| line.contains(r#""status","--porcelain""#)).count();
+    // Once as the turn ends, once every 5 s while it waits, and about once more as it settles. A look every 250 ms
+    // read it four times a second on an idle host, and as often as each read finished (about a second) on a busy one.
+    let allowed = 2 + waited.as_secs() as usize / 5;
+    eprintln!("the tree was read {reads} times in {waited:?}");
+    assert!(reads <= allowed, "the tree was read {reads} times in {waited:?}, more than {allowed}");
+}
+
 /// A message to a build sitting at its prompt beside a running shell is typed in and submitted at once, not kept
 /// queued for a turn's end that has already happened.
 #[tokio::test]
