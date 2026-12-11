@@ -1,8 +1,4 @@
-// Shipped by Canary at 63374831f3903403f60dcc35c6f1f1b04a1e383a. Written by canary-baseline.yml; see scripts/proto-lint.py.
-// Manual recovery (ov-1317): next_after never shipped. This existing main
-// anchor excludes the unshipped rename interval and survives cherry-pick landing.
-// The snapshot restores next_page_after on tag 3, as originally added in
-// 60ddb56c71, and is additive against the last shipped baseline (4a0fee927).
+// Shipped by Canary at 65c300133469123c1fc4a9fca179e6ff950fe1a5. Written by canary-baseline.yml; see scripts/proto-lint.py.
 syntax = "proto3";
 
 package farcooler.v1;
@@ -21,14 +17,14 @@ message WireEnvelope {
   uint32 protocol_version = 1;
   bytes message_id = 2; // UUIDv7, 16 bytes
 
+  reserved 15, 16;
+
   oneof body {
     ClientHello client_hello = 10;
     ServerHello server_hello = 11;
     Request request = 12;
     Response response = 13;
     Event event = 14;
-    SnapshotChunk snapshot_chunk = 15;
-    TerminalFrame terminal_frame = 16;
   }
 }
 
@@ -36,6 +32,9 @@ message ClientHello {
   repeated uint32 supported_protocol_versions = 1;
   string client_name = 2;
   string client_version = 3;
+  // A random, per-app-process UUID for a native client that uses several
+  // connections. The runner also requires the same authenticated principal.
+  bytes writer_client_instance = 4;
 }
 
 message ServerHello {
@@ -151,6 +150,7 @@ message Request {
     // now, so there is nothing for a client to import. The tag is retired
     // rather than reused.
     TerminalWrite terminal_write = 31;
+    TerminalWriterRequest terminal_writer = 651;
     TerminalScreenRequest terminal_screen_request = 32;
     // 33 was SetPaneMode, and 37 and 40-45 the chat pane's mode, model,
     // config, queue and adapter payloads. Chat mode was retired (ov-377): an
@@ -178,7 +178,6 @@ message Request {
     ClientEnroll client_enroll = 66;
     ClientRevoke client_revoke = 67;
     TerminalsWatched terminals_watched = 68;
-    ClientSetNodeKey client_set_node_key = 69;
     WorktreeReorder worktree_reorder = 70;
     // The board. Reads first, then the writes; see the section at the foot of
     // this file for why there is no payload here that edits a note.
@@ -217,6 +216,7 @@ message Request {
     TaskWorkerSet task_worker_set = 132;
     // Raise what is read on a board (ov-113), behind `board_reads`.
     WorkspaceMarkRead workspace_mark_read = 133;
+    TaskReorder task_reorder = 134;
     // A worktree's files, read-only (ov-189), behind `worktree_files`. Tags
     // from 150, for 120's reason.
     WorktreeDirRequest worktree_dir = 150;
@@ -233,14 +233,7 @@ message Request {
     BoardThemeUpdate board_theme_update = 162;
     BoardThemeCards board_theme_cards = 163;
     PlanEventsRequest plan_events = 169;
-    // Orchestrator pages (ov-269), behind `board_pages`: a document of typed
-    // blocks per slot. Experimental: it may be withdrawn, and 170-179 are
-    // reserved for it so withdrawing it never frees a tag for another meaning.
-    PageListRequest page_list = 170;
-    PageGetRequest page_get = 171;
-    PageSet page_set = 172;
-    PageRemove page_remove = 173;
-    PageStatsRequest page_stats = 174;
+    BoardThemeListRequest board_theme_list = 630;
     // Decided for you (ov-304), the plan layer's rulings, behind
     // `board_rulings`. Experimental with the layer: 180-189 are theirs, the
     // rest held by `reserved` below, so withdrawing them never frees a tag for another meaning. Read
@@ -269,6 +262,11 @@ message Request {
     // `agent.image` (ov-454), behind `agent_images`. 451-459 are held by
     // `reserved` below.
     AgentImageRequest agent_image = 450;
+    // `agent.file` (ov-1509), behind `agent_files`. 661-669 are held by
+    // `reserved` below.
+    AgentFileRequest agent_file = 660;
+    // `task.notes` (ov-1766), behind `tasks`: a page of one task's notes.
+    TaskNotesRequest task_notes = 690;
     // People and their reps (ov-494), behind `representatives`. 463-469 are
     // held by `reserved` below. `member.list` takes no payload.
     MemberSet member_set = 460;
@@ -350,7 +348,19 @@ message Request {
     // Fixed, owner-authorized workspace check-ins (ov-892).
     CheckInEnable check_in_enable = 620;
     CheckInHoldResolve check_in_hold_resolve = 621;
+    // `link.ending` (ov-1513): why a client is about to end the link, for the
+    // runner's log. The transport files it and answers nothing. 671-679 are
+    // its block.
+    // `landing.list` (ov-1765), behind `landing_list`.
+    LandingListRequest landing_list = 700;
+    LinkEnding link_ending = 670;
+    // `link.opening` (ov-1623): why a client opened the link, for the same
+    // log. Filed by the transport too, and answered by nothing. 681-689 are
+    // its block.
+    LinkOpening link_opening = 680;
   }
+  reserved 170 to 179;
+  reserved "page_list", "page_get", "page_set", "page_remove", "page_stats";
   // Chat mode's payloads (ov-377).
   reserved 33, 37, 40 to 45, 63;
   reserved "set_pane_mode", "agent_set_mode", "agent_set_model", "agent_set_config",
@@ -372,6 +382,8 @@ message Request {
   reserved 431 to 439;
   // The rest of prompt images' block (ov-454).
   reserved 451 to 459;
+  // The rest of sent files' block (ov-1509).
+  reserved 661 to 669;
   // The rest of people's block (ov-494).
   reserved 463 to 469;
   // The rest of the repository survey's block (ov-519).
@@ -405,6 +417,13 @@ message Request {
   reserved 605, 606, 607 to 609;
   // The rest of `agent.stop`'s block (ov-872).
   reserved 611 to 619;
+  // The rest of `link.ending`'s block (ov-1513).
+  reserved 671 to 679;
+  // The rest of `link.opening`'s block (ov-1623).
+  reserved 681 to 689;
+  // `client.set_node_key`, deleted with the tunnel (ov-1538).
+  reserved 69;
+  reserved "client_set_node_key";
 }
 
 // Closed JSON v1 contract: crates/protocol/src/workflow_commands.rs.
@@ -459,6 +478,7 @@ message Result {
     Operation operation = 10;
     DaemonVersion daemon_version = 11;
     TerminalAttachResult terminal_attach = 12;
+    TerminalWriterState terminal_writer = 651;
     BranchList branch_list = 13;
     PaneGroupList pane_group_list = 14;
     DiscoveredWorktreeList discovered_worktree_list = 15;
@@ -479,7 +499,6 @@ message Result {
     ChangesInbox changes_inbox = 33;
     ClientList client_list = 34;
     ClientEnrollResult client_enroll = 35;
-    ClientSetNodeKeyResult client_set_node_key = 36;
     // The board. `task.note` answers with the note it appended rather than
     // with the task, because the note carries the id a later `supersedes` has
     // to name.
@@ -511,14 +530,7 @@ message Result {
     BoardThemeView board_theme_view = 160;
     Plan plan = 162;
     PlanEventList plan_event_list = 163;
-    // Orchestrator pages (ov-269), behind `board_pages`. `page.list` answers
-    // with the list, `page.get` and `page.remove` with the page, `page.set`
-    // with the page and whether the write changed it, and `page.stats` with
-    // how each slot has been published.
-    BoardPageList board_page_list = 170;
-    BoardPage board_page = 171;
-    PageSetResult page_set_result = 172;
-    PageStatsList page_stats_list = 173;
+    BoardThemeList board_theme_list = 630;
     // `ruling.add` and `ruling.set`, behind `board_rulings`: the ruling.
     BoardRuling board_ruling = 180;
     // `repository.landing` (ov-313), behind `landing`: what the runner read of
@@ -546,6 +558,11 @@ message Result {
     MessageSent message_sent = 430;
     // `agent.image` (ov-454), behind `agent_images`: a piece of one image.
     AgentImage agent_image = 450;
+    // `agent.file` (ov-1509), behind `agent_files`: a piece of one sent file,
+    // in the shape of an image's piece. `mime_type` is by its extension.
+    AgentImage agent_file = 660;
+    // `task.notes` (ov-1766): a page of a task's notes, newest first.
+    TaskNotesPage task_notes_page = 690;
     // `member.list`, `member.set` and `member.remove` (ov-494), behind
     // `representatives`: everyone on the runner. `rep.start`: the rep.
     MemberList member_list = 460;
@@ -594,9 +611,16 @@ message Result {
     TicketLine ticket_line = 600;
     Agent agent = 601;
     Landing landing = 602;
+    // `landing.list` (ov-1765).
+    LandingList landing_list = 700;
     CheckInStatus check_in_status = 620;
     CheckInHoldList check_in_hold_list = 621;
   }
+  reserved 170 to 179;
+  reserved "board_page_list", "board_page", "page_set_result", "page_stats_list";
+  // `client.set_node_key`'s answer, deleted with the tunnel (ov-1538).
+  reserved 36;
+  reserved "client_set_node_key";
   // `adapter.*`'s results (ov-377).
   reserved 21, 22;
   reserved "adapter_list", "adapter_test_result";
@@ -620,6 +644,7 @@ message Result {
   reserved 431 to 439;
   // The rest of prompt images' block (ov-454).
   reserved 451 to 459;
+  reserved 661 to 669;
   // The rest of people's block (ov-494).
   reserved 462 to 469;
   // The rest of the repository survey's block (ov-519).
@@ -691,6 +716,21 @@ message AgentImageRequest {
   // Which of the row's `images`, from 0.
   uint32 index = 3;
   uint64 offset = 4;
+}
+
+// `agent.file` (ov-1509): one file the agent sent with `SendUserFile`, from
+// its tool row's `sent.files`, a piece at a time like `agent.image`. It is
+// named by row and place only: a request carries no path, and the runner
+// reads none but what the transcript says was delivered.
+message AgentFileRequest {
+  bytes terminal_id = 1;
+  // The `Tool` row's id, `tool:<tool_use_id>`.
+  string row_id = 2;
+  // Which of the row's `sent.files`, from 0.
+  uint32 index = 3;
+  uint64 offset = 4;
+  // A subagent's own row, as `AgentRowsPage.agent_id`.
+  string agent_id = 5;
 }
 
 // A piece of one image, at most `MAX_AGENT_IMAGE_CHUNK` bytes.
@@ -1111,20 +1151,22 @@ message Event {
     // open re-reads `plan.get`; one without it ignores this. A runner without
     // the capability never sends it.
     PlanChanged plan_changed = 27;
-    // A page on a board was written or removed (ov-269), behind `board_pages`.
-    // A client with that page open re-reads the slot; one without pages open
-    // ignores it. Not `task_changed`: nothing about a task moved.
-    PagesChanged pages_changed = 28;
     // This runner has taken this device's access away (ov-820): it was
     // revoked, or released from its member. The last frame on a connection
     // the runner is closing for that reason, sent to that connection alone,
-    // never on the broadcast, and before a tunneled device's route is torn
-    // down. A device that reaches the runner only through Tailcat can learn it
-    // no other way: the rebuilt tunnel ignores it in silence, which looks the
-    // same as a runner that is asleep. A device offline at the time never gets
-    // it. A client keeps it for this runner until a dial gets in again.
+    // never on the broadcast. A device offline at the time never gets it. A
+    // client keeps it for this runner until a dial gets in again.
     Empty device_released = 29;
+    TerminalWriterLost terminal_writer_lost = 30;
+    // A lease changed on a terminal this connection opted into with WATCH.
+    TerminalWriterChanged terminal_writer_changed = 31;
+    // One landing changed (ov-1765), behind `landing_list`: the landing as
+    // `landing.list` carries it, so a page holding it replaces its copy
+    // without a read. It rides beside `plan_changed`, which still goes out.
+    LandingChanged landing_changed = 32;
   }
+  reserved 28;
+  reserved "pages_changed";
 }
 
 // One task notice, as the runner decided, worded and named it (ov-94). The
@@ -1164,22 +1206,9 @@ message Notice {
   string author = 13;
 }
 
-message SnapshotChunk {
-  oneof kind {
-    SnapshotBegin begin = 1;
-    SnapshotEnd end = 2;
-    Event resource = 3;
-  }
-}
-
-message SnapshotBegin {
-  bytes snapshot_id = 1;
-  google.protobuf.Timestamp generated_at = 2;
-}
-
-message SnapshotEnd {
-  bytes snapshot_id = 1;
-}
+message SnapshotChunk { reserved 1 to 3; }
+message SnapshotBegin { reserved 1 to 2; }
+message SnapshotEnd { reserved 1; }
 
 // ---------------------------------------------------------------------------
 // Terminal channel
@@ -1192,12 +1221,10 @@ message TerminalFrame {
   bytes terminal_id = 1;
   uint64 epoch = 2;
 
+  reserved 11 to 14;
+
   oneof kind {
     TerminalOutput output = 10;
-    TerminalInput input = 11;
-    TerminalInputAck input_ack = 12;
-    TerminalResizeFrame resize = 13;
-    FlowAck flow_ack = 14;
     Gap gap = 15;
   }
 }
@@ -1207,25 +1234,10 @@ message TerminalOutput {
   bytes payload = 2;
 }
 
-message TerminalInput {
-  uint64 lease_generation = 1;
-  uint64 client_input_id = 2;
-  bytes payload = 3;
-}
-
-message TerminalInputAck {
-  uint64 client_input_id = 1;
-}
-
-message TerminalResizeFrame {
-  uint32 columns = 1;
-  uint32 rows = 2;
-  uint64 view_activity_id = 3;
-}
-
-message FlowAck {
-  uint64 acked_sequence = 1; // one past the highest contiguous byte applied
-}
+message TerminalInput { reserved 1 to 3; }
+message TerminalInputAck { reserved 1; }
+message TerminalResizeFrame { reserved 1 to 3; }
+message FlowAck { reserved 1; }
 
 message Gap {
   uint64 resumed_at_sequence = 1;
@@ -1364,6 +1376,13 @@ message Host {
   // whose key is refused later counts the refusal only when it was this key
   // that was offered and refused.
   string caller_key_fingerprint = 20;
+  // The HTTP status the relay last answered this runner's web-session socket
+  // with when it refused the token (ov-1582): 403 is a runner paired the old
+  // way, which the relay's directory has no row for, so no browser can reach it
+  // until Add Runner registers it. 401 is a token the relay no longer knows.
+  // 0 while the socket is up, never refused, or from a runner from before. The
+  // status only; never the token.
+  uint32 web_link_refused = 21;
 }
 
 // One extra read-only folder (ov-232).
@@ -1921,6 +1940,15 @@ message Terminal {
   // the names here are cleaned and cut and no longer match what the rows
   // say. Empty from a runner before it (ov-619).
   repeated string subagent_ids = 50;
+
+  // Why this caller's `terminal.restart` of this terminal would be refused
+  // for who they are, in that refusal's own word (ov-1491): `not_lead` for
+  // another's orchestrator, `not_yours` for another person's lane or rep. So
+  // an app disables Restart and says why. Per caller, as `activity` is, and
+  // set on `terminal.list` and a terminal reply, never on an event. Absent
+  // when the runner would take it, and from a runner before it. Scope is not
+  // in it: a caller below `control` restarts nothing.
+  optional string restart_refusal = 51;
 }
 
 // The person a pane's Claude login belongs to. Names them rather than
@@ -2168,6 +2196,23 @@ message DaemonVersion {
 message Empty {}
 
 message TypedConfirmation { string typed_confirmation = 1; }
+
+// `cause` is one of "probe-timeout", "silence", "socket-close", "sign-out",
+// "page-leave", "replaced" (`farcooler_protocol::link_ending`); a runner drops
+// any other word. `idle_ms` is how long the client had heard nothing when it
+// decided.
+message LinkEnding {
+  string cause = 1;
+  uint64 idle_ms = 2;
+}
+
+// `why` is one of `farcooler_protocol::link_opening`'s words; `after` is the
+// `link_ending` word the client's previous link ended with, or empty. A runner
+// drops any other word.
+message LinkOpening {
+  string why = 1;
+  string after = 2;
+}
 
 message RepositoryRootAdd {
   string absolute_path = 1;
@@ -2449,6 +2494,36 @@ message TerminalScreen {
 // the way would have to know the terminal's mode to get them right.
 message TerminalWrite {
   bytes payload = 1;
+}
+
+// The target terminal and any expected generation are on the request envelope.
+message TerminalWriterRequest {
+  enum Action {
+    STATUS = 0;
+    CLAIM = 1;
+    TAKE_OVER = 2;
+    RELEASE = 3;
+    // Claim and receive invalidations on this connection until RELEASE.
+    WATCH = 4;
+  }
+  Action action = 1;
+}
+
+message TerminalWriterChanged {
+  bytes terminal_id = 1;
+}
+
+message TerminalWriterState {
+  // Only the writer receives a generation for use in input requests.
+  optional uint64 generation = 1;
+  // A stable reason for the viewer, or empty when this client owns the lease.
+  string reason = 2;
+  bool occupied = 3;
+}
+
+message TerminalWriterLost {
+  bytes terminal_id = 1;
+  uint64 generation = 2;
 }
 
 // One chunk of a file on its way to a terminal.
@@ -2763,6 +2838,34 @@ message TaskChanged {
   // changes two boards and this one event names both, so the board a task
   // left re-reads too, not only the board it arrived on.
   optional bytes from_workspace_id = 5;
+  // `workspace_id`'s board revision once this change is in it (ov-1763), from
+  // a runner with `board_summary`. A client holding that revision or a later
+  // one is not behind: a note, say, changes no summary row. Otherwise it asks
+  // `task.list` `since` the one it holds.
+  optional uint64 board_revision = 6;
+  // The same for `from_workspace_id`'s board, when that is set.
+  optional uint64 from_board_revision = 7;
+  // What of the task moved (ov-1766), so a client that holds the task's
+  // brief, its status and its notes separately re-reads only the part that
+  // changed. Empty means the runner did not say, and a client re-reads all of
+  // it, as it did before this field: the older runner's every event, and the
+  // writes that touch the whole card (a create, a move, a start).
+  repeated TaskPart parts = 8;
+}
+
+// A part of a task that `TaskChanged.parts` can name.
+enum TaskPart {
+  TASK_PART_UNSPECIFIED = 0;
+  // Title, intent, acceptance, constraints, labels, worktree: what
+  // `task.update` writes.
+  TASK_PART_BRIEF = 1;
+  // The status, and what is derived from it.
+  TASK_PART_STATUS = 2;
+  // The record: a note was appended. A move appends one too, so a status move
+  // names both. A notes-only append also bumps `Task.updated_at`, so a client
+  // re-reading only the notes on `[notes]` should take `updated_at` from the
+  // task, or re-read STATUS/BRIEF too if it shows that timestamp.
+  TASK_PART_NOTES = 3;
 }
 
 // Where a base came from, because a guessed one silently produces a wrong diff
@@ -2971,6 +3074,11 @@ message FileDiff {
   // The commit had more than one parent and this is its first-parent view.
   bool first_parent_of_merge = 6;
   uint64 change_set_version = 7;
+  // Git identities of the change set used to choose the comparison. These
+  // survive concurrent refreshes of the runner's cache generation.
+  string base_commit = 8;
+  string head_commit = 9;
+  string worktree_digest = 10;
 }
 
 // ---------------------------------------------------------------------------
@@ -3096,11 +3204,7 @@ message StackGet {
   string branch = 2;
 }
 
-message StackSetParent {
-  bytes repository_id = 1;
-  string branch = 2;
-  string parent_branch = 3;
-}
+message StackSetParent { reserved 1 to 3; }
 
 message PrRefresh { bytes repository_id = 1; }
 
@@ -3194,6 +3298,12 @@ message EnrolledClient {
   // whose `added_by` chain reaches it. `ClientRevoke.with_added` takes them
   // all in one step.
   string added_by = 9;
+  // This line holds a browser's passkey (an `sk-ecdsa` key for this channel's
+  // app host): a web device. False for a phone's or a Mac's ed25519 key, and
+  // for a foreign line. What `client apps` uses to tell a web device from one
+  // an app installed (ov-1573); a runner records nothing else about which
+  // kind of device holds a key.
+  bool passkey = 10;
 }
 
 message ClientList { repeated EnrolledClient items = 1; }
@@ -3243,7 +3353,7 @@ message ClientEnroll {
   //
   // A forced command is what makes a device's identity server-asserted, and it
   // is also what leaves sshd with no shell to offer — so
-  // `apps/macos/Sources/FarCooler/Editors.swift` opening a worktree as
+  // an editor opening a worktree as
   // `ssh://{host}{path}` gets the daemon where Zed wanted a shell. A Mac
   // therefore enrolls twice, once with this false and once with it true. A phone
   // enrolls once, with it false: there is no Zed on a phone.
@@ -3257,21 +3367,9 @@ message ClientEnroll {
   // Default false, which is the restricted line — so a client built before this
   // field existed asks for exactly what it always asked for.
   bool shell_access = 5;
-  // The device's tailcat node PUBLIC key: 43 characters of unpadded base64-URL,
-  // exactly as the ceremony offer carried it. Empty for a device that has none,
-  // which is a device that enrolls as direct and asks this runner for nothing.
-  //
-  // This is the one field here that is a key rather than a shape, and it is
-  // still not bytes that reach the file as they arrived: `fence::render` decodes
-  // it, refuses anything `usable_node_key` would refuse, and writes it into the
-  // forced command it built. A restricted line is the only place it can go —
-  // a plain line has no options field — so a request carrying one beside
-  // `shell_access` is refused rather than quietly dropped. A Mac therefore sends
-  // it on its Key A call and not on its Key B call.
-  //
-  // Default empty, which is what a client built before this field existed
-  // sends, and what every device that cannot join a tunnel sends today.
-  string node_key = 6;
+  // A tunnel node key, deleted with the tunnel (ov-1538).
+  reserved 6;
+  reserved "node_key";
   // The device is a teammate's, to be bound to them by the `member.set` that
   // follows (the Mac's Add Teammate). Until that bind it is nobody's: refused
   // every call, and never the owner's, which an unbound device otherwise is
@@ -3334,24 +3432,9 @@ message ClientEnrollResult {
   // this device get a shell" a question about line order in a text file. A Mac's
   // two keys are two different keys, which is why it has two.
   bool already_enrolled = 2;
-  // This runner's tunnel token, for a device that was just admitted to it.
-  //
-  // Empty unless the request carried a node key this runner's fence now holds
-  // for that device AND this runner has a tunnel to hand back — so empty is the
-  // ordinary answer for a directly reachable runner, for a device that offered
-  // no key, and for a runner whose tunnel would not start. The same value
-  // `ClientSetNodeKeyResult.conn_blob` carries, produced by the same code.
-  //
-  // Not a secret in the sense a private key is: the token names a relay and a
-  // node, and dialing it gets nowhere without a node key this runner admits.
-  // The granting device puts it in the ceremony reply as `Reach::Tailcat`,
-  // which is the one path by which a paired device learns it.
-  //
-  // A pairing that could not be given a tunnel still succeeds and still answers
-  // with `client`: a person who paired a phone against a runner they can reach
-  // directly has lost nothing, and one whose pairing failed outright has lost
-  // the device.
-  string conn_blob = 3;
+  // A tunnel token, deleted with the tunnel (ov-1538).
+  reserved 3;
+  reserved "conn_blob";
 }
 
 // Remove a device's lines from this runner's fence.
@@ -3379,63 +3462,24 @@ message ClientRevoke {
   bool with_added = 2;
 }
 
-// A device tells its runner which node key to admit to the tunnel.
-//
-// The runner writes onto the CALLER's line, identified by the connection's own
-// client id, and ignores any device named here. That is what makes this safe
-// without a ceremony as far as LINES go: a device cannot put a key on another
-// device's line, cannot widen its own scope, and cannot alter the forced
-// command or the `restrict` that gate it.
-//
-// **What the runner cannot check is that the caller holds the private half of
-// the key it sends.** The allowlist is a union over lines and tailcat admits by
-// node key rather than by line, so an enrolled device may send a key belonging
-// to a machine that is not enrolled at all: the runner writes it, `allow_add`
-// admits it to the live server, and that third machine can then dial the tunnel
-// and open a TCP connection to `127.0.0.1:<sshPort>`. sshd still authenticates
-// it, so what is extended is network reachability rather than a login — but
-// network reachability is exactly what the tunnel exists to gate.
-//
-// A proof of possession is not the fix, and should not be proposed as one. The
-// risk is delegation rather than impersonation: a device that wants to admit a
-// machine controls that machine, and can produce whatever proof is asked for.
-// There is a mechanical block as well — a node key is a Tailscale
-// `key.NodePublic`, a clamped X25519 ECDH key, which nothing can sign with.
-// What bounds this is revocation, which takes the line and its node key out of
-// the allowlist in one write.
-//
-// This is the migration path. A fleet enrolled before the tunnel existed has
-// lines with no node key, and `crates/daemon/src/allowlist.rs` reads such a
-// runner as admitting nobody — which is the only safe reading, since tailcat
-// treats an empty allowlist as "admit everyone". Without this call, every one
-// of those devices would have to be re-enrolled by hand to gain a route it is
-// already entitled to.
+// `client.set_node_key`'s request and answer, deleted with the tunnel
+// (ov-1538). Kept empty so their numbers stay reserved.
 message ClientSetNodeKey {
-  // Ignored. Present so a log of the request shows what the caller believed;
-  // the line written is always the connection's own.
-  string client_id = 1;
-  // 43 characters of unpadded base64: one X25519 public key. Refused if it
-  // could not survive being written into a forced command.
-  string node_key = 2;
+  reserved 1, 2;
+  reserved "client_id", "node_key";
 }
 
 message ClientSetNodeKeyResult {
-  // This runner's tailcat token, so the caller can reach it through the tunnel
-  // from now on. Empty when this runner serves no tunnel.
-  //
-  // Empty is ordinary rather than a failure: the first device to register a
-  // key on a migrating runner writes the line that makes an allowlist possible,
-  // and the runner starts serving on its next boot. The line is written either
-  // way — this field only says whether there is a token to dial yet.
-  string conn_blob = 1;
+  reserved 1;
+  reserved "conn_blob";
 }
 
 // A device moves its own line to a new key it holds (ov-569, a phone's
 // "Make a New Key").
 //
-// Like `ClientSetNodeKey`, the line rewritten is the CALLER's, found by the
-// connection's own client id, never one named here. One line in, one line out:
-// the same scope, label, node key, restricted shape and client id, with the
+// The line rewritten is the CALLER's, found by the connection's own client
+// id, never one named here. One line in, one line out: the same scope, label,
+// restricted shape and client id, with the
 // new key. The id stays because it is who the device is on this runner (a
 // member's, a removed member's, or the owner's). A removed member's device is
 // refused, and so is one that also holds a plain (shell) line under its id: a
@@ -3659,9 +3703,8 @@ enum TaskWaitKind {
   TASK_WAIT_KIND_PARKED = 4;
 }
 
-// Which line. AGENT is for tasks not yet started (backlog, todo): the order
-// they get a free agent in. BUILD is for tasks started (in progress, in
-// review) that wait for the one build slot.
+// Which manual line. AGENT takes Backlog and To Do. BUILD takes In Progress
+// and In Review. Both follow board order.
 enum TaskLine {
   TASK_LINE_UNSPECIFIED = 0;
   TASK_LINE_AGENT = 1;
@@ -3683,8 +3726,8 @@ message TaskWait {
   TaskWaitKind kind = 1;
   // IN_LINE: which line.
   TaskLine line = 2;
-  // IN_LINE, derived on every read: 1 is next. Counts only the tasks in the
-  // same line on the same board whose status fits the line.
+  // IN_LINE, derived from board order. Counts only the tasks in the same
+  // manual line whose status fits. Engine slot positions use workflow.get.
   uint32 position = 3;
   // IN_LINE, derived: the keys of the first three tasks in the line ahead
   // of this one, in line order (all of them, when fewer).
@@ -3749,6 +3792,41 @@ message TaskList {
   // remain: the id of this page's last task, to send as the next page's
   // `page_after`. Absent on the last page and on an unpaged read.
   optional bytes next_page_after = 3;
+  // The summary form (`TaskListRequest.summary`, ov-1763): the rows, in place
+  // of `items`. In a `since` reply, only those new or different since.
+  repeated TaskSummary summaries = 4;
+  // The board's revision, set on every summary-form reply that starts a read
+  // (no `page_after`, or an empty one) and on every `since` reply. A client
+  // that read the whole board keeps this one and asks `since` it; revisions
+  // from later pages of other filters are not points it has read through.
+  optional uint64 board_revision = 5;
+  // `since` only: ids of tasks that were on this board and no longer exist,
+  // and of those now on another board.
+  repeated bytes removed = 6;
+  repeated bytes moved_away = 7;
+  // `since` only: the runner can't say what changed since that revision (it
+  // restarted, or too much changed to send). Nothing else is filled but
+  // `board_revision`: read the board again.
+  bool read_again = 8;
+}
+
+// One card as a board row draws it (ov-1763). Under 200 bytes encoded.
+// Everything else about it is `task.get`'s.
+message TaskSummary {
+  bytes id = 1;
+  string key = 2;
+  // Cut to 120 bytes, ending in an ellipsis, when longer.
+  string title = 3;
+  TaskStatus status = 4;
+  // Unix milliseconds.
+  int64 status_since = 5;
+  // Its place on the board: sort ascending, ties by `id`.
+  uint64 rank = 6;
+  // `claude`, `codex` or `cursor` when one is working it: an open subagent, or
+  // a pane opened for it and meant to be running. Empty otherwise.
+  string agent = 7;
+  // `Task.resource_version`.
+  uint64 resource_version = 8;
 }
 
 // When a ticket was last opened, on the runner's clock (ov-113).
@@ -3848,8 +3926,33 @@ message TaskBlockList { repeated TaskBlock items = 1; }
 // the half that says why the row reads as it does.
 message TaskDetail {
   Task task = 1;
+  // Oldest first. With `TaskGetRequest.notes_limit` set, only the newest
+  // that many.
   repeated TaskNote notes = 2;
   repeated TaskBlock blocks = 3;
+  // Set when `notes_limit` cut the record short: the oldest note in `notes`,
+  // which is `TaskNotesRequest.before` for the page behind it (ov-1766).
+  optional bytes older_notes_before = 4;
+}
+
+// A page of a task's notes (ov-1766), for a ticket page that reads its
+// Activity like a thread: the newest first, and older ones on demand.
+message TaskNotesRequest {
+  bytes task_id = 1;
+  // The page behind this note: the notes older than it. Absent asks for the
+  // newest. A note that is not this task's is refused as `invalid-argument`.
+  optional bytes before = 2;
+  // At most this many; zero, or more than the runner's cap of 200, is 50.
+  uint32 limit = 3;
+  // UNSPECIFIED means every kind, as on `task.get`.
+  TaskNoteKind note_kind = 4;
+}
+
+message TaskNotesPage {
+  // Newest first, so the first is the one nearest the cursor's page.
+  repeated TaskNote notes = 1;
+  // Set when older notes remain: the last note here, to send as `before`.
+  optional bytes next_before = 2;
 }
 
 message TaskListRequest {
@@ -3886,6 +3989,26 @@ message TaskListRequest {
   // when that would not fit a frame, finished tasks' intent, acceptance and
   // constraints are shortened, oldest first, until it does.
   optional bytes page_after = 5;
+  // Answer in the summary form (ov-1763): `TaskList.summaries` and
+  // `board_revision`, no `items`. Needs `workspace_id`, and takes no
+  // `stale_after_millis`. Behind the `board_summary` capability: an older
+  // runner drops these fields and answers with every task in full.
+  //
+  // Rows come in board order, or newest `status_since` first when `status` is
+  // DONE or CANCELLED. A reply that would not fit a page names
+  // `next_page_after` even when `page_after` was absent, so follow it.
+  bool summary = 6;
+  // Summary form: only what changed on the board after this revision, in
+  // `summaries`, `removed` and `moved_away`, or `read_again`. Implies
+  // `summary`. Takes none of `status`, `page_after`, `page_size` and
+  // `omit_finished`: a card that finished is a change the client needs.
+  optional uint64 since = 7;
+  // Summary form: leave out DONE and CANCELLED, for a board's first read.
+  // Read them with `status` and `page_size`. Not with `status`.
+  bool omit_finished = 8;
+  // Summary form: at most this many rows a page. Zero or absent is as many as
+  // fit.
+  optional uint32 page_size = 9;
 }
 
 message TaskGetRequest {
@@ -3894,6 +4017,10 @@ message TaskGetRequest {
   // DECISION alone answers "why is it like this" without a wall of progress
   // chatter.
   TaskNoteKind note_kind = 2;
+  // Send only the newest this many notes (ov-1766), and name the cursor for
+  // the rest in `TaskDetail.older_notes_before`. Absent is every note. A
+  // runner that does not know the field drops it and sends them all.
+  optional uint32 notes_limit = 3;
 }
 
 // Resolve the key a person types -- `fc-42` -- to the task it names.
@@ -3945,6 +4072,8 @@ message TaskCreate {
   // `Request.required_capabilities` by a client that sets it: an older daemon
   // drops the field and files the task on the repository's only board.
   optional bytes workspace_id = 9;
+  // File the new card in this workspace theme atomically.
+  optional bytes theme_id = 10;
 }
 
 // Revise what is currently understood. The mutable half of the design.
@@ -4047,8 +4176,7 @@ message TaskBlockSet {
 //
 // For a task that hasn't started. A TODO task held or parked moves to
 // BACKLOG in the same write: a held task isn't ready. A task that has
-// started is refused (`wait_status`); a started task waits in the build
-// line, `task.set_line`. IN_LINE is refused here too (`kind`): a line is
+// started is refused (`wait_status`). IN_LINE is refused here too (`kind`): a line is
 // set whole. UNSPECIFIED clears whatever wait the task has, a place in a
 // line included. Answers with the task.
 //
@@ -4067,13 +4195,12 @@ message TaskSetWait {
   string actor = 5;
 }
 
-// Replace one of a board's lines, whole, in order: the first task is next.
-// `task.set_line`, behind `task_waits`.
-//
-// Whole rather than one task at a time, because the line is what goes
-// stale: a task in it that isn't named here loses its place. A task named
-// here loses any other wait it had. An empty list empties the line. Answers
-// with the line's tasks in order.
+// `task.set_line`, behind `task_waits`: move the named cards to the front
+// of the board in the given order and replace manual line membership.
+// A manually managed card named here loses any other wait it had. An empty
+// list clears manual membership and preserves board order. Engine-owned
+// runs use the board order and report slot positions through `workflow.get`.
+// Answers with the named tasks.
 //
 // Refusals, as `Error.what`:
 //   `line`           no line named
@@ -4292,6 +4419,16 @@ message WorkspaceSetSettings {
   // agent's pane (`person_only`).
   optional bool pr_nudge = 8;
   optional uint32 pr_nudge_hours = 9;
+}
+
+// `task.reorder`: place a task before or after a card on its board.
+message TaskReorder {
+  bytes task_id = 1;
+  oneof placement {
+    bytes before = 2;
+    bytes after = 3;
+  }
+  string actor = 4;
 }
 
 // `task.move`: put tasks on another board in the same repository. All or
@@ -4901,6 +5038,10 @@ message TicketRun {
   string gate = 4;
   // Who decides, with a gate.
   string gate_principal = 5;
+  // The failed step, its verdict, and the receipt when available.
+  optional string reason = 6;
+  // The latest refused send-back for this step's run.
+  optional string send_back_refused = 7;
 }
 
 // A ticket an agent works now.
@@ -4971,12 +5112,14 @@ message PlanCard {
 message Plan {
   // The runner's clock, so ages and `stale` agree across devices.
   int64 now_ms = 1;
+  // In a paged read, a theme can appear in consecutive fragments with the
+  // same ID and disjoint task_ids. Append the IDs in order.
   repeated BoardThemeView themes = 2;
   // Lanes, their order, coverage, trains, the agents and their spend, and
   // whom to ask about a lane, until ov-872 replaced them with the fields
   // from 16 on.
   reserved 3, 4, 6, 8, 12, 13, 15;
-  // Every card any theme, ticket or landing names, once.
+  // Cards named by the visible rows, once per read.
   repeated PlanCard cards = 5;
   // Decided for you (ov-304), behind `board_rulings`: every standing ruling,
   // newest first, then the confirmed (said "kept" to the owner, ov-333) and
@@ -4984,10 +5127,9 @@ message Plan {
   // when the request said so. Empty from a runner without the capability.
   repeated BoardRuling rulings = 7;
   // What the runner last read of CI for each subject the board names: its
-  // landings' pushed SHAs and its pages' CI references (ov-306).
+  // landing groups' pushed SHAs.
   repeated BoardCiRead ci = 9;
-  // How many of the board's cards are in each status, every card counted
-  // (ov-306): what a page's card-count references draw.
+  // How many of the board's cards are in each status.
   PlanStatusCounts board_counts = 10;
   // The week's tokens and the harness and model comparison (ov-307). Behind
   // `board_cost`; unset without it.
@@ -5018,6 +5160,43 @@ message Plan {
   // asks someone or has been reviewed, and one with nobody to suggest, is left
   // out; so is every ticket below Control scope (these are GitHub logins).
   repeated TicketReviewers suggested_reviewers = 20;
+  // Open cards with no theme, including cards outside the plan.
+  optional uint64 unthemed_open = 21;
+  // Present when a paged overview or detail read has more records.
+  optional uint32 next_offset = 22;
+  // A single-response caller received a reduced overview because of the frame
+  // limit. The complete live overview is available with overview_offset.
+  bool overview_truncated = 23;
+  // A fingerprint of the paged result, independent of now_ms. Restart at
+  // offset zero if this changes between pages.
+  optional fixed64 page_revision = 24;
+  // A paged read can carry a chunk of an oversized row instead of complete rows.
+  PlanRowChunk row_chunk = 25;
+  // The plan's revision when it was read (ov-1764). Absent from a runner
+  // before it. Detail and overview pages carry it too.
+  optional uint64 revision = 26;
+  // Set only on an answer to `since_revision`.
+  optional PlanSince since = 27;
+}
+
+// What changed after a revision (ov-1764). Of themes, lines and agents (with
+// agents_spend), the Plan carries those whose flag is set and leaves the rest
+// empty: the client keeps what it holds. With `reread` no part is carried.
+message PlanSince {
+  bool reread = 1;
+  bool themes = 2;
+  bool line = 3;
+  bool slots = 4;
+  // The engine's workflow state moved: the client reads it again (a separate
+  // request); the Plan carries none of it.
+  bool workflow = 5;
+}
+
+message PlanRowChunk {
+  // Concatenate these bytes across consecutive pages, then merge the result
+  // into Plan. The result encodes a Plan containing just the oversized row.
+  bytes data = 1;
+  bool last = 2;
 }
 
 // One reviewer pull requests of a board are waiting on (ov-579).
@@ -5093,11 +5272,49 @@ message HarnessModelCost {
   optional int64 cost_micros = 5;
 }
 
+// A bounded page of workspace theme names, ordered by id.
+message BoardThemeListRequest {
+  bytes workspace_id = 1;
+  bytes after_id = 2;
+}
+message BoardThemeName { bytes id = 1; string name = 2; }
+message BoardThemeList { repeated BoardThemeName themes = 1; }
+
 // `plan.get`, at `read`.
 message PlanGetRequest {
   bytes workspace_id = 1;
   // Include every finished ticket and landing, not only the last week's.
   bool include_closed = 2;
+  // Opt in to byte-bounded detail pages. Older callers omit this.
+  PlanDetailRead detail = 3;
+  // Opt in to paging the recent overview. Start at zero and follow
+  // Plan.next_offset. Omit detail and leave include_closed false.
+  optional uint32 overview_offset = 4;
+  // The revision the client holds (`Plan.revision`, `PlanChanged.revision`).
+  // The answer is a Plan with `since` set and only the parts that changed
+  // after it, or `since.reread` when the client must read again. Leave
+  // detail, overview_offset and include_closed unset.
+  optional uint64 since_revision = 5;
+}
+
+// A page of Plan rows. An unset subject reads across all sections.
+message PlanDetailRead {
+  uint32 offset = 1;
+  oneof subject {
+    // Exact name, short ID or name prefix. Empty matches all themes.
+    string theme_name = 2;
+    // A single landing, or every landing when the number is absent.
+    PlanLandingQuery landings = 3;
+    PlanTicketQuery tickets = 4;
+  }
+}
+
+message PlanLandingQuery {
+  optional uint32 number = 1;
+}
+
+message PlanTicketQuery {
+  repeated string keys = 1;
 }
 
 // `board_theme.create`, at `control`. A card already in another theme moves.
@@ -5167,9 +5384,8 @@ message TicketLineSet {
   string actor = 11;
 }
 
-// `line.order`, at `control`: set the plan whole. These waiting tickets in
-// this order, next up first, and every other ticket out of it. Answers with
-// the new `Plan`.
+// `line.order`, at `control`: move the named waiting tickets to the front
+// of the board and replace the plan's membership. Answers with the new `Plan`.
 message LineOrder {
   bytes workspace_id = 1;
   repeated bytes task_ids = 2;
@@ -5279,6 +5495,11 @@ message PlanChanged {
   bytes workspace_id = 1;
   // As `TaskChanged.actor`, so a manager does not answer its own write.
   string actor = 2;
+  // The plan's revision after the writes this event folds in (ov-1764). At
+  // most one event a board per 250 ms; a burst arrives as one, with the
+  // latest revision. Pass it to `plan.get` as `since_revision`. Zero from a
+  // runner before ov-1764.
+  uint64 revision = 3;
 }
 
 // ---------------------------------------------------------------------------
@@ -5994,6 +6215,8 @@ message Landing {
   int64 phase_since = 20;
   // What its lander has spent; zero without one.
   Spend spend = 21;
+  // Why the workflow group failed.
+  optional string reason = 22;
 }
 
 enum BoardCiStatus {
@@ -6042,157 +6265,128 @@ message BoardCiRead {
   int64 asked_at = 8;
 }
 
-// `landing.start`, at `control`: a landing with these tickets, open. The
-// board's collecting landing is adopted when it has one: it keeps its number,
-// carries exactly the tickets listed, and stops collecting.
-message LandingStart {
-  bytes workspace_id = 1;
-  LandingRoute route = 2;
-  string base = 3;
-  repeated bytes task_ids = 4;
-  string title = 5;
-  optional bytes lander_id = 6;
-  string actor = 7;
-  // The runner runs the landing (ov-872): the charter's `## Landing` section
-  // chooses each ticket's route, and the push route is folded, gated, pushed
-  // and watched to landed by the runner's landing job. `route` is ignored.
-  // Refused `no_landing_rules` when the charter has no such section.
-  bool run = 8;
-  // With `run`: you said to land tickets the charter asked about. Only a
-  // person says it, never an agent (`land_is_yours`).
-  bool land = 9;
-}
+message LandingStart { reserved 1 to 9; }
+message LandingSet { reserved 1 to 9; }
 
-// `landing.set`, at `control`: move it, rebase it, record what it pushed,
-// name its lander, and put tickets on or off it. A new SHA without a state
-// moves it to pushed.
-message LandingSet {
-  bytes landing_id = 1;
-  LandingState state = 2;
-  optional string base = 3;
-  optional string sha = 4;
-  repeated bytes add_task_ids = 5;
-  repeated bytes remove_task_ids = 6;
-  optional string title = 7;
-  optional bytes lander_id = 8;
-  string actor = 9;
-}
-
-// ---------------------------------------------------------------------------
-// Orchestrator pages (ov-269)
-//
-// A page is a small JSON document of typed blocks that the apps draw natively
-// (`farcooler_core::page_doc` is its one definition, and `test/fixtures/pages/`
-// holds it to Swift and Kotlin). One page per slot per board. Behind the
-// `board_pages` capability, which is EXPERIMENTAL and may be withdrawn: no task
-// and nothing in the plan layer refers to it, and a page names cards, lanes and
-// themes by text.
-//
-// Read at `read`, written at `control`. A page is free text, so the runner
-// can't redact it: everyone who can read the board can read it, as with a task
-// note.
-// ---------------------------------------------------------------------------
-
+// Retired Pages messages keep their wire field numbers and names reserved.
 message BoardPage {
-  bytes id = 1;
-  string slot = 2;
-  string title = 3;
-  // One line for the page's row in an overview.
-  string summary = 4;
-  // Empty, or `theme`.
-  string anchor_kind = 5;
-  // The theme's id, as text, when anchored. Never a key into the plan layer:
-  // a client that can't find the theme draws the page in the board's list.
-  string anchor = 6;
-  // The validated, normalized document. Empty in a list asked for without
-  // documents.
-  string doc_json = 7;
-  // Counts the writes that changed the page, from 1.
-  uint64 revision = 8;
-  uint32 ordinal = 9;
-  string actor = 10;
-  // When the page last changed, in Unix milliseconds.
-  int64 updated_at_ms = 11;
+  reserved 1 to 11;
+  reserved "id", "slot", "title", "summary", "anchor_kind", "anchor", "doc_json", "revision", "ordinal", "actor", "updated_at_ms";
 }
-
-message BoardPageList { repeated BoardPage pages = 1; }
-
-// `page.list`, at `read`. With documents the answer is at most 12 pages of 32
-// KiB, which fits a control envelope.
+message BoardPageList {
+  reserved 1;
+  reserved "pages";
+}
 message PageListRequest {
-  bytes workspace_id = 1;
-  bool with_docs = 2;
+  reserved 1, 2;
+  reserved "workspace_id", "with_docs";
 }
-
-// `page.get`, at `read`.
 message PageGetRequest {
-  bytes workspace_id = 1;
-  string slot = 2;
+  reserved 1, 2;
+  reserved "workspace_id", "slot";
 }
-
-// `page.set`, at `control`: validate, normalize and replace the slot whole.
-// Identical bytes are no change, and nothing is announced.
 message PageSet {
-  bytes workspace_id = 1;
-  string slot = 2;
-  string doc_json = 3;
-  // Absent leaves the anchor as it is (none, for a new page); present and
-  // empty takes the page off its theme; otherwise the theme's id.
-  optional bytes anchor_theme_id = 4;
-  // Where it sorts. Absent keeps its place, or puts a new page last.
-  optional uint32 ordinal = 5;
-  // Refuse when the page's revision isn't this (0 for a slot with no page).
-  optional uint64 if_revision = 6;
-  string actor = 7;
+  reserved 1 to 7;
+  reserved "workspace_id", "slot", "doc_json", "anchor_theme_id", "ordinal", "if_revision", "actor";
 }
-
 message PageSetResult {
-  BoardPage page = 1;
-  // False when the same bytes, anchor and place were already there.
-  bool changed = 2;
+  reserved 1, 2;
+  reserved "page", "changed";
 }
-
-// `page.remove`, at `control`. Answers with the page it removed.
 message PageRemove {
-  bytes workspace_id = 1;
-  string slot = 2;
-  string actor = 3;
+  reserved 1 to 3;
+  reserved "workspace_id", "slot", "actor";
 }
-
-// `page.stats`, at `read`: how each slot has been published, from the log,
-// which keeps shapes and never content.
 message PageStatsRequest {
-  bytes workspace_id = 1;
-  int64 since_ms = 2;
+  reserved 1, 2;
+  reserved "workspace_id", "since_ms";
 }
-
-message PageStatsList { repeated PageSlotStats slots = 1; }
-
+message PageStatsList {
+  reserved 1;
+  reserved "slots";
+}
 message PageSlotStats {
-  string slot = 1;
-  uint32 sets = 2;
-  uint32 removes = 3;
-  int64 first_at_ms = 4;
-  int64 last_at_ms = 5;
-  // Block and reference counts over its writes, by name: `table`, `list`,
-  // `ref-lane`, `ref-task`.
-  repeated PageShapeCount shape = 6;
+  reserved 1 to 6;
+  reserved "slot", "sets", "removes", "first_at_ms", "last_at_ms", "shape";
 }
-
 message PageShapeCount {
-  string kind = 1;
-  uint32 count = 2;
+  reserved 1, 2;
+  reserved "kind", "count";
+}
+message PagesChanged {
+  reserved 1 to 5;
+  reserved "workspace_id", "slot", "revision", "actor", "removed";
 }
 
-// A page on a board changed; see `Event.pages_changed`.
-message PagesChanged {
+// `landing.list` (ov-1765), at `read`, behind `landing_list`: the board's
+// landings newest first by when each last changed step or phase, a page at a
+// time. The Landings page reads the first page, and the next as it scrolls
+// toward older days, and never reads them all. The landings of before the
+// engine (ov-960) are frozen history and stay with `plan.get`'s `landings`
+// detail. Refusals: `before` when the cursor isn't one this runner gave.
+message LandingListRequest {
   bytes workspace_id = 1;
-  string slot = 2;
-  // The page's revision after the write; the last one it had when removed.
-  uint64 revision = 3;
-  // As `TaskChanged.actor`.
-  string actor = 4;
-  bool removed = 5;
+  // At most this many; 0 asks for the runner's default (20). The runner
+  // returns fewer when a page would pass 48 KB, so a first page is far under
+  // 64 KB however many steps and commits its landings carry.
+  uint32 limit = 2;
+  // The `next_before` of the page before, to read the landings older than
+  // it. Absent for the newest.
+  optional string before = 3;
+}
+
+message LandingList {
+  repeated LandingEntry landings = 1;
+  // Pass as `before` for the next page; absent when this is the last.
+  optional string next_before = 2;
+}
+
+// A landing with what the page draws of it. `landing.id` is its id for the
+// page's store. `version` rises whenever the landing, a step or a commit
+// changes, so a client keeps the higher of two copies whatever order they
+// arrive in: `landing.list` and `landing_changed` carry the same entry.
+message LandingEntry {
+  Landing landing = 1;
+  uint64 version = 2;
+  // In the order the landing runs them. Empty for a landing that landed and
+  // left the engine's live state, which keeps no steps.
+  repeated LandingStep steps = 3;
+  // One per ticket on it, in the order they joined.
+  repeated LandingCommit commits = 4;
+}
+
+enum LandingStepProgress {
+  LANDING_STEP_PROGRESS_UNSPECIFIED = 0;
+  LANDING_STEP_PROGRESS_DONE = 1;
+  // Running now.
+  LANDING_STEP_PROGRESS_ACTIVE = 2;
+  // At it, waiting on another landing or on a person.
+  LANDING_STEP_PROGRESS_WAITING = 3;
+  LANDING_STEP_PROGRESS_FAILED = 4;
+  LANDING_STEP_PROGRESS_PENDING = 5;
+}
+
+message LandingStep {
+  // The step's id in the landing's definition ("fold", "gate").
+  string id = 1;
+  // What kind of step it is, in the engine's word ("Fold", "Push", "AwaitCi").
+  string kind = 2;
+  LandingStepProgress progress = 3;
+}
+
+message LandingCommit {
+  bytes task_id = 1;
+  // The ticket's key ("ov-12"); empty when the ticket has left the board.
+  string key = 2;
+  // The commit the ticket joined with, or the one the landing pushed for a
+  // landing that has left live state. Empty when none is known.
+  string sha = 3;
+}
+
+// `Event.landing_changed`.
+message LandingChanged {
+  bytes workspace_id = 1;
+  LandingEntry landing = 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -6602,6 +6796,10 @@ message CheckInStatus {
   optional int64 confirmed_at_ms = 17;
   string receipt_evidence = 18;
   string authorizer_source = 19;
+  // Why the runner's scheduler isn't armed, when `state` is "unavailable":
+  // "starting", "stopped", "unclean_instance", "uncertain_attempt",
+  // "target_hold", "cleanup_unknown" or "enter_unknown". Runner-wide.
+  string scheduler_blocker = 20;
 }
 
 // An owner can inspect target operations even when no schedule or workspace
