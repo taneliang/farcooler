@@ -912,6 +912,9 @@ jobs:
       # setInterval (ov-1754, src/client/ARCHITECTURE.md). About 2 s.
       - run: node scripts/glacier-lint.mjs --self-test
       - run: node scripts/glacier-lint.mjs
+      # The Perf workflow's verdicts on made-up numbers: a 3x first row is a
+      # regression, a missing or unbaselined measurement fails (ov-1773).
+      - run: node test/browser/perf-compare.mjs --self-test
       # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
       # Its presses answer from a stand-in session, not a runner. It reads no
       # bundle, so it runs here, beside the bundles job, instead of after it
@@ -931,11 +934,13 @@ jobs:
           node test/browser/engine-check.mjs "$fixture"
       # The Glacier client's performance budget (ov-1754): its store, sync
       # layer and lists over a 1,560-ticket board and a 10,000-row thread in
-      # Chrome, against test/browser/budget.json: the median of 5 fresh
-      # pages, gated on main-thread CPU time (ov-1773). About 2 minutes; it
-      # reads no bundle and no wasm.
-      - name: Check the Glacier performance budget in Chrome
-        run: node test/browser/budget-check.mjs
+      # Chrome, against test/browser/budget.json. Here, and so in the landing
+      # gate, only what load can't move fails it (--counts: rows and nodes in
+      # the DOM, bytes, heap); its timings are judged by perf.yml on main and
+      # nightly, against stored baselines (ov-1773). About 20 s; it reads no
+      # bundle and no wasm.
+      - name: Check the Glacier budget's counts in Chrome
+        run: node test/browser/budget-check.mjs --counts
       # Glacier's frame (ov-1742) in Chrome: widths, the pane's four modes,
       # the keyboard map, the palette, the Electron hooks, and the Agents
       # list's virtualization. It reads no bundle and no wasm.

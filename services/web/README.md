@@ -57,10 +57,13 @@ writes its screenshots to DIR.
 
 `test/browser/budget-check.mjs` holds Glacier to its performance budget
 (`test/browser/budget.json`) over a 1,560-ticket board and a 10,000-row
-thread in Chrome, in about 2 minutes: each timing is the median of 5 fresh
-pages, gated on main-thread CPU time so a busy machine doesn't fail it
-(`src/client/ARCHITECTURE.md`, "The budget"). `--client today --wasm DIR`
-runs it on today's Board and chat for comparison.
+thread in Chrome. The landing gate runs it with `--counts`, which fails only
+on what load can't move (rows and nodes in the DOM, bytes, heap); the Perf
+workflow (`.github/workflows/perf.yml`) judges its timings, the median of 5
+fresh pages, against `budget.json` and the baselines in
+`test/browser/perf-baseline.json` (`src/client/ARCHITECTURE.md`, "The
+budget"). `--client today --wasm DIR` runs it on today's Board and chat for
+comparison.
 
 `test/browser/shell-check.mjs` covers keyboard focus order, the pickers and
 dialogs, filled buttons and contrast at 320, 768 and 1280 px in both themes.

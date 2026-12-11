@@ -134,14 +134,14 @@ The tests in `test/glacier-store.test.ts` cover a layer surviving a server patch
 
 ## The budget
 
-`services/web/test/browser/budget.json` holds the limits. `test/browser/budget-check.mjs` measures them in headless Chrome over a 1,560-ticket board (1,500 Done) and a 10,000-row thread, and fails when one is broken. CI's web-tests job runs it, so the landing gate does too. It takes about 2 minutes.
+`services/web/test/browser/budget.json` holds the limits. `test/browser/budget-check.mjs` measures them in headless Chrome over a 1,560-ticket board (1,500 Done) and a 10,000-row thread, and fails when one is broken.
 
-It is built to hold on a busy machine (ov-1773). The landing gate shares its machine with builds, and on 2026-12-09 it read the thread's cold first row at 555 ms at load 50, where the board measured 56 ms. So:
+No timing gates a landing (ov-1773). The landing gate shares a Mac with builds at loads of 30 to 66, where a timing measures the queue: on 2026-12-09 it read the thread's cold first row at 555 ms at load 50, where the board measured 56 ms, and on 2026-12-11 timings failed four landings unrelated to speed. Even the main thread's CPU time moves with SMT, frequency and cache contention. So:
 
-- Each timing is taken in 5 fresh pages and judged on its median. The report lists every run's value.
-- The gate is the main thread's CPU time, which waiting for a core doesn't add to: `ThreadTime` around each measurement, and each task's thread time in a trace of each sweep. At load 75, five cold boards took 23.5 to 25.8 ms of CPU and 89 to 753 ms by the wall clock.
-- A wall-clock timing with a CPU twin still fails the check while the machine is quiet (1-minute load under its core count) and is only reported while it is busy.
-- `--slow-thread MS` adds MS of CPU work to the thread's first render. `--slow-thread 20`, three times its ~10 ms, fails it.
+- CI's web-tests job, and so the landing gate, runs `budget-check.mjs --counts`: one fresh page, failing only on what load can't move (rows in the DOM, DOM nodes a one-ticket change touches, bytes while idle, heap and DOM nodes, the keyboard, staying at the bottom, page errors). It prints the timings and judges none. About 20 s.
+- The Perf workflow (`.github/workflows/perf.yml`) runs the timings on a CI runner on every push to main that touches the web client, nightly, and on a push to a `perf/**` branch. Each timing is taken in 5 fresh pages and judged on its median against `budget.json`, and `test/browser/perf-compare.mjs` judges every median against its stored baseline in `test/browser/perf-baseline.json`. A median past 1.5 times its baseline (and 2 ms over it) fails the workflow, naming the check, the baseline and the measurement, as an annotation and in the run's summary. The large board's rows (`engine-check.mjs`) and keystroke echo under load (`csp-check.mjs`) are judged the same way.
+- The main thread's CPU time is judged whatever the runner's load. A wall-clock timing with a CPU twin is judged while the machine is quiet (1-minute load under its core count) and only reported while it is busy.
+- `--slow-board 3` makes the Board's first render three times as long. The workflow's `slow_board_render` input runs it, and the Perf run must then fail on the Board's first row. `--slow-thread MS` adds MS of CPU work to the thread's first render.
 
 | Budget | Limit | Reason |
 |---|---|---|

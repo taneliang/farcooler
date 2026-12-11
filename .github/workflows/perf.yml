@@ -1,0 +1,149 @@
+# The web client's real-speed measurements, judged against stored baselines
+# (ov-1773). None of them gates a landing: the landing gate runs on a shared
+# Mac at loads of 30 to 66, where on 2026-12-11 the budget check's first
+# row, keystroke echo under load and the large board's rows failed four
+# landings unrelated to speed. There, and in ci.yml, those checks judge only
+# what load can't move (rows and nodes in the DOM, reads, bytes).
+#
+#   push to main       → when the client or what its measurements build from changed
+#   schedule           → nightly, to catch a slow drift and the runner image changing
+#   push to perf/**    → measure a branch before it lands
+#   workflow_dispatch  → slow_board_render: 3 makes the Board's first render
+#                        three times as long, which this run must report as a
+#                        regression (budget-check.mjs --slow-board)
+#
+# Each measurement is recorded (test/browser/perf.mjs) and
+# test/browser/perf-compare.mjs judges it against its baseline in
+# test/browser/perf-baseline.json. A regression fails this workflow on main,
+# naming the check, the baseline and the measurement in an annotation and in
+# the run's summary. Changing a baseline is a reviewed edit to that file.
+name: Perf
+
+on:
+  push:
+    branches: [main, 'perf/**']
+    paths: ['services/web/**', 'services/common/**', '.github/workflows/perf.yml',
+            'crates/web/**', 'crates/client/**', 'crates/protocol/**', 'proto/**']
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+    inputs:
+      slow_board_render:
+        description: How many times as long the Board's first render takes (1 is as built)
+        required: true
+        default: '1'
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    name: Measure the web client
+    runs-on: ubuntu-latest
+    # About 20 minutes with the caches cold: the canary bundle, the fake
+    # daemon and the daemon's engine fixture are built here.
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: services/web
+    env:
+      SLOW_BOARD: ${{ inputs.slow_board_render || '1' }}
+      # The wasm tools, pinned as ci.yml's web-bundles job pins them.
+      WASM_BINDGEN_VERSION: 0.2.129
+      WASM_BINDGEN_SHA256: 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
+      BINARYEN_VERSION: version_133
+      BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # build.sh asks scripts/version.sh which channel the tree stamps,
+          # and that reads tags and the commit count.
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/web
+            .
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - name: Cache wasm-bindgen and wasm-opt
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wasm-tools
+          key: wasm-tools-${{ env.WASM_BINDGEN_VERSION }}-${{ env.BINARYEN_VERSION }}-${{ env.WASM_BINDGEN_SHA256 }}-${{ env.BINARYEN_SHA256 }}
+      - name: Install wasm-bindgen and wasm-opt
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Re-hashed against the pins on every run, as in ci.yml.
+          mkdir -p wasm-tools
+          if ! echo "$WASM_BINDGEN_SHA256  wasm-tools/wb.tgz" | shasum -a 256 -c - 2>/dev/null; then
+            "$GITHUB_WORKSPACE/scripts/gh-download.sh" wasm-bindgen/wasm-bindgen "$WASM_BINDGEN_VERSION" "wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl.tar.gz" wasm-tools/wb.tgz "$WASM_BINDGEN_SHA256"
+          fi
+          if ! echo "$BINARYEN_SHA256  wasm-tools/bn.tgz" | shasum -a 256 -c - 2>/dev/null; then
+            "$GITHUB_WORKSPACE/scripts/gh-download.sh" WebAssembly/binaryen "$BINARYEN_VERSION" "binaryen-$BINARYEN_VERSION-x86_64-linux.tar.gz" wasm-tools/bn.tgz "$BINARYEN_SHA256"
+          fi
+          tar xzf wasm-tools/wb.tgz -C wasm-tools
+          tar xzf wasm-tools/bn.tgz -C wasm-tools
+          echo "WASM_BINDGEN=$RUNNER_TEMP/wasm-tools/wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl/wasm-bindgen" >> "$GITHUB_ENV"
+          echo "WASM_OPT=$RUNNER_TEMP/wasm-tools/binaryen-$BINARYEN_VERSION/bin/wasm-opt" >> "$GITHUB_ENV"
+      - run: npm ci
+      # Where test/browser/perf.mjs records each measurement.
+      - run: echo "FARCOOLER_PERF_OUT=$RUNNER_TEMP/perf.jsonl" >> "$GITHUB_ENV"
+      - name: Make sure there is an sshd for the passkey login
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y openssh-server
+          fi
+          /usr/sbin/sshd -V 2>&1 | head -1
+      - name: Provision the browsers
+        timeout-minutes: 6
+        run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
+      # The measurements come first and every one runs whatever the others
+      # did, so one failure doesn't hide another's regression.
+      - name: The Glacier budget's timings (5 fresh pages each)
+        run: |
+          set -euo pipefail
+          slow=()
+          if [ "$SLOW_BOARD" != 1 ]; then slow=(--slow-board "$SLOW_BOARD"); fi
+          node test/browser/budget-check.mjs "${slow[@]}"
+      - name: Every row of the large board in the Engine view
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/engine-fixture.json"
+          rm -f "$fixture"
+          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
+          node test/browser/engine-check.mjs "$fixture"
+      - name: Keystroke echo under load, on the canary bundle
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
+          WEB_WASM_DIR="$RUNNER_TEMP/wasm-canary" ./build.sh --channel canary --build "$GITHUB_SHA"
+          cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
+          node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+      - name: Judge every measurement against its baseline
+        if: ${{ !cancelled() }}
+        run: |
+          node test/browser/perf-compare.mjs --self-test
+          node test/browser/perf-compare.mjs "$FARCOOLER_PERF_OUT" --group budget --group engine --group echo
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: perf-measurements
+          path: ${{ runner.temp }}/perf.jsonl
+          if-no-files-found: warn
+          retention-days: 30
