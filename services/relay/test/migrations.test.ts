@@ -96,6 +96,32 @@ async function schemaRegressions(db: D1Database, migrations: { name: string; que
   return { problems, last: before }
 }
 
+/// SCRATCH, emptied: every table, index, trigger and view dropped, D1's
+/// own `_cf_` tables and SQLite's aside, the migrations ledger included.
+///
+/// Each test that migrates SCRATCH calls this first rather than trusting the
+/// pool's isolated storage to have rolled back the test before it. That
+/// rollback is not guaranteed: when workerd drops its connection while the
+/// pool pops a test's storage, the next test starts from the database the
+/// last one migrated, and on Dec 10 (ov-1788) sixteen cases here failed on
+/// "table devices already exists" for it. With this, order, shuffling and a
+/// botched rollback can't leave tables behind.
+async function freshScratch(): Promise<D1Database> {
+  const db = (env as any).SCRATCH as D1Database
+  // Newest first, and views and triggers before the tables they name. Every
+  // table here is empty, so no foreign key can object to a drop.
+  const rank = `CASE type WHEN 'view' THEN 0 WHEN 'trigger' THEN 1 WHEN 'index' THEN 2 ELSE 3 END`
+  const { results } = await db
+    .prepare(`SELECT type, name FROM sqlite_master WHERE substr(name, 1, 7) != 'sqlite_' AND substr(name, 1, 4) != '_cf_' ORDER BY ${rank}, rowid DESC`)
+    .all<{ type: string; name: string }>()
+  for (const { type, name } of results) {
+    // An index or trigger goes with its table, so one listed earlier may
+    // already be gone.
+    await db.prepare(`DROP ${type.toUpperCase()} IF EXISTS "${name}"`).run()
+  }
+  return db
+}
+
 describe('migrations', () => {
   /// Without this, a glob that matched nothing would make every check below
   /// pass on an empty list.
@@ -108,9 +134,17 @@ describe('migrations', () => {
     expect(additiveViolations(files)).toEqual([])
   })
 
+  /// What a botched storage rollback leaves (ov-1788) is gone after
+  /// `freshScratch`, so the checks below start from nothing either way.
+  it('start from an empty SCRATCH even when one was left migrated', async () => {
+    await applyD1Migrations(await freshScratch(), applied().slice(0, 1))
+    const { problems } = await schemaRegressions(await freshScratch(), applied().slice(0, 1))
+    expect(problems).toEqual([])
+  })
+
   /// The same rule checked without the parser: see `schemaRegressions`.
   it('never remove or change a table, column or index', async () => {
-    const db = (env as any).SCRATCH as D1Database
+    const db = await freshScratch()
     const { problems, last } = await schemaRegressions(db, applied())
     expect(problems).toEqual([])
     // The comparisons ran on something: the tables and indexes 0001 makes.
@@ -132,7 +166,7 @@ describe('migrations', () => {
       /rebuilt devices/,
     ],
   ])('notices %s', async (_, sql, reason) => {
-    const db = (env as any).SCRATCH as D1Database
+    const db = await freshScratch()
     const base = { name: '0001_base.sql', queries: ['CREATE TABLE devices (id TEXT PRIMARY KEY, label TEXT)', 'CREATE INDEX devices_by_label ON devices (label)', 'CREATE TRIGGER devices_touch AFTER INSERT ON devices BEGIN SELECT 1; END'] }
     const next = { name: '0002_next.sql', queries: sql.split('; ') }
     const { problems } = await schemaRegressions(db, [base, next])

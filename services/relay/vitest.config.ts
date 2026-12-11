@@ -54,9 +54,11 @@ export async function relayTestConfig({ isolated }: { isolated: boolean }) {
             // absent limiter is deliberate — `withinRate` fails open without one,
             // and these tests are about the routes, not the throttle.
             compatibilityDate: '2026-01-15',
-            // SCRATCH starts empty in every test: `test/migrations.test.ts`
-            // applies the migrations to it one file at a time and compares the
-            // schema after each, which DB (migrated once, up front) can't show.
+            // SCRATCH is for `test/migrations.test.ts`, which applies the
+            // migrations to it one file at a time and compares the schema after
+            // each, which DB (migrated once, up front) can't show. Each test
+            // there empties it first (`freshScratch`) rather than trusting
+            // isolated storage to have rolled the last one back (ov-1788).
             d1Databases: ['DB', 'SCRATCH'],
             // One object per runner, its WebRTC signaling (`src/signal.ts`).
             // No TURN key in the suite's bindings: a relay without one is the
