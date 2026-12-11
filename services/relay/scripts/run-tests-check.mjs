@@ -37,6 +37,17 @@ assert.equal(onlyDroppedConnection({ testResults: [{ status: 'failed', message: 
 assert.equal(onlyDroppedConnection({}), false)
 
 // ov-1786: a test that times out, or loses its connection after the whole-run retry, is rerun once, alone.
+function fake(results) {
+  const calls = []
+  return {
+    calls,
+    run(args) {
+      calls.push(args)
+      return results.shift()
+    },
+  }
+}
+const alone = (status) => ({ code: status === 'passed' ? 0 : 1, report: { testResults: [file([test(status)])] } })
 const timeout = 'Error: Test timed out in 30000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".'
 const named = (status, msg, title, ancestors = ['a runner that stops beating, on the card']) => ({
   ...test(status, msg),
@@ -52,6 +63,18 @@ assert.equal(rerunnable({ testResults: [file([test('failed', 'AssertionError: ex
 assert.equal(rerunnable({ testResults: [file([test('failed', 'Error: Hook timed out in 10000ms. AssertionError')])] }), null)
 assert.equal(rerunnable({ testResults: [file([test('failed', 'TypeError: x')])] }), null, 'another error is not rerun')
 assert.equal(rerunnable({ testResults: [{ status: 'failed', message: timeout, assertionResults: [] }] }), null, 'a suite failing outside its tests is not')
+// Seen twice in ten runs under 24 busy workers: the file never loads.
+const stalled = 'Error: [vitest-worker]: Timeout calling "resolveId" with "["/x/test/relay.test.ts",null,"ssr"]"'
+assert.deepEqual(
+  rerunnable({ testResults: [{ status: 'failed', message: stalled, name: '/x/test/relay.test.ts', assertionResults: [] }] }).map((t) => [t.name, t.kind]),
+  [[null, 'timed out loading']],
+  'a file that stalled loading is rerun whole',
+)
+{
+  const f = fake([{ code: 1, report: { testResults: [{ status: 'failed', message: stalled, name: `${process.cwd()}/test/relay.test.ts`, assertionResults: [] }] } }, alone('passed')])
+  assert.equal(runWithRetry([], f.run, () => {}), 0)
+  assert.deepEqual(f.calls[1], ['test/relay.test.ts'], 'with no -t')
+}
 assert.equal(rerunnable({ testResults: [file(Array.from({ length: RERUN_LIMIT + 1 }, () => test('failed', timeout)))] }), null, 'more than the limit is not')
 assert.equal(rerunnable({ testResults: [file([test('passed')])] }), null)
 assert.equal(rerunnable({ testResults: [file([test('failed', exists), test('failed', lost)])] }), null, 'a failure before a drop is not')
@@ -67,19 +90,8 @@ assert.ok(!new RegExp(namePattern('a.b')).test('axb'))
 
 // The gate's run on Dec 10 (ov-1777): a drop, the whole-run retry, then one drop and one timeout.
 // Each is rerun alone, passes, and the run passes with a FLAKY line for each.
-function fake(results) {
-  const calls = []
-  return {
-    calls,
-    run(args) {
-      calls.push(args)
-      return results.shift()
-    },
-  }
-}
 const pr = named('failed', lost, 'counts a pull request that two runners were both asked to review once (ov-590)', ['/v1/notify and Live Activities', 'the needs-you count'])
 const unpaired = named('failed', timeout, 'takes a name back when its runner is unpaired on purpose')
-const alone = (status) => ({ code: status === 'passed' ? 0 : 1, report: { testResults: [file([test(status)])] } })
 {
   const said = []
   const f = fake([

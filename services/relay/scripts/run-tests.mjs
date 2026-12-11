@@ -34,6 +34,8 @@ import { fileURLToPath } from 'node:url'
 
 export const DROPPED = /Network connection lost/
 export const TIMED_OUT = /(Test|Hook) timed out in \d+ms/
+// The pool's RPC to vitest stalling (birpc's 60 s limit), seen under load beside the test timeouts.
+export const STALLED = /\[vitest-worker\]: Timeout calling "/
 // More than this many timeouts and drops is a runtime in trouble, or a real hang, not a flake:
 // the run fails as it is rather than spend a workerd start-up per test on it.
 export const RERUN_LIMIT = 8
@@ -80,13 +82,22 @@ export function onlyDroppedConnection(report) {
 
 // The tests to rerun alone (ov-1786), or null when the run's failures are not all ones a
 // rerun may forgive: each failed test is a timeout, a drop, or a drop's fallout (as above),
-// no suite failed outside its tests, and there are at most RERUN_LIMIT of them.
+// no suite failed outside its tests but for a stalled load (then the file is rerun whole,
+// `name` null), and there are at most RERUN_LIMIT of them.
 // Each is { file, name, seconds, kind }, `name` being vitest's full name (describes and
 // title, space-joined), the string `-t` matches against.
 export function rerunnable(report) {
   const found = []
   for (const file of report.testResults ?? []) {
-    if (file.status === 'failed' && file.message) return null
+    if (file.status === 'failed' && file.message) {
+      // A file the pool could not even load because its channel to vitest stalled
+      // ('[vitest-worker]: Timeout calling "resolveId"', twice in ten runs under 24 busy
+      // workers) is rerun alone as a whole file. Any other suite failure is not rerun.
+      if (!STALLED.test(file.message) || /AssertionError/.test(file.message)) return null
+      if ((file.assertionResults ?? []).some((t) => t.status === 'failed' && /AssertionError/.test(message(t)))) return null
+      found.push({ file: file.name, name: null, title: '(the whole file, which did not load)', seconds: (file.endTime - file.startTime) / 1000 || 0, kind: 'timed out loading' })
+      continue
+    }
     let afterDrop = false
     for (const t of file.assertionResults ?? []) {
       if (t.status !== 'failed') continue
@@ -145,7 +156,7 @@ export function rerunAlone(args, tests, run = vitest, say = console.log, log = p
   for (const t of tests) {
     const where = relative(ROOT, t.file) || t.file
     const started = Date.now()
-    const r = run([...args, where, '-t', namePattern(t.name)])
+    const r = run(t.name === null ? [...args, where] : [...args, where, '-t', namePattern(t.name)])
     const ran = r.report?.testResults?.flatMap((f) => f.assertionResults ?? []).filter((a) => a.status !== 'skipped' && a.status !== 'pending') ?? []
     const row = { ...t, where, rerun: (Date.now() - started) / 1000 }
     // A rerun that ran nothing proves nothing.
