@@ -65,6 +65,13 @@ impl Store {
         self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// How much of the database the runner's one connection keeps in memory:
+    /// 64 MiB, not SQLite's default 2 MiB (ov-1770). A runner's database is
+    /// hundreds of megabytes (372 MB on carson), and one board's tickets did
+    /// not fit in 2 MiB: every `task.list` of a 1,539-ticket board read about
+    /// 1,700 pages back from the file, and an open Board asks every 5 s.
+    pub(crate) const PAGE_CACHE: &str = "PRAGMA cache_size = -65536;";
+
     /// Open (creating if absent) a database file, migrating it forward if
     /// needed. A pre-existing database that is behind the current schema gets
     /// a checksummed backup written next to it before anything is touched.
@@ -98,6 +105,7 @@ impl Store {
         let existed = path.exists();
         let mut conn = Connection::open(path).map_err(map_err)?;
         Self::init(&mut conn, existed.then_some(path))?;
+        conn.execute_batch(Self::PAGE_CACHE).map_err(map_err)?;
         let engine_incarnation = crate::engine_cutover::authority(&conn).map_err(|e| { tracing::warn!(error=%e,"cutover authority read failed"); DomainError::OperationFailed })?.incarnation;
         Ok(Store { db: std::sync::Mutex::new(conn), engine_incarnation, workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default(), _owner: None })
     }

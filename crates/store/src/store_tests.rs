@@ -779,3 +779,13 @@ fn file_backed_store_persists_and_reopen_is_idempotent() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// ov-1770: a runner's database keeps 64 MiB of itself in memory. At SQLite's default 2 MiB a 1,539-ticket board did
+/// not fit, and each `task.list` read about 1,700 pages back from the file.
+#[test]
+fn a_database_file_opens_with_a_page_cache_a_board_fits_in() {
+    let dir = farcooler_core::scratch::dir("page-cache");
+    let s = Store::open(dir.join("farcooler.db")).unwrap();
+    let pages: i64 = s.conn().query_row("PRAGMA cache_size", [], |r| r.get(0)).unwrap();
+    assert_eq!(pages, -65536, "a negative size is KiB: 64 MiB");
+}
