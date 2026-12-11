@@ -1,0 +1,48 @@
+{
+ "_comment": "The relay's vitest run in ov-1776's landing gate, Dec 11 (ov-1807): one test in test/directory.test.ts timed out under load and passed alone. Trimmed to that file; cwd and file paths are filled in by the self-test.",
+ "cwd": "(filled in)",
+ "args": [],
+ "code": 1,
+ "report": {
+  "numFailedTests": 1,
+  "success": false,
+  "testResults": [
+   {
+    "name": "test/directory.test.ts",
+    "status": "failed",
+    "message": "",
+    "assertionResults": [
+     {
+      "ancestorTitles": [
+       "the runner directory"
+      ],
+      "fullName": "the runner directory lists a runner's devices after it reconnects",
+      "status": "failed",
+      "title": "lists a runner's devices after it reconnects",
+      "duration": 30012,
+      "failureMessages": [
+       "Error: Test timed out in 30000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\"."
+      ]
+     },
+     {
+      "ancestorTitles": [
+       "the runner directory"
+      ],
+      "fullName": "the runner directory lists nothing for a runner it has not seen",
+      "status": "passed",
+      "title": "lists nothing for a runner it has not seen",
+      "duration": 40,
+      "failureMessages": []
+     }
+    ]
+   }
+  ]
+ },
+ "facts": {
+  "specs": [],
+  "finished": [],
+  "unhandled": [],
+  "reason": "failed",
+  "messages": {}
+ }
+}

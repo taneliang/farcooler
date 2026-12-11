@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A real failure (ov-1807 self-test): fails on the candidate in the main run and each rerun, and passes on the
+     landing base, so the change caused it. The shape is nextest's JUnit report, as rust-flaky.xml. -->
+<testsuites name="nextest-run" tests="2" failures="1" errors="0" uuid="5c0f1a2e-1d6e-4a8b-9b3e-8f2f1c1d0a12" timestamp="2026-12-11T10:02:44.010+00:00" time="702.551">
+    <testsuite name="farcooler-daemon" tests="2" disabled="0" errors="0" failures="1">
+        <testcase name="workflow::tests::a_landing_names_its_base" classname="farcooler-daemon" timestamp="2026-12-11T10:09:30.100+00:00" time="0.4">
+            <failure type="test failure with exit code 101">thread 'workflow::tests::a_landing_names_its_base' panicked at crates/daemon/src/workflow.rs:901:5:
+assertion `left == right` failed
+  left: None
+ right: Some("0123abcd")</failure>
+        </testcase>
+        <testcase name="workflow::tests::a_landing_waits_for_its_gate" classname="farcooler-daemon" timestamp="2026-12-11T10:09:30.050+00:00" time="0.3"/>
+    </testsuite>
+</testsuites>

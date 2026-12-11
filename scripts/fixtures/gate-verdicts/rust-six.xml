@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Six failing tests, one over the gate's limit of five (ov-1807): none is rerun. -->
+<testsuites name="nextest-run" tests="6" failures="6" errors="0">
+    <testsuite name="farcooler-core" tests="6" disabled="0" errors="0" failures="6">
+        <testcase name="tests::t1" classname="farcooler-core" time="0.1">
+            <failure type="test failure with exit code 101">boom 1</failure>
+        </testcase>
+        <testcase name="tests::t2" classname="farcooler-core" time="0.2">
+            <failure type="test failure with exit code 101">boom 2</failure>
+        </testcase>
+        <testcase name="tests::t3" classname="farcooler-core" time="0.3">
+            <failure type="test failure with exit code 101">boom 3</failure>
+        </testcase>
+        <testcase name="tests::t4" classname="farcooler-core" time="0.4">
+            <failure type="test failure with exit code 101">boom 4</failure>
+        </testcase>
+        <testcase name="tests::t5" classname="farcooler-core" time="0.5">
+            <failure type="test failure with exit code 101">boom 5</failure>
+        </testcase>
+        <testcase name="tests::t6" classname="farcooler-core" time="0.6">
+            <failure type="test failure with exit code 101">boom 6</failure>
+        </testcase>
+    </testsuite>
+</testsuites>

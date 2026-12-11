@@ -1,41 +1,63 @@
 #!/usr/bin/env python3
-"""Rerun a gate's failed Rust tests once, alone, so one flake does not fail a landing (ov-1285).
+"""Decide whether a gate's failing tests were caused by the change, and pass the ones that clearly were not.
 
     scripts/gate-flaky.py run -- cargo nextest run --profile gate --no-fail-fast --archive-file A
+    scripts/gate-flaky.py vitest --suite relay -- npm test        # in services/relay (or web)
     scripts/gate-flaky.py --self-test
 
-The local lane gate and the landing gate run the Rust suite through this wrapper; CI on main does not,
-so a real flake still shows there. The wrapper runs the command with GATE_JUNIT set (scripts/quarantine.py
-makes nextest write its JUnit report there), then reads which tests failed or timed out. After the main run
-each of them is rerun once, one at a time, with nothing else running (`--test-threads 1`, a filter naming
-that one test). The command passes if every rerun passes. Each test that needed one is printed as
+The local lane gate and the landing gate run the Rust suite and the vitest suites of services/web and
+services/relay through this wrapper; CI on main does not, so a real flake still shows there. The rule is
+scripts/gate_verdict.py's (ov-1807): at most 5 failing tests are each rerun alone, one after another, 3 times on
+the candidate; all passing is a flake (passed, and a card filed or bumped), all failing is run on the landing base
+(GATE_BASE): failing there too passes it with a red-main card, passing there rejects the landing naming the test
+as caused by the change. Mixed results, or more than 5 failing tests, fail as they did before (ov-1285 reran
+each failed test once). Each test's verdict and its reruns are printed as `VERDICT: ...` lines, and a flake
+also as the older
 
-    FLAKY: <binary id> <test>: first 1.2s (failed), rerun 1.0s (passed)
+    FLAKY: rust <binary id> <test>: first 1.2s (failed), rerun 1.0s (passed 3 of 3)
 
 which the gate copies into its summary and evidence. When GATE_FLAKY_LOG names a file (the lane gate points it
-into its own log directory), the same rows are appended there too. The wrapper never writes inside the tree it
-gates: a gate that edits a tracked file fails the landing (ov-1295). A test that fails its rerun is printed as FAILED AGAIN and the exit
-code is the original one, exactly as it was before this wrapper existed. A run that failed without naming a
-failed test (a build error, a crash, a leak check) is never forgiven.
+into its own log directory), each flake is appended there too. The wrapper never writes inside the tree it gates:
+a gate that edits a tracked file fails the landing (ov-1295). A run that failed without naming every failure is
+never forgiven: a build error, a crash, a leak check, a vitest file that did not load or an unhandled error.
+
+Rust: the wrapper runs the command with GATE_JUNIT set (scripts/quarantine.py makes nextest write its JUnit report
+there) and reads which tests failed or timed out. A rerun is the same nextest command with a filter naming that
+one test and `--test-threads 1`. On the base, nextest runs that one test from a worktree of the base, built apart.
+
+vitest: the wrapper runs `npm test` with GATE_VITEST_DIR set; each service's scripts/run-tests.mjs writes there,
+for each vitest run, its exit code, JSON report and run facts (services/relay/scripts/run-facts-reporter.mjs).
+A rerun is `vitest run <its config> <file> -t <its name>`; on the base, the same after `npm ci` in the base's
+copy of the service.
 
 Under scripts/test-leak-check.py (ov-1779) each rerun runs with FC_LEAK_RERUN set, so its runner records the
-rerun's own temp folder apart from the killed run's, and each FLAKY row is appended to the file FC_LEAK_FLAKY
-names as `<binary id>\t<test>\t<first result>`. The leak check then excuses what any FLAKY test left in its
-own folder during the main run, failed or timed out: a killed process never runs its cleanup (nextest's timeout,
-or the test's own deadline killing its child, as on Dec 9), and its passing rerun showed the test itself tidy.
+rerun's own temp folder apart from the killed run's, and each test the gate passed (a flake, or one that fails
+on base too) is appended to the file FC_LEAK_FLAKY names as `<binary id>\t<test>\t<first result>`. The leak check
+then excuses what that test left in its own folder during the main run: a killed process never runs its cleanup,
+and the test's leftovers there are not the change's. A rerun's own leftovers still fail.
 """
 import datetime as dt
+import json
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import gate_verdict as gv  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG = pathlib.Path(os.environ["GATE_FLAKY_LOG"]) if os.environ.get("GATE_FLAKY_LOG") else None  # the gate's log directory; none outside a gate
 HEADER = "date\tbinary\ttest\tfirst_secs\trerun_secs\tfirst_result\n"
+FIXTURES = ROOT / "scripts" / "fixtures" / "gate-verdicts"
+NEXTEST_FAILED, NEXTEST_NO_TESTS = 100, 4
+ALIASES = ('mkdir -p target/debug\nfor name in farcooler-local farcooler-preview farcooler-canary; do\n'
+           '  ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"\ndone\n')
 
 
 def failures(report):
@@ -68,15 +90,59 @@ def record(rows, log=LOG, today=None):
             f.write(f"{today}\t{binary}\t{test}\t{first:.1f}\t{rerun:.1f}\t{kind}\n")
 
 
-def run(command, say=print, log=None):
-    repo = os.environ.get("GATE_DISK_REPO")
-    if repo and "--archive-file" in command:
+def repo_root(cwd=None):
+    got = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
+    return pathlib.Path(got.stdout.strip()) if got.returncode == 0 else None
+
+
+def conclude(verdicts, rc, say, log, handoff_rows):
+    """Print, record and file what the verdicts say; the exit code the run ends with."""
+    gv.report(verdicts, say)
+    passed = [v for v in verdicts if v.verdict in gv.FORGIVEN]
+    handoff = os.environ.get("FC_LEAK_FLAKY")
+    if passed and handoff:
+        with open(handoff, "a") as f:
+            f.writelines(handoff_rows(v) for v in passed)
+    flaky = [v for v in verdicts if v.verdict == gv.FLAKE]
+    if flaky and log:
+        record([(v.failure.extra.get("binary", f"{v.failure.suite}:{v.failure.where}"), v.failure.name, v.failure.first,
+                 sum(s for _, s in v.reruns) / len(v.reruns), v.failure.kind) for v in flaky], log)
+        say(f"gate-flaky: {len(flaky)} flaky test(s) appended to {log}")
+    gv.file_cards(verdicts, os.environ.get("GITHUB_SHA", ""), os.environ.get("GATE_STEP_LOG", ""), say)
+    return 0 if gv.forgiven(verdicts) else rc
+
+
+# ------------------------------------------------------------------ Rust
+
+
+def run(command, say=print, log=None, repo=None):
+    repo_ = os.environ.get("GATE_DISK_REPO")
+    if repo_ and "--archive-file" in command:
         import gate_disk
-        command = gate_disk.extract_archive(repo, command, say)
-    return run_extracted(command, say, log)
+        command = gate_disk.extract_archive(repo_, command, say)
+    return run_extracted(command, say, log, repo)
 
 
-def run_extracted(command, say=print, log=None):
+def rust_on_base(f, tree, say):
+    """("failed" | "passed" | "absent" | "unknown", phrase): the one test, run from a build of the landing base."""
+    path = tree.path()
+    if not path:
+        return "unknown", f"base: could not run there ({tree.error}), so it is not shown to fail without the change"
+    filt = f"binary_id({exact(f.where)}) & test({exact(f.name)})"
+    script = (ALIASES + "exec cargo nextest run --profile gate --no-fail-fast --workspace --test-threads 1 -E "
+              + shlex.quote(filt) + "\n")
+    with tempfile.TemporaryDirectory(prefix="tmp-", dir=path.parent) as tmp:
+        env = gv.base_env(tmp)
+        env["CARGO_TARGET_DIR"] = str(path / "target")  # apart from the candidate's build
+        say(f"gate-flaky: running {f.label()} on the landing base {tree.sha()} (builds the base's tests once)")
+        code = subprocess.call(["bash", "-c", script], cwd=path, env=env)
+    state = {0: "passed", NEXTEST_FAILED: "failed", NEXTEST_NO_TESTS: "absent"}.get(code, "unknown")
+    phrase = {"passed": "passed", "failed": "failed", "absent": "is not there (a new test)"}.get(
+        state, f"could not run it (exit {code}), so it is not shown to fail without the change")
+    return state, f"base {tree.sha()} {phrase}"
+
+
+def run_extracted(command, say=print, log=None, repo=None):
     log = log or LOG
     with tempfile.TemporaryDirectory(prefix="gate-flaky-") as tmp:
         report = pathlib.Path(tmp, "junit.xml")
@@ -102,72 +168,409 @@ def run_extracted(command, say=print, log=None):
             skip = 1
         else:
             tail.append(arg)
-    say(f"gate-flaky: {len(bad)} test(s) failed; rerunning each once, alone, now that the main run is over")
-    flaky, still = [], []
-    for binary, test, first, kind in bad:
-        rerun = tail + ["-E", f"binary_id({exact(binary)}) & test({exact(test)})", "--test-threads", "1"]
+    found = [gv.Failure("rust", binary, test, first, kind, {"binary": binary}) for binary, test, first, kind in bad]
+
+    def rerun(f):
         started = time.monotonic()
-        code = subprocess.call(rerun, env={**os.environ, "FC_LEAK_RERUN": "1"})
-        secs = time.monotonic() - started
-        (flaky if code == 0 else still).append((binary, test, first, secs, kind))
-    for binary, test, first, secs, kind in flaky:
-        say(f"FLAKY: {binary} {test}: first {first:.1f}s ({kind}), rerun {secs:.1f}s (passed)")
-    for binary, test, first, secs, kind in still:
-        say(f"FAILED AGAIN: {binary} {test}: first {first:.1f}s ({kind}), rerun {secs:.1f}s (failed)")
-    handoff = os.environ.get("FC_LEAK_FLAKY")
-    if flaky and handoff:
-        with open(handoff, "a") as f:
-            f.writelines(f"{binary}\t{test}\t{kind}\n" for binary, test, _first, _secs, kind in flaky)
-    if flaky and log:
-        record(flaky, log)
-        say(f"gate-flaky: {len(flaky)} flaky test(s) appended to {log}")
-    return rc if still else 0
+        code = subprocess.call(tail + ["-E", f"binary_id({exact(f.where)}) & test({exact(f.name)})", "--test-threads", "1"],
+                               env={**os.environ, "FC_LEAK_RERUN": "1"})
+        return code == 0, time.monotonic() - started
+
+    tree = gv.BaseTree(repo or repo_root(), os.environ.get("GATE_BASE", ""), say)
+    try:
+        verdicts = gv.decide(found, rerun, lambda f: rust_on_base(f, tree, say), say)
+    finally:
+        tree.close()
+    return conclude(verdicts, rc, say, log, lambda v: f"{v.failure.where}\t{v.failure.name}\t{v.failure.kind}\n")
 
 
-FAKE_CARGO = """#!/usr/bin/env python3
-import os, pathlib, sys
-state = pathlib.Path(os.environ["FAKE_STATE"])
-if "-E" not in sys.argv:
-    pathlib.Path(os.environ["GATE_JUNIT"]).write_text(
-        '<testsuites><testsuite name="pkg::bin"><testcase name="a_test" time="1.25"><failure type="Test failure"/></testcase>'
-        '<testcase name="fine" time="0.1"/></testsuite></testsuites>')
+# ------------------------------------------------------------------ vitest
+
+TIMED_OUT = re.compile(r"(Test|Hook) timed out in \d+ms")
+
+
+def name_pattern(full_name):
+    """A `-t` pattern matching exactly the test whose full name is `full_name`: vitest matches it against the
+    test's full name, which may carry the file's own name in front, so it is anchored at the end only."""
+    return re.sub(r"[.*+?^${}()|\[\]\\]", lambda m: "\\" + m.group(0), full_name) + "$"
+
+
+def untrusted(rec):
+    """Why a failed vitest run's record does not name all that made it fail, or "" when it does."""
+    report, facts = rec.get("report"), rec.get("facts")
+    if not report:
+        return "vitest wrote no JSON report"
+    if not facts:
+        return "vitest did not say which files it was asked to run"
+    if facts.get("unhandled"):
+        return f"{len(facts['unhandled'])} unhandled error(s): {str(facts['unhandled'][0]).splitlines()[0][:160]}"
+    if facts.get("reason") == "interrupted":
+        return "the run was interrupted"
+    finished = set(facts.get("finished") or [])
+    reported = {f.get("name") for f in report.get("testResults") or []}
+    missing = [s for s in facts.get("specs") or [] if s not in finished or s not in reported]
+    if missing:
+        return f"{len(missing)} file(s) did not finish, first {missing[0]}"
+    for file in report.get("testResults") or []:
+        if file.get("status") == "failed" and file.get("message"):
+            return f"{file.get('name')} failed outside its tests: {file['message'].splitlines()[0][:160]}"
+    if not any(t.get("status") == "failed" for f in report.get("testResults") or [] for t in f.get("assertionResults") or []):
+        return "it failed with no failed test in its report"
+    return ""
+
+
+def vitest_failures(records, rc, suite):
+    """(failures, why): the failed tests the recorded runs name, or why the run may not be forgiven."""
+    if not records:
+        return [], "no vitest run recorded its outcome (it failed before vitest, or outside it)"
+    failed = [r for r in records if r.get("code") != 0]
+    if not failed:
+        return [], f"the command failed (exit {rc}) though every vitest run in it passed"
+    found = []
+    for rec in failed:
+        why = untrusted(rec)
+        if why:
+            return [], why
+        cwd = pathlib.Path(rec["cwd"])
+        for file in rec["report"].get("testResults") or []:
+            for t in file.get("assertionResults") or []:
+                if t.get("status") != "failed":
+                    continue
+                title = " > ".join([*(t.get("ancestorTitles") or []), t.get("title", "")])
+                full = t.get("fullName") or " ".join([*(t.get("ancestorTitles") or []), t.get("title", "")])
+                where = os.path.relpath(file["name"], cwd) if os.path.isabs(file["name"]) else file["name"]
+                kind = "timed out" if any(TIMED_OUT.search(m or "") for m in t.get("failureMessages") or []) else "failed"
+                found.append(gv.Failure(suite, where, title, (t.get("duration") or 0) / 1000, kind,
+                                        {"cwd": str(cwd), "args": rec.get("args") or [], "full": full}))
+    return found, ""
+
+
+def vitest_once(cwd, f, env):
+    """(outcome, report) of `vitest run` for the one test in `cwd`: "passed", "failed", "absent" or "unknown"."""
+    with tempfile.TemporaryDirectory(prefix="gate-vitest-rerun-") as tmp:
+        out = pathlib.Path(tmp, "report.json")
+        argv = [str(pathlib.Path(cwd, "node_modules", ".bin", "vitest")), "run", *f.extra["args"], f.where,
+                "-t", name_pattern(f.extra["full"]), "--reporter=default", "--reporter=json", f"--outputFile.json={out}"]
+        try:
+            code = subprocess.call(argv, cwd=cwd, env=env)
+        except OSError:
+            return "unknown"
+        try:
+            report = json.loads(out.read_text())
+        except (OSError, ValueError):
+            return "unknown" if code else "absent"
+    files = report.get("testResults") or []
+    if any(x.get("status") == "failed" and x.get("message") for x in files):
+        return "unknown"
+    mine = [t for x in files for t in x.get("assertionResults") or []
+            if (t.get("fullName") or "") == f.extra["full"] and t.get("status") in ("passed", "failed")]
+    if not mine:
+        return "absent" if code in (0, 1) else "unknown"
+    if any(t["status"] == "failed" for t in mine):
+        return "failed"
+    return "passed" if code == 0 else "unknown"
+
+
+def run_vitest(command, suite, say=print, log=None, repo=None):
+    log = log or LOG
+    with tempfile.TemporaryDirectory(prefix="gate-vitest-") as tmp:
+        rc = subprocess.call(command, env={**os.environ, "GATE_VITEST_DIR": tmp})
+        if rc == 0:
+            return 0
+        records = []
+        for p in sorted(pathlib.Path(tmp).glob("*.json")):
+            try:
+                records.append(json.loads(p.read_text()))
+            except (OSError, ValueError):
+                return rc
+    found, why = vitest_failures(records, rc, suite)
+    if why:
+        say(f"gate-flaky: {suite}: not deciding the failing tests' verdicts, because {why}; the run fails as it is")
+        return rc
+    env = {k: v for k, v in os.environ.items() if k != "GATE_VITEST_DIR"}
+
+    def rerun(f):
+        started = time.monotonic()
+        ok = vitest_once(f.extra["cwd"], f, {**env, "FC_LEAK_RERUN": "1"}) == "passed"
+        return ok, time.monotonic() - started
+
+    repo = repo or repo_root(os.getcwd())
+    tree = gv.BaseTree(repo, os.environ.get("GATE_BASE", ""), say)
+    installed = {}
+
+    def on_base(f):
+        path = tree.path()
+        if not path:
+            return "unknown", f"base: could not run there ({tree.error}), so it is not shown to fail without the change"
+        where = path / os.path.relpath(f.extra["cwd"], repo)
+        if where not in installed:
+            say(f"gate-flaky: installing {suite}'s dependencies in the landing base {tree.sha()}")
+            installed[where] = subprocess.call(["npm", "ci", "--no-audit", "--no-fund"], cwd=where) == 0
+        if not installed[where]:
+            return "unknown", f"base {tree.sha()}: npm ci failed there, so it is not shown to fail without the change"
+        with tempfile.TemporaryDirectory(prefix="tmp-", dir=path.parent) as tmp:
+            state = vitest_once(where, f, gv.base_env(tmp))
+        phrase = {"passed": "passed", "failed": "failed", "absent": "is not there (a new test)"}.get(
+            state, "could not run it, so it is not shown to fail without the change")
+        return state, f"base {tree.sha()} {phrase}"
+
+    try:
+        verdicts = gv.decide(found, rerun, on_base, say)
+    finally:
+        tree.close()
+    return conclude(verdicts, rc, say, log, lambda v: f"{suite}:{v.failure.where}\t{v.failure.name}\t{v.failure.kind}\n")
+
+
+# ------------------------------------------------------------------ self-test
+
+# A stand-in for `cargo nextest run`. The main run writes the JUnit report in FIXTURE; a rerun names one
+# test alone (`--test-threads 1`), and the letters in OUTCOMES[test] say how its reruns go in turn (p passes, f fails); a run from the
+# base's worktree (its cwd under gate-base-) passes or fails by BASE[test], or exits 4 (no such test) for "absent".
+FAKE_CARGO = r"""#!/usr/bin/env python3
+import json, os, pathlib, re, shutil, sys
+log = pathlib.Path(os.environ["FAKE_LOG"])
+with open(log, "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "rerun": os.environ.get("FC_LEAK_RERUN")}) + "\n")
+if "--test-threads" not in sys.argv:
+    shutil.copy(os.environ["FIXTURE"], os.environ["GATE_JUNIT"])
     sys.exit(100)
-n = int(state.read_text()) + 1 if state.exists() else 1
-state.write_text(str(n))
-assert "--test-threads" in sys.argv and sys.argv[sys.argv.index("--test-threads") + 1] == "1"
-sys.exit(0 if n >= int(os.environ["PASS_ON"]) else 100)
+expr = sys.argv[sys.argv.index("-E") + 1]
+test = re.search(r"test\(=(.+?)\)$", expr).group(1)
+if "gate-base-" in os.getcwd():
+    assert os.environ.get("CARGO_TARGET_DIR", "").startswith(os.getcwd()), "the base builds apart from the candidate"
+    assert "FC_LEAK_RERUN" not in os.environ and "GATE_JUNIT" not in os.environ
+    b = json.loads(os.environ["BASE"]).get(test, "pass")
+    sys.exit({"pass": 0, "fail": 100, "absent": 4}[b])
+assert sys.argv[sys.argv.index("--test-threads") + 1] == "1"
+state = pathlib.Path(os.environ["FAKE_STATE"] + "." + re.sub(r"\W", "_", test))
+n = int(state.read_text()) if state.exists() else 0
+state.write_text(str(n + 1))
+sys.exit(0 if json.loads(os.environ["OUTCOMES"])[test][n] == "p" else 100)
+"""
+
+# A stand-in for the board's CLI: `task list --json` prints CARDS, every call is logged.
+FAKE_CLI = r"""#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["CARD_LOG"], "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+if sys.argv[1:3] == ["task", "list"]:
+    print(json.dumps({"tasks": json.loads(os.environ.get("CARDS", "[]"))}))
+"""
+
+# A stand-in for `node_modules/.bin/vitest`: a rerun (`-t`) or a run on the base writes a JSON report for the test
+# it names, passing or failing by OUTCOMES / BASE exactly as FAKE_CARGO does.
+FAKE_VITEST = r"""#!/usr/bin/env python3
+import json, os, pathlib, re, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps({"argv": args, "cwd": os.getcwd()}) + "\n")
+full = os.environ["FULL_NAME"]
+assert args[args.index("-t") + 1] == re.sub(r"[.*+?^${}()|\[\]\\]", lambda m: "\\" + m.group(0), full) + "$"
+out = next(a.split("=", 1)[1] for a in args if a.startswith("--outputFile.json="))
+if "gate-base-" in os.getcwd():
+    b = json.loads(os.environ["BASE"]).get(full, "pass")
+    ok = b == "pass"
+else:
+    state = pathlib.Path(os.environ["FAKE_STATE"])
+    n = int(state.read_text()) if state.exists() else 0
+    state.write_text(str(n + 1))
+    ok = os.environ["OUTCOMES"][n] == "p"
+pathlib.Path(out).write_text(json.dumps({"testResults": [{"name": os.path.abspath(args[args.index("run") + 1]),
+    "status": "passed" if ok else "failed", "message": "", "assertionResults": [
+    {"fullName": full, "status": "passed" if ok else "failed", "title": "t", "ancestorTitles": []}]}]}))
+sys.exit(0 if ok else 1)
+"""
+
+# A stand-in for `npm`: `npm test` copies the recorded run (RECORD, its cwd filled in) into GATE_VITEST_DIR and
+# exits 1, as services/*/scripts/run-tests.mjs does when a test failed; `npm ci` in the base succeeds.
+FAKE_NPM = r"""#!/usr/bin/env python3
+import json, os, pathlib, sys
+if sys.argv[1:2] == ["ci"]:
+    pathlib.Path("node_modules/.bin").mkdir(parents=True, exist_ok=True)
+    target = pathlib.Path("node_modules/.bin/vitest")
+    if not target.exists():
+        target.symlink_to(os.environ["FAKE_VITEST"])
+    sys.exit(0)
+rec = json.loads(pathlib.Path(os.environ["RECORD"]).read_text())
+rec["cwd"] = os.getcwd()
+for f in rec["report"]["testResults"]:
+    f["name"] = os.path.join(os.getcwd(), f["name"])
+rec["facts"]["specs"] = rec["facts"]["finished"] = [f["name"] for f in rec["report"]["testResults"]]
+pathlib.Path(os.environ["GATE_VITEST_DIR"], "0.json").write_text(json.dumps(rec))
+sys.exit(rec["code"])
 """
 
 
+def _fixture_repo(tmp):
+    """A git repository whose first commit is the landing base and second the candidate; (repo, base sha)."""
+    repo = tmp / "repo"
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    repo.mkdir()
+    git("init", "-q")
+    git("config", "user.email", "gate@example.invalid")
+    git("config", "user.name", "gate self-test")
+    (repo / "services" / "relay").mkdir(parents=True)
+    (repo / "services" / "relay" / "package.json").write_text("{}\n")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    (repo / "change.txt").write_text("the change\n")
+    git("add", ".")
+    git("commit", "-qm", "candidate")
+    return repo, base
+
+
+def _lines(path):
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
 def self_test():
-    failures_ = []
+    problems = []
+
+    def expect(what, got, want):
+        if got != want:
+            problems.append(f"{what}: got {got!r}, want {want!r}")
+
+    yielding = "yielding::tests::a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause"
+    real = "workflow::tests::a_landing_names_its_base"
+    saved = dict(os.environ)
     with tempfile.TemporaryDirectory(prefix="gate-flaky-test-") as tmp:
         tmp = pathlib.Path(tmp)
-        (tmp / "cargo").write_text(FAKE_CARGO)
-        (tmp / "cargo").chmod(0o755)
-        for pass_on, want_rc, want_flaky in ((1, 0, True), (2, 100, False)):
-            state, log, out = tmp / f"state{pass_on}", tmp / f"log{pass_on}.tsv", []
-            with_env = {"FAKE_STATE": str(state), "PASS_ON": str(pass_on)}
-            os.environ.update(with_env)
-            os.environ["PATH"] = f"{tmp}{os.pathsep}{os.environ['PATH']}"
-            got = run(["cargo", "nextest", "run", "--profile", "gate"], out.append, log)
-            text = "\n".join(out)
-            if got != want_rc:
-                failures_.append(f"flaky={want_flaky}: exit {got}, want {want_rc}")
-            if ("FLAKY: pkg::bin a_test: first 1.2s (failed), rerun " in text) != want_flaky:
-                failures_.append(f"FLAKY line wrong for pass_on={pass_on}: {text!r}")
-            if ("FAILED AGAIN: pkg::bin a_test" in text) == want_flaky:
-                failures_.append(f"FAILED AGAIN line wrong for pass_on={pass_on}")
-            if log.exists() != want_flaky or (want_flaky and "pkg::bin\ta_test\t1.2\t" not in log.read_text()):
-                failures_.append(f"flaky log wrong for pass_on={pass_on}")
-            if state.read_text() != "1":
-                failures_.append("the test was not rerun exactly once")
-        if run(["python3", "-c", "import sys; sys.exit(3)"], lambda _l: None, tmp / "x.tsv") != 3:
-            failures_.append("a failure with no report must keep its exit code")
-    for line in failures_:
+        repo, base = _fixture_repo(tmp)
+        for name, text in (("cargo", FAKE_CARGO), ("cli", FAKE_CLI), ("vitest", FAKE_VITEST), ("npm", FAKE_NPM)):
+            (tmp / name).write_text(text)
+            (tmp / name).chmod(0o755)
+        try:
+            os.environ["PATH"] = f"{tmp}{os.pathsep}{saved['PATH']}"
+            os.environ.update({"GATE_BASE": base, "GATE_CARDS": "1", "GATE_CARD_CLI": str(tmp / "cli"),
+                               "GITHUB_SHA": "c0ffee", "GATE_STEP_LOG": "/logs/rust-1.log", "FARCOOLER_BUILD_DIR": str(tmp / "build")})
+            for k in ("FC_LEAK_FLAKY", "GATE_DISK_REPO", "GATE_FLAKY_LOG"):
+                os.environ.pop(k, None)
+
+            def rust(case, fixture, outcomes, base_says=None, cards=()):
+                state, log, cards_log, flaky, out = (tmp / f"{case}.state", tmp / f"{case}.log", tmp / f"{case}.cards",
+                                                     tmp / f"{case}.tsv", [])
+                handoff = tmp / f"{case}.handoff"
+                os.environ.update({"FAKE_STATE": str(state), "FAKE_LOG": str(log), "CARD_LOG": str(cards_log),
+                                   "FIXTURE": str(FIXTURES / fixture), "OUTCOMES": json.dumps(outcomes),
+                                   "BASE": json.dumps(base_says or {}), "CARDS": json.dumps(list(cards)),
+                                   "FC_LEAK_FLAKY": str(handoff)})
+                rc = run(["cargo", "nextest", "run", "--profile", "gate", "--no-fail-fast", "-E", "package(=x)"],
+                         out.append, flaky, repo)
+                return rc, "\n".join(out), _lines(log), _lines(cards_log), flaky, handoff
+
+            # The recorded flaky failure: Dec 10's gate, yielding's test failed in the main run and passed alone.
+            rc, text, calls, cards, flaky, handoff = rust("flake", "rust-flaky.xml", {yielding: "ppp"})
+            expect("a flake passes the gate", rc, 0)
+            expect("a flake is rerun 3 times, alone, and never on the base",
+                   [(c["rerun"], "gate-base-" in c["cwd"]) for c in calls[1:]], [("1", False)] * 3)
+            expect("a rerun drops the gate's own narrowing", any("package(=x)" in c["argv"] for c in calls[1:]), False)
+            expect("the flake's verdict and its reruns are printed",
+                   bool(re.search(rf"VERDICT: flake: rust farcooler-daemon {yielding}: first 1\.7s \(failed\); "
+                                  r"reruns passed \d\.\ds, passed \d\.\ds, passed \d\.\ds", text)), True)
+            expect("the FLAKY line is still printed", f"FLAKY: rust farcooler-daemon {yielding}: first 1.7s (failed)" in text, True)
+            expect("the flake is in the gate's flaky log", flaky.exists() and f"farcooler-daemon\t{yielding}\t1.7\t" in flaky.read_text(), True)
+            expect("the leak check is told to excuse the flake", handoff.exists() and handoff.read_text(), f"farcooler-daemon\t{yielding}\tfailed\n")
+            made = [c for c in cards if c[:2] == ["task", "create"]]
+            expect("a flake files one card", len(made), 1)
+            if made:
+                body = made[0][made[0].index("--intent") + 1]
+                expect("the card names the test, the candidate and the log",
+                       (made[0][made[0].index("--title") + 1], "c0ffee" in body, "/logs/rust-1.log" in body),
+                       (f"Flaky test: rust farcooler-daemon {yielding}", True, True))
+
+            # The same flake again, with its card open: the card is bumped, not twinned.
+            open_card = {"key": "ov-9001", "title": f"Flaky test: rust farcooler-daemon {yielding}", "status": "todo"}
+            rc, text, calls, cards, *_ = rust("bump", "rust-flaky.xml", {yielding: "ppp"}, cards=[open_card])
+            expect("an open card is bumped", [c[:3] for c in cards if c[0] == "task" and c[1] != "list"], [["task", "note", "ov-9001"]])
+
+            # The recorded real failure: fails on the candidate every time and passes on the base.
+            rc, text, calls, cards, flaky, handoff = rust("real", "rust-real.xml", {real: "fff"}, {real: "pass"})
+            expect("a failure the change caused fails the gate", rc, 100)
+            expect("it ran 3 reruns, then once on the base",
+                   [("gate-base-" in c["cwd"]) for c in calls[1:]], [False, False, False, True])
+            expect("the real failure's verdict names the test and the base",
+                   bool(re.search(rf"VERDICT: caused by change: rust farcooler-daemon {real}: first 0\.4s \(failed\); "
+                                  rf"reruns failed .*; base {base[:12]} passed", text)), True)
+            expect("no card for a failure the change caused", [c for c in cards if c[1] != "list"], [])
+            expect("nothing excused for the leak check", handoff.exists(), False)
+            expect("the base's worktree is removed", subprocess.run(["git", "-C", str(repo), "worktree", "list"],
+                                                                    capture_output=True, text=True).stdout.count("\n"), 1)
+
+            # Fails on the base too: main is red on it, the gate passes it and files a red-main card.
+            rc, text, calls, cards, *_ = rust("red", "rust-real.xml", {real: "fff"}, {real: "fail"})
+            expect("a test that fails on the base too passes the gate", rc, 0)
+            expect("fails-on-base verdict", f"VERDICT: fails on base: rust farcooler-daemon {real}" in text, True)
+            made = [c for c in cards if c[:2] == ["task", "create"]]
+            expect("a red-main card", [c[c.index("--title") + 1] for c in made],
+                   [f"Red main: rust farcooler-daemon {real} fails on the landing base"])
+
+            # A new test that fails: not on the base, so caused by the change.
+            rc, text, *_ = rust("new", "rust-real.xml", {real: "fff"}, {real: "absent"})
+            expect("a failing new test fails the gate", (rc, f"VERDICT: caused by change: rust farcooler-daemon {real}" in text), (100, True))
+
+            # Mixed: rejected, and the base is never built.
+            rc, text, calls, *_ = rust("mixed", "rust-flaky.xml", {yielding: "pfp"})
+            expect("mixed reruns fail the gate", (rc, "VERDICT: mixed:" in text), (100, True))
+            expect("mixed never reaches the base", any("gate-base-" in c["cwd"] for c in calls), False)
+
+            # Six failing tests: none rerun.
+            rc, text, calls, *_ = rust("six", "rust-six.xml", {})
+            expect("six failing tests fail the gate without a rerun", (rc, len(calls), text.count("VERDICT: not rerun:")), (100, 1, 6))
+
+            # A failure with no report keeps its exit code.
+            expect("a failure with no report keeps its exit code",
+                   run(["python3", "-c", "import sys; sys.exit(3)"], lambda _l: None, tmp / "x.tsv", repo), 3)
+
+            # vitest, through services/relay: the recorded relay flake and a recorded real failure.
+            relay = repo / "services" / "relay"
+            (relay / "node_modules" / ".bin").mkdir(parents=True)
+            (relay / "node_modules" / ".bin" / "vitest").symlink_to(tmp / "vitest")
+            os.environ["FAKE_VITEST"] = str(tmp / "vitest")
+            cwd = os.getcwd()
+
+            def vitest(case, fixture, outcomes, base_says=None):
+                rec = json.loads((FIXTURES / fixture).read_text())
+                t = rec["report"]["testResults"][0]["assertionResults"][0]
+                full = t["fullName"]
+                log, cards_log, out = tmp / f"v{case}.log", tmp / f"v{case}.cards", []
+                os.environ.update({"RECORD": str(FIXTURES / fixture), "FULL_NAME": full, "FAKE_LOG": str(log),
+                                   "FAKE_STATE": str(tmp / f"v{case}.state"), "OUTCOMES": outcomes,
+                                   "BASE": json.dumps(base_says or {}), "CARD_LOG": str(cards_log), "CARDS": "[]",
+                                   "FC_LEAK_FLAKY": str(tmp / f"v{case}.handoff")})
+                os.chdir(relay)
+                try:
+                    rc = run_vitest(["npm", "test"], "relay", out.append, tmp / f"v{case}.tsv", repo)
+                finally:
+                    os.chdir(cwd)
+                return rc, "\n".join(out), _lines(log), _lines(cards_log), full
+
+            rc, text, calls, cards, full = vitest("flake", "relay-flaky.json", "ppp")
+            expect("a relay flake passes the gate", rc, 0)
+            expect("it was rerun 3 times by file and name",
+                   [(c["argv"][c["argv"].index("run") + 1:c["argv"].index("run") + 2], "gate-base-" in c["cwd"]) for c in calls],
+                   [(["test/directory.test.ts"], False)] * 3)
+            expect("the relay flake's verdict", "VERDICT: flake: relay test/directory.test.ts > " in text, True)
+            expect("a relay flake files a card", sum(1 for c in cards if c[:2] == ["task", "create"]), 1)
+
+            rc, text, calls, cards, full = vitest("real", "relay-real.json", "fff", {})
+            expect("a relay failure the change caused fails the gate", rc, 1)
+            expect("3 reruns, then the base", [("gate-base-" in c["cwd"]) for c in calls], [False, False, False, True])
+            expect("its verdict", bool(re.search(rf"VERDICT: caused by change: relay test/sessions.test.ts > .*base {base[:12]} passed", text)), True)
+
+            rc, text, calls, cards, _ = vitest("red", "relay-real.json", "fff", {full: "fail"})
+            expect("a relay test that fails on the base too passes", (rc, "VERDICT: fails on base: relay" in text), (0, True))
+
+            rc, text, calls, *_ = vitest("untrusted", "relay-unhandled.json", "ppp")
+            expect("a run with an unhandled error is never forgiven", (rc, calls), (1, []))
+        finally:
+            os.chdir(ROOT)
+            os.environ.clear()
+            os.environ.update(saved)
+    for line in problems:
         print("gate-flaky self-test: FAIL " + line)
-    print("gate-flaky self-test: " + ("FAILED" if failures_ else "ok"))
-    return 1 if failures_ else 0
+    print("gate-flaky self-test: " + ("FAILED" if problems else "ok"))
+    return 1 if problems else 0
 
 
 def main(argv):
@@ -176,6 +579,9 @@ def main(argv):
     if argv[:1] == ["run"]:
         command = argv[1:]
         return run(command[1:] if command[:1] == ["--"] else command)
+    if argv[:1] == ["vitest"] and argv[1:2] == ["--suite"] and len(argv) > 3:
+        command = argv[3:]
+        return run_vitest(command[1:] if command[:1] == ["--"] else command, argv[2])
     print(__doc__, file=sys.stderr)
     return 2
 

@@ -1,0 +1,50 @@
+{
+ "_comment": "A real relay failure (ov-1807 self-test): an assertion fails on the candidate in every rerun and passes on the landing base.",
+ "cwd": "(filled in)",
+ "args": [],
+ "code": 1,
+ "report": {
+  "numFailedTests": 1,
+  "success": false,
+  "testResults": [
+   {
+    "name": "test/sessions.test.ts",
+    "status": "failed",
+    "message": "",
+    "assertionResults": [
+     {
+      "ancestorTitles": [
+       "sessions",
+       "refresh"
+      ],
+      "fullName": "sessions refresh rejects a token from another client (ov-1807)",
+      "status": "failed",
+      "title": "rejects a token from another client (ov-1807)",
+      "duration": 120,
+      "failureMessages": [
+       "AssertionError: expected 200 to be 401 // Object.is equality"
+      ]
+     },
+     {
+      "ancestorTitles": [
+       "sessions",
+       "refresh"
+      ],
+      "fullName": "sessions refresh lists nothing for a runner it has not seen",
+      "status": "passed",
+      "title": "lists nothing for a runner it has not seen",
+      "duration": 40,
+      "failureMessages": []
+     }
+    ]
+   }
+  ]
+ },
+ "facts": {
+  "specs": [],
+  "finished": [],
+  "unhandled": [],
+  "reason": "failed",
+  "messages": {}
+ }
+}

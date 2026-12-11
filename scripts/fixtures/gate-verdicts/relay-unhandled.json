@@ -1,0 +1,50 @@
+{
+ "_comment": "A relay run whose runtime gave way (ov-1786): an unhandled error beside a timed-out test. Its report does not name all that failed, so it is never forgiven.",
+ "cwd": "(filled in)",
+ "args": [],
+ "code": 1,
+ "report": {
+  "numFailedTests": 1,
+  "success": false,
+  "testResults": [
+   {
+    "name": "test/directory.test.ts",
+    "status": "failed",
+    "message": "",
+    "assertionResults": [
+     {
+      "ancestorTitles": [
+       "the runner directory"
+      ],
+      "fullName": "the runner directory lists a runner's devices after it reconnects",
+      "status": "failed",
+      "title": "lists a runner's devices after it reconnects",
+      "duration": 30012,
+      "failureMessages": [
+       "Error: Test timed out in 30000ms."
+      ]
+     },
+     {
+      "ancestorTitles": [
+       "the runner directory"
+      ],
+      "fullName": "the runner directory lists nothing for a runner it has not seen",
+      "status": "passed",
+      "title": "lists nothing for a runner it has not seen",
+      "duration": 40,
+      "failureMessages": []
+     }
+    ]
+   }
+  ]
+ },
+ "facts": {
+  "specs": [],
+  "finished": [],
+  "unhandled": [
+   "Error running worker: Network connection lost"
+  ],
+  "reason": "failed",
+  "messages": {}
+ }
+}
