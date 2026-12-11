@@ -149,7 +149,18 @@ impl Exec {
         let completed = self.save_native_settlement(binding, turn)?;
         self.write_native_fact(binding, completed, completed.is_none() && self.effect_pending(binding)?)?;
         self.remove_native_hook_socket(binding)?;
+        self.release_native_hold(binding);
         Ok(())
+    }
+
+    /// Once the step is settled and the runner has taken what the agent left outside its group as its own
+    /// (`resolve-leftovers`), the hold has nothing left to wait for that anyone will ask about. It used to wait on
+    /// leaked test fixtures for days, looking at every process four times a second (ov-1770): let it go. A hold whose
+    /// agent still runs, or whose group isn't empty, refuses.
+    fn release_native_hold(&self, binding: &Binding) {
+        if !self.native_path(binding, "resolve-leftovers").try_exists().unwrap_or(false) { return; }
+        let socket = self.native_hold_socket(binding);
+        if socket.try_exists().unwrap_or(false) { native_hold::tell(&socket, "release"); }
     }
 
     pub(super) fn remove_native_hook_socket(&self, binding: &Binding) -> Result<()> {
@@ -230,7 +241,9 @@ impl Exec {
                 }
             }
             self.record_native_cleanup(&owner.binding, None);
-            return close_native(&tmux, owner).await;
+            close_native(&tmux, owner).await?;
+            self.release_native_hold(&owner.binding);
+            return Ok(());
         }
         for round in 0..100 {
             let life = tmux.pane_life(&owner.pane, owner.terminal).await

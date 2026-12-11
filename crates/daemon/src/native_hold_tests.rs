@@ -803,3 +803,83 @@ fn is_stopped(pid: i32) -> bool {
     // The test is not a hold, so a complete read of the table is all `rows` needs of it.
     super::rows().is_some_and(|rows| rows.iter().any(|row| row.pid == pid && row.stopped))
 }
+
+/// The CPU time `pid` has used, in clock ticks (Linux).
+#[cfg(target_os = "linux")]
+fn cpu_ticks(pid: i32) -> u64 {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let fields: Vec<&str> = stat.rsplit_once(')').unwrap().1.split_whitespace().collect();
+    // utime and stime, fields 14 and 15 of the whole line.
+    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+}
+
+/// ov-1770: a hold whose agent sits waiting (a Held ticket, a session between turns) used to wake 50 times a second
+/// and read every process on the machine twice a second: a tenth of a core each on a busy builder. It waits for its
+/// child to exit instead, and keeps its record from its own descendants.
+#[cfg(target_os = "linux")]
+#[test]
+fn ov_1770_an_idle_hold_uses_almost_no_cpu() {
+    let h = hold("/bin/sleep 60 & while :; do sleep 30; done");
+    let pid = h.child.id() as i32;
+    // Past its start, and enough looks to be counted.
+    std::thread::sleep(Duration::from_millis(500));
+    let (from, at) = (cpu_ticks(pid), std::time::Instant::now());
+    std::thread::sleep(Duration::from_secs(5));
+    let used = cpu_ticks(pid) - from;
+    // SAFETY: sysconf takes no pointers.
+    let per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
+    let share = used as f64 / per_second / at.elapsed().as_secs_f64();
+    assert!(share < 0.01, "an idle hold used {:.1}% of a core ({used} ticks in {:?})", share * 100.0, at.elapsed());
+}
+
+/// ov-1770: once the agent has exited and its group is empty, a hold waits only on what left the group. The runner
+/// that settled the step and took those as its own releases the hold, which continues what a gate stopped, removes
+/// its socket and exits, leaving them running. A hold whose agent still runs refuses.
+#[test]
+fn ov_1770_a_released_hold_exits_and_leaves_its_strays_running() {
+    let mut h = hold(&format!("{STRAY} & echo $! > stray; while [ ! -s work ] || [ ! -f go ]; do sleep 0.02; done; exit 3"));
+    let stray = Stray(pid_in(h.dir.path(), "stray"));
+    assert_eq!(ask_blocking(&h.socket, "release", Duration::from_secs(5)), Answer::Said("running".into()));
+    std::fs::write(h.dir.path().join("go"), "").unwrap();
+    let emptied = (0..1500).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        let Answer::Said(line) = ask_blocking(&h.socket, "status", Duration::from_secs(5)) else { return false };
+        matches!(serde_json::from_str(&line), Ok(super::HoldStatus::Exited { group_empty: true, .. }))
+    });
+    assert!(emptied, "the agent exited and its group emptied");
+    // A gate stops what is left, and the hold is released before the gate continues it.
+    for _ in 0..500 {
+        assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
+        if is_stopped(stray.0) { break; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(is_stopped(stray.0), "the gate stopped the stray");
+    assert!(h.child.try_wait().unwrap().is_none(), "the hold waits on the stray");
+    assert_eq!(ask_blocking(&h.socket, "release", Duration::from_secs(5)), Answer::Said("released".into()));
+    assert_eq!(h.child.wait().unwrap().code(), Some(3));
+    assert!(!h.socket.exists(), "a released hold takes its socket away");
+    assert!(!h.socket.with_extension("proc").exists(), "and its record, so nothing waits on it");
+    assert!(alive(stray.0) && !is_stopped(stray.0) && working(h.dir.path()), "what it released runs on");
+}
+
+/// ov-1770: a hold whose agent exited waits on the stray it left without looking at every process again and again,
+/// and exits as soon as that stray does.
+#[cfg(target_os = "linux")]
+#[test]
+fn ov_1770_a_hold_exits_with_its_last_stray_and_waits_for_it_cheaply() {
+    let mut h = hold(&format!("{STRAY} & echo $! > stray; while [ ! -s work ]; do sleep 0.02; done; exit 0"));
+    let stray = Stray(pid_in(h.dir.path(), "stray"));
+    let pid = h.child.id() as i32;
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(h.child.try_wait().unwrap().is_none(), "the hold waits on the stray");
+    let (from, at) = (cpu_ticks(pid), std::time::Instant::now());
+    std::thread::sleep(Duration::from_secs(3));
+    // SAFETY: sysconf takes no pointers.
+    let share = (cpu_ticks(pid) - from) as f64 / unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64 / at.elapsed().as_secs_f64();
+    assert!(share < 0.01, "a hold waiting on a stray used {:.1}% of a core", share * 100.0);
+    let killed = std::time::Instant::now();
+    drop(stray);
+    assert_eq!(h.child.wait().unwrap().code(), Some(0));
+    assert!(killed.elapsed() < Duration::from_secs(5), "the hold took {:?} to see its last stray go", killed.elapsed());
+    assert!(!h.socket.exists());
+}

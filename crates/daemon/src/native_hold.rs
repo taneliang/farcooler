@@ -30,7 +30,9 @@
 //! `SIGTERM` first and waits a second, so an agent can end what it started itself (as their parent it can do so
 //! without a race), then kills the group. It answers `ended`, and removes its socket, only once nothing descended
 //! from it is alive. While a detached descendant is alive the hold retains its socket, and the runner can read the
-//! leader's exit and the remaining processes with `status`. On macOS the hold uses observed lineage and the kernel's
+//! leader's exit and the remaining processes with `status`. Once the runner has settled the step and taken those as
+//! its own, it asks the hold to `release` them: the hold continues what a gate stopped, removes its socket and exits
+//! (ov-1770). On macOS the hold uses observed lineage and the kernel's
 //! responsibility record. Some launch environments only report self-responsibility, so a reparented process the hold
 //! never saw can escape observation there. On Linux the hold is a child subreaper. See reports/ov-1330/design.md.
 //!
@@ -61,8 +63,13 @@ const FIXTURE_WAIT: Duration = Duration::from_secs(2);
 const FIXTURE_LOOK: Duration = Duration::from_millis(200);
 /// How often the hold learns its lineage while the agent runs. Only macOS learns: see [`Lineage`].
 const LEARN_EVERY: Duration = Duration::from_millis(100);
-/// How often a hold that need not learn looks, to keep its record of what left the group.
-const RECORD_EVERY: Duration = Duration::from_millis(500);
+/// How often a hold that need not learn looks, to keep its record of what left the group. It reads only its own
+/// descendants ([`Lineage::glance`]), not the whole process table, so an idle hold costs next to nothing (ov-1770).
+const RECORD_EVERY: Duration = Duration::from_secs(1);
+/// How often a hold whose agent has exited, but whose strays live on, ends what it can and looks at everything again.
+/// Linux learns when one of the hold's children exits (SIGCHLD), and every stray descends from one, so this only
+/// catches what that can't see (a test fixture to end, the record). Elsewhere it is the only way the hold learns.
+const UNSETTLED_LOOK: Duration = if cfg!(target_os = "linux") { Duration::from_secs(30) } else { Duration::from_millis(250) };
 const PAUSE_ACK: [u8; 1] = *b"1";
 
 /// `farcoolerd --native-hold <socket> -- <program> [args…]`, if that is how this process was started: run the hold
@@ -172,6 +179,11 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         // SAFETY: the handler only stores to an atomic, which is async-signal-safe.
         unsafe { libc::signal(signal, on_hangup as *const () as libc::sighandler_t); }
     }
+    // Linux: the hold waits for these in `wait_for`, so every thread blocks them from here on. Blocked, a SIGCHLD is
+    // queued although its action is to ignore it. The agent starts with nothing blocked (`spawn`).
+    #[cfg(target_os = "linux")]
+    // SAFETY: the set is valid; a null old mask is allowed.
+    unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &awaited(), std::ptr::null_mut()); }
     let Some(mut lineage) = Lineage::new() else {
         eprintln!("{FLAG}: cannot read this process's own identity");
         let _ = std::fs::remove_file(socket);
@@ -201,32 +213,69 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         });
     }
     let mut learned = Instant::now();
+    // When `end` last looked for everything descended from the hold, once the agent had exited or was hung up.
+    let mut ended_at: Option<Instant> = None;
     loop {
         if HANGUP.load(Ordering::SeqCst) || exit_code(leader).is_some() {
-            {
+            // Linux: whether a child of the hold other than the leader is alive. Every live descendant has a chain of
+            // live parents back to the hold (it is their subreaper), so with none of those nothing is left to wait
+            // for, and `end` can prove it now. Until then, only a child's exit (SIGCHLD) can change that.
+            #[cfg(target_os = "linux")]
+            let others = reap_orphans(leader);
+            #[cfg(not(target_os = "linux"))]
+            let others = true;
+            if ended_at.is_none_or(|at| !others || at.elapsed() >= UNSETTLED_LOOK) {
                 let mut held = lock(&held);
                 held.end_requested |= exit_code(leader).is_none();
                 if let Ended::Settled(code) = end(&mut held, &socket, Duration::ZERO) {
                     finish(&socket, code, !held.end_requested, None);
                 }
-            }
-            // Something that left the group is still alive. Keep the socket, so nobody takes its absence for an
-            // ended agent, and look again. What it has adopted and what has exited is still reaped (ov-1731).
-            #[cfg(target_os = "linux")]
-            reap_orphans(leader);
-            if let Some(look) = lock(&held).lineage.look(leader) { kept.saw(&socket, &look); }
-            std::thread::sleep(Duration::from_millis(250));
+                ended_at = Some(Instant::now());
+                // Something that left the group is still alive. Keep the socket, so nobody takes its absence for an
+                // ended agent, and look again. What it has adopted and what has exited is still reaped (ov-1731).
+                if let Some(look) = held.lineage.look(leader) { kept.saw(&socket, &look); }
+            } else if let Some(look) = lock(&held).lineage.glance(leader) { kept.saw(&socket, &look); }
+            wait_for(UNSETTLED_LOOK.saturating_sub(ended_at.map_or(Duration::ZERO, |at| at.elapsed())));
             continue;
         }
         #[cfg(target_os = "linux")]
         reap_orphans(leader);
-        if learned.elapsed() >= if Lineage::LEARNS { LEARN_EVERY } else { RECORD_EVERY } {
-            if let Some(look) = lock(&held).lineage.look(leader) { kept.saw(&socket, &look); }
+        let every = if Lineage::LEARNS { LEARN_EVERY } else { RECORD_EVERY };
+        if learned.elapsed() >= every {
+            if let Some(look) = lock(&held).lineage.glance(leader) { kept.saw(&socket, &look); }
             learned = Instant::now();
         }
-        std::thread::sleep(Duration::from_millis(20));
+        // macOS learns only by looking, so it looks for the leader's exit every 20 ms, as before.
+        wait_for(if cfg!(target_os = "linux") { every.saturating_sub(learned.elapsed()) } else { Duration::from_millis(20) });
     }
 }
+
+/// The signals the hold waits for on Linux, blocked in every thread so that only [`wait_for`] takes them.
+#[cfg(target_os = "linux")]
+fn awaited() -> libc::sigset_t {
+    // SAFETY: `set` is initialised by `sigemptyset` before it is added to.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        for signal in [libc::SIGCHLD, libc::SIGHUP, libc::SIGTERM] { libc::sigaddset(&mut set, signal); }
+        set
+    }
+}
+
+/// Wait up to `timeout`, or until something the hold must act on happens. An idle hold costs nothing between its
+/// looks (ov-1770): it used to wake every 20 ms. Linux: until a child exits (SIGCHLD), or tmux hangs the pane up.
+/// A signal sent while the hold was busy stays pending and ends the next wait at once, so none is missed.
+#[cfg(target_os = "linux")]
+fn wait_for(timeout: Duration) {
+    let set = awaited();
+    let timeout = libc::timespec { tv_sec: timeout.as_secs() as libc::time_t, tv_nsec: timeout.subsec_nanos() as libc::c_long };
+    // SAFETY: `set` and `timeout` are valid for the call; a null siginfo is allowed.
+    let signal = unsafe { libc::sigtimedwait(&set, std::ptr::null_mut(), &timeout) };
+    if signal == libc::SIGHUP || signal == libc::SIGTERM { HANGUP.store(true, Ordering::SeqCst); }
+}
+/// macOS has no `sigtimedwait`: the hold sleeps, and looks at its agent again when it wakes.
+#[cfg(not(target_os = "linux"))]
+fn wait_for(timeout: Duration) { std::thread::sleep(timeout); }
 
 /// The pane's process on macOS: start this same hold again as a child that disclaims responsibility, so the kernel
 /// records that child as responsible for itself and everything it starts, then wait for it and exit with its status.
@@ -336,6 +385,15 @@ fn finish(socket: &Path, code: i32, natural: bool, reply: Option<&UnixStream>) -
     std::process::exit(code)
 }
 
+/// Leave what the runner released to run on its own: remove the socket and the record, and exit with the agent's
+/// status. What is left is reparented to init.
+fn release(socket: &Path, code: i32, mut stream: &UnixStream) -> ! {
+    let _ = std::fs::remove_file(socket);
+    let _ = std::fs::remove_file(socket.with_extension("proc"));
+    let _ = stream.write_all(b"released\n");
+    std::process::exit(code)
+}
+
 /// One request and reply per connection. A manual pause also takes an acknowledgement.
 fn answer(stream: UnixStream, held: &Mutex<Held>, socket: &Path) {
     if !same_user(&stream) { return; }
@@ -391,7 +449,20 @@ fn answer(stream: UnixStream, held: &Mutex<Held>, socket: &Path) {
                 Ended::Unsettled => "unsettled",
             }
         }
-        "ready" | "pause" | "stop" | "stopped" | "cont" | "group" => "ended",
+        // The runner has settled the step and taken what is left outside the group as its own (ov-1770): the leader
+        // has exited and the group is empty, so the hold has nothing more to do but wait, maybe for days, on what the
+        // agent's tests leaked. Continue what a gate stopped, take the socket away, and exit.
+        "release" if held.reaped.is_none() => {
+            let leader = held.leader.0;
+            match exit_code(leader) {
+                Some(code) if held.lineage.look(leader).is_some_and(|look| look.group == 0) => {
+                    strays::resume(&mut held);
+                    release(socket, code, &stream)
+                }
+                _ => "running",
+            }
+        }
+        "ready" | "pause" | "stop" | "stopped" | "cont" | "group" | "release" => "ended",
         _ => "unknown",
     };
     let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
@@ -457,6 +528,9 @@ fn spawn(argv: &[String], socket: &Path) -> std::io::Result<i32> {
             libc::signal(libc::SIGTTOU, libc::SIG_DFL);
             libc::signal(libc::SIGHUP, libc::SIG_DFL);
             libc::signal(libc::SIGTERM, libc::SIG_DFL);
+            // What the hold blocked to wait for (`wait_for`) is the agent's to receive.
+            #[cfg(target_os = "linux")]
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &awaited(), std::ptr::null_mut());
             Ok(())
         });
     }
@@ -469,36 +543,47 @@ fn spawn(argv: &[String], socket: &Path) -> std::io::Result<i32> {
 /// zombies they still answer `kill(pid, 0)` and keep their process group in being, so nothing could see a process or
 /// group it had killed go: the engine's tests failed under a hold for that. The leader is left unreaped, which pins
 /// its pid and group id; it is the one child the hold starts itself, so every other one is adopted.
+/// Whether a child other than the leader may still be alive: only once the leader has exited, when [`reap_behind`]
+/// has read the hold's children; `true` otherwise.
 #[cfg(target_os = "linux")]
-fn reap_orphans(leader: i32) {
+fn reap_orphans(leader: i32) -> bool {
     loop {
         // SAFETY: `info` is a valid siginfo_t, zeroed so that "nothing to report" reads as pid 0.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        if unsafe { libc::waitid(libc::P_ALL, 0, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) } != 0 { return; }
+        if unsafe { libc::waitid(libc::P_ALL, 0, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) } != 0 { return true; }
         // SAFETY: waitid succeeded, so the child fields are initialized or still zero.
         let pid = unsafe { info.si_pid() };
-        if pid <= 0 { return; }
+        if pid <= 0 { return true; }
         // An exited leader is answered first every time, hiding every child behind it.
         if pid == leader { return reap_behind(leader); }
         // SAFETY: a null status is allowed. `pid` is an exited child that is not the leader.
-        if unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } != pid { return; }
+        if unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } != pid { return true; }
     }
 }
 
-/// [`reap_orphans`] once the leader has exited: find the other exited children in the process table.
+/// [`reap_orphans`] once the leader has exited: reap each of the hold's other children that has exited, and say
+/// whether any is still alive (`true` too when the children can't be read). Only the hold's own children are read,
+/// never the whole process table: this runs every time one of them exits.
 #[cfg(target_os = "linux")]
-fn reap_behind(leader: i32) {
-    let me = std::process::id().to_string();
-    let Ok(entries) = std::fs::read_dir("/proc") else { return };
-    for pid in entries.flatten().filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok()) {
-        if pid == leader { continue; }
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
-        let Some((_, rest)) = stat.rsplit_once(')') else { continue };
-        let mut fields = rest.split_whitespace();
-        if fields.next() != Some("Z") || fields.next() != Some(me.as_str()) { continue; }
+fn reap_behind(leader: i32) -> bool {
+    let Some(children) = children_of(std::process::id() as i32) else { return true };
+    let mut alive = false;
+    for pid in children.into_iter().filter(|&pid| pid != leader) {
         // SAFETY: a null status is allowed. `waitpid` reaps only a child of ours, and this one is not the leader.
-        unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG); }
+        alive |= unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } != pid;
     }
+    alive
+}
+
+/// The children of `pid`, of every one of its threads, zombies among them; `None` when they can't be read.
+#[cfg(target_os = "linux")]
+fn children_of(pid: i32) -> Option<Vec<i32>> {
+    let mut children = Vec::new();
+    for task in std::fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten() {
+        let text = std::fs::read_to_string(task.path().join("children")).ok()?;
+        children.extend(text.split_whitespace().filter_map(|child| child.parse::<i32>().ok()));
+    }
+    Some(children)
 }
 
 /// The leader's shell exit status, without reaping it.
@@ -813,8 +898,19 @@ impl Lineage {
 
     /// Look once, or `None` when the table can't be read whole. A look that misses a process can only see less of
     /// the lineage, never someone else's process as ours: an identity is learned only from its parent's.
-    fn look(&mut self, leader: i32) -> Option<Look> {
-        let rows = rows()?;
+    fn look(&mut self, leader: i32) -> Option<Look> { self.look_at(rows()?, leader) }
+
+    /// A cheaper look, for keeping the record while nothing is asked of the hold. Linux reads the hold's descendants
+    /// only ([`descendant_rows`]): every live one has a chain of live parents back to the hold, so that is what a
+    /// look would find, save what forks or exits meanwhile. macOS must read every process to learn its lineage.
+    fn glance(&mut self, leader: i32) -> Option<Look> {
+        #[cfg(target_os = "linux")]
+        return self.look_at(descendant_rows()?, leader);
+        #[cfg(not(target_os = "linux"))]
+        self.look(leader)
+    }
+
+    fn look_at(&mut self, rows: Vec<Row>, leader: i32) -> Option<Look> {
         if !Self::LEARNS { self.known = HashSet::from([self.me]); }
         while !self.blind {
             let before = self.known.len();
@@ -902,20 +998,47 @@ fn rows() -> Option<Vec<Row>> {
     let mut rows = Vec::new();
     for entry in std::fs::read_dir("/proc").ok()?.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<i32>().ok()) else { continue };
-        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else { continue };
-        let Some((name, rest)) = stat.rsplit_once(')') else { continue };
-        let bytes = name.split_once('(').map_or("", |(_, name)| name).as_bytes();
-        let mut command = [0; 16];
-        let len = bytes.len().min(command.len());
-        command[..len].copy_from_slice(&bytes[..len]);
-        let mut fields = rest.split_whitespace();
-        let (Some(state), Some(Ok(ppid)), Some(Ok(pgid))) =
-            (fields.next(), fields.next().map(str::parse::<u32>), fields.next().map(str::parse::<i32>)) else { continue };
-        if matches!(state, "Z" | "X" | "x") { continue; }
+        let Some(row) = row_of(pid) else { continue };
         complete |= pid == me;
-        rows.push(Row { pid, pgid, id: u64::from(pid as u32), parent: u64::from(ppid), responsible: false, stopped: matches!(state, "T" | "t"), command });
+        rows.push(row);
     }
     complete.then_some(rows)
+}
+
+/// `pid`'s row, or `None` when it is gone or a zombie.
+#[cfg(not(target_os = "macos"))]
+fn row_of(pid: i32) -> Option<Row> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (name, rest) = stat.rsplit_once(')')?;
+    let bytes = name.split_once('(').map_or("", |(_, name)| name).as_bytes();
+    let mut command = [0; 16];
+    let len = bytes.len().min(command.len());
+    command[..len].copy_from_slice(&bytes[..len]);
+    let mut fields = rest.split_whitespace();
+    let (Some(state), Some(Ok(ppid)), Some(Ok(pgid))) =
+        (fields.next(), fields.next().map(str::parse::<u32>), fields.next().map(str::parse::<i32>)) else { return None };
+    if matches!(state, "Z" | "X" | "x") { return None; }
+    Some(Row { pid, pgid, id: u64::from(pid as u32), parent: u64::from(ppid), responsible: false, stopped: matches!(state, "T" | "t"), command })
+}
+
+/// The hold's live descendants alone, followed down from the hold through each process's children (Linux), or
+/// `None` unless the hold's own children could be read. It reads a few files per descendant, where [`rows`] reads
+/// one per process on the machine: thousands on a busy builder, which made each idle hold cost a tenth of a core
+/// (ov-1770). The kernel builds a children list without a lock, so a process forking or exiting meanwhile can be
+/// missed; a glance only keeps the record, which a miss leaves as it was. `end` and `status` still read every row.
+#[cfg(target_os = "linux")]
+fn descendant_rows() -> Option<Vec<Row>> {
+    let me = std::process::id() as i32;
+    let mut rows = Vec::new();
+    let mut seen = HashSet::from([me]);
+    let mut queue = children_of(me)?;
+    while let Some(pid) = queue.pop() {
+        if !seen.insert(pid) { continue; }
+        let Some(row) = row_of(pid) else { continue };
+        rows.push(row);
+        queue.extend(children_of(pid).unwrap_or_default());
+    }
+    Some(rows)
 }
 
 fn display_command(bytes: &[u8]) -> String {
