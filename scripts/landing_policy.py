@@ -37,6 +37,7 @@ SCRIPT_USERS = {
     '.github/workflows/macos-rust-soak.yml': {'wire'},  # Wire checks workflow syntax and controller capacity.
     '.github/workflows/nightly.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/openai-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
+    '.github/workflows/perf.yml': {'wire'},  # Wire lints workflow syntax; the measurements run only in Actions on main and judge against stored baselines, never in a landing.
     '.github/workflows/ov1186-cache.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/promote.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/relay.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
