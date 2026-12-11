@@ -1,19 +1,45 @@
-# One flaky test does not fail a landing (ov-1285)
+# A test that fails only by flake, or on main too, does not fail a landing (ov-1285, ov-1807)
 
-The local lane gate and the landing gate run the Rust suite through `scripts/gate-flaky.py`, with nextest's
-`gate` profile. CI on main is unchanged: profile `ci`, no reruns, so a real flake still shows there.
+The local lane gate and the landing gate run the Rust suite (nextest's `gate` profile) and the vitest suites of
+`services/relay` and `services/web` (`npm test`) through `scripts/gate-flaky.py`. CI on main is unchanged:
+profile `ci`, no reruns, so a real flake still shows there.
 
-- After the main run, each test that failed or timed out is rerun once, serially, with nothing else running
-  (`--test-threads 1`, a filter naming that one test). The gate passes if every rerun passes. A test that
-  fails its rerun fails the gate exactly as before.
-- Each test that needed a rerun is printed as `FLAKY: <binary> <test>: first 1.2s (failed), rerun 1.0s (passed)`.
-  The line lands in the step log, in the lane-gate summary (a `### FLAKY tests` section), in the v2 gate
-  evidence (the receipt's `flaky` list and the sealed `summary.txt`), and in `flaky-log.tsv` in the
-  gate's own log directory (`GATE_FLAKY_LOG`). The orchestrator files one ticket per line from the summary's
-  FLAKY lines or that file. Nothing in the gated tree is written: a gate that changes a tracked file fails
-  (`tracked files unchanged` row, naming the file) (ov-1295).
+The owner's rule (Dec 11): a landing fails only on a test the change caused, decided mechanically, not by
+judgement. On Dec 11 ov-1776 lost two landings and ov-1770 one to load flakes (yielding, rows_phone,
+coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's whole run
+(`scripts/gate_verdict.py`):
+
+| Failing tests | Each rerun alone, sequentially, 3 times on the candidate | Verdict | Gate |
+| --- | --- | --- | --- |
+| more than 5 | not rerun | `not rerun` | fails, as before |
+| up to 5 | all 3 pass | `flake` | passes it; files or bumps a `Flaky test: ...` card |
+| up to 5 | all 3 fail, then run on the landing base: fails there too | `fails on base` | passes it; files or bumps a `Red main: ...` card |
+| up to 5 | all 3 fail, then passes on the base, is not there, or cannot run there | `caused by change` | fails, naming the test |
+| up to 5 | some pass, some fail | `mixed` | fails, as before |
+
+- A rerun names its one test (nextest: a filter and `--test-threads 1`; vitest: `vitest run <config> <file> -t
+  <name>`). The base run is from a detached worktree of the base (`GATE_BASE`, the gate's resolved base) under
+  `FARCOOLER_BUILD_DIR`, built apart from the candidate's target (Rust) or after `npm ci` there (vitest), and
+  removed after. No load or soak run: only the failing tests run, one after another.
+- A run that failed without naming every failure is never forgiven: a build error, a crash, a vitest file that
+  did not load, an unhandled error, or any failure outside the suite's tests. For vitest each service's
+  `scripts/run-tests.mjs` hands the gate every run's exit code, JSON report and run facts through
+  `GATE_VITEST_DIR` (`scripts/gate-vitest-record.mjs`); both runs of each service always run.
+- Each failing test is printed as one line with its verdict and the reruns behind it:
+  `VERDICT: flake: rust <binary> <test>: first 1.2s (failed); reruns passed 1.0s, passed 0.9s, passed 1.1s`
+  (and `; base <sha> passed` after a base run). The lane-gate summary lists them under `### Failing tests and
+  their verdicts`, the Result cell counts them, and the v2 gate evidence keeps them (the receipt's `verdicts`).
+- A flake is also printed as `FLAKY: rust <binary> <test>: first 1.2s (failed), rerun 1.0s (passed 3 of 3)`,
+  which lands in the `### FLAKY tests` section, the receipt's `flaky` list and `flaky-log.tsv` in the gate's own
+  log directory (`GATE_FLAKY_LOG`). Nothing in the gated tree is written: a gate that changes a tracked file
+  fails (`tracked files unchanged` row, naming the file) (ov-1295).
+- Cards are filed through `farcooler-canary task` only by the landing gate (`GATE_CARDS=1`, set for the suites'
+  own steps, never a self-test's), naming the test, the candidate and the step's log. A card of the same title
+  that is not done or cancelled gets a note instead. A card that cannot be filed never fails the gate.
 - A FLAKY line never fails a step, but a wrapper outside this one can. `scripts/test-leak-check.py` fails a
-  run that left files in its private `TMPDIR`, even when every test passed in the end. It then prints
+  run that left files in its private `TMPDIR`, even when every test passed in the end, except what a test the
+  gate passed (a flake, or one that fails on base too) left in its own folder during the main run (ov-1779,
+  ov-1807); a rerun's own leftovers still fail. It then prints
   `test-leak-check: FAILED on leftovers alone` after the FLAKY lines, and the step's Result column in the
   gate summary says `failed by test-leak-check alone`. Fix the leftover. A test that fails may be the one
   that leaves it, but the check doesn't say which test made a file (ov-1517).
@@ -34,5 +60,8 @@ All in `farcooler-daemon`, `workflow_runtime`, each failing one landing and pass
 Normal durations are from passing runs in the group-2895 gate outputs; the first test has no passing line
 there, so its normal time is the ticket's "about a second".
 
-Tests: `python3 scripts/gate-flaky.py --self-test` (a fixture that fails once then passes, and one that
-fails twice), and the same two cases through a real gate step in `scripts/lane-gate.py --self-test`.
+Tests: `python3 scripts/gate-flaky.py --self-test` feeds recorded failures from `scripts/fixtures/gate-verdicts/`
+(Dec 10's yielding flake, a relay `directory.test.ts` timeout, a real failure that passes on the base, six at
+once, a run with an unhandled error) through fake `cargo`, `vitest`, `npm` and board CLI, and checks each
+verdict, the reruns, the base run and the cards. The flake and a failure with no base go through a real gate
+step in `scripts/lane-gate.py --self-test`.
