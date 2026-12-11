@@ -31,6 +31,7 @@ DERIVED_ENV = {
     "CI", "RUNNER_TEMP", "RUNNER_OS", "GITHUB_SHA", "GITHUB_WORKSPACE",
     "FC_LEAK_SHARED", "FC_LEAK_STRICT",
     "CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG",
+    "GATE_BASE",  # the base scripts/gate-flaky.py runs a test that failed every rerun on (ov-1807)
 }
 JOB_TOOLS = {
     "wire": ["python3"], "doc-comments": ["python3"],
@@ -206,6 +207,7 @@ def scope_for(lane, repo, base, inputs_path, strict_leaks=False):
         env = {k: v for k, v in env.items() if k in PUBLIC_ENV | DERIVED_ENV}
         if job == "rust":
             env.update(lane.hl.lean_cargo_env(repo))  # no target trimming or mutation
+        env["GATE_BASE"] = base_sha
         environments[job] = env
     implementations = {}
     for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "heavy_lock.py", "machine_limits.py"):
@@ -236,7 +238,7 @@ def summary_text(data):
             rows.append(json.dumps({"job": job, **receipt}, sort_keys=True))
     for job in data["selected"]:
         for receipt in data["jobs"][job]:
-            for line in receipt.get("flaky", []):
+            for line in receipt.get("flaky", []) + receipt.get("verdicts", []):
                 rows.append(f"{job} step {receipt['index']} {line}")
     rows.append("error: " + str(data["error"]))
     rows.append("invalidated: " + str(data["invalidated"]))
@@ -305,10 +307,12 @@ def validate_chain(directory, sha, scope, seen=None, budget=None):
             if step["skip"]:
                 require(receipt == {"index": i, "skip": step["skip"]}, "skip cannot claim execution")
                 continue
-            require(set(receipt) - {"flaky"} == {"index", "command", "cwd", "env", "exit", "log_sha256", "updates", "paths", "error"},
+            require(set(receipt) - {"flaky", "verdicts"} == {"index", "command", "cwd", "env", "exit", "log_sha256", "updates", "paths", "error"},
                     "incomplete execution receipt")
             require("flaky" not in receipt or (isinstance(receipt["flaky"], list) and receipt["flaky"] and
                     all(isinstance(v, str) and v.startswith("FLAKY: ") for v in receipt["flaky"])), "invalid flaky list")
+            require("verdicts" not in receipt or (isinstance(receipt["verdicts"], list) and receipt["verdicts"] and
+                    all(isinstance(v, str) and v.startswith("VERDICT: ") for v in receipt["verdicts"])), "invalid verdict list")
             require(receipt["command"] == step["run"] and receipt["cwd"] == step["cwd"] and
                     receipt["env"] == {**env, **step["env"]}, "command/cwd/environment mismatch")
             require(receipt["exit"] is None or type(receipt["exit"]) is int, "exit must be numeric or unknown")
@@ -379,9 +383,14 @@ def execute_step(step, index, env, repo, tmp, log):
             receipt["log_sha256"] = file_digest(log)
             # Tests scripts/gate-flaky.py had to rerun (ov-1285). Only a passing rerun prints this exact prefix,
             # and it is recorded beside the exit code so the sealed summary carries it. Older evidence has no key.
-            flaky = [l for l in log.read_text(errors="replace").splitlines() if l.startswith("FLAKY: ")]
+            lines = log.read_text(errors="replace").splitlines()
+            flaky = [l for l in lines if l.startswith("FLAKY: ")]
             if flaky:
                 receipt["flaky"] = flaky
+            # Each failing test's verdict and the reruns behind it (ov-1807, scripts/gate_verdict.py).
+            verdicts = [l for l in lines if l.startswith("VERDICT: ")]
+            if verdicts:
+                receipt["verdicts"] = verdicts
     try:
         lines = gh_env.read_text().splitlines()
         require(all("=" in line for line in lines), "unsupported GITHUB_ENV syntax")

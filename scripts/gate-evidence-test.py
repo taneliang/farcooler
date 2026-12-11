@@ -45,7 +45,7 @@ class EvidenceTest(unittest.TestCase):
                     '      - run: python3 scripts/ci-test-bundle.py pack --from "$RUNNER_TEMP/proof" --out bundle\n')
         jobs.append("  rust-tests:\n    steps:\n      - run: python3 scripts/ci-test-bundle.py fetch --name rust-tests --into .\n"
                     "      - name: Full Rust workspace shard\n        run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --binaries-metadata " + evidence.load_lane().SHARD_REUSE + " --partition hash:${{ matrix.shard }}/4\n")
-        jobs[0] = "  wire:\n    steps:\n      - run: mkdir -p .fixture; printf 'wire\\n' >> .fixture/wire-count\n      - run: printf 'raw wire output\\nFLAKY: pkg::bin a_test: first 1.2s (failed), rerun 1.0s (passed)\\n'\n"
+        jobs[0] = "  wire:\n    steps:\n      - run: mkdir -p .fixture; printf 'wire\\n' >> .fixture/wire-count\n      - run: printf 'raw wire output\\nFLAKY: pkg::bin a_test: first 1.2s (failed), rerun 1.0s (passed)\\nVERDICT: flake: rust pkg::bin a_test: first 1.2s (failed); reruns passed 1.0s, passed 1.0s, passed 1.0s\\n'\n"
         (self.repo / ".github/workflows/ci.yml").write_text("jobs:\n" + "".join(jobs))
         # The producer is deliberately stateful, like a transient first-attempt
         # failure. Its state is an ignored fixture output, never reused as a pass.
@@ -149,6 +149,9 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(data["jobs"]["wire"][1]["flaky"], [line])
         self.assertNotIn("flaky", data["jobs"]["wire"][0])
         self.assertIn(f"wire step 1 {line}\n", (directory / "summary.txt").read_text())
+        verdict = "VERDICT: flake: rust pkg::bin a_test: first 1.2s (failed); reruns passed 1.0s, passed 1.0s, passed 1.0s"
+        self.assertEqual(data["jobs"]["wire"][1]["verdicts"], [verdict])
+        self.assertIn(f"wire step 1 {verdict}\n", (directory / "summary.txt").read_text())
         # The key is optional, so evidence sealed before this existed still validates, but when present it must
         # be a non-empty list of FLAKY lines.
         data["jobs"]["wire"][1]["flaky"] = ["not a flaky line"]
