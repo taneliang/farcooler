@@ -960,6 +960,9 @@ async function everyRunner(page) {
   await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 1, null, { timeout: 30_000 })
   const left = (await rows())[0]
   if (left.runner !== 'studio') failures.push(`after answering build-box's ask the list holds ${JSON.stringify(left)}`)
+  // The row goes as the answer is sent, not when the runner has it, so wait
+  // for build-box's write before reading what each runner was answered.
+  for (const end = Date.now() + 30_000; !second.answers().length && Date.now() < end;) await page.waitForTimeout(100)
   if (JSON.stringify(second.answers()) !== JSON.stringify(['ask-build-box allow'])) failures.push(`build-box was answered ${JSON.stringify(second.answers())}`)
   if (runner.answers().length) failures.push(`studio was answered ${JSON.stringify(runner.answers())} for build-box's ask`)
   else console.log('csp-check: an answer reached build-box and not studio')
