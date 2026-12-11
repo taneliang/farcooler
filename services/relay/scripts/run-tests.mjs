@@ -125,17 +125,43 @@ export function namePattern(name) {
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
+// `report` with each failed test's error messages (run-facts-reporter.mjs's `messages`) put in
+// front of its failureMessages. Those are the errors' stacks, and under vitest-pool-workers a
+// timeout's stack is 'Error: STACK_TRACE_ERROR' and frames, its 'Test timed out' only in its
+// message: without this no real timeout was ever rerun.
+export function withMessages(report, facts) {
+  const byFile = facts?.messages
+  if (!report || !byFile) return report
+  for (const file of report.testResults ?? []) {
+    for (const t of file.assertionResults ?? []) {
+      const extra = byFile[file.name]?.[t.fullName]
+      if (t.status === 'failed' && extra?.length) t.failureMessages = [...extra, ...(t.failureMessages ?? [])]
+    }
+  }
+  return report
+}
+
 function vitest(args) {
   const dir = mkdtempSync(join(tmpdir(), 'relay-vitest-'))
   const out = join(dir, 'report.json')
   try {
     const bin = fileURLToPath(new URL('../node_modules/.bin/vitest', import.meta.url))
-    const r = spawnSync(bin, ['run', ...args, '--reporter=default', '--reporter=json', `--outputFile.json=${out}`], { stdio: 'inherit', cwd: ROOT })
-    let report = null
-    try {
-      report = JSON.parse(readFileSync(out, 'utf8'))
-    } catch {}
-    return { code: r.status ?? 1, report }
+    const factsOut = `${out}.facts.json`
+    const reporter = fileURLToPath(new URL('./run-facts-reporter.mjs', import.meta.url))
+    const r = spawnSync(bin, ['run', ...args, '--reporter=default', '--reporter=json', `--reporter=${reporter}`, `--outputFile.json=${out}`], {
+      stdio: 'inherit',
+      cwd: ROOT,
+    })
+    const read = (f) => {
+      try {
+        return JSON.parse(readFileSync(f, 'utf8'))
+      } catch {
+        return null
+      }
+    }
+    const report = read(out)
+    const facts = read(factsOut)
+    return { code: r.status ?? 1, report: withMessages(report, facts), facts }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -174,15 +200,43 @@ export function rerunAlone(args, tests, run = vitest, say = console.log, log = p
   return still.length === 0
 }
 
+// Why a failed run's report cannot be trusted to name all that went wrong in it, or null
+// when it can: the run had no unhandled error, was not interrupted, and every file it was
+// asked to run finished and is in the report. `facts` is what run-facts-reporter.mjs wrote.
+//
+// The JSON report alone is not enough (ov-1786 review): it leaves out unhandled errors and
+// files that never ran. On Dec 10 workerd died ('Error running worker: Network connection
+// lost', unhandled) after one file and 26 never ran; one timeout in that one file, rerun
+// alone and passing, would otherwise have passed the whole run.
+export function untrusted(report, facts) {
+  if (!report) return 'vitest wrote no JSON report'
+  if (!facts) return 'vitest did not say which files it was asked to run'
+  if (facts.unhandled?.length) return `${facts.unhandled.length} unhandled error(s): ${facts.unhandled[0].split('\n')[0]}`
+  if (facts.reason === 'interrupted') return 'the run was interrupted'
+  const finished = new Set(facts.finished ?? [])
+  const reported = new Set((report.testResults ?? []).map((f) => f.name))
+  const missing = (facts.specs ?? []).filter((f) => !finished.has(f) || !reported.has(f))
+  if (missing.length) return `${missing.length} of ${facts.specs.length} file(s) did not finish, first ${relative(ROOT, missing[0]) || missing[0]}`
+  if (!facts.specs?.length) return 'the run was asked to run no file'
+  return null
+}
+
 export function runWithRetry(args, run = vitest, say = console.log) {
   let r = run(args)
   if (r.code !== 0 && r.report && onlyDroppedConnection(r.report)) {
     console.error(`\nrelay tests: workerd dropped its connection ("Network connection lost") and that and timeouts were the only failures; rerunning vitest run ${args.join(' ')} once (ov-1772)\n`)
     r = run(args)
   }
-  if (r.code === 0 || !r.report) return r.code
-  const tests = rerunnable(r.report)
-  if (tests && rerunAlone(args, tests, run, say)) return 0
+  if (r.code === 0) return 0
+  const tests = r.report && rerunnable(r.report)
+  if (!tests) return r.code
+  // Only a run whose report explains its failure may be forgiven by reruns of what it names.
+  const why = untrusted(r.report, r.facts)
+  if (why) {
+    say(`\nrelay tests: not rerunning the ${tests.length} test(s) that timed out or lost workerd's connection alone, because ${why}; the run fails (ov-1786)\n`)
+    return r.code
+  }
+  if (rerunAlone(args, tests, run, say)) return 0
   return r.code
 }
 

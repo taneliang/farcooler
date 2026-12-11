@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { namePattern, onlyDroppedConnection, RERUN_LIMIT, rerunAlone, rerunnable, runWithRetry } from './run-tests.mjs'
+import { namePattern, onlyDroppedConnection, RERUN_LIMIT, rerunAlone, rerunnable, runWithRetry, untrusted, withMessages } from './run-tests.mjs'
 
 // Never write this check's made-up rows into a real gate's flaky log.
 delete process.env.GATE_FLAKY_LOG
@@ -37,13 +37,20 @@ assert.equal(onlyDroppedConnection({ testResults: [{ status: 'failed', message: 
 assert.equal(onlyDroppedConnection({}), false)
 
 // ov-1786: a test that times out, or loses its connection after the whole-run retry, is rerun once, alone.
+// A run whose facts (run-facts-reporter.mjs) say every file it reports was all it was asked
+// to run, finished, with no unhandled error: what a fake result gets unless it brings its own.
+const whole = (report) => {
+  const names = (report?.testResults ?? []).map((f) => f.name)
+  return { specs: names, finished: names, unhandled: [], reason: 'failed' }
+}
 function fake(results) {
   const calls = []
   return {
     calls,
     run(args) {
       calls.push(args)
-      return results.shift()
+      const r = results.shift()
+      return 'facts' in r ? r : { ...r, facts: whole(r.report) }
     },
   }
 }
@@ -148,5 +155,48 @@ const unpaired = named('failed', timeout, 'takes a name back when its runner is 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+{
+  // The review of ov-1786: a run the JSON report does not fully explain is never forgiven by
+  // reruns of what it names. The Dec 10 run where workerd died after one file (an unhandled
+  // error) and 26 files never ran, with one timeout in the file that did run:
+  const ran = relayFile([test('passed'), unpaired])
+  const others = Array.from({ length: 26 }, (_, i) => `${process.cwd()}/test/other-${i}.test.ts`)
+  const died = { specs: [ran.name, ...others], finished: [ran.name], unhandled: ['Error running worker: Network connection lost'], reason: 'failed' }
+  const said = []
+  const f = fake([{ code: 1, report: { testResults: [ran] }, facts: died }, alone('passed')])
+  assert.equal(runWithRetry([], f.run, (l) => said.push(l)), 1, 'workerd dying mid-run fails it, whatever the rerun does')
+  assert.equal(f.calls.length, 1, 'and nothing is rerun alone')
+  assert.ok(said.some((l) => /not rerunning .* because 1 unhandled error\(s\): Error running worker: Network connection lost/.test(l)))
+  // Each half on its own is enough to refuse.
+  const report = { testResults: [ran] }
+  assert.match(untrusted(report, { ...died, specs: [ran.name] }), /^1 unhandled error/)
+  assert.match(untrusted(report, { ...died, unhandled: [] }), /^26 of 27 file\(s\) did not finish, first test\/other-0\.test\.ts$/)
+  // A file vitest says finished but the JSON report left out is missing too.
+  assert.match(untrusted(report, { ...died, unhandled: [], finished: [ran.name, ...others] }), /^26 of 27/)
+  assert.equal(untrusted(report, null), 'vitest did not say which files it was asked to run', 'no facts, no forgiveness')
+  assert.equal(untrusted(null, whole(report)), 'vitest wrote no JSON report')
+  assert.equal(untrusted(report, { ...whole(report), reason: 'interrupted' }), 'the run was interrupted')
+  assert.equal(untrusted(report, whole(report)), null, 'a whole run is trusted')
+  // After ov-1772's whole-run retry, it is the retry's facts that count.
+  const g = fake([
+    { code: 1, report: { testResults: [relayFile([test('failed', lost)])] } },
+    { code: 1, report: { testResults: [ran] }, facts: { ...died, unhandled: [] } },
+  ])
+  assert.equal(runWithRetry([], g.run, () => {}), 1, 'a retry that ran fewer files than asked fails')
+  assert.equal(g.calls.length, 2)
+  // A nonzero exit with no failure in the report is not explained by it, and fails.
+  const h = fake([{ code: 1, report: { testResults: [relayFile([test('passed')])] } }])
+  assert.equal(runWithRetry([], h.run, () => {}), 1)
+}
+{
+  // Under vitest-pool-workers a real timeout's failureMessages is its stack, which says
+  // STACK_TRACE_ERROR and not 'timed out' (seen on a real run): only the facts' message does.
+  const real = { ...named('failed', 'Error: STACK_TRACE_ERROR\n    at task (chunk-hooks.js:638:27)', 'takes a name back when its runner is unpaired on purpose') }
+  const report = { testResults: [relayFile([real])] }
+  assert.equal(rerunnable(report), null, 'the stack alone is not known to be a timeout')
+  const facts = { ...whole(report), messages: { [report.testResults[0].name]: { [real.fullName]: ['Test timed out in 30000ms.'] } } }
+  assert.deepEqual(rerunnable(withMessages(report, facts)).map((t) => t.kind), ['timed out'])
+  assert.equal(withMessages(null, facts), null)
 }
 console.log('run-tests-check: ok')
