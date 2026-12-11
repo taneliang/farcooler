@@ -1117,6 +1117,7 @@ def gate(args):
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
     landing_policy.workflow_checks(plans, files, Step)
     landing_policy.select_self_tests(plans["wire"], inputs)  # ov-1721
+    landing_policy.select_quarantine_test(plans["rust"], inputs)  # ov-1793
 
     quick = {}
     if args.landing:

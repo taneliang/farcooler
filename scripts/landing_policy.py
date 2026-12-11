@@ -274,8 +274,13 @@ _LANE_READS = _GATE_TEST_READS + (
     "scripts/landing-policy-test.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
     "scripts/process_guard_test.py", "scripts/tmux-leak-check.py", "scripts/test-leak-check.py",
     "scripts/web-gate-inputs.py", "scripts/gate-test-fixture.py", "scripts/gate-test-fixture-test.py",
-    "scripts/lane-gate-lifetime-test.py", ".github/", "services/web/test/browser/", "crates/protocol/build.rs",
-)
+    "scripts/lane-gate-lifetime-test.py", ".github/actionlint.yaml", "services/web/test/browser/", "crates/protocol/build.rs",
+) + tuple(f".github/workflows/{name}.yml" for name in (
+    # Every workflow the lane tests read or reach through, not all of .github/ (ov-1793):
+    # the web, site, relay and price workflows are leaves none of them open (NO_SELF_TEST_READS).
+    "canary-baseline", "canary", "ci-runner-retry-recover", "ci-runner-retry", "ci", "doc-comments",
+    "linux-binaries", "macos-rust-soak-round", "macos-rust-soak", "macos", "nightly", "ov1186-cache",
+    "promote", "release"))
 SELF_TESTS = {  # ci.yml's wire command -> what it reads
     "HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test": _LANE_READS,
     "python3 scripts/gate-test-fixture-test.py": _LANE_READS,
@@ -307,6 +312,9 @@ NO_SELF_TEST_READS = (
     "scripts/macos-rust-soak-test.py", "scripts/macos-rust-soak.py", "scripts/migration-lint.py",
     "scripts/openai-prices.py", "scripts/plan-layer-lint.py", "scripts/site-proof-fixtures/",
     "scripts/site-proof.py", "scripts/web-link-soak-test.py", "scripts/web-link-soak.py",
+    ".github/workflows/web.yml", ".github/workflows/site.yml", ".github/workflows/relay.yml",
+    ".github/workflows/claude-prices.yml", ".github/workflows/openai-prices.yml",
+    ".github/workflows/site-analytics.yml",
 )
 # Outside scripts/, only these can change without running a self-test that does
 # not list them: documentation and product source. Everything else runs them all.
@@ -338,6 +346,42 @@ def self_tests_for(changes):
                   or ("/" not in path and path.endswith(".md"))):
             return everything
     return chosen
+
+
+# scripts/quarantine-test.py runs in ci.yml's rust job, not wire, so it has its own list (ov-1793):
+# the lane gate skips it when none of these changed. CI keeps running it on every push.
+QUARANTINE_TEST = "python3 scripts/quarantine-test.py"
+QUARANTINE_TEST_READS = (
+    "scripts/quarantine-test.py", "scripts/quarantine.py", ".config/quarantine.txt",
+    ".github/workflows/",  # it asserts no workflow sets the scope variable
+    "crates/tmux/",  # it reads the real tree and expects a farcooler-tmux test in it
+)
+
+
+def quarantine_test_runs(changes):
+    """Whether scripts/quarantine-test.py can be affected; True when unsure."""
+    if not changes:
+        return True
+    known = {name for reads in (*SELF_TESTS.values(), NO_SELF_TEST_READS) for name in reads}
+    for status, path in changes:
+        if (status.startswith(("A", "D")) and path.startswith(("scripts/", ".github/"))) \
+                or path.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock"):
+            return True
+        if _listed(path, QUARANTINE_TEST_READS):
+            return True
+        if not (_listed(path, tuple(known)) or _listed(path, _PRODUCT)
+                or ("/" not in path and path.endswith(".md"))):
+            return True
+    return False
+
+
+def select_quarantine_test(steps, changes):
+    """Mark the local Rust plan's quarantine self-test when nothing it reads changed."""
+    if quarantine_test_runs(changes):
+        return
+    for step in steps:
+        if not step.skip and step.run.strip() == QUARANTINE_TEST:
+            step.skip = "self-test: nothing it reads changed (scripts/landing_policy.py QUARANTINE_TEST_READS)"
 
 
 def self_test_id(command):

@@ -18,9 +18,10 @@
 # and check the certificate
 # (`curl -v https://app.canary.farcooler.com/ 2>&1 | grep 'subject:'`).
 #
-# A push deploys only after this workflow's own gates pass (typecheck, npm
-# test, cargo test, size gate) on the pushed commit, so a red client never
-# ships. Runs queue per channel, and GitHub keeps only the newest waiting one,
+# A push deploys after this workflow's size gate passes on the bundle it builds.
+# The typecheck, npm test, cargo test and size-gate self-test are ci.yml's, run
+# on the same commit, and are not repeated here (ov-1793); a red ci.yml run
+# does not stop a canary deploy. Runs queue per channel, and GitHub keeps only the newest waiting one,
 # so a burst of landings deploys the latest commit.
 #
 # Authenticates wrangler as site.yml does: the CLOUDFLARE_API_TOKEN and
@@ -84,12 +85,9 @@ jobs:
           echo "WASM_BINDGEN=$PWD/wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl/wasm-bindgen" >> "$GITHUB_ENV"
           echo "WASM_OPT=$PWD/binaryen-$BINARYEN_VERSION/bin/wasm-opt" >> "$GITHUB_ENV"
       - run: npm ci
-      - run: npx tsc --noEmit -p tsconfig.json
-      - run: npx tsc --noEmit -p tsconfig.client.json
-      # Before the deploy, so a red suite or an oversized build never ships.
-      - run: npm test
-      - run: cargo test --locked --manifest-path ../../crates/web/Cargo.toml
-      - run: node scripts/size-gate.mjs --self-test
+      # No typecheck, npm test, cargo test or size-gate self-test here: ci.yml's
+      # web-tests job ran them on this same commit (ov-1793). The size gate on the
+      # built bundle below stays, because it measures what this job ships.
       - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm"
       - run: WEB_WASM_DIR="$RUNNER_TEMP/wasm" ./build.sh --channel canary --build "$GITHUB_SHA"
       - run: node scripts/size-gate.mjs dist
