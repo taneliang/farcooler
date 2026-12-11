@@ -416,7 +416,10 @@ async fn a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause() {
     guard.manual(false);
     drop(gate);
     let (held, holding) = guard.held();
-    assert!(!holding && held >= Duration::from_millis(300) && held < Duration::from_millis(550), "{held:?}");
+    // The hand pause's 300 ms must not be counted: only the moments since the pause began may add to the gate's time,
+    // so anything under that 300 ms is a pass however slow a loaded machine made those calls (a fixed 550 ms ceiling
+    // on the whole sum failed at 637 ms under load).
+    assert!(!holding && held >= by_gate && held - by_gate < Duration::from_millis(250), "{held:?} after {by_gate:?}");
     assert_eq!(guard.held_clock().held(), held, "the clock's handle reads the same");
     end(child);
 }
