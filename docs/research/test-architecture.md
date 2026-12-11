@@ -5,8 +5,8 @@ option, and the follow-up tickets at the end do the work.
 
 **Short version.** The test count isn't what makes the gate slow or flaky;
 one style of test is. `farcooler-daemon` holds 4,370 of the ~8,000 Rust
-tests but 88% of the Rust test time. 57 of the 70 tests the gate had
-to rerun in the last 14 days are daemon tests. All but one of the 70 start
+tests but 88% of the Rust test time. 60 of the 74 tests the gate had
+to rerun in the last 14 days are daemon tests. All but one of the 74 start
 real tmux, git, child processes, sockets or a `farcoolerd`, or wait on the
 wall clock.
 
@@ -29,8 +29,10 @@ module.
   and 287 complete gate runs (a run counts as complete when it has Rust
   timings). Each directory has `<job>-timings.jsonl` (one row per step) and
   the nextest output (`rust-*.log`), with each test's time.
-- Flakes: every `flaky-log.tsv` in those directories, plus the history of
-  `.config/quarantine.txt`.
+- Flakes: every `flaky-log.tsv` in the directories changed Nov 26 to Dec 10
+  (Pacific), plus the history of `.config/quarantine.txt`. This tally
+  takes in 18 directories, 10 of them complete runs, that finished late on
+  Dec 10 after the timings were read, so it counts 297 runs, not 287.
 - Patterns: reading the test code on this branch (`fdd9c29f2`).
 - No suite was run for this report.
 
@@ -211,8 +213,9 @@ Nov 29 (`21ba36ca1`):
 
 It is empty today.
 
-**Gate retries.** `scripts/gate-flaky.py` reran a failed test 303 times.
-That was 70 distinct tests, in 71 of the 287 runs (one run in four).
+**Gate retries.** `scripts/gate-flaky.py` reran a failed test 309 times.
+That was 74 distinct tests, in 74 of the 297 complete runs (one run in
+four): 23 rerun three times or more, 8 twice and 43 once.
 By test, with the number of reruns and the dates of the first and last
 (UTC, as the log writes them):
 
@@ -223,7 +226,7 @@ By test, with the number of reruns and the dates of the first and last
 - **15×** (12-07..12-10) client `session::workflow::tests::socket::workflow_session_socket_effectful_approval_retry_does_not_reexecute`
 - **15×** (12-07..12-10) client `against_a_real_daemon` `a_permission_denied_from_the_mac_says_so_to_the_model`
 - **13×** (12-07..12-10) client `against_a_real_daemon` `a_permission_answered_from_a_phone_reaches_the_held_hook`
-- **12×** (12-08..12-11) daemon `workflow_service_over_socket` `workflow_service_admitted_ci_recovers_original_bundle_after_reconfiguration`
+- **13×** (11-27..12-11) daemon `workflow_service_over_socket` `workflow_service_admitted_ci_recovers_original_bundle_after_reconfiguration`
 - **12×** (12-07..12-11) client `against_a_real_daemon` `a_held_ask_reaches_needs_you_as_the_shared_fixture_spells_it`
 - **12×** (12-07..12-10) client `against_a_real_daemon` `a_permission_answered_at_the_keyboard_releases_the_held_hook_and_the_phone`
 - **12×** (12-08..12-11) daemon `coding_native::unread_tests::a_native_builder_pauses_and_finishes_during_a_gate_without_probe_injection`
@@ -240,7 +243,7 @@ By test, with the number of reruns and the dates of the first and last
 - **3×** (12-08..12-11) daemon `task_ops::tests::a_long_board_lists_within_the_frame_cap`
 - **3×** (12-08..12-10) daemon `yielding::tests::a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause`
 
-Seven tests were rerun twice:
+Eight tests were rerun twice:
 
 - the two cli `plan_large_board` tests
 - daemon `rpc_task_summaries::tests::a_large_boards_first_read_is_small_and_done_is_paged`
@@ -249,20 +252,15 @@ Seven tests were rerun twice:
 - daemon `deliver_tests::workflow_notice_tests::workflow_notice_native_unproved_group_cleanup_keeps_original_unknown`
 - daemon `coding_native::tests::workflow_native_steering_continues_the_same_codex_and_claude_session_before_settlement`
 - daemon `coding_native::unread_tests::four_native_builders_keep_their_panes_through_a_landing`
+- daemon `script_hooks_tests::script_hooks_restart_mid_call_recovers_receipt_or_spends_one_retry`
+  (twice on 11-27)
 
-40 tests were rerun once. 39 are daemon tests:
-
-- 24 in `workflow_runtime`, mostly `coding_native::*` and
-  `build_cleanup_tests`
-- 5 in `watch::answer_wake`
-- 8 in integration binaries: `a_large_sync_keeps_the_remote_link` (3),
-  `workflow_service_over_socket` (2), `a_runner_moves_to_a_new_machine`,
-  `agent_rows_over_every_transport`
-- one each in `effect_runner`, `git_lfs` and `stream_end`
-
-The other one is the client's `against_a_real_daemon`
-`fleet_news_reaches_a_subscriber_in_a_round_trip_not_a_poll_interval`.
-The full list is in the flaky logs.
+43 tests were rerun once: 41 daemon tests (25 in `workflow_runtime`,
+mostly `coding_native`, `build_cleanup_tests` and `script_hooks_tests`;
+5 in `watch`; 7 in integration binaries; one or two each in
+`effect_runner`, `git_lfs` and `stream_end`), one client
+`against_a_real_daemon` test and one `farcooler-tmux` test. They are listed by binary and full path in
+the [appendix](#appendix-tests-rerun-once).
 
 Every rerun passed alone, usually in a fraction of its first run's time.
 The rerun of `a_runner_offers_rows_with_no_setting` took 0.3 s against a
@@ -325,7 +323,7 @@ Outside the daemon, about 45 tests start a real `farcoolerd` through
 - `cli/tests/a_remote_runner_is_reached_over_plain_ssh.rs`, which also
   needs a real sshd
 
-Those real-daemon files produced 8 of the 70 flaky tests, three of them
+Those real-daemon files produced 8 of the 74 flaky tests, three of them
 in the top seven.
 
 `client/src/session/workflow/tests/socket.rs` builds the daemon's
@@ -559,7 +557,7 @@ Estimates:
   caught between vfork and exec) and ov-1540 (a slow process read on a
   busy runner). Bugs like these live in the seam the fake replaces, so
   each needs a named contract test.
-- **Flakes:** the 70 tests rerun in the last 14 days are almost all in
+- **Flakes:** the 74 tests rerun in the last 14 days are almost all in
   the modules this option rewrites. Expect reruns to go from one run in
   four to rare.
 
@@ -717,3 +715,77 @@ Tickets 2 and 3 can land in parallel with ticket 1. Tickets 5 to 8 need
 ticket 4. Ticket 9 needs only the in-process `Service`, which already
 exists, so it can go any time. Ticket 12 is last, because it should know
 which journeys the Rust walks still cover.
+
+---
+
+## Appendix: tests rerun once
+
+The 43 tests `scripts/gate-flaky.py` reran exactly once, Nov 26 to Dec
+10, from the same `flaky-log.tsv` files as section 2.4. Each line has the
+rerun's date (UTC, as the log writes it) and the full test path. The
+binary is the crate's unit tests, or `crate::file` for an integration
+test binary.
+
+**`farcooler-client::against_a_real_daemon`**
+
+- 12-09 `fleet_news_reaches_a_subscriber_in_a_round_trip_not_a_poll_interval`
+
+**`farcooler-daemon`**
+
+- 12-10 `effect_runner::tests::a_gate_holding_a_build_past_its_limit_does_not_time_it_out`
+- 12-11 `effect_runner::tests::workflow_runtime_process_timeout_and_cancel_kill_owned_group`
+- 12-10 `git_lfs::tests::a_hydration_that_runs_out_still_leaves_a_worktree`
+- 12-10 `stream_end::tests::a_stream_waiting_on_a_dead_pane_ends_when_its_client_hangs_up`
+- 12-10 `watch::answer_wake::tests::compose_held_tests::compose_pending_tests::compose_parked_tests::a_dialog_up_at_the_turns_end_gets_no_enter_until_it_goes`
+- 12-10 `watch::answer_wake::tests::compose_held_tests::compose_pending_tests::compose_parked_tests::a_message_parked_past_its_limit_is_given_up`
+- 12-10 `watch::answer_wake::tests::compose_held_tests::compose_pending_tests::compose_parked_tests::a_message_parked_past_its_limit_is_taken_back_out`
+- 12-11 `watch::answer_wake::tests::deliver_tests::workflow_notice_tests::workflow_notice_native_owned_descendant_normal_cancel_timeout_and_drop::drop`
+- 12-10 `watch::plan_layer::landing_changed_tests::an_announce_on_a_board_of_hundreds_of_failed_groups_costs_the_caller_nothing`
+- 12-10 `workflow_runtime::admission_tests::workflow_held_queue_orchestrator_proof_changes_refuse_without_writes`
+- 12-10 `workflow_runtime::build_cleanup_tests::build_cleanup_admits_a_new_start_while_the_open_file_check_is_slow`
+- 12-10 `workflow_runtime::build_cleanup_tests::build_cleanup_group_build_to_review_releases_output_and_records_result_once`
+- 12-10 `workflow_runtime::build_cleanup_tests::build_cleanup_partial_folder_failure_reports_unknown_bytes`
+- 12-10 `workflow_runtime::build_cleanup_tests::build_cleanup_scheduled_retry_while_another_effect_runs`
+- 12-10 `workflow_runtime::build_cleanup_tests::build_cleanup_second_run_cannot_claim_between_ownership_check_and_delete`
+- 12-10 `workflow_runtime::coding_landing::security_tests::workflow_coding_security_fifo_receipts_are_bounded_and_never_replayed`
+- 12-09 `workflow_runtime::coding_native::delivery_tests::accepted_native_claude_delivers_message_and_acceptance_before_turn_ends`
+- 12-10 `workflow_runtime::coding_native::recovery_tests::a_completed_builder_releases_its_slot_after_the_detached_grace`
+- 12-10 `workflow_runtime::coding_native::recovery_tests::ov_1475_resolve_can_release_a_build_waiting_for_leftovers`
+- 12-10 `workflow_runtime::coding_native::recovery_tests::ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive`
+- 12-10 `workflow_runtime::coding_native::tests::ov_1515_an_agent_at_its_limit_fails_the_step_at_once_saying_until_when`
+- 12-09 `workflow_runtime::coding_native::tests::workflow_native_builds_overlap_each_on_its_own_hook_socket`
+- 12-10 `workflow_runtime::coding_native::tests::workflow_native_startup_model_refusal_fails_promptly_with_reason`
+- 12-08 `workflow_runtime::coding_native::tests::workflow_native_stop_reaps_a_paused_agent_without_cancelling_its_run`
+- 12-09 `workflow_runtime::coding_native::unread_tests::a_pane_the_runner_cannot_read_for_a_while_leaves_the_build_running_and_a_lost_one_fails_it_with_why`
+- 12-10 `workflow_runtime::coding_red_base_tests::a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it`
+- 11-27 `workflow_runtime::coding_settle::resolve_build_tests::ov1427_restart_reaps_a_native_owner_that_survived_the_runner`
+- 12-10 `workflow_runtime::coding_setup_rerun_tests::a_real_test_failure_in_the_previous_ci_is_not_rerun_after_the_successor_lands`
+- 12-10 `workflow_runtime::coding_verbs_tests::enospc_during_cherry_pick_retries_the_fold_without_split_or_rework`
+- 12-09 `workflow_runtime::owned_directories::tests::a_landing_gates_tmp_check_passes_while_two_rust_builders_compile`
+- 12-11 `workflow_runtime::process_logs::tests::workflow_get_with_a_long_history_carries_live_tails_only`
+- 11-27 `workflow_runtime::script_hooks_tests::script_hooks_changed_script_falls_back_and_retry_budget_remains_authoritative`
+- 11-27 `workflow_runtime::script_hooks_tests::script_hooks_timeout_and_no_receipt_retry_once_then_fall_back`
+- 11-27 `workflow_runtime::script_hooks_tests::spawn_failure_removes_checkout_and_worktree_registration`
+
+**`farcooler-daemon::a_large_sync_keeps_the_remote_link`**
+
+- 12-11 `a_large_first_sync_does_not_disconnect_the_control_session`
+- 12-11 `released_app_plan_loads_when_live_items_exceed_the_frame`
+- 12-11 `released_app_plan_loads_when_workflow_metadata_exceeds_the_frame`
+
+**`farcooler-daemon::a_runner_moves_to_a_new_machine`**
+
+- 12-11 `a_moved_runner_starts_reads_its_board_and_lands_a_ticket`
+
+**`farcooler-daemon::agent_rows_over_every_transport`**
+
+- 12-08 `rows_page_follow_and_survive_a_restart_on_every_transport`
+
+**`farcooler-daemon::workflow_service_over_socket`**
+
+- 12-11 `adopt::workflow_service_an_adopted_tree_with_only_our_hooks_files_lands_and_one_with_changes_fails_with_a_sentence`
+- 12-09 `workflow_service_ordinary_socket_config_pins_rework_restart_and_offline_completion`
+
+**`farcooler-tmux`**
+
+- 11-27 `pane_life::probe_tests::two_failed_probe_clients_leave_the_same_pane_alive_to_finish`
