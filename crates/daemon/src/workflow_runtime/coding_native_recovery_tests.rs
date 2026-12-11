@@ -573,6 +573,17 @@ impl Drop for ReleaseLeftover {
     fn drop(&mut self) { let _ = std::fs::write(&self.0, []); }
 }
 
+/// ov-1770: a step settled with what its agent left outside the group taken as the runner's own releases the hold,
+/// which used to wait on it for days. The hold goes, and leaves the leftover running: nothing signalled it.
+async fn released_leaving(socket: &std::path::Path, dir: &std::path::Path) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while socket.exists() { tokio::time::sleep(Duration::from_millis(25)).await; }
+    }).await.expect("the runner released the hold once the step settled");
+    let pid: i32 = std::fs::read_to_string(dir.join("leftover")).unwrap().trim().parse().unwrap();
+    // SAFETY: signal 0 only checks that the process exists.
+    assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the released leftover {pid} runs on");
+}
+
 #[tokio::test]
 async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() {
     let (dir, mut runtime, _fake) = tests::native("leftover-resolve").await;
@@ -620,11 +631,8 @@ async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() 
     assert!(hooks.iter().any(|hook| hook.payload["last_assistant_message"] == "Saved before quiescence."));
     let state = super::super::tests::finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
-    assert!(socket.exists(), "the hold still accounts for the detached process after settlement");
+    released_leaving(&socket, dir.path()).await;
     drop(release);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while socket.exists() { tokio::time::sleep(Duration::from_millis(25)).await; }
-    }).await.expect("the hold exits by itself after the detached process exits");
 }
 
 #[tokio::test]
@@ -658,13 +666,8 @@ async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
     sweep.unwrap();
     let state = super::super::tests::finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
-    let status = native_hold::status(&socket).await;
-    assert!(matches!(status, Some(native_hold::HoldStatus::Exited { group_empty: true, leftovers, .. })
-        if native_hold::leftover_reason(&leftovers).is_some()), "the hold still sees the detached process");
+    released_leaving(&socket, dir.path()).await;
     drop(release);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while socket.exists() { tokio::time::sleep(Duration::from_millis(25)).await; }
-    }).await.expect("the hold exits by itself after the detached process exits");
 }
 
 #[tokio::test]
@@ -699,19 +702,14 @@ async fn a_completed_builder_releases_its_slot_after_the_detached_grace() {
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
+    let socket = runtime.native_hold_socket(&admitted(&runtime).await);
     let started = tokio::time::Instant::now();
     let state = tokio::time::timeout(Duration::from_secs(25), super::super::tests::finish(&mut runtime, "w"))
         .await.expect("the detached command must not hold the ticket");
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
     assert!(started.elapsed() >= Duration::from_secs(8));
-    let socket = std::fs::read_dir(&runtime.root).unwrap().map(|entry| entry.unwrap().path())
-        .find(|path| path.file_name().unwrap().to_string_lossy().starts_with("h-")
-            && path.extension().is_some_and(|ext| ext == "sock"))
-        .expect("the hold still accounts for the detached command");
+    released_leaving(&socket, dir.path()).await;
     drop(release);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while socket.exists() { tokio::time::sleep(Duration::from_millis(25)).await; }
-    }).await.expect("the fixture's hold exited");
 }
 
 #[tokio::test]
