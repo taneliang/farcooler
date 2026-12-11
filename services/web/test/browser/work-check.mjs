@@ -73,6 +73,8 @@ async function test(name, run, { query = '', width = 1280, sharedWriter = false 
 
 /// Run a command from the frame's palette (⌘K), with focus out of the terminal.
 const palette = async (page, name) => {
+  // A key pressed before the frame is up is lost, and a loaded machine is slow to draw it (ov-1807).
+  await page.locator('.g-shell').waitFor({ state: 'attached' })
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
   await page.keyboard.press('Control+k')
   // The palette's own dialog: the command may open another.

@@ -124,6 +124,8 @@ export const shownTerminal = page => page.evaluate(() => {
 
 /// Run one of the palette's commands (⌘K) by its words, with focus out of any terminal or field.
 export async function runCommand(page, name) {
+  // A key pressed before the frame is up is lost, and a loaded machine is slow to draw it (ov-1807).
+  await page.locator('.g-shell').waitFor({ state: 'attached' })
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
   await page.keyboard.press(`${mod}+k`)
   // The palette's own dialog: the command may open another.
