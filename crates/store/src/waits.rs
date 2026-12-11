@@ -638,6 +638,10 @@ impl Store {
     /// blocked on, and its subagents.
     pub fn task_facts(&self, tasks: &[Task]) -> Result<Vec<TaskFacts>> {
         let conn = self.conn();
+        // One read transaction for every ticket's statements (ov-1770). Outside one, each of the three statements a
+        // ticket takes opened its own: a shared lock, a hot-journal check and an unlock, about half of a
+        // 1,900-ticket board's `task.list` in a profile. Read-only, so dropping it unended is a rollback of nothing.
+        let _read = if conn.is_autocommit() { Some(conn.unchecked_transaction().map_err(map_err)?) } else { None };
         let mut lines: HashMap<(Uuid, TaskLine), Vec<(Uuid, String)>> = HashMap::new();
         let mut blocked = conn
             .prepare(
