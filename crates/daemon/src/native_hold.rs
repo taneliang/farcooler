@@ -180,10 +180,19 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         unsafe { libc::signal(signal, on_hangup as *const () as libc::sighandler_t); }
     }
     // Linux: the hold waits for these in `wait_for`, so every thread blocks them from here on. Blocked, a SIGCHLD is
-    // queued although its action is to ignore it. The agent starts with nothing blocked (`spawn`).
+    // queued although its action is to ignore it. The agent starts with nothing blocked (`spawn`). Threads inherit
+    // the mask only from the thread that starts them, so this must be the only thread: one that already exists
+    // (a tokio worker, ov-1770) does not block them, takes a child's exit while the hold is busy, and drops it.
     #[cfg(target_os = "linux")]
-    // SAFETY: the set is valid; a null old mask is allowed.
-    unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &awaited(), std::ptr::null_mut()); }
+    {
+        if let Some(threads) = threads().filter(|&n| n != 1) {
+            eprintln!("{FLAG}: the hold must start as the process's only thread, not one of {threads}");
+            let _ = std::fs::remove_file(socket);
+            return 125;
+        }
+        // SAFETY: the set is valid; a null old mask is allowed.
+        unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &awaited(), std::ptr::null_mut()); }
+    }
     let Some(mut lineage) = Lineage::new() else {
         eprintln!("{FLAG}: cannot read this process's own identity");
         let _ = std::fs::remove_file(socket);
@@ -262,9 +271,18 @@ fn awaited() -> libc::sigset_t {
     }
 }
 
+/// How many threads this process has, from `/proc/self/status`, or `None` if it cannot be read.
+#[cfg(target_os = "linux")]
+fn threads() -> Option<usize> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status.lines().find_map(|line| line.strip_prefix("Threads:"))?.trim().parse().ok()
+}
+
 /// Wait up to `timeout`, or until something the hold must act on happens. An idle hold costs nothing between its
 /// looks (ov-1770): it used to wake every 20 ms. Linux: until a child exits (SIGCHLD), or tmux hangs the pane up.
-/// A signal sent while the hold was busy stays pending and ends the next wait at once, so none is missed.
+/// A signal sent while the hold was busy stays pending and ends the next wait at once, so none is missed: every
+/// thread blocks these (`serve` blocks them as the only thread, and the answering thread inherits that mask), so
+/// none can take one instead.
 #[cfg(target_os = "linux")]
 fn wait_for(timeout: Duration) {
     let set = awaited();

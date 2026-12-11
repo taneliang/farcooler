@@ -33,10 +33,19 @@ use farcooler_daemon::{
 use farcooler_protocol::v1::Scope;
 use farcooler_transport::{HandshakeConfig, UnixListenerServer};
 
-#[tokio::main]
-async fn main() {
-    // The native agent's hold (ov-1330) runs in a pane, before anything a daemon sets up: no log, no runtime root.
+fn main() {
+    // The native agent's hold (ov-1330) runs in a pane, before anything a daemon sets up: no log, no runtime root,
+    // and no runtime. It waits for SIGCHLD with every thread blocking it, so it must be the process's only thread
+    // when it blocks it: a tokio worker started first would take a child's exit and drop it (ov-1770).
     if let Some(code) = farcooler_daemon::native_hold::from_args() { std::process::exit(code); }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("cannot build the tokio runtime")
+        .block_on(daemon_main());
+}
+
+async fn daemon_main() {
     let selected = match paths::selection() {
         Ok(selected) => selected,
         Err(e) => { eprintln!("invalid runtime root: {e}"); std::process::exit(1); }
