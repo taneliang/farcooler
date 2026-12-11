@@ -66,7 +66,8 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
             }
         }
         // Hold each running folder to the cap.
-        for n in (0..4).filter(|&n| admitted[n] && step[n] < COMMANDS.len()) {
+        for n in 0..4 {
+            if !admitted[n] || step[n] >= COMMANDS.len() { continue; }
             match look(&dirs[n], cap) {
                 Some(Look::Fine(size)) => live.set(&dirs[n], size, cap),
                 Some(Look::Trimmed(from, to)) => { trims += 1; biggest = biggest.max(from); live.set(&dirs[n], to, cap); }
