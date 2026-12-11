@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { namePattern, onlyDroppedConnection, RERUN_LIMIT, rerunAlone, rerunnable, runWithRetry, untrusted, withMessages } from './run-tests.mjs'
+import { namePattern, onlyDroppedConnection, RERUN_LIMIT, rerunAlone, rerunnable, runtimeGaveWay, runWithRetry, untrusted, withMessages } from './run-tests.mjs'
 
 // Never write this check's made-up rows into a real gate's flaky log.
 delete process.env.GATE_FLAKY_LOG
@@ -164,9 +164,10 @@ const unpaired = named('failed', timeout, 'takes a name back when its runner is 
   const others = Array.from({ length: 26 }, (_, i) => `${process.cwd()}/test/other-${i}.test.ts`)
   const died = { specs: [ran.name, ...others], finished: [ran.name], unhandled: ['Error running worker: Network connection lost'], reason: 'failed' }
   const said = []
-  const f = fake([{ code: 1, report: { testResults: [ran] }, facts: died }, alone('passed')])
+  // It is run again whole, once; when workerd dies in that one too, the run fails.
+  const f = fake([{ code: 1, report: { testResults: [ran] }, facts: died }, { code: 1, report: { testResults: [ran] }, facts: died }, alone('passed')])
   assert.equal(runWithRetry([], f.run, (l) => said.push(l)), 1, 'workerd dying mid-run fails it, whatever the rerun does')
-  assert.equal(f.calls.length, 1, 'and nothing is rerun alone')
+  assert.deepEqual(f.calls, [[], []], 'the whole run twice, and nothing rerun alone')
   assert.ok(said.some((l) => /not rerunning .* because 1 unhandled error\(s\): Error running worker: Network connection lost/.test(l)))
   // Each half on its own is enough to refuse.
   const report = { testResults: [ran] }
@@ -198,5 +199,37 @@ const unpaired = named('failed', timeout, 'takes a name back when its runner is 
   const facts = { ...whole(report), messages: { [report.testResults[0].name]: { [real.fullName]: ['Test timed out in 30000ms.'] } } }
   assert.deepEqual(rerunnable(withMessages(report, facts)).map((t) => t.kind), ['timed out'])
   assert.equal(withMessages(null, facts), null)
+}
+{
+  // ov-1786, Dec 10 16:58, load ~40: vitest's worker RPC stalled (unhandled) while one test timed
+  // out in test/migrations.test.ts, and 21 of 27 files never ran. Not forgiven by a rerun of the
+  // one test; run again whole, and a complete retry decides.
+  const migrations = { ...file([test('passed'), named('failed', timeout, 'are all additive from 0002 on', ['migrations'])]), name: `${process.cwd()}/test/migrations.test.ts` }
+  const others = Array.from({ length: 26 }, (_, i) => `${process.cwd()}/test/other-${i}.test.ts`)
+  const stall = 'Error: [vitest-worker]: Timeout calling "onTaskUpdate"'
+  const stopped = { specs: [migrations.name, ...others], finished: [migrations.name], unhandled: [stall.replace('Error: ', '')], reason: 'failed' }
+  const all = { testResults: [migrations, ...others.map((name) => ({ ...file([test('passed')]), name }))] }
+  assert.equal(runtimeGaveWay({ testResults: [migrations] }, stopped), true)
+  const f = fake([{ code: 1, report: { testResults: [migrations] }, facts: stopped }, { code: 0, report: all }])
+  assert.equal(runWithRetry([], f.run, () => {}), 0, 'a complete retry that passes passes')
+  assert.equal(f.calls.length, 2)
+  // A complete retry that has one timeout of its own is forgiven by its rerun alone.
+  const g = fake([{ code: 1, report: { testResults: [migrations] }, facts: stopped }, { code: 1, report: { testResults: [migrations, ...all.testResults.slice(1)] } }, alone('passed')])
+  assert.equal(runWithRetry([], g.run, () => {}), 0)
+  assert.equal(g.calls[2][1], '-t')
+  // Nothing but the runtime: workerd dying with no failure in the report is retried too.
+  assert.equal(runtimeGaveWay({ testResults: [relayFile([test('passed')])] }, { ...stopped, unhandled: ['Error running worker: Network connection lost'] }), true)
+  // Anything else unhandled, or an assertion failure beside the stall, is not.
+  assert.equal(runtimeGaveWay({ testResults: [migrations] }, { ...stopped, unhandled: [stall, 'TypeError: x'] }), false)
+  assert.equal(runtimeGaveWay({ testResults: [relayFile([named('failed', 'AssertionError: expected 1 to be 2', 'x')])] }, stopped), false)
+  assert.equal(runtimeGaveWay({ testResults: [migrations] }, { ...stopped, unhandled: [] }), false, 'no unhandled error: the per-test path decides')
+  assert.equal(runtimeGaveWay(null, stopped), false)
+  const h = fake([{ code: 1, report: { testResults: [migrations] }, facts: { ...stopped, unhandled: ['TypeError: x'] } }])
+  assert.equal(runWithRetry([], h.run, () => {}), 1)
+  assert.equal(h.calls.length, 1, 'and is not retried')
+  // Only one whole-run retry: a drop retried by ov-1772 that then stalls fails.
+  const k = fake([{ code: 1, report: { testResults: [relayFile([test('failed', lost)])] } }, { code: 1, report: { testResults: [migrations] }, facts: stopped }])
+  assert.equal(runWithRetry([], k.run, () => {}), 1)
+  assert.equal(k.calls.length, 2)
 }
 console.log('run-tests-check: ok')

@@ -11,7 +11,9 @@
 // message, or follows such a failure in the same file, or timed out (see onlyDroppedConnection).
 // One assertion failure anywhere, a failure with any other message, or
 // a failure vitest did not report in a form this can read, fails the run as
-// before. The retry is announced on stderr, never silent.
+// before. The retry is announced on stderr, never silent. A run that stopped on the runtime
+// itself, its only unhandled errors a drop or vitest's worker RPC stalling, and its reported
+// failures all ones a rerun may forgive, is retried whole once the same way (runtimeGaveWay).
 //
 // Then the per-test rerun (ov-1786), the relay's half of scripts/gate-flaky.py. On Dec 10
 // a runner-only landing's gate failed here at load ~28: after the whole-run retry, one test
@@ -35,6 +37,9 @@ import { fileURLToPath } from 'node:url'
 export const DROPPED = /Network connection lost/
 export const TIMED_OUT = /(Test|Hook) timed out in \d+ms/
 // The pool's RPC to vitest stalling (birpc's 60 s limit), seen under load beside the test timeouts.
+// That limit is birpc's default inside workerd (vitest 3.2's createRuntimeRpc, given only post/on by
+// vitest-pool-workers 0.8): no vitest or pool option sets it, so it cannot be sized for load like
+// testTimeout. A file that hit it is rerun alone instead (see rerunnable).
 export const STALLED = /\[vitest-worker\]: Timeout calling "/
 // More than this many timeouts and drops is a runtime in trouble, or a real hang, not a flake:
 // the run fails as it is rather than spend a workerd start-up per test on it.
@@ -86,7 +91,7 @@ export function onlyDroppedConnection(report) {
 // `name` null), and there are at most RERUN_LIMIT of them.
 // Each is { file, name, seconds, kind }, `name` being vitest's full name (describes and
 // title, space-joined), the string `-t` matches against.
-export function rerunnable(report) {
+export function rerunnable(report, limit = RERUN_LIMIT) {
   const found = []
   for (const file of report.testResults ?? []) {
     if (file.status === 'failed' && file.message) {
@@ -113,7 +118,25 @@ export function rerunnable(report) {
       found.push({ file: file.name, name, title: [...(t.ancestorTitles ?? []), t.title].join(' > '), seconds: (t.duration ?? 0) / 1000, kind })
     }
   }
-  return found.length > 0 && found.length <= RERUN_LIMIT ? found : null
+  return found.length > 0 && found.length <= limit ? found : null
+}
+
+// True when the run ended because the runtime under it gave way, not on anything the code did:
+// every unhandled error vitest caught is workerd dropping its connection or vitest's worker RPC
+// stalling past its 60 s, and every failure the report shows (if any) is one a rerun may forgive.
+//
+// Such a run did not run the whole suite (untrusted says so), so no per-test rerun may forgive
+// it; but before ov-1786 ov-1772's whole-run retry would have caught it, and it should again.
+// Seen at load ~40 with other sessions on the host (Dec 10, 16:58): '[vitest-worker]: Timeout
+// calling "onTaskUpdate"' (unhandled) and one test timed out in test/migrations.test.ts, and
+// 21 of 27 files never ran. Retried whole, once: the retry must then pass, or be forgiven on
+// its own, complete, report.
+export function runtimeGaveWay(report, facts) {
+  const unhandled = facts?.unhandled ?? []
+  if (!report || !unhandled.length) return false
+  if (!unhandled.every((m) => (DROPPED.test(m) || STALLED.test(m)) && !/AssertionError/.test(m))) return false
+  const failed = (report.testResults ?? []).some((f) => (f.status === 'failed' && f.message) || (f.assertionResults ?? []).some((t) => t.status === 'failed'))
+  return !failed || rerunnable(report, Infinity) !== null
 }
 
 // A `-t` pattern matching exactly the test named `name`. vitest matches it against the
@@ -225,6 +248,9 @@ export function runWithRetry(args, run = vitest, say = console.log) {
   let r = run(args)
   if (r.code !== 0 && r.report && onlyDroppedConnection(r.report)) {
     console.error(`\nrelay tests: workerd dropped its connection ("Network connection lost") and that and timeouts were the only failures; rerunning vitest run ${args.join(' ')} once (ov-1772)\n`)
+    r = run(args)
+  } else if (r.code !== 0 && runtimeGaveWay(r.report, r.facts)) {
+    console.error(`\nrelay tests: the run stopped on the runtime (${r.facts.unhandled[0].split('\n')[0]}), not on a test's own failure; rerunning vitest run ${args.join(' ')} once, whole (ov-1786)\n`)
     r = run(args)
   }
   if (r.code === 0) return 0
