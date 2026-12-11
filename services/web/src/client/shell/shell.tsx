@@ -56,8 +56,33 @@ export function parked(...ids: string[]): LegacyView {
   }
 }
 
+/// The node with this id, lent to the shell from wherever it stands and put
+/// back in the same place on dispose.
+export function lent(id: string): LegacyView {
+  let node: HTMLElement | null = null
+  let parent: Node | null = null
+  let next: Node | null = null
+  return {
+    mount(host) {
+      node = document.getElementById(id)
+      if (!node) return
+      parent = node.parentNode
+      next = node.nextSibling
+      host.append(node)
+    },
+    update() {},
+    dispose() {
+      if (node && parent) parent.insertBefore(node, next && next.parentNode === parent ? next : null)
+      node = parent = next = null
+    },
+  }
+}
+
 const VIEWS = {
   banners: parked('update', 'notify-invite', 'copy-note'),
+  // The connection's notice and its Reconnect live in #work, which a Glacier
+  // screen hides: while one shows, the notice stands above it.
+  link: lent('link-note'),
   screens: parked('status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'),
   side: parked('workspace-side'),
   unenrolled: parked('side-unenrolled'),
@@ -128,6 +153,7 @@ export function LegacyPage({ store = defaultStore, onSettings, screen }: { store
   return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
     <Legacy view={VIEWS.banners} state={state} className="banners" />
     {work && !glacier && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
+    {glacier && <Legacy view={VIEWS.link} state={state} className="page-link" />}
     {glacier}
     <Legacy view={VIEWS.screens} state={state} className="page-body" hidden={!!glacier} />
     {!work && !state.local && onSettings && <footer className="bare-foot">

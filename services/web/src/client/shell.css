@@ -19,6 +19,7 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 .page-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .app[data-screen="work"] .page-body { overflow: hidden; }
 .banners:empty { display: none; }
+.page-link > .link-note { margin: var(--sp-2); }
 .banners .update { border-bottom: var(--hairline) solid var(--border); background: var(--warn-soft); color: var(--warn-text); }
 
 .meta { margin: 0 0 var(--sp-2); font: var(--w-strong) var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); }
