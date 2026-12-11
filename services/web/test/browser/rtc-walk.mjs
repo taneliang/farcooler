@@ -65,7 +65,7 @@ import { build } from 'esbuild'
 
 import { openTerminal, pickSpace, runCommand, terminalRows } from './frame-steps.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
-import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
+import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, SCREEN_WITHIN_MS, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
 const args = process.argv.slice(2)
 const flag = name => {
@@ -136,6 +136,15 @@ const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync
 const sleepMs = n => new Promise(r => setTimeout(r, n))
 const LIVE = '#terminal .terminal-host:not(.chat-host):not([hidden])[data-attached="true"]'
 const CHAT = '.chat-host:not([hidden])'
+/// The Agents list's rows that open a terminal (frame-steps' terminalRows).
+const MAIN_ROWS = '.g-sidebar .g-agent:not([data-kind="orchestrator"])'
+/// What any one Playwright action or wait may take unless it says otherwise: a
+/// missing element fails in seconds, by its selector, not at the job's limit.
+const ACTION_MS = 15_000
+/// What one case may take in all. The slowest passing case (direct: five
+/// connects, the layout at two widths, a terminal and a chat) takes well under
+/// a minute; the network changes wait up to 90 s for their keystroke.
+const STEP_MS = 4 * 60_000
 const DIRECT = 'Connected directly'
 const RELAY = 'Connected through a relay'
 const assert = (ok, message) => {
@@ -164,6 +173,8 @@ async function open(engine, options) {
   await context.addInitScript(() => document.addEventListener('securitypolicyviolation', e => window.reportViolation(`${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile}:${e.lineNumber} on ${e.target?.tagName ?? 'the page'}`)))
   await context.addInitScript(softPasskey, { ...(await passkeyParts()), origin, rpId: HOST })
   const page = (s.page = await context.newPage())
+  page.setDefaultTimeout(ACTION_MS)
+  page.setDefaultNavigationTimeout(SCREEN_WITHIN_MS)
   page.on('pageerror', e => {
     if (!webkitDroppedSend(engine, e)) return s.errors.push(`page error in ${running || 'no case'}: ${e.message}`)
     console.log(`rtc-walk: ${engine} ${running || 'no case'}: WebKit dropped a send on a channel whose transport had gone; its own console line, not a page error`)
@@ -187,9 +198,17 @@ async function connect(s) {
   await page.evaluate(() => localStorage.clear())
   const at = Date.now()
   await page.click('#status-action')
+  const onScreen = () => page.evaluate(() => [...document.querySelectorAll('#status:not([hidden]), #link-note:not([hidden]), #pane-note:not([hidden])')].map(x => x.textContent?.trim()).join(' | ')).catch(() => '')
+  // The landing is the Board (ov-1778), which attaches no pane: a terminal is
+  // opened from the Agents list once the runner's agents arrive. Before
+  // ov-1791 this waited for a pane the Board never opens, 60 s a connect.
+  await page.waitForSelector(MAIN_ROWS, { timeout: SCREEN_WITHIN_MS }).catch(async e => {
+    throw new Error(`no terminal row in the Agents list (${MAIN_ROWS}) after Connect; on screen: ${await onScreen()}; ${e.message.split('\n')[0]}`)
+  })
+  await pickSpace(page, /Main · /)
+  await terminalRows(page).first().click()
   await page.waitForSelector(LIVE, { timeout: 60_000 }).catch(async e => {
-    const shown = await page.evaluate(() => [...document.querySelectorAll('#status:not([hidden]), #link-note:not([hidden]), #pane-note:not([hidden])')].map(x => x.textContent?.trim()).join(' | '))
-    throw new Error(`no live pane; on screen: ${shown}; ${e.message.split('\n')[0]}`)
+    throw new Error(`no live pane (${LIVE}) after opening a terminal from the Agents list; on screen: ${await onScreen()}; ${e.message.split('\n')[0]}`)
   })
   return Date.now() - at
 }
@@ -260,13 +279,20 @@ const failures = []
 let running = ''
 async function step(engine, name, run) {
   running = name
+  let timer
   try {
-    const detail = await run()
+    // A case that hangs fails here, by its name, and the walk goes on to the next.
+    const deadline = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the case took over ${STEP_MS / 1000} s`)), STEP_MS)))
+    const work = run()
+    work.catch(() => {})
+    const detail = await Promise.race([work, deadline])
     results.push({ engine, case: name, ok: true, detail })
     console.log(`rtc-walk: ${engine} ${name}: ${detail}`)
   } catch (e) {
     failures.push(`${engine} ${name}: ${String(e.message).split('\n')[0]}`)
     console.error(`rtc-walk: ${failures.at(-1)}`)
+  } finally {
+    clearTimeout(timer)
   }
 }
 
