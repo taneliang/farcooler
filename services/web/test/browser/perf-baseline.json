@@ -2,7 +2,147 @@
   "_": "Stored baselines for the web client's real-speed measurements (ov-1773), judged by perf-compare.mjs in the Perf workflow (.github/workflows/perf.yml) on a GitHub ubuntu-latest runner. A measurement past its baseline times _tolerance (or a check's own tolerance), and more than _slack over it, is a regression. The baselines are the numbers the Perf workflow measured; change one only with the run that justifies it.",
   "_tolerance": 1.5,
   "_slack": 2,
-  "budget": {},
-  "engine": {},
-  "echo": {}
+  "budget": {
+    "board: first row, cold (main-thread CPU ms)": {
+      "baseline": 16.6,
+      "unit": "ms"
+    },
+    "board: first row, cold (ms)": {
+      "baseline": 25,
+      "unit": "ms",
+      "slack": 17,
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+    },
+    "board: first row, switched back (main-thread CPU ms)": {
+      "baseline": 6.9,
+      "unit": "ms"
+    },
+    "board: first row, switched back (ms)": {
+      "baseline": 18,
+      "unit": "ms",
+      "slack": 17,
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+    },
+    "board: main-thread CPU per frame while sweeping (ms)": {
+      "baseline": 2.6,
+      "unit": "ms"
+    },
+    "board: sweep frames p95 (ms)": {
+      "baseline": 17.2,
+      "unit": "ms",
+      "slack": 17,
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+    },
+    "board: sweep frames dropped (%)": {
+      "baseline": 0,
+      "unit": "%",
+      "slack": 5
+    },
+    "board: long tasks while sweeping (over 50 ms of main-thread CPU)": {
+      "baseline": 0,
+      "unit": "tasks"
+    },
+    "board: long tasks while sweeping": {
+      "baseline": 0,
+      "unit": "tasks"
+    },
+    "board: longest task while sweeping (main-thread CPU ms)": {
+      "baseline": 5,
+      "unit": "ms"
+    },
+    "board: longest task while sweeping (ms)": {
+      "baseline": 0,
+      "unit": "ms",
+      "slack": 50,
+      "_why": "a long task is 50 ms; the median is 0 on a quiet runner"
+    },
+    "thread: first row, cold (main-thread CPU ms)": {
+      "baseline": 7.2,
+      "unit": "ms"
+    },
+    "thread: first row, cold (ms)": {
+      "baseline": 29,
+      "unit": "ms",
+      "slack": 17,
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+    },
+    "thread: main-thread CPU per frame while sweeping (ms)": {
+      "baseline": 2.1,
+      "unit": "ms"
+    },
+    "thread: sweep frames p95 (ms)": {
+      "baseline": 17,
+      "unit": "ms",
+      "slack": 17,
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+    },
+    "thread: sweep frames dropped (%)": {
+      "baseline": 0,
+      "unit": "%",
+      "slack": 5
+    },
+    "thread: long tasks while sweeping (over 50 ms of main-thread CPU)": {
+      "baseline": 0,
+      "unit": "tasks"
+    },
+    "thread: long tasks while sweeping": {
+      "baseline": 0,
+      "unit": "tasks"
+    },
+    "thread: longest task while sweeping (main-thread CPU ms)": {
+      "baseline": 3,
+      "unit": "ms"
+    },
+    "thread: longest task while sweeping (ms)": {
+      "baseline": 0,
+      "unit": "ms",
+      "slack": 50,
+      "_why": "a long task is 50 ms; the median is 0 on a quiet runner"
+    },
+    "thread: paging in history (CPU ms per 1,000 rows)": {
+      "baseline": 13,
+      "unit": "ms"
+    },
+    "update: one ticket (main-thread CPU ms)": {
+      "baseline": 3.4,
+      "unit": "ms"
+    },
+    "update: one ticket, message to DOM (ms)": {
+      "baseline": 1.6,
+      "unit": "ms"
+    },
+    "update: one ticket, message to painted frame (ms)": {
+      "baseline": 4.5,
+      "unit": "ms",
+      "slack": 17,
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+    },
+    "update: a hundred tickets (main-thread CPU ms)": {
+      "baseline": 3.5,
+      "unit": "ms"
+    }
+  },
+  "engine": {
+    "every row of the large board shows at 320 px": {
+      "baseline": 87,
+      "unit": "ms",
+      "tolerance": 2,
+      "_why": "wall clock over a whole page or a loaded pane: twice its baseline"
+    },
+    "every row of the large board shows at 1280 px": {
+      "baseline": 96,
+      "unit": "ms",
+      "tolerance": 2,
+      "_why": "wall clock over a whole page or a loaded pane: twice its baseline"
+    }
+  },
+  "echo": {
+    "keystroke echo under load, p95": {
+      "baseline": 52.8,
+      "unit": "ms",
+      "tolerance": 2,
+      "_why": "wall clock over a whole page or a loaded pane: twice its baseline"
+    }
+  },
+  "_measured": "Perf run 48831589021 (perf/ov-1773, 2026-12-11), ubuntu-latest: the medians it printed. Confirmed by a second run before they were stored."
 }
