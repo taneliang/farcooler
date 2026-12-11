@@ -44,7 +44,7 @@ import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
 import { WebSocket } from 'ws'
 
-import { runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
+import { atWork, runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
 import { lateReadWalk } from './late-read-walk.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 
@@ -208,7 +208,7 @@ async function newContext() {
 const watch = page => page.on('pageerror', e => failures.push(`page error: ${e.stack ?? e.message}`))
 
 async function opened(page) {
-  await page.locator('#work:not([hidden])').waitFor(wait)
+  await atWork(page, wait)
   await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
 }
 
