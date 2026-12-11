@@ -7,6 +7,8 @@ import { namePattern, onlyDroppedConnection, RERUN_LIMIT, rerunAlone, rerunnable
 
 // Never write this check's made-up rows into a real gate's flaky log.
 delete process.env.GATE_FLAKY_LOG
+// Nor hand a real gate's verdicts (ov-1807) the runs this check makes up.
+delete process.env.GATE_VITEST_DIR
 
 const lost = 'Error: Network connection lost'
 const test = (status, msg) => ({ status, failureMessages: msg ? [msg] : [] })

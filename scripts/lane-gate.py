@@ -424,7 +424,20 @@ def steps_for(job, workflows, ctx):
     if job == "web":
         web_asset_skips(steps)
         web_test_modules(steps)
+    vitest_verdicts(job, steps)
     return steps
+
+
+# The vitest suites whose failing tests the gate judges (ov-1807): their `npm test` runs under scripts/gate-flaky.py,
+# which reruns each failing test alone 3 times, then on the landing base. CI on main runs `npm test` bare.
+VITEST_SUITES = {"relay": "services/relay", "web": "services/web"}
+
+
+def vitest_verdicts(job, steps):
+    for step in steps:
+        if (job in VITEST_SUITES and not step.skip and step.run.strip() == "npm test"
+                and (step.cwd or "").rstrip("/") == VITEST_SUITES[job]):
+            step.run = f"python3 ../../scripts/gate-flaky.py vitest --suite {job} -- npm test\n"
 
 
 def web_test_modules(steps):
@@ -747,6 +760,10 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
     log = logdir / f"{step.job}-{abs(hash(step.run)) % 10**8}.log"
     started = time.monotonic()
     command = step.run
+    if VERDICT_STEP.search(step.run):
+        e["GATE_STEP_LOG"] = str(log)  # the log a flake's or red-main card names (ov-1807)
+    else:
+        e.pop("GATE_CARDS", None)  # a self-test's made-up flake must never reach the real board
     if landing:
         command = bound_network_commands(command)
         e["FARCOOLER_LANDING_PYTHON"] = sys.executable
@@ -862,6 +879,14 @@ def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=Fals
         result += f" [env-gap: {gap}]"
     if code != 0 and NO_SPACE.search(output):
         result += "; the disk is full (\"No space left on device\" in its output)"
+    verdicts = VERDICT_LINE.findall(output)
+    if verdicts:
+        VERDICT_LINES.extend(verdicts)
+        counts = {}
+        for line in verdicts:
+            kind = line.split(":")[1].strip()
+            counts[kind] = counts.get(kind, 0) + 1
+        result += "; verdicts: " + ", ".join(f"{n} {kind}" for kind, n in counts.items()) + " (listed below)"
     flaky_lines = flaky_notes(output)
     if flaky_lines:
         result += f"; FLAKY x{len(flaky_lines)} (rerun passed, listed below)"
@@ -875,6 +900,11 @@ def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=Fals
 
 
 FLAKY_LINE = re.compile(r"^FLAKY: .+$", re.M)
+# The steps whose failing tests are judged, and may file cards: the suites' own runs, not a self-test.
+VERDICT_STEP = re.compile(r"gate-flaky\.py (run|vitest) ")
+# scripts/gate_verdict.py's line per failing test (ov-1807): its verdict and the reruns behind it.
+VERDICT_LINE = re.compile(r"^VERDICT: .+$", re.M)
+VERDICT_LINES = []
 FLAKY_LINES = []  # every FLAKY line this run's steps printed (scripts/gate-flaky.py), for the summary
 
 
@@ -917,6 +947,9 @@ def base_env(repo, tmp, ctx, strict_leaks=False):
     env.pop("FC_LEAK_STRICT", None)
     # Only this gate's own diff scopes the quarantine expiry, never an outer gate's (ov-1546).
     env.pop("QUARANTINE_CHANGED_FILES", None)
+    # Only this gate's base and card switch (verdict_env), never an outer gate's (ov-1807).
+    for key in ("GATE_BASE", "GATE_CARDS", "GATE_CARD_CLI", "GATE_VITEST_DIR"):
+        env.pop(key, None)
     if ctx.get("quarantine.changed"):
         env["QUARANTINE_CHANGED_FILES"] = ctx["quarantine.changed"]
     env["FC_LEAK_SHARED"] = "1"
@@ -1274,6 +1307,16 @@ def flaky_env(logdir):
     return {"GATE_FLAKY_LOG": str(pathlib.Path(logdir) / "flaky-log.tsv")}
 
 
+def verdict_env(repo, ctx, landing):
+    """The landing base a failing test is run on, and whether cards are filed: only by the landing gate (ov-1807)."""
+    base = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{ctx['base']}^{{commit}}"],
+                          capture_output=True, text=True).stdout.strip()
+    env = {"GATE_BASE": base or ctx["base"]}
+    if landing:
+        env["GATE_CARDS"] = "1"
+    return env
+
+
 def tracked_change_row(before, repo):
     """The FAIL row for the end-of-gate check, or None when no tracked file changed during the run (ov-1295)."""
     changed = changed_tracked(before, tracked_state(repo))
@@ -1428,6 +1471,7 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
     elif j in {"rust", "rust-lints"}:
         env.update(hl.prepare_lane_build(repo))
     env.update(flaky_env(logdir))
+    env.update(verdict_env(repo, ctx, getattr(args, "landing", False)))
     if not getattr(args, "quick_only", False):
         print(f"\n[{j}]", flush=True)
     for s in plans[j]:
@@ -1488,8 +1532,13 @@ def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None, 
     lines += [f"Branch HEAD {sha[:9]} against {base}; logs in {logdir}", ""]
     lines += ["| Job | Command | Result | Secs | Tests |", "| --- | --- | --- | --- | --- |"]
     lines += ["| " + " | ".join(md(c) for c in r) + " |" for r in rows]
+    if VERDICT_LINES:
+        lines += ["", "### Failing tests and their verdicts (ov-1807: each rerun alone 3 times; all passed is a flake, all failed "
+                  "is run on the landing base: failing there too is \"fails on base\", passing there \"caused by change\"; "
+                  "only flakes and fails-on-base pass, each with a card)", ""]
+        lines += [f"- {line}" for line in VERDICT_LINES]
     if FLAKY_LINES:
-        lines += ["", "### FLAKY tests (each failed in the main run and passed alone on one rerun; the orchestrator files a ticket per line; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
+        lines += ["", "### FLAKY tests (each failed in the main run and passed alone on every rerun; the landing gate files or bumps a card per test; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
         lines += [f"- {line}" for line in FLAKY_LINES]
     if expiring:
         lines += ["", "### Quarantine expiry", ""] + [f"- {line}" for line in expiring]
@@ -1578,6 +1627,13 @@ def _self_test():
         ("doc-comments", "--base origin/main --head HEAD"),
     ]:
         expect(f"{job} runs {needle}", has(job, needle), True)
+    expect("relay's and web's vitest suites run under gate-flaky's verdicts; the site's does not (ov-1807)", (
+        has("relay", "python3 ../../scripts/gate-flaky.py vitest --suite relay -- npm test"),
+        has("web", "python3 ../../scripts/gate-flaky.py vitest --suite web -- npm test"),
+        has("site", "gate-flaky")), (True, True, False))
+    expect("only the landing gate files cards, and each gate names its own base (ov-1807)", (
+        verdict_env(ROOT, {"base": "HEAD"}, True).get("GATE_CARDS"), "GATE_CARDS" in verdict_env(ROOT, {"base": "HEAD"}, False),
+        verdict_env(ROOT, {"base": "HEAD"}, False)["GATE_BASE"] == ctx["github.sha"]), ("1", False, True))
     expect("local gate runs one full Rust workspace suite", sum(
         "cargo nextest run --profile gate --no-fail-fast --archive-file" in s.run and not s.skip
         for s in plans["rust"]), 1)
@@ -2090,10 +2146,10 @@ def _self_test():
                                   ("fails and leaves a file", 'touch "$TMPDIR/ov1517-left"; exit 3', False),
                                   ("is clean", flake, False)):
             step = Step("rust", "n", f"python3 '{ROOT}/scripts/test-leak-check.py' -- sh -c {shlex.quote(inner)}\n")
-            del FLAKY_LINES[:]
+            del FLAKY_LINES[:], VERDICT_LINES[:]
             result = run_step_safely(step, ROOT, {**os.environ}, t, t)[0]
             expect(f"a command that {name}: the Result column blames the leak check alone", LEAK_ONLY_RESULT in result, want)
-        del FLAKY_LINES[:]
+        del FLAKY_LINES[:], VERDICT_LINES[:]
     expect("a leak note is carried into the Result column", "leak note: 3" in leak_notes("test-leak-check: note: 3 new entries appeared in /x"), True)
     expect("no note, no addition", leak_notes("test-leak-check: the run left nothing"), "")
     env = base_env(ROOT, pathlib.Path("/tmp"), ctx)
@@ -2221,10 +2277,12 @@ def _self_test():
         with contextlib.redirect_stdout(io.StringIO()):
             print_summary(rows[:0], ROOT, "HEAD", "/tmp", False, ["rust"], dest)
         expect("a partial run saves verdict partial", "verdict: partial\n" in dest.read_text(), True)
-    # A test that fails once then passes lets the gate pass and shows as FLAKY in the summary; one that fails
-    # its rerun fails the step (ov-1285). A fake `cargo nextest` stands in for the real one.
+    # A test that fails once then passes all 3 reruns lets the gate pass and shows as FLAKY, with its verdict, in the
+    # summary; one that fails its reruns and has no base to be shown failing on fails the step (ov-1285, ov-1807).
+    # A fake `cargo nextest` stands in for the real one, replaying the recorded Dec 10 flake.
     flaky_mod = load_module("gate_flaky", ROOT / "scripts" / "gate-flaky.py")
-    for pass_on, want_ok, want_flaky in ((1, True, True), (2, False, False)):
+    flaky_test = "yielding::tests::a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause"
+    for pass_on, want_ok, want_flaky in (("ppp", True, True), ("fff", False, False)):
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             for name in ("cargo", "cargo-nextest"):
@@ -2232,16 +2290,24 @@ def _self_test():
                 (t / name).chmod(0o755)
             (t / "logs").mkdir()
             step = Step("rust", "n", f"python3 '{ROOT}/scripts/gate-flaky.py' run -- cargo nextest run --profile gate\n", "", {})
-            env = {**os.environ, "PATH": f"{t}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(t / "state"),
-                   "PASS_ON": str(pass_on), "GATE_FLAKY_LOG": str(t / "flaky.tsv")}
-            del FLAKY_LINES[:]
+            fake = {"FAKE_STATE": str(t / "state"), "FAKE_LOG": str(t / "calls.log"), "BASE": "{}",
+                    "FIXTURE": str(ROOT / "scripts/fixtures/gate-verdicts/rust-flaky.xml"),
+                    "OUTCOMES": json.dumps({flaky_test: pass_on})}
+            env = {**{k: v for k, v in os.environ.items() if not k.startswith("GATE_")},
+                   "PATH": f"{t}{os.pathsep}{os.environ['PATH']}", **fake, "GATE_FLAKY_LOG": str(t / "flaky.tsv")}
+            del FLAKY_LINES[:], VERDICT_LINES[:]
             result, _secs, _counts, ok, _log, output = run_step_safely(step, ROOT, env, t / "logs", t)
             with contextlib.redirect_stdout(io.StringIO()) as shown:
                 print_summary([("rust", "n", result, "1", "")], ROOT, "HEAD", "/tmp", not ok, [])
-            expect(f"a test that needs {pass_on} rerun pass(es): the step's verdict", ok, want_ok)
-            expect(f"a test that needs {pass_on} rerun pass(es): FLAKY in the step and the summary",
-                   ("FLAKY: pkg::bin a_test: first 1.2s (failed), rerun" in output, "FLAKY x1" in result,
-                    "### FLAKY tests" in shown.getvalue(), "- FLAKY: pkg::bin a_test" in shown.getvalue()), (want_flaky,) * 4)
+            expect(f"a test whose reruns go {pass_on}: the step's verdict", ok, want_ok)
+            expect(f"a test whose reruns go {pass_on}: FLAKY in the step and the summary",
+                   (f"FLAKY: rust farcooler-daemon {flaky_test}: first 1.7s (failed), rerun" in output, "FLAKY x1" in result,
+                    "### FLAKY tests" in shown.getvalue(), f"- FLAKY: rust farcooler-daemon {flaky_test}" in shown.getvalue()), (want_flaky,) * 4)
+            verdict = "flake" if want_flaky else "caused by change"
+            expect(f"a test whose reruns go {pass_on}: its verdict and reruns in the Result and the summary",
+                   (f"verdicts: 1 {verdict}" in result, "### Failing tests and their verdicts" in shown.getvalue(),
+                    f"- VERDICT: {verdict}: rust farcooler-daemon {flaky_test}: first 1.7s (failed); reruns " in shown.getvalue()),
+                   (True, True, True))
             expect("only a passing rerun is logged as flaky", (t / "flaky.tsv").exists(), want_flaky)
             # The flaky path leaves the tree being gated alone (ov-1295). The fixture is that tree: it carries its own
             # copy of the wrapper and a tracked .config/flaky-log.tsv, and the step gets the env run_one_job builds.
@@ -2250,17 +2316,19 @@ def _self_test():
             (fx / ".config").mkdir()
             (fx / ".config" / "flaky-log.tsv").write_text("date\n")
             shutil.copy(ROOT / "scripts" / "gate-flaky.py", fx / "scripts" / "gate-flaky.py")
+            shutil.copy(ROOT / "scripts" / "gate_verdict.py", fx / "scripts" / "gate_verdict.py")
             for cmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"], ["add", "-A"], ["commit", "-qm", "x"]):
                 subprocess.run(["git", "-C", str(fx), *cmd], check=True)
             # run_jobs is the gate's own path: the step gets exactly the env run_one_job builds, and the test adds no
             # GATE_FLAKY_LOG. Dropping flaky_env there leaves no record in the gate's log directory and goes red below.
-            fstep_env = {"PATH": env["PATH"], "FAKE_STATE": str(t / "state"), "PASS_ON": str(pass_on)}
+            fstep_env = {"PATH": env["PATH"], **fake}
             fstep = Step("fx", "n", "python3 scripts/gate-flaky.py run -- cargo nextest run --profile gate\n", "", fstep_env)
             ns = argparse.Namespace(no_load_wait=True, strict_leaks=False)
             saved = os.environ.pop("GATE_FLAKY_LOG", None)
             try:
                 for via in ("run_jobs", "bare"):
-                    (t / "state").unlink(missing_ok=True)
+                    for old in t.glob("state*"):
+                        old.unlink()
                     (t / "logs" / "flaky-log.tsv").unlink(missing_ok=True)
                     before = tracked_state(fx)
                     if via == "run_jobs":
@@ -2270,11 +2338,11 @@ def _self_test():
                     else:  # a step with no GATE_FLAKY_LOG at all: the wrapper must still leave the tree alone
                         run_step_safely(fstep, fx, {k: v for k, v in env.items() if k != "GATE_FLAKY_LOG"}, t / "logs", t)
                     dirty = subprocess.run(["git", "-C", str(fx), "status", "--porcelain"], capture_output=True, text=True).stdout
-                    expect(f"fixture repo after a gate step via {via} (needs {pass_on} reruns) is clean", (dirty, tracked_change_row(before, fx)), ("", None))
+                    expect(f"fixture repo after a gate step via {via} (reruns {pass_on}) is clean", (dirty, tracked_change_row(before, fx)), ("", None))
             finally:
                 if saved is not None:
                     os.environ["GATE_FLAKY_LOG"] = saved
-            del FLAKY_LINES[:]
+            del FLAKY_LINES[:], VERDICT_LINES[:]
     with tempfile.TemporaryDirectory() as t:  # a planted change to a tracked file is seen, and named (ov-1295)
         t = pathlib.Path(t)
         for cmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):

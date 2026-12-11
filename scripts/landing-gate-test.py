@@ -230,6 +230,10 @@ class CompilerCacheTests(unittest.TestCase):
                                         "GITHUB_ENV": str(root / "github_env"),
                                         "GITHUB_PATH": str(root / "github_path"),
                                         "GITHUB_OUTPUT": str(root / "github_output")}
+                            if lane.VERDICT_STEP.search(step.run):
+                                # The suites judged per failing test name their log on the cards they file (ov-1807).
+                                self.assertTrue(actual.get("GATE_STEP_LOG", "").startswith(str(root / f"{step.job}-")))
+                                expected["GATE_STEP_LOG"] = actual["GATE_STEP_LOG"]
                             if switch == "1":
                                 expected = {k: v for k, v in expected.items() if not k.startswith("SCCACHE_")}
                                 expected.update(cache.environment())

@@ -48,6 +48,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
+sys.dont_write_bytecode = True  # importing gate_verdict must not leave a __pycache__ in the tree it gates (ov-1295)
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import gate_verdict as gv  # noqa: E402
 

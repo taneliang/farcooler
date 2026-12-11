@@ -122,6 +122,14 @@ SCRIPT_USERS = {
     'scripts/gate-evidence-mutation-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gate-evidence-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/gate-flaky.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/gate-vitest-record.mjs': {'relay', 'web'},  # imported by services/relay and services/web scripts/run-tests.mjs (ov-1807).
+    'scripts/gate_verdict.py': None,  # Full: gate-flaky.py's verdict engine, under every Rust and vitest gate run (ov-1807).
+    'scripts/fixtures/gate-verdicts/relay-flaky.json': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
+    'scripts/fixtures/gate-verdicts/relay-real.json': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
+    'scripts/fixtures/gate-verdicts/relay-unhandled.json': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
+    'scripts/fixtures/gate-verdicts/rust-flaky.xml': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
+    'scripts/fixtures/gate-verdicts/rust-real.xml': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
+    'scripts/fixtures/gate-verdicts/rust-six.xml': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
     'scripts/gate-summary-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gate-test-fixture-test.py': None,  # Full: end-to-end self-test regression, run by ci.yml wire.
     'scripts/gate-test-fixture.py': None,  # Full: gate self-test repository construction; retain orchestration coverage.
@@ -258,7 +266,8 @@ _GATE_TEST_READS = (
     "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
     "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
     "scripts/heavy_lock.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
-    "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/quarantine.py",
+    "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/gate_verdict.py",
+    "scripts/fixtures/gate-verdicts/", "scripts/quarantine.py",
     "scripts/doc-comment-check.py", "scripts/actionlint.sh", "scripts/actionlint/queue.patch",
     "scripts/daemon-layers.py", "scripts/fold-baselines.py", "scripts/proto-lint.py",
     "scripts/shared-core-lint.py", "scripts/shared-core-baseline.json",
@@ -308,7 +317,7 @@ NO_SELF_TEST_READS = (
     "scripts/ci-yield-to-main.py", "scripts/claude-prices.py", "scripts/copy-lint.py",
     "scripts/daemon-layer-check", "scripts/daemon-layers-counts.txt", "scripts/daemon-layers.json",
     "scripts/dependency-seed.py", "scripts/device-keys-readiness.py", "scripts/file-size-budget.py",
-    "scripts/file-size-budget.txt", "scripts/fixtures/", "scripts/landing-timing.py",
+    "scripts/file-size-budget.txt", "scripts/fixtures/", "scripts/gate-vitest-record.mjs", "scripts/landing-timing.py",
     "scripts/macos-rust-soak-test.py", "scripts/macos-rust-soak.py", "scripts/migration-lint.py",
     "scripts/openai-prices.py", "scripts/plan-layer-lint.py", "scripts/site-proof-fixtures/",
     "scripts/site-proof.py", "scripts/web-link-soak-test.py", "scripts/web-link-soak.py",

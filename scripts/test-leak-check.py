@@ -610,7 +610,9 @@ def self_test():
         f.write(FAKE_GATE_CARGO.replace("RUNNER_VARIABLE", runner_variable()))
     os.chmod(os.path.join(fake, "cargo"), 0o755)
     flaky_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate-flaky.py")
-    saved = {k: os.environ.pop(k, None) for k in ("GATE_FLAKY_LOG", "GATE_DISK_REPO", "PATH", "KIND", "ALSO_LEAKY", "RERUN_LEAKS")}
+    saved = {k: os.environ.pop(k, None) for k in ("GATE_FLAKY_LOG", "GATE_DISK_REPO", "PATH", "KIND", "ALSO_LEAKY", "RERUN_LEAKS",
+                                         # an outer landing gate's base and cards: this made-up flake files nothing (ov-1807)
+                                         "GATE_BASE", "GATE_CARDS", "GATE_CARD_CLI")}
     try:
         for what, extra, want_rc, wanted, unwanted in (
             ("Dec 9: a test that killed its own child, failed, then passed alone", {}, 0,
@@ -622,8 +624,9 @@ def self_test():
              []),
             ("a test killed by nextest's timeout that passed alone", {"KIND": "timeout"}, 0,
              ["removed 1 entries", ".tmp8cpnyu  made by test crate::bin mod::slow"], ["FAILED", "the run left"]),
+            # Each of its 3 reruns (ov-1807) leaves one.
             ("a flaky test whose rerun leaks too", {"RERUN_LEAKS": "1"}, 1,
-             ["removed 1 entries", "the run left 1 temp entries", "made by test crate::bin mod::slow (gate rerun)"], []),
+             ["removed 1 entries", "the run left 3 temp entries", "made by test crate::bin mod::slow (gate rerun)"], []),
         ):
             os.environ.update(extra, PATH=f"{fake}{os.pathsep}{saved['PATH'] or ''}")
             said = io.StringIO()

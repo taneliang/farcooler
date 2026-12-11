@@ -28,11 +28,18 @@
 // which the lane gate copies into its summary (and GATE_FLAKY_LOG, when set, gets the same
 // row gate-flaky.py writes). A rerun that fails prints FAILED AGAIN and the run fails with
 // its original code. An assertion failure anywhere is never rerun.
+//
+// Under the landing gate (GATE_VITEST_DIR set, ov-1807) the per-test rerun is the gate's instead:
+// each run, after its whole-run retry, is written there (scripts/gate-vitest-record.mjs) and
+// scripts/gate-flaky.py reruns each failing test alone 3 times, then on the landing base. Both
+// runs always run, so the gate sees every failure.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { gateRecord } from '../../../scripts/gate-vitest-record.mjs'
 
 export const DROPPED = /Network connection lost/
 export const TIMED_OUT = /(Test|Hook) timed out in \d+ms/
@@ -260,6 +267,12 @@ export function runWithRetry(args, run = vitest, say = console.log) {
     console.error(`\nrelay tests: the run stopped on the runtime (${r.facts.unhandled[0].split('\n')[0]}), not on a test's own failure; rerunning vitest run ${args.join(' ')} once, whole (ov-1786)\n`)
     r = run(args)
   }
+  // Under the landing gate (ov-1807) the gate decides: it reruns each failing test alone 3 times, then on the
+  // landing base, so this hands it the run and leaves the one-rerun forgiveness below to CI.
+  if (process.env.GATE_VITEST_DIR) {
+    gateRecord(ROOT, args, r)
+    return r.code
+  }
   if (r.code === 0) return 0
   const tests = r.report && rerunnable(r.report)
   if (!tests) return r.code
@@ -274,5 +287,8 @@ export function runWithRetry(args, run = vitest, say = console.log) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.exit(runWithRetry([]) || runWithRetry(['--config', 'vitest.signal.config.ts']))
+  // Both runs, whatever the first did (ov-1807): the gate must see every failure to judge them.
+  const isolated = runWithRetry([])
+  const signal = runWithRetry(['--config', 'vitest.signal.config.ts'])
+  process.exit(isolated || signal)
 }

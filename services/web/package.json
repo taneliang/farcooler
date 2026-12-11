@@ -6,7 +6,7 @@
     "build": "./build.sh",
     "dev": "wrangler dev",
     "lint:tokens": "node scripts/token-lint.mjs --self-test && node scripts/token-lint.mjs",
-    "test": "npm run lint:tokens && vitest run && npm run test:needs",
+    "test": "node scripts/run-tests.mjs",
     "pretest:needs": "cargo build --manifest-path ../../Cargo.toml -p farcooler-client --example plan_view_bin",
     "test:needs": "vitest run --config vitest.needs.config.ts",
     "test:workflow": "node scripts/workflow-test.mjs",
