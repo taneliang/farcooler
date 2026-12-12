@@ -760,10 +760,13 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
     log = logdir / f"{step.job}-{abs(hash(step.run)) % 10**8}.log"
     started = time.monotonic()
     command = step.run
+    card_file = None
     if VERDICT_STEP.search(step.run):
         e["GATE_STEP_LOG"] = str(log)  # the log a flake's or red-main card names (ov-1807)
-    else:
-        e.pop("GATE_CARDS", None)  # a self-test's made-up flake must never reach the real board
+        if landing:  # only a landing files cards, and only a suite's own: a self-test's made-up flake never does
+            card_file = tmp / "gate_cards"
+            card_file.write_text("")
+            e["GATE_CARD_FILE"] = str(card_file)
     if landing:
         command = bound_network_commands(command)
         e["FARCOOLER_LANDING_PYTHON"] = sys.executable
@@ -777,6 +780,8 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
                                  stdout=f, stderr=subprocess.STDOUT,
                                  idle=STEP_IDLE_SECONDS if landing else 0).returncode
     secs = time.monotonic() - started
+    if card_file:
+        file_cards(card_file, repo, e, log)
     output = log.read_text(errors="replace")
     # What the step left for the ones after it, as GitHub's files do.
     for line in gh_env.read_text().splitlines():
@@ -787,6 +792,24 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
         if p:
             env["PATH"] = p + os.pathsep + env["PATH"]
     return code, secs, output, log
+
+
+def file_cards(card_file, repo, step_env, log):
+    """File the cards a suite's step asked for, saying in its log what became of each (ov-1807).
+
+    Here and not in the step: its PATH leads to the candidate's own farcooler-canary, which is another channel's and
+    starts a farcoolerd, and the leak checks around the suite fail on that. This uses the installed CLI and the
+    gate's own environment, whose FARCOOLER_WORKSPACE names the board. The step's exit code is already decided."""
+    try:
+        if not card_file.exists() or not card_file.stat().st_size:
+            return
+        import gate_verdict
+        with open(log, "a") as f:
+            gate_verdict.file_cards(
+                card_file, gate_verdict.board_cli([repo, step_env.get("CARGO_TARGET_DIR"), os.environ.get("CARGO_TARGET_DIR")]),
+                lambda line: print(line, file=f, flush=True))
+    except Exception as e:  # noqa: BLE001 -- run_step's caller would read a raise here as the step's failure
+        print(f"lane-gate: could not file a card: {type(e).__name__}: {e}", flush=True)
 
 
 NEXTEST_VERSION = re.search(r"cargo-nextest@([\d.]+)", (ROOT / ".github/workflows/ci.yml").read_text())
@@ -947,8 +970,8 @@ def base_env(repo, tmp, ctx, strict_leaks=False):
     env.pop("FC_LEAK_STRICT", None)
     # Only this gate's own diff scopes the quarantine expiry, never an outer gate's (ov-1546).
     env.pop("QUARANTINE_CHANGED_FILES", None)
-    # Only this gate's base and card switch (verdict_env), never an outer gate's (ov-1807).
-    for key in ("GATE_BASE", "GATE_CARDS", "GATE_CARD_CLI", "GATE_VITEST_DIR"):
+    # Only this gate's base (verdict_env) and card file (run_step), never an outer gate's (ov-1807).
+    for key in ("GATE_BASE", "GATE_CARD_FILE", "GATE_VITEST_DIR"):
         env.pop(key, None)
     if ctx.get("quarantine.changed"):
         env["QUARANTINE_CHANGED_FILES"] = ctx["quarantine.changed"]
@@ -1307,14 +1330,11 @@ def flaky_env(logdir):
     return {"GATE_FLAKY_LOG": str(pathlib.Path(logdir) / "flaky-log.tsv")}
 
 
-def verdict_env(repo, ctx, landing):
-    """The landing base a failing test is run on, and whether cards are filed: only by the landing gate (ov-1807)."""
+def verdict_env(repo, ctx):
+    """The landing base a failing test is run on (ov-1807)."""
     base = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{ctx['base']}^{{commit}}"],
                           capture_output=True, text=True).stdout.strip()
-    env = {"GATE_BASE": base or ctx["base"]}
-    if landing:
-        env["GATE_CARDS"] = "1"
-    return env
+    return {"GATE_BASE": base or ctx["base"]}
 
 
 def tracked_change_row(before, repo):
@@ -1471,7 +1491,7 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
     elif j in {"rust", "rust-lints"}:
         env.update(hl.prepare_lane_build(repo))
     env.update(flaky_env(logdir))
-    env.update(verdict_env(repo, ctx, getattr(args, "landing", False)))
+    env.update(verdict_env(repo, ctx))
     if not getattr(args, "quick_only", False):
         print(f"\n[{j}]", flush=True)
     for s in plans[j]:
@@ -1562,6 +1582,92 @@ def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None, 
 # ---------------------------------------------------------------- self-test
 
 
+# A stand-in for a board CLI: it logs its call, its arguments and the board it was given. Like the real one, which
+# starts a farcoolerd when nothing answers (crates/cli/src/daemon_link.rs), it leaves a process behind, whose pid it logs.
+FAKE_BOARD_CLI = r"""#!/usr/bin/env python3
+import json, os, subprocess, sys
+left = subprocess.Popen(["sleep", "300"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+with open(sys.argv[0] + ".log", "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "workspace": os.environ.get("FARCOOLER_WORKSPACE"), "left": left.pid}) + "\n")
+if sys.argv[1:3] == ["task", "list"]:
+    print(json.dumps({"tasks": []}))
+"""
+
+
+def card_self_test(expect):
+    """A landing's flaky Rust step files its card with the installed CLI, and passes (ov-1807).
+
+    The rust job puts the candidate's own debug build, under the name farcooler-canary, first on the PATH of the
+    steps after it. Filing through that one started the candidate's farcoolerd under tmux-leak-check, which failed
+    the run the gate had just forgiven, and no card reached the board. The steps run here through run_one_job, as a
+    landing's do, the suite under the real leak checks."""
+    import io
+    flaky_mod = load_module("gate_flaky", ROOT / "scripts" / "gate-flaky.py")
+    test = "yielding::tests::a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause"
+
+    def calls(cli):
+        log = pathlib.Path(f"{cli}.log")
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    for installed in (True, False):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t).resolve()
+            repo, home, tools = t / "repo", t / "home", t / "tools"
+            for d in (repo / "target/debug", home / ".local/bin", tools, t / "logs", t / "tmp"):
+                d.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            board, decoy = home / ".local/bin/farcooler-canary", repo / "target/debug/farcooler-canary"
+            for path, text in ((tools / "cargo", flaky_mod.FAKE_CARGO), (tools / "cargo-nextest", flaky_mod.FAKE_CARGO),
+                               (decoy, FAKE_BOARD_CLI), *([(board, FAKE_BOARD_CLI)] if installed else [])):
+                path.write_text(text)
+                path.chmod(0o755)
+            # The gate's own PATH has no farcooler-canary but the installed one; whatever this machine has is left out.
+            path = [p for p in os.environ["PATH"].split(os.pathsep) if p and not os.path.exists(os.path.join(p, "farcooler-canary"))]
+            steps = [Step("rust", "cli", 'echo "$PWD/target/debug" >> "$GITHUB_PATH"\n'),
+                     Step("rust", "suite", "command -v farcooler-canary\n"
+                          f"{sys.executable} {ROOT}/scripts/test-leak-check.py -- {sys.executable} {ROOT}/scripts/tmux-leak-check.py -- "
+                          f"python3 {ROOT}/scripts/gate-flaky.py run -- cargo nextest run --profile gate\n")]
+            saved = dict(os.environ)
+            rows, shown = [], io.StringIO()
+            try:
+                for k in [k for k in os.environ if k.startswith(("GATE_", "FC_LEAK_"))]:
+                    del os.environ[k]
+                os.environ.update({"HOME": str(home), "PATH": os.pathsep.join([str(tools), str(home / ".local/bin"), *path]),
+                                   "FARCOOLER_WORKSPACE": "the-board", "FAKE_STATE": str(t / "state"), "FAKE_LOG": str(t / "cargo.log"),
+                                   "BASE": "{}", "OUTCOMES": json.dumps({test: "ppp"}),
+                                   "FIXTURE": str(ROOT / "scripts/fixtures/gate-verdicts/rust-flaky.xml")})
+                with contextlib.redirect_stdout(shown):
+                    failed = run_one_job("rust", {"rust": steps}, rows, repo, t / "tmp", {"github.sha": "c0ffee", "base": "HEAD"}, t / "logs",
+                                         argparse.Namespace(landing=True, no_load_wait=True, strict_leaks=False, workers=1, fail_fast=True))
+            finally:
+                os.environ.clear()
+                os.environ.update(saved)
+                del FLAKY_LINES[:], VERDICT_LINES[:]
+            what = "a landing's flaky Rust step" + ("" if installed else ", with no CLI installed,")
+            log = "\n".join(f.read_text() for f in sorted((t / "logs").glob("*.log")))
+            expect(f"{what} passes under the leak checks", (failed, [r[2].split(";")[0] for r in rows]), (False, ["pass", "pass"]))
+            if failed:
+                print(shown.getvalue())
+            expect(f"{what} sees the candidate's CLI first on its PATH", f"{decoy}\n" in log, True)
+            expect(f"{what} never runs the candidate's CLI", calls(decoy), [])
+            made = [c for c in calls(board) if c["argv"][:2] == ["task", "create"]]
+            if not installed:
+                expect(f"{what} says the card was not filed", "could not file" in log, True)
+                continue
+            expect(f"{what} files one card, on the gate's own board, with the installed CLI",
+                   [(c["argv"][c["argv"].index("--title") + 1], c["workspace"]) for c in made],
+                   [(f"Flaky test: rust farcooler-daemon {test}", "the-board")])
+            expect(f"{what} says so in its log", f"filed a card: Flaky test: rust farcooler-daemon {test}" in log, True)
+            alive = [c["left"] for c in calls(board) if subprocess.run(["ps", "-o", "stat=", "-p", str(c["left"])],
+                                                                      capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")]
+            expect("nothing a card attempt started outlives it", alive, [])
+            # A log that can't be written to is said, and raises nothing that would fail the step.
+            (t / "want").write_text("{}\n")
+            with contextlib.redirect_stdout(io.StringIO()) as shown:
+                file_cards(t / "want", repo, {}, t / "no-such-folder" / "step.log")
+            expect("a card that can't be logged fails nothing", "could not file a card: FileNotFoundError" in shown.getvalue(), True)
+
+
 def self_test():
     if not os.environ.get("LANE_GATE_TEST_FIXTURE"):
         fixture = load_module("gate_test_fixture", ROOT / "scripts/gate-test-fixture.py")
@@ -1631,9 +1737,7 @@ def _self_test():
         has("relay", "python3 ../../scripts/gate-flaky.py vitest --suite relay -- npm test"),
         has("web", "python3 ../../scripts/gate-flaky.py vitest --suite web -- npm test"),
         has("site", "gate-flaky")), (True, True, False))
-    expect("only the landing gate files cards, and each gate names its own base (ov-1807)", (
-        verdict_env(ROOT, {"base": "HEAD"}, True).get("GATE_CARDS"), "GATE_CARDS" in verdict_env(ROOT, {"base": "HEAD"}, False),
-        verdict_env(ROOT, {"base": "HEAD"}, False)["GATE_BASE"] == ctx["github.sha"]), ("1", False, True))
+    expect("each gate names its own base (ov-1807)", verdict_env(ROOT, {"base": "HEAD"}), {"GATE_BASE": ctx["github.sha"]})
     expect("local gate runs one full Rust workspace suite", sum(
         "cargo nextest run --profile gate --no-fail-fast --archive-file" in s.run and not s.skip
         for s in plans["rust"]), 1)
@@ -2343,6 +2447,7 @@ def _self_test():
                 if saved is not None:
                     os.environ["GATE_FLAKY_LOG"] = saved
             del FLAKY_LINES[:], VERDICT_LINES[:]
+    card_self_test(expect)
     with tempfile.TemporaryDirectory() as t:  # a planted change to a tracked file is seen, and named (ov-1295)
         t = pathlib.Path(t)
         for cmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):

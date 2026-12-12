@@ -110,7 +110,7 @@ def conclude(verdicts, rc, say, log, handoff_rows):
         record([(v.failure.extra.get("binary", f"{v.failure.suite}:{v.failure.where}"), v.failure.name, v.failure.first,
                  sum(s for _, s in v.reruns) / len(v.reruns), v.failure.kind) for v in flaky], log)
         say(f"gate-flaky: {len(flaky)} flaky test(s) appended to {log}")
-    gv.file_cards(verdicts, os.environ.get("GITHUB_SHA", ""), os.environ.get("GATE_STEP_LOG", ""), say)
+    gv.request_cards(verdicts, os.environ.get("GITHUB_SHA", ""), os.environ.get("GATE_STEP_LOG", ""), say)
     return 0 if gv.forgiven(verdicts) else rc
 
 
@@ -371,11 +371,14 @@ state.write_text(str(n + 1))
 sys.exit(0 if json.loads(os.environ["OUTCOMES"])[test][n] == "p" else 100)
 """
 
-# A stand-in for the board's CLI: `task list --json` prints CARDS, every call is logged.
+# A stand-in for the board's CLI: `task list --json` prints CARDS, every call is logged. BOARD_DOWN fails each.
 FAKE_CLI = r"""#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["CARD_LOG"], "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\n")
+if os.environ.get("BOARD_DOWN"):
+    print("name one with --repo", file=sys.stderr)
+    sys.exit(2)
 if sys.argv[1:3] == ["task", "list"]:
     print(json.dumps({"tasks": json.loads(os.environ.get("CARDS", "[]"))}))
 """
@@ -485,12 +488,18 @@ def self_test():
             (tmp / name).chmod(0o755)
         try:
             os.environ["PATH"] = f"{tmp}{os.pathsep}{saved['PATH']}"
-            os.environ.update({"GATE_BASE": base, "GATE_CARDS": "1", "GATE_CARD_CLI": str(tmp / "cli"),
-                               "GITHUB_SHA": "c0ffee", "GATE_STEP_LOG": "/logs/rust-1.log",
+            os.environ.update({"GATE_BASE": base, "GITHUB_SHA": "c0ffee", "GATE_STEP_LOG": "/logs/rust-1.log",
                                # As long as the engine's own: a TMPDIR below it has no room for a socket.
                                "FARCOOLER_BUILD_DIR": str(tmp / "farcooler-builds" / ("farcooler-build-" + "0" * 16))})
             for k in ("FC_LEAK_FLAKY", "GATE_DISK_REPO", "GATE_FLAKY_LOG", "FC_TEST_TMP_ROOT"):
                 os.environ.pop(k, None)
+
+            def file_wanted(case, out):
+                """What the gate does after the step: file the cards the wrapper wrote down, which filed none itself."""
+                want = tmp / f"{case}.want"
+                expect(f"{case}: the wrapper itself calls no board", _lines(pathlib.Path(os.environ["CARD_LOG"])), [])
+                if want.exists():
+                    gv.file_cards(want, str(tmp / "cli"), out.append)
 
             def rust(case, fixture, outcomes, base_says=None, cards=()):
                 state, log, cards_log, flaky, out = (tmp / f"{case}.state", tmp / f"{case}.log", tmp / f"{case}.cards",
@@ -499,9 +508,10 @@ def self_test():
                 os.environ.update({"FAKE_STATE": str(state), "FAKE_LOG": str(log), "CARD_LOG": str(cards_log),
                                    "FIXTURE": str(FIXTURES / fixture), "OUTCOMES": json.dumps(outcomes),
                                    "BASE": json.dumps(base_says or {}), "CARDS": json.dumps(list(cards)),
-                                   "FC_LEAK_FLAKY": str(handoff)})
+                                   "FC_LEAK_FLAKY": str(handoff), "GATE_CARD_FILE": str(tmp / f"{case}.want")})
                 rc = run(["cargo", "nextest", "run", "--profile", "gate", "--no-fail-fast", "-E", "package(=x)"],
                          out.append, flaky, repo)
+                file_wanted(case, out)
                 return rc, "\n".join(out), _lines(log), _lines(cards_log), flaky, handoff
 
             # The recorded flaky failure: Dec 10's gate, yielding's test failed in the main run and passed alone.
@@ -528,6 +538,32 @@ def self_test():
             open_card = {"key": "ov-9001", "title": f"Flaky test: rust farcooler-daemon {yielding}", "status": "todo"}
             rc, text, calls, cards, *_ = rust("bump", "rust-flaky.xml", {yielding: "ppp"}, cards=[open_card])
             expect("an open card is bumped", [c[:3] for c in cards if c[0] == "task" and c[1] != "list"], [["task", "note", "ov-9001"]])
+
+            # A board that can't be read: no card, since an open one could be there already, and it is said.
+            os.environ["BOARD_DOWN"] = "1"
+            rc, text, calls, cards, *_ = rust("down", "rust-flaky.xml", {yielding: "ppp"})
+            del os.environ["BOARD_DOWN"]
+            expect("a board that can't be read gets no card, and the gate still passes",
+                   (rc, [c[1] for c in cards], "could not file a card: the board did not answer (exit 2: name one with --repo)" in text),
+                   (0, ["list"], True))
+
+            # The board's CLI is the installed one, never a build in the gated tree or its target, nor a link to one.
+            for folder in ("repo/target/debug", "target/debug", "links", "home/.local/bin"):
+                (tmp / folder).mkdir(parents=True)
+                cli = tmp / folder / "farcooler-canary"
+                if folder == "links":
+                    cli.symlink_to(tmp / "target/debug/farcooler-canary")
+                else:
+                    cli.write_text(FAKE_CLI)
+                    cli.chmod(0o755)
+            kept = {k: os.environ[k] for k in ("PATH", "HOME")}
+            os.environ.update({"HOME": str(tmp / "home"), "PATH": os.pathsep.join(
+                ["", "bin", *(str(tmp / d) for d in ("repo/target/debug", "target/debug", "links"))])})
+            avoid = [repo, tmp / "target"]
+            expect("the board's CLI is the installed one", gv.board_cli(avoid), str(tmp / "home/.local/bin/farcooler-canary"))
+            (tmp / "home/.local/bin/farcooler-canary").unlink()
+            expect("no installed CLI is none at all", gv.board_cli(avoid), None)
+            os.environ.update(kept)
 
             # The recorded real failure: fails on the candidate every time and passes on the base.
             rc, text, calls, cards, flaky, handoff = rust("real", "rust-real.xml", {real: "fff"}, {real: "pass"})
@@ -584,12 +620,14 @@ def self_test():
                                    "FAKE_STATE": str(tmp / f"v{case}.state"), "OUTCOMES": outcomes,
                                    "BASE": json.dumps(base_says or {}), "CARD_LOG": str(cards_log), "CARDS": "[]",
                                    "FC_LEAK_FLAKY": str(tmp / f"v{case}.handoff"),
+                                   "GATE_CARD_FILE": str(tmp / f"v{case}.want"),
                                    "RECORD_ARGS": json.dumps(args) if args is not None else ""})
                 os.chdir(relay)
                 try:
                     rc = run_vitest(["npm", "test"], "relay", out.append, tmp / f"v{case}.tsv", repo)
                 finally:
                     os.chdir(cwd)
+                file_wanted(f"v{case}", out)
                 return rc, "\n".join(out), _lines(log), _lines(cards_log), full
 
             rc, text, calls, cards, full = vitest("flake", "relay-flaky.json", "ppp")

@@ -612,7 +612,7 @@ def self_test():
     flaky_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate-flaky.py")
     saved = {k: os.environ.pop(k, None) for k in ("GATE_FLAKY_LOG", "GATE_DISK_REPO", "PATH", "KIND", "ALSO_LEAKY", "RERUN_LEAKS",
                                          # an outer landing gate's base and cards: this made-up flake files nothing (ov-1807)
-                                         "GATE_BASE", "GATE_CARDS", "GATE_CARD_CLI")}
+                                         "GATE_BASE", "GATE_CARD_FILE")}
     try:
         for what, extra, want_rc, wanted, unwanted in (
             ("Dec 9: a test that killed its own child, failed, then passed alone", {}, 0,

@@ -25,9 +25,11 @@ Each verdict is printed as one line the lane gate copies into its report, with t
 
 and a flake also prints the older `FLAKY: ...` line (ov-1285) that scripts/test-leak-check.py and the summary read.
 
-Cards go through `farcooler-canary task` (GATE_CARD_CLI overrides it, for the self-tests) and only when GATE_CARDS=1,
-which the landing gate sets: a plain lane gate files nothing. A card with the same title that is not done or
-cancelled gets a note instead of a twin. A card that cannot be filed is said, and never fails the gate.
+Cards: the wrapper only writes down the ones it wants, in the file GATE_CARD_FILE names, which the landing gate sets (a
+plain lane gate files nothing). Once the step is over the landing gate files them itself (lane-gate.py run_step),
+outside the suite's leak checks and with the installed `farcooler-canary`: the suite's own PATH leads to the
+candidate's build. A card with the same title that is not done or cancelled gets a note instead of a twin. A card
+that cannot be filed is said, and never fails the gate.
 """
 
 import dataclasses
@@ -203,36 +205,77 @@ def card_body(v, candidate, log):
                "on it and the gate let the landing through (ov-1807)."))
 
 
-def file_cards(verdicts, candidate, log, say=print, cli=None):
-    """File or bump one card per flake and per test that fails on base. Never raises; returns what it did."""
-    if os.environ.get("GATE_CARDS") != "1":
-        return []
-    cli = cli or os.environ.get("GATE_CARD_CLI") or "farcooler-canary"
+def request_cards(verdicts, candidate, log, say=print):
+    """Write to GATE_CARD_FILE the card each forgiven test needs, for the gate to file once the step is over.
+
+    Never filed from here: this runs inside the suite's leak checks and on its PATH, where `farcooler-canary` is the
+    candidate's own debug build, which dials another board and starts a farcoolerd the leak checks then fail."""
+    path = os.environ.get("GATE_CARD_FILE")
     wanted = [v for v in verdicts if v.verdict in FORGIVEN]
-    if not wanted:
-        return []
-    done = []
+    if not path or not wanted:
+        return
     try:
-        listed = subprocess.run([cli, "task", "list", "--json"], capture_output=True, text=True, timeout=60)
-        tasks = json.loads(listed.stdout).get("tasks", []) if listed.returncode == 0 else []
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        say(f"gate-verdict: could not read the board to file cards ({e}); the gate's verdict stands")
-        return []
-    for v in wanted:
-        title, body = card_title(v, candidate), card_body(v, candidate, log)
-        open_card = next((t for t in tasks if t.get("title") == title and t.get("status") not in ("done", "cancelled")), None)
-        if open_card:
-            argv = [cli, "task", "note", open_card["key"], "--kind", "finding", "--body", body]
-            what = f"bumped {open_card['key']}"
-        else:
-            label = "flaky" if v.verdict == FLAKE else "red-main"
-            argv = [cli, "task", "create", "--title", title, "--intent", body, "--label", label]
-            what = "filed a card"
-        try:
-            got = subprocess.run(argv, capture_output=True, text=True, timeout=60)
-            ok = got.returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            ok = False
-        say(f"gate-verdict: {what if ok else 'could not file a card'}: {title}")
-        done.append((what if ok else "failed", title))
-    return done
+        with open(path, "a") as f:
+            for v in wanted:
+                f.write(json.dumps({"title": card_title(v, candidate), "body": card_body(v, candidate, log),
+                                    "label": "flaky" if v.verdict == FLAKE else "red-main"}) + "\n")
+    except OSError as e:
+        say(f"gate-verdict: could not file a card ({e}); the gate's verdict stands")
+
+
+def board_cli(avoid):
+    """The installed farcooler-canary, by absolute path: from this process's PATH, else ~/.local/bin. None without one.
+
+    One inside a folder of `avoid` (the gated tree, its target folder), or a link into it, is a build, not the install."""
+    avoid = [os.path.realpath(a) for a in avoid if a]
+    for folder in [*os.environ.get("PATH", "").split(os.pathsep), os.path.expanduser("~/.local/bin")]:
+        cli = os.path.join(folder, "farcooler-canary")
+        if not os.path.isabs(folder) or not (os.path.isfile(cli) and os.access(cli, os.X_OK)):
+            continue
+        places = (os.path.realpath(folder), os.path.realpath(cli))
+        if not any(os.path.commonpath([a, place]) == a for a in avoid for place in places):
+            return cli
+    return None
+
+
+def call_board(argv):
+    """(exit code, stdout, stderr) of one board call, which outlives nothing: process_guard ends what it started."""
+    import process_guard  # only the gate calls the board; the wrapper in the suite does not need it
+    with tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
+        code = process_guard.run(argv, stdout=out, stderr=err, timeout=60).returncode
+        out.seek(0)
+        err.seek(0)
+        return code, out.read(), err.read()
+
+
+def file_cards(path, cli, say=print):
+    """File or bump the cards request_cards wrote to `path`, with `cli` (from board_cli). Never raises."""
+    try:
+        requests = [json.loads(line) for line in pathlib.Path(path).read_text().splitlines()]
+    except (OSError, ValueError) as e:
+        say(f"gate-verdict: could not file a card: cannot read {path} ({e}); the gate's verdict stands")
+        return
+    if not requests:
+        return
+    titles = "; ".join(r["title"] for r in requests)
+    if not cli:
+        say(f"gate-verdict: could not file a card: no installed farcooler-canary; the gate's verdict stands: {titles}")
+        return
+    try:
+        code, out, err = call_board([cli, "task", "list", "--json"])
+        if code:
+            raise ValueError(f"exit {code}: {err.strip()[:300]}")
+        tasks = json.loads(out)["tasks"]
+        for r in requests:
+            title = r["title"]
+            card = next((t for t in tasks if t.get("title") == title and t.get("status") not in ("done", "cancelled")), None)
+            if card:
+                what, argv = f"bumped {card['key']}", ["note", card["key"], "--kind", "finding", "--body", r["body"]]
+            else:
+                what, argv = "filed a card", ["create", "--title", title, "--intent", r["body"], "--label", r["label"]]
+            code, _, err = call_board([cli, "task", *argv])
+            say(f"gate-verdict: {what}: {title}" if code == 0 else
+                f"gate-verdict: could not file a card: {title} (exit {code}: {err.strip()[:300]})")
+    except Exception as e:  # noqa: BLE001 -- a card never changes what the gate decided
+        # Without the list an open card can't be told from a new one, so nothing is filed rather than a twin.
+        say(f"gate-verdict: could not file a card: the board did not answer ({e}); the gate's verdict stands: {titles}")

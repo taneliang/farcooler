@@ -39,9 +39,18 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
   which lands in the `### FLAKY tests` section, the receipt's `flaky` list and `flaky-log.tsv` in the gate's own
   log directory (`GATE_FLAKY_LOG`). Nothing in the gated tree is written: a gate that changes a tracked file
   fails (`tracked files unchanged` row, naming the file) (ov-1295).
-- Cards are filed through `farcooler-canary task` only by the landing gate (`GATE_CARDS=1`, set for the suites'
-  own steps, never a self-test's), naming the test, the candidate and the step's log. A card of the same title
-  that is not done or cancelled gets a note instead. A card that cannot be filed never fails the gate.
+- Only the landing gate files cards. The wrapper writes down the ones it wants (`GATE_CARD_FILE`, set for the
+  suites' own steps, never a self-test's), each naming the test, the candidate and the step's log; once the step is
+  over `scripts/lane-gate.py` files them with `farcooler-canary task`. It never files them from inside the step: the
+  rust job puts the candidate's own debug build first on the suite's PATH under that name, which dials the local
+  channel's board and starts a `farcoolerd` that `tmux-leak-check.py` then fails the run on. The CLI is the one on the
+  gate's own PATH, else `~/.local/bin`, and never one in the gated tree or its target folder. It runs in the gate's
+  own environment, whose `FARCOOLER_WORKSPACE` names the board; a gate run by hand without it, on a runner with
+  several repositories, files nothing and says so. What a call starts itself ends with it (an installed runner
+  service it wakes stays up).
+- A card of the same title that is not done or cancelled gets a note instead. A board that can't be read gets no
+  card, since an open one could be there already. What became of each card is said at the end of the step's log, and
+  a card that cannot be filed never fails the gate.
 - A FLAKY line never fails a step, but a wrapper outside this one can. `scripts/test-leak-check.py` fails a
   run that left files in its private `TMPDIR`, even when every test passed in the end, except what a test the
   gate passed (a flake, or one that fails on base too) left in its own folder during the main run (ov-1779,
@@ -70,4 +79,5 @@ Tests: `python3 scripts/gate-flaky.py --self-test` feeds recorded failures from 
 (Dec 10's yielding flake, a relay `directory.test.ts` timeout, a real failure that passes on the base, six at
 once, a run with an unhandled error) through fake `cargo`, `vitest`, `npm` and board CLI, and checks each
 verdict, the reruns, the base run and the cards. The flake and a failure with no base go through a real gate
-step in `scripts/lane-gate.py --self-test`.
+step in `scripts/lane-gate.py --self-test`, which also runs a landing's flaky Rust step under the real leak checks
+with the candidate's CLI first on its PATH, and checks that the installed CLI gets the card and the step passes.
