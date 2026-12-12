@@ -42,6 +42,9 @@ The page beside the pane is a stand-in Board, so the screenshots show only the p
 - **The virtual list now carries measured heights by key.** The pane check found that a row added above the thread's live lines and question left heights at the old indices, so the thread fell off the bottom (`Extent.remap`).
 
 - **The window keeps one primary (ov-1781).** When several questions are open, only the newest card's first answer is primary (ov-1751). While a card holds it, the old page head's New Terminal is secondary; while Reconnect or Recover shows, the card is secondary instead. On the old Needs You page, questions shrink to one line. While an old card is open (it carries the item's own answers), no card in the pane takes the primary.
+- **The pane is the workspace's (ov-1781).** The workspace just left stays in the store for 30 s, so the thread, agent lines, landings, the rail's glyph, Stop and the composer all filter by the workspace on show. A landing names its `workspace`, which ov-1765 must fill.
+- **The draft outlives the composer (ov-1781).** It is `store.ui.drafts`, by workspace, so folding, the sheet and a switch keep it.
+- **Unread is not empty (ov-1781).** Until the Agents list is read, the pane doesn't show first run.
 
 ## Not done here
 
