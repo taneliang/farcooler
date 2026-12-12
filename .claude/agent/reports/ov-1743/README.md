@@ -57,7 +57,7 @@ The page beside the pane is a stand-in Board, so the screenshots show only the p
 
 ```
 Built the wasm (crates/web/test-module.sh --bundle) and dist/ (build.sh
---channel canary --build 704b1ee38; size-gate 1574587 bytes brotli, within
+--channel canary --build 1f4ba4b26; size-gate 1575594 bytes brotli, within
 limits), then ran each in the foreground, one after another, with this agent
 session's FARCOOLER_* variables cleared:
 
@@ -65,7 +65,7 @@ session's FARCOOLER_* variables cleared:
   chat-check.mjs                                   PASS
   chat-files-check.mjs                             PASS
   csp-check.mjs --fake-daemon --tunnel-delay 100   PASS (echo budget too)
-  engine-check.mjs (fresh ov1486_a_board fixture)  PASS
+  engine-check.mjs (ov1486_a_board fixture)        PASS
   passkey-keep-check.mjs                           PASS
   pins-check.mjs                                   PASS
   plan-render-check.mjs                            PASS
@@ -84,10 +84,10 @@ session's FARCOOLER_* variables cleared:
   also: pane-check, budget-check --counts, frame-check, gallery-check,
   connect-capture, local-workday, idle-check (760 bytes a minute): PASS
 
-web npm test 580 + 53, test:needs 53, test:workflow, both tsc configs, token
+web npm test 582 + 53, test:needs 53, test:workflow, both tsc configs, token
 lint, shared-core-lint, copy-lint, file-size-budget, plan-layer-lint,
 web-gate-inputs, web-client-tree-check, crates/web cargo test, the
-client's wasm check and cargo test -p farcooler-client (473): PASS.
+client's wasm check and cargo test -p farcooler-client (474): PASS.
 The branch contains FARCOOLER_BASE (2c1ae6eb2).
 ```
 
