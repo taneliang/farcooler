@@ -69,7 +69,17 @@ A 900 px step goes past the 400 px drawn beyond the view, so it lands on rows no
 
 ## Worth watching
 
-"Longest task while sweeping" reads 4 ms on a quiet Carson. Its baseline is 3 and it fails above 5. Measuring and placing rows now happen in one task instead of two; the sweep's total CPU fell. On Carson at load 14 it read 6, so a very slow CI runner could trip it.
+**"Longest task while sweeping" is about 1 ms higher than before, and close to its limit.** Perf stores a baseline of 3 ms and fails above 5. Measuring and placing rows now happen in the same task as drawing them, so that the first frame is right. The sweep's CPU per frame is no worse.
+
+Three later rounds on Carson, taking turns between the builds (load 4 to 27):
+
+| Build | Longest task, per round |
+|---|---|
+| b26427961 | 4, 4 ms |
+| ov-1781 (bf31a96d8) | 5, 4 ms |
+| ov-1824 | 6, 6, 5 ms |
+
+The CI runner read 3 ms at bf31a96d8, so I expect about 4 there. That is a guess: only a Perf run can show it. Pushing this branch to `perf/ov-1824` would run one before landing.
 
 ## Checks
 
@@ -79,4 +89,6 @@ Run at 577d6171d, one at a time, with this session's `FARCOOLER_*` variables cle
 - csp (with the echo budget), sleep, rtc-walk in three browsers, join walk, workday walk, local-workday, idle
 - `npm test` (584 and 53), both tsc configs, the Glacier, token, copy, shared-core and plan-layer lints, file size budget, web gate inputs, client tree check, size gate
 
-The Perf workflow runs on main after landing, so its result there isn't known yet.
+Run again at 12c13843d, which has the same code: npm test, both tsc configs, the token lint, pane, frame, budget `--counts`, and the timed budget with `perf-compare.mjs`. All pass. The first row read 7.7 ms and paging 9, at load 5 to 18.
+
+The Perf workflow runs on main after landing, so its result there isn't known yet. Its run on c78bd23c3, which is on main without this branch, failed on the same two thread lines (22 and 14.4 ms).
