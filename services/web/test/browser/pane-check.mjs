@@ -213,7 +213,7 @@ await test('a question: the one filled card, its answer buttons, the window\'s o
   // Answered here: the card goes, and Needs you no longer lists it.
   await card.getByText('Run 10').click()
   await settled(page)
-  assert.deepEqual((await writes(page)).pop(), { action: 'answer', need: 'n1747', option: 'run10' })
+  assert.deepEqual((await writes(page)).pop(), { action: 'answer', need: 'n1747', runner: '', press: { how: 'ask', terminal: 't-orch', ask: 'n1747', option: 'run10' } })
   assert.equal(await page.locator(`${pane} .g-question`).count(), 0)
   await page.evaluate(() => window.__pane.nav.go({ workspace: 'w', screen: 'needs', ticket: null, tab: null }))
   await settled(page)

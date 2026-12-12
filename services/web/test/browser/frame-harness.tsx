@@ -166,6 +166,8 @@ const [doneFirst, doneRest] = DONE[query.get('done') ?? 'full']
 runner.keepHistory({ kind: 'board', workspace: 'w', tab: 'done' }, 'ticket', doneRest)
 runner.push({ kind: 'board', workspace: 'w', tab: 'done' }, { ticket: { put: doneFirst } })
 runner.push({ kind: 'needs' }, { need: { put: needs } })
+// What taking a write answers, as the push transport does: an answered item is gone.
+runner.onWrite = async write => write.action === 'answer' ? { type: 'delta', topic: 'needs', from: '', cursor: '', changes: { need: { drop: [write.need] } } } : null
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })
 runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: thread } })
 
