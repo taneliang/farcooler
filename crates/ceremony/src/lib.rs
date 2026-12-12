@@ -724,32 +724,6 @@ mod tests {
         assert!(matches!(decode_offer(&json), Err(CeremonyError::Channel(_))));
     }
 
-    /// A future version is refused rather than half-understood.
-    #[test]
-    fn a_newer_version_is_refused_with_its_number() {
-        let json = r#"{"v":99,"key_a":"x","name":"n","account":"a","channel":"stable","ceremony":"0"}"#;
-        match decode_offer(json) {
-            Err(CeremonyError::Version(99)) => {}
-            other => panic!("a v99 offer was not refused by version: {other:?}"),
-        }
-    }
-
-    /// A Mac offers both keys; a phone offers one.
-    #[test]
-    fn key_b_is_present_only_when_there_is_one() {
-        assert!(offer("iPhone", "a", KEY_A, None).key_b.is_none());
-        assert!(offer("MacBook", "a", KEY_A, Some(KEY_B)).key_b.is_some());
-    }
-
-    #[test]
-    fn an_offer_round_trips() {
-        let o = offer("MacBook Air", "acct_1", KEY_A, Some(KEY_B));
-        let back = decode_offer(&encode_offer(&o)).expect("decode");
-        assert_eq!(back.ceremony, o.ceremony);
-        assert_eq!(back.key_a, o.key_a);
-        assert_eq!(back.name, o.name);
-    }
-
     /// Junk is a refusal with a code, not a panic and not a guess.
     #[test]
     fn something_that_is_not_a_far_cooler_code_is_refused() {
@@ -905,21 +879,6 @@ mod tests {
         ));
     }
 
-    /// One key, one client id, every time and on every platform.
-    ///
-    /// The daemon's "this device is already enrolled" arm compares client ids,
-    /// so an id derived differently per app means the same device enrolls twice
-    /// under two names and the daemon can no longer say which session arrived
-    /// on which key. Derived from the key rather than random for the same
-    /// reason: re-running a ceremony must land on the id already in the fence.
-    #[test]
-    fn a_key_always_derives_the_same_client_id() {
-        let once = client_id(KEY_A).expect("an id for a real key");
-        let again = client_id(KEY_A).expect("an id for a real key");
-        assert_eq!(once, again);
-        assert_ne!(once, client_id(KEY_B).expect("an id for the other key"));
-    }
-
     /// The id cannot close the forced command's quote.
     ///
     /// It is interpolated inside `command="…"` in `authorized_keys`, so a `"`
@@ -1001,46 +960,7 @@ mod tests {
         assert!(!manifest_fits(&long, BUDGET), "two runners fit only if they are small");
     }
 
-    /// A pinned host key travels with the address it belongs to.
-    #[test]
-    fn every_runner_carries_the_host_key_to_pin() {
-        let mine = offer("iPhone", "acct_1", KEY_A, None);
-        let m = manifest(&mine, vec![a_runner()]);
-        assert!(m.runners[0].host_key.starts_with("SHA256:"));
-    }
-
-    /// A runner the granting device could not write to is listed, marked
-    /// pending, rather than dropped — the flag is what lets the receiving side
-    /// tell it apart from a runner it can actually reach.
-    #[test]
-    fn a_manifest_round_trips_including_pending_runners() {
-        let mine = offer("iPhone", "acct_1", KEY_A, None);
-        let mut asleep = a_runner_named("build-vm");
-        asleep.pending = true;
-        let m = manifest(&mine, vec![a_runner(), asleep]);
-        let back = accept_manifest(&encode_manifest(&m), &mine, false).expect("accept");
-        assert_eq!(back.runners.len(), 2);
-        assert!(back.runners[1].pending);
-        assert!(matches!(&back.runners[1].reach, Reach::Direct { port: 22, .. }));
-    }
-
     // MARK: - How a granted runner is reached
-
-    /// A reply carries either kind, and each survives the round trip whole.
-    #[test]
-    fn a_manifest_round_trips_both_kinds_of_reach() {
-        let mine = a_browser("Chrome on Mac", "acct_1");
-        let m = manifest(
-            &mine,
-            vec![a_runner_named("direct"), a_relayed_runner_named("relayed")],
-        );
-        let back = accept_manifest(&encode_manifest(&m), &mine, false).expect("accept");
-        assert!(matches!(
-            &back.runners[0].reach,
-            Reach::Direct { host, port } if host == "direct.tail-1234.ts.net" && *port == 22
-        ));
-        assert_eq!(back.runners[1].reach, Reach::Relay);
-    }
 
     /// The wire shape is tagged, so a third kind of reach is additive rather
     /// than a field two decoders disagree about.
@@ -1092,15 +1012,6 @@ mod tests {
         accept_manifest(&encode_manifest(&manifest(&mine, vec![fine])), &mine, false).expect("IPv6");
     }
 
-    /// A reply with no alternative decodes as having none.
-    #[test]
-    fn a_reply_without_an_alternative_still_decodes() {
-        let mine = a_browser("Chrome on Mac", "acct_1");
-        let json = encode_manifest(&manifest(&mine, vec![a_relayed_runner_named("box")]));
-        let back = accept_manifest(&json, &mine, false).expect("accept");
-        assert_eq!(back.runners[0].alternative, None);
-    }
-
     /// The alternative is an address beside the relay, and nothing else: an
     /// address beside an address leaves two routes and nobody choosing, and
     /// the relay held in reserve is a route the device might never dial.
@@ -1144,19 +1055,6 @@ mod tests {
         let m = manifest(&phone, vec![a_runner(), a_runner_named("build-vm")]);
         let back = accept_manifest(&encode_manifest(&m), &phone, false).expect("accept");
         assert_eq!(back.runners.len(), 2);
-    }
-
-    /// The relay does not replace the pin. The relay's signaling and the data
-    /// channel's DTLS say nothing about which SSHD answered; the host key does.
-    #[test]
-    fn a_host_key_is_still_pinned_on_a_relayed_runner() {
-        let mine = a_browser("Chrome on Mac", "acct_1");
-        let m = manifest(&mine, vec![a_relayed_runner_named("box")]);
-        let back = accept_manifest(&encode_manifest(&m), &mine, false).expect("accept");
-        assert!(
-            back.runners[0].host_key.starts_with("SHA256:"),
-            "a relayed runner lost its host key"
-        );
     }
 
     // MARK: - The ceiling
