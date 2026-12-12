@@ -333,6 +333,10 @@ fn a_target_in_use_with_its_lock_free_is_not_cleared() {
     let cargo = || {
         let mut cargo = Command::new(env!("CARGO"));
         cargo.current_dir(&krate).env("CARGO_TARGET_DIR", dir.join("target"));
+        // The gate's leak check names a runner for the host's triple, which Cargo takes over the one set below.
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(|n| n.starts_with("CARGO_TARGET_") && n.ends_with("_RUNNER")) { cargo.env_remove(name); }
+        }
         cargo
     };
     let mut test = cargo().arg("--config").arg(format!("target.'cfg(all())'.runner = '{}'", runner.display()))
