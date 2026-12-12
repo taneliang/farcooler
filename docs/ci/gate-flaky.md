@@ -9,7 +9,7 @@ judgement. On Dec 11 ov-1776 lost two landings and ov-1770 one to load flakes (y
 coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's whole run
 (`scripts/gate_verdict.py`):
 
-| Failing tests | Each rerun alone, sequentially, 3 times on the candidate | Verdict | Gate |
+| Failing tests in the whole gate | Each rerun alone, sequentially, 3 times on the candidate | Verdict | Gate |
 | --- | --- | --- | --- |
 | more than 5 | not rerun | `not rerun` | fails, as before |
 | up to 5 | all 3 pass | `flake` | passes it; files or bumps a `Flaky test: ...` card |
@@ -17,6 +17,11 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
 | up to 5 | all 3 fail, then passes on the base, is not there, or cannot run there | `caused by change` | fails, naming the test |
 | up to 5 | some pass, some fail | `mixed` | fails, as before |
 
+- The limit of 5 is the whole gate's, over the Rust, relay and web suites together. The families run in parallel and
+  each suite judges its own failing tests as soon as its run ends, so each first adds them, under a lock, to
+  `failing-tests.tsv` in the gate's log directory (`GATE_FAILING_TALLY`, emptied when a gate starts). The suite that
+  takes the total past 5 reruns none of its tests, gives each the verdict `not rerun`, names the count per suite, and
+  fails, and the gate with it. A v2 evidence run that resumes another counts the failing tests of the jobs it reuses.
 - A rerun names its one test (nextest: a filter and `--test-threads 1`; vitest: `vitest run <config> <file> -t
   <name>`). The base run is from a detached worktree of the base (`GATE_BASE`, the gate's resolved base) under
   `FARCOOLER_BUILD_DIR`, built apart from the candidate's target (Rust) or after `npm ci` there (vitest), and
@@ -26,7 +31,9 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
   that same build before its vitest runs. The base run's `TMPDIR` is a folder of its own under the root
   `scripts/test-leak-check.py` picks for the candidate's run (`FC_TEST_TMP_ROOT`, else `~/.cache/fct` where
   `/tmp` is in memory, else `/tmp`), removed after: below the worktree's deep folder no Unix socket fits, so every
-  socket test would fail on the base and a regression in one would pass as `fails on base`. No load or soak run: only the failing tests run, one after another.
+  socket test would fail on the base and a regression in one would pass as `fails on base`. Its `PATH` starts with the
+  base's own `target/debug` and leaves out the candidate's, which the rust job puts first, so the base never runs the
+  candidate's `farcooler-local`. No load or soak run: only the failing tests run, one after another.
 - A run that failed without naming every failure is never forgiven: a build error, a crash, a vitest file that
   did not load, an unhandled error, or any failure outside the suite's tests. For vitest each service's
   `scripts/run-tests.mjs` hands the gate every run's exit code, JSON report and run facts through
@@ -53,8 +60,12 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
   a card that cannot be filed never fails the gate.
 - A FLAKY line never fails a step, but a wrapper outside this one can. `scripts/test-leak-check.py` fails a
   run that left files in its private `TMPDIR`, even when every test passed in the end, except what a test the
-  gate passed (a flake, or one that fails on base too) left in its own folder during the main run (ov-1779,
-  ov-1807); a rerun's own leftovers still fail. It then prints
+  gate passed left in its own folder when it failed (ov-1779, ov-1807). For a flake that is the main run: its reruns
+  passed, so a rerun's own leftovers still fail. A test that fails on the base too failed every rerun, so what its
+  reruns left is excused as well. What those same runs left running (a child, a tmux server, a `farcoolerd`) would
+  fail the run in `tmux-leak-check.py` and the process guard, so `gate-flaky.py` ends it first and names it; it finds
+  each by its `TMPDIR`, which is that test's own folder, and does the same after a run on the base. A process
+  started without that `TMPDIR` is not found, and still fails the run. It then prints
   `test-leak-check: FAILED on leftovers alone` after the FLAKY lines, and the step's Result column in the
   gate summary says `failed by test-leak-check alone`. Fix the leftover. A test that fails may be the one
   that leaves it, but the check doesn't say which test made a file (ov-1517).

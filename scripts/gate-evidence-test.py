@@ -54,7 +54,8 @@ class EvidenceTest(unittest.TestCase):
                        "if [ -e .fixture/pause ]; then touch .fixture/started; sleep 2; fi\n"
                        "if [ \"$1\" = --self-test ] && [ ! -e .fixture/attempt ]; then\n"
                        "  touch .fixture/attempt; printf 'first attempt failed\\n'; exit 7\nfi\n"
-                       "printf 'doc passed\\n'\n")
+                       "printf 'doc passed\\n'\n"
+                       "cat \"$RUNNER_TEMP/failing-tests.tsv\" > .fixture/tally\n")
         doc.chmod(0o755)
         (self.repo / ".gitignore").write_text(".fixture/\n__pycache__/\n")
         (self.repo / "README.md").write_text("base\n")
@@ -157,6 +158,17 @@ class EvidenceTest(unittest.TestCase):
         data["jobs"]["wire"][1]["flaky"] = ["not a flaky line"]
         self.rewrite(directory, data)
         self.assertIn("invalid flaky list", self.checker(1).stderr)
+
+    def test_a_resumed_gate_counts_the_reused_jobs_failing_tests(self):
+        """The gate's limit of 5 failing tests is over all its jobs, the ones it reuses too (ov-1807)."""
+        self.green()  # the second run reuses wire, which passed with one flake's verdict
+        tally = (self.repo / ".fixture/tally").read_text()
+        self.assertEqual([line.split("\t")[0] for line in tally.splitlines()], ["wire"])
+        step = {"run": "printf '%s' \"${GATE_FAILING_TALLY:-none}\" # ", "cwd": None, "env": {}}
+        for what, want in (("gate-flaky.py run -- x", str(self.root / evidence.FAILING_TALLY)), ("gate-flaky.py --self-test", "none")):
+            log = self.root / f"{want == 'none'}.log"
+            evidence.execute_step({**step, "run": step["run"] + what}, 0, {"PATH": os.environ["PATH"]}, self.repo, self.root, log)
+            self.assertEqual(log.read_text(), want)
 
     def test_v1_missing_unsealed_and_existing_directory_refused(self):
         v1 = self.root / "v1.txt"

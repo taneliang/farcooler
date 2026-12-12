@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -33,6 +34,8 @@ DERIVED_ENV = {
     "CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG",
     "GATE_BASE",  # the base scripts/gate-flaky.py runs a test that failed every rerun on (ov-1807)
 }
+# As lane-gate.py's run_step: a suite's own steps add their failing tests to one file, under the run's temporary folder.
+VERDICT_STEP, FAILING_TALLY = re.compile(r"gate-flaky\.py (run|vitest) "), "failing-tests.tsv"
 JOB_TOOLS = {
     "wire": ["python3"], "doc-comments": ["python3"],
     "relay": ["node", "npm"], "site": ["node", "npm"],
@@ -348,6 +351,16 @@ def expand_temp(value, tmp):
     return value.replace(TEMP, str(tmp))
 
 
+def tally_earlier(tmp, coverage, selected):
+    """Start the run's tally of failing tests (ov-1807) with those the jobs it reuses were passed with.
+
+    scripts/gate_verdict.py holds the whole gate to 5, so a resumed gate's earlier jobs count too."""
+    with open(tmp / FAILING_TALLY, "w") as f:
+        for job, receipts in coverage.items():
+            if job not in selected:
+                f.writelines(f"{job}\t{line}\n" for receipt in receipts for line in receipt.get("verdicts", []))
+
+
 def execute_step(step, index, env, repo, tmp, log):
     receipt = {"index": index, "command": step["run"], "cwd": step["cwd"],
                "env": {**env, **step["env"]}, "exit": None, "log_sha256": "",
@@ -357,6 +370,8 @@ def execute_step(step, index, env, repo, tmp, log):
     gh_path.write_text("")
     execution_env = {k: expand_temp(v, tmp) for k, v in receipt["env"].items()}
     execution_env.update(GITHUB_ENV=str(gh_env), GITHUB_PATH=str(gh_path))
+    if VERDICT_STEP.search(step["run"]):  # never a self-test's made-up failures
+        execution_env["GATE_FAILING_TALLY"] = str(tmp / FAILING_TALLY)
     # Socket stdin can make even noninteractive Bash read ~/.bashrc; disable rc files.
     # Numeric subprocess status is the only success producer. Output is never parsed for green.
     with open(log, "xb") as out:
@@ -475,6 +490,7 @@ def _run_capture(lane, repo, base, inputs_path, directory, parent, strict_leaks,
     replace_pointer(dest, f"lane-gate-summary v2 pending\nevidence: {directory}\n")
     with temporary as temporary_path:
         tmp = pathlib.Path(temporary_path)
+        tally_earlier(tmp, {j: prior[j] for j in chosen if j in prior}, selected)
         try:
             heavy = any(j in lane.HEAVY for j in selected)
             # Wait for load before the lock, never while holding it (ov-1732).

@@ -30,8 +30,10 @@ child and it panicked (Dec 9: the FIFO receipt test, .tmp8cpnyu). A killed
 process runs no cleanup. What such a test left in its own folder is listed and
 removed, and does not fail the run. gate-flaky names those tests in the file
 FC_LEAK_FLAKY points to, and its reruns carry FC_LEAK_RERUN, which the runner
-records, so a leftover of the rerun itself still fails. So does one of any test
-that passed on its first run, or that is not in any test's folder.
+records, so a leftover of a flake's rerun, which passed, still fails. A test
+that fails on the landing base too failed every rerun as well, so what its
+reruns left is excused with the rest (ov-1807). A leftover of any test that
+passed on its first run, or that is not in any test's folder, still fails.
 
 It also fails a run that leaves an entry in the machine's heavy-job lock
 (`/tmp/lane-gate.lock*`, ov-1736): a new ticket or light slot that names a
@@ -159,38 +161,50 @@ def tool_scratch(base, owners=None):
     return [e[0] for e in listing(base, owners) if NOISE.search(e[0])]
 
 
-def flaky_tests(flaky):
-    """The runner's `who` for each test gate-flaky marked FLAKY: failed or timed out, then passed alone (ov-1779).
+RERUN = " (gate rerun)"  # what RUNNER puts after the name for a rerun's own folder
 
-    Both kinds count: a nextest timeout kills the test, and a test whose own deadline kills its child, then
-    panics, is reported "failed" though the child's leftover is a kill's. Its rerun's folder is recorded with
-    "(gate rerun)" after the name, so it is never among these."""
+
+def flaky_tests(flaky):
+    """{the runner's `who`: why its leftovers are excused} for the tests gate-flaky passed (ov-1779, ov-1807).
+
+    Each row is `<binary id>\t<test>\t<first result>\t<verdict>`. A flake failed or timed out, then passed alone.
+    Both results count: a nextest timeout kills the test, and a test whose own deadline kills its child, then
+    panics, is reported "failed" though the child's leftover is a kill's. Its reruns passed, so what they left is
+    never excused. A test that fails on the landing base too failed each rerun as it failed the main run, so its
+    reruns' folders are excused with the main run's."""
     try:
         with open(flaky, encoding="utf-8", errors="replace") as f:
             rows = [line.rstrip("\n").split("\t") for line in f]
     except OSError:
-        return set()
-    return {f"test {row[0]} {row[1]}" for row in rows if len(row) == 3}
+        return {}
+    excused = {}
+    for binary, test, _first, verdict in (row for row in rows if len(row) == 4):
+        who = f"test {binary} {test}"
+        if verdict == "flake":
+            excused[who] = "failed or were killed before they could clean up and passed each rerun alone"
+        elif verdict == "fails on base":
+            excused[who] = excused[who + RERUN] = "failed or were killed in this run and in each rerun, and fail on the landing base too"
+    return excused
 
 
 def excuse(temp, flaky, attributing):
-    """`temp` without what tests marked FLAKY left in their own folders during the main run.
+    """`temp` without what the tests gate-flaky passed left in their own folders (see flaky_tests).
 
     Those are listed and removed."""
     forgiven = flaky_tests(flaky)
     excused = [e for e in temp if e[2] is not None and e[2] in forgiven]
-    if not excused:
-        return temp
-    print(f"test-leak-check: note: removed {len(excused)} entries left by tests marked FLAKY, which failed or were killed "
-          "before they could clean up and whose rerun alone passed; these do not fail the run:", file=sys.stderr)
-    for entry in excused:
-        for line in describe(entry, attributing):
-            print(f"  {line}", file=sys.stderr)
-        if os.path.isdir(entry[1]) and not os.path.islink(entry[1]):
-            shutil.rmtree(entry[1], ignore_errors=True)
-        else:
-            with contextlib.suppress(OSError):
-                os.unlink(entry[1])
+    for why in dict.fromkeys(forgiven[e[2]] for e in excused):
+        mine = [e for e in excused if forgiven[e[2]] == why]
+        print(f"test-leak-check: note: removed {len(mine)} entries left by tests that {why}; these do not fail the run:",
+              file=sys.stderr)
+        for entry in mine:
+            for line in describe(entry, attributing):
+                print(f"  {line}", file=sys.stderr)
+            if os.path.isdir(entry[1]) and not os.path.islink(entry[1]):
+                shutil.rmtree(entry[1], ignore_errors=True)
+            else:
+                with contextlib.suppress(OSError):
+                    os.unlink(entry[1])
     return [e for e in temp if e not in excused]
 
 
@@ -478,8 +492,9 @@ def run(command, grace=GRACE_SECONDS, lock=None):
             if rc == 0 and not entries:
                 # Last, so it is what a reader of a failed step sees: a FLAKY line above reads as the cause (ov-1517).
                 print(
-                    "test-leak-check: FAILED on leftovers alone: the command passed (exit 0). A test marked FLAKY "
-                    "above did not fail this run, and what it left in its first run was removed, not counted.",
+                    "test-leak-check: FAILED on leftovers alone: the command passed (exit 0). A test the gate "
+                    "passed above (FLAKY, or failing on the base too) did not fail this run, and what it left when it failed was "
+                    "removed, not counted.",
                     file=sys.stderr,
                 )
             return rc or 1
@@ -496,14 +511,23 @@ def run(command, grace=GRACE_SECONDS, lock=None):
 # then the test panics, and the JUnit report says "failed" at 61.728s, not a timeout. KIND=timeout instead has
 # the test make the folder itself and be killed by the runner, as nextest kills a test at its timeout.
 # gate-flaky's rerun (`-E`) passes, tidy unless RERUN_LEAKS. ALSO_LEAKY adds a test that passes and leaves a file.
+# RERUN_FAILS makes each rerun fail as the main run did, leaving a file; the run on the landing base (its cwd under
+# gate-base-) does the same, unless BASE_PASSES. LEAVES_CHILD has the failing runs, or a RERUN_LEAKS one, also leave
+# a process behind, whose pid goes to the file it names.
 FAKE_GATE_CARGO = r"""#!/usr/bin/env python3
 import os, subprocess, sys, time
 runner = os.environ.get("RUNNER_VARIABLE", "").split()
 def test(name, body):
     env = dict(os.environ, NEXTEST_BINARY_ID="crate::bin", NEXTEST_TEST_NAME=name)
     return subprocess.Popen(runner + [sys.executable, "-c", body], env=env)
+CHILD = ("import os, subprocess\n"
+         "left = subprocess.Popen(['sleep', '300'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=os.setpgrp)\n"
+         "open(os.environ['LEAVES_CHILD'], 'a').write(f'{left.pid}\\n')\n" if os.environ.get("LEAVES_CHILD") else "")
 if "-E" in sys.argv:
-    body = ("import os; open(os.path.join(os.environ['TMPDIR'], 'rerun-left'), 'w').close()" if os.environ.get("RERUN_LEAKS")
+    if os.environ.get("RERUN_FAILS") and not ("gate-base-" in os.getcwd() and os.environ.get("BASE_PASSES")):
+        sys.exit(100 if test("mod::slow", CHILD + "import os, sys; open(os.path.join(os.environ['TMPDIR'], 'rerun-left'), 'w').close(); sys.exit(1)").wait() else 0)
+    body = (CHILD if os.environ.get("RERUN_LEAKS") == "process"
+            else "import os; open(os.path.join(os.environ['TMPDIR'], 'rerun-left'), 'w').close()" if os.environ.get("RERUN_LEAKS")
             else "import os, tempfile; os.rmdir(tempfile.mkdtemp(prefix='.tmp'))")
     sys.exit(test("mod::slow", body).wait())
 MAKE = ("import os, time; d = os.path.join(os.environ['TMPDIR'], '.tmp8cpnyu'); "
@@ -518,7 +542,7 @@ if os.environ.get("KIND") == "timeout":
     slow.wait()
     kind = "test timeout"
 else:
-    body = ("import os, subprocess, sys, time\n"
+    body = (CHILD + "import os, subprocess, sys, time\n"
             "child = subprocess.Popen([sys.executable, '-c', " + repr(MAKE) + "])\n"
             "made = os.path.join(os.environ['TMPDIR'], '.tmp8cpnyu')\n"
             "deadline = time.time() + 30\n"
@@ -612,11 +636,21 @@ def self_test():
     flaky_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate-flaky.py")
     saved = {k: os.environ.pop(k, None) for k in ("GATE_FLAKY_LOG", "GATE_DISK_REPO", "PATH", "KIND", "ALSO_LEAKY", "RERUN_LEAKS",
                                          # an outer landing gate's base and cards: this made-up flake files nothing (ov-1807)
-                                         "GATE_BASE", "GATE_CARD_FILE")}
+                                         "GATE_BASE", "GATE_CARD_FILE", "GATE_FAILING_TALLY", "FARCOOLER_BUILD_DIR",
+                                         "RERUN_FAILS", "BASE_PASSES", "LEAVES_CHILD")}
+    # A small repository to check the landing base out of.
+    small, cwd = os.path.join(scratch, "small"), os.getcwd()
+    os.makedirs(small)
+    for cmd in (["init", "-q"], ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base"]):
+        subprocess.run(["git", "-C", small, *cmd], check=True)
+    based = {"GATE_BASE": subprocess.check_output(["git", "-C", small, "rev-parse", "HEAD"], text=True).strip(),
+             "FARCOOLER_BUILD_DIR": os.path.join(scratch, "build")}
+    pids = os.path.join(scratch, "left-behind")
+    os.chdir(small)
     try:
         for what, extra, want_rc, wanted, unwanted in (
             ("Dec 9: a test that killed its own child, failed, then passed alone", {}, 0,
-             ["removed 1 entries left by tests marked FLAKY", ".tmp8cpnyu  made by test crate::bin mod::slow", "holds: held"],
+             ["removed 1 entries left by tests that failed or were killed before they could clean up and passed each rerun alone", ".tmp8cpnyu  made by test crate::bin mod::slow", "holds: held"],
              ["FAILED", "the run left"]),
             ("that, and a test that passed first time and leaked", {"ALSO_LEAKY": "1"}, 1,
              ["removed 1 entries", ".tmp8cpnyu  made by test crate::bin mod::slow",
@@ -627,6 +661,21 @@ def self_test():
             # Each of its 3 reruns (ov-1807) leaves one.
             ("a flaky test whose rerun leaks too", {"RERUN_LEAKS": "1"}, 1,
              ["removed 1 entries", "the run left 3 temp entries", "made by test crate::bin mod::slow (gate rerun)"], []),
+            # A test that is red on main too fails all 3 reruns, and each may leave what its main run left (ov-1807).
+            ("a test that fails on the base too, each run leaving files", {"RERUN_FAILS": "1", **based}, 0,
+             ["removed 4 entries", "fail on the landing base too", ".tmp8cpnyu  made by test crate::bin mod::slow",
+              "rerun-left  made by test crate::bin mod::slow (gate rerun)"], ["FAILED", "the run left"]),
+            ("that, killed by nextest's timeout", {"RERUN_FAILS": "1", "KIND": "timeout", **based}, 0,
+             ["removed 4 entries"], ["FAILED", "the run left"]),
+            ("that, and a test that passed first time and leaked", {"RERUN_FAILS": "1", "ALSO_LEAKY": "1", **based}, 1,
+             ["removed 4 entries", "the run left 1 temp entries", ".tmpKeep1  made by test crate::bin mod::leaky"], []),
+            ("a test the change broke, each run leaving files", {"RERUN_FAILS": "1", "BASE_PASSES": "1", **based}, 100,
+             ["the run left 4 temp entries"], ["removed"]),
+            # The same for a process it left running, which the process guard and tmux-leak-check would fail.
+            ("a test that fails on the base too, each run leaving a process", {"RERUN_FAILS": "1", "LEAVES_CHILD": pids, **based}, 0,
+             ["removed 4 entries"], ["FAILED", "the run left"]),
+            ("a flaky test whose first run left a process", {"LEAVES_CHILD": pids}, 0, ["removed 1 entries"], ["FAILED"]),
+            ("a flaky test whose reruns leave a process", {"RERUN_LEAKS": "process", "LEAVES_CHILD": pids}, 1, ["removed 1 entries"], ["the run left"]),
         ):
             os.environ.update(extra, PATH=f"{fake}{os.pathsep}{saved['PATH'] or ''}")
             said = io.StringIO()
@@ -638,6 +687,7 @@ def self_test():
             if rc != want_rc or any(w not in text for w in wanted) or any(w in text for w in unwanted):
                 failures.append(f"{what}: exit {rc} (wanted {want_rc}), said {text!r}")
     finally:
+        os.chdir(cwd)
         for k, v in saved.items():
             os.environ.pop(k, None)
             if v is not None:

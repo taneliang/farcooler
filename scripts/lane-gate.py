@@ -767,6 +767,8 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
             card_file = tmp / "gate_cards"
             card_file.write_text("")
             e["GATE_CARD_FILE"] = str(card_file)
+        # One file for the whole gate, so the suites' failing tests add up to its limit of 5, whichever family runs them.
+        e["GATE_FAILING_TALLY"] = str((logdir / FAILING_TALLY).absolute())  # a step runs in its own cwd
     if landing:
         command = bound_network_commands(command)
         e["FARCOOLER_LANDING_PYTHON"] = sys.executable
@@ -928,6 +930,7 @@ VERDICT_STEP = re.compile(r"gate-flaky\.py (run|vitest) ")
 # scripts/gate_verdict.py's line per failing test (ov-1807): its verdict and the reruns behind it.
 VERDICT_LINE = re.compile(r"^VERDICT: .+$", re.M)
 VERDICT_LINES = []
+FAILING_TALLY = "failing-tests.tsv"  # in the gate's log directory: each failing test the suites judged, for the gate's limit
 FLAKY_LINES = []  # every FLAKY line this run's steps printed (scripts/gate-flaky.py), for the summary
 
 
@@ -970,8 +973,8 @@ def base_env(repo, tmp, ctx, strict_leaks=False):
     env.pop("FC_LEAK_STRICT", None)
     # Only this gate's own diff scopes the quarantine expiry, never an outer gate's (ov-1546).
     env.pop("QUARANTINE_CHANGED_FILES", None)
-    # Only this gate's base (verdict_env) and card file (run_step), never an outer gate's (ov-1807).
-    for key in ("GATE_BASE", "GATE_CARD_FILE", "GATE_VITEST_DIR"):
+    # Only this gate's base (verdict_env), card file and tally (run_step), never an outer gate's (ov-1807).
+    for key in ("GATE_BASE", "GATE_CARD_FILE", "GATE_FAILING_TALLY", "GATE_VITEST_DIR"):
         env.pop(key, None)
     if ctx.get("quarantine.changed"):
         env["QUARANTINE_CHANGED_FILES"] = ctx["quarantine.changed"]
@@ -1237,6 +1240,7 @@ def gate(args):
     logdir = pathlib.Path(log_path) if log_path else pathlib.Path(tempfile.mkdtemp(
         prefix="lane-gate-logs-", dir=os.environ.get("FARCOOLER_SCRATCH") or None))
     logdir.mkdir(parents=True, exist_ok=True)
+    (logdir / FAILING_TALLY).unlink(missing_ok=True)  # an earlier gate's in the same directory is not this one's
     tracked_before = tracked_state(repo)
     rows, failed = [], True  # until run_jobs says otherwise: an exception is a failure
     try:
@@ -1555,7 +1559,7 @@ def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None, 
     if VERDICT_LINES:
         lines += ["", "### Failing tests and their verdicts (ov-1807: each rerun alone 3 times; all passed is a flake, all failed "
                   "is run on the landing base: failing there too is \"fails on base\", passing there \"caused by change\"; "
-                  "only flakes and fails-on-base pass, each with a card)", ""]
+                  "only flakes and fails-on-base pass, each with a card; past 5 failing tests in the whole gate none is rerun and it fails)", ""]
         lines += [f"- {line}" for line in VERDICT_LINES]
     if FLAKY_LINES:
         lines += ["", "### FLAKY tests (each failed in the main run and passed alone on every rerun; the landing gate files or bumps a card per test; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
@@ -1666,6 +1670,56 @@ def card_self_test(expect):
             with contextlib.redirect_stdout(io.StringIO()) as shown:
                 file_cards(t / "want", repo, {}, t / "no-such-folder" / "step.log")
             expect("a card that can't be logged fails nothing", "could not file a card: FileNotFoundError" in shown.getvalue(), True)
+
+
+def limit_self_test(expect):
+    """The limit of 5 failing tests is the whole gate's, not each suite's (ov-1807).
+
+    Two families' suites, each with flaky tests that pass every rerun, run in parallel as a landing's do."""
+    import io
+    import landing_policy
+    flaky_mod = load_module("gate_flaky", ROOT / "scripts" / "gate-flaky.py")
+    for each, want in (((3, 2), {"flake": 5}), ((3, 3), {"flake": 3, "not rerun": 3})):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t).resolve()
+            for d in ("repo", "tools", "logs", "tmp"):
+                (t / d).mkdir()
+            subprocess.run(["git", "init", "-q", str(t / "repo")], check=True)
+            for name in ("cargo", "cargo-nextest"):
+                (t / "tools" / name).write_text(flaky_mod.FAKE_CARGO)
+                (t / "tools" / name).chmod(0o755)
+            plans = {}
+            for job, n in zip(("relay", "rust"), each):
+                names = [f"{job}::t{i}" for i in range(n)]
+                (t / f"{job}.xml").write_text('<testsuites><testsuite name="pkg">' + "".join(
+                    f'<testcase name="{name}" time="1"><failure type="test failure"/></testcase>' for name in names)
+                    + "</testsuite></testsuites>")
+                plans[job] = [Step(job, "suite", f"python3 {ROOT}/scripts/gate-flaky.py run -- cargo nextest run --profile gate\n", env={
+                    "PATH": os.pathsep.join([str(t / "tools"), os.environ["PATH"]]), "FIXTURE": str(t / f"{job}.xml"),
+                    "FAKE_STATE": str(t / job), "FAKE_LOG": str(t / f"{job}.log"), "BASE": "{}",
+                    "OUTCOMES": json.dumps({name: "ppp" for name in names})})]
+            saved, rows = dict(os.environ), []
+            try:
+                for k in [k for k in os.environ if k.startswith(("GATE_", "FC_LEAK_"))]:
+                    del os.environ[k]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    failed = landing_policy.run(list(plans), plans, rows, t / "repo", t / "tmp", {"github.sha": "c0ffee", "base": "HEAD"},
+                                                t / "logs", argparse.Namespace(landing=True, no_load_wait=True, strict_leaks=False,
+                                                                               workers=2, fail_fast=False), run_one_job)
+                got = {}
+                for line in VERDICT_LINES:
+                    got[line.split(":")[1].strip()] = got.get(line.split(":")[1].strip(), 0) + 1
+            finally:
+                os.environ.clear()
+                os.environ.update(saved)
+                del FLAKY_LINES[:], VERDICT_LINES[:]
+            what = f"{each[0]} failing tests in one suite and {each[1]} in another"
+            over = sum(each) > 5
+            expect(f"{what}: the gate {'fails' if over else 'passes'}", failed, over)
+            expect(f"{what}: their verdicts", got, want)
+            expect(f"{what}: the suite that went over the limit fails, and its row says why",
+                   [(r[2].startswith("FAIL"), "3 not rerun" in r[2]) for r in rows if r[0] in plans and r[2] != "pass" and "FAIL" in r[2]],
+                   [(True, True)] if over else [])
 
 
 def self_test():
@@ -2448,6 +2502,7 @@ def _self_test():
                     os.environ["GATE_FLAKY_LOG"] = saved
             del FLAKY_LINES[:], VERDICT_LINES[:]
     card_self_test(expect)
+    limit_self_test(expect)
     with tempfile.TemporaryDirectory() as t:  # a planted change to a tracked file is seen, and named (ov-1295)
         t = pathlib.Path(t)
         for cmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):

@@ -5,7 +5,9 @@ were not. On Dec 11 ov-1776 lost two landings and ov-1770 one to load flakes. Th
 suite (scripts/gate-flaky.py run) and the vitest suites of services/web and services/relay (scripts/gate-flaky.py
 vitest), once the suite's whole run is over:
 
-  - more than LIMIT (5) failing tests: nothing is rerun and the run fails as it did before;
+  - more than LIMIT (5) failing tests in the whole gate: nothing is rerun and the run fails as it did before. The
+    suites run in parallel and each judges its own, so they add their failing tests up in the file GATE_FAILING_TALLY
+    names (the gate sets it): the suite that takes the total past LIMIT is the one that fails;
   - otherwise each failing test is rerun alone, sequentially, RERUNS (3) times on the candidate:
       all passed           flake             the gate passes it, and files or bumps a card naming the test,
                                              the candidate and the log
@@ -32,14 +34,18 @@ candidate's build. A card with the same title that is not done or cancelled gets
 that cannot be filed is said, and never fails the gate.
 """
 
+import contextlib
 import dataclasses
+import fcntl
 import importlib.util
 import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 
 LIMIT = 5
 RERUNS = 3
@@ -74,14 +80,37 @@ class Verdict:
         return text + (f"; {self.base}" if self.base else "")
 
 
+def tally(failures):
+    """{suite: failing tests} the gate's other suites have had so far, after adding `failures` to the gate's tally.
+
+    Read and added to under one lock, so of two suites that cross LIMIT together the later one sees it. Empty when
+    no gate set GATE_FAILING_TALLY: then this suite is all there is."""
+    path = os.environ.get("GATE_FAILING_TALLY")
+    if not path:
+        return {}
+    others = {}
+    with open(path, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        for line in f:
+            suite = line.split("\t")[0]
+            others[suite] = others.get(suite, 0) + 1
+        f.writelines(f"{x.suite}\t{x.where}\t{x.name}\n" for x in failures)
+    return others
+
+
 def decide(failures, rerun, on_base, say=print, limit=LIMIT, reruns=RERUNS):
     """A Verdict per failure, by the rule in the module docstring.
 
     rerun(f) -> (passed, seconds) runs `f` alone on the candidate; on_base(f) -> ("failed" | "passed" | "absent" |
-    "unknown", phrase) runs it on the landing base. Neither is called past `limit` failures."""
-    if len(failures) > limit:
-        say(f"gate-verdict: {len(failures)} tests failed, more than {limit}: none is rerun and the run fails as it is")
-        return [Verdict(f, OVER, [], f"over the limit of {limit} failing tests") for f in failures]
+    "unknown", phrase) runs it on the landing base. Neither is called past `limit` failures, counted over every suite
+    of the gate so far."""
+    others = tally(failures)
+    total = len(failures) + sum(others.values())
+    if total > limit:
+        count = f"{len(failures)} here" + "".join(f", {n} in {suite}" for suite, n in others.items())
+        say(f"gate-verdict: {total} tests failed in this gate ({count}), more than {limit}: none is rerun and the run fails as it is")
+        return [Verdict(f, OVER, [], f"over the gate's limit of {limit} failing tests ({count})") for f in failures]
     say(f"gate-verdict: {len(failures)} test(s) failed; rerunning each alone, {reruns} times, one after another")
     out = []
     for f in failures:
@@ -164,9 +193,10 @@ class BaseTree:
         self.dir = None
 
 
+@contextlib.contextmanager
 def base_tmp():
     """A TMPDIR for a run on the base, removed when its `with` ends: under the root test-leak-check.py picks for the
-    candidate's run, short and on disk, and never under the base's worktree.
+    candidate's run, short and on disk, and never under the base's worktree. What the run left running is ended first.
 
     The worktree's folder is so deep that no Unix socket fits below it (scratch::short panics there), so every socket
     test would fail on the base whatever the code did, and a regression in one would pass as `fails on base`."""
@@ -174,18 +204,97 @@ def base_tmp():
     spec = importlib.util.spec_from_file_location("test_leak_check", pathlib.Path(__file__).with_name("test-leak-check.py"))
     leak = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(leak)
-    return tempfile.TemporaryDirectory(prefix="fcl-", dir=leak.temp_root(), ignore_cleanup_errors=True)
+    with tempfile.TemporaryDirectory(prefix="fcl-", dir=leak.temp_root(), ignore_cleanup_errors=True) as tmp:
+        try:
+            yield tmp
+        finally:
+            end_left_running([tmp])
 
 
-def base_env(tmp):
-    """The environment for a run on the base: no leak-check runner or hand-off (that run is not the candidate's),
-    and `tmp` (from base_tmp) as its TMPDIR."""
+def base_env(tmp, tree, repo):
+    """The environment for a run in `tree`, the base's worktree: no leak-check runner or hand-off (that run is not the
+    candidate's), `tmp` (from base_tmp) as its TMPDIR, and the base's own build first on its PATH.
+
+    The rust job puts the candidate's target/debug first there, and the daemon finds `farcooler-local` by that bare
+    name, so without this the base would run the candidate's CLI."""
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("FC_LEAK_") and not (k.startswith("CARGO_TARGET_") and k.endswith("_RUNNER")
                                                     and v.endswith("fcl-test-runner.sh"))}
     env.pop("GATE_JUNIT", None)
     env["TMPDIR"] = str(tmp) + os.sep
+    target = str(pathlib.Path(tree) / "target")
+    env["CARGO_TARGET_DIR"] = target  # apart from the candidate's build
+    candidate = [p for p in (repo, os.environ.get("CARGO_TARGET_DIR")) if p]
+    env["PATH"] = os.pathsep.join([os.path.join(target, "debug"),
+                                   *(p for p in os.environ.get("PATH", "").split(os.pathsep)
+                                     if p and not any(inside(p, c) for c in candidate))])
     return env
+
+
+def inside(path, folder):
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    return path == folder or path.startswith(folder + os.sep)
+
+
+# ------------------------------------------------------------------ what a failing test left running
+
+
+def left_running(folders):
+    """PIDs of the processes started with a TMPDIR in one of `folders`."""
+    import heavy_lock
+    import process_guard
+    found = []
+    for pid, zombie in process_guard.process_states():
+        if zombie or pid == os.getpid():
+            continue
+        try:
+            env = heavy_lock._process_environment(pid)
+        except OSError:
+            continue  # ended, or another user's
+        tmp = next((os.fsdecode(v[7:]) for v in env if v.startswith(b"TMPDIR=")), "")
+        if tmp and any(inside(tmp, f) for f in folders):
+            found.append(pid)
+    return found
+
+
+def end_left_running(folders, say=print):
+    """End what runs on with a TMPDIR in one of `folders`: each is one test's own, made for this run.
+
+    A test that fails or is killed may not stop its tmux server or child, and the process guard and
+    tmux-leak-check.py around the suite then fail the run, whatever the test's verdict."""
+    if not folders:
+        return
+    import process_guard
+    said = set()
+    for sig, grace in ((signal.SIGTERM, 2), (signal.SIGKILL, 2)):
+        deadline = time.monotonic() + grace
+        pids = left_running(folders)
+        for pid in pids:
+            if pid not in said:
+                said.add(pid)
+                say(f"gate-verdict: ending what a failed test left running: {process_guard.describe(pid)}")
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, sig)
+        while pids and time.monotonic() < deadline:
+            time.sleep(0.05)
+            pids = left_running(folders)
+        if not pids:
+            return
+
+
+def own_folders(v):
+    """The folders test-leak-check.py gave the runs of `v`'s test that failed: the main run's, and each rerun's for a
+    test that fails on the base too. A flake's reruns passed, so what those left is still a leak."""
+    base, owners = os.environ.get("FC_LEAK_BASE"), os.environ.get("FC_LEAK_OWNERS")
+    if not base or not owners:
+        return []
+    who = f"test {v.failure.where} {v.failure.name}"
+    names = {who, who + " (gate rerun)"} if v.verdict == ON_BASE else {who}
+    try:
+        rows = [line.split("\t", 1) for line in pathlib.Path(owners).read_text(errors="replace").splitlines() if "\t" in line]
+    except OSError:
+        return []
+    return [os.path.join(base, folder) for folder, owner in rows if owner in names]
 
 
 # ------------------------------------------------------------------ cards

@@ -234,6 +234,8 @@ class CompilerCacheTests(unittest.TestCase):
                                 # The suites judged per failing test name their log on the cards they file (ov-1807).
                                 self.assertTrue(actual.get("GATE_STEP_LOG", "").startswith(str(root / f"{step.job}-")))
                                 expected["GATE_STEP_LOG"] = actual["GATE_STEP_LOG"]
+                                # They share one tally, for the whole gate's limit of 5 failing tests.
+                                expected["GATE_FAILING_TALLY"] = str(root / lane.FAILING_TALLY)
                             if switch == "1":
                                 expected = {k: v for k, v in expected.items() if not k.startswith("SCCACHE_")}
                                 expected.update(cache.environment())
