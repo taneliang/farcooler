@@ -1,13 +1,15 @@
-# ov-1784: checks after the rebase onto 79cca0c9a
+# ov-1784: checks on 393b3fe6a
 
-Built from f818c46a6: wasm with `crates/web/build.sh --channel canary`, dist
-with `services/web/build.sh --channel canary` (size gate: 1,590,601 bytes as
+Built from 393b3fe6a: wasm with `crates/web/build.sh --channel canary`, dist
+with `services/web/build.sh --channel canary` (size gate: 1,593,465 bytes as
 brotli, within limits), helper binaries with `FARCOOLER_CHANNEL=canary`.
 `FARCOOLER_BASE` (2c1ae6eb2) and the landing base 79cca0c9a are ancestors.
-The only change after that build is `test/browser/pane-harness.tsx`.
 
-| Check (services/web/test/browser) | Result |
+| Check (services/web) | Result |
 | --- | --- |
+| `node scripts/glacier-lint.mjs`, and `--self-test` | pass (was 3 problems, see below) |
+| tsc (both configs), copy lint, shared-core lint, web-client tree check, web-gate inputs | pass |
+| `npm test`: token lint, vitest 618 of 618, needs 53 of 53 | pass |
 | board-check, chat-check, chat-files-check | pass |
 | engine-check (fixture from `ov1486_a_board`), passkey-keep-check, pins-check | pass |
 | plan-render-check, real-refusals-fingerprint-check | pass |
@@ -19,18 +21,31 @@ The only change after that build is `test/browser/pane-harness.tsx`.
 | join-walk.mjs (`csp-check --join`), terminals-walk.mjs (`csp-check` two-runner workday) | pass |
 | local-workday, idle-check, connect-capture | pass |
 | ov-1754's gate: budget-check `--counts`, frame-check, board-glacier-check, gallery-check | pass |
-| pane-check (new on main) | pass, after the fix below |
+| pane-check | pass |
 | budget-check in full, timings included | pass |
 
-Also: tsc (both configs), token lint, vitest 610 of 610, `test:needs` 53 of 53,
-`cargo test -p farcooler-client --lib` 485 of 485, `cargo test` of crates/web,
-and `cargo clippy -p farcooler-client --all-targets`.
+Also `cargo test -p farcooler-client --lib`, 485 of 485. No Rust changed since
+f818c46a6, so crates/web's tests and clippy were not run again.
 
-pane-check failed first (16 cases): main's `pane-harness.tsx` drew the Board
-with the old props (`label`, no `words`), so the page threw on load. The harness
-now passes the Board's words.
+## What this round fixed
 
-## The rebase
+- **glacier-lint**: `select/clock.ts` held a `Set`, a `let` and a `setInterval`
+  at module level. `mountGlacier` now makes one `Clock` (`sync/clock.ts`) and the
+  screens reach it through the Glacier context. The lint and its baseline are
+  unchanged.
+- **A ticket moved between workspaces vanished from the Board on screen** when
+  the old board's reply landed last. The store keeps what each topic last said
+  of an entity, so one board's drop leaves the ticket as the other board has it.
+  `test/glacier-board-link.test.ts` ("a ticket moved to another workspace") runs
+  `runnerLink`, `PushTransport`, `Sync` and `Store` with the reads landing in
+  each order, with a read from before the move landing late, with the old board
+  read whole again, and after missed events.
+- **The same loss in the new board's Done tab**, found while fixing it: a page
+  left out a ticket the old board dropped while the page was on its way.
+
+Five of those move tests and one store test fail on the code before this round.
+
+## The rebase onto 79cca0c9a
 
 Where main had already solved what the Board's commits solved, main's way was
 kept:
