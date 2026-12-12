@@ -52,6 +52,24 @@ describe('threadView', () => {
     expect([view.working, view.doing]).toEqual([false, null])
   })
 
+  it('is working on a turn nobody typed, and not once that one is done', () => {
+    const typed = withChanges(initialState(), { row: { put: [row('a', 0, 'turn', 10)] } })
+    const woken = withChanges(typed, { row: { put: [row('w', 1, 'notice', 20, { turn: true, working: true }), row('t', 2, 'tool', 21, { state: 'run' })] } })
+    let view = threadView('seat')(woken)
+    expect([view.working, view.turn, view.doing]).toEqual([true, 'w', 't'])
+    // Its end ends the walk, whatever an older turn says; a plain notice after it says nothing about turns.
+    const after = withChanges(woken, { row: { put: [
+      row('a', 0, 'turn', 10, { v: 2, working: true }), row('w', 1, 'notice', 20, { v: 2, turn: true }), row('n', 3, 'notice', 22),
+    ] } })
+    view = threadView('seat')(after)
+    expect([view.working, view.turn, view.doing]).toEqual([false, null, null])
+    // A message waiting to be sent is not a turn, and a turn with no words draws no line.
+    const waiting = withChanges(woken, { row: { put: [row('q', 4, 'turn', 30, { note: 'Waiting to send' }), row('w', 1, 'notice', 20, { v: 3, turn: true, working: true, text: '' })] } })
+    view = threadView('seat')(waiting)
+    expect(view.working).toBe(true)
+    expect(view.lines).toEqual(['a', 't', 'q'])
+  })
+
   it('works the rows out again only when rows or landings change', () => {
     const select = threadView('seat')
     const one = select(base)
@@ -79,6 +97,21 @@ describe('two workspaces in the store', () => {
   const both = withChanges(initialState(), {
     agent: { put: [orchestrator('A', 0), builder('A'), orchestrator('B', 0), builder('B')] },
     landing: { put: [landing('A'), landing('B')] },
+  })
+
+  it('draws each workspace only its own questions, and gives the primary to its own', () => {
+    const ask = (id: string, since: number, workspace?: string): Entity<'need'> =>
+      ({ id, v: 1, kind: 'ask', text: id, since, ...(workspace ? { workspace } : {}), options: [{ id: 'y', label: 'Yes', primary: true }] })
+    const asked = withChanges(both, { need: { put: [ask('qa', 1, 'A'), ask('qb', 2, 'B'), ask('none', 3)] } })
+    expect(threadView('seat-A', 'A')(asked).lines).toEqual(['landing:l-A', 'agent:b-A', 'need:qa'])
+    expect(threadView('seat-B', 'B')(asked).lines).toEqual(['landing:l-B', 'agent:b-B', 'need:qb'])
+    expect(primaryQuestion(() => false, 'A')(asked)).toBe('qa')
+    expect(primaryQuestion(() => false, 'B')(asked)).toBe('qb')
+    // Another workspace's question, or one in none, leaves a new workspace at first run.
+    expect(threadView(null, 'C')(asked).empty).toBe(true)
+    expect(primaryQuestion(() => false, 'C')(asked)).toBeNull()
+    // A runner with no workspaces: every question is the thread's.
+    expect(threadView('seat-A')(asked).lines.filter(line => line.startsWith('need:'))).toEqual(['need:qa', 'need:qb', 'need:none'])
   })
 
   it('draws and writes to the workspace on show, and no other', () => {

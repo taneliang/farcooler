@@ -44,6 +44,8 @@ export interface OrchestratorProps {
   age(ms: number): string
   /// Why the runner didn't take an answer, as a sentence.
   notTaken?(refusal: Refusal): string
+  /// Why Stop failed, as a sentence, from the runner's word.
+  notStopped?(word: string): string
 }
 
 export function Orchestrator(props: OrchestratorProps): ReactNode {
@@ -77,8 +79,12 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
     const now = held()
     void send(now.text, new Pasted(now.text, now.pasted).standing())
   }
-  const stop = (): void => {
-    if (terminal) void actions.stop(terminal)
+  const stop = async (): Promise<void> => {
+    if (!terminal) return
+    const { turn } = view
+    actions.draft(workspace, { notStopped: null })
+    const word = await actions.stop(terminal)
+    if (word !== null) actions.draft(workspace, { notStopped: { word, turn } })
   }
   const ask = (text: string): void => {
     if (terminal) void send(text, [])
@@ -111,6 +117,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   // Send becomes Stop while the orchestrator works and the box is empty; a message typed meanwhile still sends, and waits its turn.
   const stopping = view.working && !draft.text.trim()
   const firstRun = view.empty && !opening
+  const notStopped = view.working && draft.notStopped?.turn === view.turn && props.notStopped?.(draft.notStopped.word)
   return (
     <div className="g-orch" data-working={view.working || undefined} data-first-run={firstRun || undefined}>
       {firstRun ? (
@@ -133,11 +140,12 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
         <textarea ref={box} data-composer rows={1} value={draft.text} placeholder={words.composer} aria-label={words.composer}
           enterKeyHint="send" onChange={onChange} onKeyDown={onKey} onSelect={remember} onPaste={remember} onDrop={remember} />
         {stopping
-          ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={stop} />
+          ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={() => void stop()} />
           : <IconButton icon="arrow-up" label={words.send} className="g-send" type="submit" loading={draft.sending}
             disabled={!terminal || !draft.text.trim()} />}
       </form>
       {draft.notSent && <p className="g-not-sent" role="alert">{words.notSent}</p>}
+      {notStopped && <p className="g-not-sent" role="alert">{notStopped}</p>}
     </div>
   )
 }

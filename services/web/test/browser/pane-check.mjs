@@ -8,6 +8,10 @@
 //   opens Landings; first run with three asks;
 // - a question open on Needs you is one line in the thread, and answering it
 //   in either place clears both;
+// - a turn nobody typed (the orchestrator woken by a task or a schedule)
+//   turns Send into Stop too, and a Stop that fails says why;
+// - a thread draws only its own workspace's questions, and another's takes
+//   neither the primary nor a new workspace's first run;
 // - a refused answer says why on its card; the filled answer is the one the
 //   core marks primary, and none where it marks none;
 // - the composer sends the words as typed, with what was pasted said so, and
@@ -142,6 +146,56 @@ await test('an agent working: one live line, updated in place; the faint last li
   await settled(page)
   assert.equal(await page.locator(`${pane} .g-send`).getAttribute('aria-label'), 'Send')
   assert.equal(await page.locator(`${pane} .g-doing`).count(), 0)
+}))
+
+await test('a turn nobody typed: Send is Stop and the faint line says what it does; a Stop that fails says why', () => withPage({ query: '?state=talking' }, async page => {
+  const send = page.locator(`${pane} .g-send`)
+  assert.equal(await send.getAttribute('aria-label'), 'Send')
+  await page.evaluate(() => window.__pane.wake())
+  await settled(page)
+  assert.equal(await send.getAttribute('aria-label'), 'Stop')
+  assert.equal(await text(page, `${pane} .g-doing`), 'Reading what ov-1744 changed…')
+  await page.evaluate(() => { window.__pane.refuseStop = 'refused' })
+  await send.click()
+  await settled(page)
+  assert.equal(await text(page, `${pane} .g-not-sent`), 'The agent didn’t stop. It may be showing a dialog only the terminal can answer.')
+  await page.evaluate(() => { window.__pane.refuseStop = 'closed' })
+  await send.click()
+  await settled(page)
+  assert.equal(await text(page, `${pane} .g-not-sent`), 'Stop didn’t reach studio. Try again.')
+  // A Stop the runner takes says nothing.
+  await page.evaluate(() => { window.__pane.refuseStop = '' })
+  await send.click()
+  await settled(page)
+  assert.equal(await page.locator(`${pane} .g-not-sent`).count(), 0)
+  assert.deepEqual((await writes(page)).pop(), { action: 'stop', terminal: 't-orch' })
+  // What was said about one turn's Stop is not said of the next.
+  await page.evaluate(() => { window.__pane.refuseStop = 'closed' })
+  await send.click()
+  await settled(page)
+  await page.evaluate(() => window.__pane.rest())
+  await settled(page)
+  assert.equal(await send.getAttribute('aria-label'), 'Send', 'the finished turn ends the walk')
+  assert.equal(await page.locator(`${pane} .g-doing`).count(), 0)
+  assert.equal(await page.locator(`${pane} .g-not-sent`).count(), 0)
+}))
+
+await test('another workspace\'s question: in its thread alone, with its own primary, and no bar to first run', () => withPage({ query: '?state=question&two&new&ask=b' }, async page => {
+  const who = () => page.locator(`${pane} .g-question-who`).allInnerTexts()
+  assert.deepEqual(await who(), ['ov-1747\'s agent asks'])
+  await page.evaluate(() => window.__pane.go('b'))
+  await settled(page)
+  assert.deepEqual(await who(), ['bi-9\'s agent asks'])
+  assert.equal(await page.locator(`${pane} .ui-button[data-variant="primary"]`).innerText(), 'Charge it')
+  // A workspace with nothing of its own shows first run, though others are asking.
+  await page.evaluate(() => window.__pane.go('c'))
+  await settled(page)
+  assert.equal(await page.locator(`${pane} .g-first-asks .ui-button`).count(), 3)
+  assert.equal(await page.locator(`${pane} .g-question`).count(), 0)
+  // Needs you still lists them all.
+  await page.evaluate(() => window.__pane.nav.go({ workspace: 'c', screen: 'needs', ticket: null, tab: null }))
+  await settled(page)
+  assert.equal(await page.locator('[data-need]').count(), 3)
 }))
 
 await test('a question: the one filled card, its answer buttons, the window\'s one primary', () => withPage({ query: '?state=question' }, async page => {

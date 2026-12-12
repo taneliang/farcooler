@@ -74,6 +74,9 @@ export interface Entities {
     text: string
     /// The newest turn, while the agent is on it: Send becomes Stop.
     working?: boolean
+    /// A `notice` that is a turn nobody typed: it starts and ends the agent's
+    /// work like any turn, and with no words it draws no line.
+    turn?: boolean
     /// A tool line's state.
     state?: 'run' | 'done' | 'fail'
     /// A note under the row, in the core's words ("Waiting to send").
@@ -142,6 +145,8 @@ export interface Entities {
     kind: string
     text: string
     since: number
+    /// The workspace it was asked in, whose orchestrator thread draws it; none for an item the runner places in none.
+    workspace?: string
     /// A question the pane draws as a card: who asks, in the core's words,
     /// what it adds, and the buttons that answer it. Absent for an item this
     /// browser can't answer.

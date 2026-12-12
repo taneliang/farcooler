@@ -6,7 +6,9 @@
 ///   with each landing (`landing:<id>`) placed by its time among them;
 /// - then one live line per started agent (`agent:<id>`), redrawn in place
 ///   as the agent changes;
-/// - then each open question (`need:<id>`), the only filled card.
+/// - then each of the workspace's open questions (`need:<id>`), the only
+///   filled card. Needs you lists every workspace's; a thread only its own,
+///   and one the runner places in no workspace is in no thread.
 ///
 /// A list selector returns keys, never entities; each line selects its own.
 /// The rows' part is O(rows) and is worked out again only when the rows or
@@ -29,6 +31,8 @@ export interface ThreadView {
   lines: readonly ThreadLine[]
   /// The orchestrator is on its newest turn: Send becomes Stop.
   working: boolean
+  /// The turn it is on, so what was said about stopping one isn't said of the next.
+  turn: string | null
   /// What it is doing right now (its newest running call), for the faint last line.
   doing: string | null
   /// No row, landing, agent line or question at all: first run.
@@ -36,11 +40,12 @@ export interface ThreadView {
 }
 
 export const sameThread = (a: ThreadView, b: ThreadView): boolean =>
-  a === b || (a.working === b.working && a.doing === b.doing && a.empty === b.empty && sameItems(a.lines, b.lines))
+  a === b || (a.working === b.working && a.turn === b.turn && a.doing === b.doing && a.empty === b.empty && sameItems(a.lines, b.lines))
 
 interface RowsPart {
   lines: ThreadLine[]
   working: boolean
+  turn: string | null
   doing: string | null
 }
 
@@ -55,20 +60,24 @@ export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<E
   for (const row of mine) {
     // A landing goes before the first row that happened after it.
     if (row.at !== undefined) while (next < landed.length && landed[next].at <= row.at) lines.push(`landing:${landed[next++].id}`)
-    lines.push(row.id)
+    // A turn nobody typed with no words says only that work began: it draws no line.
+    if (!row.turn || row.text.trim()) lines.push(row.id)
   }
   while (next < landed.length) lines.push(`landing:${landed[next++].id}`)
   let working = false
+  let turn: string | null = null
   let doing: string | null = null
   for (let i = mine.length - 1; i >= 0; i--) {
     const row = mine[i]
     if (row.kind === 'tool' && row.state === 'run' && doing === null) doing = row.text
-    if (row.kind === 'turn' && row.note === undefined) {
+    // The newest turn says, whoever started it; a message waiting to be sent is not one.
+    if (row.turn || (row.kind === 'turn' && row.note === undefined)) {
       working = !!row.working
+      turn = working ? row.id : null
       break
     }
   }
-  return { lines, working, doing: working ? doing : null }
+  return { lines, working, turn, doing: working ? doing : null }
 }
 
 /// The started agents' live lines, by the core's order.
@@ -76,20 +85,23 @@ export function agentLines(state: State, workspace?: string): ThreadLine[] {
   return [...state.server.agent.byId.values()].filter(agent => agent.line && agentIn(agent, workspace)).sort((a, b) => a.rank - b.rank).map(agent => `agent:${agent.id}`)
 }
 
-/// The open questions this browser can answer, oldest first.
-export function questionLines(state: State): ThreadLine[] {
-  return [...state.server.need.byId.values()].filter(need => need.options?.length).sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
+/// Whether a question is `workspace`'s. With no workspace on show (a runner without them), every one is.
+const needIn = (need: Entity<'need'>, workspace?: string): boolean => !workspace || need.workspace === workspace
+
+/// `workspace`'s open questions this browser can answer, oldest first.
+export function questionLines(state: State, workspace?: string): ThreadLine[] {
+  return [...state.server.need.byId.values()].filter(need => need.options?.length && needIn(need, workspace)).sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
     .map(need => `need:${need.id}`)
 }
 
 /// The question whose primary answer is the window's one primary (ov-1510): the
-/// newest drawn as a card (ov-1751), not shrunk to its line because `shrunk` (open on
+/// newest of `workspace`'s drawn as a card (ov-1751), not shrunk to its line because `shrunk` (open on
 /// Needs you) says so, that has an answer the core marks primary. The other cards'
 /// answers are all secondary, and so are those of an item the core marks none on.
-export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean) => (state: State): string | null => {
+export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean, workspace?: string) => (state: State): string | null => {
   let newest: Entity<'need'> | null = null
   for (const need of state.server.need.byId.values()) {
-    if (!need.options?.some(option => option.primary) || shrunk(need)) continue
+    if (!needIn(need, workspace) || !need.options?.some(option => option.primary) || shrunk(need)) continue
     if (!newest || need.since > newest.since || (need.since === newest.since && need.id > newest.id)) newest = need
   }
   return newest?.id ?? null
@@ -103,8 +115,8 @@ export function threadView(thread: string | null, workspace?: string): (state: S
     const { row, landing } = state.server
     if (!held || held.rows !== row || held.landings !== landing) held = { rows: row, landings: landing, part: rowLines(row, landing, thread, workspace) }
     const { part } = held
-    const lines = [...part.lines, ...agentLines(state, workspace), ...questionLines(state)]
-    return { lines, working: part.working, doing: part.doing, empty: lines.length === 0 }
+    const lines = [...part.lines, ...agentLines(state, workspace), ...questionLines(state, workspace)]
+    return { lines, working: part.working, turn: part.turn, doing: part.doing, empty: lines.length === 0 }
   }
 }
 

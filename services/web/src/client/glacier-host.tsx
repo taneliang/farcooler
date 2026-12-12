@@ -29,6 +29,7 @@ import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
 import { age } from './needs'
 import { answerRefusal } from './needs-present'
+import { sendFailure } from './chat-copy'
 import { URL_MOVED } from './url-moves'
 
 export interface Frame {
@@ -178,9 +179,11 @@ function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words:
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   // In the words the old Needs You says it in (needs-present.ts, the core's).
   const notTaken = useCallback((r: Refusal) => answerRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, ''), [store])
+  // In the words the old chat said it in (chat-copy.ts).
+  const notStopped = useCallback((word: string) => sendFailure(word, store.read().runner.label, 'stop'), [store])
   if (split) return <LegacyPane store={store} />
   return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
-    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} notTaken={notTaken} />
+    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} notTaken={notTaken} notStopped={notStopped} />
 }
 
 export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {

@@ -49,6 +49,7 @@ export interface ThreadProps {
 interface Lines {
   words?: ThreadWords
   openOnNeeds(need: Entity<'need'>): boolean
+  workspace?: string
   pagePrimary: boolean
   onPrimary(held: boolean): void
   onOpenNeeds(need: Entity<'need'>): void
@@ -75,6 +76,7 @@ export function Thread(props: ThreadProps): ReactNode {
   const shared: Lines = useMemo(() => ({
     words: props.words,
     openOnNeeds: props.openOnNeeds ?? (() => false),
+    workspace: props.workspace,
     pagePrimary: props.pagePrimary ?? false,
     onPrimary: props.onPrimary ?? none,
     onOpenNeeds: props.onOpenNeeds ?? none,
@@ -83,7 +85,7 @@ export function Thread(props: ThreadProps): ReactNode {
     onReply: props.onReply ?? none,
     notTaken: props.notTaken ?? (() => ''),
     age: props.age ?? (() => ''),
-  }), [props.words, props.openOnNeeds, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
+  }), [props.words, props.openOnNeeds, props.workspace, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
   const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
   const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
   // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you. A question's
@@ -199,7 +201,7 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   const { actions } = useGlacier()
   const select = useMemo(() => needOf(props.id), [props.id])
   const need = useSelector(select)
-  const selectPrimary = useMemo(() => primaryQuestion(shared.openOnNeeds), [shared.openOnNeeds])
+  const selectPrimary = useMemo(() => primaryQuestion(shared.openOnNeeds, shared.workspace), [shared.openOnNeeds, shared.workspace])
   const primary = useSelector(selectPrimary) === props.id && !shared.pagePrimary
   const selectRefusal = useMemo(() => refusalOf(props.id), [props.id])
   const refusal = useSelector(selectRefusal)

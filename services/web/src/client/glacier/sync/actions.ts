@@ -41,9 +41,15 @@ export class Actions {
     return this.plain({ action: 'say', terminal, text, pasted })
   }
 
-  /// Stop the turn the agent at `terminal` is on.
-  async stop(terminal: string): Promise<boolean> {
-    return this.plain({ action: 'stop', terminal })
+  /// Stop the turn the agent at `terminal` is on. Null once the runner took
+  /// it, else the word it failed with, for the caller to say.
+  async stop(terminal: string): Promise<string | null> {
+    try {
+      await this.transport.write({ action: 'stop', terminal })
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
   }
 
   /// Change what `workspace`'s composer holds.

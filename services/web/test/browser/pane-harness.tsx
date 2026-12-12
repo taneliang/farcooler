@@ -11,6 +11,10 @@
 /// questions and answers them through the same action as the pane.
 /// `?two` adds a second workspace, Billing (`b`), with its own orchestrator
 /// on a turn and an agent; `window.__pane.go('b')` switches to it.
+/// `?ask=b` puts a question of Billing's on Needs you too. `?new` adds a
+/// workspace with no thread, `c`, with `?two`. `window.__pane.wake()` starts a
+/// turn nobody typed, and `rest()` ends it. A Stop is refused while
+/// `window.__pane.refuseStop` holds the runner's word.
 /// `?late` holds the Agents list's first answer until `window.__pane.read()`.
 ///
 /// The words are the core's (crates/client glacier_shell.rs and
@@ -21,6 +25,7 @@ import { useCallback, useMemo, type ReactNode } from 'react'
 
 import { Board, MemoryRunner, mountGlacierShell, Orchestrator, type Entity, type PaneAt, type Refusal, type ShellWords, type ThreadWords } from '../../src/client/glacier/app'
 import { useGlacier, useSelector } from '../../src/client/glacier/select/hooks'
+import { sendFailure } from '../../src/client/chat-copy'
 import { Button } from '../../src/client/ui'
 
 const thread: ThreadWords = {
@@ -110,12 +115,12 @@ if (long) {
 }
 
 const needs: Entity<'need'>[] = has('question') ? [{
-  id: 'n1747', v: 1, kind: 'ask', ticket: 'ov-1747', since: now - 6 * min, who: 'ov-1747\'s agent asks',
+  id: 'n1747', v: 1, workspace: 'w', kind: 'ask', ticket: 'ov-1747', since: now - 6 * min, who: 'ov-1747\'s agent asks',
   text: 'Run the dead-hold test 50 times on studio to confirm the fix?',
   detail: 'It takes about 25 minutes and holds the gate runner, so ov-1744\'s landing waits.',
   options: [{ id: 'run50', label: 'Run 50 times', primary: true }, { id: 'run10', label: 'Run 10', primary: false }, { id: 'skip', label: 'Skip', primary: false }],
-}, { id: 'n-review', v: 1, kind: 'review', ticket: 'ov-1741', since: now - 52 * min, text: 'ov-1741 is ready for review' }] : state === 'chrome' ? [{
-  id: 'n-chrome', v: 1, kind: 'ask', since: now - min, who: 'claude asks', text: 'Claude wants to use your browser.',
+}, { id: 'n-review', v: 1, workspace: 'w', kind: 'review', ticket: 'ov-1741', since: now - 52 * min, text: 'ov-1741 is ready for review' }] : state === 'chrome' ? [{
+  id: 'n-chrome', v: 1, workspace: 'w', kind: 'ask', since: now - min, who: 'claude asks', text: 'Claude wants to use your browser.',
   options: [{ id: 'chrome_off', label: 'Keep Browser Off', primary: false }, { id: 'chrome_on', label: 'Use My Browser', primary: false }],
 }] : []
 const landings: Entity<'landing'>[] = has('landing') ? [
@@ -127,6 +132,10 @@ const runner = new MemoryRunner()
 runner.push({ kind: 'board', workspace: 'w' }, {
   group: { put: [{ id: 'doing', v: 1, title: 'In progress', tab: 'active', tabTitle: 'Active', order: 0 }] },
   ticket: { put: [1743, 1744, 1747, 1751].map((n, i) => ({ id: `ov-${n}`, v: 1, key: `ov-${n}`, title: `Ticket ${n}`, group: 'doing', since: now - i * 9 * min, rank: i })) },
+})
+if (query.get('ask') === 'b') needs.push({
+  id: 'n-b', v: 1, workspace: 'b', kind: 'ask', since: now - min, who: 'bi-9\'s agent asks', text: 'Charge the test card?',
+  options: [{ id: 'yes', label: 'Charge it', primary: true }],
 })
 runner.push({ kind: 'needs' }, { need: { put: needs } })
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })
@@ -140,6 +149,10 @@ if (query.has('two')) {
     { id: 'orch-b', v: 1, terminal: 't-orch-b', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true, workspace: 'b' },
     { id: 'a9', v: 1, terminal: 't-a9', label: 'Invoices', glyph: 'run', rank: 1, workspace: 'b', line: 'bi-9 is working' },
   ] } })
+  if (query.has('new')) runner.push({ kind: 'agents', workspace: 'c' }, { agent: { put: [
+    { id: 'orch-c', v: 1, terminal: 't-orch-c', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true, workspace: 'c' },
+  ] } })
+  if (query.has('new')) runner.push({ kind: 'thread', terminal: 't-orch-c' }, { row: { put: [] } })
   runner.push({ kind: 'thread', terminal: 't-orch-b' }, { row: { put: [
     { id: 'b0', v: 1, thread: 't-orch-b', ord: 0, kind: 'turn', text: 'Start the invoices.', at: at(9, 0), working: true },
   ] } })
@@ -163,6 +176,7 @@ runner.onWrite = async write => {
     runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
   }
   if (write.action === 'say' && window.__pane.refuse) throw new Error('closed')
+  if (write.action === 'stop' && window.__pane.refuseStop) throw new Error(String(window.__pane.refuseStop))
   return null
 }
 
@@ -170,6 +184,9 @@ runner.onWrite = async write => {
 const notTaken = (r: Refusal) => r.what === 'not_delivered' ? 'Couldn’t reach the agent. Try again.' : ''
 
 const age = (ms: number) => `${Math.max(1, Math.round((now - ms) / min))}m`
+
+/// The old chat's sentence (chat-copy.ts sendFailure), as the app layer asks it for.
+const notStopped = (word: string) => sendFailure(word, 'studio', 'stop')
 
 /// Needs you as the page beside the pane: each question with its buttons, through the same action.
 function NeedsPage(): ReactNode {
@@ -204,13 +221,13 @@ function Pane({ at: where }: { at: PaneAt }): ReactNode {
   const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
   const onOpenAgent = useCallback((a: Entity<'agent'>) => { if (a.ticket) open({ ...route, ticket: a.ticket }) }, [route, open])
   return useMemo(() => <Orchestrator workspace={where.workspace} words={thread} label={words.orchestrator} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
-    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={age} notTaken={notTaken} />, [where.workspace, openOnNeeds, onOpenNeeds, onOpenLanding, onOpenAgent])
+    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={age} notTaken={notTaken} notStopped={notStopped} />, [where.workspace, openOnNeeds, onOpenNeeds, onOpenLanding, onOpenAgent])
 }
 
 const host = document.getElementById('root')!
 const mounted = mountGlacierShell(host, runner, {
   words,
-  workspaces: [{ id: 'w', label: 'Far Cooler' }, ...(query.has('two') ? [{ id: 'b', label: 'Billing' }] : [])],
+  workspaces: [{ id: 'w', label: 'Far Cooler' }, ...(query.has('two') ? [{ id: 'b', label: 'Billing' }] : []), ...(query.has('new') ? [{ id: 'c', label: 'Docs' }] : [])],
   workspace: 'w',
   runner: { label: 'studio', detail: 'Runner studio, connected directly' },
   firstRun: state === 'first',
@@ -239,6 +256,20 @@ window.__pane = {
     const next = { ...rows[at], v: rows[at].v + 1, working: on || undefined }
     rows[at] = next
     runner.push({ kind: 'thread', terminal: SEAT }, { row: { put: [next] } })
+  },
+  /// The orchestrator wakes itself (a background task's result): a turn
+  /// nobody typed, marked as one, and the call it is on. `rest` ends it.
+  wake(text = 'ov-1744 landed.') {
+    runner.push({ kind: 'thread', terminal: SEAT }, { row: { put: [
+      { id: 'wake', v: 1, thread: SEAT, ord: 900, kind: 'notice', turn: true, text, at: now, working: true },
+      { id: 'wake-tool', v: 1, thread: SEAT, ord: 901, kind: 'tool', text: 'Reading what ov-1744 changed', at: now, state: 'run' },
+    ] } })
+  },
+  rest(text = 'ov-1744 landed.') {
+    runner.push({ kind: 'thread', terminal: SEAT }, { row: { put: [
+      { id: 'wake', v: 2, thread: SEAT, ord: 900, kind: 'notice', turn: true, text, at: now },
+      { id: 'wake-tool', v: 2, thread: SEAT, ord: 901, kind: 'tool', text: 'Reading what ov-1744 changed', at: now, state: 'done' },
+    ] } })
   },
   /// The started agent moves on: its glyph fills and its words change, in place.
   step(progress: number, line: string) {

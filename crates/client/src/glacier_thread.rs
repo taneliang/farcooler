@@ -13,7 +13,10 @@
 //! - `at`: when it happened, where the row says, so the pane can place a
 //!   landing among the rows.
 //! - `notice`: anything nobody typed (a compaction, a held message, an ask
-//!   the orchestrator made, now one line: its card is Needs you's).
+//!   the orchestrator made, now one line: its card is Needs you's). A turn
+//!   nobody typed (a background task's result, a schedule) is one too, marked
+//!   `turn`: it starts and ends the orchestrator's work like any other, so it
+//!   carries `working`, and it is kept with no words, to draw no line.
 //!
 //! Thinking, the composer's hint and the task list are not drawn in the pane
 //! (ov-1751: calm and dense), so they are left out. A row's `v` is a hash of
@@ -105,7 +108,7 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
             let nobody = body["notice"].as_bool().unwrap_or(false) || !body["harness"].is_null();
             let working = body["outcome"].is_null() && body["activity"].as_str() == Some("Busy");
             let kind = if typed && !nobody { "turn" } else { "notice" };
-            (kind, text("prompt"), json!({ "working": working }))
+            (kind, text("prompt"), json!({ "working": working, "turn": kind == "notice" }))
         }
         "Prose" => ("prose", text("text"), json!({})),
         "Tool" => {
@@ -136,7 +139,7 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
         "Gap" => ("notice", "Part of this conversation couldn't be read.".to_string(), json!({})),
         _ => return None,
     };
-    if words.trim().is_empty() && kind != "turn" {
+    if words.trim().is_empty() && kind != "turn" && extra["turn"] != true {
         return None;
     }
     let mut out = json!({ "id": id, "thread": thread, "ord": ord, "kind": kind, "text": words });
@@ -224,6 +227,23 @@ mod tests {
         let put = out["changes"]["row"]["put"].as_array().unwrap();
         assert!(put[0].get("working").is_none());
         assert_eq!(put[1]["kind"], "notice");
+    }
+
+    /// The pane's Send becomes Stop by the newest turn, whoever started it.
+    #[test]
+    fn a_turn_nobody_typed_is_marked_and_kept_without_words() {
+        let out = page(&json!({ "epoch": 1, "rev": 2, "rows": [
+            row(0, "t0", json!({ "Turn": { "prompt": "Task done", "origin": "Notification", "outcome": null, "activity": "Busy" } })),
+            row(1, "t1", json!({ "Turn": { "prompt": "", "origin": "Other", "outcome": "Finished", "activity": "Busy" } })),
+            row(2, "n2", json!({ "Notice": { "text": "Compacted" } })),
+            row(3, "n3", json!({ "Notice": { "text": "" } })),
+        ] }), "s");
+        let put = out["changes"]["row"]["put"].as_array().unwrap();
+        assert_eq!(put.len(), 3);
+        assert_eq!((&put[0]["kind"], &put[0]["turn"], &put[0]["working"]), (&json!("notice"), &json!(true), &json!(true)));
+        assert_eq!((&put[1]["turn"], &put[1]["text"]), (&json!(true), &json!("")));
+        assert!(put[1].get("working").is_none());
+        assert!(put[2].get("turn").is_none());
     }
 
     #[test]

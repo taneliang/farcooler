@@ -45,6 +45,9 @@ The page beside the pane is a stand-in Board, so the screenshots show only the p
 - **The pane is the workspace's (ov-1781).** The workspace just left stays in the store for 30 s, so the thread, agent lines, landings, the rail's glyph, Stop and the composer all filter by the workspace on show. A landing names its `workspace`, which ov-1765 must fill.
 - **The draft outlives the composer (ov-1781).** It is `store.ui.drafts`, by workspace, so folding, the sheet and a switch keep it.
 - **Unread is not empty (ov-1781).** Until the Agents list is read, the pane doesn't show first run.
+- **A question is in its own workspace's thread (ov-1781).** Needs you covers every workspace and every connected runner; a thread, and the window's primary, take only the questions asked in its workspace. One the runner places in no workspace was asked in no thread, so it stays on Needs you alone. A runner without workspaces shows them all.
+- **Any turn turns Send into Stop (ov-1781).** A background task's result or a schedule starts a turn nobody typed; the core marks its notice `turn`, and the newest turn of either kind says whether the orchestrator works. With no words it draws no line.
+- **A failed Stop says so (ov-1781),** in the sentences the old chat used (`sendFailure`), and only while that turn runs.
 - **The core's primary, or none (ov-1781).** The filled button is the answer the core marks primary. It marks none on the Chrome choice (the person's own browser) and on a decision's options, so those cards have no filled button.
 - **An answered item stays out (ov-1781).** The runner's `needs_you_changed` comes 250 ms after it takes an answer, so the push transport keeps the item out of any read that began before the answer was taken, and reads Needs you again at once. A refused answer puts the card back with the reason in the core's words (`crates/client/src/answer_refusal.rs`, which the old Needs You now asks too).
 - **A thread read again is a fresh snapshot (ov-1781).** After a follow reset the pane holds the newest 100 rows and where the history above them starts. Older pages go, so a reader scrolled far up returns to the newest. Keeping them would need the runner to say whether anything was skipped.
@@ -90,6 +93,7 @@ The branch contains FARCOOLER_BASE (2c1ae6eb2).
 
 ## Not done here
 
+- **A long turn just after a reload.** If more than 100 rows follow the turn's own row, the first page doesn't hold it, and Send stays Send until the runner next changes that row (its token count, on the agent's next reply). The old chat read the same page. The runner would have to say whether it is working in the page to close this.
 - **Landings data.** The `landings:<workspace>` topic and its lines are built, but they read empty from the real runner until it has `landing.list` (ov-1765).
 - **ov-1739's runner side.** The composer reports pasted ranges to `compose`. The current runner ignores that argument until ov-1739 lands.
 - **Starting an orchestrator.** The web can't start one yet. With none running, first run's asks fill the composer and say so.

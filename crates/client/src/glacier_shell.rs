@@ -136,6 +136,8 @@ pub fn needs(list: &Value) -> Value {
             "since": item["since"].as_i64().unwrap_or(0),
         });
         if let Some(key) = item["task"]["key"].as_str() { row["ticket"] = json!(key) }
+        // Whose thread a question's card sits in. Needs you lists them all.
+        if let Some(workspace) = item["workspace_id"].as_str() { row["workspace"] = json!(workspace) }
         // A question the orchestrator pane draws as a card (ov-1751): who asks,
         // and the buttons that answer it here. Only what this browser can press:
         // an ask needs its id (absent below Control), a decision its task.
@@ -273,6 +275,10 @@ mod tests {
         let out = needs(&json!({ "items": [{ "id": "n", "kind": "ask", "question": "Run it?", "since": 5, "task": { "key": "ov-2" } }] }));
         let row = &out["changes"]["need"]["put"][0];
         assert_eq!((row["text"].as_str(), row["ticket"].as_str(), row["since"].as_i64()), (Some("Run it?"), Some("ov-2"), Some(5)));
+        assert!(row.get("workspace").is_none(), "one placed in no workspace names none");
+        // Whose thread draws its card.
+        let out = needs(&json!({ "items": [{ "id": "n", "kind": "ask", "workspace_id": "w" }] }));
+        assert_eq!(out["changes"]["need"]["put"][0]["workspace"], "w");
     }
 
     #[test]

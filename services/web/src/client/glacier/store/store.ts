@@ -46,6 +46,8 @@ export interface Draft {
   readonly sending: boolean
   /// The last send was refused.
   readonly notSent: boolean
+  /// The last Stop failed: the runner's word, and the turn it was to stop.
+  readonly notStopped?: { readonly word: string; readonly turn: string | null } | null
 }
 
 export const NO_DRAFT: Draft = Object.freeze({ text: '', pasted: Object.freeze([]), sending: false, notSent: false })
