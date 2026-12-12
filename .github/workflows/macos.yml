@@ -75,7 +75,6 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - run: /usr/bin/python3 scripts/dependency-seed.py --self-test
       # The standalone runner's packaging script and installer, run against a
       # fixture key. Here because only Canary ran them, so a script that could
       # not package passed CI (ov-1544). Before the Rust build: seconds.
@@ -84,6 +83,8 @@ jobs:
           python3 scripts/mac-runner-package-test.py
           python3 scripts/linux-runner-package-test.py
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
+      # Runs the pinned Cargo on a small workspace, so it follows the install.
+      - run: /usr/bin/python3 scripts/dependency-seed.py --self-test
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-latest

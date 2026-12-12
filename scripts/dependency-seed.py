@@ -30,10 +30,12 @@ BUILDS = (
     ["cargo", "test", "--workspace", "--no-run", "--locked"],
     ["cargo", "build", "--workspace", "--bins", "--locked"],
 )
-# The unit hash cargo puts in every output name: `libserde-0123456789abcdef.rlib`, `serde-….d`,
+# The unit hash in the flat layout's names: `libserde-0123456789abcdef.rlib`, `serde-….d`,
 # `.fingerprint/serde-…/`, `build/serde-…/`.
 UNIT = re.compile(r"^(?P<name>.+)-(?P<hash>[0-9a-f]{16})(?:\..*)?$")
-KEPT = ("deps", "build", ".fingerprint")
+HASH = re.compile(r"^[0-9a-f]{16}$")
+# The folders of target/debug that hold units, by layout.
+KEPT = {"flat": ("deps", "build", ".fingerprint"), "per-package": ("build",)}
 
 
 def cargo_environment(target: Path) -> dict:
@@ -58,28 +60,64 @@ def unit(name: str):
     return (match["name"], match["hash"]) if match else None
 
 
+def layout(profile: Path) -> str:
+    """Which way Cargo laid out `profile` (target/debug). Stops the seed on anything else: stripping a layout
+    this script misreads would leave workspace units behind.
+
+    "flat" names each unit `<name>-<hash>` under deps/, build/ and .fingerprint/. "per-package" (Cargo 1.100)
+    keeps everything of a unit in build/<package>/<hash>/."""
+    build = profile / "build"
+    builds = sorted(build.iterdir()) if build.is_dir() else []
+    nested = [entry for entry in builds if entry.is_dir() and (units := list(entry.iterdir()))
+              and all(HASH.match(u.name) and u.is_dir() for u in units)]
+    if (profile / ".fingerprint").is_dir():
+        if not nested and all(unit(entry.name) for entry in builds):
+            return "flat"
+    elif builds and nested == builds and not (profile / "deps").exists():
+        return "per-package"
+    found = sorted(entry.name for entry in profile.iterdir()) if profile.is_dir() else []
+    under = [str(p.relative_to(profile)) for entry in builds[:3]
+             for p in (sorted(entry.iterdir())[:3] if entry.is_dir() else [entry])]
+    raise SystemExit(f"unrecognised Cargo target layout in {profile}: it holds {found}, with {under} under build/")
+
+
 def strip_workspace(profile: Path, workspace: set) -> dict:
     """Leave only third-party units in `profile` (target/debug). Returns what was removed and kept."""
-    fingerprints = profile / ".fingerprint"
-    workspace_hashes = set()
-    for entry in fingerprints.iterdir():
-        parsed = unit(entry.name)
-        if parsed and parsed[0] in workspace:
-            workspace_hashes.add(parsed[1])
-    counts = {"workspace_units": len(workspace_hashes), "removed": 0, "kept": 0}
+    found = layout(profile)
+    kept = KEPT[found]
+    counts = {"workspace_units": 0, "removed": 0, "kept": 0}
+
+    def drop(path: Path) -> None:
+        remove(path)
+        counts["removed"] += 1
+
+    # Exports, examples, incremental state and lock files: none of them is a third-party unit.
     for entry in profile.iterdir():
-        if entry.name not in KEPT:
-            remove(entry)
-            counts["removed"] += 1
-    for folder in KEPT:
-        for entry in (profile / folder).iterdir():
-            parsed = unit(entry.name)
-            # Anything not named for a unit is dropped: the seed holds only what it can vouch for.
-            if parsed is None or parsed[1] in workspace_hashes:
-                remove(entry)
-                counts["removed"] += 1
+        if entry.name not in kept:
+            drop(entry)
+    if found == "per-package":
+        for package in (profile / "build").iterdir():
+            units = len(list(package.iterdir()))
+            if package.name in workspace:
+                counts["workspace_units"] += units
+                drop(package)
             else:
-                counts["kept"] += 1
+                counts["kept"] += units
+    else:
+        ours = {parsed[1] for entry in (profile / ".fingerprint").iterdir()
+                if (parsed := unit(entry.name)) and parsed[0] in workspace}
+        counts["workspace_units"] = len(ours)
+        for folder in kept:
+            for entry in (profile / folder).iterdir():
+                parsed = unit(entry.name)
+                # Anything not named for a unit is dropped: the seed holds only what it can vouch for.
+                if parsed is None or parsed[1] in ours:
+                    drop(entry)
+                else:
+                    counts["kept"] += 1
+    # Every build here compiles workspace crates, so finding none means their names weren't understood.
+    if not counts["workspace_units"]:
+        raise SystemExit(f"the {found} Cargo layout in {profile} shows no workspace unit, so none can be stripped")
     return counts
 
 
@@ -104,8 +142,7 @@ def remove(path: Path) -> None:
 
 
 def self_test() -> int:
-    """Only third-party units survive: workspace units go by their hash in every folder, as does anything
-    not named for a unit."""
+    """Only third-party units survive, in both layouts, and a layout of neither kind stops the seed."""
     import tempfile
     with tempfile.TemporaryDirectory() as scratch:
         profile = Path(scratch) / "debug"
@@ -136,8 +173,112 @@ def self_test() -> int:
         os.link(profile / f"deps/libserde-{theirs}.rlib", hardlink)
         expected_bytes = sum(entry.lstat().st_blocks for entry in profile.rglob("*") if entry != hardlink)
         assert allocated(profile) == (expected_bytes + profile.lstat().st_blocks) * 512
+
+    def tree(root: Path, files: list) -> Path:
+        for name in files:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(name)
+        return root
+
+    with tempfile.TemporaryDirectory() as scratch:
+        profile = tree(Path(scratch) / "per-package", [
+            f"build/farcooler-store/{ours}/out/libfarcooler_store-{ours}.rlib",
+            f"build/farcooler-store/{script}/fingerprint/run-build-script-build-script-build",
+            f"build/serde/{theirs}/fingerprint/lib-serde", f"build/serde/{theirs}/out/libserde-{theirs}.rlib",
+            "incremental/farcooler_store-1/s-x", "examples/show", "farcooler", ".cargo-build-lock",
+        ])
+        counts = strip_workspace(profile, {"farcooler-store"})
+        left = sorted(str(p.relative_to(profile)) for p in profile.rglob("*") if p.is_file())
+        assert left == [f"build/serde/{theirs}/fingerprint/lib-serde",
+                        f"build/serde/{theirs}/out/libserde-{theirs}.rlib"], left
+        assert counts["workspace_units"] == 2 and counts["kept"] == 1, counts
+        unknown = {
+            "neither": ["units/serde/lib-serde"],
+            "a third way under build": [f"build/se/serde/{theirs}/out/x"],
+            "both at once": [f".fingerprint/serde-{theirs}/lib-serde", f"build/serde/{theirs}/out/x"],
+            "names it cannot match": [f"build/serde-1.0/{theirs}/out/x"],
+        }
+        for case, files in unknown.items():
+            profile = tree(Path(scratch) / case, files)
+            try:
+                strip_workspace(profile, {"farcooler-store"})
+            except SystemExit as error:
+                assert "layout" in str(error) and str(profile) in str(error), error
+            else:
+                raise AssertionError(f"{case}: stripped a layout it cannot read")
+    real_cargo_test()
     print("dependency-seed self-test passed")
     return 0
+
+
+def real_cargo_test() -> None:
+    """The pinned Cargo builds a workspace with one path crate on two vendored ones, the script seeds it,
+    and a second checkout started from the seed compiles its own crate and reuses the vendored ones."""
+    import tempfile
+    pinned = (Path(__file__).resolve().parent.parent / "rust-toolchain").read_text().strip()
+    with tempfile.TemporaryDirectory() as temporary:
+        scratch = Path(temporary).resolve()
+
+        def write(name: str, text: str) -> None:
+            (scratch / name).parent.mkdir(parents=True, exist_ok=True)
+            (scratch / name).write_text(text)
+
+        def manifest(name: str, dependencies: str = "") -> str:
+            return f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n[dependencies]\n{dependencies}'
+
+        # A directory source stands in for crates.io: Cargo judges its crates fresh the same way.
+        write("vendor/seed-base/Cargo.toml", manifest("seed-base"))
+        write("vendor/seed-base/src/lib.rs", "pub fn base() -> u32 { 1 }\n")
+        write("vendor/seed-base/build.rs", 'fn main() { println!("cargo::rerun-if-changed=build.rs"); }\n')
+        write("vendor/seed-middle/Cargo.toml", manifest("seed-middle", 'seed-base = "1"\n'))
+        write("vendor/seed-middle/src/lib.rs", "pub fn middle() -> u32 { seed_base::base() }\n")
+        for name in ("seed-base", "seed-middle"):
+            write(f"vendor/{name}/.cargo-checksum.json", '{"files":{}}')
+
+        def source(checkout: str, answer: int) -> None:
+            write(f"{checkout}/Cargo.toml", manifest("seed-app", 'seed-middle = "1"\n'))
+            write(f"{checkout}/.cargo/config.toml", '[source.crates-io]\nreplace-with = "vendored"\n'
+                  f'[source.vendored]\ndirectory = "{scratch}/vendor"\n[net]\noffline = true\n')
+            write(f"{checkout}/build.rs", 'fn main() { println!("cargo::rerun-if-changed=build.rs"); }\n')
+            write(f"{checkout}/src/lib.rs", f"pub fn answer() -> u32 {{ {answer} * seed_middle::middle() }}\n")
+            write(f"{checkout}/src/main.rs", 'fn main() { println!("{}", seed_app::answer()); }\n')
+            write(f"{checkout}/examples/show.rs", "fn main() {}\n")
+
+        os.environ["RUSTUP_TOOLCHAIN"] = pinned
+        source("first", 1)
+        environment = cargo_environment(scratch / "unused")
+        version = subprocess.run(["cargo", "--version"], cwd=scratch, env=environment, check=True,
+                                 capture_output=True, text=True).stdout
+        assert version.startswith(f"cargo {pinned} "), version
+        subprocess.run(["cargo", "generate-lockfile"], cwd=scratch / "first", env=environment, check=True,
+                       capture_output=True)
+        seed = scratch / "seed"
+        seeded = subprocess.run([sys.executable, str(Path(__file__).resolve())], cwd=scratch / "first",
+                                env={**os.environ, "FARCOOLER_SEED": str(seed)}, capture_output=True, text=True)
+        assert seeded.returncode == 0, seeded.stderr
+        left = [str(p.relative_to(seed / "target" / "debug")) for p in (seed / "target" / "debug").rglob("*")]
+        assert left and not [name for name in left if "seed_app" in name or "seed-app" in name], left
+
+        # A second checkout with other source, dated before the seed: a unit of ours left in it would pass for
+        # fresh and give the first checkout's answer. Copies keep their times, as the engine's clones do.
+        source("second", 7)
+        for path in (scratch / "second").rglob("*"):
+            os.utime(path, (1_000_000_000, 1_000_000_000))
+        shutil.copy(scratch / "first" / "Cargo.lock", scratch / "second" / "Cargo.lock")
+        shutil.copytree(seed / "target", scratch / "scratch", symlinks=True)
+        environment = cargo_environment(scratch / "scratch")
+        built = subprocess.run(["cargo", "build", "--locked", "--message-format=json"], cwd=scratch / "second",
+                               env=environment, capture_output=True, text=True)
+        assert built.returncode == 0, built.stderr
+        fresh = {}
+        for message in map(json.loads, built.stdout.splitlines()):
+            if message["reason"] == "compiler-artifact":
+                name = Path(message["manifest_path"]).parent.name
+                fresh.setdefault(name, set()).add(message["fresh"])
+        assert fresh == {"seed-base": {True}, "seed-middle": {True}, "second": {False}}, fresh
+        answer = subprocess.run([str(scratch / "scratch" / "debug" / "seed-app")], check=True,
+                                capture_output=True, text=True).stdout
+        assert answer == "7\n", answer
 
 
 def main() -> int:
@@ -155,7 +296,7 @@ def main() -> int:
         counts = strip_workspace(target / "debug", workspace)
     counts.update(built_bytes=peak, seed_bytes=allocated(target))
     for name in (target / "debug").iterdir():
-        if name.name not in KEPT:
+        if name.name not in KEPT[layout(target / "debug")]:
             raise SystemExit(f"unexpected seed entry left behind: {name}")
     print(json.dumps(counts))
     return 0
