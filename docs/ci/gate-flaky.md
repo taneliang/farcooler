@@ -23,7 +23,10 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
   removed after. A vitest run on the base also runs the pre-hook of the npm script that is that run (web's
   `pretest:needs`, which builds `plan_view_bin` for the needs tests), with `CARGO_TARGET_DIR` the base's own
   target, so the base's tests never exec the candidate's binary. Web's `npm test` (`scripts/run-tests.mjs`) runs
-  that same build before its vitest runs. No load or soak run: only the failing tests run, one after another.
+  that same build before its vitest runs. The base run's `TMPDIR` is a folder of its own under the root
+  `scripts/test-leak-check.py` picks for the candidate's run (`FC_TEST_TMP_ROOT`, else `~/.cache/fct` where
+  `/tmp` is in memory, else `/tmp`), removed after: below the worktree's deep folder no Unix socket fits, so every
+  socket test would fail on the base and a regression in one would pass as `fails on base`. No load or soak run: only the failing tests run, one after another.
 - A run that failed without naming every failure is never forgiven: a build error, a crash, a vitest file that
   did not load, an unhandled error, or any failure outside the suite's tests. For vitest each service's
   `scripts/run-tests.mjs` hands the gate every run's exit code, JSON report and run facts through

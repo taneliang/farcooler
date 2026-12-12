@@ -31,6 +31,7 @@ cancelled gets a note instead of a twin. A card that cannot be filed is said, an
 """
 
 import dataclasses
+import importlib.util
 import json
 import os
 import pathlib
@@ -161,9 +162,22 @@ class BaseTree:
         self.dir = None
 
 
+def base_tmp():
+    """A TMPDIR for a run on the base, removed when its `with` ends: under the root test-leak-check.py picks for the
+    candidate's run, short and on disk, and never under the base's worktree.
+
+    The worktree's folder is so deep that no Unix socket fits below it (scratch::short panics there), so every socket
+    test would fail on the base whatever the code did, and a regression in one would pass as `fails on base`."""
+    # Loaded only here: a run that never reaches the base does not need it.
+    spec = importlib.util.spec_from_file_location("test_leak_check", pathlib.Path(__file__).with_name("test-leak-check.py"))
+    leak = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(leak)
+    return tempfile.TemporaryDirectory(prefix="fcl-", dir=leak.temp_root(), ignore_cleanup_errors=True)
+
+
 def base_env(tmp):
     """The environment for a run on the base: no leak-check runner or hand-off (that run is not the candidate's),
-    and a TMPDIR of its own that is removed with it."""
+    and `tmp` (from base_tmp) as its TMPDIR."""
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("FC_LEAK_") and not (k.startswith("CARGO_TARGET_") and k.endswith("_RUNNER")
                                                     and v.endswith("fcl-test-runner.sh"))}

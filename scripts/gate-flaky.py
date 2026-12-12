@@ -133,7 +133,7 @@ def rust_on_base(f, tree, say):
     filt = f"binary_id({exact(f.where)}) & test({exact(f.name)})"
     script = (ALIASES + "exec cargo nextest run --profile gate --no-fail-fast --workspace --test-threads 1 -E "
               + shlex.quote(filt) + "\n")
-    with tempfile.TemporaryDirectory(prefix="tmp-", dir=path.parent) as tmp:
+    with gv.base_tmp() as tmp:
         env = gv.base_env(tmp)
         env["CARGO_TARGET_DIR"] = str(path / "target")  # apart from the candidate's build
         say(f"gate-flaky: running {f.label()} on the landing base {tree.sha()} (builds the base's tests once)")
@@ -322,7 +322,7 @@ def run_vitest(command, suite, say=print, log=None, repo=None):
             installed[where] = subprocess.call(["npm", "ci", "--no-audit", "--no-fund"], cwd=where) == 0
         if not installed[where]:
             return "unknown", f"base {tree.sha()}: npm ci failed there, so it is not shown to fail without the change"
-        with tempfile.TemporaryDirectory(prefix="tmp-", dir=path.parent) as tmp:
+        with gv.base_tmp() as tmp:
             env = gv.base_env(tmp)
             env["CARGO_TARGET_DIR"] = str(path / "target")  # the base's own build, never the candidate's
             hook = pre_hook(where, f.extra["args"])
@@ -352,7 +352,8 @@ FAKE_CARGO = r"""#!/usr/bin/env python3
 import json, os, pathlib, re, shutil, sys
 log = pathlib.Path(os.environ["FAKE_LOG"])
 with open(log, "a") as f:
-    f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "rerun": os.environ.get("FC_LEAK_RERUN")}) + "\n")
+    f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "rerun": os.environ.get("FC_LEAK_RERUN"),
+                        "tmp": os.environ.get("TMPDIR", "")}) + "\n")
 if "--test-threads" not in sys.argv:
     shutil.copy(os.environ["FIXTURE"], os.environ["GATE_JUNIT"])
     sys.exit(100)
@@ -385,7 +386,7 @@ FAKE_VITEST = r"""#!/usr/bin/env python3
 import json, os, pathlib, re, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps({"argv": args, "cwd": os.getcwd()}) + "\n")
+    f.write(json.dumps({"argv": args, "cwd": os.getcwd(), "tmp": os.environ.get("TMPDIR", "")}) + "\n")
 full = os.environ["FULL_NAME"]
 assert args[args.index("-t") + 1] == re.sub(r"[.*+?^${}()|\[\]\\]", lambda m: "\\" + m.group(0), full) + "$"
 out = next(a.split("=", 1)[1] for a in args if a.startswith("--outputFile.json="))
@@ -451,6 +452,17 @@ def _fixture_repo(tmp):
     return repo, base
 
 
+# What scratch::short (crates/core/src/scratch.rs) asks of TMPDIR, by macOS's shorter limit: 103 bytes of socket
+# path, less 32 below the test's folder and 16 for the folder itself.
+SHORT_TMPDIR = 55
+
+
+def _base_tmp(calls):
+    """(short enough for a test's socket, removed since) for the TMPDIR of each recorded run on the base."""
+    tmps = [c["tmp"].rstrip("/") for c in calls if "argv" in c and "gate-base-" in c["cwd"]]
+    return [(0 < len(os.path.realpath(t)) <= SHORT_TMPDIR, not os.path.exists(t)) for t in tmps]
+
+
 def _lines(path):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
@@ -474,8 +486,10 @@ def self_test():
         try:
             os.environ["PATH"] = f"{tmp}{os.pathsep}{saved['PATH']}"
             os.environ.update({"GATE_BASE": base, "GATE_CARDS": "1", "GATE_CARD_CLI": str(tmp / "cli"),
-                               "GITHUB_SHA": "c0ffee", "GATE_STEP_LOG": "/logs/rust-1.log", "FARCOOLER_BUILD_DIR": str(tmp / "build")})
-            for k in ("FC_LEAK_FLAKY", "GATE_DISK_REPO", "GATE_FLAKY_LOG"):
+                               "GITHUB_SHA": "c0ffee", "GATE_STEP_LOG": "/logs/rust-1.log",
+                               # As long as the engine's own: a TMPDIR below it has no room for a socket.
+                               "FARCOOLER_BUILD_DIR": str(tmp / "farcooler-builds" / ("farcooler-build-" + "0" * 16))})
+            for k in ("FC_LEAK_FLAKY", "GATE_DISK_REPO", "GATE_FLAKY_LOG", "FC_TEST_TMP_ROOT"):
                 os.environ.pop(k, None)
 
             def rust(case, fixture, outcomes, base_says=None, cards=()):
@@ -520,6 +534,7 @@ def self_test():
             expect("a failure the change caused fails the gate", rc, 100)
             expect("it ran 3 reruns, then once on the base",
                    [("gate-base-" in c["cwd"]) for c in calls[1:]], [False, False, False, True])
+            expect("the base run's TMPDIR leaves room for a test's socket, and is removed", _base_tmp(calls), [(True, True)])
             expect("the real failure's verdict names the test and the base",
                    bool(re.search(rf"VERDICT: caused by change: rust farcooler-daemon {real}: first 0\.4s \(failed\); "
                                   rf"reruns failed .*; base {base[:12]} passed", text)), True)
@@ -588,6 +603,7 @@ def self_test():
             rc, text, calls, cards, full = vitest("real", "relay-real.json", "fff", {})
             expect("a relay failure the change caused fails the gate", rc, 1)
             expect("3 reruns, then the base", [("gate-base-" in c["cwd"]) for c in calls], [False, False, False, True])
+            expect("the vitest base run's TMPDIR leaves room for a socket too, and is removed", _base_tmp(calls), [(True, True)])
             expect("its verdict", bool(re.search(rf"VERDICT: caused by change: relay test/sessions.test.ts > .*base {base[:12]} passed", text)), True)
 
             rc, text, calls, cards, _ = vitest("red", "relay-real.json", "fff", {full: "fail"})
