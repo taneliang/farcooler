@@ -175,13 +175,16 @@ export function mountWork(options: Options) {
   let drawId = 0
   let readId = 0
   let navigationId = 0
+  /** How often the app has moved to another route (`moved`). */
+  let moves = 0
   let busy = false
   let disposed = false
   let drawnWorkspace: string | null | undefined
   let drawnTerminal: string | null = null
   let replaced: string | undefined
-  /** What a command's read is to do with its answer, until a read answers: a newer read (the page's poll) takes the
-   * older one's place, and opens the terminal it was going to open (ov-1808). Going elsewhere drops it. */
+  /** What a command's read is to do with its answer while reads are out: a newer read (the page's poll) takes the
+   * older one's place, and opens the terminal it was going to open (ov-1808). The newest read settles it, answered
+   * or failed, and going elsewhere drops it: no later read moves the page. */
   let owed: { open: boolean; historyMode?: 'pushState' | 'replaceState' } | undefined
   const ended = new Set<string>()
   let viewing: Viewing | undefined
@@ -434,7 +437,11 @@ export function mountWork(options: Options) {
     if (open || historyMode) owed = { open, historyMode }
     try {
       const data = await runner.work_inventory()
-      if (disposed || revision !== readId || runner !== options.current()) return
+      if (disposed || revision !== readId) return
+      if (runner !== options.current()) {
+        owed = undefined
+        return
+      }
       inventory = data
       const due = owed
       owed = undefined
@@ -446,7 +453,9 @@ export function mountWork(options: Options) {
       await project(due?.open ?? false, due?.historyMode, old)
       if (replaced === old) replaced = undefined
     } catch (e) {
-      if (!disposed && revision === readId) notify(await options.failure(e as WorkError))
+      if (disposed || revision !== readId) return
+      owed = undefined
+      notify(await options.failure(e as WorkError))
     }
   }
 
@@ -454,6 +463,7 @@ export function mountWork(options: Options) {
     const runner = options.current()
     if (!runner || busy || disposed) return
     const navigation = navigationId
+    const route = moves
     const destination = { workspace: view?.workspace, worktree: view?.worktree }
     const restarts = intent.action === 'restart' || intent.action === 'restart_orchestrator'
     const pushHistory = intent.action === 'start' || (restarts && intent.terminal !== view?.terminal)
@@ -483,6 +493,10 @@ export function mountWork(options: Options) {
         case 'close':
           selection = destination
           break
+      }
+      if (route !== moves) {
+        await refresh()
+        return
       }
       const opensTerminal = intent.action === 'start' || restarts
       await refresh(opensTerminal, pushHistory ? 'pushState' : 'replaceState')
@@ -520,6 +534,12 @@ export function mountWork(options: Options) {
   return {
     refresh,
     chooseTerminal,
+    /** The app went to another route, whether or not it has this screen `show` anything (ov-1808): a command
+     * started before that moves nothing. */
+    moved() {
+      moves++
+      owed = undefined
+    },
     /** Whether this browser watches `id` without being its writer. */
     viewing(id: string, reason: string | null) {
       const next = reason ? { terminal: id, reason } : undefined

@@ -416,6 +416,8 @@ function followFrame(screen: string, ticket: string | null): void {
   if (!navigation) return
   // The workspace the frame's URL names: on Back or Forward across a workspace switch the frame moves before the
   // page has picked that workspace, and the one still picked would overwrite the entry (ov-1778).
+  // Moving, even where no old route changes (the phone's home screen): a command started before opens nothing.
+  workScreen?.moved()
   const space = new URL(location.href).searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return void shell.handlers.tool('engine')
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
@@ -1067,6 +1069,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
       opener = { element, task: element?.closest('[data-task]')?.getAttribute('data-task') ?? null }
     }
     previous = route
+    // Every route change, not only the ones that reach `show` below (ov-1808).
+    screen?.moved()
     sheet?.close()
     engineSheet?.close()
     engineSheet = null
