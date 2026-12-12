@@ -683,6 +683,22 @@ describe('"Landed today" past the first page of Done', () => {
     t.sync.dispose()
   })
 
+  it('reads them all again when they were open before the board was lost track of', async () => {
+    const t = await openBoard(0, 0)
+    const ids = Array.from({ length: 9 }, (_, i) => `n${i}`)
+    for (const id of ids) t.b.change(row(id, 'todo'))
+    t.b.say({ kind: 'task_changed', workspace: 'w' })
+    for (let i = 0; i < 4; i++) await settle()
+    // They land while nothing is heard.
+    ids.forEach((id, i) => t.b.rows.set(id, { ...row(id, 'done'), since: at(9, 11) - i }))
+    t.b.forget()
+    const before = t.asked().length
+    t.b.say({ kind: 'task_changed', workspace: 'w' })
+    for (let i = 0; i < 6; i++) await settle()
+    expect([t.count('landed'), t.asked().length - before]).toEqual([9, 5])
+    t.sync.dispose()
+  })
+
   it('reads on when a cursor left the column between pages', async () => {
     const t = await openBoard(0, 0)
     for (let i = 0; i < 9; i++) t.b.rows.set(`n${i}`, { ...row(`n${i}`, 'done'), since: at(9, 11) - i })

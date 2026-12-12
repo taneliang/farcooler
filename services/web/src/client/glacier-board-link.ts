@@ -189,10 +189,11 @@ export class BoardLink {
     // The first page's revision: asking since it misses nothing.
     const { revision } = reply
     const summaries = [...reply.summaries]
-    const trail = `${workspace}\nfirst`
     for (let page = 1; page < DAY_PAGES && reply.next && (reply.summaries.at(-1)?.since ?? 0) >= day; page++) {
-      this.trails.set(trail, reply.summaries)
-      reply = await this.pageAfter(workspace, read, trail, reply.next)
+      // The cursor is the runner's own, one ask old, so it is used as it is:
+      // the rows held may be from before the board was lost track of. One
+      // refused has just left the column: read it from its start again.
+      reply = await this.ask(workspace, { ...read, pageAfter: reply.next }).catch(() => this.ask(workspace, read))
       summaries.push(...reply.summaries)
     }
     return { ...reply, revision, summaries }
