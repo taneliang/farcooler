@@ -10,10 +10,10 @@ Step 3 of the Glacier UI. This is the pane from ov-1751 in the frame ov-1742 bui
 |---|---|
 | Talking: your words in a bubble on the right, the orchestrator's prose, its tools on one faint line each | `Thread.tsx` (`Row`), `pane.css`. The core maps transcript rows to turn, prose, tool and notice (`glacier_thread.rs`) |
 | An agent working: one live line per agent, updated in place, and the faint last line saying what the orchestrator is doing | `AgentLine` takes its text from the core's `line` on the `agents` topic. `doing` is the newest running tool while the newest turn works |
-| A question card with answer buttons, and the window's one primary button | `Question` in `Thread.tsx`. The core sends `who`, `options` (the first is primary) and `via` (where the answer goes) on each need it can answer |
+| A question card with answer buttons, and the window's one primary button | `Question` in `Thread.tsx`. The core sends `who`, `options` (each saying whether it is primary) and `via` (where the answer goes) on each need it can answer |
 | A landing line that opens Landings | `LandingLine`. Landings are placed among the rows by time and open `landings` with the ticket |
 | First run with three asks | `Orchestrator.tsx` shows the core's `firstRun` words. An ask is sent as the first message. With no orchestrator yet, it waits in the box |
-| A question open on Needs you shrinks to one line, and answering in either place clears both | The thread shows one line while the route is Needs you (for that ticket). An answer drops the need from the shared store |
+| A question open on Needs you shrinks to one line, and answering in either place clears both | The thread shows one line while the route is Needs you (for that ticket). An answer drops the need from the shared store, and it stays out until a read that began after the runner took it |
 | Virtualized; history paged from the newest; reopening reads nothing again; 10,000 rows within budget | `VirtualList` (bottom-anchored). The first read is the newest 100 rows, older pages are 200 each, and the thread follows by `epoch:rev`. The shell holds the thread's topic open. The budget check renders the whole pane over 10,000 rows |
 | Composer: text sent as typed, Send becomes Stop while the orchestrator works | `Orchestrator.tsx` sends the text verbatim with its pasted ranges (`Pasted`, ported from ov-1739). Stop sends `interrupt`. A refused send keeps your words and says so |
 | Screenshots: desktop and phone, light and dark | `screens/` here |
@@ -41,10 +41,14 @@ The page beside the pane is a stand-in Board, so the screenshots show only the p
 - **A short thread sits at the foot of the pane, next to the composer**, the way a conversation does.
 - **The virtual list now carries measured heights by key.** The pane check found that a row added above the thread's live lines and question left heights at the old indices, so the thread fell off the bottom (`Extent.remap`).
 
-- **The window keeps one primary (ov-1781).** When several questions are open, only the newest card's first answer is primary (ov-1751). While a card holds it, the old page head's New Terminal is secondary; while Reconnect or Recover shows, the card is secondary instead. On the old Needs You page, questions shrink to one line. While an old card is open (it carries the item's own answers), no card in the pane takes the primary.
+- **The window keeps one primary (ov-1781).** When several questions are open, only the newest card's primary answer is filled (ov-1751). While a card holds it, the old page head's New Terminal is secondary; while Reconnect or Recover shows, the card is secondary instead. On the old Needs You page, questions shrink to one line. While an old card is open (it carries the item's own answers), no card in the pane takes the primary.
 - **The pane is the workspace's (ov-1781).** The workspace just left stays in the store for 30 s, so the thread, agent lines, landings, the rail's glyph, Stop and the composer all filter by the workspace on show. A landing names its `workspace`, which ov-1765 must fill.
 - **The draft outlives the composer (ov-1781).** It is `store.ui.drafts`, by workspace, so folding, the sheet and a switch keep it.
 - **Unread is not empty (ov-1781).** Until the Agents list is read, the pane doesn't show first run.
+- **The core's primary, or none (ov-1781).** The filled button is the answer the core marks primary. It marks none on the Chrome choice (the person's own browser) and on a decision's options, so those cards have no filled button.
+- **An answered item stays out (ov-1781).** The runner's `needs_you_changed` comes 250 ms after it takes an answer, so the push transport keeps the item out of any read that began before the answer was taken, and reads Needs you again at once. A refused answer puts the card back with the reason in the core's words (`notTaken`).
+- **A thread read again is a fresh snapshot (ov-1781).** After a follow reset the pane holds the newest 100 rows and where the history above them starts. Older pages go, so a reader scrolled far up returns to the newest. Keeping them would need the runner to say whether anything was skipped.
+- **`v` is not an order (ov-1781).** It is a hash of what an entity says; the topic's cursor gives the order, and a history page only adds. The projector's `rev` restarts with each projection, so it could not order anything across one.
 
 ## Not done here
 
