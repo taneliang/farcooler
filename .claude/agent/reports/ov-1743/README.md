@@ -41,7 +41,7 @@ The page beside the pane is a stand-in Board, so the screenshots show only the p
 - **A short thread sits at the foot of the pane, next to the composer**, the way a conversation does.
 - **The virtual list now carries measured heights by key.** The pane check found that a row added above the thread's live lines and question left heights at the old indices, so the thread fell off the bottom (`Extent.remap`).
 
-- **The window keeps one primary (ov-1781).** When several questions are open, only the oldest card's first answer is primary. On the old Needs You page, questions shrink to one line. While an old card is open (it carries the item's own answers), no card in the pane takes the primary.
+- **The window keeps one primary (ov-1781).** When several questions are open, only the newest card's first answer is primary (ov-1751). While a card holds it, the old page head's New Terminal is secondary; while Reconnect or Recover shows, the card is secondary instead. On the old Needs You page, questions shrink to one line. While an old card is open (it carries the item's own answers), no card in the pane takes the primary.
 
 ## Not done here
 
