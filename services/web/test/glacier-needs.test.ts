@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { Changes, Entity } from '../src/client/glacier/protocol/messages'
 import { PushTransport, type PushLink, type TopicRead } from '../src/client/glacier/protocol/push'
 import { glyphOf, needCount, orchestratorUrgent } from '../src/client/glacier/select/agents'
-import { ageIn, needLines, nextOpen } from '../src/client/glacier/select/needs'
+import { ageIn, answersOf, needLines, nextOpen } from '../src/client/glacier/select/needs'
 import { Store } from '../src/client/glacier/store/store'
 import { Actions } from '../src/client/glacier/sync/actions'
 import { Sync } from '../src/client/glacier/sync/sync'
@@ -47,6 +47,16 @@ describe('needLines', () => {
     expect(nextOpen(['a', '^b', 'c'], 'a')).toBe('b')
     expect(nextOpen(['a', '^b', 'c'], 'c')).toBe('b')
     expect(nextOpen(['a'], 'a')).toBeNull()
+  })
+
+  it('offers an Open only where the page can open the terminal', () => {
+    const answers: Entity<'need'>['answers'] = [
+      { id: 'open', title: 'Open', press: { how: 'open', terminal: 't' } },
+      { id: 'yes', title: 'Yes', press: { how: 'ask', terminal: 't', ask: 'a', option: 'yes' } },
+    ]
+    const front = (n: Entity<'need'>) => !n.runner
+    expect(answersOf(need('a', 0, 'yours', { answers }), front).map(a => a.id)).toEqual(['open', 'yes'])
+    expect(answersOf(need('r2|a', 0, 'elsewhere', { answers, runner: 'r2' }), front).map(a => a.id)).toEqual(['yes'])
   })
 
   it('counts what waits, not a quiet note', () => {

@@ -27,6 +27,16 @@ export interface Choice {
   disabled?: boolean
 }
 
+/// A ticket, by the runner it is on ('' for the one in front) and the
+/// workspace whose board holds it, when the runner says which.
+export interface TicketAt {
+  runner: string
+  workspace: string | null
+  task: string
+  key: string
+  title: string
+}
+
 export interface ShellState {
   screen: ShellScreen
   /// The runner this page is connected to, and how that connection is.
@@ -63,6 +73,8 @@ export interface ShellState {
   paneAsks: boolean
   /// How many of the workspace's terminals were lost: the frame offers them on one line (ov-1778).
   lost: number
+  /// Every terminal the runner in front lists, with the workspace it is in: where an Open can go.
+  places: Record<string, string | null>
   /// Where each view lives, for links that open in a new tab.
   hrefs: Partial<Record<ShellTab, string>>
 }
@@ -74,6 +86,8 @@ export interface ShellHandlers {
   /// the frame's navigator wrote one.
   follow(screen: string, ticket: string | null): void
   pickSpace(id: string): void
+  /// A ticket opened from Needs you: on its workspace's Board, or its card when it isn't on a board this page shows.
+  openTicket(at: TicketAt): void
   /// A plain shell opened from the frame's Agents list: the Terminals page, at it.
   openTerminal(id: string): void
   pickRunner(id: string): void
@@ -105,6 +119,7 @@ export const INITIAL: ShellState = {
   linkLost: false,
   paneAsks: false,
   lost: 0,
+  places: {},
   hrefs: {},
 }
 
@@ -112,6 +127,7 @@ const NOTHING: ShellHandlers = {
   showTab() {},
   follow() {},
   pickSpace() {},
+  openTicket() {},
   openTerminal() {},
   pickRunner() {},
   addRunner() {},

@@ -118,7 +118,7 @@ await test('J and K move the open item; Enter opens its ticket; an Open answer o
   assert.equal(await openId(page), 'ask:1742')
   await page.keyboard.press('Enter')
   await page.keyboard.press('3')
-  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket ov-1742', 'terminal t-a1742'])
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket t1742', 'terminal t-a1742'], 'the ticket opens by its id')
   assert.deepEqual(await writes(page), [])
   assert.equal(await openId(page), 'ask:1742', 'Open leaves the item where it is')
 })
@@ -138,6 +138,67 @@ await test('1–9 answer: the item goes, the next opens, its agent\'s glyph clea
   assert.deepEqual((await writes(page))[1].press, { how: 'ask', terminal: 't-a1742', ask: 'ask-1742', option: 'allow' })
   assert.deepEqual(await wire(page), before, 'an answer read the list again')
   assert.equal(await page.locator('.g-sidebar .ui-sidebar-count').first().innerText(), '3')
+})
+
+await test('a held key answers once: the item it opens waits to be read', async page => {
+  await focusList(page)
+  // A key down again without coming up is what a held key sends (`event.repeat`).
+  for (let i = 0; i < 5; i++) await page.keyboard.down('1')
+  await page.keyboard.up('1')
+  assert.deepEqual((await writes(page)).map(w => w.need), ['decision:ov-1747'])
+  assert.equal(await openId(page), 'ask:1742', 'the held key answered the next item too')
+  // Enter held: one ticket.
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket t1742'])
+  // Enter held on an answer's button presses it, and opens nothing.
+  await page.getByRole('button', { name: 'Allow', exact: true }).first().focus()
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  assert.deepEqual((await writes(page)).map(w => w.need), ['decision:ov-1747', 'ask:1742'])
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket t1742'])
+})
+
+await test('R held opens the reply empty', async page => {
+  await focusList(page)
+  for (let i = 0; i < 5; i++) await page.keyboard.down('r')
+  await page.keyboard.up('r')
+  const field = page.getByRole('textbox', { name: 'Your reply' })
+  assert.equal(await field.inputValue(), '', 'the held key typed into the reply')
+  await page.keyboard.type('rr')
+  assert.equal(await field.inputValue(), 'rr')
+})
+
+await test('an Open is offered, and numbered, only where this page can open the terminal', async page => {
+  const answers = [
+    { id: 'open', title: 'Open', press: { how: 'open', terminal: 't-x' } },
+    { id: 'wait', title: 'Wait', press: { how: 'decide', task: 't9', body: 'wait' } },
+  ]
+  await page.evaluate(answers => {
+    window.__frame.addNeed('here', -2, { answers })
+    window.__frame.addNeed('r2|there', -1, { answers, runner: 'r2', group: 'elsewhere', groupTitle: 'On other runners' })
+  }, answers)
+  const offered = async id => {
+    await page.locator(`.g-need[data-need="${id}"] .g-need-line`).click()
+    return page.locator('.g-need[data-open] .g-need-answers .ui-button').allInnerTexts()
+  }
+  assert.deepEqual(await offered('here'), ['Open', 'Wait'])
+  assert.deepEqual(await offered('r2|there'), ['Wait'])
+  await focusList(page)
+  await page.keyboard.press('1')
+  await page.waitForFunction(() => !document.querySelector('.g-need[data-need="r2|there"]'))
+  assert.deepEqual(await writes(page), [{ action: 'answer', need: 'r2|there', runner: 'r2', press: { how: 'decide', task: 't9', body: 'wait' } }])
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), [])
+})
+
+await test('ages move on while the screen stays open, on one right edge', async page => {
+  const age = id => page.locator(`.g-need[data-need="${id}"] .g-age`).innerText()
+  assert.deepEqual([await age('decision:ov-1747'), await age('review:ov-1741')], ['6m', '52m'])
+  await page.evaluate(() => window.__frame.pass(8 * 60_000))
+  await page.waitForFunction(() => document.querySelector('.g-need[data-need="decision:ov-1747"] .g-age').textContent === '14m')
+  assert.equal(await age('review:ov-1741'), '1h')
+  const edges = await page.$$eval('.g-need-line .g-age', ages => ages.map(a => a.getBoundingClientRect().right))
+  assert.equal(new Set(edges).size, 1, `the ages end at ${edges.join(', ')}`)
 })
 
 await test('a draft waiting for approval: Approve is the primary and sends its approve answer', async page => {

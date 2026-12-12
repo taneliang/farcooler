@@ -30,7 +30,8 @@
 //! **Workspaces** (ov-871, ov-1445): terminals 1 to 12 work for Main, 13 (a shell)
 //! and 14 (an agent) for Billing, which has a plan of its own with a ticket on
 //! one card (`bil-7`, a task with notes). Sandbox has no terminals. Each item Needs You lists names its
-//! workspace. A file called `billing` beside the typed log adds Billing's two
+//! workspace. A file called `blocked` beside the typed log adds a blocked agent
+//! in Billing, on the ticket `box-1`, that offers only Open. A file called `billing` beside the typed log adds Billing's two
 //! items, an ask and a decision on that task; the decision's answer is a
 //! `task.note` and is appended to `notes` beside the typed log. `terminal.compose`
 //! appends its text to `composed` and each image's type and size to `images`.
@@ -67,6 +68,8 @@ const BILLING: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a2)
 const REPOSITORY: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a3);
 const SANDBOX: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a4);
 const TASK: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0d01);
+/// The ticket of the agent that is blocked, once `blocked` exists.
+const BOX: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0d02);
 
 fn id_bytes(id: Uuid) -> Bytes {
     Bytes::copy_from_slice(id.as_bytes())
@@ -154,7 +157,39 @@ fn waiting(typed_log: &Path, runner: &str) -> NeedsYouList {
             });
         }
     }
+    // A blocked agent offers only Open. It is in Billing, so Main opens it across workspaces.
+    if typed_log.with_file_name("blocked").exists() {
+        items.push(NeedsYouItem {
+            id: format!("blocked:{runner}"),
+            kind: NeedsYouKind::Blocked as i32,
+            rank: 4,
+            workspace_id: id_bytes(BILLING),
+            workspace_name: "Billing".into(),
+            question: format!("No disk left on {runner}"),
+            task: Some(TaskRef { id: id_bytes(BOX), key: "box-1".into(), title: "Box image".into(), ..Default::default() }),
+            terminal: Some(TerminalRef { id: id_bytes(terminal(BILLING_FROM)), label: "billing shell".into(), ..Default::default() }),
+            actions: vec![action("open", "Open", true)],
+            ..Default::default()
+        });
+    }
     NeedsYouList { items }
+}
+
+/// The blocked agent's ticket, which says which runner it was read from.
+fn box_detail(runner: &str) -> farcooler_protocol::v1::TaskDetail {
+    use farcooler_protocol::v1 as pb;
+    pb::TaskDetail {
+        task: Some(pb::Task {
+            id: id_bytes(BOX),
+            key: "box-1".into(),
+            title: "Box image".into(),
+            intent: format!("The image is built on {runner}."),
+            status: pb::TaskStatus::InProgress as i32,
+            workspace_id: id_bytes(BILLING),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
 }
 
 /// Billing's task, with a note.
@@ -470,6 +505,8 @@ fn main() {
                         items, ..Default::default()
                     }))]
                 }
+                ("task.get", _) if req.target_resource_id.as_deref() == Some(BOX.as_bytes().as_slice()) =>
+                    vec![support::answer(&req, result::Value::TaskDetail(box_detail(&runner)))],
                 ("task.get", _) => vec![support::answer(&req, result::Value::TaskDetail(task_detail()))],
                 ("task.note", Some(request::Payload::TaskNoteAppend(n))) => {
                     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(typed_log.with_file_name("notes")).unwrap();

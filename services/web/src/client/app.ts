@@ -953,7 +953,19 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   paneControls = { open: id => openTerminal(id, true) }
   // The frame's Agents list opens a terminal where the old Terminals list did (ov-1778): in the focused pane, so a
   // split's second pane takes the one picked.
-  shell.handle({ openTerminal: id => { if (!openTerminal(id, false)) navigation?.navigate({ space: chosenSpace, page: 'terminals', tab: 'terminals', terminal: id }) } })
+  // One in another workspace (Needs you lists them all) takes the page to that workspace.
+  shell.handle({
+    openTerminal: id => {
+      if (!openTerminal(id, false)) navigation?.navigate({ space: shell.read().places[id] ?? chosenSpace, page: 'terminals', tab: 'terminals', terminal: id })
+    },
+    // The Board reads a ticket by its id, and only from the board it is on. A ticket on a runner behind the one in
+    // front, or one that names no workspace here, opens as its card, read from the runner it is on.
+    openTicket: ({ runner, workspace, task, key, title }) => {
+      if (!runner && spaces.some(space => space.id === workspace)) {
+        navigation?.navigate({ space: workspace, page: 'board', tab: 'board', boardTask: task })
+      } else openCard(runner || target.id, { id: task, key, title })
+    },
+  })
 
   /// The page header's breadcrumb names the workspace's repository.
   const presentRepository = () => {

@@ -382,6 +382,11 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
         })
     }).collect();
 
+    // Every terminal here and the workspace it is in: Needs you lists every
+    // workspace's items, so its Open can go to a terminal this view doesn't list.
+    let places: serde_json::Map<String, Value> =
+        terminals.iter().map(|t| (t.id.clone(), json!(owner(t).map(|w| &w.id)))).collect();
+
     let notice = if missing_workspace {
         "This workspace is no longer on the runner."
     } else if selected.is_none() && selection.terminal.is_some() {
@@ -407,6 +412,7 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
         "workspace": workspace.map(|w| &w.id), "repository": repository,
         "orchestrator": seat.map(|terminal| &terminal.id),
         "worktree": chosen_tree.map(|w| &w.id), "terminal": selected.map(|t| &t.id), "terminals": terminal_rows,
+        "places": places,
         "notice": notice,
         "missingTerminal": selected.is_none() && selection.terminal.is_some(),
         "labels": {

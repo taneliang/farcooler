@@ -65,6 +65,12 @@ fn terminal_sidebar_uses_the_runner_seat_and_the_checkouts_workspace() {
     assert_eq!(other["terminals"][0]["id"], "other-seat");
     assert_eq!(other["terminals"][0]["live"], true);
     assert_eq!(other["terminals"][0]["sidebarBadge"], "Orchestrator");
+    // Whichever workspace shows, every terminal says where it is; one whose checkout is gone is in none.
+    for shown in [&main, &other] {
+        assert_eq!((&shown["places"]["seat"], &shown["places"]["other-seat"]), (&main["workspace"], &other["workspace"]));
+        assert_eq!(shown["places"].get("unclaimed"), Some(&Value::Null));
+        assert_eq!(shown["places"].get("gone"), None);
+    }
 }
 
 #[test]

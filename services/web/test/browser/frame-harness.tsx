@@ -116,7 +116,7 @@ const need = (id: string, rank: number, ago: number, extra: Partial<Entity<'need
 const decide = (task: string, body: string) => ({ how: 'decide' as const, task, body })
 const needs: Entity<'need'>[] = [
   need('decision:ov-1747', 0, 6, {
-    key: 'ov-1747', title: 'Run the dead-hold test 50 times on studio?', about: 'Decision on', ticket: 'ov-1747',
+    key: 'ov-1747', title: 'Run the dead-hold test 50 times on studio?', about: 'Decision on', ticket: 'ov-1747', task: 't1747',
     ticketTitle: 'Tests: the dead-hold test stops flaking on a loaded host', terminal: 't-a1747',
     body: 'The fix makes the hold wait for tmux to reap its child before the test checks it. On a loaded host the old test failed about one run in eight, so 50 clean runs would show the fix holds. It takes about 25 minutes on studio and holds the gate runner, so ov-1744\'s landing waits.',
     answers: [
@@ -127,7 +127,7 @@ const needs: Entity<'need'>[] = [
     reply: { task: 't1747' },
   }),
   need('ask:1742', 1, 14, {
-    key: 'ov-1742', title: 'Asks to run npm --prefix services/web install lucide-static', about: 'Asks to run on', ticket: 'ov-1742',
+    key: 'ov-1742', title: 'Asks to run npm --prefix services/web install lucide-static', about: 'Asks to run on', ticket: 'ov-1742', task: 't1742',
     ticketTitle: 'Web: the Glacier shell, sidebar and keyboard map', terminal: 't-a1742',
     body: 'Bash: npm --prefix services/web install lucide-static',
     answers: [
@@ -137,12 +137,12 @@ const needs: Entity<'need'>[] = [
     ],
   }),
   need('review:ov-1741', 2, 52, {
-    key: 'ov-1741', title: 'Ready for review: Glacier tokens and components', about: 'Ready for review on', ticket: 'ov-1741',
+    key: 'ov-1741', title: 'Ready for review: Glacier tokens and components', about: 'Ready for review on', ticket: 'ov-1741', task: 't1741',
     ticketTitle: 'Web: Glacier tokens and components', meta: '+1,140 −612', body: 'Ready for review',
   }),
   need('decision:ov-1760', 3, 95, {
     key: 'ov-1760', title: 'Approve a workflow change: Coding workflow: add the budget check to the gate', about: 'Workflow draft on',
-    ticket: 'ov-1760', ticketTitle: 'Workflow draft',
+    ticket: 'ov-1760', task: 't1760', ticketTitle: 'Workflow draft',
     body: 'Coding workflow: add the budget check to the gate\n\nAnswer `approve 4f2a9c` to publish it, or `decline`.',
     answers: [
       { id: 'approve 4f2a9c', title: 'Approve', primary: true, press: decide('t1760', 'approve 4f2a9c') },
@@ -195,6 +195,11 @@ const age = (ms: number): string => {
 }
 const host = document.getElementById('root')!
 
+/// The host's clock, at ov-1751's moment until a check moves it (`window.__frame.pass`).
+let time = now
+const ticks = new Set<() => void>()
+const clock = { read: () => time, subscribe: (tell: () => void) => { ticks.add(tell); return () => ticks.delete(tell) } }
+
 function Page({ route, phone }: { route: Route; phone: boolean }) {
   const { screen } = route
   if (screen === 'board') {
@@ -203,7 +208,8 @@ function Page({ route, phone }: { route: Route; phone: boolean }) {
   }
   if (screen === 'needs') {
     const record = (what: string) => (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(what)
-    return <Needs words={words.needs} now={now} onTicket={key => record(`ticket ${key}`)} onTerminal={terminal => record(`terminal ${terminal}`)} />
+    return <Needs words={words.needs} clock={clock} onTicket={need => record(`ticket ${need.task}`)} ticketHref={need => `?view=board&ticket=${need.task}`}
+      onTerminal={terminal => record(`terminal ${terminal}`)} canOpen={need => !need.runner} />
   }
   return (
     <section className="g-screen" data-page={screen}>
@@ -236,6 +242,12 @@ const mounted = mountGlacierShell(host, runner, {
 Object.assign(window, {
   __frame: {
     ready: true, nav: mounted.nav, store: mounted.store, update: mounted.update, runner, workspaceAsked: '', settingsAsked: 0, opened: [] as string[],
+    /// The clock moves on by `ms`, and says so.
+    pass(ms: number) { time += ms; for (const tell of [...ticks]) tell() },
+    /// Another item, as the runner's next list would bring it.
+    addNeed(id: string, rank: number, extra: Partial<Entity<'need'>>) {
+      runner.push({ kind: 'needs' }, { need: { put: [need(id, rank, 0, { key: 'ov-9', title: id, about: 'Blocked on', body: id, ...extra })] } })
+    },
     /// n more agents, for the sidebar's list.
     addAgents(n: number) {
       runner.push({ kind: 'agents', workspace: 'w' }, {

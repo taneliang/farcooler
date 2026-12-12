@@ -292,7 +292,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.metaKey || event.ctrlKey || event.altKey || !count) return
     if (event.key === 'Enter' && active >= 0) {
-      props.onOpen?.(active)
+      // Once for a held key: the Enter that pressed a button or sent a reply may still be down.
+      if (!event.repeat) props.onOpen?.(active)
       event.preventDefault()
       return
     }

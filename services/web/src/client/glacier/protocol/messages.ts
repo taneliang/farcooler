@@ -177,7 +177,9 @@ export interface Entities {
     /// The open item: what it is, named once ("Decision"), and its whole text.
     about: string
     body: string
+    /// Its ticket: the key the row shows, and the id that opens it, on the board of `workspace`.
     ticket?: string
+    task?: string
     ticketTitle?: string
     /// The terminal that asked, if one did: its agent's glyph clears with it.
     terminal?: string

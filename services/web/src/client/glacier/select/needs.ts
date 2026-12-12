@@ -6,7 +6,7 @@
 /// (`glacier_shell::needs`); these only order what it sent and decide where
 /// a group's head goes.
 
-import type { Entity } from '../protocol/messages'
+import type { Entity, NeedAnswer } from '../protocol/messages'
 import type { State } from '../store/store'
 
 /// One line of the list: an item's id, marked `^` when its group's head is
@@ -35,6 +35,15 @@ export function needLines(state: State): NeedLine[] {
 export const lineNeed = (line: NeedLine): string => (line.startsWith('^') ? line.slice(1) : line)
 
 export const needOf = (id: string) => (state: State): Entity<'need'> | undefined => state.server.need.byId.get(id)
+
+/// Whether the page can open `terminal`, which `need` asked from. The app
+/// layer knows: a terminal on a runner behind the one in front isn't one.
+export type CanOpen = (need: Entity<'need'>, terminal: string) => boolean
+
+/// The answers the open item offers, which 1–9 press in order: an Open only
+/// where the page can open that terminal.
+export const answersOf = (need: Entity<'need'>, canOpen: CanOpen): readonly NeedAnswer[] =>
+  need.answers.filter(({ press }) => press.how !== 'open' || canOpen(need, press.terminal))
 
 /// How many items are in `group`, for its head.
 export const groupSize = (group: string) => (state: State): number => {
@@ -74,6 +83,13 @@ export interface NeedsWords {
   /// The tab's title, and with the count in front (`{n}`) while something waits.
   tab: string
   tabCount: string
+}
+
+/// What time it is, for the rows' ages. The app layer keeps it, because
+/// nothing in Glacier holds a timer: `subscribe` says when to look again.
+export interface Clock {
+  read(): number
+  subscribe(listener: () => void): () => void
 }
 
 /// How long ago `since` was, in the core's words: "now", "6m", "3h", "2d".

@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { Board, mountGlacierShell, needCount, Needs, Orchestrator, parseRoute, PushTransport, type BoardWords, type Entity, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { Board, mountGlacierShell, needCount, Needs, Orchestrator, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
@@ -172,19 +172,43 @@ function useNotTaken(store: ShellStore): (refusal: Refusal) => string {
   return useCallback((r: Refusal) => answerRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, ''), [store])
 }
 
-/// Needs you (ov-1755): Glacier's screen. Enter opens the ticket on the
-/// Board; an Open answer opens the agent's terminal.
-function NeedsPage({ beside, nav, store }: { beside: ReturnType<typeof besideStore>; nav: { current: Navigator | null }; store: ShellStore }): ReactNode {
+/// The time, for Needs you's ages: one timer a minute, running only while the page shows any.
+function minuteClock(): Clock {
+  const listeners = new Set<() => void>()
+  let timer = 0
+  return {
+    read: () => Date.now(),
+    subscribe(listener) {
+      if (!listeners.size) timer = window.setInterval(() => { for (const tell of [...listeners]) tell() }, 60_000)
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+        if (!listeners.size) window.clearInterval(timer)
+      }
+    },
+  }
+}
+
+/// A ticket's own address, for a new tab: its board, on the runner and in the workspace it is on.
+function ticketHref(need: Entity<'need'>): string {
+  const url = new URL(location.href)
+  url.hash = ''
+  if (need.runner) url.searchParams.set('runner', need.runner)
+  return routeUrl(url, { workspace: need.workspace ?? (need.runner ? null : url.searchParams.get('workspace')), screen: 'board', ticket: need.task ?? null, tab: null }).href
+}
+
+/// Needs you (ov-1755): Glacier's screen. Enter opens the item's ticket on
+/// its workspace's Board, or its card for a runner behind the one in front;
+/// an Open answer opens the agent's terminal, where this page lists it.
+function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideStore>; clock: Clock; store: ShellStore }): ReactNode {
   const { words, notes } = useSyncExternalStore(beside.subscribe, beside.read, beside.read)
-  const notTaken = useNotTaken(store)
-  return (
-    <Needs words={words} notes={notes} now={Date.now()} notTaken={notTaken}
-      onTicket={key => {
-        const at = nav.current
-        if (at) at.go({ ...parseRoute(new URL(at.read()), 'board'), screen: 'board', ticket: key })
-      }}
-      onTerminal={terminal => store.handlers.openTerminal(terminal)} />
-  )
+  const places = useSyncExternalStore(store.subscribe, () => store.read().places)
+  const canOpen = useCallback<CanOpen>((need, terminal) => !need.runner && Object.hasOwn(places, terminal), [places])
+  const onTicket = useCallback((need: Entity<'need'>) => {
+    if (need.task) store.handlers.openTicket({ runner: need.runner, workspace: need.workspace ?? null, task: need.task, key: need.ticket ?? '', title: need.ticketTitle ?? '' })
+  }, [store])
+  const onTerminal = useCallback((terminal: string) => store.handlers.openTerminal(terminal), [store])
+  return <Needs words={words} notes={notes} clock={clock} notTaken={useNotTaken(store)} onTicket={onTicket} ticketHref={ticketHref} onTerminal={onTerminal} canOpen={canOpen} />
 }
 
 /// The page slot: the old pages, which move to follow the frame's route.
@@ -292,8 +316,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   }
   // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const beside = besideStore({ words: silent().needs, notes: [] })
-  const nav: { current: Navigator | null } = { current: null }
-  const needsPage = <NeedsPage beside={beside} nav={nav} store={store} />
+  const needsPage = <NeedsPage beside={beside} clock={minuteClock()} store={store} />
   // The pane's one-line question opens its item on Needs you.
   const chooseNeed = (need: string): void => mounted.actions.activate('needs', need)
   const mounted: MountedShell = mountGlacierShell(host, transport, {
@@ -311,7 +334,6 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     onOrchestrator: () => { if (!store.read().split) store.handlers.tool('orchestrator') },
     onShell: terminal => store.handlers.openTerminal(terminal),
   })
-  nav.current = mounted.nav
   // The tab's title says how many wait, from the same count as the sidebar's (ov-1751: the count stays on the
   // sidebar item and in the tab title).
   let titled = -1

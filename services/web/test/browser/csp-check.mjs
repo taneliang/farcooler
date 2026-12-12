@@ -904,6 +904,8 @@ async function panes(page) {
 async function everyRunner(page) {
   second = await startRunner('build-box')
   second.enroll(runner.keyA())
+  // build-box also has a blocked agent, which offers only Open.
+  writeFileSync(join(second.dir, 'blocked'), '')
   const studio = { id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: '', why: '' }
   await edit(page, { runners: [studio] })
   // The previous walk may have used a different granted runner ID.
@@ -943,23 +945,47 @@ async function everyRunner(page) {
   await secondCard.waitFor({ timeout: 60_000 })
   const both = await rows()
   const names = both.map(r => r.runner).sort()
-  if (JSON.stringify(names) !== JSON.stringify(['build-box', 'studio'])) failures.push(`the rows name ${JSON.stringify(names)}, not both runners`)
-  for (const r of both) if (r.text !== `Run the tests on ${r.runner}?`) failures.push(`the ${r.runner} row says ${JSON.stringify(r.text)}`)
+  if (JSON.stringify(names) !== JSON.stringify(['build-box', 'build-box', 'studio'])) failures.push(`the rows name ${JSON.stringify(names)}, not both runners`)
+  for (const r of both) if (r.text !== `Run the tests on ${r.runner}?` && r.text !== 'Blocked: No disk left on build-box') failures.push(`the ${r.runner} row says ${JSON.stringify(r.text)}`)
   // The list splits by runner, so build-box's ask sits under its group's head.
   const heads = await page.locator('.g-needs .g-need-head').allInnerTexts()
   if (!heads.some(h => h.startsWith('On other runners'))) failures.push(`the list's heads are ${JSON.stringify(heads)}`)
   if (touches - before !== 2) failures.push(`connecting to two runners cost ${touches - before} touches, not 2`)
-  if ((await needsCount(page)) !== 2) failures.push(`the Needs you counts ${await needsCount(page)}`)
+  if ((await needsCount(page)) !== 3) failures.push(`the Needs you counts ${await needsCount(page)}`)
   await shoot(page, 'every-runner')
   console.log('csp-check: Needs You listed both runners’ asks, each row naming its runner, at one touch each')
+
+  // An item on build-box is opened from build-box. Its Open would go to studio's terminal of the same id, so it isn't
+  // offered and 1 does nothing; Enter opens its ticket's card, read from build-box.
+  const blocked = page.locator('.g-needs .g-need', { hasText: 'No disk left on build-box' })
+  await blocked.locator('.g-need-line').click()
+  const ref = blocked.locator('.g-need-ref', { hasText: 'box-1' })
+  await ref.waitFor({ timeout: 30_000 })
+  const offered = await blocked.locator('.g-need-answers button').allInnerTexts()
+  if (offered.length) failures.push(`build-box's blocked item offers ${JSON.stringify(offered)}, which this page can't open`)
+  const link = new URL(await ref.evaluate(a => a.href)).searchParams
+  if (link.get('runner') !== 'r2' || link.get('view') !== 'board' || !/^[0-9a-f-]{36}$/.test(link.get('ticket') ?? '')) failures.push(`build-box's ticket links to ${link}`)
+  await page.locator('.g-needs [role="listbox"]').focus()
+  const here = page.url()
+  await page.keyboard.press('1')
+  await page.waitForTimeout(300)
+  if (page.url() !== here) failures.push(`1 on build-box's blocked item went to ${page.url()}`)
+  await page.keyboard.press('Enter')
+  await page.locator('#detail[open]', { hasText: 'The image is built on build-box.' }).waitFor({ timeout: 30_000 })
+    .catch(async () => failures.push(`Enter on build-box's item went to ${page.url()} and its card says ${JSON.stringify(await page.textContent('#detail'))}`))
+  await shoot(page, 'other-runner-ticket')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.getElementById('detail').open)
+  await page.locator('.g-needs').waitFor({ timeout: 30_000 })
+  console.log("csp-check: build-box's blocked item offered no Open here, and Enter opened its ticket read from build-box")
 
   // An answer reaches the runner the row is on, and only that one.
   const card = page.locator('.g-needs .g-need', { hasText: 'Run the tests on build-box?' })
   await card.locator('.g-need-line').click()
   await card.getByRole('button', { name: 'Allow' }).click()
-  await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 1, null, { timeout: 30_000 })
-  const left = (await rows())[0]
-  if (left.runner !== 'studio') failures.push(`after answering build-box's ask the list holds ${JSON.stringify(left)}`)
+  await card.waitFor({ state: 'detached', timeout: 30_000 })
+  const left = await rows()
+  if (left.length !== 2 || left[0].runner !== 'studio' || left[1].runner !== 'build-box') failures.push(`after answering build-box's ask the list holds ${JSON.stringify(left)}`)
   // The row goes as the answer is sent, not when the runner has it, so wait
   // for build-box's write before reading what each runner was answered.
   for (const end = Date.now() + 30_000; !second.answers().length && Date.now() < end;) await page.waitForTimeout(100)
@@ -1277,12 +1303,31 @@ async function detailWalk(page) {
   const decision = page.locator('.g-needs .g-need', { hasText: 'Which invoice format first?' })
   await decision.locator('.g-need-line').click()
   await decision.locator('.g-need-ref', { hasText: 'bil-7' }).waitFor({ timeout: 30_000 })
-  await page.locator('.g-needs [role="listbox"]').focus()
-  await page.keyboard.press('Enter')
-  await page.waitForFunction(() => new URL(location.href).searchParams.get('ticket') === 'bil-7', null, { timeout: 30_000 })
-    .catch(() => failures.push(`Enter on bil-7's question went to ${page.url()}, not its ticket`))
-  await page.goBack()
-  await showNeeds(page)
+  // The ticket itself is drawn, on its own workspace's Board: from Billing, and from Main, which goes to Billing. Back
+  // returns to Needs you in the workspace it was opened from.
+  const ownBoard = await pickedSpace(page)
+  for (const from of ['Billing · Studio', 'Main · Studio']) {
+    await pickSpace(page, from)
+    await showNeeds(page)
+    const space = await pickedSpace(page)
+    await decision.locator('.g-need-line').click()
+    await page.locator('.g-needs [role="listbox"]').focus()
+    await page.keyboard.press('Enter')
+    const ticket = page.locator('#board .board-ticket')
+    await ticket.waitFor({ timeout: 30_000 }).catch(() => {})
+    const drawn = await ticket.isVisible() ? await ticket.innerText() : await page.locator('.g-page').innerText()
+    for (const word of ['bil-7', 'Invoice export', 'Customers download an invoice as a file.', 'A PDF opens in Preview']) {
+      if (!drawn.includes(word)) failures.push(`Enter on bil-7's question from ${from} went to ${page.url()} and drew ${JSON.stringify(drawn.slice(0, 300))}`)
+    }
+    await page.waitForFunction(id => document.querySelector('.g-shell').dataset.workspace === id, ownBoard, { timeout: 30_000 })
+      .catch(() => failures.push(`bil-7 opened from ${from} in another workspace than its own`))
+    await shoot(page, `needs-ticket-${from.split(' ')[0].toLowerCase()}`)
+    await page.goBack()
+    await page.locator('.g-needs').waitFor({ timeout: 30_000 })
+    await page.waitForFunction(id => document.querySelector('.g-shell').dataset.workspace === id, space, { timeout: 30_000 })
+      .catch(() => failures.push(`Back from bil-7 didn't return to ${from}`))
+  }
+  await pickSpace(page, 'Billing · Studio')
 
   // From a ticket on the plan: the card's sheet, its words, its answer, a note.
   await showPlan(page)
@@ -1306,13 +1351,31 @@ async function detailWalk(page) {
   console.log('csp-check: Enter on a Needs you item opened its ticket; a plan ticket opened its card, a note reached the runner, and closing it put focus back')
 
   // Answered on Needs you: the row's own answer reaches the runner, and the row goes without a read.
+  // The list is read again after the answer, and brings a blocked agent with it.
+  writeFileSync(join(runner.dir, 'blocked'), '')
   await showNeeds(page)
   await decision.locator('.g-need-line').click()
   await decision.getByRole('button', { name: 'PDF' }).click()
   await waitForFile(join(runner.dir, 'notes'), '4 PDF')
   await decision.waitFor({ state: 'detached', timeout: 30_000 })
-  if ((await needsCount(page)) !== 2) failures.push(`after the answer Needs you counts ${await needsCount(page)}, not 2`)
+  const blocked = page.locator('.g-needs .g-need', { hasText: 'No disk left on studio' })
+  await blocked.waitFor({ timeout: 30_000 })
+  if ((await needsCount(page)) !== 3) failures.push(`after the answer Needs you counts ${await needsCount(page)}, not 3`)
   console.log('csp-check: the PDF answer on Needs you reached the runner and its row went')
+
+  // The blocked agent is in Billing. From Main, its Open goes to its terminal there.
+  const billing = await pickedSpace(page)
+  await pickSpace(page, 'Main · Studio')
+  await showNeeds(page)
+  await blocked.locator('.g-need-line').click()
+  await blocked.getByRole('button', { name: 'Open' }).waitFor({ timeout: 30_000 })
+  await page.locator('.g-needs [role="listbox"]').focus()
+  await page.keyboard.press('1')
+  await page.waitForFunction(() => document.querySelector('.g-sidebar .g-agent[aria-current="page"]')?.textContent.trim() === 'billing shell', null, { timeout: 30_000 })
+    .catch(() => failures.push(`Open from Main went to ${page.url()}, not Billing's shell`))
+  if ((await pickedSpace(page)) !== billing) failures.push("Open from Main didn't go to Billing")
+  rmSync(join(runner.dir, 'blocked'))
+  console.log('csp-check: Enter drew the ticket from its own workspace and from Main, and Open went from Main to a terminal in Billing')
   await openTerminal(page, 'billing shell')
 }
 

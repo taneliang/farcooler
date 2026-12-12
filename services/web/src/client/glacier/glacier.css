@@ -64,7 +64,8 @@
 .g-need-line { display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-2); border-radius: var(--r-md); white-space: nowrap; cursor: default; }
 .g-need-line:hover { background: var(--bg-hover); }
 .g-need-line .g-key { width: auto; overflow: hidden; color: var(--text-faint); }
-.g-need-line .g-age { min-width: var(--age-w); color: var(--text-faint); font-size: var(--fs-sm); text-align: end; }
+/* The last column, whether or not the row has a meta before it, so every age shares one right edge. */
+.g-need-line .g-age { grid-column: -2 / -1; min-width: var(--age-w); color: var(--text-faint); font-size: var(--fs-sm); text-align: end; }
 .g-need-line[data-pending] { color: var(--text-muted); }
 .g-need-meta { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .g-need-card { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-1) 0 var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); }

@@ -14,12 +14,12 @@
 /// It reads the store through selectors and draws through VirtualList; it
 /// holds no timer and no connection.
 
-import { memo, useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button, EmptyState, Skeleton, StatusGlyph } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity, NeedAnswer } from '../protocol/messages'
-import { ageIn, groupSize, lineNeed, needLines, needOf, nextOpen, type NeedsWords } from '../select/needs'
+import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '../select/needs'
 import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
 import { refusalOf } from '../select/thread'
 import type { Refusal } from '../store/store'
@@ -31,12 +31,16 @@ const LIST = 'needs'
 
 export interface NeedsProps {
   words: NeedsWords
-  /// Now, for the rows' ages: the host's clock as of this render.
-  now: number
-  /// Enter, or the open item's ticket link.
-  onTicket(key: string): void
+  /// The host's clock, for the rows' ages.
+  clock: Clock
+  /// Enter, or the open item's ticket link: the ticket `need.task`, on the runner and workspace the item is from.
+  onTicket(need: Entity<'need'>): void
+  /// Where that link goes, for a new tab.
+  ticketHref(need: Entity<'need'>): string
   /// An Open answer: the agent's terminal.
   onTerminal(terminal: string): void
+  /// Whether an Open answer has somewhere to go; without one it isn't offered.
+  canOpen: CanOpen
   /// Why the runner didn't take an answer, as a sentence (the core's, by way of the app layer).
   notTaken?(refusal: Refusal): string
   /// What is wrong with a runner whose items can't be listed (it can't be
@@ -92,8 +96,10 @@ export function Needs(props: NeedsProps): ReactNode {
     if (target.closest('textarea, input')) return
     const need = store.read().server.need.byId.get(open)
     if (!need) return
+    // A held key answers once: the next item opens at once, and nobody has read it yet.
+    if (event.repeat) return
     if (/^[1-9]$/.test(event.key)) {
-      const chosenAnswer = need.answers[Number(event.key) - 1]
+      const chosenAnswer = answersOf(need, props.canOpen)[Number(event.key) - 1]
       if (!chosenAnswer) return
       event.preventDefault()
       answer(need, chosenAnswer.press)
@@ -108,12 +114,12 @@ export function Needs(props: NeedsProps): ReactNode {
     const line = lines[i]
     const id = lineNeed(line)
     return (
-      <NeedRow id={id} head={line.startsWith('^')} open={id === open} words={words} now={props.now}
+      <NeedRow id={id} head={line.startsWith('^')} open={id === open} words={words} clock={props.clock} canOpen={props.canOpen}
         replying={replying === id} onAnswer={answer} onReply={() => setReplying(id)}
         onCancelReply={() => { setReplying(null); list.current?.focus() }}
-        onTicket={props.onTicket} onChoose={() => actions.activate(LIST, id)} />
+        onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => actions.activate(LIST, id)} />
     )
-  }, [lines, open, words, props.now, replying, answer, props.onTicket, actions])
+  }, [lines, open, words, props.clock, props.canOpen, replying, answer, props.onTicket, props.ticketHref, actions])
 
   return (
     <section className="g-screen g-needs" aria-labelledby="g-needs-title">
@@ -144,7 +150,7 @@ export function Needs(props: NeedsProps): ReactNode {
               onActive={key => actions.activate(LIST, key)}
               onOpen={index => {
                 const need = store.read().server.need.byId.get(lineNeed(lines[index]))
-                if (need?.ticket) props.onTicket(need.ticket)
+                if (need?.task) props.onTicket(need)
               }}
             />
           )}
@@ -160,11 +166,13 @@ interface RowProps {
   open: boolean
   replying: boolean
   words: NeedsWords
-  now: number
+  clock: Clock
+  canOpen: CanOpen
   onAnswer(need: Entity<'need'>, press: NeedAnswer['press']): void
   onReply(): void
   onCancelReply(): void
-  onTicket(key: string): void
+  onTicket(need: Entity<'need'>): void
+  ticketHref(need: Entity<'need'>): string
   onChoose(): void
 }
 
@@ -178,7 +186,7 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
       <span className="g-key">{need.key}</span>
       <span className="g-title">{need.title}</span>
       {need.meta && <span className="g-need-meta">{need.meta}</span>}
-      <span className="g-age">{ageIn(props.words.ages, need.since, props.now)}</span>
+      <Age ages={props.words.ages} since={need.since} clock={props.clock} />
     </div>
   )
   return (
@@ -194,6 +202,12 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   )
 })
 
+/// An item's age. It reads the clock itself, so a tick draws the ages whose
+/// words changed and no row.
+function Age({ ages, since, clock }: { ages: NeedsWords['ages']; since: number; clock: Clock }): ReactNode {
+  return <span className="g-age">{useSyncExternalStore(clock.subscribe, () => ageIn(ages, since, clock.read()))}</span>
+}
+
 function GroupHead(props: { group: string; title: string }): ReactNode {
   const size = useSelector(useCallback(groupSize(props.group), [props.group]))
   return <div className="g-need-head" role="presentation">{props.title}<span className="g-need-count">{size}</span></div>
@@ -205,6 +219,8 @@ function GroupHead(props: { group: string; title: string }): ReactNode {
 function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
   const { need, words } = props
   const [text, setText] = useState('')
+  // The key that opened the reply may still be down: what it repeats isn't the reply's.
+  const held = useRef(true)
   const send = (): void => {
     const body = text.trim()
     if (!body || !need.reply) return
@@ -216,8 +232,13 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
     <div className="g-need-body" onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}>
       <p className="g-need-about">
         {need.about}
-        {need.ticket && <>{' '}<a className="g-need-ref" href={`?ticket=${encodeURIComponent(need.ticket)}`} title={words.openTicket}
-          onClick={event => { event.preventDefault(); props.onTicket(need.ticket!) }}>
+        {need.task && need.ticket && <>{' '}<a className="g-need-ref" href={props.ticketHref(need)} title={words.openTicket}
+          onClick={event => {
+            // ⌘ or Ctrl opens it in a new tab, as any link.
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return
+            event.preventDefault()
+            props.onTicket(need)
+          }}>
           {need.ticket}{need.ticketTitle ? ` · ${need.ticketTitle}` : ''}
         </a></>}
       </p>
@@ -227,6 +248,8 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
           <textarea aria-label={words.replyLabel} placeholder={words.replyLabel} rows={2} value={text} autoFocus
             onChange={event => setText(event.target.value)}
             onKeyDown={event => {
+              if (event.repeat && held.current) return event.preventDefault()
+              held.current = false
               if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); props.onCancelReply() }
               else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
             }} />
@@ -237,7 +260,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
         </form>
       ) : (
         <div className="g-need-answers">
-          {need.answers.map((answer, i) => (
+          {answersOf(need, props.canOpen).map((answer, i) => (
             <Button key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} data-destructive={answer.destructive || undefined}
               aria-keyshortcuts={i < 9 ? String(i + 1) : undefined} title={i < 9 ? String(i + 1) : undefined}
               onClick={() => props.onAnswer(need, answer.press)}>

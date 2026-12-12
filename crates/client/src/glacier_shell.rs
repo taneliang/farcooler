@@ -300,7 +300,9 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
         if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
     }
     if group.headed { row["headed"] = json!(true) }
+    // The key is what the row shows; the id, on the board of `workspace`, is what opens it.
     if let Some(key) = ticket { row["ticket"] = json!(key) }
+    if let Some(id) = task_id { row["task"] = json!(id) }
     if !ticket_title.is_empty() { row["ticketTitle"] = json!(ticket_title) }
     if let Some(t) = terminal { row["terminal"] = json!(t) }
     if kind == "review" {
@@ -462,6 +464,7 @@ mod tests {
         }] }));
         let row = &rows(&out)[0];
         assert_eq!((row["title"].as_str(), row["ticket"].as_str(), row["since"].as_i64()), (Some("Run it?"), Some("ov-2"), Some(5)));
+        assert_eq!(row["task"], "t", "a ticket opens by its id, not its key");
         assert_eq!(row["group"], "yours");
         assert_eq!(row["about"], "Asks to run on");
         assert_eq!(row["answers"][0]["press"], json!({ "how": "ask", "terminal": "term", "ask": "a1", "option": "yes" }));

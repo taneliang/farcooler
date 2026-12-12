@@ -42,6 +42,8 @@ export interface WorkView {
   worktree: string | null
   terminal: string | null
   terminals: WorkTerminal[]
+  /** Every terminal on the runner, with its workspace. */
+  places?: Record<string, string | null>
   notice: string
   missingTerminal: boolean
   labels: {
@@ -283,7 +285,7 @@ export function mountWork(options: Options) {
     get('work-repository-label').textContent = view.labels.repository
     get('work-worktree-label').textContent = view.labels.worktree
     // The page header's filled action (shell.tsx).
-    shell.set({ startWork: view.labels.open })
+    shell.set({ startWork: view.labels.open, places: view.places ?? {} })
     shell.handle({
       startWork: () => {
         if (disposed || dialog.open) return
