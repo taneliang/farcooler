@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Pasted } from '../src/client/glacier/components/composer/pasted'
 import type { Entity } from '../src/client/glacier/protocol/messages'
+import { orchestratorUrgent } from '../src/client/glacier/select/agents'
 import { orchestratorTerminal, primaryQuestion, sameThread, threadView } from '../src/client/glacier/select/thread'
 import { applyChanges, initialState, type State } from '../src/client/glacier/store/store'
 import type { Changes } from '../src/client/glacier/protocol/messages'
@@ -18,7 +19,7 @@ const row = (id: string, ord: number, kind: Entity<'row'>['kind'], at?: number, 
 describe('threadView', () => {
   const base = withChanges(initialState(), {
     row: { put: [row('b', 1, 'prose', 20), row('a', 0, 'turn', 10), row('c', 2, 'turn', 30, { working: true }), row('d', 3, 'tool', 31, { state: 'run' }), row('x', 0, 'prose', 5, { thread: 'other' })] },
-    landing: { put: [{ id: 'l', v: 1, text: 'landed', at: 25, time: '00:25' }, { id: 'm', v: 1, text: 'late', at: 99, time: '01:39' }] },
+    landing: { put: [{ id: 'l', v: 1, text: 'landed', at: 25, time: '00:25', workspace: 'w' }, { id: 'm', v: 1, text: 'late', at: 99, time: '01:39', workspace: 'w' }] },
     agent: { put: [
       { id: 'o', v: 1, terminal: 'seat', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true },
       { id: 'b2', v: 1, terminal: 't2', label: 'B', glyph: 'run', rank: 2, line: 'ov-2 is working' },
@@ -42,7 +43,7 @@ describe('threadView', () => {
     expect(view.lines).toEqual(['a', 'b', 'landing:l', 'c', 'd', 'landing:m', 'agent:b1', 'agent:b2', 'need:q1', 'need:q2'])
     expect(view.working).toBe(true)
     expect(view.doing).toBe('d')
-    expect(orchestratorTerminal(base)).toBe('seat')
+    expect(orchestratorTerminal(base, 'w')).toBe('seat')
   })
 
   it('is not working once the newest turn is done, and says nothing it is doing', () => {
@@ -63,7 +64,30 @@ describe('threadView', () => {
 
   it('is empty with nothing at all: first run', () => {
     expect(threadView(null)(initialState()).empty).toBe(true)
-    expect(orchestratorTerminal(initialState())).toBeNull()
+    expect(orchestratorTerminal(initialState(), 'w')).toBeNull()
+  })
+})
+
+// The workspace just left keeps its topics for a while (sync's `linger`), so both are in the store.
+describe('two workspaces in the store', () => {
+  const orchestrator = (workspace: string, rank: number): Entity<'agent'> =>
+    ({ id: `o-${workspace}`, v: 1, terminal: `seat-${workspace}`, label: 'Orchestrator', glyph: 'run', rank, orchestrator: true, urgent: true, workspace })
+  const builder = (workspace: string): Entity<'agent'> =>
+    ({ id: `b-${workspace}`, v: 1, terminal: `t-${workspace}`, label: 'B', glyph: 'run', rank: 5, line: 'working', workspace })
+  const landing = (workspace: string): Entity<'landing'> => ({ id: `l-${workspace}`, v: 1, text: 'landed', at: 1, time: '00:01', workspace })
+  // A first, as the list left a moment ago is.
+  const both = withChanges(initialState(), {
+    agent: { put: [orchestrator('A', 0), builder('A'), orchestrator('B', 0), builder('B')] },
+    landing: { put: [landing('A'), landing('B')] },
+  })
+
+  it('draws and writes to the workspace on show, and no other', () => {
+    expect(orchestratorTerminal(both, 'A')).toBe('seat-A')
+    expect(orchestratorTerminal(both, 'B')).toBe('seat-B')
+    expect(threadView('seat-B', 'B')(both).lines).toEqual(['landing:l-B', 'agent:b-B'])
+    expect(orchestratorUrgent('B')(both)?.id).toBe('o-B')
+    expect(orchestratorTerminal(both, 'C')).toBeNull()
+    expect(threadView(null, 'C')(both).empty).toBe(true)
   })
 })
 
@@ -79,5 +103,13 @@ describe('Pasted', () => {
     expect(pasted.standing()).toEqual(['a\nbb\nc'])
     pasted.edited('Look:  and more', { start: 6, end: 12 })
     expect(pasted.standing()).toEqual([])
+  })
+
+  it('carries its ranges to the next edit, as the store holds them', () => {
+    const first = new Pasted('Look: ')
+    first.edited('Look: a\nb', { start: 6, end: 6 }, true)
+    const next = new Pasted('Look: a\nb', first.held)
+    next.edited('Look: a\nb and more')
+    expect(next.standing()).toEqual(['a\nb'])
   })
 })

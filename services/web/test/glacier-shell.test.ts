@@ -300,7 +300,7 @@ describe('the sidebar and pane data', () => {
     expect(agentOfTicket('ov-1743')(state)).toBe('a')
     expect(agentOfTicket(null)(state)).toBeNull()
     expect(agentOfTicket('ov-0')(state)).toBeNull()
-    expect(orchestratorUrgent(state)?.id).toBe('o')
+    expect(orchestratorUrgent()(state)?.id).toBe('o')
   })
 
   it('a workspace lists its own agents and the shells of none, not a workspace left a moment ago (ov-1778)', () => {

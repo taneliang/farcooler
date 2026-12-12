@@ -8,7 +8,7 @@
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 
 import type { Topic } from '../protocol/messages'
-import type { State, Store } from '../store/store'
+import type { Draft, State, Store } from '../store/store'
 
 /// What every Glacier screen reads and calls, given once at the root.
 /// Typed by shape, so this layer needs nothing from the sync layer's code.
@@ -21,6 +21,7 @@ export interface Glacier {
     retry(ticket: string): Promise<boolean>
     say(terminal: string, text: string, pasted?: readonly string[]): Promise<boolean>
     stop(terminal: string): Promise<boolean>
+    draft(workspace: string, change: Partial<Draft>): void
     activate(list: string, key: string): void
     togglePane(shown: 'docked' | 'collapsed' | 'overlay'): void
     setSheet(open: boolean): void

@@ -103,7 +103,7 @@ const nothing = () => {}
 /// The orchestrator pane as the app draws it, with the frame's part (the Agents list's topic) beside it.
 function Pane(): ReactNode {
   useTopic(agentsTopic)
-  return <section className="g-orch-host"><Orchestrator words={threadWords} label="Orchestrator" openOnNeeds={never} onOpenNeeds={nothing}
+  return <section className="g-orch-host"><Orchestrator workspace={workspace} words={threadWords} label="Orchestrator" openOnNeeds={never} onOpenNeeds={nothing}
     onOpenLanding={nothing} onOpenAgent={nothing} age={() => ''} /></section>
 }
 

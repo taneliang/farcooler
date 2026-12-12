@@ -11,7 +11,7 @@
 
 import type { Changes, Entity } from '../protocol/messages'
 import type { Transport, Write } from '../protocol/transport'
-import type { Store } from '../store/store'
+import { NO_DRAFT, type Draft, type Store } from '../store/store'
 
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}
@@ -44,6 +44,12 @@ export class Actions {
   /// Stop the turn the agent at `terminal` is on.
   async stop(terminal: string): Promise<boolean> {
     return this.plain({ action: 'stop', terminal })
+  }
+
+  /// Change what `workspace`'s composer holds.
+  draft(workspace: string, change: Partial<Draft>): void {
+    const drafts = this.store.read().ui.drafts
+    this.store.ui({ drafts: { ...drafts, [workspace]: { ...(drafts[workspace] ?? NO_DRAFT), ...change } } })
   }
 
   /// Move the keyboard's row in the list `list` to the row keyed `key`.

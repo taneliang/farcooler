@@ -11,19 +11,24 @@
 /// What it reads is the store's (the thread, the agents, Needs you, the
 /// landings), through selectors; what it sends goes through actions. The
 /// words are the core's (`ThreadWords`).
+///
+/// Everything it draws and writes to is `workspace`'s. What is typed is the
+/// store's, by workspace, not the component's: folding the pane unmounts it.
 
-import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button, IconButton } from '../../ui'
 import { isPaste, Pasted, type Selection } from '../components/composer/pasted'
 import type { ThreadWords } from '../components/composer/words'
 import type { Entity } from '../protocol/messages'
 import { useGlacier, useSelector } from '../select/hooks'
-import { orchestratorTerminal, sameThread, threadView } from '../select/thread'
+import { draftOf, orchestratorTerminal, sameThread, threadView } from '../select/thread'
 import { Thread } from './Thread'
 
 export interface OrchestratorProps {
   words: ThreadWords
+  /// The workspace on show: whose orchestrator this is.
+  workspace: string
   /// The pane's title, for the thread's name.
   label: string
   /// The question is open on Needs you (the page beside the pane has it).
@@ -39,39 +44,35 @@ export interface OrchestratorProps {
 }
 
 export function Orchestrator(props: OrchestratorProps): ReactNode {
-  const { words } = props
-  const { actions } = useGlacier()
-  const terminal = useSelector(orchestratorTerminal)
-  const select = useMemo(() => threadView(terminal), [terminal])
+  const { words, workspace } = props
+  const { actions, store } = useGlacier()
+  const terminal = useSelector(useCallback(state => orchestratorTerminal(state, workspace), [workspace]))
+  const select = useMemo(() => threadView(terminal, workspace), [terminal, workspace])
   const view = useSelector(select, sameThread)
-  const opening = useSelector(state => terminal !== null && state.topics[`thread:${terminal}`]?.status !== 'live')
+  // Until the Agents list is read, no orchestrator may only mean not read yet: that is opening, not first run.
+  const opening = useSelector(state => state.topics[terminal === null ? `agents:${workspace}` : `thread:${terminal}`]?.status !== 'live')
   const box = useRef<HTMLTextAreaElement>(null)
-  const [draft, setDraft] = useState('')
-  const pasted = useRef(new Pasted())
+  const selectDraft = useMemo(() => draftOf(workspace), [workspace])
+  const draft = useSelector(selectDraft)
   const before = useRef<Selection | undefined>(undefined)
-  const [sending, setSending] = useState(false)
-  const [notSent, setNotSent] = useState(false)
+  const held = () => selectDraft(store.read())
 
   const reply = useCallback(() => box.current?.focus(), [])
-  const put = (text: string): void => {
-    setDraft(text)
-    pasted.current = new Pasted(text)
-    setNotSent(false)
-  }
 
-  const send = async (text: string, pastes: readonly string[]): Promise<void> => {
-    if (!terminal || sending || !text.trim()) return
-    setSending(true)
-    setNotSent(false)
+  const send = async (text: string, pasted: readonly string[]): Promise<void> => {
+    if (!terminal || held().sending || !text.trim()) return
+    actions.draft(workspace, { sending: true, notSent: false })
     // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
-    const ok = await actions.say(terminal, text, pastes)
-    setSending(false)
-    if (!ok) return setNotSent(true)
-    if (box.current?.value === text) put('')
+    const ok = await actions.say(terminal, text, pasted)
+    // The pane may be folded or on another workspace by now: what follows is the store's, not this box's.
+    const now = held().text
+    if (!ok) return actions.draft(workspace, { sending: false, notSent: true, ...(now ? {} : { text }) })
+    actions.draft(workspace, now === text ? { text: '', pasted: [], sending: false } : { sending: false })
   }
   const submit = (event?: FormEvent): void => {
     event?.preventDefault()
-    void send(draft, pasted.current.standing())
+    const now = held()
+    void send(now.text, new Pasted(now.text, now.pasted).standing())
   }
   const stop = (): void => {
     if (terminal) void actions.stop(terminal)
@@ -79,17 +80,18 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   const ask = (text: string): void => {
     if (terminal) void send(text, [])
     else {
-      put(text)
+      actions.draft(workspace, { text, pasted: [], notSent: false })
       box.current?.focus()
     }
   }
 
   const onChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
     const input = event.nativeEvent as InputEvent
-    pasted.current.edited(event.target.value, before.current, isPaste(input.inputType ?? ''))
+    const now = held()
+    const pasted = new Pasted(now.text, now.pasted)
+    pasted.edited(event.target.value, before.current, isPaste(input.inputType ?? ''))
     before.current = undefined
-    setDraft(event.target.value)
-    setNotSent(false)
+    actions.draft(workspace, { text: event.target.value, pasted: pasted.held, notSent: false })
   }
   const remember = (): void => {
     const node = box.current
@@ -104,7 +106,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   }
 
   // Send becomes Stop while the orchestrator works and the box is empty; a message typed meanwhile still sends, and waits its turn.
-  const stopping = view.working && !draft.trim()
+  const stopping = view.working && !draft.text.trim()
   const firstRun = view.empty && !opening
   return (
     <div className="g-orch" data-working={view.working || undefined} data-first-run={firstRun || undefined}>
@@ -119,20 +121,20 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
         </div>
       ) : (
         <div className="g-orch-thread">
-          <Thread terminal={terminal} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} pagePrimary={props.pagePrimary} onPrimary={props.onPrimary} onOpenNeeds={props.onOpenNeeds}
+          <Thread terminal={terminal} workspace={workspace} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} pagePrimary={props.pagePrimary} onPrimary={props.onPrimary} onOpenNeeds={props.onOpenNeeds}
             onOpenLanding={props.onOpenLanding} onOpenAgent={props.onOpenAgent} onReply={reply} age={props.age} />
         </div>
       )}
       {view.doing && <p className="g-doing" role="status">{view.doing}…</p>}
       <form className="g-composer" onSubmit={submit} aria-label={words.composer}>
-        <textarea ref={box} data-composer rows={1} value={draft} placeholder={words.composer} aria-label={words.composer}
+        <textarea ref={box} data-composer rows={1} value={draft.text} placeholder={words.composer} aria-label={words.composer}
           enterKeyHint="send" onChange={onChange} onKeyDown={onKey} onSelect={remember} onPaste={remember} onDrop={remember} />
         {stopping
           ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={stop} />
-          : <IconButton icon="arrow-up" label={words.send} className="g-send" type="submit" loading={sending}
-            disabled={!terminal || !draft.trim()} />}
+          : <IconButton icon="arrow-up" label={words.send} className="g-send" type="submit" loading={draft.sending}
+            disabled={!terminal || !draft.text.trim()} />}
       </form>
-      {notSent && <p className="g-not-sent" role="alert">{words.notSent}</p>}
+      {draft.notSent && <p className="g-not-sent" role="alert">{words.notSent}</p>}
     </div>
   )
 }

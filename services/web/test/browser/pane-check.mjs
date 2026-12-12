@@ -13,6 +13,11 @@
 // - a 10,000-row thread opens with its newest 100 rows, keeps fewer than 120
 //   in the DOM, pages history in 200 at a time from the newest, and folding
 //   and reopening the pane reads nothing again;
+// - after a workspace switch the thread, its agent lines, landings, Stop and
+//   the message are the new workspace's, at once, while the one left is still
+//   held; the words typed stay with their workspace through folding the pane,
+//   closing its sheet and switching; and an Agents list not read yet is not
+//   first run;
 // - no console error and no CSP violation.
 //
 //   node test/browser/pane-check.mjs [screenshot dir]
@@ -276,6 +281,79 @@ await test('a 10,000-row thread: the newest page, under 120 rows drawn, history 
   for (let i = 0; i < 4; i++) await settled(page)
   const from = await list.evaluate(n => n.scrollHeight - n.clientHeight - n.scrollTop)
   assert.ok(from < 4, `still at the bottom (${from})`)
+}))
+
+const fold = async page => {
+  await page.keyboard.press('Meta+Shift+J')
+  await settled(page)
+}
+const box = page => page.locator(`${pane} [data-composer]`)
+const go = async (page, workspace) => {
+  await page.evaluate(id => window.__pane.go(id), workspace)
+  await settled(page)
+}
+
+await test('a workspace switch: the thread, its lines and a message are the new workspace\'s at once', () => withPage({ query: '?state=all&two' }, async page => {
+  assert.deepEqual(await page.locator(`${pane} .g-live .g-live-line`).allInnerTexts(), ['ov-1743 is working'])
+  assert.equal(await page.locator(`${pane} .g-landing`).count(), 2)
+  await go(page, 'b')
+  // The one left is still held (sync's linger): none of it shows here, and nothing is written to it.
+  assert.ok(await page.evaluate(() => [...window.__pane.store.read().server.agent.byId.values()].some(a => a.terminal === 't-orch')))
+  assert.equal(await text(page, `${pane} .g-thread-row[data-kind="turn"] .g-row-text`), 'Start the invoices.')
+  assert.equal(await page.locator(`${pane} .g-thread-row[data-kind="turn"]`).count(), 1)
+  assert.deepEqual(await page.locator(`${pane} .g-live .g-live-line`).allInnerTexts(), ['bi-9 is working'])
+  assert.equal(await page.locator(`${pane} .g-landing`).count(), 0)
+  await page.locator(`${pane} .g-send[data-stop]`).click()
+  assert.deepEqual((await writes(page)).pop(), { action: 'stop', terminal: 't-orch-b' })
+  await box(page).fill('For billing.')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.deepEqual((await writes(page)).pop(), { action: 'say', terminal: 't-orch-b', text: 'For billing.', pasted: [] })
+}))
+
+await test('the words typed stay through folding, the sheet and a switch, each workspace its own', () => withPage({ query: '?state=talking&two' }, async page => {
+  await box(page).click()
+  await page.keyboard.type('For Far Cooler: ')
+  await page.evaluate(() => navigator.clipboard.writeText('one\ntwo'))
+  await page.keyboard.press('Control+V')
+  // The caret stays where it is put.
+  await box(page).evaluate(n => n.setSelectionRange(4, 4))
+  await page.keyboard.type('the ')
+  const typed = 'For the Far Cooler: one\ntwo'
+  assert.equal(await box(page).inputValue(), typed)
+  await fold(page)
+  assert.equal(await box(page).count(), 0, 'folded: no composer')
+  // Opened as a sheet from the rail, then closed, then docked again.
+  await page.keyboard.press('Meta+J')
+  await settled(page)
+  assert.equal(await box(page).inputValue(), typed, 'in the sheet')
+  await page.keyboard.press('Escape')
+  await settled(page)
+  assert.equal(await box(page).count(), 0, 'the sheet closed')
+  await fold(page)
+  assert.equal(await box(page).inputValue(), typed, 'docked again')
+  await go(page, 'b')
+  assert.equal(await box(page).inputValue(), '', 'the other workspace\'s box is its own')
+  await box(page).fill('For billing.')
+  await go(page, 'w')
+  assert.equal(await box(page).inputValue(), typed)
+  await box(page).focus()
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.deepEqual((await writes(page)).pop(), { action: 'say', terminal: 't-orch', text: typed, pasted: ['one\ntwo'] })
+  assert.equal(await box(page).inputValue(), '')
+  await go(page, 'b')
+  assert.equal(await box(page).inputValue(), 'For billing.')
+}))
+
+await test('before the Agents list is read the pane is opening, not first run', () => withPage({ query: '?state=talking&late' }, async page => {
+  assert.equal(await page.locator(`${pane} .g-first`).count(), 0)
+  assert.equal(await page.locator(`${pane} .g-orch[data-first-run]`).count(), 0)
+  await page.evaluate(() => window.__pane.read())
+  await settled(page)
+  await settled(page)
+  assert.equal(await page.locator(`${pane} .g-thread-row[data-kind="turn"]`).count(), 2)
+  assert.equal(await page.locator(`${pane} .g-first`).count(), 0)
 }))
 
 // Screenshots: the five states at 1280, light and dark; the phone's Home, light and dark.

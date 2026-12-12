@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { CommandPalette, Dialog } from '../../ui'
 import type { Entity } from '../protocol/messages'
 import { parseRoute, routeUrl, type Route, type Screen } from '../route/route'
-import { orchestratorUrgent } from '../select/agents'
+import { agentIds, orchestratorUrgent } from '../select/agents'
 import { orchestratorTerminal } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import { paneMode, sidebarMode, viewportOf, type Viewport } from '../select/layout'
@@ -81,6 +81,8 @@ export interface ShellProps {
 /// Where the page beside the pane is, and how the pane moves it.
 export interface PaneAt {
   route: Route
+  /// The workspace on show: whose orchestrator the pane is.
+  workspace: string
   open(route: Route): void
 }
 
@@ -103,7 +105,7 @@ export function Shell(props: ShellProps): ReactNode {
   useTopic(props.bare ? null : { kind: 'agents', workspace: props.workspace })
   // The orchestrator's thread is the frame's, like Needs you and the Agents list: it stays open while the pane folds,
   // opens as a sheet or docks again, so reopening the pane reads nothing (ov-1500).
-  const orchestrator = useSelector(orchestratorTerminal)
+  const orchestrator = useSelector(useCallback(state => orchestratorTerminal(state, props.workspace), [props.workspace]))
   useTopic(props.bare || !orchestrator ? null : { kind: 'thread', terminal: orchestrator })
   useTopic(props.bare ? null : { kind: 'landings', workspace: props.workspace })
 
@@ -118,7 +120,7 @@ export function Shell(props: ShellProps): ReactNode {
   const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, firstRun), [viewport, firstRun]))
   const sidebarOver = useSelector(state => state.ui.sidebarOver)
   const folded = useSelector(state => state.ui.sidebarFolded)
-  const urgent = useSelector(orchestratorUrgent)
+  const urgent = useSelector(useMemo(() => orchestratorUrgent(props.workspace), [props.workspace]))
   const side = props.bare ? 'none' : sidebarMode(viewport, folded)
   // On a phone the pane is the home tab; on the others it takes over only at first run.
   const legacy = !!props.legacy && !params.has('view')
@@ -142,11 +144,12 @@ export function Shell(props: ShellProps): ReactNode {
   }, [nav, actions])
   const paneAt = useMemo((): PaneAt => ({
     route: { ...route, screen },
+    workspace: props.workspace,
     open: next => {
       nav.go(next)
       actions.setSidebarOver(false)
     },
-  }), [route, screen, nav, actions])
+  }), [route, screen, props.workspace, nav, actions])
   const hrefOf = useCallback((target: Screen): string => {
     return routeUrl(new URL('https://app.invalid/'), { ...route, screen: target, ticket: null, tab: null }).search
   }, [route])
@@ -270,7 +273,7 @@ export function Shell(props: ShellProps): ReactNode {
     const all = paletteCommands({
       words, mac,
       screens: phone ? ['home', ...SCREEN_ORDER] : SCREEN_ORDER,
-      agents: [...store.read().server.agent.byId.values()].sort((a, b) => a.rank - b.rank),
+      agents: agentIds(store.read(), props.workspace).map(id => store.read().server.agent.byId.get(id)!),
       tools: props.tools,
       workspaces: props.workspaces,
       workspace: props.workspace,

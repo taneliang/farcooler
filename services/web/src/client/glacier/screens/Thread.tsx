@@ -22,6 +22,8 @@ import type { Entity } from '../protocol/messages'
 export interface ThreadProps {
   /// The orchestrator's terminal, or null before there is one.
   terminal: string | null
+  /// The workspace on show: whose agents and landings the thread draws.
+  workspace?: string
   label: string
   /// The pane's words; a thread without them (the budget check) draws its rows only.
   words?: ThreadWords
@@ -60,7 +62,7 @@ export function Thread(props: ThreadProps): ReactNode {
   const { actions, store, sync } = useGlacier()
   const topic = useMemo(() => terminal ? { kind: 'thread', terminal } as const : null, [terminal])
   useTopic(topic)
-  const select = useMemo(() => threadView(terminal), [terminal])
+  const select = useMemo(() => threadView(terminal, props.workspace), [terminal, props.workspace])
   const view = useSelector(select, sameThread)
   const list = `thread:${terminal ?? ''}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)

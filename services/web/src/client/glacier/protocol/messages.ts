@@ -90,6 +90,8 @@ export interface Entities {
     ticket?: string
     text: string
     detail?: string
+    /// The workspace it landed in: the thread draws only its own.
+    workspace: string
     /// When, in milliseconds since the epoch, and the core's words for it.
     at: number
     time: string

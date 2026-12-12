@@ -31,6 +31,20 @@ export type ServerState = { readonly [K in Kind]: Collection<Entity<K>> }
 /// (select/layout.ts), a function of this state and the window's width.
 export type PaneMode = 'docked' | 'collapsed' | 'overlay' | 'takeover'
 
+/// What a workspace's orchestrator has been typed and not yet taken: kept
+/// here, not in the composer, so folding the pane, closing its sheet or
+/// switching workspace loses none of it.
+export interface Draft {
+  readonly text: string
+  /// What of `text` was pasted, as ranges of it (ov-1739).
+  readonly pasted: readonly { readonly start: number; readonly end: number }[]
+  readonly sending: boolean
+  /// The last send was refused.
+  readonly notSent: boolean
+}
+
+export const NO_DRAFT: Draft = Object.freeze({ text: '', pasted: Object.freeze([]), sending: false, notSent: false })
+
 /// What the screens share that isn't the runner's and isn't in the URL.
 export interface UiState {
   /// The keyboard's row in each list, by list name: the row's key (a line
@@ -56,6 +70,8 @@ export interface UiState {
   /// Writes that failed and were rolled back, newest last, for the toast:
   /// which action, and the runner's refusal for the core to word.
   readonly refused: readonly Refusal[]
+  /// The composer's words, by workspace.
+  readonly drafts: Readonly<Record<string, Draft>>
 }
 
 export interface Refusal {
@@ -81,7 +97,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [] },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {} },
     topics: {},
   }
 }

@@ -176,7 +176,7 @@ function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words:
   }, [route, open, store])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   if (split) return <LegacyPane store={store} />
-  return <Orchestrator words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
+  return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
     onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} />
 }
 

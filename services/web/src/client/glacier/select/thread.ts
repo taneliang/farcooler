@@ -12,9 +12,14 @@
 /// The rows' part is O(rows) and is worked out again only when the rows or
 /// the landings change, so a question or an agent changing doesn't sort a
 /// 10,000-row thread again.
+///
+/// Every selector here takes the workspace on show: the one just left keeps
+/// its topics, and so its agents and landings, open for a while (sync's
+/// `linger`), and none of them may be drawn here or written to.
 
 import type { Entity } from '../protocol/messages'
-import type { Collection, State } from '../store/store'
+import { NO_DRAFT, type Collection, type Draft, type State } from '../store/store'
+import { agentIn } from './agents'
 import { sameItems } from './hooks'
 
 export type ThreadLine = string
@@ -39,12 +44,12 @@ interface RowsPart {
   doing: string | null
 }
 
-/// The rows' and landings' part, for `thread`.
-export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<Entity<'landing'>>, thread: string | null): RowsPart {
+/// The rows' and landings' part, for `thread` in `workspace`.
+export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<Entity<'landing'>>, thread: string | null, workspace?: string): RowsPart {
   const mine: Entity<'row'>[] = []
   if (thread) for (const row of rows.byId.values()) if (row.thread === thread) mine.push(row)
   mine.sort((a, b) => a.ord - b.ord)
-  const landed = [...landings.byId.values()].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+  const landed = [...landings.byId.values()].filter(l => !workspace || l.workspace === workspace).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
   const lines: ThreadLine[] = []
   let next = 0
   for (const row of mine) {
@@ -67,8 +72,8 @@ export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<E
 }
 
 /// The started agents' live lines, by the core's order.
-export function agentLines(state: State): ThreadLine[] {
-  return [...state.server.agent.byId.values()].filter(agent => agent.line).sort((a, b) => a.rank - b.rank).map(agent => `agent:${agent.id}`)
+export function agentLines(state: State, workspace?: string): ThreadLine[] {
+  return [...state.server.agent.byId.values()].filter(agent => agent.line && agentIn(agent, workspace)).sort((a, b) => a.rank - b.rank).map(agent => `agent:${agent.id}`)
 }
 
 /// The open questions this browser can answer, oldest first.
@@ -91,23 +96,27 @@ export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean) => (s
 
 /// The thread's view for the orchestrator at `thread` (null before there is
 /// one): a selector with its own memory, so each pane makes one.
-export function threadView(thread: string | null): (state: State) => ThreadView {
+export function threadView(thread: string | null, workspace?: string): (state: State) => ThreadView {
   let held: { rows: Collection<Entity<'row'>>; landings: Collection<Entity<'landing'>>; part: RowsPart } | null = null
   return state => {
     const { row, landing } = state.server
-    if (!held || held.rows !== row || held.landings !== landing) held = { rows: row, landings: landing, part: rowLines(row, landing, thread) }
+    if (!held || held.rows !== row || held.landings !== landing) held = { rows: row, landings: landing, part: rowLines(row, landing, thread, workspace) }
     const { part } = held
-    const lines = [...part.lines, ...agentLines(state), ...questionLines(state)]
+    const lines = [...part.lines, ...agentLines(state, workspace), ...questionLines(state)]
     return { lines, working: part.working, doing: part.doing, empty: lines.length === 0 }
   }
 }
 
-/// The orchestrator's terminal, from the Agents list: where the pane's thread
-/// reads and its messages go. Null while there is none (first run).
-export function orchestratorTerminal(state: State): string | null {
-  for (const agent of state.server.agent.byId.values()) if (agent.orchestrator) return agent.terminal
+/// The terminal of `workspace`'s orchestrator, from the Agents list: where the
+/// pane's thread reads and its messages go. Null while there is none (first
+/// run), or while the list has not been read.
+export function orchestratorTerminal(state: State, workspace: string): string | null {
+  for (const agent of state.server.agent.byId.values()) if (agent.orchestrator && agentIn(agent, workspace)) return agent.terminal
   return null
 }
+
+/// What `workspace`'s composer holds.
+export const draftOf = (workspace: string) => (state: State): Draft => state.ui.drafts[workspace] ?? NO_DRAFT
 
 export const landingOf = (id: string) => (state: State): Entity<'landing'> | undefined => state.server.landing.byId.get(id)
 export const needOf = (id: string) => (state: State): Entity<'need'> | undefined => state.server.need.byId.get(id)
