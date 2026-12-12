@@ -902,7 +902,7 @@ fn ov_1816_a_tmux_server_the_runner_configured_is_not_the_agents() {
     let ours = |args: &str| super::leftovers::configured_by_runner(args, socket);
     assert!(ours("/usr/bin/tmux -L farcooler-workflow-1 -f /home/me/.local/share/farcoolercanary/workflow/tmux.conf new-session -d"));
     assert!(ours("tmux -L farcooler-1 -f /home/me/.local/share/farcoolercanary/tmux.conf"));
-    assert!(!ours("tmux -L farcooler-1 -f /tmp/fc-t12-ab/tmux.conf new-session"));
+    assert!(!ours("tmux -L farcooler-1 -f /home/me/scratch/fc-t12-ab/tmux.conf new-session"));
     assert!(!ours("tmux new-session -d vi /home/me/.local/share/farcoolercanary/tmux.conf"));
     assert!(!ours("tmux -f /home/me/.local/share/farcoolercanary/tmux.conf.mine"));
 }
