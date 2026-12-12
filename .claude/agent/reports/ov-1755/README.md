@@ -200,3 +200,49 @@ The wasm and `dist/` (`--channel canary`) were built at 245165993, the last comm
 | idle-check.mjs | within budget: 760 bytes a minute, about 1,860 with SSH (budget 2,048) |
 
 Also: `npx vitest run` (592/592), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, `cargo test -p farcooler-client --lib` (479 passed), `cargo test --manifest-path crates/web/Cargo.toml` and `cargo clippy -p farcooler-client --all-targets -D warnings`.
+
+## After the review of 8c6ecca94 (Dec 12)
+
+The full text of the send-back couldn't be read here (`workflow get` answered "scope denied: known caller required"), so this works from the part quoted in the brief, which stops partway through the second finding.
+
+| Finding | Now |
+|---|---|
+| A higher-ranked arrival took the open item's place: 1 allowed a request that had just appeared, and a reply being written was lost | The open item is stored by its id as it first shows, so no arrival moves it or its reply |
+| The open item answered on another device: the first line opened in its place | Nothing opens by itself, and a line says "The item you had open is no longer waiting. Choose another to open it." J, K, Enter or a click opens the row now in its place. Until then the number keys and R do nothing |
+| A refused reply lost its words | They are kept in the store (`ui.replies`) by item until the runner takes the answer. Going to another item or another screen keeps them too. Cancel and Esc still discard them |
+
+Decided here, for the same reason as the first finding:
+
+- **A refused answer no longer takes the place of the item opened since.** It comes back to the list, and the note names it as a button that opens it, with the reply field focused if it was a reply. When it was the only item, it comes back open.
+- **While a reply is open, number keys press nothing**, because its answers aren't on screen.
+
+Two more faults found while testing, both in `VirtualList`, both fixed:
+
+- J, K and the arrow keys typed in a reply moved the list.
+- When one item left as another arrived, the list kept each height at its old place, so the open card was drawn over the rows below it.
+
+`needs-check.mjs` has nine new cases: an arrival before a number key and during a reply, one item leaving as another arrives, the open item leaving (from the list, from under a focused button, and during a reply), the only item refused, a refused reply sent again, and the reply's own keys. `glacier-needs.test.ts` covers the kept words.
+
+The wasm and `dist/` (`--channel canary`) were built at 410ffb8ec, the last commit that changes code. Each check ran once, in the foreground, on that build, at a load average of 1.5 to 8 on 12 cores:
+
+| Check | Result |
+|---|---|
+| board-check.mjs | pass |
+| chat-check.mjs, chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass |
+| csp-check.mjs --join (join-walk.mjs) | pass |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass |
+| local-workday.mjs | pass |
+| engine-check.mjs | pass |
+| passkey-keep-check.mjs, pins-check.mjs | pass |
+| plan-render-check.mjs, real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs, with its Rust fixture session | pass |
+| rtc-walk.mjs (chromium, webkit, firefox) | pass |
+| shell-check.mjs | pass |
+| sleep-check.mjs --engines chromium --split | pass; its new-network cases need --turnsrv and are skipped, as in CI |
+| split-check.mjs, ticket-check.mjs, work-check.mjs | pass |
+| needs-check.mjs, pane-check.mjs, frame-check.mjs, gallery-check.mjs, connect-capture.mjs | pass |
+| budget-check.mjs (ov-1754's gate) | within budget |
+| idle-check.mjs | within budget |
+
+Also: `npx vitest run` (593/593), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, `cargo test -p farcooler-client --lib` (479 passed) and `cargo clippy -p farcooler-client --all-targets -D warnings`. The screenshots were drawn again and didn't change.
