@@ -57,6 +57,8 @@ const words: ShellWords = {
   thread,
 }
 
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+
 const query = new URL(location.href).searchParams
 const state = query.get('state') ?? 'all'
 const has = (...states: string[]) => state === 'all' || states.includes(state)
@@ -210,7 +212,7 @@ function NeedsPage(): ReactNode {
 
 function Page({ screen }: { screen: string }): ReactNode {
   if (screen === 'needs') return <NeedsPage />
-  if (screen === 'board') return <Board workspace="w" title="Board" label="Tickets" tab={null} onTab={() => {}} onOpen={() => {}} age={age} />
+  if (screen === 'board') return <Board workspace="w" title="Board" words={BOARD_WORDS} tab={null} onTab={() => {}} onOpen={() => {}} age={age} />
   return <section className="g-screen" data-page={screen}><header className="g-head"><h1>{words.screens[screen as 'plan']}</h1></header><div className="g-body" tabIndex={0} data-entry /></section>
 }
 
