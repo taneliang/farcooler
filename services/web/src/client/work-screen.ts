@@ -180,6 +180,9 @@ export function mountWork(options: Options) {
   let drawnWorkspace: string | null | undefined
   let drawnTerminal: string | null = null
   let replaced: string | undefined
+  /** What a command's read is to do with its answer, until a read answers: a newer read (the page's poll) takes the
+   * older one's place, and opens the terminal it was going to open (ov-1808). Going elsewhere drops it. */
+  let owed: { open: boolean; historyMode?: 'pushState' | 'replaceState' } | undefined
   const ended = new Set<string>()
   let viewing: Viewing | undefined
 
@@ -222,12 +225,14 @@ export function mountWork(options: Options) {
 
   function navigate(next: Selection): void {
     if (busy) return
+    owed = undefined
     selection = next
     void project(true, 'pushState')
   }
 
   async function chooseTerminal(id: string): Promise<boolean> {
     if (busy || !view?.terminals.some(t => t.id === id)) return false
+    owed = undefined
     selection = { workspace: view.workspace, terminal: id }
     try {
       return (await project(true, 'pushState'))?.id === id
@@ -426,16 +431,19 @@ export function mountWork(options: Options) {
     const runner = options.current()
     if (!runner || disposed) return
     const revision = ++readId
+    if (open || historyMode) owed = { open, historyMode }
     try {
       const data = await runner.work_inventory()
       if (disposed || revision !== readId || runner !== options.current()) return
       inventory = data
-      if (open) {
+      const due = owed
+      owed = undefined
+      if (due?.open) {
         if (selection.terminal) ended.delete(selection.terminal)
         selection.streamEnded = false
       }
       const old = replaced
-      await project(open, historyMode, old)
+      await project(due?.open ?? false, due?.historyMode, old)
       if (replaced === old) replaced = undefined
     } catch (e) {
       if (!disposed && revision === readId) notify(await options.failure(e as WorkError))
@@ -503,6 +511,7 @@ export function mountWork(options: Options) {
   function pop(): void {
     if (linkedRunner() && linkedRunner() !== options.runner) return location.reload()
     if (dialog.open) dialog.close()
+    owed = undefined
     selection = { ...fromUrl(), preferredWorkspace: options.prefer() }
     void project(true)
   }
@@ -521,6 +530,7 @@ export function mountWork(options: Options) {
     },
     async show(workspace: string | null, terminal?: string, worktree?: string) {
       navigationId++
+      owed = undefined
       if (selection.worktree && selection.worktree !== worktree && dialog.open) dialog.close()
       if (terminal) ended.delete(terminal)
       selection = { workspace, terminal, worktree }

@@ -52,6 +52,8 @@ const client = crypto.randomUUID()
 Object.assign(window, { calls })
 
 let dropStream: (() => void) | undefined
+/// Inventory reads waiting to answer, oldest first, while a test holds them.
+let heldReads: (() => void)[] | undefined
 const fake = {
   terminal_writer_supported: () => scope === 'control',
   terminal_writer: async (terminal: string, action: string) => {
@@ -72,12 +74,12 @@ const fake = {
       calls.push({ action: 'write', terminal, text: new TextDecoder().decode(bytes) })
     }, resize: async () => {}, close() {}, free() {} }
   },
-  work_inventory: async () => JSON.stringify({
+  work_inventory: async () => (heldReads && await new Promise<void>(answer => heldReads!.push(answer)), JSON.stringify({
     ...data, scope, workspaces, repositories: roots,
     ...(params.has('agents') ? { agents: ['claude', 'codex'] } : {}),
     // A member who doesn't lead, as the runner marks the seat for them.
     ...(params.has('member') ? { terminals: data.terminals.map(t => t.id === 'seat' ? { ...t, restartRefusal: 'not_lead' } : t) } : {}),
-  }),
+  })),
   work_intent: async (json: string): Promise<string | undefined> => {
     const arg = JSON.parse(json)
     calls.push(arg)
@@ -208,6 +210,9 @@ function reconnectWriter(): void {
 }
 Object.assign(window, { dropStream: () => dropStream?.(), chooseTerminal: screen.chooseTerminal, reconnectWriter,
   writerChanged: (terminal: string) => writers.get(terminal)?.view.refresh(),
+  // The app's poll, and the reads a test holds: how many wait, and the oldest one's answer.
+  poll: () => void screen.refresh(), holdReads: () => { heldReads = [] }, heldReads: () => heldReads?.length,
+  answerRead: () => heldReads?.shift()?.(),
 })
 void screen.refresh(true, 'replaceState')
 function explain(error: Error & { code?: string }): string {
