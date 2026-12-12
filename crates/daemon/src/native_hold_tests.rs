@@ -797,10 +797,17 @@ fn a_gate_stop_reaches_what_left_the_group_and_cont_continues_only_that() {
     assert!(grows(paused), "cont continues it");
     assert!(is_stopped(own.0), "what the gate did not stop stays stopped");
     // An end while the gate holds it continues the detached command first, so it is never left stopped.
-    assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
+    for _ in 0..500 {
+        assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
+        if is_stopped(job.0) { break; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(is_stopped(job.0), "the gate stops it again");
+    // Counted while it is stopped: once the agent is gone the hold ends it too, 2 seconds later, which a slow machine
+    // could take to look.
+    let paused = ticks();
     assert_eq!(ask_blocking(&h.socket, "end-now", Duration::from_secs(30)), Answer::Said("unsettled".into()));
-    let continued = ticks();
-    assert!(grows(continued), "end continues it, until the hold stops it with the rest of what the agent left");
+    assert!(grows(paused), "end continues it, until the hold stops it with the rest of what the agent left");
 }
 
 fn is_stopped(pid: i32) -> bool {
