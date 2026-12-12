@@ -115,8 +115,10 @@ caches; over it with nothing using the target it clears the target; over it whil
 compiles it stops the step, which fails saying so. While a cargo of the step is running
 tests or a built program runs from the target, the runner waits to clear it, and stops
 the step at a quarter over the cap. Each is noted on the ticket. A new build
-starts only with the floor free besides what the running builds may still grow, each from
-its measured size up to its cap. Both folders are
+starts only with the floor free besides the most its own folder may reach (a quarter over the
+cap) and what the running builds may still grow up to that, each from its measured size. So with
+the default 61 GB floor, 10 GB margin and a 10 GB cap, one build starts at 83.5 GB free and a
+second at 96 GB. Both folders are
 recorded by exact path when they are made. The engine deletes it once its step can
 no longer write to it: the step settled, or the run ended, failed, was
 cancelled or moved on even though its agent's hold never reported. A folder

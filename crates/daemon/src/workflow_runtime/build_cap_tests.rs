@@ -71,12 +71,13 @@ fn over_the_cap_while_cargo_builds_the_step_is_to_stop() {
     assert!(reason.len() < farcooler_workflow::MAX_REWORK_REASON_BYTES, "{}", reason.len());
 }
 
-/// Each running build sets aside what it may still grow: its cap less its measured size, only under this engine's base.
+/// Each running build sets aside what it may still grow: the most its folder is allowed, a quarter over the cap, less
+/// its measured size, only under this engine's base. A new one counts its own too.
 #[test]
 fn running_builds_reserve_what_they_may_still_grow() {
     let live = LiveBuilds::default();
     let base = Path::new("/builds");
-    let cap = 10 << 30;
+    let cap = 8 << 30;
     let _a = live.hold(&base.join("a"), cap);
     let _b = live.hold(&base.join("b"), cap);
     let c = live.hold(&base.join("c"), cap);
@@ -89,15 +90,28 @@ fn running_builds_reserve_what_they_may_still_grow() {
     // A look that outlived its watch doesn't count the folder again.
     live.measured(&base.join("c"), 1 << 30);
     assert_eq!(live.reserved(base), 6 << 30);
-    // A new build needs its floor besides what the others may still grow.
-    assert!(live.reserve(base, &base.join("e"), cap, (20 << 30) - 1, 14 << 30).is_none());
-    assert!(live.reserve(base, &base.join("e"), cap, 20 << 30, 14 << 30).is_some());
+    // A new build needs the floor besides what the others may still grow and what it may reach itself (10 GB).
+    assert!(live.reserve(base, &base.join("e"), cap, (30 << 30) - 1, 14 << 30).is_none());
+    assert!(live.reserve(base, &base.join("e"), cap, 30 << 30, 14 << 30).is_some());
 }
 
-/// Dec 9 on carson: 95 GB free, four builds of a 10 GB cap, and the 71 GB build floor (61 GB for a landing check and
-/// a 10 GB margin). Each build is counted from admission at its whole cap, then at what it has grown. Three start
-/// together; the fourth waits on its ticket until the others' growth leaves the landing check its 61 GB, so the four
-/// never take the disk under it, as on Dec 9 they took it to 61 GB in 15 minutes.
+/// Admit what fits at `free`, then grow every admitted build as far as it is allowed: the floor must still be free.
+fn admitted_at(runtime: &Exec, dirs: &[PathBuf], free: u64) -> usize {
+    let tree = runtime.root.clone();
+    let cap = runtime.target_cap_bytes();
+    let mut places = Vec::new();
+    for dir in dirs {
+        let Ok(place) = runtime.reserve_build(dir, &tree).unwrap() else { break };
+        places.push(place);
+        let grown = places.len() as u64 * most(cap);
+        assert!(free - grown >= runtime.disk_floor().min_free(), "{} builds at {} GB free", places.len(), free >> 30);
+    }
+    places.len()
+}
+
+/// Dec 9 on carson: 95 GB free, builds of a 10 GB cap, and the 71 GB build floor. Each may reach 12.5 GB, so one
+/// starts; the next waits until the free space covers the floor, what the first may still grow and its own 12.5 GB.
+/// Grown as far as they are allowed, the builds never take the disk under 71 GB, as on Dec 9 they took it to 61.
 #[tokio::test]
 async fn four_builds_on_carson_keep_the_disk_above_the_floor() {
     let (_dir, mut runtime) = configured(false, "pass").await;
@@ -105,39 +119,49 @@ async fn four_builds_on_carson_keep_the_disk_above_the_floor() {
     let tree = runtime.root.clone();
     let cap = 10u64 << 30;
     runtime.target_cap_bytes = Some(cap);
-    let floor = DiskFloor::default();
-    let mut free = 95u64 << 30;
+    let floor = DiskFloor::default().min_free();
+    assert_eq!(floor, 71 << 30);
     let dirs: Vec<PathBuf> = (0..4).map(|n| base.join(format!("farcooler-build-{n}"))).collect();
-    let mut started = Vec::new();
-    for dir in &dirs {
-        runtime.build_free_bytes = Some(free);
-        let Ok(place) = runtime.reserve_build(dir, &tree).unwrap() else { break };
-        started.push(place);
-        // Each started build grows to its cap, and the free space with it; the landing check keeps its need.
-        assert!(free - started.len() as u64 * cap >= floor.need, "{} GB", free >> 30);
+    for (free, expected) in [(83u64, 0), (95, 1), (96, 2), (109, 3), (121, 4)] {
+        runtime.build_free_bytes = Some(free << 30);
+        assert_eq!(admitted_at(&runtime, &dirs, free << 30), expected, "{free} GB free");
     }
-    assert_eq!(started.len(), 3, "only the fourth waits");
-    let said = runtime.low_disk(free);
-    assert!(said.contains("30 GB of that is set aside"), "{said}");
-    // The running three grow, measured: 6 GB each leaves 12 GB set aside of 77 GB free, and the fourth still waits.
-    for dir in &dirs[..3] { runtime.live_builds.measured(dir, 6 << 30); }
-    free -= 18 << 30;
-    runtime.build_free_bytes = Some(free);
-    assert_eq!(runtime.reserve_build(&dirs[3], &tree).unwrap().err(), Some(free));
-    // One finishes at 9 GB and its folder goes: 77 GB free, 2 GB set aside for the other two. The fourth starts, and with
-    // all three still running grown to their caps the landing check keeps its 61 GB.
-    for dir in &dirs[..3] { runtime.live_builds.measured(dir, 9 << 30); }
-    drop(started.remove(0));
-    free -= 9 << 30;
-    free += 9 << 30;
-    runtime.build_free_bytes = Some(free);
-    let said = runtime.low_disk(70 << 30);
-    assert!(said.contains("2 GB of that is set aside"), "{said}");
-    started.push(runtime.reserve_build(&dirs[3], &tree).unwrap().unwrap_or_else(|free| panic!("{} GB free", free >> 30)));
-    assert!(free - 2 * (1 << 30) - cap >= floor.need);
-    // No running builds: today's message, unchanged.
-    drop(started);
-    assert_eq!(runtime.low_disk(70 << 30), low_disk(70 << 30, DiskFloor::default()));
+
+    // One running at 95 GB free: the second waits, saying what it needs.
+    runtime.build_free_bytes = Some(95 << 30);
+    let first = runtime.reserve_build(&dirs[0], &tree).unwrap().unwrap_or_else(|free| panic!("{free}"));
+    assert_eq!(runtime.reserve_build(&dirs[1], &tree).unwrap().err(), Some(95 << 30));
+    let said = runtime.low_disk(95 << 30);
+    assert!(said.contains("starts at 96 GB") && said.contains("12.5 GB for running builds"), "{said}");
+    // It has grown to 9 GB, measured: 3.5 GB of it is still set aside, and 86 GB free doesn't cover 87.
+    runtime.live_builds.measured(&dirs[0], 9 << 30);
+    runtime.build_free_bytes = Some(86 << 30);
+    assert_eq!(runtime.reserve_build(&dirs[1], &tree).unwrap().err(), Some(86 << 30));
+    assert!(runtime.low_disk(86 << 30).contains("3.5 GB for running builds"));
+    // It finishes and its folder goes: the second starts.
+    drop(first);
+    runtime.build_free_bytes = Some(95 << 30);
+    let second = runtime.reserve_build(&dirs[1], &tree).unwrap().unwrap_or_else(|free| panic!("{free}"));
+    drop(second);
+    assert_eq!(runtime.reserved_for_builds(), 0);
+    assert_eq!(runtime.low_disk(70 << 30), low_disk(70 << 30, DiskFloor::default(), most(cap), 0));
+}
+
+/// A cap over the floor's 10 GB margin (20 by default on the Mac, up to 40): the margin doesn't cover one build's
+/// growth, so admission counts it, and a build admitted alone can't take a landing check's space.
+#[tokio::test]
+async fn a_cap_over_the_margin_is_counted_before_the_first_build_starts() {
+    let (_dir, mut runtime) = configured(false, "pass").await;
+    let base = runtime.build_base().unwrap();
+    let dirs: Vec<PathBuf> = (0..4).map(|n| base.join(format!("farcooler-build-{n}"))).collect();
+    for (cap, starts) in [(20u64, 96u64), (40, 121)] {
+        runtime.target_cap_bytes = Some(cap << 30);
+        assert!(cap << 30 > DiskFloor::default().margin);
+        for (free, expected) in [(71, 0), (starts - 1, 0), (starts, 1)] {
+            runtime.build_free_bytes = Some(free << 30);
+            assert_eq!(admitted_at(&runtime, &dirs, free << 30), expected, "cap {cap} GB, {free} GB free");
+        }
+    }
 }
 
 /// A build whose folder outgrows the cap while cargo builds is stopped, and fails saying so (ov-1776).
@@ -244,7 +268,7 @@ async fn a_build_over_its_cap_outside_its_target_fails_saying_so() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn builds_dispatched_together_with_room_for_one_run_one_at_a_time() {
     let (dir, mut runtime) = configured(false, "pass").await;
-    runtime.build_free_bytes = Some(76 << 30);
+    runtime.build_free_bytes = Some(90 << 30);
     runtime.target_cap_bytes = Some(10 << 30);
     let path = dir.path().join("adapter.py");
     let script = std::fs::read_to_string(&path).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \

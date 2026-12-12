@@ -3,10 +3,12 @@
 //! Not run by default: it builds this repository four times over, for real, in `$FARCOOLER_BUILD_DIR`'s volume.
 //! Run it on the machine with
 //! `cargo test -p farcooler-daemon --lib build_cap_carson -- --ignored --nocapture`.
-//! Each build is admitted by the engine's own rule (free space at least the floor plus what the running builds may
-//! still grow to their caps), its folder is held to the cap by `look()` about every two seconds, and a build `look()`
-//! says is over while cargo builds is killed, as the engine stops its step. The free space is sampled throughout and
-//! printed.
+//! Each build is admitted by the engine's own rule (free space at least the floor plus the most this folder and the
+//! running ones may still grow), its folder is held to the cap by `look()` about every two seconds, a build `look()`
+//! says is over while cargo builds is killed, as the engine stops its step, and a finished build's folder is removed,
+//! as the engine removes it when the step settles. The free space is sampled throughout and printed. Set
+//! `CARSON_FLOOR_GIB` a few GiB under what is free, so admission has to hold a build back: the run fails if it
+//! never does.
 use super::*;
 use super::super::machine_limits::DiskFloor;
 use std::process::{Child, Command};
@@ -44,9 +46,10 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
     let mut step: Vec<usize> = vec![0; 4];
     let mut child: Vec<Option<Child>> = (0..4).map(|_| None).collect();
     let mut admitted = [false; 4];
+    let mut held = [false; 4];
     let mut reserved: Vec<Option<Reservation>> = (0..4).map(|_| None).collect();
     let mut idle_since: Vec<Option<Instant>> = vec![None; 4];
-    let (mut lowest, mut stops, mut clears, mut trims, mut waits) = (start, 0, 0, 0, 0);
+    let (mut lowest, mut stops, mut clears, mut trims) = (start, 0, 0, 0);
     let mut biggest = 0u64;
     let began = Instant::now();
     loop {
@@ -54,10 +57,17 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
         for n in 0..4 {
             if !admitted[n] {
                 let now = free(&base);
-                let Some(place) = live.reserve(&base, &dirs[n], cap, now, floor.min_free()) else { waits += 1; continue };
+                let Some(place) = live.reserve(&base, &dirs[n], cap, now, floor.min_free()) else {
+                    if !held[n] {
+                        println!("{:>5.0}s build {n} waits: {} GiB free, {} GiB set aside", began.elapsed().as_secs_f64(),
+                            gib(now), gib(live.reserved(&base)));
+                    }
+                    held[n] = true;
+                    continue;
+                };
                 (admitted[n], reserved[n]) = (true, Some(place));
                 println!("{:>5.0}s build {n} admitted at {} GiB free, {} GiB set aside", began.elapsed().as_secs_f64(),
-                    gib(now), gib(live.reserved(&base) - cap));
+                    gib(now), gib(live.reserved(&base)));
             }
             if let Some(running) = child[n].as_mut() {
                 if running.try_wait().unwrap().is_some() { child[n] = None; step[n] += 1; idle_since[n] = Some(Instant::now()); }
@@ -67,9 +77,16 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
                     .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
             }
         }
-        // Hold each running folder to the cap.
+        // Hold each running folder to the cap; a finished one goes, and stops counting.
         for n in 0..4 {
-            if !admitted[n] || step[n] >= COMMANDS.len() { continue; }
+            if !admitted[n] { continue; }
+            if step[n] >= COMMANDS.len() {
+                if reserved[n].take().is_some() {
+                    let _ = std::fs::remove_dir_all(&dirs[n]);
+                    println!("{:>5.0}s build {n} finished, its folder removed", began.elapsed().as_secs_f64());
+                }
+                continue;
+            }
             match look(&dirs[n], cap) {
                 Some(Look::Fine(size) | Look::InUse(size, _)) => live.measured(&dirs[n], size),
                 Some(Look::Trimmed(from, to)) => { trims += 1; biggest = biggest.max(from); live.measured(&dirs[n], to); }
@@ -85,7 +102,6 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
                 }
                 None => {}
             }
-            if step[n] >= COMMANDS.len() { reserved[n] = None; }
         }
         let now = free(&base);
         lowest = lowest.min(now);
@@ -94,16 +110,19 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
             println!("{:>5.0}s free {} GiB, folders {:?} GiB, set aside {} GiB", began.elapsed().as_secs_f64(), gib(now), sizes,
                 gib(live.reserved(&base)));
         }
-        if (0..4).all(|n| admitted[n] && step[n] >= COMMANDS.len()) { break; }
-        if (0..4).all(|n| !admitted[n] || step[n] >= COMMANDS.len()) && began.elapsed() > Duration::from_secs(120) {
+        if (0..4).all(|n| admitted[n] && reserved[n].is_none()) { break; }
+        if (0..4).all(|n| reserved[n].is_none()) && began.elapsed() > Duration::from_secs(120) {
             println!("no build is running and the rest wait for space: {} GiB free under the floor", gib(now));
             break;
         }
         std::thread::sleep(Duration::from_secs(2));
     }
     println!("done in {:.0}s: lowest free {} GiB (floor {} GiB, start {} GiB), biggest folder seen {} GiB, \
-        {trims} trims, {clears} clears, {stops} stops, {waits} admission waits",
-        began.elapsed().as_secs_f64(), gib(lowest), gib(floor.min_free()), gib(start), gib(biggest));
+        {trims} trims, {clears} clears, {stops} stops, {} builds held back at admission",
+        began.elapsed().as_secs_f64(), gib(lowest), gib(floor.min_free()), gib(start), gib(biggest),
+        held.iter().filter(|&&h| h).count());
     let _ = std::fs::remove_dir_all(&base);
     assert!(lowest >= floor.min_free(), "the disk went under the floor: {} GiB", gib(lowest));
+    assert!(held.contains(&true), "admission held nothing back: set CARSON_FLOOR_GIB closer to what is free");
+    assert!(admitted.iter().all(|&a| a), "a held build never started");
 }

@@ -16,9 +16,10 @@
 //! - Over the cap with more than the cap outside the target, which clearing it can't bring back under, or still over
 //!   once it is cleared, it stops the step too, without clearing the target when that alone can't help.
 //!
-//! Each of these is said on the ticket. And a new build starts only if the space the running builds may still take,
-//! each from its measured size up to its cap, leaves the floor free. It is checked and set aside in one step
-//! (`reserve_build`), since builds dispatched together each run on their own task.
+//! Each of these is said on the ticket. And a new build starts only if the floor stays free once every running build
+//! and the new one have grown as far as they are allowed: `most(cap)`, which is `WAIT_TO` of the cap, since a target
+//! in use may reach that before the step is stopped. A running build counts from its measured size. It is checked and
+//! set aside in one step (`reserve_build`), since builds dispatched together each run on their own task.
 use super::{Binding, Exec, digest, durable};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -44,9 +45,12 @@ pub(super) struct LiveBuilds(Arc<Mutex<BTreeMap<PathBuf, (u64, u64)>>>);
 
 type Sizes = BTreeMap<PathBuf, (u64, u64)>;
 
+/// The most a build folder under `cap` is allowed to reach before its step is stopped.
+pub(super) fn most(cap: u64) -> u64 { cap.saturating_mul(WAIT_TO.0) / WAIT_TO.1 }
+
 fn grown(sizes: &Sizes, base: &Path) -> u64 {
     sizes.iter().filter(|(dir, _)| dir.starts_with(base))
-        .fold(0u64, |sum, (_, &(size, cap))| sum.saturating_add(cap.saturating_sub(size)))
+        .fold(0u64, |sum, (_, &(size, cap))| sum.saturating_add(most(cap).saturating_sub(size)))
 }
 
 impl LiveBuilds {
@@ -57,17 +61,18 @@ impl LiveBuilds {
     }
     /// Count `dir` as running, at nothing yet grown, whatever is free: for a step that can't be held.
     fn hold(&self, dir: &Path, cap: u64) -> Reservation { self.insert(&mut self.lock(), dir, cap) }
-    /// Count `dir` as running if `free` covers `need` besides what the folders under `base` may still grow. Both
-    /// under one lock, so builds dispatched together each see those admitted before them.
-    fn reserve(&self, base: &Path, dir: &Path, cap: u64, free: u64, need: u64) -> Option<Reservation> {
+    /// Count `dir` as running if `free` covers `floor` besides what it and the folders under `base` may still grow.
+    /// Both under one lock, so builds dispatched together each see those admitted before them.
+    fn reserve(&self, base: &Path, dir: &Path, cap: u64, free: u64, floor: u64) -> Option<Reservation> {
         let mut sizes = self.lock();
-        (free >= need.saturating_add(grown(&sizes, base))).then(|| self.insert(&mut sizes, dir, cap))
+        let need = floor.saturating_add(most(cap)).saturating_add(grown(&sizes, base));
+        (free >= need).then(|| self.insert(&mut sizes, dir, cap))
     }
     /// A running folder's measured size. One no longer counted is not added back by a look that outlived it.
     fn measured(&self, dir: &Path, size: u64) {
         if let Some(entry) = self.lock().get_mut(dir) { entry.0 = size; }
     }
-    /// What the running build folders under `base` may still grow: each one's cap less its measured size.
+    /// What the running build folders under `base` may still grow: the most each may reach less its measured size.
     pub(super) fn reserved(&self, base: &Path) -> u64 { grown(&self.lock(), base) }
 }
 
@@ -83,7 +88,7 @@ impl Drop for Watch {
     fn drop(&mut self) { self.task.abort(); }
 }
 
-fn gb(bytes: u64) -> String {
+pub(super) fn gb(bytes: u64) -> String {
     let tenths = (bytes.saturating_mul(10) + GIB / 2) / GIB;
     if tenths % 10 == 0 { format!("{}", tenths / 10) } else { format!("{}.{}", tenths / 10, tenths % 10) }
 }
@@ -250,10 +255,22 @@ impl Exec {
     pub(super) fn target_cap_bytes(&self) -> u64 {
         #[cfg(test)]
         if let Some(bytes) = self.target_cap_bytes { return bytes; }
-        self.machine.clone().unwrap_or_default().resolved(&self.machine_size).target_cap_gb.value.saturating_mul(GIB)
+        self.cap_of(self.machine.as_ref())
     }
 
-    /// What the running build folders may still grow to reach their caps, set aside from the free space a new build
+    /// The cap `workspace` has published, for `workflow get`.
+    pub(super) fn published_cap_bytes(&self, workspace: &str) -> u64 {
+        #[cfg(test)]
+        if let Some(bytes) = self.target_cap_bytes { return bytes; }
+        if !self.service_mode { return self.target_cap_bytes(); }
+        self.cap_of(super::machine_limits::published(&self.store, workspace).as_ref())
+    }
+
+    fn cap_of(&self, machine: Option<&farcooler_workflow::machine::Machine>) -> u64 {
+        machine.cloned().unwrap_or_default().resolved(&self.machine_size).target_cap_gb.value.saturating_mul(GIB)
+    }
+
+    /// What the running build folders may still grow to reach the most they are allowed, set aside from the free space a new build
     /// or seed needs.
     pub(super) fn reserved_for_builds(&self) -> u64 {
         self.build_base().map_or(0, |base| self.live_builds.reserved(&base))
@@ -268,7 +285,7 @@ impl Exec {
         std::fs::read_to_string(self.build_cap_path(binding)).ok().filter(|reason| !reason.is_empty())
     }
 
-    /// Admit a build whose folder is `dir`: set its cap aside if the free space covers what a new build needs besides
+    /// Admit a build whose folder is `dir`: set aside the most it may reach if the floor stays free besides that and
     /// what the running ones may still grow, or else say how much is free.
     pub(super) fn reserve_build(&self, dir: &Path, tree: &Path) -> super::Result<std::result::Result<Reservation, u64>> {
         let free = self.available_bytes(tree)?;
@@ -321,7 +338,7 @@ impl Exec {
                         if due(&mut waiting_told) {
                             say(Progress, format!("The build folder reached {} GB, over this machine's {} GB target_cap_gb, \
                                 while {user} uses its target: the runner waits to clear it, and stops the step if it passes \
-                                {} GB.", gb(size), gb(cap), gb(cap.saturating_mul(WAIT_TO.0) / WAIT_TO.1)));
+                                {} GB.", gb(size), gb(cap), gb(most(cap))));
                         }
                         (size, None)
                     }
