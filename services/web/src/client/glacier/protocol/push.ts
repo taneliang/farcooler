@@ -56,6 +56,9 @@ export interface PushLink {
   follow(topic: Topic, after: string): Promise<{ changes: Changes; after: string } | null>
   older(topic: Topic, before: string): Promise<Page>
   write(action: Write): Promise<void>
+  /// The whole topic again from what the link already holds, asking the
+  /// runner nothing, or null when it holds nothing to say it from.
+  local?(topic: Topic): TopicRead | null
 }
 
 /// The one timer this needs, from outside: a failed read is tried again.
@@ -113,6 +116,8 @@ export class PushTransport implements Transport {
   /// takes the answer. A read numbered below an item's can't have seen the answer.
   private order = 0
   private readonly answered = new Map<string, number>()
+  /// The link to ask `local`, kept after it is lost: what it holds still is.
+  private last: PushLink | null = null
 
   constructor(private readonly delay: Delay) {}
 
@@ -120,7 +125,7 @@ export class PushTransport implements Transport {
   /// lost one. Subscribes before anything is read, so no change falls between.
   connect(link: PushLink): void {
     const again = this.connected
-    this.link = link
+    this.link = this.last = link
     this.connected = true
     link.subscribe(json => this.hear(link, JSON.parse(json) as RunnerEvent))
     if (this.link !== link) return
@@ -137,6 +142,15 @@ export class PushTransport implements Transport {
     this.topics.set(key, open)
     void this.read(open)
     return () => this.drop(open)
+  }
+
+  /// What the link holds says something else now (the day turned): deliver
+  /// what changed in each open topic, with no read.
+  reproject(): void {
+    for (const open of this.topics.values()) {
+      const now = open.held ? this.last?.local?.(open.topic) : null
+      if (now) this.take(open, now)
+    }
   }
 
   older(topic: Topic, before: string): Promise<Page> {

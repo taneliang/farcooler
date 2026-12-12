@@ -7,7 +7,7 @@
 /// Messages that arrive in the same task are applied in one store batch, so
 /// a burst of deltas renders once.
 
-import type { Message, Topic } from '../protocol/messages'
+import type { Changes, Message, Topic } from '../protocol/messages'
 import { topicKey } from '../protocol/messages'
 import type { Transport } from '../protocol/transport'
 import type { Store } from '../store/store'
@@ -22,6 +22,8 @@ interface Open {
   /// How many snapshots it has had: a page asked for before the last one
   /// belongs to the history that snapshot replaced.
   snapshots: number
+  /// While a tab's first page is on its way: what deltas have touched since.
+  opening: Set<string> | null
 }
 
 export interface SyncOptions {
@@ -33,6 +35,10 @@ export interface SyncOptions {
 export class Sync {
   private readonly open = new Map<string, Open>()
   private queue: { key: string; message: Message }[] = []
+  /// A tab is read beside the topic that hears its changes, so its page can
+  /// land after a newer delta. Each such read in flight collects what deltas
+  /// touch (`kind:id`), and its answer leaves those alone.
+  private readonly reads = new Set<Set<string>>()
   private readonly linger: number
 
   constructor(private readonly store: Store, private readonly transport: Transport, options: SyncOptions = {}) {
@@ -44,7 +50,7 @@ export class Sync {
     const key = topicKey(topic)
     let open = this.open.get(key)
     if (!open) {
-      open = { topic, readers: 0, close: null, closing: null, paging: null, snapshots: 0 }
+      open = { topic, readers: 0, close: null, closing: null, paging: null, snapshots: 0, opening: null }
       this.open.set(key, open)
       this.connect(key, open, null)
     }
@@ -68,15 +74,25 @@ export class Sync {
     if (!open || !more) return Promise.resolve()
     if (open.paging) return open.paging
     const asked = open.snapshots
+    const touched = new Set<string>()
+    this.reads.add(touched)
+    // Before the store is told: what hears of this page may ask for the next
+    // at once, and must not be handed this one again.
+    const done = (): void => {
+      if (open.paging === paging) open.paging = null
+      this.reads.delete(touched)
+    }
     const paging: Promise<void> = this.transport.older(topic, more).then(page => {
+      done()
       // A new snapshot since: the page is of the history it replaced, and would leave a hole under it.
       if (open.snapshots !== asked) return
       this.store.batch(() => {
-        this.store.page(key, page.changes)
+        this.store.page(key, page.changes, touched)
         this.store.topic(key, { more: page.more })
       })
-    }).finally(() => {
-      if (open.paging === paging) open.paging = null
+    }, error => {
+      done()
+      throw error
     })
     open.paging = paging
     return paging
@@ -90,10 +106,13 @@ export class Sync {
       this.store.release(key)
     }
     this.open.clear()
+    this.reads.clear()
   }
 
   private connect(key: string, open: Open, cursor: string | null): void {
     open.close?.()
+    this.opened(open)
+    if (open.topic.kind === 'board' && open.topic.tab) this.reads.add(open.opening = new Set())
     this.store.topic(key, { status: cursor === null && this.store.read().topics[key] ? 'resyncing' : 'opening' })
     open.close = this.transport.open(open.topic, cursor, message => this.hear(key, message))
   }
@@ -105,9 +124,25 @@ export class Sync {
       open.closing = null
       if (open.readers > 0) return
       open.close?.()
+      this.opened(open)
       this.open.delete(key)
       this.store.release(key)
     }, this.linger)
+  }
+
+  /// `open`'s first page is in, or no longer coming.
+  private opened(open: Open): void {
+    if (open.opening) this.reads.delete(open.opening)
+    open.opening = null
+  }
+
+  private touched(changes: Changes): void {
+    if (!this.reads.size) return
+    for (const [kind, change] of Object.entries(changes) as [string, { put?: { id: string }[]; drop?: string[] }][]) {
+      for (const id of [...(change.put ?? []).map(entity => entity.id), ...(change.drop ?? [])]) {
+        for (const read of this.reads) read.add(`${kind}:${id}`)
+      }
+    }
   }
 
   private hear(key: string, message: Message): void {
@@ -131,7 +166,8 @@ export class Sync {
       case 'snapshot':
         open.snapshots++
         open.paging = null
-        this.store.replace(key, message.changes)
+        this.store.replace(key, message.changes, open.opening ?? undefined)
+        this.opened(open)
         this.store.topic(key, { status: 'live', cursor: message.cursor, more: message.more ?? null })
         return
       case 'delta':
@@ -141,6 +177,7 @@ export class Sync {
           return
         }
         this.store.apply(message.changes, key)
+        this.touched(message.changes)
         this.store.topic(key, { cursor: message.cursor })
         return
       case 'reset':

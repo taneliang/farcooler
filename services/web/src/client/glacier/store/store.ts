@@ -142,6 +142,21 @@ export function applyChanges(server: ServerState, changes: Changes, force = fals
   return next ? (next as unknown as ServerState) : server
 }
 
+/// `changes` without the entities `skip` names (`kind:id`).
+function without(changes: Changes, skip?: ReadonlySet<string>): Changes {
+  if (!skip?.size) return changes
+  const out: Record<string, { put?: unknown[]; drop?: string[] }> = {}
+  for (const kind of Object.keys(changes) as Kind[]) {
+    const change = changes[kind] as { put?: { id: string }[]; drop?: string[] } | undefined
+    if (!change) continue
+    out[kind] = {
+      put: change.put?.filter(entity => !skip.has(`${kind}:${entity.id}`)),
+      drop: change.drop?.filter(id => !skip.has(`${kind}:${id}`)),
+    }
+  }
+  return out as Changes
+}
+
 interface Layer {
   readonly token: number
   readonly changes: Changes
@@ -190,20 +205,27 @@ export class Store {
     this.recompute()
   }
 
-  /// An older page of a topic's history: what it holds that isn't held already.
-  /// What is held was told later than the page was, so it stays.
-  page(topic: string, changes: Changes): void {
-    const added: Record<string, { put: { id: string }[] }> = {}
-    for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string }[] }][]) {
+  /// An older page of a topic's history. The topic holds all of it, but only
+  /// what isn't held already is taken: what is held was told later than the
+  /// page was, so it stays. `skip` names what has moved since the page was
+  /// asked (`kind:id`), so a removed one isn't brought back.
+  page(topic: string, changes: Changes, skip?: ReadonlySet<string>): void {
+    this.own(topic, changes, false)
+    const added: Record<string, { put: { id: string }[]; drop?: string[] }> = {}
+    for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string }[]; drop?: string[] }][]) {
       const held = this.truth[kind].byId
-      added[kind] = { put: (change.put ?? []).filter(entity => !held.has(entity.id)) }
+      added[kind] = { put: (change.put ?? []).filter(entity => !held.has(entity.id)), drop: change.drop }
     }
-    this.apply(added as Changes, topic)
+    const truth = applyChanges(this.truth, without(added as Changes, skip))
+    if (truth === this.truth) return
+    this.truth = truth
+    this.recompute()
   }
 
   /// A topic's snapshot: its entities as they are now. Those the topic held
   /// before and no longer has are dropped, unless another topic holds them.
-  replace(topic: string, changes: Changes): void {
+  /// `skip` as in `apply`.
+  replace(topic: string, changes: Changes, skip?: ReadonlySet<string>): void {
     const before = this.owned.get(topic)
     this.own(topic, changes, true)
     const after = this.owned.get(topic)!
@@ -214,7 +236,7 @@ export class Store {
       if (gone.length) (drops as Record<string, unknown>)[kind] = { drop: gone }
     }
     let truth = applyChanges(this.truth, drops)
-    truth = applyChanges(truth, changes)
+    truth = applyChanges(truth, without(changes, skip))
     if (truth === this.truth) return
     this.truth = truth
     this.recompute()

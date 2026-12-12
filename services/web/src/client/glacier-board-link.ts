@@ -7,7 +7,9 @@
 ///   changed `since` that revision: a few hundred bytes per change, not the
 ///   board. The runner saying `readAgain` (a restart, too much to send) is
 ///   the only thing that reads it whole again. Every ticket that changed,
-///   whichever tab it shows on, arrives this way.
+///   whichever tab it shows on, arrives this way. The rows are kept, so when
+///   the day turns they are projected again with no read (`local`, and the
+///   next event): yesterday's landings leave "Landed today".
 /// - Another tab (`{kind: 'board', workspace, tab}`) reads its first page when
 ///   it opens, and each next one as the list nears its end (`older`). It is
 ///   never read again on an event.
@@ -18,7 +20,9 @@
 /// A runner without `board_summary` has no revision: the first tab is read
 /// whole again on its events, and still never on a clock.
 
-import type { Page, TopicRead } from './glacier/app'
+import { startOfDay, type Page, type TopicRead } from './glacier/app'
+
+export { startOfDay }
 
 type Changes = TopicRead['changes']
 type Ticket = NonNullable<NonNullable<Changes['ticket']>['put']>[number]
@@ -39,19 +43,21 @@ export interface BoardCore {
 
 interface Read { status?: string; pageSize?: number; pageAfter?: string; since?: number }
 interface Reads { first: Read[]; tabs: Record<string, Read[]> }
-interface Reply { summaries: unknown[]; revision: number | null; next: string | null; removed: string[]; readAgain: boolean }
+/// A summary row: the rest of it is the core's to read.
+interface Summary { id: string; since: number }
+interface Reply { summaries: Summary[]; revision: number | null; next: string | null; removed: string[]; readAgain: boolean }
 
 interface Held {
   revision: number | null
   groups: Group[]
   tickets: Map<string, Ticket>
-}
-
-/// The start of the viewer's day, which decides what "Landed today" holds.
-export function startOfDay(now = new Date()): number {
-  const day = new Date(now)
-  day.setHours(0, 0, 0, 0)
-  return day.getTime()
+  /// The summary each ticket was projected from, and the day it was.
+  rows: Map<string, Summary>
+  day: number
+  /// Held because a tab's page brought them, not the first tab's reads.
+  paged: Set<string>
+  /// Removed since the board was read, so a late page doesn't bring one back.
+  gone: Set<string>
 }
 
 export class BoardLink {
@@ -72,14 +78,29 @@ export class BoardLink {
       }
     }
     const replies = await Promise.all(this.reads().first.map(read => this.ask(workspace, read)))
-    const fresh: Held = { revision: null, groups: [], tickets: new Map() }
+    const fresh: Held = { revision: null, groups: [], tickets: new Map(), rows: new Map(), day: this.today(), paged: new Set(), gone: new Set() }
     // The earliest revision of the reads: asking since it misses nothing.
     const revisions = replies.map(reply => reply.revision)
     fresh.revision = revisions.every(r => typeof r === 'number') ? Math.min(...(revisions as number[])) : null
     this.take(fresh, replies.flatMap(reply => reply.summaries), [])
+    // What only a tab's page brought is beyond these reads, not gone.
+    for (const id of held?.paged ?? []) {
+      const row = held!.rows.get(id)
+      if (!row || fresh.rows.has(id)) continue
+      this.take(fresh, [row], [])
+      fresh.paged.add(id)
+    }
     const gone = held ? [...held.tickets.keys()].filter(id => !fresh.tickets.has(id)) : []
     this.held.set(workspace, fresh)
     return { changes: whole(fresh, gone), more: null }
+  }
+
+  /// The first tab from the rows held, projected again if the day has turned.
+  local(workspace: string): TopicRead | null {
+    const held = this.held.get(workspace)
+    if (!held) return null
+    if (this.today() !== held.day) this.take(held, [], [])
+    return { changes: whole(held, []), more: null }
   }
 
   /// A tab's first page.
@@ -100,6 +121,14 @@ export class BoardLink {
     if (!read) return { changes: {}, more: null }
     const reply = await this.ask(workspace, after ? { ...read, pageAfter: after } : read)
     const changes = this.project(reply.summaries, [])
+    // A row that dates from today is one midnight can move, so it is held
+    // with the first tab's: "Landed today" may hold it only from this page.
+    const held = this.held.get(workspace)
+    const recent = held ? reply.summaries.filter(row => row.since >= held.day && !held.rows.has(row.id) && !held.gone.has(row.id)) : []
+    if (held && recent.length) {
+      this.take(held, recent, [])
+      for (const row of recent) held.paged.add(row.id)
+    }
     const more = reply.next ? `${index}:${reply.next}` : index + 1 < reads.length ? `${index + 1}:` : null
     return { changes, more }
   }
@@ -112,12 +141,23 @@ export class BoardLink {
     return JSON.parse(await this.runner.boardSummary(workspace, JSON.stringify(read))) as Reply
   }
 
-  private project(summaries: unknown[], drop: string[]): Changes {
-    return (JSON.parse(this.core.board(JSON.stringify({ today: this.today(), summaries, drop }))) as { changes: Changes }).changes
+  private project(summaries: Summary[], drop: string[], today = this.today()): Changes {
+    return (JSON.parse(this.core.board(JSON.stringify({ today, summaries, drop }))) as { changes: Changes }).changes
   }
 
-  private take(held: Held, summaries: unknown[], removed: string[]): void {
-    const changes = this.project(summaries, removed)
+  private take(held: Held, summaries: Summary[], removed: string[]): void {
+    for (const row of summaries) {
+      held.rows.set(row.id, row)
+      held.gone.delete(row.id)
+    }
+    for (const id of removed) {
+      held.rows.delete(id)
+      held.gone.add(id)
+    }
+    const day = this.today()
+    // A new day moves rows that did not change: project them all.
+    const changes = this.project(day === held.day ? summaries : [...held.rows.values()], removed, day)
+    held.day = day
     held.groups = changes.group?.put ?? held.groups
     for (const ticket of changes.ticket?.put ?? []) held.tickets.set(ticket.id, ticket)
     for (const id of changes.ticket?.drop ?? []) held.tickets.delete(id)

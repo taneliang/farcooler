@@ -147,6 +147,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const answer = await runner.agentRowsFollow(topic.terminal, epoch, rev, FOLLOW_WAIT_MS)
       return JSON.parse(project.rowsFollow(answer, topic.terminal, epoch)) as { changes: TopicRead['changes']; after: string } | null
     },
+    local: topic => (topic.kind === 'board' && !topic.tab ? board.local(topic.workspace) : null),
     async older(topic, before) {
       if (topic.kind === 'board' && topic.tab) return board.older(topic.workspace, topic.tab, before)
       if (topic.kind !== 'thread') return { changes: {}, more: null }

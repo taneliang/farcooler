@@ -48,7 +48,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 const failures = []
 const BOARD = '?view=board&workspace=w'
 
-async function open({ width, height = 800, colorScheme = 'light', query = BOARD }) {
+async function open({ width, height = 800, colorScheme = 'light', query = BOARD, clock = false }) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
   await context.route(origin + '/**', route => {
     const path = new URL(route.request().url()).pathname
@@ -64,6 +64,7 @@ async function open({ width, height = 800, colorScheme = 'light', query = BOARD 
     document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
     window.__loads = (window.__loads ?? 0) + 1
   })
+  if (clock) await page.clock.install()
   // The cold boot alone gets a long wait: on a loaded gate host it has taken
   // over 30 s (load 66 on 12 cores). What the cases check keeps the default.
   const boot = { timeout: 120_000 }
@@ -132,6 +133,51 @@ await test('the Done tab loads in pages as it scrolls, with about a screen of ro
   const rows = await page.locator('.g-board .v-row').count()
   assert.ok(rows < 120, `${rows} rows in the DOM`)
   assert.equal(await page.evaluate(() => window.__loads), 1, 'no reload')
+}))
+
+const doneHeads = page => page.locator('.g-board .g-group').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' ').trim()))
+/// Open the Done tab, noting whether it ever said it was empty.
+async function openDone(page) {
+  await page.evaluate(() => {
+    window.__empty = false
+    new MutationObserver(() => { window.__empty ||= !!document.querySelector('.g-board .ui-empty') })
+      .observe(document.querySelector('.g-board'), { subtree: true, childList: true })
+  })
+  await page.getByRole('tab', { name: 'Done' }).click()
+}
+
+await test('a short Done tab, which never scrolls, still loads its canceled tickets', () => withPage({ width: 1280, query: `${BOARD}&done=short` }, async page => {
+  await openDone(page)
+  await page.waitForSelector('.g-ticket[data-ticket="ov-1600"]', { timeout: 10_000 })
+  await settled(page)
+  assert.deepEqual(await doneHeads(page), ['Done 12', 'Canceled 18'])
+  assert.equal(await page.evaluate(() => window.__frame.store.read().topics['board:w:done'].more), null)
+}))
+
+await test('a Done tab with only canceled tickets loads them, past a page that adds no row, and never says it is empty', () => withPage({ width: 1280, query: `${BOARD}&done=canceled` }, async page => {
+  await openDone(page)
+  await page.waitForSelector('.g-ticket[data-ticket="ov-1600"]', { timeout: 10_000 })
+  await settled(page)
+  assert.deepEqual(await doneHeads(page), ['Canceled 18'])
+  assert.equal(await page.evaluate(() => window.__empty), false, 'no empty note while there was more to load')
+}))
+
+await test('row ages move on while the Board stays open, redrawing the ages alone, with no read', () => withPage({ width: 1280, clock: true }, async page => {
+  const age = key => page.locator(`.g-ticket[data-ticket="${key}"] .ui-row-age`).innerText()
+  assert.equal(await age('ov-1747'), '6m')
+  const before = await page.evaluate(() => {
+    window.__seen = new Set()
+    new MutationObserver(records => {
+      for (const r of records) window.__seen.add((r.target.nodeType === 3 ? r.target.parentElement : r.target).className)
+    }).observe(document.querySelector('.g-board .v-space'), { subtree: true, childList: true, characterData: true, attributes: true })
+    return window.__frame.runner.bytesIn
+  })
+  await page.clock.fastForward('03:00:00')
+  await settled(page)
+  assert.equal(await age('ov-1747'), '3h')
+  assert.equal(await age('ov-1743'), '3h')
+  assert.deepEqual(await page.evaluate(() => [...window.__seen]), ['ui-row-age'])
+  assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before, 'nothing was read')
 }))
 
 await test('one ticket changing redraws that row alone; nothing is read on a clock', () => withPage({ width: 1280 }, async page => {

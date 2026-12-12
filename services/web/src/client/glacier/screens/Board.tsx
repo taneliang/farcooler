@@ -9,6 +9,8 @@
 /// - The first tab's topic holds the groups and its tickets, and hears every
 ///   change on the board as it happens (glacier-board-link.ts). Another tab
 ///   is its own topic, read a page at a time as the list nears its end.
+/// - A row's age follows the clock (select/clock.ts), and only its cell
+///   draws again.
 /// - Each row selects its own ticket, so a change draws that row and no
 ///   other; the list draws again only when a ticket arrives, leaves or
 ///   changes group.
@@ -22,6 +24,7 @@ import { memo, useCallback, type ReactNode } from 'react'
 import { EmptyState, Skeleton, StatusGlyph, Tabs } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
 import { boardLines, boardTabs, groupCounts, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '../select/board'
+import { useAge } from '../select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
 
 /// A row's height in px (ov-1751: 36 on a desktop, 48 on a phone).
@@ -74,6 +77,8 @@ export function Board(props: BoardProps): ReactNode {
     (i: number, isActive: boolean) => <BoardRow line={lines[i]} active={isActive} counts={counts} age={props.age} onOpen={props.onOpen} />,
     [lines, counts, props.age, props.onOpen],
   )
+  // Where the tab's next page starts, once its first has arrived.
+  const next = useSelector(state => (paged && state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
   const more = useCallback(() => {
     if (paged) void sync.older(paged)
     // The topic stands for itself; `paged` is a new object each render.
@@ -97,9 +102,11 @@ export function Board(props: BoardProps): ReactNode {
         if (line.startsWith('ticket:')) props.onOpen(line.slice('ticket:'.length))
       }}
       onNearEnd={paged ? more : undefined}
+      nextPage={next}
     />
   )
-  const note = lines.length ? null : live ? <EmptyState title={words.empty[tab] ?? ''} /> : <Skeleton rows={8} label={words.loading} />
+  // Empty only once there is no more to read.
+  const note = lines.length ? null : live && !next ? <EmptyState title={words.empty[tab] ?? ''} /> : <Skeleton rows={8} label={words.loading} />
   return (
     <section className="g-screen g-board" data-phone={props.phone || undefined} aria-labelledby="g-board-title">
       <header className="g-head g-board-head" data-drag>
@@ -145,7 +152,12 @@ const TicketRow = memo(function TicketRow(props: { id: string; active: boolean; 
       {ticket.glyph ? <StatusGlyph status={ticket.glyph} label={ticket.detail} /> : <span />}
       <span className="ui-row-id">{ticket.key}</span>
       <span className="ui-row-title">{ticket.title}</span>
-      <span className="ui-row-age">{props.age(ticket.since)}</span>
+      <Age since={ticket.since} age={props.age} />
     </div>
   )
 })
+
+/// A row's age, which moves on with the time while its row does not change.
+function Age(props: { since: number; age(ms: number): string }): ReactNode {
+  return <span className="ui-row-age">{useAge(props.age, props.since)}</span>
+}

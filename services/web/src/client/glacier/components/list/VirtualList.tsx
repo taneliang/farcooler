@@ -42,6 +42,11 @@ export interface VirtualListProps {
   /// The view is within a screen of the last row: page the next rows in
   /// (a Board tab read a page at a time).
   onNearEnd?(): void
+  /// Where the next page starts, or null when there is none. With it, the
+  /// end is checked after layout too: a list that doesn't fill its view
+  /// never scrolls, so it asks here, again each time the rows, the height or
+  /// this changes, until the view is full or there is no more.
+  nextPage?: string | null
   /// Rows drawn beyond each edge of the view, in px.
   overscan?: number
   className?: string
@@ -128,6 +133,26 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     if (stuck.current) node.scrollTop = extent.total - height
     if (height !== view.height || node.scrollTop !== view.top) setView({ top: node.scrollTop, height })
   })
+
+  const { nextPage, onNearEnd } = props
+  useLayoutEffect(() => {
+    const node = scroller.current
+    if (!node || !nextPage || !onNearEnd) return
+    // With no rows a page is needed whatever the height (the list may have none yet).
+    if (count && (!node.clientHeight || extent.indexAt(node.scrollTop + 2 * node.clientHeight) < count - 1)) return
+    onNearEnd()
+  }, [count, view.height, nextPage, onNearEnd, extent])
+
+  // A taller window shows more rows, with no scroll and no new render to say so.
+  useLayoutEffect(() => {
+    const node = scroller.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => {
+      setView(view => (view.height === node.clientHeight ? view : { top: node.scrollTop, height: node.clientHeight }))
+    })
+    watch.observe(node)
+    return () => watch.disconnect()
+  }, [])
 
   // One observer for every drawn row of a measured list.
   const observer = useMemo(() => {

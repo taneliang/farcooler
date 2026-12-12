@@ -97,15 +97,30 @@ const needs: Entity<'need'>[] = [1, 2, 3, 4].map(n => ({ id: `n${n}`, v: 1, kind
 const runner = new MemoryRunner()
 runner.push({ kind: 'board', workspace: 'w' }, { group: { put: groups }, ticket: { put: tickets } })
 runner.push({ kind: 'board', workspace: 'w', tab: 'backlog' }, { ticket: { put: backlog } })
-runner.keepHistory({ kind: 'board', workspace: 'w', tab: 'done' }, 'ticket', finished.slice(100).reverse())
-runner.push({ kind: 'board', workspace: 'w', tab: 'done' }, { ticket: { put: finished.slice(0, 100) } })
+/// `?done=short`: a Done tab whose first page fits the window (12 done), with
+/// 18 canceled behind it. `?done=canceled`: no done ticket at all; a page of
+/// tickets that landed today (drawn on the first tab, so it adds no Done row),
+/// then the 18 canceled.
+const query = new URL(location.href).searchParams
+const cancelled = Array.from({ length: 18 }, (_, i) => ticket(1600 - i, `Dropped ${i + 1}`, 'cancelled', 3000 + i, i))
+const landedToday = Array.from({ length: 200 }, (_, i) => ticket(2000 + i, `Landed ${i + 1}`, 'landed', 30 + i, 10 + i))
+const DONE: Record<string, [first: Entity<'ticket'>[], oldestFirst: Entity<'ticket'>[]]> = {
+  full: [finished.slice(0, 100), finished.slice(100).reverse()],
+  short: [finished.filter(t => t.group === 'done').slice(0, 12), [...cancelled].reverse()],
+  canceled: [[], [...cancelled, ...landedToday]],
+}
+const [doneFirst, doneRest] = DONE[query.get('done') ?? 'full']
+runner.keepHistory({ kind: 'board', workspace: 'w', tab: 'done' }, 'ticket', doneRest)
+runner.push({ kind: 'board', workspace: 'w', tab: 'done' }, { ticket: { put: doneFirst } })
 runner.push({ kind: 'needs' }, { need: { put: needs } })
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })
 runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: thread } })
 
-/// A row's age, as crates/client's glacier_board::age says it.
+/// A row's age, as crates/client's glacier_board::age says it, from the mock's
+/// moment: it moves on as the page's own clock does.
+const opened = Date.now()
 const age = (ms: number): string => {
-  const m = Math.max(0, Math.floor((now - ms) / min))
+  const m = Math.max(0, Math.floor((now + (Date.now() - opened) - ms) / min))
   if (m < 1) return 'now'
   if (m < 60) return `${m}m`
   if (m < 1440) return `${Math.floor(m / 60)}h`
@@ -113,7 +128,6 @@ const age = (ms: number): string => {
   if (m < 525600) return `${Math.floor(m / 10080)}w`
   return `${Math.floor(m / 525600)}y`
 }
-const query = new URL(location.href).searchParams
 const host = document.getElementById('root')!
 
 function Page({ route, phone }: { route: Route; phone: boolean }) {

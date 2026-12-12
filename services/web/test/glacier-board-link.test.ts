@@ -3,7 +3,7 @@
 // changing sends the store that ticket alone; the other tabs read a page at a
 // time and never again on an event; nothing reads on a clock.
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
 import type { Message } from '../src/client/glacier/protocol/messages'
@@ -11,6 +11,7 @@ import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import { Store } from '../src/client/glacier/store/store'
 import { Sync } from '../src/client/glacier/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
+import { onNewDay } from '../src/client/glacier/select/clock'
 import { startOfDay } from '../src/client/glacier-board-link'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -221,6 +222,219 @@ describe('the Board with the core\'s hashed versions', () => {
     // The case is real: about half of the changes hash lower.
     expect(lower).toBeGreaterThan(N / 4)
     sync.dispose()
+  })
+})
+
+/// The core's grouping of a finished ticket: today's are "Landed today".
+function dated(b: ReturnType<typeof board>) {
+  b.project.board = (text: string) => {
+    const { today, summaries, drop } = JSON.parse(text) as { today: number; summaries: Row[]; drop: string[] }
+    const put = summaries.map(r => {
+      const t = { id: r.id, key: r.key, title: r.title, group: r.status !== 'done' ? r.status : r.since >= today ? 'landed' : 'done', since: r.since, rank: r.rank }
+      return { ...t, v: coreV(t) }
+    })
+    return JSON.stringify({ changes: { ticket: { put, ...(drop.length ? { drop } : {}) } } })
+  }
+}
+
+describe('the Board across midnight', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
+  const landed = (id: string, since: number): Row => ({ ...row(id, 'done'), since })
+
+  async function openBoard() {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(at(8, 23))
+    const b = board()
+    dated(b)
+    b.rows.set('old', landed('old', at(8, 22)))
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want({ kind: 'board', workspace: 'w' })
+    await settle()
+    await settle()
+    const group = (id: string) => store.read().server.ticket.byId.get(id)?.group
+    expect(group('old')).toBe('landed')
+    return { b, store, transport, sync, group }
+  }
+
+  it('moves yesterday\'s landings out of "Landed today" at midnight, with no runner read', async () => {
+    const { b, transport, sync, group } = await openBoard()
+    const asked = b.asked.length
+    vi.setSystemTime(at(9, 0))
+    transport.reproject()
+    await settle()
+    expect(group('old')).toBe('done')
+    expect(b.asked.length).toBe(asked)
+    sync.dispose()
+  })
+
+  it('moves them on the next event too, when the timer has not run', async () => {
+    const { b, sync, group } = await openBoard()
+    vi.setSystemTime(at(9, 1))
+    b.change(landed('new', at(9, 0)))
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    await settle()
+    expect([group('old'), group('new')]).toEqual(['done', 'landed'])
+    sync.dispose()
+  })
+
+  it('moves a landing only the Done tab paged in', async () => {
+    const { b, store, transport, sync, group } = await openBoard()
+    for (const [i, id] of ['p1', 'p2', 'p3'].entries()) b.rows.set(id, landed(id, at(8, 20 - i)))
+    const tab = { kind: 'board', workspace: 'w', tab: 'done' } as const
+    sync.want(tab)
+    await settle()
+    await settle()
+    await sync.older(tab)
+    expect(store.read().server.ticket.byId.get('p3')?.group).toBe('landed')
+    vi.setSystemTime(at(9, 0))
+    transport.reproject()
+    await settle()
+    expect(['old', 'p1', 'p2', 'p3'].map(group)).toEqual(['done', 'done', 'done', 'done'])
+    sync.dispose()
+  })
+})
+
+describe('a board read whole again', () => {
+  it('keeps a landing only the Done tab paged in', async () => {
+    const b = board()
+    dated(b)
+    const now = Date.now()
+    for (const id of ['p1', 'p2', 'p3']) b.rows.set(id, { ...row(id, 'done'), since: now })
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want({ kind: 'board', workspace: 'w' })
+    const tab = { kind: 'board', workspace: 'w', tab: 'done' } as const
+    sync.want(tab)
+    await settle()
+    await settle()
+    await sync.older(tab)
+    expect(store.read().server.ticket.byId.has('p3')).toBe(true)
+    b.forget()
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    await settle()
+    expect([...store.read().server.ticket.byId.keys()].sort()).toEqual(['p1', 'p2', 'p3'])
+    sync.dispose()
+  })
+})
+
+describe('the clock', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('says once when the day turns, and stops with its last listener', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 8, 23, 58, 30))
+    let days = 0
+    const stop = onNewDay(() => { days++ })
+    vi.advanceTimersByTime(60_000)
+    expect(days).toBe(0)
+    vi.advanceTimersByTime(60_000)
+    expect(days).toBe(1)
+    vi.advanceTimersByTime(3_600_000)
+    expect(days).toBe(1)
+    stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('a tab read that lands after a newer change', () => {
+  /// A Done tab whose next read waits until `release`, answering as the board
+  /// was when it was asked.
+  async function held() {
+    const b = board()
+    b.rows.set('a', row('a', 'done'))
+    b.rows.set('b', row('b', 'done'))
+    b.rows.set('c', row('c', 'done'))
+    let release = () => {}
+    let hold = false
+    const read = b.runner.boardSummary
+    b.runner.boardSummary = async (workspace, text) => {
+      const answer = await read(workspace, text)
+      if (hold) {
+        hold = false
+        await new Promise<void>(resolve => { release = resolve })
+      }
+      return answer
+    }
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want({ kind: 'board', workspace: 'w' })
+    await settle()
+    await settle()
+    const change = async () => {
+      b.change(row('a', 'todo', 'Reopened'))
+      b.remove('b')
+      b.say({ kind: 'task_changed', workspace: 'w' })
+      await settle()
+      await settle()
+    }
+    const titles = () => Object.fromEntries([...store.read().server.ticket.byId.values()].map(t => [t.id, t.title]))
+    return { b, store, sync, change, titles, holdNext: () => { hold = true }, release: () => release() }
+  }
+  const tab = { kind: 'board', workspace: 'w', tab: 'done' } as const
+
+  it('the first page neither overwrites it nor brings a removed ticket back', async () => {
+    const t = await held()
+    t.holdNext()
+    t.sync.want(tab)
+    await settle()
+    await t.change()
+    t.release()
+    await settle()
+    await settle()
+    expect(t.store.read().topics['board:w:done']?.status).toBe('live')
+    expect(t.titles()).toEqual({ a: 'Reopened' })
+    t.sync.dispose()
+  })
+
+  it('nor does a later page', async () => {
+    const t = await held()
+    // "a" and "b" come with the tab's second page.
+    for (const id of ['a', 'b', 'c']) t.b.rows.delete(id)
+    for (const id of ['x', 'y', 'a', 'b']) t.b.rows.set(id, row(id, 'done'))
+    t.sync.want(tab)
+    await settle()
+    await settle()
+    t.holdNext()
+    const page = t.sync.older(tab)
+    await settle()
+    await t.change()
+    t.release()
+    await page
+    await settle()
+    expect(t.titles().a).toBe('Reopened')
+    expect(t.titles().b).toBeUndefined()
+    t.sync.dispose()
+  })
+
+  it('asks for the next page when asked again as soon as one lands', async () => {
+    const t = await held()
+    for (const id of ['d', 'e']) t.b.rows.set(id, row(id, 'done'))
+    t.sync.want(tab)
+    await settle()
+    await settle()
+    let asked = false
+    let next: Promise<void> | null = null
+    t.store.subscribe(() => {
+      if (asked || t.store.read().topics['board:w:done']?.more !== '0:d') return
+      asked = true
+      // As React does: a microtask after the store says it changed.
+      queueMicrotask(() => { next = t.sync.older(tab) })
+    })
+    await t.sync.older(tab)
+    await next
+    await settle()
+    expect(t.store.read().topics['board:w:done']?.more).toBe('1:')
+    t.sync.dispose()
   })
 })
 
