@@ -293,8 +293,7 @@ fn incremental_outputs(session: &Path, cargo: &cargo::Artifacts, outputs: &mut B
     if meta.len() > METADATA_LIMIT { return; }
     let completion = if let Some(completion) = cargo.incremental_completion(session, &meta) {
         completion
-    } else if session.ancestors().nth(3).is_some_and(|profile|
-        profile.join(".fingerprint").symlink_metadata().is_ok_and(|meta| meta.is_dir())) {
+    } else if session.ancestors().nth(3).is_some_and(cargo_profile) {
         changed(&meta)
     } else {
         return;
@@ -344,6 +343,15 @@ fn incremental_outputs(session: &Path, cargo: &cargo::Artifacts, outputs: &mut B
         }
     }
     outputs.insert(index, meta);
+}
+
+/// Whether `profile` (target/debug) is Cargo's: it has a `.fingerprint` folder, or, from Cargo 1.100, a
+/// unit's `build/<package>/<hash>/fingerprint`.
+fn cargo_profile(profile: &Path) -> bool {
+    let folder = |path: &Path| path.symlink_metadata().is_ok_and(|meta| meta.is_dir());
+    let children = |path: PathBuf| fs::read_dir(path).into_iter().flatten().filter_map(Result::ok).map(|entry| entry.path());
+    folder(&profile.join(".fingerprint"))
+        || children(profile.join("build")).flat_map(children).any(|unit| folder(&unit.join("fingerprint")))
 }
 
 fn read_metadata(path: &Path) -> Option<String> {
@@ -470,5 +478,27 @@ mod tests {
         ArtifactPlan::inspect(&tree, &folder, device).unwrap().release(&folder).unwrap();
         assert_eq!(fs::read(keep).unwrap(), replacement);
         assert!(!release.exists());
+    }
+}
+
+#[cfg(test)]
+mod cargo_profile_tests {
+    use super::*;
+
+    /// A session with no unit left to date it is still Cargo's, in Cargo 1.100's layout, which has no
+    /// `.fingerprint` folder (ov-1817). The real Cargo writes it.
+    #[test]
+    fn an_incremental_session_with_no_dated_unit_is_reclaimed_from_a_per_package_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path().canonicalize().unwrap().join("tree");
+        let folder = tree.join("target");
+        let files = crate::workflow_runtime::build_cleanup_tests::cargo_build_output(&tree, &folder);
+        assert!(!folder.join("debug/.fingerprint").exists(), "this Cargo no longer writes the layout under test");
+        for path in files.iter().filter(|path| path.ends_with("invoked.timestamp")) {
+            fs::remove_file(path).unwrap();
+        }
+        let index = files.iter().find(|path| path.ends_with("work-products.bin")).unwrap();
+        ArtifactPlan::inspect(&tree, &folder, tree.metadata().unwrap().dev()).unwrap().release(&folder).unwrap();
+        assert!(!index.exists(), "retained {}", index.display());
     }
 }
