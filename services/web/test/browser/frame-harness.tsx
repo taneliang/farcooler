@@ -28,6 +28,16 @@ const words: ShellWords = {
   runner: 'Runner',
   lost: n => `${n} lost terminals`,
   count: n => `${n} waiting`,
+  thread: {
+    thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop',
+    older: 'Earlier messages', reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings',
+    notSent: 'Not sent. The words are still in the box.', noOrchestrator: "The orchestrator starts with this workspace's first ticket.",
+    firstRun: {
+      intro: "I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.",
+      prompt: 'Ask me anything, or start with one of these.',
+      asks: ['Plan this week from the open tickets', 'Write a ticket from an idea', 'What landed on main this week?'],
+    },
+  },
   needs: {
     title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
     reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)',
@@ -102,7 +112,7 @@ const thread: Entity<'row'>[] = [
 /// ov-1751's Needs you, as the core projects it (glacier_shell::needs): a
 /// decision, an ask, a review, a workflow draft, and the runner's own item.
 const need = (id: string, rank: number, ago: number, extra: Partial<Entity<'need'>> & Pick<Entity<'need'>, 'key' | 'title' | 'about' | 'body'>): Entity<'need'> =>
-  ({ id, v: 1, text: extra.body, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank, since: now - ago * min, counted: true, glyph: 'ask', answers: [], ...extra })
+  ({ id, v: 1, text: extra.body, ...(extra.answers ? { who: `${extra.key}'s agent asks` } : {}), runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank, since: now - ago * min, counted: true, glyph: 'ask', answers: [], ...extra })
 const decide = (task: string, body: string) => ({ how: 'decide' as const, task, body })
 const needs: Entity<'need'>[] = [
   need('decision:ov-1747', 0, 6, {
@@ -210,9 +220,10 @@ const mounted = mountGlacierShell(host, runner, {
   runner: { label: 'studio', detail: 'Runner studio, connected directly' },
   firstRun: query.has('first'),
   page: (route, phone) => <Page route={route} phone={phone} />,
-  pane: () => (
+  pane: (_mode, at) => (
     <>
-      <div className="g-body"><Thread terminal="t-orch" label="Orchestrator" /></div>
+      {/* As the app wires the pane: while Needs you shows, its questions are one line each. */}
+      <div className="g-body"><Thread terminal="t-orch" label="Orchestrator" words={words.thread} openOnNeeds={() => at.route.screen === 'needs'} /></div>
       <form className="g-composer" onSubmit={event => event.preventDefault()}>
         <textarea data-composer rows={2} placeholder="Message the orchestrator" aria-label="Message the orchestrator" />
       </form>

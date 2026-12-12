@@ -25,10 +25,10 @@ harnessShell({
   startWork: 'Start Work',
   runners: [{ id: 'studio', label: 'studio' }, { id: 'mini', label: 'mini' }],
   lost: Number(params.get('lost') ?? 0),
-}, 0, [
+}, Number(params.get('asks') ?? 0), [
   { id: 'seat', terminal: 'seat', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true },
   { id: 't1', terminal: 't1', label: 'Shell · main', glyph: 'run', rank: 1000, shell: true },
-])
+], params.has('asks'))
 if (params.get('orchestrator') === 'none') shell.set({ orchestrator: false })
 if (params.get('terminals') === 'none') shell.set({ hasTerminals: false })
 shell.command('nav', 'board', { label: 'Board', disabled: false })

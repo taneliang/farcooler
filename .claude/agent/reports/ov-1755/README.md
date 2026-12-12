@@ -124,3 +124,41 @@ The wasm and `dist/` (`--channel canary`) were built, then these ran in the fore
 | idle-check.mjs | within budget: 760 bytes a minute, about 1,860 with SSH (budget 2,048) |
 
 Also: `npx vitest run` (569/569), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, token-lint, glacier-lint, size-gate, `cargo test -p farcooler-client --lib glacier_shell` (10/10) and `cargo clippy -p farcooler-client --all-targets -D warnings`. The screenshots were drawn again and are pixel for pixel the ones in `screens/`.
+
+## Onto the orchestrator pane (Dec 12)
+
+The branch was rebased onto `origin/main` (c78bd23c3), which holds `FARCOOLER_BASE` (2c1ae6eb2) and the orchestrator pane (ov-1743, ov-1781). 15 files conflicted, and landing would have refused them. It is a rebase, not a merge, because the landing's replay skips merge commits.
+
+- **One question, drawn twice.** ov-1743 gave a need `options` and `via` for the pane's card, and this ticket gave it `answers`, each with its `press`. The pane now draws the answers that send something, so `options` and `via` are gone, and both places write the same press to the runner the item came from.
+- **Which button is filled.** The pane fills only a primary that the runner or a draft names (`marked`), as ov-1781 decided. Needs you always recommends one.
+- **A draft's card says Approve and Decline** in the pane too.
+- **An answer clears both at once**, the agent's live line in the pane included (`calmLine`). ov-1781's read of Needs you right after an answer stays. The item is gone before that read, so nothing waits for it, and a list that still holds the item puts it back.
+- **While Needs you shows, every question in the pane is one line.** shell-check now holds the app's own wiring to that. The screenshots' harness had not wired it.
+- **A refused answer on Needs you says why** in ov-1781's sentences.
+
+The wasm and `dist/` (`--channel canary`) were built at bc3e9ac61. Later commits change only tests. Each ran in the foreground, at a load average of 4 to 22 on 12 cores:
+
+| Check | Result |
+|---|---|
+| board-check.mjs | pass |
+| chat-check.mjs, chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass |
+| csp-check.mjs --join (join-walk.mjs) | pass |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass |
+| local-workday.mjs | pass |
+| engine-check.mjs | pass |
+| passkey-keep-check.mjs, pins-check.mjs | pass |
+| plan-render-check.mjs, real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs | pass |
+| rtc-walk.mjs (chromium, webkit, firefox) | pass |
+| shell-check.mjs | pass, with its new case |
+| sleep-check.mjs --engines chromium --split | pass; its two new-network cases are skipped without --turnsrv, as in CI |
+| split-check.mjs, ticket-check.mjs, work-check.mjs | pass |
+| needs-check.mjs, pane-check.mjs | pass, after the harnesses took the shared shape |
+| frame-check.mjs, gallery-check.mjs, connect-capture.mjs | pass |
+| budget-check.mjs (ov-1754's gate) | within budget |
+| idle-check.mjs | within budget, after its stand-in for the core gave a need its `answers`: 760 bytes a minute, about 1,860 with SSH (budget 2,048) |
+
+Also: `npx vitest run` (591/591), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, web-gate-inputs, `cargo test -p farcooler-client --lib` (479 passed with `farcoolerd` built), `cargo test --manifest-path crates/web/Cargo.toml` and `cargo clippy -p farcooler-client --all-targets -D warnings`.
+
+The 1280 px screenshots were drawn again: the pane beside Needs you is now the real thread.

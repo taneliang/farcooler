@@ -261,6 +261,21 @@ await test('on Needs you the old page is held unshown, and Needs you has the pag
   assert.ok(needs.height > 300, `Needs you is ${JSON.stringify(needs)}`)
 })
 
+// The app's own wiring of the pane to the page beside it (glacier-host.tsx, ov-1755): pane-check's harness wires its own.
+await test('a question is the pane\'s card beside the Board, and one line while Needs you lists it', async page => {
+  const card = '.g-shell [data-region="pane"] .g-question'
+  const line = '.g-shell [data-region="pane"] .g-question-line'
+  await page.waitForSelector(card)
+  assert.equal(await page.locator(line).count(), 0)
+  await page.locator('.g-shell [data-region="sidebar"]').getByText('Needs you').click()
+  await page.waitForSelector(line)
+  assert.equal(await page.locator(card).count(), 0)
+  assert.equal(await page.locator('.g-needs .g-need').count(), 1)
+  // Answered on Needs you: both clear.
+  await page.locator('.g-needs').getByRole('button', { name: 'Yes' }).click()
+  await page.waitForFunction(() => !document.querySelector('.g-question-line, .g-question, .g-needs .g-need'))
+}, { query: '?asks=1' })
+
 await test('a page the frame has no screen for (a terminal) shows on a phone, and Home still reaches the orchestrator', async page => {
   assert.equal(await page.locator('.g-page').isVisible(), true, 'the old page is hidden behind the orchestrator')
   assert.equal(await page.locator('.g-pane').count(), 0)
