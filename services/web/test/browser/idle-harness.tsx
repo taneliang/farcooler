@@ -42,7 +42,8 @@ function linkOf(runner: WebRunner, repository: string): PushLink {
       log.reads.push(topic.kind)
       if (topic.kind === 'needs') {
         const list = JSON.parse(await runner.needsYou())
-        return { changes: { need: { put: list.items.map((item: any) => ({ id: item.id, v: version(item), kind: item.kind, text: item.question ?? '', since: 0 })) } } }
+        return { changes: { need: { put: list.items.map((item: any) => ({ id: item.id, v: version(item), text: item.question ?? '', since: 0,
+          runner: '', group: 'yours', groupTitle: '', groupOrder: 0, rank: 0, key: '', title: '', about: '', body: '', counted: true, glyph: 'ask' as const, answers: [] })) } } }
       }
       if (topic.kind === 'board') {
         const view = JSON.parse(await runner.board(topic.workspace, repository))
