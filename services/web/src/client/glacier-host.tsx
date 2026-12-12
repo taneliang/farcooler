@@ -161,6 +161,9 @@ function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words:
   // An old card (a Needs You item's Details, a plan ticket) carries that item's own answers, the first of them the
   // window's one primary (ov-1510), so no question in the pane takes it while one is open.
   const oldCard = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work' && store.read().page === 'ticket')
+  // Reconnect and Recover are the filled action while they show (shell.tsx), ahead of any question.
+  const recovering = useSyncExternalStore(store.subscribe, () => store.read().linkLost || (store.read().page === 'terminals' && store.read().terminalLost))
+  const onPrimary = useCallback((held: boolean) => store.set({ paneAsks: held }), [store])
   const { route, open } = at
   // A question is open on Needs you while that page shows it: the whole list, or the ticket it names.
   const openOnNeeds = useCallback((need: Entity<'need'>) =>
@@ -173,7 +176,7 @@ function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words:
   }, [route, open, store])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   if (split) return <LegacyPane store={store} />
-  return <Orchestrator words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard} onOpenNeeds={onOpenNeeds}
+  return <Orchestrator words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
     onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} />
 }
 

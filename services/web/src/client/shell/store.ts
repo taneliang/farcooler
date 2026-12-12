@@ -59,6 +59,8 @@ export interface ShellState {
   /// Reconnect beside a lost connection (every view).
   terminalLost: boolean
   linkLost: boolean
+  /// The pane draws a question whose first answer is the window's primary, so Start Work isn't filled (ov-1751).
+  paneAsks: boolean
   /// How many of the workspace's terminals were lost: the frame offers them on one line (ov-1778).
   lost: number
   /// Where each view lives, for links that open in a new tab.
@@ -101,6 +103,7 @@ export const INITIAL: ShellState = {
   startWork: null,
   terminalLost: false,
   linkLost: false,
+  paneAsks: false,
   lost: 0,
   hrefs: {},
 }

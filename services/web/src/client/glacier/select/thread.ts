@@ -78,15 +78,15 @@ export function questionLines(state: State): ThreadLine[] {
 }
 
 /// The question whose first answer is the window's one primary (ov-1510): the
-/// oldest drawn as a card, not shrunk to its line because `shrunk` (open on
+/// newest drawn as a card (ov-1751), not shrunk to its line because `shrunk` (open on
 /// Needs you) says so. The other cards' answers are all secondary.
 export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean) => (state: State): string | null => {
-  let first: Entity<'need'> | null = null
+  let newest: Entity<'need'> | null = null
   for (const need of state.server.need.byId.values()) {
     if (!need.options?.length || shrunk(need)) continue
-    if (!first || need.since < first.since || (need.since === first.since && need.id < first.id)) first = need
+    if (!newest || need.since > newest.since || (need.since === newest.since && need.id > newest.id)) newest = need
   }
-  return first?.id ?? null
+  return newest?.id ?? null
 }
 
 /// The thread's view for the orchestrator at `thread` (null before there is

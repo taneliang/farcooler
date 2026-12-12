@@ -31,9 +31,9 @@ describe('threadView', () => {
     ] },
   })
 
-  it('gives the window one primary: the oldest question drawn as a card', () => {
-    expect(primaryQuestion(() => false)(base)).toBe('q1')
-    expect(primaryQuestion(need => need.id === 'q1')(base)).toBe('q2')
+  it('gives the window one primary: the newest question drawn as a card', () => {
+    expect(primaryQuestion(() => false)(base)).toBe('q2')
+    expect(primaryQuestion(need => need.id === 'q2')(base)).toBe('q1')
     expect(primaryQuestion(() => true)(base)).toBe(null)
   })
 

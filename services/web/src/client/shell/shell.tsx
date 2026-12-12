@@ -87,7 +87,7 @@ function PageHead({ state, store }: { state: ShellState; store: ShellStore }) {
   const offered = state.startWork && (state.page === 'terminals' || state.page === 'board')
   const recovering = state.linkLost || (state.page === 'terminals' && state.terminalLost)
   const action = offered
-    ? <Button id="show-start-work" className="control" variant={recovering ? 'secondary' : 'primary'}
+    ? <Button id="show-start-work" className="control" variant={recovering || state.paneAsks ? 'secondary' : 'primary'}
       aria-haspopup="dialog" onClick={() => store.handlers.startWork()}>{state.startWork}</Button>
     : null
   const head = (page: ShellPage): ReactNode => <header className="page-head" data-page={page}>
