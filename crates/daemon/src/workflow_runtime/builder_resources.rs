@@ -54,14 +54,10 @@ pub(super) fn low_disk_reserving(free: u64, floor: DiskFloor, reserved: u64) -> 
 
 impl Exec {
     /// The free bytes on the fuller of the engine's volume and the build's worktree, when they're
-    /// under what a new build needs; `None` when there's room.
-    pub(super) fn build_short_of_space(&self, tree: &Path) -> Result<Option<u64>> {
-        self.short_of_space(tree, self.disk_floor().min_free())
-    }
-
-    /// The same, for a build that needs `need` free to start. What the running builds may still grow, each from its
-    /// measured size up to its target_cap_gb, is set aside first (ov-1776): four builds started together at 95 GB
-    /// free on Dec 9 then took the disk under the floor.
+    /// under the `need` of work that isn't a build step (the dependency seed); `None` when there's room. What the
+    /// running builds may still grow, each from its measured size up to its target_cap_gb, is set aside first
+    /// (ov-1776): four builds started together at 95 GB free on Dec 9 then took the disk under the floor. A build
+    /// step is admitted by `reserve_build`, which sets its own cap aside as it checks.
     pub(super) fn short_of_space(&self, tree: &Path, need: u64) -> Result<Option<u64>> {
         let free = self.available_bytes(tree)?;
         Ok((free < need.saturating_add(self.reserved_for_builds())).then_some(free))
@@ -72,7 +68,7 @@ impl Exec {
         low_disk_reserving(free, self.disk_floor(), self.reserved_for_builds())
     }
 
-    fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
+    pub(super) fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
         #[cfg(test)]
         if let Some(bytes) = self.build_free_bytes { return Ok(bytes); }
         #[cfg(debug_assertions)]

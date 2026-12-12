@@ -44,6 +44,7 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
     let mut step: Vec<usize> = vec![0; 4];
     let mut child: Vec<Option<Child>> = (0..4).map(|_| None).collect();
     let mut admitted = [false; 4];
+    let mut reserved: Vec<Option<Reservation>> = (0..4).map(|_| None).collect();
     let mut idle_since: Vec<Option<Instant>> = vec![None; 4];
     let (mut lowest, mut stops, mut clears, mut trims, mut waits) = (start, 0, 0, 0, 0);
     let mut biggest = 0u64;
@@ -53,9 +54,8 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
         for n in 0..4 {
             if !admitted[n] {
                 let now = free(&base);
-                if now < floor.min_free().saturating_add(live.reserved(&base)) { waits += 1; continue; }
-                admitted[n] = true;
-                live.set(&dirs[n], 0, cap);
+                let Some(place) = live.reserve(&base, &dirs[n], cap, now, floor.min_free()) else { waits += 1; continue };
+                (admitted[n], reserved[n]) = (true, Some(place));
                 println!("{:>5.0}s build {n} admitted at {} GiB free, {} GiB set aside", began.elapsed().as_secs_f64(),
                     gib(now), gib(live.reserved(&base) - cap));
             }
@@ -71,13 +71,13 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
         for n in 0..4 {
             if !admitted[n] || step[n] >= COMMANDS.len() { continue; }
             match look(&dirs[n], cap) {
-                Some(Look::Fine(size)) => live.set(&dirs[n], size, cap),
-                Some(Look::Trimmed(from, to)) => { trims += 1; biggest = biggest.max(from); live.set(&dirs[n], to, cap); }
+                Some(Look::Fine(size) | Look::InUse(size, _)) => live.measured(&dirs[n], size),
+                Some(Look::Trimmed(from, to)) => { trims += 1; biggest = biggest.max(from); live.measured(&dirs[n], to); }
                 Some(Look::Cleared(from, to)) => {
-                    clears += 1; biggest = biggest.max(from); live.set(&dirs[n], to, cap);
+                    clears += 1; biggest = biggest.max(from); live.measured(&dirs[n], to);
                     println!("{:>5.0}s build {n} cleared between commands: {} -> {} GiB", began.elapsed().as_secs_f64(), gib(from), gib(to));
                 }
-                Some(Look::Over(size) | Look::OverOutside(size, _)) => {
+                Some(Look::Over(size) | Look::OverOutside(size, _) | Look::OverInUse(size, _)) => {
                     stops += 1; biggest = biggest.max(size);
                     if let Some(mut running) = child[n].take() { let _ = running.kill(); let _ = running.wait(); }
                     println!("{:>5.0}s build {n} stopped over its cap at {} GiB", began.elapsed().as_secs_f64(), gib(size));
@@ -85,7 +85,7 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
                 }
                 None => {}
             }
-            if step[n] >= COMMANDS.len() { live.forget(&dirs[n]); }
+            if step[n] >= COMMANDS.len() { reserved[n] = None; }
         }
         let now = free(&base);
         lowest = lowest.min(now);

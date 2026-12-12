@@ -446,7 +446,7 @@ impl Exec {
         }
     }
     async fn run_coding(&self, binding: &Binding, owner: &str, mut command: CodingCommand,
-        cancel: tokio::sync::watch::Receiver<bool>) -> Result<()> {
+        reserved: Option<super::build_cap::Reservation>, cancel: tokio::sync::watch::Receiver<bool>) -> Result<()> {
         // Settle the pause before writing launch evidence or starting a landing gate.
         let landing_gate = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Run)) && self.state(&binding.workspace)?
             .is_some_and(|s| s.items.get(&binding.effect.item).is_some_and(|i| i.group_of.is_some()));
@@ -487,7 +487,7 @@ impl Exec {
                 while outer.changed().await.is_ok() { if *outer.borrow() { let _ = forward.send(true); return; } }
             });
             let watch = command.environment.get(super::owned_directories::BUILD_ENV)
-                .map(|dir| self.watch_build_cap(binding, Path::new(dir), stop));
+                .map(|dir| self.watch_build_cap(binding, Path::new(dir), reserved, stop));
             ((watch, forwarding), stopped)
         };
         // A named tree is one people edit in: what a Run gate changes there is noted as it runs, so a crash that
@@ -764,9 +764,14 @@ impl Exec {
                     Err(error) => return Err(error),
                 };
                 // Nothing has launched: the build waits on the ticket, and the runner offers it again (ov-1516).
-                if matches!(kind, StageKind::Build) && let Some(free) = self.build_short_of_space(&tree)? {
-                    return Ok(Outcome::ResourceHold(self.low_disk(free)));
-                }
+                // Its target_cap_gb is set aside as the space is checked, so builds dispatched together see each other
+                // (ov-1776). Any return before the step runs gives it back.
+                let reserved = if matches!(kind, StageKind::Build) {
+                    match self.reserve_build(&self.step_build_dir(binding)?, &tree)? {
+                        Ok(reserved) => Some(reserved),
+                        Err(free) => return Ok(Outcome::ResourceHold(self.low_disk(free))),
+                    }
+                } else { None };
                 // Nor while this user is near its process limit, where tmux and git would fail to start (ov-1501). A
                 // landing check is its group's gate; other steps can't be held, so they start as before.
                 let holdable = matches!(kind, StageKind::Build | StageKind::Check)
@@ -780,10 +785,10 @@ impl Exec {
                     // No cleanup while the reviewer reads: both see the same candidate. Both futures are
                     // drained even on failure, so neither writer survives the stage's result.
                     let (review, gate) = tokio::join!(
-                        self.run_coding(binding, &binding.effect.id, command, cancel.clone()),
-                        self.run_coding(&check, &binding.effect.id, check_command, cancel));
+                        self.run_coding(binding, &binding.effect.id, command, reserved, cancel.clone()),
+                        self.run_coding(&check, &binding.effect.id, check_command, None, cancel));
                     review?; gate?;
-                } else if let Err(error) = self.run_coding(binding, &binding.effect.id, command, cancel).await {
+                } else if let Err(error) = self.run_coding(binding, &binding.effect.id, command, reserved, cancel).await {
                     // run_coding exposes I/O as retryable only before launch or after quiescence.
                     if matches!(kind, StageKind::Run) && matches!(&error, Error::Io(_)) {
                         return Ok(Outcome::SafeFailure);

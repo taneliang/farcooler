@@ -7,14 +7,18 @@
 //!
 //! - Past `TRIM_AT` of the cap, it removes the finished incremental sessions in it. A compiler that is running works
 //!   in its own `-working` session, so the build carries on.
-//! - Over the cap with no cargo holding the folder's `.cargo-lock`, it clears the target, holding those locks so no cargo
-//!   starts meanwhile. The build carries on, and its next cargo command builds from scratch.
-//! - Over the cap while cargo builds in it, it stops the step, which fails saying why.
+//! - Over the cap with nothing using the target, it clears the target, holding every `.cargo-lock` so no cargo starts
+//!   meanwhile. The build carries on, and its next cargo command builds from scratch.
+//! - A free lock doesn't say the target is unused: cargo lets go of it before it runs test binaries. So while a cargo
+//!   building into the folder, or a process running from the target, is there, nothing is cleared. The runner looks
+//!   again, and stops the step once the folder passes `WAIT_TO` of the cap.
+//! - Over the cap while cargo builds in it (a lock is held), it stops the step, which fails saying why.
 //! - Over the cap with more than the cap outside the target, which clearing it can't bring back under, or still over
 //!   once it is cleared, it stops the step too, without clearing the target when that alone can't help.
 //!
 //! Each of these is said on the ticket. And a new build starts only if the space the running builds may still take,
-//! each from its measured size up to its cap, leaves the floor free (`reserved`).
+//! each from its measured size up to its cap, leaves the floor free. It is checked and set aside in one step
+//! (`reserve_build`), since builds dispatched together each run on their own task.
 use super::{Binding, Exec, digest, durable};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,35 +33,54 @@ const LOOK: Duration = Duration::from_secs(30);
 const LOOK: Duration = Duration::from_millis(50);
 /// The share of the cap past which finished incremental sessions are removed, before the cap is reached.
 const TRIM_AT: (u64, u64) = (4, 5);
-/// How seldom a trim or a clear that let the build carry on is told on the ticket again.
+/// The share of the cap up to which the runner waits for what is using the target before it can clear it.
+const WAIT_TO: (u64, u64) = (5, 4);
+/// How seldom a trim, a clear or a wait that let the build carry on is told on the ticket again.
 const TRIM_NOTE_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// Each running build folder's last measured size and its cap, shared by every copy of the engine.
 #[derive(Clone, Default)]
 pub(super) struct LiveBuilds(Arc<Mutex<BTreeMap<PathBuf, (u64, u64)>>>);
 
-impl LiveBuilds {
-    fn set(&self, dir: &Path, size: u64, cap: u64) {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(dir.to_path_buf(), (size, cap));
-    }
-    fn forget(&self, dir: &Path) {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(dir);
-    }
-    /// What the running build folders under `base` may still grow: each one's cap less its measured size.
-    pub(super) fn reserved(&self, base: &Path) -> u64 {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter()
-            .filter(|(dir, _)| dir.starts_with(base))
-            .fold(0u64, |sum, (_, &(size, cap))| sum.saturating_add(cap.saturating_sub(size)))
-    }
+type Sizes = BTreeMap<PathBuf, (u64, u64)>;
+
+fn grown(sizes: &Sizes, base: &Path) -> u64 {
+    sizes.iter().filter(|(dir, _)| dir.starts_with(base))
+        .fold(0u64, |sum, (_, &(size, cap))| sum.saturating_add(cap.saturating_sub(size)))
 }
 
-/// A build folder watched while its step runs. Dropped, the watch ends and the folder no longer counts as running.
-pub(super) struct Watch { task: tokio::task::JoinHandle<()>, live: LiveBuilds, dir: PathBuf }
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.task.abort();
-        self.live.forget(&self.dir);
+impl LiveBuilds {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Sizes> { self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
+    fn insert(&self, sizes: &mut Sizes, dir: &Path, cap: u64) -> Reservation {
+        sizes.insert(dir.to_path_buf(), (0, cap));
+        Reservation { live: self.clone(), dir: dir.to_path_buf() }
     }
+    /// Count `dir` as running, at nothing yet grown, whatever is free: for a step that can't be held.
+    fn hold(&self, dir: &Path, cap: u64) -> Reservation { self.insert(&mut self.lock(), dir, cap) }
+    /// Count `dir` as running if `free` covers `need` besides what the folders under `base` may still grow. Both
+    /// under one lock, so builds dispatched together each see those admitted before them.
+    fn reserve(&self, base: &Path, dir: &Path, cap: u64, free: u64, need: u64) -> Option<Reservation> {
+        let mut sizes = self.lock();
+        (free >= need.saturating_add(grown(&sizes, base))).then(|| self.insert(&mut sizes, dir, cap))
+    }
+    /// A running folder's measured size. One no longer counted is not added back by a look that outlived it.
+    fn measured(&self, dir: &Path, size: u64) {
+        if let Some(entry) = self.lock().get_mut(dir) { entry.0 = size; }
+    }
+    /// What the running build folders under `base` may still grow: each one's cap less its measured size.
+    pub(super) fn reserved(&self, base: &Path) -> u64 { grown(&self.lock(), base) }
+}
+
+/// A build folder's place among the running ones. Dropped, the folder no longer counts as running.
+pub(super) struct Reservation { live: LiveBuilds, dir: PathBuf }
+impl Drop for Reservation {
+    fn drop(&mut self) { self.live.lock().remove(&self.dir); }
+}
+
+/// A build folder watched while its step runs. Dropped, the watch ends and the folder's reservation goes with it.
+pub(super) struct Watch { task: tokio::task::JoinHandle<()>, _reserved: Reservation }
+impl Drop for Watch {
+    fn drop(&mut self) { self.task.abort(); }
 }
 
 fn gb(bytes: u64) -> String {
@@ -80,6 +103,15 @@ pub(super) fn stopped_outside_reason(size: u64, outside: u64, cap: u64) -> Strin
         of it is outside its target, which the runner does not remove, so it stopped the step. Remove what you no longer \
         need from $FARCOOLER_BUILD_DIR, or raise target_cap_gb in the workflow's machine section. The work stays in the \
         worktree for the step's next attempt, a retry or a send-back.", gb(size), gb(cap), gb(outside))
+}
+
+/// Why a step was stopped: its build folder stayed over the cap while something used its target, which couldn't be
+/// cleared from under it.
+pub(super) fn stopped_in_use_reason(size: u64, cap: u64, user: &str) -> String {
+    format!("The build folder ($FARCOOLER_BUILD_DIR) reached {} GB, over this machine's {} GB target_cap_gb, while {user} \
+        was using its target, so the runner couldn't clear it and stopped the step. Build or test fewer packages at once \
+        (cargo -p), or raise target_cap_gb in the workflow's machine section. The work stays in the worktree for the \
+        step's next attempt, a retry or a send-back.", gb(size), gb(cap))
 }
 
 /// What a step's build folder holds, in allocated bytes; `None` when it can't be read.
@@ -117,33 +149,46 @@ fn trim_incremental(target: &Path) {
     }
 }
 
-/// Every profile's `.cargo-lock` in `target`.
+/// Every profile's cargo locks in `target`: `.cargo-lock`, and the `.cargo-build-lock` and `.cargo-artifact-lock`
+/// newer cargo keeps beside it.
 fn cargo_locks(target: &Path) -> Vec<PathBuf> {
+    let in_profile = |profile: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(profile).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            name.starts_with(".cargo-") && name.ends_with("lock") && p.is_file()
+        }).collect()
+    };
     let mut locks = Vec::new();
     let Ok(children) = std::fs::read_dir(target) else { return locks };
     for child in children.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !p.is_symlink()) {
-        if child.join(".cargo-lock").is_file() { locks.push(child.join(".cargo-lock")); continue; }
+        let found = in_profile(&child);
+        if !found.is_empty() { locks.extend(found); continue; }
         if let Ok(grandchildren) = std::fs::read_dir(&child) {
-            locks.extend(grandchildren.flatten().map(|e| e.path().join(".cargo-lock")).filter(|p| p.is_file()));
+            locks.extend(grandchildren.flatten().flat_map(|e| in_profile(&e.path())));
         }
     }
     locks
 }
 
-/// Clear `target` if no cargo is building in it: every profile's lock is taken, and held while everything but the
-/// locks is removed, so no cargo starts in a half-cleared folder. False, with nothing removed, when cargo holds one.
-fn clear_if_idle(target: &Path) -> bool {
+/// What an attempt to clear a target did. Only `Done` removed anything.
+enum Clear { Done, CargoBuilding, InUse(String) }
+
+/// Clear `dir`'s target if nothing is using it: every profile's lock is taken, and held while the processes are looked
+/// at and while everything but the locks is removed, so no cargo starts in a half-cleared folder.
+fn clear_if_idle(dir: &Path) -> Clear {
     use rustix::fs::{FlockOperation, flock};
+    let target = &dir.join("target");
     let locks = cargo_locks(target);
     let mut held = Vec::new();
     for lock in &locks {
         let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(lock) else { continue };
-        if flock(&file, FlockOperation::NonBlockingLockExclusive).is_err() { return false; }
+        if flock(&file, FlockOperation::NonBlockingLockExclusive).is_err() { return Clear::CargoBuilding; }
         held.push(file);
     }
+    if let Some(user) = crate::proc_table::build_output_user(dir) { return Clear::InUse(user); }
     clear_keeping(target, &locks);
     drop(held);
-    true
+    Clear::Done
 }
 
 fn clear_keeping(dir: &Path, keep: &[PathBuf]) {
@@ -164,8 +209,12 @@ pub(super) enum Look {
     Fine(u64),
     /// Finished incremental sessions were removed, from the first size to the second, and the build carries on.
     Trimmed(u64, u64),
-    /// Still over the cap with cargo idle: the target was cleared, from the first size to the second.
+    /// Still over the cap with nothing using the target: it was cleared, from the first size to the second.
     Cleared(u64, u64),
+    /// Over the cap, at most `WAIT_TO` of it, while the named process uses the target: nothing is cleared yet.
+    InUse(u64, String),
+    /// Past that while the named process uses the target: the step is to stop.
+    OverInUse(u64, String),
     /// Over the cap while cargo builds: the step is to stop.
     Over(u64),
     /// Over the cap at the first size with the second outside the target, so clearing it can't help, or still over the
@@ -184,7 +233,13 @@ pub(super) fn look(dir: &Path, cap: u64) -> Option<Look> {
     // Clearing the target can't bring back what is outside it: stop, and leave the target the build still needs.
     let outside = |total: u64| total.saturating_sub(measure(&target).unwrap_or(0));
     if outside(trimmed) > cap { return Some(Look::OverOutside(trimmed, outside(trimmed))); }
-    if !clear_if_idle(&target) { return Some(Look::Over(trimmed)); }
+    match clear_if_idle(dir) {
+        Clear::Done => {}
+        Clear::CargoBuilding => return Some(Look::Over(trimmed)),
+        Clear::InUse(user) if trimmed.saturating_mul(WAIT_TO.1) <= cap.saturating_mul(WAIT_TO.0) =>
+            return Some(Look::InUse(trimmed, user)),
+        Clear::InUse(user) => return Some(Look::OverInUse(trimmed, user)),
+    }
     let cleared = measure(dir)?;
     if cleared > cap { return Some(Look::OverOutside(cleared, outside(cleared))); }
     Some(Look::Cleared(size, cleared))
@@ -213,21 +268,30 @@ impl Exec {
         std::fs::read_to_string(self.build_cap_path(binding)).ok().filter(|reason| !reason.is_empty())
     }
 
+    /// Admit a build whose folder is `dir`: set its cap aside if the free space covers what a new build needs besides
+    /// what the running ones may still grow, or else say how much is free.
+    pub(super) fn reserve_build(&self, dir: &Path, tree: &Path) -> super::Result<std::result::Result<Reservation, u64>> {
+        let free = self.available_bytes(tree)?;
+        let base = self.build_base()?;
+        Ok(self.live_builds.reserve(&base, dir, self.target_cap_bytes(), free, self.disk_floor().min_free()).ok_or(free))
+    }
+
     /// Watch `dir`, a step's build folder, while the step runs: hold it to the cap, say what was done on the ticket,
-    /// and send `stop` once the step must end. It counts as running for `reserved_for_builds` until the watch is dropped.
-    pub(super) fn watch_build_cap(&self, binding: &Binding, dir: &Path, stop: tokio::sync::watch::Sender<bool>) -> Watch {
+    /// and send `stop` once the step must end. It counts as running for `reserved_for_builds` until the watch is dropped:
+    /// by the reservation it was admitted with, or one made now for a step that wasn't held for space.
+    pub(super) fn watch_build_cap(&self, binding: &Binding, dir: &Path, reserved: Option<Reservation>,
+        stop: tokio::sync::watch::Sender<bool>) -> Watch {
         let cap = self.target_cap_bytes();
         let (exec, binding, dir_owned) = (self.clone(), binding.clone(), dir.to_path_buf());
-        let live = self.live_builds.clone();
-        // Counted from the start, at nothing yet grown, so builds launched together each reserve their whole cap.
-        live.set(dir, 0, cap);
+        let reserved = reserved.unwrap_or_else(|| self.live_builds.hold(dir, cap));
         let task = tokio::spawn(async move {
-            let (mut told, mut cleared_told): (Option<Instant>, Option<Instant>) = (None, None);
+            let (mut told, mut cleared_told, mut waiting_told): (Option<Instant>, Option<Instant>, Option<Instant>) =
+                (None, None, None);
             loop {
                 let path = dir_owned.clone();
                 let looked = tokio::task::spawn_blocking(move || look(&path, cap)).await.ok().flatten();
                 let say = |kind, line: String| exec.note_build_cap(&binding, kind, &line);
-                // A trim or a clear that let the build carry on is told at most every TRIM_NOTE_EVERY.
+                // A trim, a clear or a wait that let the build carry on is told at most every TRIM_NOTE_EVERY.
                 let due = |at: &mut Option<Instant>| {
                     let due = at.is_none_or(|at| at.elapsed() >= TRIM_NOTE_EVERY);
                     if due { *at = Some(Instant::now()); }
@@ -248,15 +312,24 @@ impl Exec {
                     Some(Look::Cleared(from, to)) => {
                         if due(&mut cleared_told) {
                             say(Progress, format!("The build folder reached {} GB, over this machine's {} GB target_cap_gb, \
-                                with no cargo running in it: the runner cleared its target ({} GB now). The build carries \
+                                with nothing using its target: the runner cleared it ({} GB now). The build carries \
                                 on; its next cargo command builds from scratch.", gb(from), gb(cap), gb(to)));
                         }
                         (to, None)
                     }
+                    Some(Look::InUse(size, user)) => {
+                        if due(&mut waiting_told) {
+                            say(Progress, format!("The build folder reached {} GB, over this machine's {} GB target_cap_gb, \
+                                while {user} uses its target: the runner waits to clear it, and stops the step if it passes \
+                                {} GB.", gb(size), gb(cap), gb(cap.saturating_mul(WAIT_TO.0) / WAIT_TO.1)));
+                        }
+                        (size, None)
+                    }
                     Some(Look::Over(size)) => (size, Some(stopped_reason(size, cap))),
+                    Some(Look::OverInUse(size, user)) => (size, Some(stopped_in_use_reason(size, cap, &user))),
                     Some(Look::OverOutside(size, outside)) => (size, Some(stopped_outside_reason(size, outside, cap))),
                 };
-                exec.live_builds.set(&dir_owned, size, cap);
+                exec.live_builds.measured(&dir_owned, size);
                 if let Some(reason) = reason {
                     if let Err(error) = durable(&exec.build_cap_path(&binding), reason.as_bytes()) {
                         tracing::warn!(%error, "could not record why the build was stopped");
@@ -268,7 +341,7 @@ impl Exec {
                 tokio::time::sleep(LOOK).await;
             }
         });
-        Watch { task, live, dir: dir.to_path_buf() }
+        Watch { task, _reserved: reserved }
     }
 
     fn note_build_cap(&self, binding: &Binding, kind: farcooler_store::models::NoteKind, line: &str) {

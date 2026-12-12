@@ -111,8 +111,10 @@ the engine sets `CARGO_TARGET_DIR` to `$FARCOOLER_BUILD_DIR/target`, so Rust
 builds stay off the 16 GB RAM-backed `/tmp` and leave a landing gate its 4 GB
 there (ov-1768). The build disk floor counts that volume too. That folder is held to the
 workflow's `target_cap_gb` (ov-1776): near it the runner removes finished incremental
-caches; over it with no cargo running there it clears the target; over it while cargo
-builds it stops the step, which fails saying so. Each is noted on the ticket. A new build
+caches; over it with nothing using the target it clears the target; over it while cargo
+compiles it stops the step, which fails saying so. While a cargo of the step is running
+tests or a built program runs from the target, the runner waits to clear it, and stops
+the step at a quarter over the cap. Each is noted on the ticket. A new build
 starts only with the floor free besides what the running builds may still grow, each from
 its measured size up to its cap. Both folders are
 recorded by exact path when they are made. The engine deletes it once its step can
