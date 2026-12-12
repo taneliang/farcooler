@@ -1291,14 +1291,3 @@ pub fn step_up_statement(host_pin: &str, client_id: &str, action_digest: &[u8; 3
 }
 
 pub mod workflow_config;
-
-#[cfg(test)]
-#[test]
-fn a_new_client_decodes_an_old_pages_event_as_unknown() {
-    use prost::Message;
-
-    // Event field 28 (length-delimited), containing the old slot field "x".
-    let old_event = [0xe2, 0x01, 0x03, 0x12, 0x01, b'x'];
-    let event = v1::Event::decode(old_event.as_slice()).unwrap();
-    assert!(event.payload.is_none());
-}

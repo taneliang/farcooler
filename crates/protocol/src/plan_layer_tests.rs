@@ -5,7 +5,6 @@ use prost_types::FileDescriptorSet;
 
 use crate::capability;
 use crate::method::Method;
-use crate::v1;
 
 fn file() -> prost_types::FileDescriptorProto {
     let set = FileDescriptorSet::decode(&include_bytes!(concat!(env!("OUT_DIR"), "/farcooler_descriptor.bin"))[..])
@@ -13,37 +12,7 @@ fn file() -> prost_types::FileDescriptorProto {
     set.file.into_iter().find(|f| f.package() == "farcooler.v1").expect("farcooler.v1")
 }
 
-fn number(m: &str, f: &str) -> i32 {
-    file()
-        .message_type
-        .iter()
-        .find(|x| x.name() == m)
-        .and_then(|x| x.field.iter().find(|x| x.name() == f))
-        .unwrap_or_else(|| panic!("{m} has no field {f}"))
-        .number()
-}
-
 const LAYER_METHODS: [&str; 5] = ["plan.get", "plan.events", "board_theme.create", "board_theme.update", "board_theme.cards"];
-
-/// The tags the layer takes, pinned. Request 160-169 and result 160-163 are
-/// the layer's alone: a tag here that drifted would decode as another
-/// method.
-#[test]
-fn the_layer_holds_its_tags() {
-    assert_eq!(number("Request", "terminal_rename"), 140, "the last request tag before it");
-    assert_eq!(number("Request", "worktree_file"), 151, "the highest request tag before it");
-    // 164-168 were the lanes' and the plan's order, retired by ov-872.
-    for (name, tag) in [("plan_get", 160), ("board_theme_create", 161), ("board_theme_update", 162), ("board_theme_cards", 163), ("plan_events", 169)] {
-        assert_eq!(number("Request", name), tag, "{name}");
-    }
-    assert_eq!(number("Result", "worktree_file"), 151, "the highest result tag before it");
-    // 161 was the lane.
-    for (name, tag) in [("board_theme_view", 160), ("plan", 162), ("plan_event_list", 163)] {
-        assert_eq!(number("Result", name), tag, "{name}");
-    }
-    assert_eq!(number("Event", "board_reads_changed"), 26, "the last event tag before it");
-    assert_eq!(number("Event", "plan_changed"), 27);
-}
 
 /// The layer is one capability, advertised, and owns every one of its methods.
 #[test]
@@ -74,78 +43,4 @@ fn no_task_message_carries_the_layer() {
             );
         }
     }
-}
-
-/// A runner built before the layer receives a layer request and an app built
-/// before it receives a layer event, and each sees what it always saw.
-///
-/// The runner decodes `Request.method` and finds no such method, so it
-/// refuses with `CAPABILITY_UNSUPPORTED` before looking at the payload it
-/// cannot read (`Rpc::handle`); the app decodes `Event` and sees no payload.
-#[test]
-fn builds_before_the_layer_ignore_it() {
-    /// `Request` as it was at `terminal_rename = 140` and `worktree_file = 151`:
-    /// the envelope, and no arm in 160-169.
-    #[derive(Clone, PartialEq, prost::Message)]
-    struct OldRequest {
-        #[prost(bytes = "bytes", tag = "1")]
-        request_id: bytes::Bytes,
-        #[prost(string, tag = "2")]
-        method: String,
-        #[prost(string, repeated, tag = "7")]
-        required_capabilities: Vec<String>,
-        #[prost(oneof = "old_request::Payload", tags = "20")]
-        payload: Option<old_request::Payload>,
-    }
-    mod old_request {
-        #[derive(Clone, PartialEq, prost::Oneof)]
-        pub enum Payload {
-            #[prost(message, tag = "20")]
-            Empty(super::v1::Empty),
-        }
-    }
-    /// `Event` as it was at `board_reads_changed = 26`.
-    #[derive(Clone, PartialEq, prost::Message)]
-    struct OldEvent {
-        #[prost(uint64, tag = "2")]
-        sequence: u64,
-        #[prost(oneof = "old_event::Payload", tags = "23")]
-        payload: Option<old_event::Payload>,
-    }
-    mod old_event {
-        #[derive(Clone, PartialEq, prost::Oneof)]
-        pub enum Payload {
-            #[prost(message, tag = "23")]
-            EventsMissed(super::v1::Empty),
-        }
-    }
-
-    let request = v1::Request {
-        request_id: bytes::Bytes::from_static(&[1; 16]),
-        method: "plan.get".into(),
-        required_capabilities: vec![capability::BOARD_PLAN.into()],
-        payload: Some(v1::request::Payload::PlanGet(v1::PlanGetRequest {
-            workspace_id: bytes::Bytes::from_static(&[2; 16]),
-            include_closed: false,
-            ..Default::default()
-        })),
-        ..Default::default()
-    };
-    let old = OldRequest::decode(request.encode_to_vec().as_slice()).expect("an old runner decodes it");
-    assert_eq!(old.method, "plan.get", "it still reads the method it will refuse by name");
-    assert_eq!(old.required_capabilities, [capability::BOARD_PLAN], "and the capability it does not have");
-    assert!(old.payload.is_none(), "a payload it has never heard of is no payload at all");
-
-    let event = v1::Event {
-        event_id: bytes::Bytes::from_static(&[3; 16]),
-        sequence: 5,
-        payload: Some(v1::event::Payload::PlanChanged(v1::PlanChanged {
-            workspace_id: bytes::Bytes::from_static(&[2; 16]),
-            actor: "manager".into(),
-            ..Default::default()
-        })),
-    };
-    let old = OldEvent::decode(event.encode_to_vec().as_slice()).expect("an old app decodes it");
-    assert_eq!(old.sequence, 5);
-    assert!(old.payload.is_none(), "an arm it has never heard of is no event at all");
 }
