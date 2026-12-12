@@ -328,21 +328,29 @@ fn clone_tree(_: &Path, _: &Path) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "dependency seeds need file clones"))
 }
 
-/// Make `to` as `from`, with `file` making each regular file: folders keep their mode, links are made anew.
+/// Make `to` as `from`, with `file` making each regular file: folders keep their mode, links are made anew, and
+/// files and folders keep their modification times, as clonefile(2) does. Cargo rebuilds a crate whose
+/// dependency is newer than it, so files stamped in the order a walk makes them would rebuild much of a seed
+/// (ov-1817).
 #[cfg(any(test, target_os = "linux"))]
 fn walk_tree(from: &Path, to: &Path, file: &dyn Fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let metadata = from.symlink_metadata()?;
     let kind = metadata.file_type();
     if kind.is_symlink() { return std::os::unix::fs::symlink(std::fs::read_link(from)?, to); }
-    if kind.is_file() { return file(from, to); }
+    let keep_time = || std::fs::File::open(to)?.set_times(std::fs::FileTimes::new().set_modified(metadata.modified()?));
+    if kind.is_file() {
+        file(from, to)?;
+        return keep_time();
+    }
     if !kind.is_dir() { return Err(std::io::Error::other(format!("{} is not a file, folder or link", from.display()))); }
     std::fs::DirBuilder::new().mode(metadata.permissions().mode() & 0o7777).create(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         walk_tree(&entry.path(), &to.join(entry.file_name()), file)?;
     }
-    Ok(())
+    // Last: making what's inside moves the folder's time on.
+    keep_time()
 }
 
 #[cfg(test)]

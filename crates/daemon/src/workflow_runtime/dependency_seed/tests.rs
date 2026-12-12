@@ -206,16 +206,25 @@ async fn a_disk_that_cant_clone_gets_no_seed() {
 }
 
 #[test]
-fn a_seed_tree_keeps_its_folders_links_and_files() {
+fn a_seed_tree_keeps_its_folders_links_files_and_times() {
     let dir = tempfile::tempdir().unwrap();
     let from = dir.path().join("from");
     std::fs::create_dir_all(from.join("target/debug/deps")).unwrap();
     std::fs::write(from.join("target/debug/deps/unit.rlib"), "unit").unwrap();
     std::os::unix::fs::symlink("deps/unit.rlib", from.join("target/debug/link")).unwrap();
     std::fs::set_permissions(from.join("target/debug"), std::fs::Permissions::from_mode(0o750)).unwrap();
+    let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let timed = ["target/debug/deps/unit.rlib", "target/debug/deps", "target/debug"];
+    for path in timed {
+        std::fs::File::open(from.join(path)).unwrap().set_times(std::fs::FileTimes::new().set_modified(then)).unwrap();
+    }
     let to = dir.path().join("to");
     copy_tree(&from, &to).unwrap();
     assert_eq!(std::fs::read_to_string(to.join("target/debug/deps/unit.rlib")).unwrap(), "unit");
     assert_eq!(std::fs::read_link(to.join("target/debug/link")).unwrap(), Path::new("deps/unit.rlib"));
     assert_eq!(std::fs::metadata(to.join("target/debug")).unwrap().permissions().mode() & 0o777, 0o750);
+    // Cargo judges a cloned unit by these (ov-1817).
+    for path in timed {
+        assert_eq!(std::fs::metadata(to.join(path)).unwrap().modified().unwrap(), then, "{path}");
+    }
 }
