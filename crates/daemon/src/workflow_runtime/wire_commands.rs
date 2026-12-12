@@ -175,6 +175,7 @@ impl Exec {
         if let Some(warning) = self.seed_warning() {
             plan["dependency_seed_warning"] = warning.into();
         }
+        if let Some(holds) = self.holds_summary() { plan["agent_holds"] = serde_json::to_value(holds)?; }
         let mut seen = BTreeSet::new();
         let holds: Vec<_> = self.store.workflow_landing_tree_holds(workspace)?.into_iter()
             .filter_map(|(item, result)| {

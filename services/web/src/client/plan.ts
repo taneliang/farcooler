@@ -222,7 +222,7 @@ const PARTS: ReadonlyArray<readonly [flag: string, fields: readonly string[]]> =
   ['slots', ['agents', 'agents_spend']],
   // The engine's presentation, which the Plan view draws its pipeline and
   // landing groups from, with the engine-sourced notices beside it.
-  ['workflow', ['workflow', 'red_main_fix', 'build_disk', 'machine_limits', 'dependency_seed_warning', 'landing_tree_holds']],
+  ['workflow', ['workflow', 'red_main_fix', 'build_disk', 'machine_limits', 'dependency_seed_warning', 'landing_tree_holds', 'agent_holds']],
 ])
 const WITH_CARDS = Object.freeze(['lines', 'cards', 'board_counts', 'landed_not_closed', 'off_the_line'])
 

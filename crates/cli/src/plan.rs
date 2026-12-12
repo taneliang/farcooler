@@ -32,6 +32,8 @@
 //! `task list` plus a `task show` per card. `plan --json` is exactly
 //! the shared client Plan JSON, including the engine presentation the apps decode.
 //! Its `build_disk.warning` uses the runner's build admission threshold.
+//! Its `agent_holds` counts the processes that hold the runner's agents: `count`, `cpu_percent` (together, of one core,
+//! over the last minute), `orphans` (those whose run is over) and `zombies` (exited processes under them) (ov-1816).
 //! Its `machine_limits` lists each build limit, its value, and whether the workflow sets it (ov-1662).
 
 use std::collections::HashMap;
@@ -42,6 +44,7 @@ use farcooler_core::usage_words::{NOT_REPORTED, dollars, tokens};
 use farcooler_protocol::capability;
 use farcooler_protocol::v1::{self as pb, request, result};
 use farcooler_transport::ClientError;
+use serde::Deserialize as _;
 use serde_json::Value;
 
 use crate::tasks::{Board, DispatchLink, Refused, actor_for, board_for, board_in, find_task, refused};
@@ -340,6 +343,10 @@ async fn run_on<L: DispatchLink>(
                     if let Ok(LandingGroup { label, ci_wait: Some(wait), .. }) = serde::Deserialize::deserialize(group) {
                         text.push_str(&format!("\n{label} · {}\n", wait.text(now)));
                     }
+                }
+                if let Ok(holds) = farcooler_client::plan_view::input::AgentHolds::deserialize(&value["agent_holds"]) {
+                    let (count, rest) = holds.words();
+                    text.push_str(&format!("\n{count}{rest}\n"));
                 }
                 if let Some(holds) = value["landing_tree_holds"].as_array() {
                     for hold in holds {

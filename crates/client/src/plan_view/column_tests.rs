@@ -101,6 +101,21 @@ fn an_empty_plan_has_an_empty_column() {
 }
 
 #[test]
+fn ov_1816_the_facts_say_how_many_holds_there_are_and_what_they_cost() {
+    let say = |holds: Value| {
+        let c = column(json!({ "agent_holds": holds }), json!({}));
+        c.facts.iter().map(|f| (f.kind, f.text.clone(), f.attention)).collect::<Vec<_>>()
+    };
+    assert_eq!(say(json!({ "count": 3, "cpu_percent": 0.4, "orphans": 0, "zombies": 0 })),
+        [(FactKind::AgentHolds, "3 agent holds, 0.4% CPU, 0 orphaned, 0 zombies".into(), false)]);
+    assert_eq!(say(json!({ "count": 1, "cpu_percent": 104.0, "orphans": 1, "zombies": 1 })),
+        [(FactKind::AgentHolds, "1 agent hold, 104.0% CPU, 1 orphaned, 1 zombie".into(), true)], "an orphan is drawn in amber");
+    assert_eq!(say(json!({ "count": 2, "cpu_percent": null, "orphans": 0, "zombies": null })),
+        [(FactKind::AgentHolds, "2 agent holds, 0 orphaned".into(), false)], "what isn't measured isn't said");
+    assert!(say(json!({ "count": 0, "cpu_percent": 0.0, "orphans": 0, "zombies": 0 })).is_empty());
+}
+
+#[test]
 fn a_live_landing_with_no_ticket_aboard_is_not_the_next_landing() {
     let c = column(
         json!({

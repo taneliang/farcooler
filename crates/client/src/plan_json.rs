@@ -219,7 +219,7 @@ pub async fn with_workflow_state(
             if let Some(ticket) = raw.pointer("/state/red_main_fix").and_then(Value::as_str) {
                 value["red_main_fix"] = ticket.into();
             }
-            for field in ["build_disk", "machine_limits", "dependency_seed_warning", "landing_tree_holds"] {
+            for field in ["build_disk", "machine_limits", "dependency_seed_warning", "landing_tree_holds", "agent_holds"] {
                 if let Some(status) = raw.get(field) {
                     value[field] = status.clone();
                 }

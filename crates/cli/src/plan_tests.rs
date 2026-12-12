@@ -289,6 +289,7 @@ struct Runner {
     plan: Option<pb::Plan>,
     dependency_seed_warning: Option<&'static str>,
     landing_tree_holds: Option<Value>,
+    agent_holds: Option<Value>,
     workflow_state: Option<Value>,
     large_board: bool,
 }
@@ -314,6 +315,7 @@ fn runner() -> Runner {
         plan: None,
         dependency_seed_warning: None,
         landing_tree_holds: None,
+        agent_holds: None,
         workflow_state: None,
         large_board: false,
     }
@@ -360,6 +362,9 @@ impl DispatchLink for Runner {
                     }
                     if let Some(holds) = &self.landing_tree_holds {
                         workflow["landing_tree_holds"] = holds.clone();
+                    }
+                    if let Some(holds) = &self.agent_holds {
+                        workflow["agent_holds"] = holds.clone();
                     }
                     if let Some(state) = &self.workflow_state {
                         workflow["state"] = state.clone();
@@ -636,6 +641,19 @@ async fn the_plan_shows_landing_tree_holds_in_text_and_json() {
     let text = run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap();
     assert!(text.contains("/workflow/tree-wf1-1 (1.1 MB) — open files under folder: tmux (PID 42)"), "{text}");
     assert_eq!(say_json(&mut link, "").await["landing_tree_holds"], holds);
+}
+
+#[tokio::test]
+async fn ov_1816_the_plan_shows_agent_holds_in_text_and_json() {
+    let holds = serde_json::json!({ "count": 19, "cpu_percent": 402.5, "orphans": 17, "zombies": 1297 });
+    let mut link = Runner { agent_holds: Some(holds.clone()), ..runner() };
+    link.capabilities.push(capability::WORKFLOW_COMMANDS.into());
+    let text = run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap();
+    assert!(text.contains("19 agent holds, 402.5% CPU, 17 orphaned, 1297 zombies"), "{text}");
+    assert_eq!(say_json(&mut link, "").await["agent_holds"], holds);
+    // A runner that doesn't count them says nothing of them.
+    link.agent_holds = None;
+    assert!(!run_on(&mut link, &the_board(), None, "manager", false, NOW).await.unwrap().contains("agent hold"));
 }
 
 #[tokio::test]

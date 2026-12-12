@@ -40,6 +40,8 @@ pub enum FactKind {
     Stuck,
     NextLanding,
     Done,
+    /// The processes holding the engine's agents (ov-1816).
+    AgentHolds,
 }
 
 #[typeshare]
@@ -421,6 +423,10 @@ fn facts(r: &Reader, pipeline: &[Group]) -> Vec<Fact> {
         && c.total() > 0
     {
         facts.push(fact(FactKind::Done, vec![run(c.done.to_string(), true), run(format!(" of {} done", c.total()), false)], false));
+    }
+    if let Some(holds) = r.plan.agent_holds.as_ref().filter(|holds| holds.count > 0) {
+        let (count, rest) = holds.words();
+        facts.push(fact(FactKind::AgentHolds, vec![run(count, true), run(rest, false)], holds.orphans > 0));
     }
     facts
 }
