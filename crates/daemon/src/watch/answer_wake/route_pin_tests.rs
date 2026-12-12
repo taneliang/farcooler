@@ -5,7 +5,10 @@
 //! record, and they pin our own code against it (`REWAKE_PREFIX`,
 //! `mid_turn::recorded_as`). The tripwire for a newer claude is
 //! `scripts/claude-rewake-check.py`, which CI runs nightly against the
-//! installed bundle: it fails when any of these markers is gone from it.
+//! installed bundle: it fails when a marker the delivery code rests on is
+//! gone from it. The peer envelope's advice ("not typed by your user") is
+//! pinned here only as recorded; a live run on 2.1.346 gave all of it
+//! unchanged (reports/ov-1820-verification.md).
 //!
 //! codex and cursor, measured on ov-627 (codex-cli 0.153.4, cursor-agent
 //! 2026.09.26), have no recording kept here: `codex queue` gives the model
