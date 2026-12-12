@@ -34,9 +34,9 @@ describe('applyChanges', () => {
     expect(applyChanges(b, { ticket: { put: [ticket('1')] } })).toBe(b)
   })
 
-  it('drops a stale version', () => {
+  it('takes what was said last, whichever way its version went', () => {
     const a = applyChanges(initialState().server, { ticket: { put: [ticket('1', 'done', 5)] } })
-    expect(applyChanges(a, { ticket: { put: [ticket('1', 'next', 4)] } })).toBe(a)
+    expect(applyChanges(a, { ticket: { put: [ticket('1', 'next', 4)] } }).ticket.byId.get('1')!.group).toBe('next')
   })
 })
 
@@ -62,6 +62,13 @@ describe('Store', () => {
     expect([...store.read().server.ticket.byId.keys()].sort()).toEqual(['1', '2'])
     store.release('needs')
     expect([...store.read().server.ticket.byId.keys()]).toEqual(['1'])
+  })
+
+  it('a page of history only adds: what is held was said later', () => {
+    const store = new Store()
+    store.apply({ ticket: { put: [ticket('1', 'done', 2)] } })
+    store.page('board:w', { ticket: { put: [ticket('1', 'next', 1), ticket('2', 'next', 1)] } })
+    expect([...store.read().server.ticket.byId.values()].map(t => t.group)).toEqual(['done', 'next'])
   })
 
   it('an optimistic layer shows at once, survives a server patch under it, and rolls back', () => {

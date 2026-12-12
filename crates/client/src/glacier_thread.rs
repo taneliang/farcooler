@@ -16,9 +16,10 @@
 //!   the orchestrator made, now one line: its card is Needs you's).
 //!
 //! Thinking, the composer's hint and the task list are not drawn in the pane
-//! (ov-1751: calm and dense), so they are left out. A row's `v` is its `rev`,
-//! which only grows, so the push transport hands the store only rows that
-//! changed.
+//! (ov-1751: calm and dense), so they are left out. A row's `v` is a hash of
+//! what it says, so the push transport hands the store only rows that changed.
+//! The runner's `rev` would not do: it starts again in each new projection
+//! (a restarted daemon, a rebuilt projector), so a row's `rev` can go down.
 
 use serde_json::{Value, json};
 
@@ -34,6 +35,21 @@ pub fn words() -> Value {
         "openLanding": "Open on Landings",
         "notSent": "Not sent. The words are still in the box.",
         "noOrchestrator": "The orchestrator starts with this workspace's first ticket.",
+        // Why an answer wasn't taken, on the question's card: by the runner's `what`, then its code, then the
+        // connection's word, else `other`. As AgentKit's PhoneAnswer.refusal says them.
+        "notTaken": {
+            "not_held": farcooler_core::error::sentence("not_held"),
+            "not_delivered": "Couldn’t reach the agent. Try again.",
+            "too_soon": "An answer was just sent. Check the terminal before answering again.",
+            "unconfirmed": "Sent, but the agent hasn’t moved on yet. Check the terminal before answering again.",
+            "not_on_yes": "The prompt’s cursor didn’t reach your answer, so nothing was confirmed. Answer it in the terminal.",
+            "scope-denied": "This browser can only look at this runner. Answering needs control, which is granted from a device that already has it.",
+            "capability-unsupported": "Far Cooler on this runner is too old for this. Update it there, then try again.",
+            "not-found": "It isn’t on the runner anymore. Something else removed it while this was open.",
+            "closed": "The runner didn’t answer. Your answer may not have arrived. Check the terminal, then try again.",
+            "no_answer": "The runner didn’t answer. Your answer may not have arrived. Check the terminal, then try again.",
+            "other": "Your answer wasn’t taken. Try again.",
+        },
         "firstRun": {
             "intro": "I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.",
             "prompt": "Ask me anything, or start with one of these.",
@@ -138,9 +154,7 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
     if words.trim().is_empty() && kind != "turn" {
         return None;
     }
-    let mut out = json!({
-        "id": id, "v": row["rev"].as_u64().unwrap_or(0), "thread": thread, "ord": ord, "kind": kind, "text": words,
-    });
+    let mut out = json!({ "id": id, "thread": thread, "ord": ord, "kind": kind, "text": words });
     // When it happened, where the row says: what places a landing among the rows.
     if let Some(at) = ["started_ms", "at_ms", "asked_ms"].iter().find_map(|key| body[*key].as_i64()) {
         out["at"] = json!(at);
@@ -148,7 +162,7 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
     for (key, value) in extra.as_object().into_iter().flatten() {
         if value != &json!(false) { out[key] = value.clone() }
     }
-    Some(out)
+    Some(crate::glacier_shell::entity(out))
 }
 
 fn state(status: Option<&str>) -> &'static str {
@@ -193,9 +207,21 @@ mod tests {
         assert_eq!(put[0]["working"], true);
         assert_eq!(put[2]["state"], "run");
         assert_eq!(put[1]["at"], 1234);
-        assert_eq!((put[0]["v"].as_u64(), put[0]["thread"].as_str()), (Some(15), Some("seat")));
+        assert_eq!(put[0]["thread"], "seat");
         assert_eq!(out["more"], "5");
         assert_eq!(out["after"], "3:40");
+    }
+
+    /// A new projection counts `rev` from the start, so a row's `v` follows
+    /// what it says and never its `rev`.
+    #[test]
+    fn a_rows_version_follows_what_it_says_not_its_rev() {
+        let v = |rev: u64, outcome: Value| {
+            let turn = json!({ "ord": 1, "rev": rev, "id": "turn:a", "kind": { "Turn": { "prompt": "Go", "origin": "Typed", "outcome": outcome, "activity": "Busy" } } });
+            page(&json!({ "epoch": 1, "rev": rev, "rows": [turn] }), "s")["changes"]["row"]["put"][0]["v"].clone()
+        };
+        assert_eq!(v(500, Value::Null), v(300, Value::Null));
+        assert_ne!(v(500, Value::Null), v(300, json!("Finished")));
     }
 
     #[test]

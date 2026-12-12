@@ -10,6 +10,11 @@
 /// object and its row does not render. A patch that changes nothing (the
 /// same `v` again) returns the same `State` and tells no one.
 ///
+/// `v` says whether an entity changed, never which of two is newer: what a
+/// snapshot or a delta says is the runner's latest word, in the order its
+/// cursor gives it, and replaces what is held. A page of history may be
+/// older than what is held, so it only adds.
+///
 /// Optimistic writes are layers over the server's truth: the visible state
 /// is the server's state with each pending layer applied in order. Settling
 /// a layer drops it and applies the runner's answer to the truth; rolling
@@ -77,6 +82,11 @@ export interface UiState {
 export interface Refusal {
   readonly action: string
   readonly error: string
+  /// The question an answer or an approval was for.
+  readonly need?: string
+  /// The runner's code and word for it, where it named them: what the core's sentences are looked up by.
+  readonly code?: string
+  readonly what?: string
 }
 
 export interface TopicState {
@@ -102,10 +112,9 @@ export function initialState(): State {
   }
 }
 
-/// `changes` applied to `server`. Without `force`, an entity whose `v` is
-/// below the held one is stale and dropped, and one with the same `v` is
-/// the same entity and kept as the held object. Returns `server` itself
-/// when nothing changed.
+/// `changes` applied to `server`. Without `force`, an entity with the held
+/// one's `v` is the same entity and kept as the held object. Returns `server`
+/// itself when nothing changed.
 export function applyChanges(server: ServerState, changes: Changes, force = false): ServerState {
   let next: Record<string, Collection<{ id: string; v: number }>> | null = null
   for (const kind of Object.keys(changes) as Kind[]) {
@@ -115,7 +124,7 @@ export function applyChanges(server: ServerState, changes: Changes, force = fals
     let byId: Map<string, { id: string; v: number }> | null = null
     for (const entity of change.put ?? []) {
       const was = held.get(entity.id)
-      if (was && !force && was.v >= entity.v) continue
+      if (was && !force && was.v === entity.v) continue
       byId ??= new Map(held)
       byId.set(entity.id, entity)
     }
@@ -177,6 +186,17 @@ export class Store {
     if (truth === this.truth) return
     this.truth = truth
     this.recompute()
+  }
+
+  /// An older page of a topic's history: what it holds that isn't held already.
+  /// What is held was told later than the page was, so it stays.
+  page(topic: string, changes: Changes): void {
+    const added: Record<string, { put: { id: string }[] }> = {}
+    for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string }[] }][]) {
+      const held = this.truth[kind].byId
+      added[kind] = { put: (change.put ?? []).filter(entity => !held.has(entity.id)) }
+    }
+    this.apply(added as Changes, topic)
   }
 
   /// A topic's snapshot: its entities as they are now. Those the topic held

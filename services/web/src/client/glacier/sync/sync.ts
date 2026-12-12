@@ -19,6 +19,9 @@ interface Open {
   /// A close waiting out `linger`, so a screen switch and back keeps it.
   closing: ReturnType<typeof setTimeout> | null
   paging: Promise<void> | null
+  /// How many snapshots it has had: a page asked for before the last one
+  /// belongs to the history that snapshot replaced.
+  snapshots: number
 }
 
 export interface SyncOptions {
@@ -41,7 +44,7 @@ export class Sync {
     const key = topicKey(topic)
     let open = this.open.get(key)
     if (!open) {
-      open = { topic, readers: 0, close: null, closing: null, paging: null }
+      open = { topic, readers: 0, close: null, closing: null, paging: null, snapshots: 0 }
       this.open.set(key, open)
       this.connect(key, open, null)
     }
@@ -63,15 +66,20 @@ export class Sync {
     const open = this.open.get(key)
     const more = this.store.read().topics[key]?.more
     if (!open || !more) return Promise.resolve()
-    open.paging ??= this.transport.older(topic, more).then(page => {
+    if (open.paging) return open.paging
+    const asked = open.snapshots
+    const paging: Promise<void> = this.transport.older(topic, more).then(page => {
+      // A new snapshot since: the page is of the history it replaced, and would leave a hole under it.
+      if (open.snapshots !== asked) return
       this.store.batch(() => {
-        this.store.apply(page.changes, key)
+        this.store.page(key, page.changes)
         this.store.topic(key, { more: page.more })
       })
     }).finally(() => {
-      open.paging = null
+      if (open.paging === paging) open.paging = null
     })
-    return open.paging
+    open.paging = paging
+    return paging
   }
 
   /// Close everything: the page is going.
@@ -121,6 +129,8 @@ export class Sync {
     const held = this.store.read().topics[key]
     switch (message.type) {
       case 'snapshot':
+        open.snapshots++
+        open.paging = null
         this.store.replace(key, message.changes)
         this.store.topic(key, { status: 'live', cursor: message.cursor, more: message.more ?? null })
         return

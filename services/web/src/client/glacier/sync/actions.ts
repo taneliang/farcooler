@@ -18,12 +18,12 @@ export class Actions {
 
   /// Answer a question on Needs you with one of its options.
   answer(need: string, option: string): Promise<boolean> {
-    return this.send({ action: 'answer', need, option }, { need: { drop: [need] } })
+    return this.send({ action: 'answer', need, option }, { need: { drop: [need] } }, need)
   }
 
   /// Approve a draft or a review waiting on Needs you.
   approve(need: string): Promise<boolean> {
-    return this.send({ action: 'approve', need }, { need: { drop: [need] } })
+    return this.send({ action: 'approve', need }, { need: { drop: [need] } }, need)
   }
 
   /// Retry a failed ticket: it shows the retry on its way until the runner
@@ -102,14 +102,18 @@ export class Actions {
     }
   }
 
-  private async send(write: Write, shown: Changes): Promise<boolean> {
+  private async send(write: Write, shown: Changes, need?: string): Promise<boolean> {
+    // A second try speaks for itself: what the last one said about this question goes.
+    const { refused } = this.store.read().ui
+    if (need !== undefined && refused.some(r => r.need === need)) this.store.ui({ refused: refused.filter(r => r.need !== need) })
     const token = this.store.optimistic(shown)
     try {
       const answer = await this.transport.write(write)
       this.store.settle(token, answer && answer.type !== 'reset' ? answer.changes : null)
       return true
     } catch (error) {
-      this.store.rollback(token, { action: write.action, error: error instanceof Error ? error.message : String(error) })
+      const { code, what } = error as { code?: string; what?: string }
+      this.store.rollback(token, { action: write.action, error: error instanceof Error ? error.message : String(error), need, code, what })
       return false
     }
   }

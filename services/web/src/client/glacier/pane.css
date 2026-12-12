@@ -46,6 +46,7 @@
 .g-question-text { margin: var(--sp-2) 0 0; font-weight: var(--w-strong); white-space: pre-wrap; }
 .g-question-detail { margin: var(--sp-1) 0 0; color: var(--text-muted); white-space: pre-wrap; }
 .g-question-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.g-question-refused { margin: var(--sp-2) 0 0; color: var(--danger-text); font-size: var(--fs-sm); }
 
 /* First run: two sentences and three asks, at the pane's measure. */
 .g-first { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--sp-3); padding: var(--thread-pad); overflow-y: auto; }

@@ -34,9 +34,9 @@ Ruling R-112 holds here as in the rest of the client, and `scripts/shared-core-l
 - A ticket names its `group`. The client never switches on a status word.
 - Each `group` entity carries its title, its tab, the tab's name and its order. The Board lays out what it is sent.
 - A screen's title and list label are props, in the core's words.
-- A refused write is stored as `{ action, error }`. The core words the toast.
+- A refused write is stored as `{ action, error, need?, code?, what? }`. The core words it: a question's card looks the sentence up in the pane's `notTaken` words.
 
-The frame's projections are in `crates/client/src/glacier_shell.rs` (ov-1742): `words` (every label of `ShellWords`), `agents` (`terminal.list` and Needs You into the Agents list, with the glyph and the `orchestrator`, `urgent` and `shell` flags the core chose) and `needs` (`needs_you.list` into the Needs you rows). Each entity's `v` is a hash of what it says, so the push transport hands the store only the rows that changed. `fc-web` exports them as `glacierWords`, `glacierAgents` and `glacierNeeds`. The Board's and a ticket's projections (`groups`, `tickets`) are still to come with ov-1756: until then the budget check's fixture (`test/browser/budget-fixture.mjs`) stands in for them. The frame draws no word of its own: the client never compares a status word.
+The frame's projections are in `crates/client/src/glacier_shell.rs` (ov-1742): `words` (every label of `ShellWords`), `agents` (`terminal.list` and Needs You into the Agents list, with the glyph and the `orchestrator`, `urgent` and `shell` flags the core chose) and `needs` (`needs_you.list` into the Needs you rows). Each entity's `v` is a hash of what it says (the thread's rows too), so the push transport hands the store only the rows that changed. It says nothing about order. `fc-web` exports them as `glacierWords`, `glacierAgents` and `glacierNeeds`. The Board's and a ticket's projections (`groups`, `tickets`) are still to come with ov-1756: until then the budget check's fixture (`test/browser/budget-fixture.mjs`) stands in for them. The frame draws no word of its own: the client never compares a status word.
 
 ## One rendering model
 
@@ -53,7 +53,7 @@ Every new screen is a React function component.
 
 | State | Where | Why there |
 |---|---|---|
-| Server data: tickets, the Board's groups, thread rows, Needs you items, and later landings, plan entries and notes | `store.server`, one collection per kind, keyed by id, each entity with a version `v` | One copy, whichever screens show it. A patch with an older `v` is dropped |
+| Server data: tickets, the Board's groups, thread rows, Needs you items, and later landings, plan entries and notes | `store.server`, one collection per kind, keyed by id, each entity with a version `v` | One copy, whichever screens show it. `v` says whether it changed, not which is newer: a snapshot or delta replaces what is held, a history page only adds |
 | Each topic's sync state: opening, live or resyncing; its cursor; where older history starts | `store.topics` | Screens show loading and "load older" from it. The sync layer resumes from it |
 | What is open: the screen, the workspace, the ticket open on top, the Board's tab (by the core's id) | The URL (`route/route.ts`) | A reload, a link and Back all land on the same thing. The store never copies it |
 | The keyboard's row in each list (the J / K "selection") | `store.ui.active[list]`, as the row's key (the line or row id `keyOf` gives), never its index | It survives the list scrolling the row out of the DOM, a screen switch and back, and the list changing around it: a ticket moving into a group above it, a row added or dropped, history paged in at the top. The list finds the key's index each render (`components/list/active.ts`); if the row has gone, the row now at its place is active. Unit tests and the budget check's keyboard line hold it |
@@ -100,7 +100,8 @@ A screen says what it reads with `useTopic({ kind: 'board', workspace })`. `Sync
 
 - A topic is read when it is opened, and again only on its own event: Needs you on `needs_you_changed`; a board on `task_changed` for that board, one it left, or one that names no board. What changed since the last read goes to `Sync` as a delta.
 - Events that arrive during a read are answered by one more read after it.
-- A thread has no event. It is followed with `agent.rows_follow`, which the runner holds open while nothing changes.
+- A thread has no event. It is followed with `agent.rows_follow`, which the runner holds open while nothing changes. When the runner can't say what changed (a new projection, or more than 500 changes) or the follow fails, the newest page is read again and delivered as a snapshot with its own `more`: older pages go, so no rows are left out of reach between them and the new page.
+- An answer or an approval the runner took keeps its item out of Needs you. The runner's event comes a quarter second later, so a read that began before the answer was taken has the item removed from it; the transport reads again at once, and a read that began after is the runner's word.
 - `events_missed`, and a connection that replaces a lost one, reset every open topic.
 - A failed read is tried again after 1 s, doubling to 30 s. The delay is passed in, so `protocol/` still has no timer of its own.
 

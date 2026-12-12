@@ -15,7 +15,7 @@ import type { ThreadWords } from '../components/composer/words'
 import { VirtualList } from '../components/list/VirtualList'
 import { agentOf } from '../select/agents'
 import { rowOf } from '../select/board'
-import { sameThread, threadView, landingOf, needOf, primaryQuestion } from '../select/thread'
+import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import type { Entity } from '../protocol/messages'
 
@@ -181,11 +181,14 @@ function LandingLine(props: { id: string; active: boolean; shared: Lines }): Rea
 }
 
 /// A question (ov-1751): the thread's one filled card, with its answer
-/// buttons, the first of them the window's one primary; with several open,
-/// only the newest card's (the others' are secondary), and none while the
-/// page beside the pane holds the window's primary. While Needs you has
-/// it open it shrinks to one line here, so the window draws it once. An
-/// answer in either place drops it from the store, which clears both.
+/// buttons. The one the core marks primary is the window's one primary; with
+/// several open, only the newest card's (the others' are secondary), and none
+/// while the page beside the pane holds the window's primary. An item the
+/// core marks none on (the Chrome choice, a decision's options) has no filled
+/// button: the choice is the person's. While Needs you has it open it shrinks
+/// to one line here, so the window draws it once. An answer in either place
+/// drops it from the store, which clears both; a refused one is back, saying
+/// so in the core's words.
 function Question(props: { id: string; active: boolean; shared: Lines }): ReactNode {
   const { shared } = props
   const { actions } = useGlacier()
@@ -193,6 +196,8 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   const need = useSelector(select)
   const selectPrimary = useMemo(() => primaryQuestion(shared.openOnNeeds), [shared.openOnNeeds])
   const primary = useSelector(selectPrimary) === props.id && !shared.pagePrimary
+  const selectRefusal = useMemo(() => refusalOf(props.id), [props.id])
+  const refusal = useSelector(selectRefusal)
   const [answering, setAnswering] = useState<string | null>(null)
   // Told from here, so the page's own action yields only while the card is drawn.
   const holds = primary && !!need?.options && !shared.openOnNeeds(need)
@@ -222,6 +227,8 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
     // On success the card has gone with the item; on a refusal it is back, and its buttons with it.
     if (!ok) setAnswering(null)
   }
+  const said = shared.words?.notTaken
+  const notTaken = refusal && (said?.[refusal.what ?? ''] ?? said?.[refusal.code ?? ''] ?? said?.[refusal.error] ?? said?.other)
   return (
     <div className="g-thread-row" data-kind="question" data-active={props.active}>
       <section className="g-question" aria-label={need.who}>
@@ -233,12 +240,13 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
         <p className="g-question-text">{need.text}</p>
         {need.detail && <p className="g-question-detail">{need.detail}</p>}
         <div className="g-question-actions">
-          {need.options.map((option, i) => (
-            <Button key={option.id} variant={primary && i === 0 ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
+          {need.options.map(option => (
+            <Button key={option.id} variant={primary && option.primary ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
               disabled={answering !== null && answering !== option.id} onClick={() => void answer(option.id)}>{option.label}</Button>
           ))}
           {shared.words && <Button variant="ghost" tabIndex={stop} onClick={shared.onReply}>{shared.words.reply}</Button>}
         </div>
+        {notTaken && <p className="g-question-refused" role="alert">{notTaken}</p>}
       </section>
     </div>
   )

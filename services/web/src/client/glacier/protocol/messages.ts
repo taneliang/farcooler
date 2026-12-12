@@ -1,8 +1,9 @@
 /// What the subscription layer hears from a runner, whatever carries it
 /// (ARCHITECTURE.md, "Protocol and transport"). Every server fact is an
-/// entity of one kind, named by an id that never changes, with a `v` that
-/// only goes up: a patch that carries an older `v` than the store holds is
-/// stale and is dropped.
+/// entity of one kind, named by an id that never changes, with a `v` that is
+/// different whenever the entity says something else (the core's is a hash of
+/// what it says). `v` is not an order: order comes from the cursor, and a
+/// snapshot or a delta replaces what is held.
 ///
 /// Three messages, the same for every topic:
 /// - `snapshot`: the whole topic as of `cursor`. It replaces what the store
@@ -13,7 +14,8 @@
 ///   projection epoch): re-read the topic.
 ///
 /// A `page` answers a history request (older rows of a thread, earlier
-/// landings) and only ever adds entities; it never moves the cursor.
+/// landings) and only ever adds entities, never changing one already held;
+/// it never moves the cursor.
 
 /// Every kind of entity the store holds, and its fields. A new entity is
 /// added here and in `KINDS` and nowhere else (ARCHITECTURE.md, "Adding an

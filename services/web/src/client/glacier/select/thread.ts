@@ -18,7 +18,7 @@
 /// `linger`), and none of them may be drawn here or written to.
 
 import type { Entity } from '../protocol/messages'
-import { NO_DRAFT, type Collection, type Draft, type State } from '../store/store'
+import { NO_DRAFT, type Collection, type Draft, type Refusal, type State } from '../store/store'
 import { agentIn } from './agents'
 import { sameItems } from './hooks'
 
@@ -82,13 +82,14 @@ export function questionLines(state: State): ThreadLine[] {
     .map(need => `need:${need.id}`)
 }
 
-/// The question whose first answer is the window's one primary (ov-1510): the
+/// The question whose primary answer is the window's one primary (ov-1510): the
 /// newest drawn as a card (ov-1751), not shrunk to its line because `shrunk` (open on
-/// Needs you) says so. The other cards' answers are all secondary.
+/// Needs you) says so, that has an answer the core marks primary. The other cards'
+/// answers are all secondary, and so are those of an item the core marks none on.
 export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean) => (state: State): string | null => {
   let newest: Entity<'need'> | null = null
   for (const need of state.server.need.byId.values()) {
-    if (!need.options?.length || shrunk(need)) continue
+    if (!need.options?.some(option => option.primary) || shrunk(need)) continue
     if (!newest || need.since > newest.since || (need.since === newest.since && need.id > newest.id)) newest = need
   }
   return newest?.id ?? null
@@ -120,3 +121,6 @@ export const draftOf = (workspace: string) => (state: State): Draft => state.ui.
 
 export const landingOf = (id: string) => (state: State): Entity<'landing'> | undefined => state.server.landing.byId.get(id)
 export const needOf = (id: string) => (state: State): Entity<'need'> | undefined => state.server.need.byId.get(id)
+
+/// Why the last answer to question `need` wasn't taken, if it wasn't.
+export const refusalOf = (need: string) => (state: State): Refusal | undefined => state.ui.refused.find(r => r.need === need)

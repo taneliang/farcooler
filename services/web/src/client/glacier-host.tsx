@@ -64,7 +64,7 @@ function silent(): ShellWords {
     lost: none,
     count: none,
     thread: {
-      thread: '', composer: '', send: '', stop: '', older: '', reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '',
+      thread: '', composer: '', send: '', stop: '', older: '', reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '', notTaken: {},
       firstRun: { intro: '', prompt: '', asks: [] },
     } satisfies ThreadWords,
   }

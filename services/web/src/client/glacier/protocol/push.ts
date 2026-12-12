@@ -10,7 +10,13 @@
 ///
 /// When the runner says events were missed, and when a new connection
 /// replaces a lost one, every open topic is reset: the sync layer opens each
-/// again, from a snapshot.
+/// again, from a snapshot. A followed topic read again (its follow was reset,
+/// or failed) is a snapshot too: the newest page and where the history above
+/// it starts, so nothing between can be missed.
+///
+/// An answer or an approval the runner took keeps its item out: the runner's
+/// event comes a quarter second later (daemon watch.rs), and until a read of
+/// Needs you that began after the runner took it, the list may still hold it.
 
 import type { Changes, Kind, Message, Page, Topic } from './messages'
 import { topicKey } from './messages'
@@ -101,6 +107,10 @@ export class PushTransport implements Transport {
   private readonly topics = new Map<string, Open>()
   private link: PushLink | null = null
   private connected = false
+  /// Orders reads against writes: each read takes a number as it starts, and each item answered one as the runner
+  /// takes the answer. A read numbered below an item's can't have seen the answer.
+  private order = 0
+  private readonly answered = new Map<string, number>()
 
   constructor(private readonly delay: Delay) {}
 
@@ -133,8 +143,29 @@ export class PushTransport implements Transport {
 
   async write(action: Write): Promise<Message | null> {
     if (!this.link) throw new Error('closed')
-    await this.link.write(action)
-    return null
+    const need = action.action === 'answer' || action.action === 'approve' ? action.need : null
+    if (need === null) {
+      await this.link.write(action)
+      return null
+    }
+    try {
+      await this.link.write(action)
+    } catch (error) {
+      // Refused: often because someone else got there first, so read the list again.
+      this.readNeeds()
+      throw error
+    }
+    this.answered.set(need, ++this.order)
+    this.topics.get('needs')?.held?.get('need')?.delete(need)
+    // Not waiting for the event: this read began after the answer, and says whether the runner still lists it.
+    this.readNeeds()
+    // The write's own truth: the item is gone.
+    return { type: 'delta', topic: 'needs', from: '', cursor: '', changes: { need: { drop: [need] } } }
+  }
+
+  private readNeeds(): void {
+    const needs = this.topics.get('needs')
+    if (needs) void this.read(needs)
   }
 
   private hear(link: PushLink, event: RunnerEvent): void {
@@ -188,9 +219,10 @@ export class PushTransport implements Transport {
     try {
       do {
         open.stale = false
+        const began = ++this.order
         const now = await link.read(open.topic)
         if (!this.current(open) || link !== this.link) return
-        this.take(open, now)
+        this.take(open, open.topic.kind === 'needs' ? this.withoutAnswered(now, began) : now)
         after = now.after
       } while (open.stale)
       // A followed topic is well only once its follow answers, or one that
@@ -228,10 +260,25 @@ export class PushTransport implements Transport {
     open.cancelRetry = this.delay.after(() => void this.read(open), wait)
   }
 
+  /// `now`, a read of Needs you that began at `began`, without the items answered since it began. One that began
+  /// after an item's answer is the runner's word on it, and the item's mark is done with.
+  private withoutAnswered(now: TopicRead, began: number): TopicRead {
+    const unseen = new Set<string>()
+    for (const [need, taken] of this.answered) {
+      if (began > taken) this.answered.delete(need)
+      else unseen.add(need)
+    }
+    if (!unseen.size) return now
+    const put = (now.changes.need?.put ?? []).filter(need => !unseen.has(need.id))
+    return { ...now, changes: { ...now.changes, need: { ...now.changes.need, put } } }
+  }
+
   private take(open: Open, now: TopicRead): void {
     const fresh = index(now.changes)
     const topic = topicKey(open.topic)
-    if (!open.held) {
+    // A followed topic's read is its newest page, not all of it: say it as a snapshot, so what was held beside it
+    // goes and `more` is where the history above this page starts.
+    if (!open.held || now.after !== undefined) {
       open.held = fresh
       open.deliver({ type: 'snapshot', topic, cursor: String(open.cursor), changes: now.changes, more: now.more })
       return
@@ -269,7 +316,7 @@ function index(changes: Changes): Held {
   return out
 }
 
-/// What changed from `was` to `now`, by `v`, or null for nothing.
+/// What changed from `was` to `now` (a different `v` is a change), or null for nothing.
 export function diff(was: Held, now: Held): Changes | null {
   const changes: Record<string, { put?: unknown[]; drop?: string[] }> = {}
   let any = false

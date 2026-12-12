@@ -8,6 +8,8 @@
 //   opens Landings; first run with three asks;
 // - a question open on Needs you is one line in the thread, and answering it
 //   in either place clears both;
+// - a refused answer says why on its card; the filled answer is the one the
+//   core marks primary, and none where it marks none;
 // - the composer sends the words as typed, with what was pasted said so, and
 //   keeps them when the runner refuses; Stop stops the turn;
 // - a 10,000-row thread opens with its newest 100 rows, keeps fewer than 120
@@ -162,6 +164,27 @@ await test('a question: the one filled card, its answer buttons, the window\'s o
   await page.evaluate(() => window.__pane.nav.go({ workspace: 'w', screen: 'needs', ticket: null, tab: null }))
   await settled(page)
   assert.equal(await page.locator('[data-need="n1747"]').count(), 0, 'cleared on Needs you too')
+}))
+
+await test('a refused answer: the card is back, saying why in the core\'s words, and can be answered again', () => withPage({ query: '?state=question' }, async page => {
+  const card = page.locator(`${pane} .g-question`)
+  await page.evaluate(() => { window.__pane.refuseAnswer = 'not_delivered' })
+  await card.getByText('Run 10').click()
+  await settled(page)
+  assert.equal(await card.count(), 1, 'the card is back')
+  assert.equal(await text(page, `${pane} .g-question-refused`), 'Couldn’t reach the agent. Try again.')
+  assert.equal(await card.getByText('Run 10').isDisabled(), false)
+  await page.evaluate(() => { window.__pane.refuseAnswer = '' })
+  await card.getByText('Run 10').click()
+  await settled(page)
+  assert.equal(await card.count(), 0)
+  assert.equal((await writes(page)).filter(w => w.action === 'answer').length, 2)
+}))
+
+await test('a choice the core marks no answer primary on has no filled button', () => withPage({ query: '?state=chrome' }, async page => {
+  const card = page.locator(`${pane} .g-question`)
+  assert.deepEqual(await card.locator('.ui-button').allInnerTexts(), ['Keep Browser Off', 'Use My Browser', 'Reply…'])
+  assert.equal(await page.locator(`${pane} .ui-button[data-variant="primary"]`).count(), 0)
 }))
 
 await test('a question open on Needs you is one line in the thread; answered there, both clear', () => withPage({ query: '?state=question&view=needs' }, async page => {

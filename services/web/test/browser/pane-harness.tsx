@@ -4,7 +4,9 @@
 /// `?state=` picks what the runner holds: `talking`, `working` (an agent
 /// started, the orchestrator on a turn), `question` (a question open), `landing`
 /// (a landing and a failed gate), `first` (nothing yet: first run), or `all`
-/// (the default: everything at once). `?rows=N` makes the thread N rows long.
+/// (the default: everything at once), or `chrome` (a question the core marks no
+/// answer primary on). `?rows=N` makes the thread N rows long. An answer is
+/// refused while `window.__pane.refuseAnswer` holds the runner's word.
 /// `?view=needs` puts Needs you beside it: a stand-in page that lists the
 /// questions and answers them through the same action as the pane.
 /// `?two` adds a second workspace, Billing (`b`), with its own orchestrator
@@ -25,6 +27,7 @@ const thread: ThreadWords = {
   thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop',
   older: 'Earlier messages', reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings',
   notSent: 'Not sent. The words are still in the box.', noOrchestrator: 'The orchestrator starts with this workspace\'s first ticket.',
+  notTaken: { not_delivered: 'Couldn’t reach the agent. Try again.', other: 'Your answer wasn’t taken. Try again.' },
   firstRun: {
     intro: 'I\'m the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.',
     prompt: 'Ask me anything, or start with one of these.',
@@ -112,7 +115,10 @@ const needs: Entity<'need'>[] = has('question') ? [{
   text: 'Run the dead-hold test 50 times on studio to confirm the fix?',
   detail: 'It takes about 25 minutes and holds the gate runner, so ov-1744\'s landing waits.',
   options: [{ id: 'run50', label: 'Run 50 times', primary: true }, { id: 'run10', label: 'Run 10', primary: false }, { id: 'skip', label: 'Skip', primary: false }],
-}, { id: 'n-review', v: 1, kind: 'review', ticket: 'ov-1741', since: now - 52 * min, text: 'ov-1741 is ready for review' }] : []
+}, { id: 'n-review', v: 1, kind: 'review', ticket: 'ov-1741', since: now - 52 * min, text: 'ov-1741 is ready for review' }] : state === 'chrome' ? [{
+  id: 'n-chrome', v: 1, kind: 'ask', since: now - min, who: 'claude asks', text: 'Claude wants to use your browser.',
+  options: [{ id: 'chrome_off', label: 'Keep Browser Off', primary: false }, { id: 'chrome_on', label: 'Use My Browser', primary: false }],
+}] : []
 const landings: Entity<'landing'>[] = has('landing') ? [
   { id: 'l1748', v: 1, workspace: 'w', ticket: 'ov-1748', text: 'ov-1748 landed on main', detail: '1 commit · 2 files · +85 −1 · checks passed', at: at(5, 8), time: '05:08' },
   { id: 'l1736', v: 1, workspace: 'w', ticket: 'ov-1736', text: 'ov-1736 failed the gate', detail: 'rust-tests timed out in relay::connect · split from ov-1744', at: at(5, 31), time: '05:31', failed: true },
@@ -152,7 +158,11 @@ if (query.has('late')) {
 }
 // What the runner does with a write: an answer drops the item, as needs_you_changed then would.
 runner.onWrite = async write => {
-  if (write.action === 'answer') runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
+  if (write.action === 'answer') {
+    const what = window.__pane.refuseAnswer
+    if (what) throw Object.assign(new Error('refused'), { code: 'conflict', what })
+    runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
+  }
   if (write.action === 'say' && window.__pane.refuse) throw new Error('closed')
   return null
 }
@@ -209,11 +219,11 @@ const mounted = mountGlacierShell(host, runner, {
 }, { storage: null })
 
 declare global {
-  interface Window { __pane: { ready: boolean; refuse: boolean; [key: string]: unknown } }
+  interface Window { __pane: { ready: boolean; refuse: boolean; refuseAnswer: string; [key: string]: unknown } }
 }
 let steps = 0
 window.__pane = {
-  ready: true, refuse: false, runner, store: mounted.store, nav: mounted.nav,
+  ready: true, refuse: false, refuseAnswer: '', runner, store: mounted.store, nav: mounted.nav,
   writes: () => runner.writes,
   /// Switch to another workspace, as the sidebar's switcher does.
   go(workspace: string) {

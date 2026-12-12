@@ -53,7 +53,9 @@ fn version(text: &str) -> u64 {
     u64::from(hash)
 }
 
-fn entity(mut value: Value) -> Value {
+/// `value` with its `v`: a hash of everything it says, so a changed entity is told from an unchanged one. Not an
+/// order: a later `v` may be lower (the client takes the latest it is told).
+pub(crate) fn entity(mut value: Value) -> Value {
     let v = version(&value.to_string());
     value["v"] = json!(v);
     value
