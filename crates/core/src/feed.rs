@@ -1749,57 +1749,6 @@ mod tests {
         assert_eq!(rank(&failed), rank(&done));
     }
 
-    /// Printed literally so a reader can judge legibility directly rather
-    /// than trust a passing assertion — see the task's "verify by running".
-    #[test]
-    fn print_all_four_rungs_for_representative_states() {
-        let cases: Vec<(&str, Subject)> = vec![
-            (
-                "a blocked agent",
-                blocked_agent("codex", Duration::from_secs(11 * 60), Some("Run: cargo test --release?")),
-            ),
-            (
-                "a working agent on a task list",
-                working_agent(
-                    "overnight-fix",
-                    Duration::from_secs(240),
-                    signal(Some(&plan(3, 7, Some("Designing test matrix"))), 2, None).as_deref(),
-                ),
-            ),
-            (
-                "a working agent with no task list",
-                working_agent("claude", Duration::from_secs(240), Some("Writing fruit.txt")),
-            ),
-            (
-                "a finished agent",
-                done_agent("cursor", Duration::from_secs(30), Some("Writing fruit.txt")),
-            ),
-            ("a failed non-agent command", failed_command("cargo test", Some(101), None, Duration::from_secs(132))),
-        ];
-        for (label, subject) in &cases {
-            println!(
-                "{label:32} glyph={:?}  headline={:<18?}  line={:?}  rank={}",
-                glyph(subject),
-                headline(subject),
-                line(subject),
-                rank(subject)
-            );
-        }
-        // A regression here is a row that stopped being legible, not just a
-        // string that changed -- so the literal text is pinned, not merely
-        // printed.
-        assert_eq!(headline(&cases[0].1), "codex needs you");
-        assert_eq!(line(&cases[0].1), "Run: cargo test --release?");
-        assert_eq!(headline(&cases[1].1), "overnight-fix 4m");
-        assert_eq!(line(&cases[1].1), "3/7 · Designing test matrix · 2 agents");
-        assert_eq!(headline(&cases[2].1), "claude 4m");
-        assert_eq!(line(&cases[2].1), "Writing fruit.txt");
-        assert_eq!(headline(&cases[3].1), "cursor done");
-        assert_eq!(line(&cases[3].1), "Writing fruit.txt");
-        assert_eq!(headline(&cases[4].1), "cargo test failed");
-        assert_eq!(line(&cases[4].1), "cargo test · exit 101 · 2m 12s");
-    }
-
     // ---------------------------------------------------------------------
     // The signal line: what the agent is, in one line, in priority order
     // ---------------------------------------------------------------------

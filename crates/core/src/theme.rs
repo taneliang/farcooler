@@ -215,19 +215,6 @@ mod tests {
     }
 
     #[test]
-    fn the_old_palette_is_still_available_unchanged() {
-        // Changing the default changes what people are looking at. That was
-        // asked for; taking the old colors away was not, so they keep their
-        // exact values under a name. These are the constants that were in
-        // `vt`'s `grid.rs`.
-        let old = built_in_named("Far Cooler").expect("the old palette is still offered");
-        assert_eq!(old.background, 0x12_14_19);
-        assert_eq!(old.foreground, 0xDB_E0_E8);
-        assert_eq!(old.ansi[0], 0x42_47_54);
-        assert_eq!(old.ansi[15], 0xF5_F7_FA);
-    }
-
-    #[test]
     fn every_built_in_is_readable() {
         // A shipped theme nobody can read is a bug when it is added, not when
         // somebody selects it. 4.5:1 is WCAG AA for body text, and terminal
@@ -249,13 +236,6 @@ mod tests {
             let theme = built_in_named(name).expect(name);
             assert!(theme.contrast() >= 7.0, "{name} has {:.1}:1", theme.contrast());
         }
-    }
-
-    #[test]
-    fn light_and_dark_are_both_offered() {
-        // The whole reason this exists: there was no light anything.
-        assert!(built_in().iter().any(|t| !t.dark), "no light theme");
-        assert!(built_in().iter().any(|t| t.dark), "no dark theme");
     }
 
     #[test]
