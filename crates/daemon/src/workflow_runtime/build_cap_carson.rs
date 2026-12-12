@@ -52,6 +52,7 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
     let (mut lowest, mut stops, mut clears, mut trims) = (start, 0, 0, 0);
     let mut biggest = 0u64;
     let began = Instant::now();
+    let mut quiet = began;
     loop {
         // Admit a waiting build by the engine's rule, and run each one's commands in turn.
         for n in 0..4 {
@@ -111,7 +112,9 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
                 gib(live.reserved(&base)));
         }
         if (0..4).all(|n| admitted[n] && reserved[n].is_none()) { break; }
-        if (0..4).all(|n| reserved[n].is_none()) && began.elapsed() > Duration::from_secs(120) {
+        // Given up only after a while with nothing running: a build that just finished makes room for the next look.
+        if (0..4).any(|n| reserved[n].is_some()) { quiet = Instant::now(); }
+        if quiet.elapsed() > Duration::from_secs(120) {
             println!("no build is running and the rest wait for space: {} GiB free under the floor", gib(now));
             break;
         }
