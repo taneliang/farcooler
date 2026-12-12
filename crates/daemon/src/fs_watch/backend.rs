@@ -452,7 +452,9 @@ mod portable {
             let record = Arc::clone(&closed);
             // No filtering by `EventKind`, for the reason `LogWatcher` gives:
             // the backends disagree about which kind an append surfaces as.
-            notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            // Reads never get here (`change_events`): the `git status` a
+            // change leads to would be the next change.
+            crate::change_events::watcher(move |res: notify::Result<notify::Event>| {
                 if let Ok(event) = res {
                     sink(&event.paths);
                     // Record after routing: seeing a sentinel close is a barrier

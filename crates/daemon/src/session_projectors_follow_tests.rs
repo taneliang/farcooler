@@ -106,6 +106,43 @@ async fn a_record_appended_reaches_a_waiting_follower_without_a_tick() {
     assert!(got.duration_since(written) < Duration::from_secs(25), "took {:?}", got.duration_since(written));
 }
 
+/// The watch reads the transcript an append named, and that read is not the
+/// next thing it reads (ov-1816). inotify reports opens, so the watch used to
+/// hear its own: one append, and it read the file tens of thousands of times a
+/// second for as long as the session was open.
+#[test]
+fn an_append_is_read_and_the_reading_then_stops() {
+    use std::sync::atomic::Ordering;
+    let dir = Dir::new("settles");
+    let path = dir.file("s.jsonl", EDITS);
+    let projectors = by_the_watch_alone();
+    let terminal = Uuid::now_v7();
+    projectors.open(terminal, path.clone());
+    let reads = || projectors.inner.watches.seam.reads.load(Ordering::SeqCst);
+    let until = Instant::now() + Duration::from_secs(60);
+    let before = reads();
+    let mut last = None::<Instant>;
+    while reads() == before {
+        assert!(Instant::now() < until, "the append was never read");
+        // Again every 3 s: a loaded fseventsd drops the odd event (ov-656).
+        if last.is_none_or(|at| at.elapsed() >= Duration::from_secs(3)) {
+            append(&path, prompt("p9"));
+            last = Some(Instant::now());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Half a second with no read: the loop never left a millisecond without one.
+    while Instant::now() < until {
+        let seen = reads();
+        assert!(seen - before < 200, "{seen} reads of one append: the watch is answering its own reads");
+        std::thread::sleep(Duration::from_millis(500));
+        if reads() == seen {
+            return;
+        }
+    }
+    panic!("the watch never stopped reading");
+}
+
 /// Hooks that arrive while a terminal's first projector is being read wait
 /// for the read, and then take their places after every row it read.
 #[test]

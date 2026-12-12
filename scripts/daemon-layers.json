@@ -61,6 +61,7 @@
  "modules": {
   "git": [
    "beneath",
+   "change_events",
    "change_set",
    "file_diff",
    "fs_watch",
