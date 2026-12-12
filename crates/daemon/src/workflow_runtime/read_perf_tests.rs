@@ -96,6 +96,7 @@ async fn profile_copied_board() {
 /// for a sampler such as `gdb -p` to read its stacks. Nothing else runs: no watcher loop, no engine effects.
 async fn serve_copied_board(svc: &Arc<crate::service::Service>, handle: CommandHandle, period: Duration) {
     use farcooler_transport::{HandshakeConfig, UnixListenerServer};
+    #[cfg(target_os = "linux")]
     // SAFETY: PR_SET_PTRACER with PR_SET_PTRACER_ANY only widens who may ptrace this process.
     unsafe { libc::prctl(libc::PR_SET_PTRACER, libc::c_ulong::MAX, 0, 0, 0) };
     let socket_root = farcooler_core::scratch::short("fc-1770-");
