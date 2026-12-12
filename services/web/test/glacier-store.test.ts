@@ -9,7 +9,7 @@ import { topicKey } from '../src/client/glacier/protocol/messages'
 import { indexOfKey } from '../src/client/glacier/components/list/active'
 import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import { diff, PushTransport, touches, type PushLink, type RunnerEvent } from '../src/client/glacier/protocol/push'
-import { boardLines, boardTabs, threadRows } from '../src/client/glacier/select/board'
+import { boardLines, boardTabs, boardView, countsView, threadRows } from '../src/client/glacier/select/board'
 import { applyChanges, initialState, Store } from '../src/client/glacier/store/store'
 import { Actions } from '../src/client/glacier/sync/actions'
 import { Sync } from '../src/client/glacier/sync/sync'
@@ -103,6 +103,22 @@ describe('selectors', () => {
     const row = (id: string, ord: number, thread = 't'): Entity<'row'> => ({ id, v: 1, thread, ord, kind: 'prose', text: id })
     store.apply({ row: { put: [row('b', 2), row('a', 1), row('x', 0, 'other')] } })
     expect(threadRows(store.read(), 't')).toEqual(['a', 'b'])
+  })
+})
+
+describe('the Board selectors', () => {
+  it('work their lines and counts out again only when a ticket or group changes (ov-1824)', () => {
+    const store = new Store()
+    store.apply({ group: { put: [{ id: 'next', v: 1, title: 'Up next', tab: 'active', tabTitle: 'Board', order: 0 }] }, ticket: { put: [ticket('1', 'next', 1)] } })
+    const lines = boardView('active', 'w')
+    const counts = countsView('active', 'w')
+    const [first, counted] = [lines(store.read()), counts(store.read())]
+    store.apply({ row: { put: [{ id: 'r', v: 1, thread: 't', ord: 1, kind: 'prose', text: 'x' }] } })
+    expect(lines(store.read())).toBe(first)
+    expect(counts(store.read())).toBe(counted)
+    store.apply({ ticket: { put: [ticket('2', 'next', 1)] } })
+    expect(lines(store.read())).toEqual(['head:next', 'ticket:1', 'ticket:2'])
+    expect(counts(store.read())).toEqual({ next: 2 })
   })
 })
 

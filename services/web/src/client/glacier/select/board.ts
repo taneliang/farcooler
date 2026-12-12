@@ -59,6 +59,26 @@ export function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Reco
   return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key])
 }
 
+/// `work` as a selector with its own memory, worked out again only when the
+/// tickets or the groups change. Every store write asks every selector, and a
+/// thread opening or paging in history must not sort 1,500 tickets again each
+/// time.
+function held<T>(work: (state: State) => T): (state: State) => T {
+  let was: { ticket: State['server']['ticket']; group: State['server']['group']; value: T } | null = null
+  return state => {
+    const { ticket, group } = state.server
+    if (!was || was.ticket !== ticket || was.group !== group) was = { ticket, group, value: work(state) }
+    return was.value
+  }
+}
+
+/// `boardLines` and `groupCounts` as such selectors; each Board makes its own.
+export const boardView = (tab: string, workspace: string): ((state: State) => readonly BoardLine[]) =>
+  held(state => boardLines(state, tab, workspace))
+
+export const countsView = (tab: string, workspace: string): ((state: State) => Readonly<Record<string, number>>) =>
+  held(state => groupCounts(state, tab, workspace))
+
 export const groupOf = (id: string) => (state: State): Entity<'group'> | undefined => state.server.group.byId.get(id)
 
 export const ticketOf = (id: string) => (state: State): Entity<'ticket'> | undefined => state.server.ticket.byId.get(id)
