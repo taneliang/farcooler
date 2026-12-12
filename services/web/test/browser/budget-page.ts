@@ -34,7 +34,8 @@ export interface Harness {
   client: 'today' | 'glacier'
   variant?: string
   board: Surface & { lineCount(): number }
-  thread: Surface & { loadAll(): Promise<number> }
+  /// `mountPane` puts the thread's pane on the page with its composer and no thread yet, where the client has one.
+  thread: Surface & { loadAll(): Promise<number>; mountPane?(): void }
   edit(n: number): void
   append(): void
   bytes(): number
@@ -72,6 +73,13 @@ export function budgetPage(harness: Harness): void {
     bytes: () => harness.bytes(),
     rows: (which: 'board' | 'thread') => surface(which).rows(),
 
+    /// Put the orchestrator's pane on the page, to its painted frame: the composer's cost, which is not its thread's.
+    async mountPane() {
+      harness.thread.mountPane?.()
+      await painted()
+      return {}
+    },
+
     /// Show a screen and time it to its first row painted.
     async firstRow(which: 'board' | 'thread') {
       const s = surface(which)
@@ -91,11 +99,19 @@ export function budgetPage(harness: Harness): void {
       return await api.firstRow(which)
     },
 
+    /// All the history paged in while the thread is at its bottom: nothing on screen changes, so no row should be drawn
+    /// again (`drawn`, the rows added to the DOM meanwhile).
     async loadThread() {
+      let drawn = 0
+      const observer = new MutationObserver(records => { for (const record of records) drawn += record.addedNodes.length })
+      const space = document.querySelector('#thread .v-space')
+      if (space) observer.observe(space, { childList: true })
       const start = performance.now()
       const rows = await harness.thread.loadAll()
       await painted()
-      return { rows, ms: Math.round(performance.now() - start) }
+      const ms = Math.round(performance.now() - start)
+      observer.disconnect()
+      return { rows, ms, drawn }
     },
 
     /// Scroll the whole list, one view per frame, down and back up, as a

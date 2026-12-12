@@ -103,9 +103,10 @@ const threadWords: ThreadWords = {
 }
 const never = () => false
 const nothing = () => {}
-/// The orchestrator pane as the app draws it, with the frame's part (the Agents list's topic) beside it.
-function Pane(): ReactNode {
-  useTopic(agentsTopic)
+/// The orchestrator pane as the app draws it, with the frame's part (the Agents list's topic) beside it. Until `open` the
+/// list isn't read, so the pane is there with its composer and no thread, as it is when the app starts.
+function Pane(props: { open: boolean }): ReactNode {
+  useTopic(props.open ? agentsTopic : null)
   return <section className="g-orch-host"><Orchestrator workspace={workspace} words={threadWords} label="Orchestrator" openOnNeeds={never} onOpenNeeds={nothing}
     onOpenLanding={nothing} onOpenAgent={nothing} age={() => ''} /></section>
 }
@@ -165,6 +166,7 @@ if (slowBoard > 1) {
 }
 let tab = 'done'
 let boardOn = false
+let paneOn = false
 let threadOn = false
 // One root, as the app will have: both screens read the same store.
 const glacier = mountGlacier(document.getElementById('root')!, runner, { linger: 60_000 })
@@ -176,7 +178,7 @@ function render(): void {
       : variant === 'all' || variant === 'cv'
       ? <AllRowsBoard workspace={workspace} tab={tab} age={age} skip={variant === 'cv'} />
       : <Board workspace={workspace} title="Board" words={BOARD_WORDS} tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
-    {threadOn && createPortal(<Pane />, threadHost)}
+    {paneOn && createPortal(<Pane open={threadOn} />, threadHost)}
   </>))
 }
 
@@ -203,8 +205,9 @@ budgetPage({
     lineCount: () => glacier.store.read().server.ticket.byId.size,
   },
   thread: {
-    show: () => { threadOn = true; render() },
-    hide: () => { threadOn = false; render() },
+    mountPane: () => { paneOn = true; render() },
+    show: () => { paneOn = true; threadOn = true; render() },
+    hide: () => { paneOn = false; threadOn = false; render() },
     firstRow: '.g-thread-row',
     scroller: '#thread .v-list',
     rows: () => document.querySelectorAll('#thread .v-row').length,
