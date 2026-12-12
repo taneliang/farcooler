@@ -24,7 +24,7 @@ ov-1751's Needs you screen (needs.html), built in Glacier: the one place that li
 - `npx vitest run`: the web suite, 566 tests in 51 files, including `test/glacier-needs.test.ts` (new), `glacier-store`, `glacier-link`, `plan-column`; and `test:needs` (needs, fleet, scope), 53 tests.
 - `node test/browser/needs-check.mjs`: rows, keys, answers, a draft, a reply, a refusal, phone sizes, no sideways scroll, no console error or CSP violation, in light and dark.
 - `node test/browser/budget-check.mjs`: within budget. Under a load average of 50 to 80 on this 12-core machine (other worktrees building), its wall-clock sweep timings on the Board and thread miss. Those screens are untouched here. At normal load it is within budget.
-- `frame-check.mjs` and `shell-check.mjs`, whose harnesses now draw this screen. shell-check also covers the status screen on a Needs you URL and the footer kept under Needs you.
+- `frame-check.mjs` and `shell-check.mjs`, whose harnesses now draw this screen. shell-check also covers the status screen on a Needs you URL and the old page held unshown behind Needs you.
 - `npx tsc --noEmit` for both configs; token-lint, glacier-lint and shared-core-lint are clean.
 
 - `node test/browser/csp-check.mjs --fake-daemon … --workstation-only` on the real wasm build (crates/web/build.sh, then build.sh), after the review (see below).
@@ -35,7 +35,7 @@ Not run here: `local-workday.mjs` and csp-check's workday walk (`--workday-runne
 
 - **Runner items are named by their runner.** `frame.connect` and `frame.join` take the runner's label (app.ts passes `target.label`); `runnerLink` sends `{runners: [{id, name, items}]}`, so an item with no ticket or terminal (a Claude sign-in) shows its runner's name in the id column. `glacier-link.test.ts` checks both names reach the projection.
 - **csp-check drives Glacier's screen**: `.g-need` rows (the runner from `data-need`), `.g-needs-runner` notes with Connect, every workspace's items on Needs you, Enter on an item to its ticket, the decision answered by the row's own button. The card's sheet is opened from the plan ticket, since Needs you has no Details button.
-- Running it found two bugs in the first round, both fixed and covered by `shell-check.mjs`. First, reloading on Needs you before the runner connected hid the status screen's Connect: Needs you now takes the page only on the work screen. Second, Needs you hid the old page's footer, which holds Terminals, Commands, the runner's health and the runner switcher. The old page now keeps its place and shows only its footer under the screen.
+- Running it found two bugs in the first round, both fixed and covered by `shell-check.mjs`. First, reloading on Needs you before the runner connected hid the status screen's Connect: Needs you now takes the page only on the work screen. Second, Needs you hid the old page's footer, which holds Terminals, Commands, the runner's health and the runner switcher. The footer has since gone altogether (ov-1778, see the last rebase below); the old page keeps its place, unshown, behind the screen.
 - **The workspace picker counts nothing.** Its per-workspace counts came from the fleet's Needs You poll, which went in the first round. ov-1751 keeps the count on the Needs you item and in the tab title, and counting per workspace would mean polling again.
 
 ## Decisions taken without asking
@@ -88,3 +88,39 @@ The wasm (`crates/web/build.sh --channel canary`, wasm-bindgen 0.2.129 as `crate
 Also: `npx vitest run` (566/566), `npm run test:needs` (53/53), both `tsc --noEmit` configs, token-lint, glacier-lint, `cargo test -p farcooler-client --lib glacier_shell` (8/8), and `cargo clippy -p farcooler-client --all-targets -D warnings` (clean).
 
 **The fix.** The full fake-daemon csp-check had never run on this branch, because the earlier rounds ran `--workstation-only`. It failed with "build-box was answered []". Needs you drops a row as the answer is sent, so the row is gone before the fake daemon writes its answers file. The walk now waits up to 30 s for that write before it reads the file.
+
+## Rebase onto fdd9c29f2 (Dec 11)
+
+The landing base had gained ov-1778 (only Glacier's frame is drawn). The 19 commits were rebased onto it, and these conflicts were resolved:
+
+- **The footer is gone**, so the earlier fix that showed it under Needs you went with it: `a98540062`'s subject still says "the old page shows its footer", which is no longer true. Needs you takes the page, and the old page stays mounted behind it, unshown (`shell.css`). The runner, Commands and the rest are in the frame's sheets and palette.
+- **Only live terminals are agents** (ov-1778). An asking agent's `calm` glyph is therefore always `run`, and `calmUrgent` had nothing left to say, so it was removed.
+- `runnerLink` keeps both changes: the shared event feed and `reread` (ov-1778), and the answers written to the runner they came from, with each runner named (this ticket).
+- `glacier_shell::words` had passed `json!`'s recursion limit, so the Needs you words are their own function.
+- `owner-harness.ts` no longer fills `#bar-count`, which this ticket removes.
+- **csp-check's workday walk** waited for `#work` to be visible after Add Runner. A runner just added lands on Needs you, so it now waits for it to be attached.
+- **rtc-walk was already failing on the landing base** (checked by building fdd9c29f2 by itself and running the walk there): `connect` waited for a live terminal that nothing opens since ov-1778 made the Board the landing. It now opens one from the Agents list.
+
+The wasm and `dist/` (`--channel canary`) were built, then these ran in the foreground on a 12-core machine at a load average of 13 to 25:
+
+| Check | Result |
+|---|---|
+| board-check.mjs | pass |
+| chat-check.mjs, chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass on the second run. The first failed one limit, keystroke echo under load at 117.8 ms p95 (limit 100) |
+| csp-check.mjs --join (join-walk.mjs) | pass |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass, after the fix above |
+| local-workday.mjs (terminals-walk.mjs), not run in earlier rounds | pass |
+| engine-check.mjs | pass |
+| passkey-keep-check.mjs, pins-check.mjs | pass |
+| plan-render-check.mjs, real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs | pass |
+| rtc-walk.mjs, chromium, webkit and firefox | pass, after the fix above |
+| shell-check.mjs, frame-check.mjs, needs-check.mjs | pass |
+| sleep-check.mjs --engines chromium --split | pass; its two new-network cases are skipped without --turnsrv, as in CI |
+| split-check.mjs, ticket-check.mjs | pass |
+| work-check.mjs | pass on the third and fourth runs. The first two each failed one case, a different one, waiting 5 s for the palette |
+| budget-check.mjs (ov-1754's gate) | within budget |
+| idle-check.mjs | within budget: 760 bytes a minute, about 1,860 with SSH (budget 2,048) |
+
+Also: `npx vitest run` (569/569), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, token-lint, glacier-lint, size-gate, `cargo test -p farcooler-client --lib glacier_shell` (10/10) and `cargo clippy -p farcooler-client --all-targets -D warnings`. The screenshots were drawn again and are pixel for pixel the ones in `screens/`.
