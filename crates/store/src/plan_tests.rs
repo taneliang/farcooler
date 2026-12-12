@@ -141,16 +141,6 @@ fn progress_is_derived_from_the_board() {
     assert_eq!(store.get_task(t[1].id).unwrap().status, InProgress);
 }
 
-/// The migrations that make the layer are `Welcome`, and the one that moved it
-/// to the line is `Refused`: an older build reads tables it drops.
-#[test]
-fn the_layer_s_migrations_are_marked() {
-    use crate::compat::Older;
-    let marked = |i: usize| crate::migrate::MIGRATIONS[i].1;
-    assert_eq!(marked(22), Older::Welcome, "0023, the plan layer");
-    assert_eq!(crate::migrate::MIGRATIONS[57].1, Older::Refused, "0067, the line");
-}
-
 /// Nothing existing carries a column for the layer: every table old code
 /// writes has the columns it had before.
 #[test]

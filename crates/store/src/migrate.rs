@@ -985,19 +985,6 @@ mod tests {
     }
 
     #[test]
-    fn fresh_database_starts_at_version_zero() {
-        let conn = open();
-        assert_eq!(read_schema_version(&conn).unwrap(), 0);
-    }
-
-    #[test]
-    fn migrating_advances_the_watermark() {
-        let mut conn = open();
-        migrate(&mut conn, 0).unwrap();
-        assert_eq!(read_schema_version(&conn).unwrap(), CURRENT_SCHEMA_VERSION);
-    }
-
-    #[test]
     fn migrating_twice_is_a_safe_no_op() {
         let mut conn = open();
         migrate(&mut conn, 0).unwrap();

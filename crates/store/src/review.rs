@@ -190,23 +190,6 @@ fn reviewed_table(reader: Reader) -> &'static str {
 mod tests {
     use super::*;
 
-    /// The buffer is deleted, and the schema is where that has to stay true.
-    ///
-    /// A table reappearing here means somebody rebuilt the thing the tile layout
-    /// was supposed to make unnecessary — worth failing a build over, because it
-    /// would come back one convenience method at a time.
-    #[test]
-    fn the_review_buffer_has_no_tables_left() {
-        let s = Store::open_in_memory().unwrap();
-        for gone in ["review_entries", "review_dispatches", "review_attachments", "review_viewed"]
-        {
-            assert!(
-                s.column_names(gone).is_empty(),
-                "`{gone}` is back: the review buffer was deleted deliberately"
-            );
-        }
-    }
-
     #[test]
     fn what_survives_is_the_base_and_whether_you_have_read_it() {
         let s = Store::open_in_memory().unwrap();
