@@ -174,6 +174,56 @@ describe('the Board link', () => {
   })
 })
 
+/// The core's `glacier_shell::entity`: FNV-1a (32 bit) over the entity's JSON
+/// as serde_json writes it (keys sorted), as `v`.
+function coreV(value: Record<string, unknown>): number {
+  const sorted = (x: unknown): unknown =>
+    Array.isArray(x) ? x.map(sorted)
+      : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, sorted((x as Record<string, unknown>)[k])]))
+      : x
+  let hash = 0x811c9dc5
+  for (const byte of new TextEncoder().encode(JSON.stringify(sorted(value)))) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0
+  return hash
+}
+
+describe('the Board with the core\'s hashed versions', () => {
+  it('shows every live change, whether its hash is higher or lower than the one before', async () => {
+    const b = board()
+    b.project.board = (text: string) => {
+      const { summaries, drop } = JSON.parse(text) as { summaries: Row[]; drop: string[] }
+      const put = summaries.map(r => {
+        const t = { id: r.id, key: r.key, title: r.title, group: r.status, since: r.since, rank: r.rank }
+        return { ...t, v: coreV(t) }
+      })
+      return JSON.stringify({ changes: { ticket: { put, ...(drop.length ? { drop } : {}) } } })
+    }
+    const N = 200
+    for (let i = 0; i < N; i++) b.rows.set(`t${i}`, row(`t${i}`, 'todo'))
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want({ kind: 'board', workspace: 'w' })
+    await settle()
+    await settle()
+    let lower = 0
+    for (let i = 0; i < N; i++) {
+      const id = `t${i}`
+      const was = store.read().server.ticket.byId.get(id)!.v
+      b.change(row(id, 'in_progress'))
+      b.say({ kind: 'task_changed', workspace: 'w' })
+      await settle()
+      await settle()
+      const now = store.read().server.ticket.byId.get(id)!
+      if (now.v <= was) lower++
+      expect(now.group).toBe('in_progress')
+    }
+    // The case is real: about half of the changes hash lower.
+    expect(lower).toBeGreaterThan(N / 4)
+    sync.dispose()
+  })
+})
+
 describe('the Board over the memory runner', () => {
   it('a delta for one ticket changes that ticket alone in the store', async () => {
     const runner = new MemoryRunner()
