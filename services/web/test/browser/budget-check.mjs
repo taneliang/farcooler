@@ -8,7 +8,8 @@
 // Over a 1,560-ticket board (1,500 of them Done) and a 10,000-row
 // orchestrator thread (budget-fixture.mjs), it measures what budget.json
 // limits and fails when a measurement passes its limit:
-// - the Board and the thread: first row painted, cold and switched back to;
+// - the Board and the thread: first row painted, cold and switched back to
+//   (the thread in the pane already on the page, whose mount is its own line);
 // - frames while sweeping the whole Done list and the whole thread, the long
 //   tasks meanwhile, and how many rows are in the DOM;
 // - the cost of the runner changing one ticket, and a hundred;
@@ -197,6 +198,10 @@ async function measureOnce(last) {
   r.board.domRowsAtRest = await run('rows', 'board')
   r.board.sweep = await swept('board')
   r.update = { one: await run('edit', 1), hundred: await run('edit', 100) }
+  // The app's frame keeps the pane on the page, and its thread opens there once the Agents list names the orchestrator.
+  // So the pane's mount is a measurement of its own (ov-1824): timed with the thread's first row, the composer's 2 ms
+  // read as the thread's, against a baseline taken on a thread alone.
+  if (client === 'glacier') r.pane = await run('mountPane')
   r.thread = { first: await run('firstRow', 'thread') }
   const paged = await run('loadThread')
   r.thread.pageIn = { ...paged, cpuMsPer1000: Math.round((paged.cpuMs / Math.max(1, paged.rows)) * 1000) }
@@ -327,7 +332,13 @@ for (const which of ['board', 'thread']) {
   wall(`${which}: longest task while sweeping (ms)`, r(x => x.sweep.longestTask), b.longestTaskMs)
   check(`${which}: rows in the DOM`, Math.max(...r(x => Math.max(x.sweep.domRows, x.domRowsAtRest ?? 0))), b.domRowsMax)
 }
+if (client === 'glacier') {
+  // Judged against budget.json only: a recording needs a baseline, and a baseline is a Perf run's own number.
+  const values = each(x => x.pane.cpuMs)
+  if (!countsOnly) check('pane: mounted, before its thread (main-thread CPU ms)', median(values), budget.pane.mountCpuMs, median(values) <= budget.pane.mountCpuMs, values)
+}
 timed('thread: paging in history (CPU ms per 1,000 rows)', each(x => x.thread.pageIn.cpuMsPer1000), budget.thread.pageInCpuMsPer1000Rows)
+if (client === 'glacier') check('thread: rows drawn again while history pages in at the bottom', Math.max(...each(x => x.thread.pageIn.drawn)), budget.thread.pageInRowsDrawnMax)
 if (last.thread.append) check('thread: a new row keeps it at the bottom', last.thread.append.atBottom, true, last.thread.append.atBottom)
 timed('update: one ticket (main-thread CPU ms)', each(x => x.update.one.cpuMs), budget.update.oneTicketCpuMs)
 note('update: one ticket, message to DOM (ms)', each(x => x.update.one.workMs), budget.update.oneTicketWorkMs)
