@@ -26,11 +26,13 @@ list of migrations an older build may read past.
 | farcooler-store | 694 | 690 |
 | farcooler-core | 800 | 797 |
 | farcooler-rtc | 62 | 62 |
-| services/relay vitest | 880 | 879 |
+| services/relay vitest | 925 | 924 |
 | services/web vitest | 560 | 560 |
 | scripts/*-test.py | unchanged | unchanged |
 
 Rust counts are what `cargo nextest list` reports, ignored tests included.
+Relay counts are `vitest list` over both configs: 879 after in `vitest.config.ts`,
+and 45, unchanged, in `vitest.signal.config.ts`.
 
 ## Mutation kill rate on the files that lost tests
 
