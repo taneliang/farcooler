@@ -12,7 +12,7 @@ All the code is in `glacier/`. Each directory there is one layer. A module may i
 |---|---|---|---|---|
 | `protocol/` | The messages (`messages.ts`: entities, topics, snapshot, delta, reset, page). `Transport`, the one seam to a runner. `MemoryRunner`, used by tests and the budget check. `PushTransport`, over a runner's event stream | — | — | — |
 | `store/` | `Store`: entities normalized by kind and id, UI state, each topic's sync state, and optimistic layers | protocol | — | — |
-| `sync/` | `Sync`, the subscription layer, and `Actions`, the writes and their optimistic patches. The only code that talks to a `Transport`, and the only code with a timer | protocol, store | — | — |
+| `sync/` | `Sync`, the subscription layer, `Actions`, the writes and their optimistic patches, and `Clock`, the minute that ages and midnight follow. The only code that talks to a `Transport`, and the only code with a timer | protocol, store | — | — |
 | `select/` | `useSelector`, `useTopic`, `GlacierContext`, and the selectors themselves (pure functions of `State`) | protocol, store | — | react |
 | `route/` | URL state: `parseRoute` and `routeUrl` | — | — | — |
 | `components/` | Presentational pieces that know nothing of the store. `VirtualList` and `Extent` | — | — | react |
@@ -88,9 +88,14 @@ A screen says what it reads with `useTopic({ kind: 'board', workspace })`. `Sync
 - **Opens each topic once**, however many screens read it. When the last reader goes, the topic stays open for `linger` (30 s by default), so switching away and back costs nothing.
 - **Snapshot**: replaces what the topic held. Entities that were only in that topic and are missing from the snapshot are dropped.
 - **Delta**: applied when its `from` is the cursor the layer holds. Otherwise something was lost in between, and the layer opens the topic again from a snapshot.
+- **Two boards, one ticket**: a ticket moved between workspaces is in both boards' topics while the one left lingers, and their reads land in either order. The store keeps what each topic last said of an entity. When one topic drops it, the entity is as the other says; it goes only when no topic holds it. A board's tabs speak together (`scopeOf`), so what the first tab drops leaves Backlog and Done too.
 - **Reset**: covers a runner restart, `events_missed` and a new projection epoch. The layer reads the topic again.
 - **Batches**: messages that arrive in the same task are applied in one store batch, so subscribers are told once.
 - **History**: `sync.older(topic)` asks for the page before the topic's `more` cursor. Calls made while that page is on its way share it.
+
+### The clock
+
+What moves with the time and not with the runner (a row's age, and "Landed today" at midnight) follows `Clock` (`sync/clock.ts`). `mountGlacier` makes one per root. Screens reach it through `GlacierContext` (`useAge` in `select/clock.ts`), and the host through `mounted.clock`. It beats once a minute, only while something listens, and once more when a hidden page shows again. Nothing is read on it.
 
 ### The push transport
 

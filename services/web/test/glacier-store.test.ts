@@ -64,6 +64,29 @@ describe('Store', () => {
     expect([...store.read().server.ticket.byId.keys()]).toEqual(['1'])
   })
 
+  it('an entity a topic lets go is as the other that holds it last said', () => {
+    const store = new Store()
+    const title = () => store.read().server.ticket.byId.get('1')?.title
+    const said = (v: number, title: string) => ({ ticket: { put: [{ ...ticket('1', 'next', v), title }] } })
+    store.replace('board:b', said(1, 'b'))
+    store.replace('board:a', said(2, 'a'))
+    expect(title()).toBe('a')
+    store.release('board:a')
+    expect(title()).toBe('b')
+    store.apply(said(2, 'a'), 'board:a')
+    store.replace('board:a', { ticket: { put: [] } })
+    expect(title()).toBe('b')
+    // A board's first tab speaks for its others: what it drops, they don't hold.
+    store.replace('board:b:done', said(1, 'b'))
+    store.apply({ ticket: { drop: ['1'] } }, 'board:b')
+    expect(title()).toBeUndefined()
+    // Nor does a page asked before the drop bring it back, now or later.
+    store.page('board:b:done', said(1, 'b'), new Set(['ticket:1']))
+    store.apply(said(2, 'a'), 'board:a')
+    store.apply({ ticket: { drop: ['1'] } }, 'board:a')
+    expect(title()).toBeUndefined()
+  })
+
   it('a page of history only adds: what is held was said later', () => {
     const store = new Store()
     store.apply({ ticket: { put: [ticket('1', 'done', 2)] } })

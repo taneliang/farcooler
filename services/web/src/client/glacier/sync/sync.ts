@@ -8,7 +8,7 @@
 /// a burst of deltas renders once.
 
 import type { Changes, Message, Topic } from '../protocol/messages'
-import { topicKey } from '../protocol/messages'
+import { scopeOf, topicKey } from '../protocol/messages'
 import type { Transport } from '../protocol/transport'
 import type { Store } from '../store/store'
 
@@ -40,8 +40,9 @@ export class Sync {
   private queue: { key: string; message: Message }[] = []
   /// A tab is read beside the topic that hears its changes, so its page can
   /// land after a newer delta. Each such read in flight collects what deltas
-  /// touch (`kind:id`), and its answer leaves those alone.
-  private readonly reads = new Set<Set<string>>()
+  /// of its own board touch (`kind:id`), and its answer leaves those alone.
+  /// Another board's say nothing of it: a ticket that left there may be here.
+  private readonly reads = new Map<Set<string>, string>()
   private readonly linger: number
 
   constructor(private readonly store: Store, private readonly transport: Transport, options: SyncOptions = {}) {
@@ -81,7 +82,7 @@ export class Sync {
     const asked = open.snapshots
     const connection = open.generation
     const touched = new Set<string>()
-    this.reads.add(touched)
+    this.reads.set(touched, scopeOf(key))
     // Before the store is told: what hears of this page may ask for the next
     // at once, and must not be handed this one again.
     const done = (): boolean => {
@@ -123,7 +124,7 @@ export class Sync {
     this.opened(open)
     open.generation++
     open.paging = null
-    if (open.topic.kind === 'board' && open.topic.tab) this.reads.add(open.opening = new Set())
+    if (open.topic.kind === 'board' && open.topic.tab) this.reads.set(open.opening = new Set(), scopeOf(key))
     this.store.topic(key, { status: cursor === null && this.store.read().topics[key] ? 'resyncing' : 'opening' })
     open.close = this.transport.open(open.topic, cursor, message => this.hear(key, message))
   }
@@ -147,11 +148,12 @@ export class Sync {
     open.opening = null
   }
 
-  private touched(changes: Changes): void {
+  private touched(key: string, changes: Changes): void {
     if (!this.reads.size) return
+    const scope = scopeOf(key)
     for (const [kind, change] of Object.entries(changes) as [string, { put?: { id: string }[]; drop?: string[] }][]) {
       for (const id of [...(change.put ?? []).map(entity => entity.id), ...(change.drop ?? [])]) {
-        for (const read of this.reads) read.add(`${kind}:${id}`)
+        for (const [read, of] of this.reads) if (of === scope) read.add(`${kind}:${id}`)
       }
     }
   }
@@ -188,7 +190,7 @@ export class Sync {
           return
         }
         this.store.apply(message.changes, key)
-        this.touched(message.changes)
+        this.touched(key, message.changes)
         this.store.topic(key, { cursor: message.cursor })
         return
       case 'reset':

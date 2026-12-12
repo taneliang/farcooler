@@ -9,7 +9,7 @@
 /// - The first tab's topic holds the groups and its tickets, and hears every
 ///   change on the board as it happens (glacier-board-link.ts). Another tab
 ///   is its own topic, read a page at a time as the list nears its end.
-/// - A row's age follows the clock (select/clock.ts), and only its cell
+/// - A row's age follows the page's clock (sync/clock.ts), and only its cell
 ///   draws again.
 /// - Each row selects its own ticket, so a change draws that row and no
 ///   other; the list draws again only when a ticket arrives, leaves or

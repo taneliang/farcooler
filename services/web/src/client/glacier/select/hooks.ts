@@ -15,6 +15,8 @@ import type { Draft, State, Store } from '../store/store'
 export interface Glacier {
   store: Store
   sync: { want(topic: Topic): () => void; older(topic: Topic): Promise<void> }
+  /// What moves with the time: `listener` once a minute, until the returned function is called.
+  clock: { readonly onMinute: (listener: () => void) => () => void }
   actions: {
     answer(need: string, option: string): Promise<boolean>
     approve(need: string): Promise<boolean>

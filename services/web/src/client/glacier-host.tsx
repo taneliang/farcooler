@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { Board, mountGlacierShell, onNewDay, Orchestrator, PushTransport, type BoardWords, type Entity, type MountedShell, type Navigator, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { Board, mountGlacierShell, Orchestrator, PushTransport, type BoardWords, type Entity, type MountedShell, type Navigator, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
@@ -296,7 +296,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     hold()
   })
   // "Landed today" turns over at local midnight, with nothing read (ov-1784).
-  const stopDay = onNewDay(() => transport.reproject())
+  const stopDay = mounted.clock.onNewDay(() => transport.reproject())
   let front: LinkedRunner | null = null
   const beside = new Map<string, LinkedRunner>()
   const link = (): void => {

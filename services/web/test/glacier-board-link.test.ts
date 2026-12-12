@@ -11,7 +11,7 @@ import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import { Store } from '../src/client/glacier/store/store'
 import { Sync } from '../src/client/glacier/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
-import { onNewDay } from '../src/client/glacier/select/clock'
+import { Clock } from '../src/client/glacier/sync/clock'
 import { startOfDay } from '../src/client/glacier-board-link'
 import { boardLines, groupCounts } from '../src/client/glacier/select/board'
 
@@ -329,13 +329,17 @@ describe('a board read whole again', () => {
 })
 
 describe('the clock', () => {
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 
   it('says once when the day turns, and stops with its last listener', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 8, 23, 58, 30))
     let days = 0
-    const stop = onNewDay(() => { days++ })
+    const clock = new Clock()
+    const stop = clock.onNewDay(() => { days++ })
     vi.advanceTimersByTime(60_000)
     expect(days).toBe(0)
     vi.advanceTimersByTime(60_000)
@@ -343,6 +347,34 @@ describe('the clock', () => {
     vi.advanceTimersByTime(3_600_000)
     expect(days).toBe(1)
     stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('beats once a minute for all its listeners, catches up when the page shows again, and is one page\'s own', () => {
+    vi.useFakeTimers()
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    vi.stubGlobal('document', page)
+    const [clock, other] = [new Clock(), new Clock()]
+    const heard: string[] = []
+    const stop = clock.onMinute(() => heard.push('a'))
+    clock.onMinute(() => heard.push('b'))
+    other.onMinute(() => heard.push('other'))
+    expect(vi.getTimerCount()).toBe(2)
+    other.dispose()
+    vi.advanceTimersByTime(60_000)
+    expect(heard).toEqual(['a', 'b'])
+    stop()
+    vi.advanceTimersByTime(60_000)
+    expect(heard).toEqual(['a', 'b', 'b'])
+    page.visibilityState = 'hidden'
+    page.dispatchEvent(new Event('visibilitychange'))
+    expect(heard.length).toBe(3)
+    page.visibilityState = 'visible'
+    page.dispatchEvent(new Event('visibilitychange'))
+    expect(heard.length).toBe(4)
+    clock.dispose()
+    page.dispatchEvent(new Event('visibilitychange'))
+    expect(heard.length).toBe(4)
     expect(vi.getTimerCount()).toBe(0)
   })
 })
@@ -719,5 +751,166 @@ describe('"Landed today" past the first page of Done', () => {
     // "n3" left while its page was asked for; every other landing is in.
     expect(t.count('landed')).toBeGreaterThanOrEqual(8)
     t.sync.dispose()
+  })
+})
+
+describe('a ticket moved to another workspace', () => {
+  /// Two boards behind one runner, projected as the core does. A `since` or
+  /// page read of one can be made to wait, answering as it was when asked.
+  async function moving() {
+    const boards = { A: board(), B: board() }
+    const waiting: Record<string, (() => void)[]> = { A: [], B: [] }
+    const slow = { A: false, B: false }
+    const runner: LinkedRunner = {
+      ...boards.A.runner,
+      boardSummary: async (workspace, text) => {
+        const at = workspace as 'A' | 'B'
+        const answer = await boards[at].runner.boardSummary(workspace, text)
+        if (slow[at]) await new Promise<void>(resolve => waiting[at].push(resolve))
+        return answer
+      },
+    }
+    const project = {
+      ...boards.A.project,
+      board: (text: string) => {
+        const { workspace, summaries, drop } = JSON.parse(text) as { workspace: string; summaries: Row[]; drop: string[] }
+        const put = summaries.map(r => {
+          const says = { id: r.id, key: r.key, title: r.title, group: r.status, since: r.since, rank: r.rank, workspace }
+          return { ...says, v: [...JSON.stringify(says)].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) | 0, 7) }
+        })
+        const groups = [['todo', 'active'], ['done', 'done']].map(([id, tab], order) => ({ id, v: 1, title: id, tab, tabTitle: tab, order }))
+        return JSON.stringify({ changes: { group: { put: groups }, ticket: { put, ...(drop.length ? { drop } : {}) } } })
+      },
+    }
+    boards.A.rows.set('t', row('t', 'todo'))
+    boards.A.rows.set('a', row('a', 'todo'))
+    boards.B.rows.set('b', row('b', 'todo'))
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, project))
+    const sync = new Sync(store, transport)
+    const quiet = async () => { for (let i = 0; i < 4; i++) await settle() }
+    const releaseA = sync.want({ kind: 'board', workspace: 'A' })
+    await quiet()
+    const move = (from: 'A' | 'B', to: 'A' | 'B', next: Row) => {
+      boards[from].remove(next.id)
+      boards[to].change(next)
+      boards.A.say({ kind: 'task_changed', workspace: to, fromWorkspace: from })
+    }
+    return {
+      boards, slow, store, sync, transport, quiet, releaseA, move,
+      land: async (at: 'A' | 'B') => {
+        waiting[at].shift()?.()
+        await quiet()
+      },
+      on: (workspace: string, tab = 'active') => boardLines(store.read(), tab, workspace).filter(line => line.startsWith('ticket:')).sort(),
+    }
+  }
+
+  for (const late of ['A', 'B'] as const) {
+    it(`is on the new board when ${late === 'A' ? 'the old' : 'the new'} board's read lands last`, async () => {
+      const m = await moving()
+      m.releaseA()
+      m.sync.want({ kind: 'board', workspace: 'B' })
+      await m.quiet()
+      m.slow.A = m.slow.B = true
+      m.move('A', 'B', row('t', 'todo'))
+      await m.quiet()
+      await m.land(late === 'A' ? 'B' : 'A')
+      await m.land(late)
+      expect(m.on('B')).toEqual(['ticket:b', 'ticket:t'])
+      expect(m.on('A')).toEqual(['ticket:a'])
+      // And back again, the same way round.
+      m.move('B', 'A', row('t', 'todo'))
+      await m.quiet()
+      await m.land(late === 'A' ? 'B' : 'A')
+      await m.land(late)
+      expect(m.on('A')).toEqual(['ticket:a', 'ticket:t'])
+      expect(m.on('B')).toEqual(['ticket:b'])
+      m.sync.dispose()
+    })
+  }
+
+  it('is on the new board when the old one\'s read from before the move lands after it', async () => {
+    const m = await moving()
+    m.sync.want({ kind: 'board', workspace: 'B' })
+    await m.quiet()
+    m.slow.A = true
+    m.boards.A.change(row('t', 'todo', 'Renamed'))
+    m.boards.A.say({ kind: 'task_changed', workspace: 'A' })
+    await m.quiet()
+    m.move('A', 'B', row('t', 'todo', 'Renamed'))
+    await m.quiet()
+    expect(m.on('B')).toEqual(['ticket:b', 'ticket:t'])
+    // The old board says the ticket is still its own, then that it has gone.
+    await m.land('A')
+    await m.land('A')
+    expect(m.on('B')).toEqual(['ticket:b', 'ticket:t'])
+    expect(m.on('A')).toEqual(['ticket:a'])
+    m.sync.dispose()
+  })
+
+  it('is on the new board when the old one is read whole again, or after missed events', async () => {
+    for (const how of ['task_changed', 'events_missed'] as const) {
+      const m = await moving()
+      m.sync.want({ kind: 'board', workspace: 'B' })
+      await m.quiet()
+      // The old board's last word of the move is never heard as a `removed`.
+      m.boards.A.rows.delete('t')
+      m.boards.B.change(row('t', 'todo'))
+      m.boards.A.say({ kind: 'task_changed', workspace: 'B' })
+      await m.quiet()
+      m.boards.A.forget()
+      m.boards.A.say({ kind: how, workspace: 'A' })
+      await m.quiet()
+      expect(m.on('B')).toEqual(['ticket:b', 'ticket:t'])
+      expect(m.on('A')).toEqual(['ticket:a'])
+      m.sync.dispose()
+    }
+  })
+
+  it('is in the new board\'s Done tab when the old one lets it go while that page is on its way', async () => {
+    const m = await moving()
+    m.boards.A.change(row('t', 'done'))
+    m.slow.A = true
+    m.boards.A.say({ kind: 'task_changed', workspace: 'A' })
+    await m.quiet()
+    // Moved before the new board was first read; two newer tickets fill the first tab's own page of Done.
+    m.boards.A.remove('t')
+    for (const id of ['d1', 'd2', 't']) m.boards.B.rows.set(id, row(id, 'done'))
+    m.sync.want({ kind: 'board', workspace: 'B' })
+    const done = { kind: 'board', workspace: 'B', tab: 'done' } as const
+    m.sync.want(done)
+    await m.quiet()
+    expect(m.on('B', 'done')).toEqual(['ticket:d1', 'ticket:d2'])
+    m.slow.B = true
+    const page = m.sync.older(done)
+    await m.quiet()
+    m.boards.A.say({ kind: 'task_changed', workspace: 'A' })
+    await m.land('A')
+    await m.land('A')
+    await m.land('B')
+    await page
+    expect(m.on('B', 'done')).toEqual(['ticket:d1', 'ticket:d2', 'ticket:t'])
+    m.sync.dispose()
+  })
+
+  it('goes from every board when it is deleted', async () => {
+    const m = await moving()
+    m.sync.want({ kind: 'board', workspace: 'B' })
+    const done = { kind: 'board', workspace: 'A', tab: 'done' } as const
+    m.boards.A.change(row('t', 'done'))
+    m.boards.A.say({ kind: 'task_changed', workspace: 'A' })
+    m.sync.want(done)
+    await m.quiet()
+    expect(m.on('A', 'done')).toEqual(['ticket:t'])
+    m.move('A', 'B', row('t', 'done'))
+    await m.quiet()
+    expect([m.on('A', 'done'), m.on('B', 'done')]).toEqual([[], ['ticket:t']])
+    m.boards.B.remove('t')
+    m.boards.A.say({ kind: 'task_changed', workspace: 'B' })
+    await m.quiet()
+    expect(m.store.read().server.ticket.byId.has('t')).toBe(false)
+    m.sync.dispose()
   })
 })

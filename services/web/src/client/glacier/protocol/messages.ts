@@ -196,6 +196,11 @@ export const topicKey = (topic: Topic): string => {
   }
 }
 
+/// The topics that speak for the same entities as `key`: a board's first tab
+/// and its other tabs hear of one board, so what one says of a ticket holds
+/// for all of them. Any other topic speaks for itself.
+export const scopeOf = (key: string): string => (key.startsWith('board:') ? key.split(':', 2).join(':') : key)
+
 export type Message =
   | { type: 'snapshot'; topic: string; cursor: string; changes: Changes; more?: string | null }
   | { type: 'delta'; topic: string; from: string; cursor: string; changes: Changes }
