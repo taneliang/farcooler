@@ -50,6 +50,44 @@ The page beside the pane is a stand-in Board, so the screenshots show only the p
 - **A thread read again is a fresh snapshot (ov-1781).** After a follow reset the pane holds the newest 100 rows and where the history above them starts. Older pages go, so a reader scrolled far up returns to the newest. Keeping them would need the runner to say whether anything was skipped.
 - **`v` is not an order (ov-1781).** It is a hash of what an entity says; the topic's cursor gives the order, and a history page only adds. The projector's `rev` restarts with each projection, so it could not order anything across one.
 
+## Last full run (ov-1781)
+
+```
+Built the wasm (crates/web/test-module.sh --bundle) and dist/ (build.sh
+--channel canary --build 704b1ee38; size-gate 1574587 bytes brotli, within
+limits), then ran each in the foreground, one after another, with this agent
+session's FARCOOLER_* variables cleared:
+
+  board-check.mjs                                  PASS
+  chat-check.mjs                                   PASS
+  chat-files-check.mjs                             PASS
+  csp-check.mjs --fake-daemon --tunnel-delay 100   PASS (echo budget too)
+  engine-check.mjs (fresh ov1486_a_board fixture)  PASS
+  passkey-keep-check.mjs                           PASS
+  pins-check.mjs                                   PASS
+  plan-render-check.mjs                            PASS
+  real-refusals-fingerprint-check.mjs              PASS
+  review-check.mjs (web_review_browser_bridge)     PASS
+  shell-check.mjs                                  PASS
+  sleep-check.mjs --engines chromium --split       PASS (the two new-network
+                                                   cases skipped: they need
+                                                   --turnsrv, as in CI)
+  split-check.mjs                                  PASS
+  ticket-check.mjs                                 PASS
+  work-check.mjs                                   PASS
+  join-walk.mjs (csp-check --join)                 PASS
+  terminals-walk.mjs (csp-check workday)           PASS
+  rtc-walk.mjs (chromium, webkit, firefox)         PASS
+  also: pane-check, budget-check --counts, frame-check, gallery-check,
+  connect-capture, local-workday, idle-check (760 bytes a minute): PASS
+
+web npm test 580 + 53, test:needs 53, test:workflow, both tsc configs, token
+lint, shared-core-lint, copy-lint, file-size-budget, plan-layer-lint,
+web-gate-inputs, web-client-tree-check, crates/web cargo test, the
+client's wasm check and cargo test -p farcooler-client (473): PASS.
+The branch contains FARCOOLER_BASE (2c1ae6eb2).
+```
+
 ## Not done here
 
 - **Landings data.** The `landings:<workspace>` topic and its lines are built, but they read empty from the real runner until it has `landing.list` (ov-1765).
