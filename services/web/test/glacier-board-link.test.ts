@@ -50,6 +50,8 @@ function board(revisions = true) {
         return JSON.stringify(out)
       }
       const all = [...rows.values()].filter(r => r.status === read.status)
+      // As the daemon does: a cursor no longer in the column is refused.
+      if (read.pageAfter && !all.some(r => r.id === read.pageAfter)) throw new Error('invalid argument: page_after')
       const start = read.pageAfter ? all.findIndex(r => r.id === read.pageAfter) + 1 : 0
       const end = read.pageSize ? start + read.pageSize : all.length
       const page = all.slice(start, end)
@@ -435,6 +437,137 @@ describe('a tab read that lands after a newer change', () => {
     await settle()
     expect(t.store.read().topics['board:w:done']?.more).toBe('1:')
     t.sync.dispose()
+  })
+})
+
+describe('a tab whose cursor ticket moved', () => {
+  const tab = { kind: 'board', workspace: 'w', tab: 'done' } as const
+  const ids = Array.from({ length: 9 }, (_, i) => `d${i + 1}`)
+
+  async function paged() {
+    const b = board()
+    for (const id of ids) b.rows.set(id, row(id, 'done'))
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want({ kind: 'board', workspace: 'w' })
+    sync.want(tab)
+    await settle()
+    await settle()
+    await sync.older(tab)
+    // Two pages of two are in, and the next starts after "d4".
+    expect(store.read().topics['board:w:done']?.more).toBe('0:d4')
+    const rest = async () => {
+      for (let i = 0; i < 12 && store.read().topics['board:w:done']?.more; i++) await sync.older(tab)
+      await settle()
+      expect(store.read().topics['board:w:done']?.more).toBeNull()
+      return [...store.read().server.ticket.byId.keys()].sort()
+    }
+    const hear = async () => {
+      b.say({ kind: 'task_changed', workspace: 'w' })
+      await settle()
+      await settle()
+    }
+    return { b, store, sync, rest, hear }
+  }
+
+  it('pages on after the ticket left the column', async () => {
+    const t = await paged()
+    t.b.change(row('d4', 'todo'))
+    await t.hear()
+    expect(await t.rest()).toEqual(ids)
+    t.sync.dispose()
+  })
+
+  it('pages on when the move has not been heard of yet', async () => {
+    const t = await paged()
+    t.b.change(row('d4', 'todo'))
+    expect(await t.rest()).toEqual(ids)
+    t.sync.dispose()
+  })
+
+  it('reads the column from its start when every held cursor left', async () => {
+    const t = await paged()
+    for (const id of ['d1', 'd2', 'd3', 'd4']) t.b.change(row(id, 'todo'))
+    expect(await t.rest()).toEqual(ids)
+    t.sync.dispose()
+  })
+
+  it('skips nothing when the cursor ticket moved to the end of its column', async () => {
+    const t = await paged()
+    t.b.rows.delete('d4')
+    t.b.change({ ...row('d4', 'done'), rank: 99 })
+    await t.hear()
+    expect(await t.rest()).toEqual(ids)
+    t.sync.dispose()
+  })
+})
+
+describe('a tab across a board read again', () => {
+  const tab = { kind: 'board', workspace: 'w', tab: 'done' } as const
+
+  it('keeps showing a ticket a change had brought, and what joined meanwhile', async () => {
+    const b = board()
+    for (const id of ['d1', 'd2', 'd3', 'd4', 'd5']) b.rows.set(id, row(id, 'done'))
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want({ kind: 'board', workspace: 'w' })
+    sync.want(tab)
+    await settle()
+    await settle()
+    for (let i = 0; i < 4; i++) await sync.older(tab)
+    b.change(row('d4', 'done', 'Renamed'))
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    await settle()
+    // Too much changed to send: the runner says to read again.
+    b.forget()
+    b.say({ kind: 'task_changed', workspace: 'w' })
+    for (let i = 0; i < 4; i++) await settle()
+    for (let i = 0; i < 6 && store.read().topics['board:w:done']?.more; i++) await sync.older(tab)
+    await settle()
+    expect([...store.read().server.ticket.byId.keys()].sort()).toEqual(['d1', 'd2', 'd3', 'd4', 'd5'])
+    sync.dispose()
+  })
+
+  it('a page asked before a reconnect does not move the new read\'s cursor', async () => {
+    const b = board()
+    for (const id of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']) b.rows.set(id, row(id, 'done'))
+    const read = b.runner.boardSummary
+    let hold = false
+    let release = () => {}
+    b.runner.boardSummary = async (workspace, text) => {
+      const answer = await read(workspace, text)
+      if (hold) {
+        hold = false
+        await new Promise<void>(resolve => { release = resolve })
+      }
+      return answer
+    }
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want(tab)
+    await settle()
+    await settle()
+    await sync.older(tab)
+    hold = true
+    const stale = sync.older(tab)
+    await settle()
+    transport.connect(runnerLink(b.runner, b.project))
+    await settle()
+    await settle()
+    release()
+    await stale
+    await settle()
+    expect(store.read().topics['board:w:done']?.more).toBe('0:d2')
+    for (let i = 0; i < 8 && store.read().topics['board:w:done']?.more; i++) await sync.older(tab)
+    expect([...store.read().server.ticket.byId.keys()].sort()).toEqual(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'])
+    sync.dispose()
   })
 })
 

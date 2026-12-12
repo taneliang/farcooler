@@ -12,7 +12,12 @@
 ///   next event): yesterday's landings leave "Landed today".
 /// - Another tab (`{kind: 'board', workspace, tab}`) reads its first page when
 ///   it opens, and each next one as the list nears its end (`older`). It is
-///   never read again on an event.
+///   never read again on an event, only when the board is read again
+///   (`readAgain`), since what changed meanwhile is unknown.
+/// - A page starts after the last ticket of the one before. A ticket that
+///   has since left its column, or moved within it, is no place to start: the
+///   next page is asked from the last one before it that hasn't, or from the
+///   column's start.
 /// - Rows are projected by the core (`glacierBoard`), each with a `v` that is
 ///   a hash of what it says, so the push transport hands the store only the
 ///   rows whose `v` moved, and only those rows draw again.
@@ -43,8 +48,9 @@ export interface BoardCore {
 
 interface Read { status?: string; pageSize?: number; pageAfter?: string; since?: number }
 interface Reads { first: Read[]; tabs: Record<string, Read[]> }
-/// A summary row: the rest of it is the core's to read.
-interface Summary { id: string; since: number }
+/// A summary row: what says where it sits in its column. The rest of it is
+/// the core's to read.
+interface Summary { id: string; since: number; status: string; rank: number }
 interface Reply { summaries: Summary[]; revision: number | null; next: string | null; removed: string[]; readAgain: boolean }
 
 interface Held {
@@ -60,9 +66,15 @@ interface Held {
   gone: Set<string>
 }
 
+/// How many tickets of the last page are tried as a cursor before the column
+/// is read from its start.
+const CURSORS = 3
+
 export class BoardLink {
   private readonly held = new Map<string, Held>()
   private plan: Reads | null = null
+  /// The last page of each tab's reads, as it came: where the next may start.
+  private readonly trails = new Map<string, Summary[]>()
 
   constructor(private readonly runner: BoardRunner, private readonly core: BoardCore, private readonly today: () => number = startOfDay) {}
 
@@ -77,6 +89,9 @@ export class BoardLink {
         return { changes: whole(held, reply.removed), more: null }
       }
     }
+    // A board that had a revision and is read whole again lost track of what
+    // changed: what its tabs hold can't be trusted either.
+    const again = held !== undefined && held.revision !== null
     const replies = await Promise.all(this.reads().first.map(read => this.ask(workspace, read)))
     const fresh: Held = { revision: null, groups: [], tickets: new Map(), rows: new Map(), day: this.today(), paged: new Set(), gone: new Set() }
     // The earliest revision of the reads: asking since it misses nothing.
@@ -92,7 +107,7 @@ export class BoardLink {
     }
     const gone = held ? [...held.tickets.keys()].filter(id => !fresh.tickets.has(id)) : []
     this.held.set(workspace, fresh)
-    return { changes: whole(fresh, gone), more: null }
+    return { changes: whole(fresh, gone), more: null, again }
   }
 
   /// The first tab from the rows held, projected again if the day has turned.
@@ -119,7 +134,9 @@ export class BoardLink {
     const reads = this.reads().tabs[tab] ?? []
     const read = reads[index]
     if (!read) return { changes: {}, more: null }
-    const reply = await this.ask(workspace, after ? { ...read, pageAfter: after } : read)
+    const trail = `${workspace}\n${tab}\n${index}`
+    const reply = await this.pageAfter(workspace, read, trail, after)
+    this.trails.set(trail, reply.summaries)
     const changes = this.project(reply.summaries, [])
     // A row that dates from today is one midnight can move, so it is held
     // with the first tab's: "Landed today" may hold it only from this page.
@@ -131,6 +148,28 @@ export class BoardLink {
     }
     const more = reply.next ? `${index}:${reply.next}` : index + 1 < reads.length ? `${index + 1}:` : null
     return { changes, more }
+  }
+
+  /// The page of `read` after `after`. The runner refuses a cursor that has
+  /// left the column, and takes one that moved within it, which would skip
+  /// what now sits before it: so the last page's tickets that haven't moved
+  /// are tried, newest first, then the start. Rows asked twice are ignored.
+  private async pageAfter(workspace: string, read: Read, trail: string, after: string | null): Promise<Reply> {
+    if (!after) return this.ask(workspace, read)
+    const held = this.held.get(workspace)
+    const last = this.trails.get(trail)
+    const cursors = last
+      ? last.filter(row => !moved(row, held)).map(row => row.id).reverse().slice(0, CURSORS)
+      : [after]
+    for (const cursor of cursors) {
+      try {
+        return await this.ask(workspace, { ...read, pageAfter: cursor })
+      } catch {
+        // Gone since the last event heard, or the runner can't be reached,
+        // in which case the start fails too and says so.
+      }
+    }
+    return this.ask(workspace, read)
   }
 
   private reads(): Reads {
@@ -162,6 +201,14 @@ export class BoardLink {
     for (const ticket of changes.ticket?.put ?? []) held.tickets.set(ticket.id, ticket)
     for (const id of changes.ticket?.drop ?? []) held.tickets.delete(id)
   }
+}
+
+/// Whether a ticket is no longer where a page had it.
+function moved(row: Summary, held: Held | undefined): boolean {
+  if (!held) return false
+  if (held.gone.has(row.id)) return true
+  const now = held.rows.get(row.id)
+  return now !== undefined && (now.status !== row.status || now.rank !== row.rank || now.since !== row.since)
 }
 
 /// Everything held, and what went: the push transport hands the store only

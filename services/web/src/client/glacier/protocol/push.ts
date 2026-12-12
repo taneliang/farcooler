@@ -41,6 +41,9 @@ export interface TopicRead {
   more?: string | null
   /// For a followed topic: where to follow from.
   after?: string
+  /// A board's first tab was read whole again, so its other tabs' pages no
+  /// longer stand: each open one is read again.
+  again?: boolean
 }
 
 /// One connection to a runner: the reads, and the event stream. The app layer
@@ -206,6 +209,14 @@ export class PushTransport implements Transport {
     }
   }
 
+  private resetTabs(workspace: string): void {
+    for (const [key, open] of [...this.topics]) {
+      if (open.topic.kind !== 'board' || !open.topic.tab || open.topic.workspace !== workspace) continue
+      this.drop(open)
+      open.deliver({ type: 'reset', topic: key })
+    }
+  }
+
   private current(open: Open): boolean {
     return this.topics.get(topicKey(open.topic)) === open
   }
@@ -240,6 +251,7 @@ export class PushTransport implements Transport {
         const now = await link.read(open.topic)
         if (!this.current(open) || link !== this.link) return
         this.take(open, open.topic.kind === 'needs' ? this.withoutAnswered(now, began) : now)
+        if (now.again && open.topic.kind === 'board') this.resetTabs(open.topic.workspace)
         after = now.after
       } while (open.stale)
       // A followed topic is well only once its follow answers, or one that

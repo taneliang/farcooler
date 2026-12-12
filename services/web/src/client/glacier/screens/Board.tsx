@@ -80,7 +80,8 @@ export function Board(props: BoardProps): ReactNode {
   // Where the tab's next page starts, once its first has arrived.
   const next = useSelector(state => (paged && state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
   const more = useCallback(() => {
-    if (paged) void sync.older(paged)
+    // A page that fails is asked for again on the next scroll.
+    if (paged) void sync.older(paged).catch(() => {})
     // The topic stands for itself; `paged` is a new object each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sync, workspace, tab, !!paged])

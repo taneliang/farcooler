@@ -22,6 +22,9 @@ interface Open {
   /// How many snapshots it has had: a page asked for before the last one
   /// belongs to the history that snapshot replaced.
   snapshots: number
+  /// How many times it has been connected: a page asked of an earlier
+  /// connection says nothing about this one.
+  generation: number
   /// While a tab's first page is on its way: what deltas have touched since.
   opening: Set<string> | null
 }
@@ -50,7 +53,7 @@ export class Sync {
     const key = topicKey(topic)
     let open = this.open.get(key)
     if (!open) {
-      open = { topic, readers: 0, close: null, closing: null, paging: null, snapshots: 0, opening: null }
+      open = { topic, readers: 0, close: null, closing: null, paging: null, snapshots: 0, generation: 0, opening: null }
       this.open.set(key, open)
       this.connect(key, open, null)
     }
@@ -70,20 +73,26 @@ export class Sync {
   older(topic: Topic): Promise<void> {
     const key = topicKey(topic)
     const open = this.open.get(key)
-    const more = this.store.read().topics[key]?.more
-    if (!open || !more) return Promise.resolve()
+    const held = this.store.read().topics[key]
+    const more = held?.more
+    // While it is being read again, `more` is the old read's.
+    if (!open || !more || held.status !== 'live') return Promise.resolve()
     if (open.paging) return open.paging
     const asked = open.snapshots
+    const connection = open.generation
     const touched = new Set<string>()
     this.reads.add(touched)
     // Before the store is told: what hears of this page may ask for the next
     // at once, and must not be handed this one again.
-    const done = (): void => {
-      if (open.paging === paging) open.paging = null
+    const done = (): boolean => {
       this.reads.delete(touched)
+      // Released or connected again since: the answer is nobody's.
+      if (this.open.get(key) !== open || open.generation !== connection) return false
+      if (open.paging === paging) open.paging = null
+      return true
     }
     const paging: Promise<void> = this.transport.older(topic, more).then(page => {
-      done()
+      if (!done()) return
       // A new snapshot since: the page is of the history it replaced, and would leave a hole under it.
       if (open.snapshots !== asked) return
       this.store.batch(() => {
@@ -112,6 +121,8 @@ export class Sync {
   private connect(key: string, open: Open, cursor: string | null): void {
     open.close?.()
     this.opened(open)
+    open.generation++
+    open.paging = null
     if (open.topic.kind === 'board' && open.topic.tab) this.reads.add(open.opening = new Set())
     this.store.topic(key, { status: cursor === null && this.store.read().topics[key] ? 'resyncing' : 'opening' })
     open.close = this.transport.open(open.topic, cursor, message => this.hear(key, message))

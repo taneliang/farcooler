@@ -124,19 +124,41 @@ impl Session {
         if status.is_some_and(|s| finished(s as i32)) {
             rows.sort_by_key(|row| std::cmp::Reverse(row.status_since));
         }
-        let start = match read.page_after.as_deref() {
-            Some(after) => rows.iter().position(|row| id_text(&row.id) == after).map_or(rows.len(), |at| at + 1),
-            None => 0,
-        };
+        let start = start_after(&rows, read.page_after.as_deref())?;
         let end = read.page_size.map_or(rows.len(), |n| (start + n.max(1) as usize).min(rows.len()));
         let next = (end < rows.len() && end > start).then(|| id_text(&rows[end - 1].id));
         Ok(reply(rows[start..end].iter().map(summary_json).collect(), None, next, Vec::new(), false))
     }
 }
 
+/// Where the page after `after` starts. A ticket no longer in the list is
+/// refused, as a runner that pages refuses it (`TaskListRequest.page_after`):
+/// an empty last page would leave the rest of the column out.
+fn start_after(rows: &[TaskSummary], after: Option<&str>) -> Result<usize, SessionError> {
+    let Some(after) = after else { return Ok(0) };
+    match rows.iter().position(|row| id_text(&row.id) == after) {
+        Some(at) => Ok(at + 1),
+        None => Err(SessionError::Refused {
+            code: pb::ErrorCode::InvalidArgument as i32,
+            retryable: false,
+            message: "page_after is not in the list".into(),
+            what: "page_after".into(),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_cursor_that_left_the_list_is_refused() {
+        let id = Uuid::from_u128(7);
+        let rows = [TaskSummary { id: bytes::Bytes::copy_from_slice(id.as_bytes()), ..Default::default() }];
+        assert_eq!(start_after(&rows, None).unwrap(), 0);
+        assert_eq!(start_after(&rows, Some(&id.to_string())).unwrap(), 1);
+        assert!(start_after(&rows, Some(&Uuid::from_u128(8).to_string())).is_err());
+    }
 
     #[test]
     fn a_summary_row_reads_as_the_board_projects_it() {
