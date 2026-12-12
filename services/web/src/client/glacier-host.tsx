@@ -38,6 +38,8 @@ export interface Frame {
   /// What Needs you says about the runners it can't list (unreachable, or
   /// waiting to be connected), from the old fleet that dials them.
   notes(notes: readonly NeedsNote[]): void
+  /// Time passed: Needs you's ages look at the clock again.
+  tick(): void
   /// Count the asks of a runner connected behind the one in front; `id` names
   /// it, so its replacement after a reconnect takes its place; `name` is what Needs you calls it.
   join(id: string, runner: LinkedRunner, name: string): void
@@ -172,20 +174,16 @@ function useNotTaken(store: ShellStore): (refusal: Refusal) => string {
   return useCallback((r: Refusal) => answerRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, ''), [store])
 }
 
-/// The time, for Needs you's ages: one timer a minute, running only while the page shows any.
-function minuteClock(): Clock {
+/// The time, for Needs you's ages. It has no timer of its own: the page's one tick (app.ts) says when to look again.
+function pageClock(): Clock & { tick(): void } {
   const listeners = new Set<() => void>()
-  let timer = 0
   return {
     read: () => Date.now(),
     subscribe(listener) {
-      if (!listeners.size) timer = window.setInterval(() => { for (const tell of [...listeners]) tell() }, 60_000)
       listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-        if (!listeners.size) window.clearInterval(timer)
-      }
+      return () => listeners.delete(listener)
     },
+    tick() { for (const listener of [...listeners]) listener() },
   }
 }
 
@@ -316,7 +314,8 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   }
   // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const beside = besideStore({ words: silent().needs, notes: [] })
-  const needsPage = <NeedsPage beside={beside} clock={minuteClock()} store={store} />
+  const clock = pageClock()
+  const needsPage = <NeedsPage beside={beside} clock={clock} store={store} />
   // The pane's one-line question opens its item on Needs you.
   const chooseNeed = (need: string): void => mounted.actions.activate('needs', need)
   const mounted: MountedShell = mountGlacierShell(host, transport, {
@@ -418,6 +417,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     notes(notes) {
       beside.set({ notes })
     },
+    tick: clock.tick,
     dispose() {
       window.removeEventListener(URL_MOVED, moved)
       stopTitle()
@@ -431,7 +431,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
 /// The page's one frame, for app.ts: mounted at boot, and given each runner
 /// as it connects (the first, and each that replaces a lost one). What it
 /// holds is in the closure, not at module level.
-function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner, name: string): void; join(id: string, runner: LinkedRunner, name: string): void; notes(notes: readonly NeedsNote[]): void } {
+function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner, name: string): void; join(id: string, runner: LinkedRunner, name: string): void; notes(notes: readonly NeedsNote[]): void; tick(): void } {
   let mounted: Frame | null = null
   return {
     mount(host, deps) {
@@ -445,6 +445,9 @@ function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(
     },
     notes(notes) {
       mounted?.notes(notes)
+    },
+    tick() {
+      mounted?.tick()
     },
   }
 }

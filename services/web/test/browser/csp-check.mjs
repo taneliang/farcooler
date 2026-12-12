@@ -1363,6 +1363,15 @@ async function detailWalk(page) {
   if ((await needsCount(page)) !== 3) failures.push(`after the answer Needs you counts ${await needsCount(page)}, not 3`)
   console.log('csp-check: the PDF answer on Needs you reached the runner and its row went')
 
+  // The app's own tick moves the ages while the screen stays open: three days later by the page's clock, with nothing new
+  // from the runner, the blocked agent's age says so.
+  const age = blocked.locator('.g-age')
+  await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 3 * 86_400_000; window.realNow = real })
+  const was = await age.innerText()
+  await page.waitForFunction(([id, was]) => document.querySelector(`.g-need[data-need="${id}"] .g-age`)?.textContent !== was,
+    [await blocked.getAttribute('data-need'), was], { timeout: 30_000 }).catch(() => failures.push(`an age stayed ${JSON.stringify(was)} for three days`))
+  await page.evaluate(() => { Date.now = window.realNow })
+
   // The blocked agent is in Billing. From Main, its Open goes to its terminal there.
   const billing = await pickedSpace(page)
   await pickSpace(page, 'Main · Studio')

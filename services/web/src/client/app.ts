@@ -1126,6 +1126,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   mine.up(target.id)
   boardTimer = window.setInterval(() => {
     if (document.visibilityState !== 'visible') return
+    frame.tick()
     void refreshRuntimeHealth()
     void screen?.refresh()
     restoreScroll('ticket')

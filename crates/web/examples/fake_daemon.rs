@@ -158,8 +158,9 @@ fn waiting(typed_log: &Path, runner: &str) -> NeedsYouList {
         }
     }
     // A blocked agent offers only Open. It is in Billing, so Main opens it across workspaces.
-    if typed_log.with_file_name("blocked").exists() {
-        items.push(NeedsYouItem {
+    if let Ok(marker) = typed_log.with_file_name("blocked").metadata() {
+        let since = marker.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let mut blocked = NeedsYouItem {
             id: format!("blocked:{runner}"),
             kind: NeedsYouKind::Blocked as i32,
             rank: 4,
@@ -170,7 +171,9 @@ fn waiting(typed_log: &Path, runner: &str) -> NeedsYouList {
             terminal: Some(TerminalRef { id: id_bytes(terminal(BILLING_FROM)), label: "billing shell".into(), ..Default::default() }),
             actions: vec![action("open", "Open", true)],
             ..Default::default()
-        });
+        };
+        blocked.since.get_or_insert_default().seconds = since.as_secs() as i64;
+        items.push(blocked);
     }
     NeedsYouList { items }
 }

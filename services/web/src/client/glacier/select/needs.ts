@@ -43,7 +43,7 @@ export type CanOpen = (need: Entity<'need'>, terminal: string) => boolean
 /// The answers the open item offers, which 1–9 press in order: an Open only
 /// where the page can open that terminal.
 export const answersOf = (need: Entity<'need'>, canOpen: CanOpen): readonly NeedAnswer[] =>
-  need.answers.filter(({ press }) => press.how !== 'open' || canOpen(need, press.terminal))
+  need.answers.filter(({ press }) => 'ask' in press || 'task' in press || canOpen(need, press.terminal))
 
 /// How many items are in `group`, for its head.
 export const groupSize = (group: string) => (state: State): number => {
