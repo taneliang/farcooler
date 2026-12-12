@@ -3,7 +3,7 @@
 # app.farcooler.com for stable.
 #
 #   push to main      → canary, continuously, when the client or what it is
-#                       built from changed (the paths below)
+#                       built from changed (the paths below), once ci.yml passes
 #   workflow_dispatch → canary, from the commit it is run on
 #
 # Canary only. Nothing here can reach app.farcooler.com: the dispatch choice
@@ -18,15 +18,27 @@
 # and check the certificate
 # (`curl -v https://app.canary.farcooler.com/ 2>&1 | grep 'subject:'`).
 #
-# A push deploys after this workflow's size gate passes on the bundle it builds.
-# The typecheck, npm test, cargo test and size-gate self-test are ci.yml's, run
-# on the same commit, and are not repeated here (ov-1793); a red ci.yml run
-# does not stop a canary deploy. Runs queue per channel, and GitHub keeps only the newest waiting one,
-# so a burst of landings deploys the latest commit.
+# What runs in parallel: `build` (wasm, bundle, size gate) starts with the
+# push, beside ci.yml's run of the same commit, and keeps the bundle as an
+# artifact.
+#
+# What waits: only `deploy`, for ci.yml's push run of that commit to pass. No
+# runner sits waiting. `deploy` runs after `build` and again whenever ci.yml
+# completes on main, a rerun included, and whichever finds both done deploys
+# (scripts/web-deploy-gate.py). So a red or cancelled ci.yml never deploys, and
+# a rerun that turns green does. A burst of landings deploys only the newest
+# commit that changed the client; if that one's ci.yml stays red, nothing older
+# deploys in its place, and a fix that misses the paths below needs a dispatch.
+# A dispatch deploys only a commit ci.yml has already passed, and fails
+# otherwise: rerun its `deploy` job once CI is green.
+#
+# The typecheck, npm test, cargo test and size-gate self-test are ci.yml's, and
+# are not repeated here (ov-1793).
 #
 # Authenticates wrangler as site.yml does: the CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID secrets, passed to the deploy step and no other.
 name: Web
+run-name: ${{ github.event_name == 'workflow_run' && format('Web deploy after CI of {0}', github.event.workflow_run.head_sha) || '' }}
 
 on:
   push:
@@ -34,7 +46,15 @@ on:
     # The client carries wasm built from the crates below.
     paths: ['services/web/**', 'services/common/**', '.github/workflows/web.yml',
             'crates/web/**', 'crates/ceremony/**', 'crates/protocol/**',
-            'proto/**']
+            'scripts/web-deploy-gate.py',
+            # ci.yml ignores the recorded baseline, so no CI run would ever
+            # let that commit deploy.
+            'proto/**', '!proto/baseline/canary.proto']
+  # ci.yml finished: deploy what `build` made for that commit, if it passed.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -45,14 +65,11 @@ on:
         options: [canary]
 
 jobs:
-  deploy:
-    name: Deploy ${{ inputs.environment || 'canary' }}
+  build:
+    name: Build ${{ inputs.environment || 'canary' }}
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # One deploy at a time, never cancelled halfway.
-    concurrency:
-      group: web-${{ inputs.environment || 'canary' }}
-      cancel-in-progress: false
     defaults:
       run:
         working-directory: services/web
@@ -66,6 +83,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - run: python3 "$GITHUB_WORKSPACE/scripts/web-deploy-gate.py" --self-test
       - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
       - uses: actions/setup-node@v4
         with:
@@ -86,12 +104,79 @@ jobs:
           echo "WASM_OPT=$PWD/binaryen-$BINARYEN_VERSION/bin/wasm-opt" >> "$GITHUB_ENV"
       - run: npm ci
       # No typecheck, npm test, cargo test or size-gate self-test here: ci.yml's
-      # web-tests job ran them on this same commit (ov-1793). The size gate on the
-      # built bundle below stays, because it measures what this job ships.
+      # web-tests job runs them on this same commit (ov-1793). The size gate on the
+      # built bundle below stays, because it measures what gets shipped.
       - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm"
       - run: WEB_WASM_DIR="$RUNNER_TEMP/wasm" ./build.sh --channel canary --build "$GITHUB_SHA"
       - run: node scripts/size-gate.mjs dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist-${{ github.sha }}
+          path: services/web/dist
+          if-no-files-found: error
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 14
+
+  deploy:
+    name: Deploy ${{ inputs.environment || 'canary' }}
+    needs: build
+    # After its own build, or when ci.yml passed a push to this repository's main.
+    if: >-
+      !cancelled() &&
+      (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One deploy at a time, never cancelled halfway. Every waiting one is kept:
+    # an older commit's CI can finish last, and must not push the newest one's
+    # deploy out of the queue. Each checks it is still the newest when it starts.
+    concurrency:
+      group: web-${{ inputs.environment || 'canary' }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      # The gate as main has it; the commit to deploy is checked out after.
+      - uses: actions/checkout@v4
+      - name: Did ci.yml pass, and is this the newest?
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: python3 scripts/web-deploy-gate.py
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - run: npm ci
+        if: steps.gate.outputs.deploy == 'true'
+        working-directory: services/web
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          name: web-dist-${{ env.SHA }}
+          path: services/web/dist
+          run-id: ${{ steps.gate.outputs.run_id }}
+          github-token: ${{ github.token }}
       - name: Deploy
+        if: steps.gate.outputs.deploy == 'true'
+        working-directory: services/web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

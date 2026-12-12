@@ -226,6 +226,7 @@ SCRIPT_USERS = {
     'scripts/version-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
     'scripts/version.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/web-client-tree-check.py': {'web'},  # ci.yml web runs self-test and dependency check; no other gate caller.
+    'scripts/web-deploy-gate.py': None,  # Full: only web.yml runs it, its self-test included; no gate job does.
     'scripts/web-gate-inputs.py': {'wire'},  # ci.yml wire runs self-test and scan; it imports lane-gate's planner and runs no build.
     'scripts/web-link-soak-test.py': {'wire'},  # ci.yml wire invokes the soak report regression tests.
     'scripts/web-link-soak.py': {'wire'},  # The wire regression tests import the report; live reading runs only by hand on the owner's Mac.
