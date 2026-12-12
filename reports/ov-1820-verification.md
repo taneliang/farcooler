@@ -95,3 +95,19 @@ one of the nine names makes the check exit 1 and name it.
 
 Nothing else failed. The Mac perf job went with the Mac app (ov-1547), so it
 needs no follow-up.
+
+## Rechecked on Dec 12, on Linux
+
+- The self-test passes. The check passes on the installed claude 2.1.346, still
+  npm's latest. With any one of the nine names blanked in a copy of that binary
+  it exits 1 and names it. The check as it was before this branch exits 1 on
+  the same binary.
+- No Nightly run on main is newer than 48930250533. The live delivery above
+  was not run again.
+- `cargo test -p farcooler-daemon answer_wake` inside an engine agent: 476
+  pass, 2 are ignored and 1 fails,
+  `seat_tests::outside_the_runner_an_agent_is_still_an_agent`. Orphans there are
+  adopted by `farcoolerd-canary`, which has a terminal, not by pid 1, so the
+  test's "no terminal" case can't be set up. The same test binary run with
+  `systemd-run --user` passes it. This branch changes only a comment in the
+  daemon.
