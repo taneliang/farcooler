@@ -93,9 +93,9 @@ describe('selectors', () => {
       ticket: { put: [ticket('1', 'next', 1, 2), ticket('2', 'needs'), ticket('3', 'progress'), ticket('4', 'next', 1, 1), ticket('5', 'done'), ticket('6', 'gone')] },
     })
     expect(boardTabs(store.read())).toEqual([{ id: 'active', title: 'Tab active' }, { id: 'backlog', title: 'Tab backlog' }, { id: 'done', title: 'Tab done' }])
-    expect(boardLines(store.read(), 'active')).toEqual(['head:needs', 'ticket:2', 'head:progress', 'ticket:3', 'head:next', 'ticket:4', 'ticket:1'])
-    expect(boardLines(store.read(), 'done')).toEqual(['head:done', 'ticket:5'])
-    expect(boardLines(store.read(), 'backlog')).toEqual([])
+    expect(boardLines(store.read(), 'active', 'w')).toEqual(['head:needs', 'ticket:2', 'head:progress', 'ticket:3', 'head:next', 'ticket:4', 'ticket:1'])
+    expect(boardLines(store.read(), 'done', 'w')).toEqual(['head:done', 'ticket:5'])
+    expect(boardLines(store.read(), 'backlog', 'w')).toEqual([])
   })
 
   it('orders a thread by ord', () => {
@@ -214,7 +214,7 @@ describe('The keyboard row', () => {
       ticket: { put: [ticket('1', 'needs'), ticket('2', 'progress', 1, 0), ticket('3', 'progress', 1, 1)] },
     })
     const actions = new Actions(store, new MemoryRunner())
-    let lines = boardLines(store.read(), 'active')
+    let lines = boardLines(store.read(), 'active', 'w')
     actions.activate('board:active', lines[4])
     expect(store.read().ui.active['board:active']).toBe('ticket:3')
     let was = at(lines, 'ticket:3', -1)
@@ -222,17 +222,17 @@ describe('The keyboard row', () => {
 
     // Ticket 2 moves up into Needs you: rows shift, the key doesn't.
     store.apply({ ticket: { put: [ticket('2', 'needs', 2, 1)] } })
-    lines = boardLines(store.read(), 'active')
+    lines = boardLines(store.read(), 'active', 'w')
     was = at(lines, store.read().ui.active['board:active'], was)
     expect(lines[was]).toBe('ticket:3')
 
     // A new ticket lands above it, then one above it is dropped.
     store.apply({ ticket: { put: [ticket('4', 'needs', 1, -1)] } })
-    lines = boardLines(store.read(), 'active')
+    lines = boardLines(store.read(), 'active', 'w')
     was = at(lines, store.read().ui.active['board:active'], was)
     expect(lines[was]).toBe('ticket:3')
     store.apply({ ticket: { drop: ['1', '4'] } })
-    lines = boardLines(store.read(), 'active')
+    lines = boardLines(store.read(), 'active', 'w')
     was = at(lines, store.read().ui.active['board:active'], was)
     expect(lines[was]).toBe('ticket:3')
   })

@@ -63,7 +63,7 @@ Each row selects its own ticket, and each ticket's `v` is a hash of what it says
 
 ## Decisions taken without asking
 
-- **Landed today** is the done tickets since the viewer's local midnight, taken from the first page (50) of Done that the first tab reads. The Done tab shows the rest, so each ticket is in exactly one group.
+- **Landed today** is every done ticket since the viewer's local midnight. The first tab pages Done, 50 at a time, until a page ends before today. The Done tab holds the earlier ones, so each ticket is in exactly one group.
 - **Canceled rows** use ov-1741's `fail` glyph, the only crossed shape, with "Canceled" in its tooltip. No new glyph or token was added.
 - **The first tab's revision** is the lowest one its reads returned, so asking `since` it misses nothing.
 - **Harnesses of the old pages** give the frame no Board words, so those browser checks keep exercising the old Board's ticket page.

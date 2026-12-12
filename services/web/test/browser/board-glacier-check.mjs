@@ -180,6 +180,16 @@ await test('row ages move on while the Board stays open, redrawing the ages alon
   assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before, 'nothing was read')
 }))
 
+await test('switching workspace shows that workspace\'s tickets alone, while the last one\'s are still held', () => withPage({ width: 1280 }, async page => {
+  const shown = () => page.locator('.g-board .g-ticket').evaluateAll(nodes => nodes.map(n => n.dataset.ticket))
+  await page.evaluate(() => window.__frame.nav.go({ workspace: 'x', screen: 'board', ticket: null, tab: null }))
+  await page.waitForSelector('.g-ticket[data-ticket="ov-12"]')
+  await settled(page)
+  assert.deepEqual(await shown(), ['ov-12'])
+  assert.deepEqual(await page.locator('.g-board .g-group').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' ').trim())), ['Up next 1'])
+  assert.equal(await page.evaluate(() => window.__frame.store.read().server.ticket.byId.has('ov-1747')), true, 'the other board is still held')
+}))
+
 await test('one ticket changing redraws that row alone; nothing is read on a clock', () => withPage({ width: 1280 }, async page => {
   await page.evaluate(() => {
     window.__muts = 0

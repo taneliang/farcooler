@@ -41,6 +41,8 @@ export interface Entities {
     /// Its place within its group, lowest first, as the core orders it.
     rank: number
     agent?: string
+    /// The workspace whose Board it is on.
+    workspace?: string
     /// The row's status glyph and the tooltip that names its state (and its
     /// agent), as the core chose them (ov-1756). The client never maps a
     /// status word to either.

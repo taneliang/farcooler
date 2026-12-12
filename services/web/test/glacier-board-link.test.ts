@@ -13,6 +13,7 @@ import { Sync } from '../src/client/glacier/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 import { onNewDay } from '../src/client/glacier/select/clock'
 import { startOfDay } from '../src/client/glacier-board-link'
+import { boardLines, groupCounts } from '../src/client/glacier/select/board'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 const delay: Delay = { after: () => () => {} }
@@ -589,5 +590,118 @@ describe('the Board over the memory runner', () => {
     expect(after.get('t2')).toBe(before.get('t2'))
     expect(after.get('t1')?.title).toBe('Changed')
     sync.dispose()
+  })
+})
+
+describe('the Board after a workspace switch', () => {
+  /// Two workspaces' boards behind one runner, projected as the core does:
+  /// each ticket names the workspace it was read for.
+  function two() {
+    const a = board()
+    const other = board()
+    const read = a.runner.boardSummary
+    a.runner.boardSummary = (workspace, text) => (workspace === 'A' ? read(workspace, text) : other.runner.boardSummary(workspace, text))
+    a.project.board = (text: string) => {
+      const { workspace, summaries } = JSON.parse(text) as { workspace: string; summaries: Row[] }
+      const put = summaries.map(r => ({ id: r.id, v: 1, key: r.key, title: r.title, group: r.status, since: r.since, rank: r.rank, workspace }))
+      const groups = [['todo', 'active'], ['done', 'done']].map(([id, tab], order) => ({ id, v: 1, title: id, tab, tabTitle: tab, order }))
+      return JSON.stringify({ changes: { group: { put: groups }, ticket: { put } } })
+    }
+    for (const [fake, name] of [[a, 'A'], [other, 'B']] as const) {
+      fake.rows.set(`${name}-1`, row(`${name}-1`, 'todo'))
+      fake.rows.set(`${name}-2`, row(`${name}-2`, 'done'))
+    }
+    return a
+  }
+
+  it('shows the workspace picked alone, on the first tab and a paged one, while the last one\'s topics linger', async () => {
+    const b = two()
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    const want = async (workspace: string) => {
+      const releases = [sync.want({ kind: 'board', workspace }), sync.want({ kind: 'board', workspace, tab: 'done' })]
+      await settle()
+      await settle()
+      return () => releases.forEach(release => release())
+    }
+    ;(await want('A'))()
+    await want('B')
+    // A's tickets are still held: its topics stay open a while.
+    expect(store.read().server.ticket.byId.has('A-1')).toBe(true)
+    expect(boardLines(store.read(), 'active', 'B')).toEqual(['head:todo', 'ticket:B-1'])
+    expect(groupCounts(store.read(), 'active', 'B')).toEqual({ todo: 1 })
+    expect(boardLines(store.read(), 'done', 'B')).toEqual(['head:done', 'ticket:B-2'])
+    expect(groupCounts(store.read(), 'done', 'B')).toEqual({ done: 1 })
+    sync.dispose()
+  })
+})
+
+describe('"Landed today" past the first page of Done', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
+
+  /// `today` landings, newest first as the runner sends a finished column,
+  /// then `before` older ones.
+  async function openBoard(today: number, before: number) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(at(9, 12))
+    const b = board()
+    dated(b)
+    for (let i = 0; i < today; i++) b.rows.set(`n${i}`, { ...row(`n${i}`, 'done'), since: at(9, 11) - i })
+    for (let i = 0; i < before; i++) b.rows.set(`o${i}`, { ...row(`o${i}`, 'done'), since: at(8, 11) - i })
+    const store = new Store()
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(b.runner, b.project))
+    const sync = new Sync(store, transport)
+    sync.want({ kind: 'board', workspace: 'w' })
+    for (let i = 0; i < 4; i++) await settle()
+    const count = (group: string) => [...store.read().server.ticket.byId.values()].filter(t => t.group === group).length
+    const asked = () => b.asked.filter(read => read.status === 'done')
+    return { b, sync, count, asked }
+  }
+
+  it('reads on while the page ends today, and stops at the first that doesn\'t', async () => {
+    // Two to a page (READS): 61 of today's end half way into the 31st.
+    const t = await openBoard(61, 20)
+    expect(t.count('landed')).toBe(61)
+    expect(t.asked().length).toBe(31)
+    expect(t.count('done')).toBe(1)
+    t.sync.dispose()
+  })
+
+  it('reads one page when it already reaches yesterday', async () => {
+    const t = await openBoard(1, 20)
+    expect([t.count('landed'), t.asked().length]).toEqual([1, 1])
+    t.sync.dispose()
+  })
+
+  it('reads to the end of a column that is all today\'s', async () => {
+    const t = await openBoard(9, 0)
+    expect([t.count('landed'), t.asked().length]).toEqual([9, 5])
+    t.sync.dispose()
+  })
+
+  it('reads on when a cursor left the column between pages', async () => {
+    const t = await openBoard(0, 0)
+    for (let i = 0; i < 9; i++) t.b.rows.set(`n${i}`, { ...row(`n${i}`, 'done'), since: at(9, 11) - i })
+    const read = t.b.runner.boardSummary
+    let moved = false
+    t.b.runner.boardSummary = async (workspace, text) => {
+      const ask = JSON.parse(text) as { pageAfter?: string }
+      if (ask.pageAfter === 'n3' && !moved) {
+        moved = true
+        t.b.rows.delete('n3')
+      }
+      return read(workspace, text)
+    }
+    t.b.forget()
+    t.b.say({ kind: 'task_changed', workspace: 'w' })
+    for (let i = 0; i < 6; i++) await settle()
+    expect(moved).toBe(true)
+    // "n3" left while its page was asked for; every other landing is in.
+    expect(t.count('landed')).toBeGreaterThanOrEqual(8)
+    t.sync.dispose()
   })
 })

@@ -66,8 +66,8 @@ export function Board(props: BoardProps): ReactNode {
   // A tab after the first is read in pages, while it shows.
   const paged = tab && tab !== first ? { kind: 'board', workspace, tab } as const : null
   useTopic(paged)
-  const lines = useSelector(useCallback((state: Parameters<typeof boardLines>[0]) => boardLines(state, tab), [tab]), sameItems)
-  const counts = useSelector(useCallback((state: Parameters<typeof groupCounts>[0]) => groupCounts(state, tab), [tab]), sameCounts)
+  const lines = useSelector(useCallback((state: Parameters<typeof boardLines>[0]) => boardLines(state, tab, workspace), [tab, workspace]), sameItems)
+  const counts = useSelector(useCallback((state: Parameters<typeof groupCounts>[0]) => groupCounts(state, tab, workspace), [tab, workspace]), sameCounts)
   const list = `board:${tab}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const topicKey = paged ? `board:${workspace}:${tab}` : `board:${workspace}`

@@ -27,7 +27,7 @@ function ContextBoard(props: { workspace: string; tab: string; age(ms: number): 
   const { store, actions } = useGlacier()
   useTopic({ kind: 'board', workspace: props.workspace })
   const state = useSyncExternalStore(store.subscribe, store.read)
-  const lines = useMemo(() => boardLines(state, props.tab), [state, props.tab])
+  const lines = useMemo(() => boardLines(state, props.tab, props.workspace), [state, props.tab, props.workspace])
   const list = `board:${props.tab}`
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = (i: number, active: boolean) => {
@@ -56,7 +56,7 @@ function AllRowsBoard(props: { workspace: string; tab: string; age(ms: number): 
   const { store } = useGlacier()
   useTopic({ kind: 'board', workspace: props.workspace })
   const state = useSyncExternalStore(store.subscribe, store.read)
-  const lines = useMemo(() => boardLines(state, props.tab), [state.server.ticket, state.server.group, props.tab])
+  const lines = useMemo(() => boardLines(state, props.tab, props.workspace), [state.server.ticket, state.server.group, props.tab, props.workspace])
   const style = props.skip ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 36px', height: 36 } as const : { height: 36 }
   return (
     <section className="g-screen"><div className="g-body"><div className="v-list" role="listbox" aria-label="Tickets" tabIndex={0}>

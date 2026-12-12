@@ -22,14 +22,18 @@ export function boardTabs(state: State): { id: string; title: string }[] {
 export const sameTabs = (a: { id: string; title: string }[], b: { id: string; title: string }[]): boolean =>
   a.length === b.length && a.every((tab, i) => tab.id === b[i].id && tab.title === b[i].title)
 
-/// The Board's lines for `tab`: each group's head, then its tickets by rank.
+/// Whether a ticket is on `workspace`'s Board. A workspace left a moment ago
+/// keeps its topics open a while (sync's `linger`), and its tickets with them.
+const on = (ticket: Entity<'ticket'>, workspace: string): boolean => !ticket.workspace || ticket.workspace === workspace
+
+/// The Board's lines for `tab` of `workspace`: each group's head, then its tickets by rank.
 /// O(tickets) per call; `useSelector` with `sameItems` keeps the old array
 /// when the lines didn't change, so a ticket's title changing renders its
 /// row and not the list.
-export function boardLines(state: State, tab: string): BoardLine[] {
+export function boardLines(state: State, tab: string, workspace: string): BoardLine[] {
   const groups = [...state.server.group.byId.values()].filter(group => group.tab === tab).sort((a, b) => a.order - b.order)
   const by = new Map<string, Entity<'ticket'>[]>(groups.map(group => [group.id, []]))
-  for (const ticket of state.server.ticket.byId.values()) by.get(ticket.group)?.push(ticket)
+  for (const ticket of state.server.ticket.byId.values()) if (on(ticket, workspace)) by.get(ticket.group)?.push(ticket)
   const lines: BoardLine[] = []
   for (const group of groups) {
     const tickets = by.get(group.id)!
@@ -43,10 +47,10 @@ export function boardLines(state: State, tab: string): BoardLine[] {
 
 /// How many tickets each of `tab`'s groups holds, for its head. One pass
 /// over the tickets; `sameCounts` keeps the old object when no count moved.
-export function groupCounts(state: State, tab: string): Readonly<Record<string, number>> {
+export function groupCounts(state: State, tab: string, workspace: string): Readonly<Record<string, number>> {
   const counts: Record<string, number> = {}
   for (const group of state.server.group.byId.values()) if (group.tab === tab) counts[group.id] = 0
-  for (const ticket of state.server.ticket.byId.values()) if (ticket.group in counts) counts[ticket.group]++
+  for (const ticket of state.server.ticket.byId.values()) if (ticket.group in counts && on(ticket, workspace)) counts[ticket.group]++
   return counts
 }
 

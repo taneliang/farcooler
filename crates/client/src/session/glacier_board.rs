@@ -169,7 +169,7 @@ mod tests {
         };
         let json = summary_json(&row);
         assert_eq!(json, json!({ "id": id.to_string(), "key": "ov-7", "title": "Seven", "status": "in_review", "since": 12, "rank": 3, "agent": "codex" }));
-        let ticket = crate::glacier_board::ticket(&json, 0).unwrap();
+        let ticket = crate::glacier_board::ticket(&json, 0, None).unwrap();
         assert_eq!((ticket["group"].as_str(), ticket["detail"].as_str()), (Some("progress"), Some("In review · Codex")));
     }
 

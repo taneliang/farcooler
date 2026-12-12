@@ -39,7 +39,7 @@ const LOOK: Record<string, [NonNullable<Entity<'ticket'>['glyph']>, string]> = {
 }
 const ticket = (n: number, title: string, group: string, ago: number, rank: number, agent?: string): Entity<'ticket'> => {
   const [glyph, state] = LOOK[group]
-  return { id: `ov-${n}`, v: 1, key: `ov-${n}`, title, group, since: now - ago * min, rank, agent, glyph, detail: agent ? `${state} · ${agent}` : state }
+  return { id: `ov-${n}`, v: 1, key: `ov-${n}`, title, group, since: now - ago * min, rank, agent, glyph, detail: agent ? `${state} · ${agent}` : state, workspace: 'w' }
 }
 const group = (id: string, title: string, tab: string, tabTitle: string, order: number): Entity<'group'> => ({ id, v: 1, title, tab, tabTitle, order })
 const groups: Entity<'group'>[] = [
@@ -96,6 +96,8 @@ const needs: Entity<'need'>[] = [1, 2, 3, 4].map(n => ({ id: `n${n}`, v: 1, kind
 
 const runner = new MemoryRunner()
 runner.push({ kind: 'board', workspace: 'w' }, { group: { put: groups }, ticket: { put: tickets } })
+/// The other workspace's Board, for a switch.
+runner.push({ kind: 'board', workspace: 'x' }, { group: { put: groups }, ticket: { put: [{ ...ticket(12, 'Side project: one thing queued', 'next', 30, 0), workspace: 'x' }] } })
 runner.push({ kind: 'board', workspace: 'w', tab: 'backlog' }, { ticket: { put: backlog } })
 /// `?done=short`: a Done tab whose first page fits the window (12 done), with
 /// 18 canceled behind it. `?done=canceled`: no done ticket at all; a page of
@@ -133,7 +135,7 @@ const host = document.getElementById('root')!
 function Page({ route, phone }: { route: Route; phone: boolean }) {
   const { screen } = route
   if (screen === 'board') {
-    return <Board workspace="w" title="Board" words={BOARD_WORDS} tab={route.tab} phone={phone} age={age}
+    return <Board workspace={route.workspace ?? 'w'} title="Board" words={BOARD_WORDS} tab={route.tab} phone={phone} age={age}
       onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket })} />
   }
   return (

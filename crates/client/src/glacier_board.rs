@@ -104,8 +104,10 @@ fn agent_name(agent: &str) -> Option<&'static str> {
 }
 
 /// One ticket entity from one summary row (`Session::web_board_summary`'s
-/// shape: id, key, title, status, since, rank, agent).
-pub fn ticket(row: &Value, today: i64) -> Option<Value> {
+/// shape: id, key, title, status, since, rank, agent). It names the
+/// `workspace` it was read for, so the Board can leave out another's still
+/// held; that is part of `v`, so a ticket moved between boards draws again.
+pub fn ticket(row: &Value, today: i64, workspace: Option<&str>) -> Option<Value> {
     let id = row["id"].as_str().filter(|id| !id.is_empty())?;
     let status = row["status"].as_str().unwrap_or("unknown");
     let since = row["since"].as_i64().unwrap_or(0);
@@ -121,19 +123,21 @@ pub fn ticket(row: &Value, today: i64) -> Option<Value> {
         "group": group, "since": since, "rank": rank, "glyph": glyph, "detail": detail,
     });
     if let Some(agent) = row["agent"].as_str().filter(|a| !a.is_empty()) { ticket["agent"] = json!(agent) }
+    if let Some(workspace) = workspace { ticket["workspace"] = json!(workspace) }
     Some(crate::glacier_shell::entity(ticket))
 }
 
-/// `request`: `{today, summaries: [row], drop?: [id]}`. The groups, every row
+/// `request`: `{today, workspace, summaries: [row], drop?: [id]}`. The groups, every row
 /// the Board shows as a ticket, and `drop`'s ids (and rows it no longer
 /// shows) as removals.
 pub fn tickets(request: &Value) -> Value {
     let today = request["today"].as_i64().unwrap_or(0);
+    let workspace = request["workspace"].as_str();
     let empty = Vec::new();
     let mut put = Vec::new();
     let mut drop: Vec<Value> = request["drop"].as_array().unwrap_or(&empty).clone();
     for row in request["summaries"].as_array().unwrap_or(&empty) {
-        match ticket(row, today) {
+        match ticket(row, today, workspace) {
             Some(entity) => put.push(entity),
             None => if let Some(id) = row["id"].as_str() { drop.push(json!(id)) },
         }
@@ -194,7 +198,7 @@ mod tests {
 
     #[test]
     fn finished_tickets_sort_newest_first_and_open_ones_keep_the_board_order() {
-        let t = |status: &str, since: i64| ticket(&row("x", status, since), 0).unwrap()["rank"].as_i64().unwrap();
+        let t = |status: &str, since: i64| ticket(&row("x", status, since), 0, None).unwrap()["rank"].as_i64().unwrap();
         assert!(t("done", 2_000) < t("done", 1_000));
         assert_eq!(t("todo", 2_000), 7);
     }
@@ -203,12 +207,20 @@ mod tests {
     fn the_agent_goes_in_the_tooltip_and_the_version_moves_only_with_the_row() {
         let mut r = row("a", "in_progress", 5);
         r["agent"] = json!("claude");
-        let one = ticket(&r, 0).unwrap();
+        let one = ticket(&r, 0, None).unwrap();
         assert_eq!(one["detail"], "In progress · Claude");
         assert_eq!(one["glyph"], "run");
-        assert_eq!(one["v"], ticket(&r, 0).unwrap()["v"]);
+        assert_eq!(one["v"], ticket(&r, 0, None).unwrap()["v"]);
         r["title"] = json!("U");
-        assert_ne!(one["v"], ticket(&r, 0).unwrap()["v"]);
+        assert_ne!(one["v"], ticket(&r, 0, None).unwrap()["v"]);
+    }
+
+    #[test]
+    fn a_ticket_names_the_workspace_it_was_read_for() {
+        let out = tickets(&json!({ "today": 0, "workspace": "w", "summaries": [row("a", "todo", 5)] }));
+        assert_eq!(out["changes"]["ticket"]["put"][0]["workspace"], "w");
+        let one = ticket(&row("a", "todo", 5), 0, Some("w")).unwrap();
+        assert_ne!(one["v"], ticket(&row("a", "todo", 5), 0, Some("x")).unwrap()["v"]);
     }
 
     #[test]

@@ -10,6 +10,8 @@
 ///   whichever tab it shows on, arrives this way. The rows are kept, so when
 ///   the day turns they are projected again with no read (`local`, and the
 ///   next event): yesterday's landings leave "Landed today".
+/// - "Landed today" is every landing since midnight: the first tab pages Done
+///   until a page ends before today.
 /// - Another tab (`{kind: 'board', workspace, tab}`) reads its first page when
 ///   it opens, and each next one as the list nears its end (`older`). It is
 ///   never read again on an event, only when the board is read again
@@ -42,7 +44,7 @@ export interface BoardRunner {
 export interface BoardCore {
   /// `glacierBoardReads`: `{first: [read], tabs: {id: [read]}}`.
   reads(): string
-  /// `glacierBoard`: `{today, summaries, drop}` to `{changes}`.
+  /// `glacierBoard`: `{today, workspace, summaries, drop}` to `{changes}`.
   board(request: string): string
 }
 
@@ -54,6 +56,7 @@ interface Summary { id: string; since: number; status: string; rank: number }
 interface Reply { summaries: Summary[]; revision: number | null; next: string | null; removed: string[]; readAgain: boolean }
 
 interface Held {
+  workspace: string
   revision: number | null
   groups: Group[]
   tickets: Map<string, Ticket>
@@ -69,6 +72,10 @@ interface Held {
 /// How many tickets of the last page are tried as a cursor before the column
 /// is read from its start.
 const CURSORS = 3
+
+/// The most pages the first tab reads of a finished column: a stop for a
+/// runner whose cursors never hold, far past a day's landings.
+const DAY_PAGES = 200
 
 export class BoardLink {
   private readonly held = new Map<string, Held>()
@@ -92,8 +99,8 @@ export class BoardLink {
     // A board that had a revision and is read whole again lost track of what
     // changed: what its tabs hold can't be trusted either.
     const again = held !== undefined && held.revision !== null
-    const replies = await Promise.all(this.reads().first.map(read => this.ask(workspace, read)))
-    const fresh: Held = { revision: null, groups: [], tickets: new Map(), rows: new Map(), day: this.today(), paged: new Set(), gone: new Set() }
+    const replies = await Promise.all(this.reads().first.map(read => this.throughToday(workspace, read)))
+    const fresh: Held = { workspace, revision: null, groups: [], tickets: new Map(), rows: new Map(), day: this.today(), paged: new Set(), gone: new Set() }
     // The earliest revision of the reads: asking since it misses nothing.
     const revisions = replies.map(reply => reply.revision)
     fresh.revision = revisions.every(r => typeof r === 'number') ? Math.min(...(revisions as number[])) : null
@@ -137,7 +144,7 @@ export class BoardLink {
     const trail = `${workspace}\n${tab}\n${index}`
     const reply = await this.pageAfter(workspace, read, trail, after)
     this.trails.set(trail, reply.summaries)
-    const changes = this.project(reply.summaries, [])
+    const changes = this.project(workspace, reply.summaries, [])
     // A row that dates from today is one midnight can move, so it is held
     // with the first tab's: "Landed today" may hold it only from this page.
     const held = this.held.get(workspace)
@@ -172,6 +179,25 @@ export class BoardLink {
     return this.ask(workspace, read)
   }
 
+  /// One of the first tab's reads. A paged one is a finished column, newest
+  /// first, so it goes on while its last row is from today: "Landed today"
+  /// is all of today's.
+  private async throughToday(workspace: string, read: Read): Promise<Reply> {
+    let reply = await this.ask(workspace, read)
+    if (!read.pageSize) return reply
+    const day = this.today()
+    // The first page's revision: asking since it misses nothing.
+    const { revision } = reply
+    const summaries = [...reply.summaries]
+    const trail = `${workspace}\nfirst`
+    for (let page = 1; page < DAY_PAGES && reply.next && (reply.summaries.at(-1)?.since ?? 0) >= day; page++) {
+      this.trails.set(trail, reply.summaries)
+      reply = await this.pageAfter(workspace, read, trail, reply.next)
+      summaries.push(...reply.summaries)
+    }
+    return { ...reply, revision, summaries }
+  }
+
   private reads(): Reads {
     return this.plan ??= JSON.parse(this.core.reads()) as Reads
   }
@@ -180,8 +206,8 @@ export class BoardLink {
     return JSON.parse(await this.runner.boardSummary(workspace, JSON.stringify(read))) as Reply
   }
 
-  private project(summaries: Summary[], drop: string[], today = this.today()): Changes {
-    return (JSON.parse(this.core.board(JSON.stringify({ today, summaries, drop }))) as { changes: Changes }).changes
+  private project(workspace: string, summaries: Summary[], drop: string[], today = this.today()): Changes {
+    return (JSON.parse(this.core.board(JSON.stringify({ today, workspace, summaries, drop }))) as { changes: Changes }).changes
   }
 
   private take(held: Held, summaries: Summary[], removed: string[]): void {
@@ -195,7 +221,7 @@ export class BoardLink {
     }
     const day = this.today()
     // A new day moves rows that did not change: project them all.
-    const changes = this.project(day === held.day ? summaries : [...held.rows.values()], removed, day)
+    const changes = this.project(held.workspace, day === held.day ? summaries : [...held.rows.values()], removed, day)
     held.day = day
     held.groups = changes.group?.put ?? held.groups
     for (const ticket of changes.ticket?.put ?? []) held.tickets.set(ticket.id, ticket)
