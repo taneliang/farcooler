@@ -3,12 +3,14 @@
 ///
 /// - `rowHeight` set: every row is that tall (Board, Needs you, Plan,
 ///   Landings rows: 36 px on desktop by ov-1751). Nothing is measured.
-/// - `rowHeight` unset: rows are drawn at `estimate` and measured in the same
-///   commit, so the first frame that shows a row has it and its neighbours in
-///   place; one ResizeObserver hears the drawn rows that change later, and the
-///   rows below move. A row measured above the view
-///   moves the scroll position by the same amount, so the rows you read
-///   don't jump.
+/// - `rowHeight` unset: rows are drawn, measured and only then put in place,
+///   all in the same commit, so the first frame that shows a row has it and
+///   its neighbours where they belong. The list writes their positions and its
+///   own height to the DOM itself: they follow from the measurements, and a
+///   second render to place them would double the task that draws a scroll
+///   step (ov-1824). One ResizeObserver hears the drawn rows that change
+///   later, and the rows below move. A row measured above the view moves the
+///   scroll position by the same amount, so the rows you read don't jump.
 /// - `anchor="bottom"` (threads): opens at the newest row and stays there
 ///   while new rows arrive, unless you scrolled up; rows paged in at the
 ///   start (`onNearStart`) keep the view where it was.
@@ -19,7 +21,7 @@
 ///   (`activeKey`) and found again each render, so it stays on the same
 ///   entity when rows are added, dropped or paged in above it.
 
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 
 import { indexOfKey } from './active'
 import { Extent } from './extent'
@@ -93,6 +95,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   /// The scroll position and height last read from the DOM. A ref, so that reading the position a render already drew
   /// for (a page of history, a new row at the bottom) costs no second render.
   const view = useRef({ top: 0, height: 0 })
+  /// A scroll asked for the next draw.
+  const scrolled = useRef(false)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   /// Bottom-anchored and at the bottom: new rows keep it there.
   const stuck = useRef(anchor === 'bottom')
@@ -120,6 +124,10 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     } else extent.resize(count, shift)
   }
 
+  // React draws a scroll in a later task, and the list may have scrolled on by then: drawn for the position the event
+  // told, every row would be drawn again for the new one in the same task (ov-1824). Nothing has changed the DOM since
+  // the last frame, so this read costs no layout.
+  if (scrolled.current && scroller.current) view.current = { ...view.current, top: scroller.current.scrollTop }
   // Draw for where the effect below is about to scroll to, not for where the view was: rows drawn for the old position
   // would be laid out and thrown away in the same task (ov-1824).
   const top = stuck.current ? Math.max(0, extent.total - view.current.height)
@@ -127,8 +135,29 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   /// Rows mounted since the last commit's effect, not measured yet.
   const fresh = useRef<HTMLDivElement[]>([])
   const { start, end } = extent.window(top, view.current.height, overscan)
+  /// The rows the last commit drew: `[start, end)`.
+  const drawn = useRef({ start, end })
+  /// Where each drawn row of a measured list was last put.
+  const spots = useRef(new WeakMap<Element, number>())
+  const tall = useRef(-1)
 
-  /// Take the heights of drawn rows. Returns whether any row moved; rows above the view move the scroll position with them.
+  /// Make a measured list as tall as its rows, and put each drawn row in its place. React doesn't own these two styles.
+  const arrange = useCallback((node: HTMLDivElement): void => {
+    const space = node.firstElementChild as HTMLElement
+    if (tall.current !== extent.total) {
+      tall.current = extent.total
+      space.style.height = `${extent.total}px`
+    }
+    for (const row of space.children as HTMLCollectionOf<HTMLElement>) {
+      const at = extent.offsetOf(Number(row.dataset.index))
+      if (spots.current.get(row) === at) continue
+      spots.current.set(row, at)
+      row.style.transform = `translateY(${at}px)`
+    }
+  }, [extent])
+
+  /// Take the heights of drawn rows and put every row in its place. Rows above the view move the scroll position with
+  /// them. Returns whether any row moved.
   const place = useCallback((node: HTMLDivElement, rows: readonly (readonly [HTMLElement, number])[]): boolean => {
     const topRow = extent.indexAt(node.scrollTop)
     let moved = false
@@ -140,28 +169,55 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       moved = true
       if (index < topRow) above += height - was
     }
+    if (!moved) return false
+    arrange(node)
     if (above && !stuck.current) node.scrollTop += above
-    return moved
-  }, [extent])
+    return true
+  }, [extent, arrange])
+
+  /// Read where the view is now, and how much of it and the overscan around it the rows drawn fill. They fall short when
+  /// rows measured shorter than their estimate, or the browser didn't take a position. It rounds one to device pixels, so
+  /// a few px short of the overscan is whole: drawing again wouldn't fill them.
+  const look = useCallback((node: HTMLDivElement, height: number): 'whole' | 'most' | 'short' => {
+    if (stuck.current) node.scrollTop = extent.total - height
+    const resized = height !== view.current.height
+    view.current = { top: node.scrollTop, height }
+    const filled = (margin: number): boolean => {
+      const need = extent.window(view.current.top, height, margin)
+      return need.start >= drawn.current.start && need.end <= drawn.current.end
+    }
+    return resized || !filled(overscan / 4) ? 'short' : filled(overscan - 8) ? 'whole' : 'most'
+  }, [extent, overscan])
+  /// The last commit left the far part of the overscan to draw.
+  const most = useRef(false)
 
   useLayoutEffect(() => {
     const node = scroller.current
     if (!node) return
     first.current = { key: count ? keyOf(0) : null, count }
     lastActive.current = active
+    scrolled.current = false
+    drawn.current = { start, end }
+    const rows = fresh.current
+    fresh.current = []
+    // Before anything moves the scroll position, which the list has to be tall enough to take; and before the rows are
+    // measured, so that a commit whose rows all have their heights already is laid out once.
+    if (rowHeight === undefined) arrange(node)
     const height = node.clientHeight
     if (shift > 0 && !stuck.current) node.scrollTop += extent.offsetOf(shift)
     // Layout is clean here, read for `clientHeight` above. A row or a list of no height is hidden or empty: not measured.
-    const rows = fresh.current
-    fresh.current = []
-    const moved = rows.length > 0 && height > 0 && place(node, rows.map(row => [row, row.getBoundingClientRect().height] as const).filter(([, px]) => px > 0))
-    // Rows that moved are drawn again at once, and the list is only then as tall as `extent.total` says.
-    if (stuck.current && !moved) node.scrollTop = extent.total - height
-    const was = view.current
-    const now = { top: node.scrollTop, height }
-    view.current = now
-    // The browser rounds a position to whole device pixels: within a pixel of `top`, the rows drawn are the right ones.
-    if (moved || now.height !== was.height || (now.top !== was.top && Math.abs(now.top - top) > 1)) redraw()
+    const heights = height > 0 ? rows.map(row => [row, row.getBoundingClientRect().height] as const).filter(([, px]) => px > 0) : []
+    place(node, heights)
+    const fill = look(node, height)
+    most.current = fill === 'most'
+    // From a layout effect, this draws before the frame is painted.
+    if (fill === 'short') redraw()
+  })
+  // The far part of the overscan, which nobody sees yet: after the commit, and so drawn in a task of its own.
+  useEffect(() => {
+    if (!most.current) return
+    most.current = false
+    redraw()
   })
 
   const { nextPage, onNearEnd } = props
@@ -194,12 +250,15 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     return new ResizeObserver(entries => {
       const node = scroller.current
       if (!node) return
+      const height = node.clientHeight
+      // Every row of a hidden list reports 0 px, which isn't its height. They report again when the list shows.
+      if (!height) return
       // A row scrolled out was unmounted: the observer reports it as 0 px.
       const rows = entries.filter(entry => entry.target.isConnected)
         .map(entry => [entry.target as HTMLElement, entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).offsetHeight] as const)
-      if (place(node, rows)) redraw()
+      if ((place(node, rows) || height !== view.current.height) && look(node, height) !== 'whole') redraw()
     })
-  }, [rowHeight, place])
+  }, [rowHeight, place, look])
   useLayoutEffect(() => () => observer?.disconnect(), [observer])
   const measure = useCallback((node: HTMLDivElement | null) => {
     if (!node || !observer) return
@@ -215,6 +274,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     const height = node.clientHeight
     if (view.current.top !== top || view.current.height !== height) {
       view.current = { top, height }
+      scrolled.current = true
       redraw()
     }
     if (props.onNearStart && extent.indexAt(top) < 20) props.onNearStart()
@@ -255,7 +315,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
         data-index={index}
         className="v-row"
         ref={rowHeight === undefined ? measure : undefined}
-        style={{ transform: `translateY(${extent.offsetOf(index)}px)`, height: rowHeight }}
+        style={rowHeight === undefined ? undefined : { transform: `translateY(${extent.offsetOf(index)}px)`, height: rowHeight }}
       >
         {props.row(index, index === active)}
       </div>,
@@ -279,7 +339,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       onScroll={onScroll}
       onKeyDown={onKeyDown}
     >
-      <div className="v-space" style={{ height: extent.total }}>{rows}</div>
+      <div className="v-space" style={rowHeight === undefined ? undefined : { height: extent.total }}>{rows}</div>
     </div>
   )
 }
