@@ -101,8 +101,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const target = write.runner === '' ? runner : beside.find(other => other.id === write.runner)?.runner
       if (!target) throw new Error('closed')
       const { press } = write
-      if (press.how === 'ask' && target.answer) await target.answer(press.terminal, press.ask, press.option)
-      else if (press.how === 'decide' && target.answerDecision) await target.answerDecision(press.task, press.body)
+      if ('ask' in press && target.answer) await target.answer(press.terminal, press.ask, press.option)
+      else if ('task' in press && target.answerDecision) await target.answerDecision(press.task, press.body)
       else return undefined
       return true
     },
