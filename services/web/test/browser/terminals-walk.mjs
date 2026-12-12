@@ -16,10 +16,11 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
   const cli = (...args) => execFileSync(binary, args, { env, encoding: 'utf8' })
   const listed = () => JSON.parse(cli('--json', 'worktree', 'list')).worktrees
   const pane = id => listed().flatMap(tree => tree.terminals).find(t => t.id === id)
-  const eventually = async (what, ready) => {
+  /// Waits for `ready`. `saw`, if given, says in the failure what was there instead.
+  const eventually = async (what, ready, saw) => {
     const deadline = Date.now() + wait.timeout
     while (!ready()) {
-      if (Date.now() > deadline) throw new Error(`timed out: ${what}`)
+      if (Date.now() > deadline) throw new Error(`timed out: ${what}${saw ? `, not ${saw()}` : ''}`)
       await new Promise(resolve => setTimeout(resolve, 200))
     }
   }
@@ -29,20 +30,34 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
   // The page, and the frame's pane, which holds the orchestrator (ov-1778): each has its own raw terminal and Writer.
   const onPage = page.getByRole('main', { name: 'Page', exact: true })
   const inPane = page.getByRole('complementary', { name: 'Orchestrator', exact: true })
-  /// Keystrokes in a raw terminal (the page's, or `root`'s), read off the runner's screen.
-  async function typeAndSee(id, keys, expected, root = onPage) {
+  /// What the runner reports of a terminal, for a failure to name.
+  const reported = id => pane(id)?.state ?? 'not listed'
+  /// Keystrokes and Return in a raw terminal (the page's, or `root`'s).
+  async function typeIn(keys, root = onPage) {
     const live = root.locator(attached)
     await live.waitFor(wait)
     await root.locator('.terminal-writer:not([hidden]):visible').getByText('Writer', { exact: true }).waitFor(wait)
     await live.click()
     await page.keyboard.type(keys)
     await page.keyboard.press('Enter')
+  }
+  /// The same, read off the runner's screen. For a process that stays: one that exits can lose its last lines from
+  /// the screen (`typeAndExit`).
+  async function typeAndSee(id, keys, expected, root = onPage) {
+    await typeIn(keys, root)
     let screen = ''
-    try {
-      await eventually(`the runner's screen shows ${expected}`, () => (screen = cli('terminal', 'screen', id)).includes(expected))
-    } catch (e) {
-      throw new Error(`${e.message}, not ${JSON.stringify(screen.trim().slice(-400))}`)
-    }
+    await eventually(`the runner's screen shows ${expected}`, () => (screen = cli('terminal', 'screen', id)).includes(expected),
+      () => `${JSON.stringify(screen.trim().slice(-400))}, with the terminal ${reported(id)}`)
+  }
+  /// Keystrokes that end the process: waits for the runner to report the exit, then finds `expected` in what the pane
+  /// kept, history included. Not on the screen (ov-1808): tmux writes "Pane is dead" on the pane's bottom row, and
+  /// when the page hears of the exit it lets the pane go and gives it back its size from before, which is shorter.
+  /// tmux keeps the bottom rows, so the output above them goes into history, and only a read before that finds it.
+  async function typeAndExit(id, keys, expected) {
+    await typeIn(keys)
+    await eventually('the runner reports the process exited', () => reported(id) === 'exited', () => `“${reported(id)}”`)
+    const kept = cli('terminal', 'read', id, '--lines', '200')
+    assert(kept.includes(expected), `the exited terminal kept ${JSON.stringify(kept.trim().slice(-400))}, not ${expected}`)
   }
   async function openNew(type, model) {
     // Off whatever screen the last step left (Plan): a terminal's row, when the runner has one listed. A runner whose
@@ -80,7 +95,7 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
   await scenario('restarted a shell whose process exited, in place', async () => {
     if (!shell) shell = await openNew('shell')
     const { epoch } = pane(shell)
-    await typeAndSee(shell, "printf 'leaving-%d\\n' 6; exit", 'leaving-6')
+    await typeAndExit(shell, "printf 'leaving-%d\\n' 6; exit", 'leaving-6')
     await state('Exited')
     await shoot(page, 'workday-restart-exited')
     // Restart Terminal is the screen's one primary action, at every width.
