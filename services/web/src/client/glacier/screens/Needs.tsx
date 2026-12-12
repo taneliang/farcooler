@@ -5,16 +5,22 @@
 ///   its answers, the window's one filled card and one accent button.
 /// - J / K move the open item, 1–9 press its answers in order, R writes a
 ///   reply, Enter opens its ticket.
+/// - The open item is held by its id from the moment it shows, so nothing that
+///   arrives moves it: only the person does, or their answer. When it leaves
+///   the list without one (another device answered it), nothing is open, so no
+///   key answers an item nobody has read; J, K, Enter or a click opens one.
 /// - It reads the `needs` topic, which the runner's `needs_you_changed` moves:
 ///   only open items, and only the rows that changed reach the store.
 /// - An answer drops the item at once (an optimistic layer), opens the next,
 ///   and clears the asking agent's glyph in the sidebar and the pane's rail;
 ///   once the runner takes it, that is the truth, with no read of the list.
+/// - A refused answer comes back to the list, and the note says why and leads
+///   to it. A reply's words are kept until the runner has taken them.
 ///
 /// It reads the store through selectors and draws through VirtualList; it
 /// holds no timer and no connection.
 
-import { memo, useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button, EmptyState, Skeleton, StatusGlyph } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
@@ -65,29 +71,63 @@ export function Needs(props: NeedsProps): ReactNode {
   const lines = useSelector(needLines, sameItems)
   const chosen = useSelector(state => state.ui.active[LIST] ?? null)
   const opening = useSelector(state => state.topics.needs?.status !== 'live')
-  // The open item: the one chosen, while it is listed, or else the first.
-  const open = chosen !== null && lines.some(line => lineNeed(line) === chosen) ? chosen : lines.length ? lineNeed(lines[0]) : null
+  // What this visit last showed open, and its place in the list.
+  const held = useRef<{ id: string; at: number } | null>(null)
+  const listed = chosen !== null && lines.some(line => lineNeed(line) === chosen)
+  // It left without an answer from here: nothing opens in its place by itself.
+  const gone = !listed && held.current !== null && lines.length > 0
+  const open = listed ? chosen : gone || !lines.length ? null : lineNeed(lines[0])
+  // The row now where it was: where J, K and Enter go on from.
+  const near = gone ? lineNeed(lines[Math.min(held.current!.at, lines.length - 1)]) : null
+  // The item whose reply field takes the focus as it opens.
   const [replying, setReplying] = useState<string | null>(null)
   // The item whose answer was last refused here, and why, in the store's record of it.
   const [refused, setRefused] = useState<string | null>(null)
   const refusal = useSelector(useCallback(state => refused === null ? undefined : refusalOf(refused)(state), [refused]))
   const why = refusal && (props.notTaken?.(refusal) || words.refused)
+  const back = useSelector(useCallback(state => refused === null ? undefined : needOf(refused)(state), [refused]))
   const list = useRef<HTMLDivElement | null>(null)
+  const goneNote = useRef<HTMLParagraphElement | null>(null)
+
+  useLayoutEffect(() => {
+    if (open !== null) {
+      held.current = { id: open, at: lines.findIndex(line => lineNeed(line) === open) }
+      actions.activate(LIST, open)
+    } else if (!lines.length) held.current = null
+  }, [open, lines, actions])
+
+  // The focus was in the item that left: the list takes it. Not from a reply,
+  // whose next keys are still words: there the note does, and they press nothing.
+  useLayoutEffect(() => {
+    if (!gone || !list.current || list.current.ownerDocument.activeElement !== list.current.ownerDocument.body) return
+    const wrote = store.read().ui.replies[held.current!.id] !== undefined
+    ;(wrote ? goneNote.current : list.current)?.focus()
+  }, [gone, store])
+
+  const show = useCallback((id: string): void => {
+    setReplying(null)
+    actions.activate(LIST, id)
+  }, [actions])
+
+  const reply = useCallback((id: string): void => {
+    const field = list.current?.querySelector<HTMLTextAreaElement>('.g-need[data-open] textarea')
+    if (field) return field.focus()
+    actions.reply(id, store.read().ui.replies[id] ?? '')
+    setReplying(id)
+  }, [actions, store])
 
   const answer = useCallback((need: Entity<'need'>, press: NeedAnswer['press'] | Answerable): void => {
     if (press.how === 'open') return props.onTerminal(press.terminal)
     const next = nextOpen(needLines(store.read()), need.id)
     if (next) actions.activate(LIST, next)
+    // Nothing is left to read: what comes next opens, as on a first visit.
+    else held.current = null
     setReplying(null)
     setRefused(null)
     list.current?.focus()
-    void actions.answer(need.id, press).then(ok => {
-      if (!ok) {
-        // It is back in the list: open it again, and say why.
-        actions.activate(LIST, need.id)
-        setRefused(need.id)
-      }
-    })
+    // Refused, it is back in the list. The item opened since stays open, since
+    // the next key is meant for that one: the note leads back.
+    void actions.answer(need.id, press).then(ok => { if (!ok) setRefused(need.id) })
   }, [actions, store, props.onTerminal])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -99,13 +139,15 @@ export function Needs(props: NeedsProps): ReactNode {
     // A held key answers once: the next item opens at once, and nobody has read it yet.
     if (event.repeat) return
     if (/^[1-9]$/.test(event.key)) {
+      // While a reply is open its answers aren't on screen, and none is pressed.
+      if (store.read().ui.replies[need.id] !== undefined) return
       const chosenAnswer = answersOf(need, props.canOpen)[Number(event.key) - 1]
       if (!chosenAnswer) return
       event.preventDefault()
       answer(need, chosenAnswer.press)
     } else if ((event.key === 'r' || event.key === 'R') && need.reply && !event.shiftKey) {
       event.preventDefault()
-      setReplying(need.id)
+      reply(need.id)
     }
   }
 
@@ -115,18 +157,31 @@ export function Needs(props: NeedsProps): ReactNode {
     const id = lineNeed(line)
     return (
       <NeedRow id={id} head={line.startsWith('^')} open={id === open} words={words} clock={props.clock} canOpen={props.canOpen}
-        replying={replying === id} onAnswer={answer} onReply={() => setReplying(id)}
-        onCancelReply={() => { setReplying(null); list.current?.focus() }}
-        onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => actions.activate(LIST, id)} />
+        replying={replying === id} onAnswer={answer} onReply={() => reply(id)}
+        onCancelReply={() => { setReplying(null); actions.reply(id, null); list.current?.focus() }}
+        onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => show(id)} />
     )
-  }, [lines, open, words, props.clock, props.canOpen, replying, answer, props.onTicket, props.ticketHref, actions])
+  }, [lines, open, words, props.clock, props.canOpen, replying, answer, reply, show, props.onTicket, props.ticketHref, actions])
 
   return (
     <section className="g-screen g-needs" aria-labelledby="g-needs-title">
       <header className="g-head">
         <h1 id="g-needs-title">{words.title}</h1>
       </header>
-      {why && <p className="g-needs-note" role="status">{why}</p>}
+      {why && (
+        <div className="g-needs-note" role="status">
+          <span>{why}</span>
+          {back && back.id !== open && (
+            <Button variant="ghost" data-back={back.id} onClick={() => {
+              show(back.id)
+              // Its words are waiting in the field: go on writing.
+              if (store.read().ui.replies[back.id] !== undefined) setReplying(back.id)
+              else list.current?.focus()
+            }}>{back.title}</Button>
+          )}
+        </div>
+      )}
+      {gone && <p ref={goneNote} className="g-needs-gone" role="status" tabIndex={-1}>{words.gone}</p>}
       {props.notes?.map(note => (
         <p key={note.runner} className="g-needs-runner" role="status" data-runner={note.runner}>
           <span>{note.text}</span>
@@ -146,9 +201,10 @@ export function Needs(props: NeedsProps): ReactNode {
               keyOf={keyOf}
               row={row}
               estimate={NEED_ROW_HEIGHT}
-              activeKey={open}
-              onActive={key => actions.activate(LIST, key)}
+              activeKey={open ?? near}
+              onActive={key => show(near ?? key)}
               onOpen={index => {
+                if (near !== null) return show(near)
                 const need = store.read().server.need.byId.get(lineNeed(lines[index]))
                 if (need?.task) props.onTicket(need)
               }}
@@ -218,14 +274,23 @@ function GroupHead(props: { group: string; title: string }): ReactNode {
 /// it: Enter on a button presses the button, not the list's Enter.
 function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
   const { need, words } = props
-  const [text, setText] = useState('')
+  const { actions } = useGlacier()
+  // Kept in the store, so they outlast this row: undefined is no reply being written.
+  const text = useSelector(useCallback(state => state.ui.replies[need.id], [need.id]))
+  const writing = text !== undefined
+  const field = useRef<HTMLTextAreaElement | null>(null)
+  useLayoutEffect(() => {
+    const node = field.current
+    if (!props.replying || !writing || !node) return
+    node.focus()
+    node.setSelectionRange(node.value.length, node.value.length)
+  }, [props.replying, writing])
   // The key that opened the reply may still be down: what it repeats isn't the reply's.
   const held = useRef(true)
   const send = (): void => {
-    const body = text.trim()
+    const body = text?.trim()
     if (!body || !need.reply) return
     props.onAnswer(need, { how: 'decide', task: need.reply.task, body })
-    setText('')
   }
   const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
   return (
@@ -243,10 +308,10 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
         </a></>}
       </p>
       {paragraphs.map((paragraph, i) => <p key={i} className="g-need-text">{paragraph}</p>)}
-      {props.replying ? (
+      {writing && need.reply ? (
         <form className="g-need-reply" onSubmit={event => { event.preventDefault(); send() }}>
-          <textarea aria-label={words.replyLabel} placeholder={words.replyLabel} rows={2} value={text} autoFocus
-            onChange={event => setText(event.target.value)}
+          <textarea aria-label={words.replyLabel} placeholder={words.replyLabel} rows={2} value={text} ref={field}
+            onChange={event => actions.reply(need.id, event.target.value)}
             onKeyDown={event => {
               if (event.repeat && held.current) return event.preventDefault()
               held.current = false

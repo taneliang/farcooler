@@ -20,9 +20,12 @@ export class Actions {
   /// a draft is one), or a reply. The item leaves Needs you at once, wherever
   /// it is drawn (the screen and the pane's card read one store), and the
   /// agent that asked shows its glyph without the ask. A refusal puts it back.
-  answer(need: string, press: Exclude<Press, { how: 'open' }>): Promise<boolean> {
+  /// The words being written back to it go only once the runner has taken it.
+  async answer(need: string, press: Exclude<Press, { how: 'open' }>): Promise<boolean> {
     const held = this.store.read().server.need.byId.get(need)
-    return this.send({ action: 'answer', need, runner: held?.runner ?? '', press }, { need: { drop: [need] } }, need)
+    const taken = await this.send({ action: 'answer', need, runner: held?.runner ?? '', press }, { need: { drop: [need] } }, need)
+    if (taken && this.store.read().ui.replies[need] !== undefined) this.reply(need, null)
+    return taken
   }
 
   /// Retry a failed ticket: it shows the retry on its way until the runner
@@ -55,6 +58,13 @@ export class Actions {
   draft(workspace: string, change: Partial<Draft>): void {
     const drafts = this.store.read().ui.drafts
     this.store.ui({ drafts: { ...drafts, [workspace]: { ...(drafts[workspace] ?? NO_DRAFT), ...change } } })
+  }
+
+  /// What is being written back to the Needs you item `need`; null when there
+  /// is no reply open on it.
+  reply(need: string, text: string | null): void {
+    const { [need]: _, ...others } = this.store.read().ui.replies
+    this.store.ui({ replies: text === null ? others : { ...others, [need]: text } })
   }
 
   /// Move the keyboard's row in the list `list` to the row keyed `key`.

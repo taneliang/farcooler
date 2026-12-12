@@ -87,6 +87,24 @@ describe('an answer', () => {
     expect(orchestratorUrgent()(store.read())).toBeNull()
   })
 
+  it('keeps a reply\'s words until the runner takes them', async () => {
+    const store = storeWith({ need: { put: [need('n', 0), need('k', 1)] } })
+    let refuse = true
+    const actions = new Actions(store, {
+      open: () => () => {}, older: async () => ({ changes: {}, more: null }),
+      write: async () => { if (refuse) throw new Error('lost'); return null },
+    })
+    actions.reply('n', 'Run it 20 times')
+    actions.reply('k', 'Not this one')
+    expect(await actions.answer('n', { how: 'decide', task: 't', body: 'Run it 20 times' })).toBe(false)
+    expect(store.read().ui.replies).toEqual({ n: 'Run it 20 times', k: 'Not this one' })
+    refuse = false
+    expect(await actions.answer('n', { how: 'decide', task: 't', body: 'Run it 20 times' })).toBe(true)
+    expect(store.read().ui.replies).toEqual({ k: 'Not this one' })
+    actions.reply('k', null)
+    expect(store.read().ui.replies).toEqual({})
+  })
+
   it('leaves the list before any read, and comes back if the runner asks again', async () => {
     let items: Entity<'need'>[] = [need('n', 0), need('k', 1)]
     let hear: ((json: string) => void) | undefined

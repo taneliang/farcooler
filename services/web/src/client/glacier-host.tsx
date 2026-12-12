@@ -79,7 +79,7 @@ function silent(): ShellWords {
     } satisfies ThreadWords,
     needs: {
       title: '', label: '', empty: '', opening: '', reply: '', replyLabel: '', send: '', cancel: '', openTicket: '',
-      answering: '', refused: '', keys: '', ages: { now: '', m: '', h: '', d: '' }, tab: '', tabCount: '',
+      answering: '', refused: '', gone: '', keys: '', ages: { now: '', m: '', h: '', d: '' }, tab: '', tabCount: '',
     },
   }
 }

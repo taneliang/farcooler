@@ -101,8 +101,9 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   /// Bottom-anchored and at the bottom: new rows keep it there.
   const stuck = useRef(anchor === 'bottom')
   const first = useRef<{ key: string | null; count: number }>({ key: null, count: 0 })
-  /// A measured list's keys when its count last changed: what its heights belong to.
+  /// A measured list's keys when its rows last changed, and the `keyOf` that gave them: what its heights belong to.
   const keys = useRef<readonly string[]>([])
+  const keysOf = useRef<VirtualListProps['keyOf'] | null>(null)
   /// Where the active row was last render: the first place to look for it,
   /// and the fallback when its key has gone.
   const lastActive = useRef(-1)
@@ -115,14 +116,16 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     const at = count - was.count
     if (at > 0 && at < count && keyOf(at) === was.key) shift = at
   }
-  if (extent.length !== count) {
-    // A measured list carries its heights by key, so rows that moved keep theirs; a fixed one has nothing to carry.
-    if (rowHeight === undefined) {
+  if (rowHeight === undefined) {
+    // A measured list carries its heights by key, so rows that moved keep theirs. Its rows may have changed with the
+    // count the same (one left as another came): the screen's `keyOf` is new whenever its rows are.
+    if (extent.length !== count || keysOf.current !== keyOf) {
       const next = Array.from({ length: count }, (_, i) => keyOf(i))
       extent.remap(keys.current, next)
       keys.current = next
-    } else extent.resize(count, shift)
-  }
+      keysOf.current = keyOf
+    }
+  } else if (extent.length !== count) extent.resize(count, shift)
 
   // React draws a scroll in a later task, and the list may have scrolled on by then: drawn for the position the event
   // told, every row would be drawn again for the new one in the same task (ov-1824). Nothing has changed the DOM since
@@ -291,6 +294,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.metaKey || event.ctrlKey || event.altKey || !count) return
+    // A field in a row takes its own keys: a J typed there is a letter.
+    if ((event.target as HTMLElement).closest('textarea, input')) return
     if (event.key === 'Enter' && active >= 0) {
       // Once for a held key: the Enter that pressed a button or sent a reply may still be down.
       if (!event.repeat) props.onOpen?.(active)

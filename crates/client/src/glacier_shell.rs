@@ -56,6 +56,7 @@ fn needs_words() -> Value {
         "opening": "Reading what is waiting…", "reply": "Reply…", "replyLabel": "Your reply",
         "send": "Send", "cancel": "Cancel", "openTicket": "Open the ticket (Enter)",
         "answering": "Sending…", "refused": "That answer didn’t reach the runner. The item is back.",
+        "gone": "The item you had open is no longer waiting. Choose another to open it.",
         "keys": "J / K move · 1–9 answer · R reply · Enter opens the ticket",
         "ages": { "now": "now", "m": "{n}m", "h": "{n}h", "d": "{n}d" },
         "tab": "Far Cooler", "tabCount": "({n}) Far Cooler",

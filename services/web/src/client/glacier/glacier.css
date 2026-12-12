@@ -53,8 +53,11 @@
 
 /* Needs you (ov-1751 §3, ov-1755): 36 px rows, one open item as the page's
    one filled card; 48 px rows without the id on a phone. */
-.g-needs-note { margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--danger-text); font-size: var(--fs-sm); }
+.g-needs-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--danger-text); font-size: var(--fs-sm); }
 .g-needs-runner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }
+.g-needs-note .ui-button { min-width: 0; max-width: 100%; }
+.g-needs-gone { margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }
+.g-needs-gone:focus { outline: none; }
 .g-needs-empty { padding: var(--sp-4); }
 .g-needs .ui-skeleton { padding: var(--sp-2) 0; }
 .g-need { padding: 0 var(--sp-2); }

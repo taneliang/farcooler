@@ -76,6 +76,8 @@ export interface NeedsWords {
   answering: string
   /// Said when an answer was refused and the item came back.
   refused: string
+  /// Said when the open item left the list without an answer from here, and nothing is open.
+  gone: string
   /// The list's keys, as its tooltip.
   keys: string
   /// An age: `{n}` is the number.

@@ -11,7 +11,11 @@
 // - an answer drops the item and opens the next at once, clears the asking
 //   agent's glyph in the sidebar, and reads nothing: no topic is opened again
 //   and no byte arrives;
-// - a refused answer puts the item back and says so;
+// - a refused answer puts the item back and says so, a refused reply keeps its
+//   words, and neither moves the item opened since;
+// - the open item is held by its id: a higher-ranked arrival moves neither it
+//   nor a reply being written, and when it leaves without an answer from here
+//   nothing is open, so no key answers an item nobody has read;
 // - a draft's Approve is the primary and sends its approve answer;
 // - at 1280 and 390 px, light and dark: no sideways scroll, no console
 //   error, no CSP violation.
@@ -233,13 +237,163 @@ await test('R writes a reply that Enter sends; Esc leaves it unsent', async page
   assert.equal(await field.count(), 0)
 })
 
-await test('a refused answer puts the item back, open, and says so', async page => {
-  await page.evaluate(() => { window.__frame.runner.onWrite = async () => { throw new Error('ask_gone') } })
+const refuse = page => page.evaluate(() => { window.__frame.runner.onWrite = async () => { throw new Error('ask_gone') } })
+const draft = page => page.getByRole('textbox', { name: 'Your reply' })
+const focused = page => page.evaluate(() => { const a = document.activeElement; return a.getAttribute('role') ?? a.tagName })
+const allow = [{ id: 'allow', title: 'Allow', primary: true, press: { how: 'ask', terminal: 't-new', ask: 'new', option: 'allow' } }]
+/// A permission request the runner ranks above everything listed.
+const arrive = async page => {
+  await page.evaluate(answers => window.__frame.addNeed('ask:new', -1, { answers }), allow)
+  await page.waitForSelector('.g-need[data-need="ask:new"]')
+  assert.equal(await page.locator('.g-need').first().getAttribute('data-need'), 'ask:new', 'it is the first row')
+}
+const drop = async (page, id) => {
+  await page.evaluate(id => window.__frame.dropNeed(id), id)
+  await page.locator(`.g-need[data-need="${id}"]`).waitFor({ state: 'detached' })
+}
+
+await test('a refused answer puts the item back and says so; the item opened since stays open', async page => {
+  await refuse(page)
   await focusList(page)
   await page.keyboard.press('2')
+  const note = page.locator('.g-needs-note')
+  await note.waitFor()
+  assert.equal(await page.locator('.g-need').count(), 5)
+  assert.equal(await openId(page), 'ask:1742', 'the refusal moved the item being read')
+  await note.getByRole('button').click()
+  assert.equal(await openId(page), 'decision:ov-1747', 'the note leads back to it')
+  assert.equal(await note.getByRole('button').count(), 0)
+  await page.keyboard.press('1')
+  assert.deepEqual((await writes(page)).map(w => [w.need, w.press.body]), [['decision:ov-1747', 'Run 10'], ['decision:ov-1747', 'Run 50 times']])
+})
+
+await test('the only item, refused, comes back open', async page => {
+  for (const id of ['ask:1742', 'review:ov-1741', 'decision:ov-1760', 'login']) await drop(page, id)
+  await refuse(page)
+  await focusList(page)
+  await page.keyboard.press('1')
   await page.locator('.g-needs-note').waitFor()
   assert.equal(await openId(page), 'decision:ov-1747')
-  assert.equal(await page.locator('.g-need').count(), 5)
+  assert.equal(await page.locator('.g-needs-gone').count(), 0)
+})
+
+await test('a refused reply keeps its words, and sends them again', async page => {
+  const taken = await page.evaluateHandle(() => window.__frame.runner.onWrite)
+  await refuse(page)
+  await focusList(page)
+  await page.keyboard.press('r')
+  await page.keyboard.type('Keep jobs at 20, then land')
+  await page.keyboard.press('Enter')
+  const note = page.locator('.g-needs-note')
+  await note.waitFor()
+  await note.getByRole('button').click()
+  assert.equal(await openId(page), 'decision:ov-1747')
+  assert.equal(await draft(page).inputValue(), 'Keep jobs at 20, then land')
+  assert.equal(await focused(page), 'TEXTAREA', 'writing goes on where it stopped')
+  await page.keyboard.type(' it')
+  await page.evaluate(onWrite => { window.__frame.runner.onWrite = onWrite }, taken)
+  await page.keyboard.press('Enter')
+  await page.locator('.g-need[data-need="decision:ov-1747"]').waitFor({ state: 'detached' })
+  assert.equal((await writes(page))[1].press.body, 'Keep jobs at 20, then land it')
+  // Taken: its words are gone, should the same ticket ask again.
+  await page.waitForFunction(() => window.__frame.store.read().ui.replies['decision:ov-1747'] === undefined)
+})
+
+await test('a higher-ranked arrival leaves the open item open: 1 answers the one being read', async page => {
+  await focusList(page)
+  await arrive(page)
+  assert.equal(await openId(page), 'decision:ov-1747', 'the arrival took the open item\'s place')
+  await page.keyboard.press('1')
+  assert.deepEqual((await writes(page)).map(w => [w.need, w.press.body]), [['decision:ov-1747', 'Run 50 times']])
+  assert.equal(await openId(page), 'ask:1742', 'the next one down opens')
+})
+
+await test('one item leaves as a higher-ranked one arrives: the open item keeps its place, and no row overlaps another', async page => {
+  await focusList(page)
+  await page.evaluate(answers => window.__frame.store.batch(() => {
+    window.__frame.dropNeed('review:ov-1741')
+    window.__frame.addNeed('ask:new', -1, { answers })
+  }), allow)
+  await page.waitForSelector('.g-need[data-need="ask:new"]')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await openId(page), 'decision:ov-1747')
+  const rows = await page.$$eval('.g-needs .v-row', rows => rows.map(r => r.getBoundingClientRect()).sort((a, b) => a.top - b.top).map(r => [r.top, r.bottom]))
+  for (let i = 1; i < rows.length; i++) assert(Math.abs(rows[i][0] - rows[i - 1][1]) < 1, `row ${i} starts at ${rows[i][0]}, the one above ends at ${rows[i - 1][1]}`)
+})
+
+await test('a higher-ranked arrival leaves a reply being written alone', async page => {
+  await focusList(page)
+  await page.keyboard.press('r')
+  await page.keyboard.type('Run it 20 times, then')
+  await arrive(page)
+  assert.equal(await focused(page), 'TEXTAREA', 'the reply lost the focus')
+  await page.keyboard.type(' land')
+  assert.equal(await draft(page).inputValue(), 'Run it 20 times, then land')
+  // Away and back by the mouse: the words are still there, and no number key presses an answer that isn't shown.
+  await page.locator('.g-need[data-need="ask:new"] .g-need-line').click()
+  await page.locator('.g-need[data-need="decision:ov-1747"] .g-need-line').click()
+  assert.equal(await draft(page).inputValue(), 'Run it 20 times, then land')
+  await focusList(page)
+  await page.keyboard.press('1')
+  assert.deepEqual(await writes(page), [])
+  await page.keyboard.press('r')
+  assert.equal(await focused(page), 'TEXTAREA')
+  await page.keyboard.press('Enter')
+  assert.deepEqual((await writes(page)).map(w => [w.need, w.press.body]), [['decision:ov-1747', 'Run it 20 times, then land']])
+})
+
+await test('the open item answered on another device: nothing is open, and no key answers until one is opened', async page => {
+  await focusList(page)
+  await page.keyboard.press('j')
+  await drop(page, 'ask:1742')
+  assert.equal(await page.locator('.g-need[data-open]').count(), 0)
+  assert.equal(await page.locator('.g-needs-gone').isVisible(), true)
+  for (const key of ['1', '2', 'r']) await page.keyboard.press(key)
+  await arrive(page)
+  await page.keyboard.press('1')
+  assert.deepEqual(await writes(page), [])
+  assert.equal(await page.locator('.g-need[data-open]').count(), 0, 'an arrival opened itself')
+  // J opens the row now in its place, Enter would too; neither opens a ticket.
+  await page.keyboard.press('Enter')
+  assert.equal(await page.locator('.g-need[data-open]').count(), 1)
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), [])
+  assert.equal(await page.locator('.g-needs-gone').count(), 0)
+  const at = await openId(page)
+  await page.keyboard.press('j')
+  assert.notEqual(await openId(page), at, 'J moves on again')
+})
+
+await test('the open item goes from under its focused button: the list has the focus, and J opens the next', async page => {
+  await page.getByRole('button', { name: 'Run 10', exact: true }).focus()
+  await drop(page, 'decision:ov-1747')
+  assert.equal(await focused(page), 'listbox')
+  await page.keyboard.press('j')
+  assert.equal(await openId(page), 'ask:1742')
+})
+
+await test('the open item goes while its reply is being written: the next words press nothing, and come back with it', async page => {
+  await focusList(page)
+  await page.keyboard.press('r')
+  await page.keyboard.type('Run it ')
+  const item = await page.evaluate(() => window.__frame.store.read().server.need.byId.get('decision:ov-1747'))
+  await drop(page, 'decision:ov-1747')
+  await page.keyboard.type('j1r1')
+  assert.deepEqual(await writes(page), [])
+  assert.equal(await page.locator('.g-need[data-open]').count(), 0)
+  await page.evaluate(item => window.__frame.addNeed(item.id, item.rank, { ...item, v: item.v + 1 }), item)
+  await draft(page).waitFor()
+  assert.equal(await draft(page).inputValue(), 'Run it ')
+})
+
+await test('J, K and the arrows are the reply\'s own keys while it is written', async page => {
+  await focusList(page)
+  await page.keyboard.press('r')
+  await page.keyboard.type('jk')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.type('-')
+  await page.keyboard.press('ArrowDown')
+  assert.equal(await draft(page).inputValue(), 'j-k')
+  assert.equal(await openId(page), 'decision:ov-1747')
 })
 
 await test('a phone: 48 px rows without the id, 40 px answers', async page => {

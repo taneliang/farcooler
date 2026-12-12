@@ -23,6 +23,7 @@ export interface Glacier {
     say(terminal: string, text: string, pasted?: readonly string[]): Promise<boolean>
     stop(terminal: string): Promise<string | null>
     draft(workspace: string, change: Partial<Draft>): void
+    reply(need: string, text: string | null): void
     activate(list: string, key: string): void
     togglePane(shown: 'docked' | 'collapsed' | 'overlay'): void
     setSheet(open: boolean): void

@@ -84,6 +84,10 @@ export interface UiState {
   readonly refused: readonly Refusal[]
   /// The composer's words, by workspace.
   readonly drafts: Readonly<Record<string, Draft>>
+  /// The reply being written to each Needs you item, by its id, until the
+  /// runner takes it: an item leaving the list, a refusal or another screen
+  /// loses none of it.
+  readonly replies: Readonly<Record<string, string>>
 }
 
 export interface Refusal {
@@ -114,7 +118,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {} },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {} },
     topics: {},
   }
 }

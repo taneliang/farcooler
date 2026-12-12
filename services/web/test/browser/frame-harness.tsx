@@ -42,6 +42,7 @@ const words: ShellWords = {
     title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
     reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)',
     answering: 'Sending…', refused: 'That answer didn’t reach the runner. The item is back.',
+    gone: 'The item you had open is no longer waiting. Choose another to open it.',
     keys: 'J / K move · 1–9 answer · R reply · Enter opens the ticket',
     ages: { now: 'now', m: '{n}m', h: '{n}h', d: '{n}d' }, tab: 'Far Cooler', tabCount: '({n}) Far Cooler',
   },
@@ -247,6 +248,10 @@ Object.assign(window, {
     /// Another item, as the runner's next list would bring it.
     addNeed(id: string, rank: number, extra: Partial<Entity<'need'>>) {
       runner.push({ kind: 'needs' }, { need: { put: [need(id, rank, 0, { key: 'ov-9', title: id, about: 'Blocked on', body: id, ...extra })] } })
+    },
+    /// An item leaves the list with no answer from this page: another device answered it.
+    dropNeed(id: string) {
+      runner.push({ kind: 'needs' }, { need: { drop: [id] } })
     },
     /// n more agents, for the sidebar's list.
     addAgents(n: number) {
