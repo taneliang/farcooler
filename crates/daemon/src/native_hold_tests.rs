@@ -156,8 +156,9 @@ fn a_hold_reaps_a_reparented_tmux_server() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_hold_reaps_the_orphans_it_adopts_after_its_agent_exits() {
-    // The stray outlives the agent. Its inner shell exits at once, leaving that shell's job to the hold.
-    let h = hold("setsid /bin/sh -c 'echo $$ > stray; while [ ! -e go ]; do sleep 0.02; done; \
+    // The stray outlives the agent, and the hold's first signal to stop it. Its inner shell exits at once, leaving that
+    // shell's job to the hold.
+    let h = hold("setsid /bin/sh -c 'trap \"\" TERM; echo $$ > stray; while [ ! -e go ]; do sleep 0.02; done; \
         /bin/sh -c \"/bin/sleep 0.2 & echo \\$! > orphan\"; exec sleep 30' & while [ ! -s stray ]; do sleep 0.02; done");
     let stray = Stray(pid_in(h.dir.path(), "stray"));
     let leader: i32 = match ask_blocking(&h.socket, "group", Duration::from_secs(5)) {
@@ -172,7 +173,6 @@ fn a_hold_reaps_the_orphans_it_adopts_after_its_agent_exits() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!alive(orphan), "the orphan {orphan} is still a zombie under the hold");
-    assert!(alive(leader), "the leader stays unreaped, pinning its group id");
     drop(stray);
 }
 
@@ -368,7 +368,7 @@ fn an_unconfirmed_pause_rolls_back_only_its_own_stop() {
 const STRAY: &str = "perl -MPOSIX -e 'setsid; $SIG{TERM} = q(IGNORE); $SIG{HUP} = q(IGNORE); \
     while (1) { open(F, q(>>work)); print F 1; close F; select(undef, undef, undef, 0.02) }'";
 
-/// The test's own stray, killed when the test ends however it ends. Only the test signals it: the hold never does.
+/// The test's own stray, killed when the test ends however it ends, in case the hold never ended it.
 struct Stray(i32);
 impl Drop for Stray { fn drop(&mut self) { unsafe { libc::kill(self.0, libc::SIGKILL); } } }
 fn work(dir: &Path) -> usize { std::fs::read(dir.join("work")).map_or(0, |w| w.len()) }
@@ -404,37 +404,38 @@ fn inherits_responsibility() -> bool {
     true
 }
 
-/// What the hold must say about a stray that is still working: `unsettled`, its socket kept, and `ended` only once the
-/// stray is gone.
-fn refuses_until_the_stray_is_gone(mut h: Hold) {
+/// The stray ignores `SIGTERM` and `SIGHUP`, so only the hold's own kill ends it (ov-1816). `ended` is said only once
+/// it is gone, as it always was (ov-1330 review); the hold no longer waits for someone else to end it.
+fn ends_the_stray(mut h: Hold) {
     let stray = Stray(pid_in(h.dir.path(), "stray"));
     for _ in 0..100 { if work(h.dir.path()) > 0 { break; } std::thread::sleep(Duration::from_millis(10)); }
-    assert_eq!(ask_blocking(&h.socket, "end", Duration::from_secs(30)), Answer::Said("unsettled".into()));
-    assert!(h.socket.exists(), "a hold that cannot prove its work ended keeps its socket");
-    assert!(working(h.dir.path()), "the stray is still working, and nothing said the agent had ended");
-    assert!(h.child.try_wait().unwrap().is_none(), "the hold stays to account for it");
-    assert!(alive(stray.0), "the hold never signals what left its group");
-    drop(stray);
-    // The hold also checks for exit on its own. It can remove the socket before this request gets a reply.
+    // It is given a moment first, and until it is gone nothing says the agent has ended.
+    let now = ask_blocking(&h.socket, "end-now", Duration::from_secs(30));
+    assert_eq!(now, Answer::Said("unsettled".into()), "a stray at work is not an ended agent");
     let answer = ask_blocking(&h.socket, "end", Duration::from_secs(30));
+    // The hold also looks by itself. It can finish before this request gets a reply.
     assert!(answer == Answer::Said("ended".into()) || answer == Answer::Gone, "{answer:?}");
     assert!(!h.socket.exists());
+    assert!(!working(h.dir.path()), "`ended` was said of work that went on");
     assert_eq!(h.child.wait().unwrap().code(), Some(128 + libc::SIGTERM));
+    assert!(job_exited(stray.0), "the stray outlived its hold");
+    let said = super::leftovers_reason(&h.socket).expect("the ticket is told what was stopped");
+    assert!(said.starts_with("The engine stopped processes the agent left running: ") && said.contains(&format!("(PID {})", stray.0)), "{said}");
 }
 
 /// ov-1330 review: the group being empty is not quiescence while something the agent started outside it still works.
 #[test]
-fn a_process_that_left_the_group_keeps_end_from_succeeding() {
-    refuses_until_the_stray_is_gone(hold(&format!("{STRAY} & echo $! > stray; while :; do sleep 1; done")));
+fn a_process_that_left_the_group_is_ended_before_end_succeeds() {
+    ends_the_stray(hold(&format!("{STRAY} & echo $! > stray; while :; do sleep 1; done")));
 }
 
 /// The same when the stray's parent exited long before `end`: on Linux it was reparented to the hold, on macOS to
 /// launchd, where the kernel still names the parent it was forked by.
 #[test]
-fn a_stray_whose_parent_exited_first_is_still_accounted_for() {
+fn a_stray_whose_parent_exited_first_is_still_ended() {
     // Publish the stray's PID only after the subshell that started it has exited.
     let h = hold(&format!("( {STRAY} & echo $! > forked; sleep 0.5 ); mv forked stray; while :; do sleep 1; done"));
-    refuses_until_the_stray_is_gone(h);
+    ends_the_stray(h);
 }
 
 /// ov-1330 review (fix round 2): the stray's parent exits at once, so the hold may never have seen it, and here it
@@ -442,10 +443,10 @@ fn a_stray_whose_parent_exited_first_is_still_accounted_for() {
 /// responsibility can then find the stray, on Linux the subreaper; either way `end` must not say `ended` while it
 /// writes.
 #[test]
-fn a_stray_whose_parent_the_hold_never_saw_keeps_end_from_succeeding() {
+fn a_stray_whose_parent_the_hold_never_saw_is_ended_before_end_succeeds() {
     #[cfg(target_os = "macos")]
     if !inherits_responsibility() { return; }
-    refuses_until_the_stray_is_gone(hold_with(&format!("( {STRAY} & echo $! > stray ); while :; do sleep 1; done"), &[(BLIND, "1")]));
+    ends_the_stray(hold_with(&format!("( {STRAY} & echo $! > stray ); while :; do sleep 1; done"), &[(BLIND, "1")]));
 }
 
 /// macOS: the pane's process is a relay; the hold it starts is responsible for itself, and so for everything the
@@ -527,7 +528,7 @@ fn a_fixture_names_a_test_scratch_root_in_the_temp_folder() {
 fn a_reaped_leader_is_never_signalled() {
     let mut other = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
     let pid = other.id() as i32;
-    let held = Held { leader: Leader(pid), reaped: Some(0), lineage: Lineage::new().unwrap(), gate_stop: false, strays: Default::default(), end_requested: false, reported_kill: false };
+    let held = Held { leader: Leader(pid), reaped: Some(0), lineage: Lineage::new().unwrap(), gate_stop: false, strays: Default::default(), leftovers: Default::default(), end_requested: false, reported_kill: false };
     assert!(!signal_group(&held, libc::SIGKILL));
     std::thread::sleep(Duration::from_millis(50));
     assert!(alive(pid));
@@ -536,7 +537,10 @@ fn a_reaped_leader_is_never_signalled() {
 }
 
 /// Where a native agent is signalled, and what each file may do.
-const NATIVE: [(&str, Rule); 7] = [
+const NATIVE: [(&str, Rule); 10] = [
+    ("src/native_hold/census.rs", Rule::NoSignals),
+    ("src/workflow_runtime/hold_reconcile.rs", Rule::NoSignals),
+    ("src/native_hold/leftovers.rs", Rule::NoSignals),
     ("src/native_hold/strays.rs", Rule::OnlySignalStray),
     ("src/workflow_runtime/coding_native.rs", Rule::NoSignals),
     ("src/workflow_runtime/coding_native_quiesce.rs", Rule::NoSignals),
@@ -560,11 +564,11 @@ fn violations(text: &str, rule: Rule) -> Vec<String> {
     match rule {
         Rule::NoSignals => found(&SIGNALS),
         Rule::NoProcessListing => found(&LISTINGS),
-        // A gate's pause outside the group (ov-1732): one signal in each platform's `signal_stray`, to a pidfd, or to
-        // a pid whose unique id was just confirmed.
+        // A gate's pause outside the group (ov-1732): one signal in each platform's `signal_proven`, to a pidfd, or to
+        // a pid just proven to be the one meant.
         Rule::OnlySignalStray => {
             let calls = found(&SIGNALS);
-            let confirmed = shipped.split("fn signal_stray(").skip(1)
+            let confirmed = shipped.split("fn signal_proven(").skip(1)
                 .map(|rest| rest.split("\n}\n").next().unwrap_or("").lines()
                     .filter(|l| l.contains("SYS_pidfd_send_signal, fd,")
                         || l.contains("unsafe { libc::kill(pid, signal) == 0 }")).count())
@@ -796,7 +800,7 @@ fn a_gate_stop_reaches_what_left_the_group_and_cont_continues_only_that() {
     assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
     assert_eq!(ask_blocking(&h.socket, "end-now", Duration::from_secs(30)), Answer::Said("unsettled".into()));
     let continued = ticks();
-    assert!(grows(continued), "end continues it");
+    assert!(grows(continued), "end continues it, until the hold stops it with the rest of what the agent left");
 }
 
 fn is_stopped(pid: i32) -> bool {
@@ -832,54 +836,122 @@ fn ov_1770_an_idle_hold_uses_almost_no_cpu() {
     assert!(share < 0.01, "an idle hold used {:.1}% of a core ({used} ticks in {:?})", share * 100.0, at.elapsed());
 }
 
-/// ov-1770: once the agent has exited and its group is empty, a hold waits only on what left the group. The runner
-/// that settled the step and took those as its own releases the hold, which continues what a gate stopped, removes
-/// its socket and exits, leaving them running. A hold whose agent still runs refuses.
+/// The hold's own zombies: exited children it hasn't reaped (Linux).
+#[cfg(target_os = "linux")]
+fn zombies_under(hold: i32) -> Vec<i32> {
+    super::children_of(hold).unwrap_or_default().into_iter().filter(|&pid| job_exited(pid) && alive(pid)).collect()
+}
+
+/// How long a hold may stay once its agent has exited.
+const AGENT_GONE: Duration = Duration::from_secs(10);
+
+/// ov-1816: a hold is gone within 10 seconds of its agent, whatever the agent left running and though no runner asks
+/// anything of it. On Dec 11 nineteen holds were still there up to four days after their agents had exited, each with
+/// a zombie `claude` and a few leaked servers. The stray here ignores every signal but `SIGKILL`, and has a child.
 #[test]
-fn ov_1770_a_released_hold_exits_and_leaves_its_strays_running() {
+fn ov_1816_a_hold_exits_soon_after_its_agent_and_ends_what_it_left() {
+    let mut h = hold(&format!("{STRAY} & echo $! > stray; perl -MPOSIX -e 'setsid; exec @ARGV' /bin/sh -c 'sleep 600 & echo $! > child; wait' & \
+        echo $$ > agent; while [ ! -s work ] || [ ! -s child ] || [ ! -f go ]; do sleep 0.02; done; exit 3"));
+    let (stray, child) = (Stray(pid_in(h.dir.path(), "stray")), Stray(pid_in(h.dir.path(), "child")));
+    let agent = pid_in(h.dir.path(), "agent");
+    assert!(alive(agent) && h.child.try_wait().unwrap().is_none());
+    std::fs::write(h.dir.path().join("go"), "").unwrap();
+    wait_for_exit(agent);
+    let exited = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = h.child.try_wait().unwrap() { break status; }
+        assert!(exited.elapsed() < AGENT_GONE, "the hold outlived its agent by {:?}", exited.elapsed());
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(3), "the agent's own status");
+    assert!(!h.socket.exists());
+    for (what, pid) in [("the stray", stray.0), ("the stray's child", child.0)] {
+        wait_for_exit(pid);
+        assert!(job_exited(pid), "{what} outlived the hold");
+    }
+    assert!(!alive(agent), "the agent was never reaped");
+}
+
+/// ov-1816: what an agent leaves is reaped as it exits, the whole time the hold stops the rest, so a hold never holds
+/// a zombie but its agent, and that only until it exits itself.
+#[cfg(target_os = "linux")]
+#[test]
+fn ov_1816_a_hold_stopping_leftovers_keeps_no_zombie_but_its_agent() {
+    let h = hold(&format!("for i in 1 2 3 4 5; do setsid sleep 600 & done; {STRAY} & echo $! > stray; \
+        while [ ! -s work ]; do sleep 0.02; done; echo $$ > agent"));
+    let stray = Stray(pid_in(h.dir.path(), "stray"));
+    let (agent, pid) = (pid_in(h.dir.path(), "agent"), h.child.id() as i32);
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    let mut lasting = 0;
+    while h.socket.exists() {
+        assert!(std::time::Instant::now() < until, "the hold never finished");
+        // A child may be a zombie for as long as the hold takes to wake, not for longer.
+        let others = |pids: Vec<i32>| pids.into_iter().filter(|&pid| pid != agent).collect::<Vec<_>>();
+        lasting = if others(zombies_under(pid)).is_empty() { 0 } else { lasting + 1 };
+        assert!(lasting < 100, "zombies stay under the hold: {:?}", others(zombies_under(pid)));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(stray);
+}
+
+/// ov-1816: an agent's command can start the runner (any CLI call does, when none is running), and the tmux servers of
+/// other agents are then this hold's descendants. They are recognised by the config they name.
+#[test]
+fn ov_1816_a_tmux_server_the_runner_configured_is_not_the_agents() {
+    let socket = Path::new("/home/me/.local/share/farcoolercanary/workflow/h-0123456789ab.sock");
+    let ours = |args: &str| super::leftovers::configured_by_runner(args, socket);
+    assert!(ours("/usr/bin/tmux -L farcooler-workflow-1 -f /home/me/.local/share/farcoolercanary/workflow/tmux.conf new-session -d"));
+    assert!(ours("tmux -L farcooler-1 -f /home/me/.local/share/farcoolercanary/tmux.conf"));
+    assert!(!ours("tmux -L farcooler-1 -f /tmp/fc-t12-ab/tmux.conf new-session"));
+    assert!(!ours("tmux new-session -d vi /home/me/.local/share/farcoolercanary/tmux.conf"));
+    assert!(!ours("tmux -f /home/me/.local/share/farcoolercanary/tmux.conf.mine"));
+}
+
+/// ov-1816: a hold whose agent started the runner exits without stopping it, or anything else it can't tell from the
+/// runner's. A listener stands in for the runner, on the socket the hold would look for.
+#[cfg(target_os = "linux")]
+#[test]
+fn ov_1816_a_hold_leaves_the_runner_its_agent_started() {
+    let root = farcooler_core::scratch::short("hr");
+    let engine = root.path().join("workflow");
+    std::fs::create_dir(&engine).unwrap();
+    let socket = engine.join("t.hold.sock");
+    // `farcoolerd` by name, as the hold's cheap first look wants.
+    let program = root.path().join("farcoolerd");
+    std::fs::write(&program, "#!/usr/bin/perl\nuse POSIX; use IO::Socket::UNIX; setsid;\n\
+        my $s = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 5) or die; open(F, '>', $ARGV[1]); print F $$; close F; sleep 600;\n").unwrap();
+    std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let mut child = std::process::Command::new(crate::test_binary::daemon_binary().unwrap())
+        .args([FLAG, socket.to_str().unwrap(), "--", "/bin/sh", "-c",
+            "./farcoolerd farcoolerd.sock runner & setsid sleep 600 & echo $! > beside; while [ ! -s runner ]; do sleep 0.02; done"])
+        .current_dir(root.path()).stdin(std::process::Stdio::null()).spawn().unwrap();
+    let (runner, beside) = (Stray(pid_in(root.path(), "runner")), Stray(pid_in(root.path(), "beside")));
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while child.try_wait().unwrap().is_none() {
+        assert!(std::time::Instant::now() < until, "the hold waits on the runner");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!job_exited(runner.0), "the hold stopped the runner");
+    assert!(!job_exited(beside.0), "the hold stopped what might be the runner's");
+    assert!(super::leftovers_reason(&socket).unwrap().contains("still running outside the builder's group"));
+}
+
+/// ov-1770: once the runner has settled a step it has no use for what is left, so a released hold stops it at once
+/// rather than giving it time to finish (ov-1816: it used to leave it running). What a gate had stopped ends too. A
+/// hold whose agent still runs refuses.
+#[test]
+fn ov_1770_a_released_hold_stops_what_is_left_and_exits() {
     let mut h = hold(&format!("{STRAY} & echo $! > stray; while [ ! -s work ] || [ ! -f go ]; do sleep 0.02; done; exit 3"));
     let stray = Stray(pid_in(h.dir.path(), "stray"));
     assert_eq!(ask_blocking(&h.socket, "release", Duration::from_secs(5)), Answer::Said("running".into()));
     std::fs::write(h.dir.path().join("go"), "").unwrap();
-    let emptied = (0..1500).any(|_| {
+    let released = (0..1500).any(|_| {
         std::thread::sleep(Duration::from_millis(10));
-        let Answer::Said(line) = ask_blocking(&h.socket, "status", Duration::from_secs(5)) else { return false };
-        matches!(serde_json::from_str(&line), Ok(super::HoldStatus::Exited { group_empty: true, .. }))
+        ask_blocking(&h.socket, "release", Duration::from_secs(5)) != Answer::Said("running".into())
     });
-    assert!(emptied, "the agent exited and its group emptied");
-    // A gate stops what is left, and the hold is released before the gate continues it.
-    for _ in 0..500 {
-        assert_eq!(stop_settled(&h.socket), Answer::Said("stopped".into()));
-        if is_stopped(stray.0) { break; }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(is_stopped(stray.0), "the gate stopped the stray");
-    assert!(h.child.try_wait().unwrap().is_none(), "the hold waits on the stray");
-    assert_eq!(ask_blocking(&h.socket, "release", Duration::from_secs(5)), Answer::Said("released".into()));
+    assert!(released, "the agent exited, and the hold still said it was running");
     assert_eq!(h.child.wait().unwrap().code(), Some(3));
     assert!(!h.socket.exists(), "a released hold takes its socket away");
     assert!(!h.socket.with_extension("proc").exists(), "and its record, so nothing waits on it");
-    assert!(alive(stray.0) && !is_stopped(stray.0) && working(h.dir.path()), "what it released runs on");
-}
-
-/// ov-1770: a hold whose agent exited waits on the stray it left without looking at every process again and again,
-/// and exits as soon as that stray does.
-#[cfg(target_os = "linux")]
-#[test]
-fn ov_1770_a_hold_exits_with_its_last_stray_and_waits_for_it_cheaply() {
-    let mut h = hold(&format!("{STRAY} & echo $! > stray; while [ ! -s work ]; do sleep 0.02; done; exit 0"));
-    let stray = Stray(pid_in(h.dir.path(), "stray"));
-    let pid = h.child.id() as i32;
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(h.child.try_wait().unwrap().is_none(), "the hold waits on the stray");
-    let (from, at) = (cpu_ticks(pid), std::time::Instant::now());
-    std::thread::sleep(Duration::from_secs(3));
-    // SAFETY: sysconf takes no pointers.
-    let share = (cpu_ticks(pid) - from) as f64 / unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64 / at.elapsed().as_secs_f64();
-    assert!(share < 0.01, "a hold waiting on a stray used {:.1}% of a core", share * 100.0);
-    let killed = std::time::Instant::now();
-    drop(stray);
-    assert_eq!(h.child.wait().unwrap().code(), Some(0));
-    assert!(killed.elapsed() < Duration::from_secs(5), "the hold took {:?} to see its last stray go", killed.elapsed());
-    assert!(!h.socket.exists());
+    wait_for_exit(stray.0);
 }

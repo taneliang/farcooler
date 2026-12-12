@@ -3,7 +3,7 @@
 //! Claude and Codex run each command in a session of its own, so stopping the group stopped the agent and left its
 //! builds, tests and heavy-job wrapper running beside the gate. The hold follows every descendant already
 //! ([`super::Lineage`]), so a gate's `stop` stops those too, and `cont` continues the ones it stopped and no others.
-//! A signal reaches a stray only through [`signal_stray`], which proves first that the number is still that process.
+//! A signal reaches a stray only through [`signal_proven`], which proves first that the number is still that process.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use super::Held;
 pub(super) struct Stopped(BTreeMap<i32, u64>);
 
 /// A compile cache's server outlives its builder's command and may serve others, so it is never stopped.
-const SHARED: [&str; 1] = ["sccache"];
+pub(super) const SHARED: [&str; 1] = ["sccache"];
 const ROUNDS: u32 = 10;
 /// The engine waits 100 ms for a `stop`'s answer. What is not stopped by then is left to its next sweep.
 const WITHIN: Duration = Duration::from_millis(50);
@@ -65,32 +65,22 @@ fn cargo_downloading() -> bool {
     unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) != 0 }
 }
 
-/// Signal `pid`, found with identity `id`, if it still is a descendant of the hold. Linux: a pidfd pins the process,
-/// its chain of parents is read once it is pinned, and the signal goes to the descriptor, not the number. (The hold
-/// is a child subreaper, so a descendant's parents lead back to it.) macOS: its 64-bit unique id, never reused, read
-/// again just before the signal.
-#[cfg(target_os = "linux")]
-fn signal_stray(pid: i32, _id: u64, signal: i32) -> bool {
-    if pid <= 1 { return false; }
-    // SAFETY: integer arguments only.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
-    if fd < 0 { return false; }
-    // SAFETY: `fd` is the pidfd just opened; a null siginfo is allowed.
-    let sent = descends(pid) && unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, signal,
-        std::ptr::null::<libc::siginfo_t>(), 0) } == 0;
-    // SAFETY: `fd` is ours, closed once.
-    unsafe { libc::close(fd); }
-    sent
+/// Signal `pid`, found with identity `id`, if it still is a descendant of this hold.
+pub(super) fn signal_stray(pid: i32, id: u64, signal: i32) -> bool {
+    signal_proven(pid, signal, || is_below(std::process::id() as i32, pid, id))
 }
+
+/// Whether `pid`, found with identity `id`, is still that descendant of the process `hold`. Linux: its chain of parents
+/// is read. (A hold is a child subreaper, so a descendant's parents lead back to it.) macOS: its 64-bit unique id, never
+/// reused.
 #[cfg(target_os = "linux")]
-fn descends(mut pid: i32) -> bool {
-    let me = std::process::id() as i32;
+pub(super) fn is_below(hold: i32, mut pid: i32, _id: u64) -> bool {
     // A bound, in case reused numbers ever made the chain a loop.
     for _ in 0..256 {
         let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
         let parent = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<i32>().ok());
         match parent {
-            Some(parent) if parent == me => return true,
+            Some(parent) if parent == hold => return true,
             Some(parent) if parent > 1 => pid = parent,
             _ => return false,
         }
@@ -98,10 +88,30 @@ fn descends(mut pid: i32) -> bool {
     false
 }
 #[cfg(target_os = "macos")]
-fn signal_stray(pid: i32, id: u64, signal: i32) -> bool {
-    if pid <= 1 || super::unique_ids(pid).map(|ids| ids.id) != Some(id) { return false; }
-    // SAFETY: `kill` takes no pointers; `pid` was this descendant an instant ago, by its unique id.
+pub(super) fn is_below(_hold: i32, pid: i32, id: u64) -> bool { super::unique_ids(pid).map(|ids| ids.id) == Some(id) }
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(super) fn is_below(_hold: i32, _pid: i32, _id: u64) -> bool { false }
+
+/// Signal `pid` if `proof` still holds of it. Linux: a pidfd pins the process, `proof` is asked once it is pinned, and
+/// the signal goes to the descriptor, not the number. macOS has no such handle, so `proof` is asked just before.
+#[cfg(target_os = "linux")]
+pub(super) fn signal_proven(pid: i32, signal: i32, proof: impl Fn() -> bool) -> bool {
+    if pid <= 1 { return false; }
+    // SAFETY: integer arguments only.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
+    if fd < 0 { return false; }
+    // SAFETY: `fd` is the pidfd just opened; a null siginfo is allowed.
+    let sent = proof() && unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, signal,
+        std::ptr::null::<libc::siginfo_t>(), 0) } == 0;
+    // SAFETY: `fd` is ours, closed once.
+    unsafe { libc::close(fd); }
+    sent
+}
+#[cfg(target_os = "macos")]
+pub(super) fn signal_proven(pid: i32, signal: i32, proof: impl Fn() -> bool) -> bool {
+    if pid <= 1 || !proof() { return false; }
+    // SAFETY: `kill` takes no pointers; `pid` was proven to be the one meant an instant ago.
     unsafe { libc::kill(pid, signal) == 0 }
 }
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn signal_stray(_pid: i32, _id: u64, _signal: i32) -> bool { false }
+pub(super) fn signal_proven(_pid: i32, _signal: i32, _proof: impl Fn() -> bool) -> bool { false }

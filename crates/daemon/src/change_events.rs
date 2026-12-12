@@ -41,8 +41,9 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use notify::Watcher as _;
+    use notify::event::{AccessKind, AccessMode, EventKind};
 
-    use super::*;
+    use super::{only_read, watcher};
 
     /// The kernel's own events, not made-up ones: reading a watched file and listing its directory says nothing,
     /// and an append after them is heard.

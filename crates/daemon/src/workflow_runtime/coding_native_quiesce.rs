@@ -154,9 +154,9 @@ impl Exec {
     }
 
     /// Once the step is settled and the runner has taken what the agent left outside its group as its own
-    /// (`resolve-leftovers`), the hold has nothing left to wait for that anyone will ask about. It used to wait on
-    /// leaked test fixtures for days, looking at every process four times a second (ov-1770): let it go. A hold whose
-    /// agent still runs, or whose group isn't empty, refuses.
+    /// (`resolve-leftovers`), there is nothing to give it time for: tell the hold to stop it now. This only hurries a
+    /// hold, which ends by itself soon after its agent, and the runner's own check stops one that doesn't (ov-1816), so
+    /// nothing depends on the message arriving. A hold whose agent still runs, or whose group isn't empty, refuses.
     fn release_native_hold(&self, binding: &Binding) {
         if !self.native_path(binding, "resolve-leftovers").try_exists().unwrap_or(false) { return; }
         let socket = self.native_hold_socket(binding);
@@ -331,7 +331,7 @@ impl Exec {
     fn record_native_cleanup(&self, binding: &Binding, detached: Option<String>) {
         if binding.effect.kind != EffectKind::Execute(StageKind::Build) { return self.record_unstopped_machines(binding); }
         let socket = self.native_hold_socket(binding);
-        let reason = native_hold::cleanup_reason(&socket).into_iter().chain(detached)
+        let reason = native_hold::cleanup_reason(&socket).into_iter().chain(native_hold::leftovers_reason(&socket)).chain(detached)
             .chain(self.unstopped_machines(binding)).collect::<Vec<_>>().join(" ");
         if reason.is_empty() { return; }
         match self.store.workflow_record_process_cleanup(&binding.workspace, &binding.effect, &reason) {

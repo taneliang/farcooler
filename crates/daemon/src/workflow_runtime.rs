@@ -69,6 +69,7 @@ pub(crate) use places::project_move_wait;
 mod build_cleanup;
 mod dependency_seed;
 mod disk_usage;
+mod hold_reconcile;
 mod owned_directories;
 mod scratch_sweep;
 #[cfg(test)]
@@ -225,6 +226,7 @@ pub struct Exec {
     /// Cleanup takes exclusive access to a tree. Dispatch only tries the lock, so other trees can proceed.
     tree_locks: build_cleanup::TreeLocks,
     disk_usage: disk_usage::DiskUsage,
+    holds: hold_reconcile::Holds,
     /// The dependency seed builders' scratch starts from, shared by every copy (ov-1516).
     seeds: dependency_seed::Seeds,
     /// Set by the Service: makes a run's named worktree one the app lists (ov-967).
@@ -444,7 +446,7 @@ impl Runtime {
         let runtime = Self { inbox, send, next_lease: None, next_cleanup: None, orphan_cleanup_retries: BTreeMap::new(), next_process_log_prune: None, next_scratch_sweep: None, continuous: false,
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
             exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
-                seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] build_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, #[cfg(test)] boot: None, open_file_checks: None },
+                seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), holds: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] scratch_base: None, #[cfg(test)] build_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, #[cfg(test)] boot: None, open_file_checks: None },
             notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, next_main_check: None, last_main_look: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
             _writer: writer, _repository_writer: repository_writer, _landing_writer: landing_writer };
         runtime.validate_native_host()?;
@@ -1345,6 +1347,7 @@ impl Runtime {
         if self.service_mode {
             self.exec.open_file_checks.get_or_insert_with(Default::default);
         }
+        let _holds = self.reconcile_holds();
         loop {
             if *shutdown.borrow() { return Ok(()); }
             // Bounded drain prevents a busy sender from starving effects/shutdown.
