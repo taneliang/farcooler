@@ -21,8 +21,6 @@ export interface ThreadWords {
   notSent: string
   /// No orchestrator yet to send to.
   noOrchestrator: string
-  /// Why an answer wasn't taken, by the runner's `what`, its code, or the connection's word; `other` for the rest.
-  notTaken: Readonly<Record<string, string>>
   /// First run: what the orchestrator does, and three asks.
   firstRun: { intro: string; prompt: string; asks: readonly string[] }
 }

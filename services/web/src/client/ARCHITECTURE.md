@@ -34,7 +34,7 @@ Ruling R-112 holds here as in the rest of the client, and `scripts/shared-core-l
 - A ticket names its `group`. The client never switches on a status word.
 - Each `group` entity carries its title, its tab, the tab's name and its order. The Board lays out what it is sent.
 - A screen's title and list label are props, in the core's words.
-- A refused write is stored as `{ action, error, need?, code?, what? }`. The core words it: a question's card looks the sentence up in the pane's `notTaken` words.
+- A refused write is stored as `{ action, error, need?, code?, what? }`. The core words it: a question's card shows `answerRefusal` (crates/client answer_refusal.rs, by way of the app layer), as the old Needs You does.
 
 The frame's projections are in `crates/client/src/glacier_shell.rs` (ov-1742): `words` (every label of `ShellWords`), `agents` (`terminal.list` and Needs You into the Agents list, with the glyph and the `orchestrator`, `urgent` and `shell` flags the core chose) and `needs` (`needs_you.list` into the Needs you rows). Each entity's `v` is a hash of what it says (the thread's rows too), so the push transport hands the store only the rows that changed. It says nothing about order. `fc-web` exports them as `glacierWords`, `glacierAgents` and `glacierNeeds`. The Board's and a ticket's projections (`groups`, `tickets`) are still to come with ov-1756: until then the budget check's fixture (`test/browser/budget-fixture.mjs`) stands in for them. The frame draws no word of its own: the client never compares a status word.
 

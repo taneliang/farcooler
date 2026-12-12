@@ -12,9 +12,9 @@
 /// The DOM is needs-view.ts. The presenter bridge is injected so tests can
 /// call the same Rust entry point with a runner they play by hand.
 
-import { aggregate } from './needs-present'
+import { answerRefusal, aggregate } from './needs-present'
 
-import { answerRefusal, needsYouFailure } from './copy'
+import { needsYouFailure } from './copy'
 
 /// What an item is about, in the daemon's words. A kind this build doesn't
 /// know is `unknown`: it is listed and counted, never dropped.

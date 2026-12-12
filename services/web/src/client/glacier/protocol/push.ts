@@ -143,7 +143,8 @@ export class PushTransport implements Transport {
 
   async write(action: Write): Promise<Message | null> {
     if (!this.link) throw new Error('closed')
-    const need = action.action === 'answer' || action.action === 'approve' ? action.need : null
+    // The writes that name an item on Needs you take it off.
+    const need = 'need' in action ? action.need : null
     if (need === null) {
       await this.link.write(action)
       return null

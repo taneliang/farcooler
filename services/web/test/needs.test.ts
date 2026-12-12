@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest'
 
 import fixture from '../../../test/fixtures/needs-you.json'
-import { answerRefusal, needsYouFailure } from '../src/client/copy'
+import { needsYouFailure } from '../src/client/copy'
+import { answerRefusal } from '../src/client/needs-present'
 import { age, Board, type BoardView, buttonsFor, countLabel, countOf, githubLink, groups, type Item, pageTitle, parseList, pressFor } from '../src/client/needs'
 
 const runner = (name: string) => (fixture.runners as any[]).find(r => r.runner === name).needs_you as { items: any[] }

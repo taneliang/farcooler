@@ -26,6 +26,7 @@ pub mod files_json;
 pub mod glacier_shell;
 pub mod glacier_thread;
 pub mod members_json;
+pub mod answer_refusal;
 pub mod needs_you_json;
 pub mod needs_you_view;
 pub mod plan_json;

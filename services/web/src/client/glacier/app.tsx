@@ -150,6 +150,7 @@ export { PushTransport, type Delay, type PushLink, type TopicRead } from './prot
 export { parseRoute, routeUrl, type Route, type Screen } from './route/route'
 export type { Topic } from './protocol/messages'
 export type { Write } from './protocol/transport'
+export type { Refusal } from './store/store'
 export { Navigator } from './shell/navigator'
 export { Shell, type PaneAt, type ShellProps } from './shell/Shell'
 export type { ShellWords } from './shell/words'

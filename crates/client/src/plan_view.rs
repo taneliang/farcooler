@@ -499,7 +499,7 @@ pub fn json(request: &str) -> String {
             let error = view.is_none().then_some("invalid");
             return serde_json::json!({ "schema": SCHEMA, "task_board": view, "error": error }).to_string();
         }
-        if value.get("needs_you").is_some() {
+        if value.get("needs_you").is_some() || value.get("answer_refusal").is_some() {
             return crate::needs_you_view::json(request);
         }
     }

@@ -19,7 +19,7 @@
 
 import { useCallback, useMemo, type ReactNode } from 'react'
 
-import { Board, MemoryRunner, mountGlacierShell, Orchestrator, type Entity, type PaneAt, type ShellWords, type ThreadWords } from '../../src/client/glacier/app'
+import { Board, MemoryRunner, mountGlacierShell, Orchestrator, type Entity, type PaneAt, type Refusal, type ShellWords, type ThreadWords } from '../../src/client/glacier/app'
 import { useGlacier, useSelector } from '../../src/client/glacier/select/hooks'
 import { Button } from '../../src/client/ui'
 
@@ -27,7 +27,6 @@ const thread: ThreadWords = {
   thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop',
   older: 'Earlier messages', reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings',
   notSent: 'Not sent. The words are still in the box.', noOrchestrator: 'The orchestrator starts with this workspace\'s first ticket.',
-  notTaken: { not_delivered: 'Couldn’t reach the agent. Try again.', other: 'Your answer wasn’t taken. Try again.' },
   firstRun: {
     intro: 'I\'m the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.',
     prompt: 'Ask me anything, or start with one of these.',
@@ -167,6 +166,9 @@ runner.onWrite = async write => {
   return null
 }
 
+/// The core's sentence (crates/client answer_refusal.rs), as the app layer asks it for.
+const notTaken = (r: Refusal) => r.what === 'not_delivered' ? 'Couldn’t reach the agent. Try again.' : ''
+
 const age = (ms: number) => `${Math.max(1, Math.round((now - ms) / min))}m`
 
 /// Needs you as the page beside the pane: each question with its buttons, through the same action.
@@ -202,7 +204,7 @@ function Pane({ at: where }: { at: PaneAt }): ReactNode {
   const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
   const onOpenAgent = useCallback((a: Entity<'agent'>) => { if (a.ticket) open({ ...route, ticket: a.ticket }) }, [route, open])
   return useMemo(() => <Orchestrator workspace={where.workspace} words={thread} label={words.orchestrator} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
-    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={age} />, [where.workspace, openOnNeeds, onOpenNeeds, onOpenLanding, onOpenAgent])
+    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={age} notTaken={notTaken} />, [where.workspace, openOnNeeds, onOpenNeeds, onOpenLanding, onOpenAgent])
 }
 
 const host = document.getElementById('root')!

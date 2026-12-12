@@ -23,11 +23,12 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { mountGlacierShell, Orchestrator, PushTransport, type Entity, type MountedShell, type PaneAt, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { mountGlacierShell, Orchestrator, PushTransport, type Entity, type MountedShell, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
 import { age } from './needs'
+import { answerRefusal } from './needs-present'
 import { URL_MOVED } from './url-moves'
 
 export interface Frame {
@@ -64,7 +65,7 @@ function silent(): ShellWords {
     lost: none,
     count: none,
     thread: {
-      thread: '', composer: '', send: '', stop: '', older: '', reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '', notTaken: {},
+      thread: '', composer: '', send: '', stop: '', older: '', reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '',
       firstRun: { intro: '', prompt: '', asks: [] },
     } satisfies ThreadWords,
   }
@@ -175,9 +176,11 @@ function FramePane({ at, store, words }: { at: PaneAt; store: ShellStore; words:
     else store.handlers.openTerminal(agent.terminal)
   }, [route, open, store])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
+  // In the words the old Needs You says it in (needs-present.ts, the core's).
+  const notTaken = useCallback((r: Refusal) => answerRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, ''), [store])
   if (split) return <LegacyPane store={store} />
   return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
-    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} />
+    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} notTaken={notTaken} />
 }
 
 export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {

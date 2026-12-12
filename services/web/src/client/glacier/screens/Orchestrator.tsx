@@ -21,6 +21,7 @@ import { Button, IconButton } from '../../ui'
 import { isPaste, Pasted, type Selection } from '../components/composer/pasted'
 import type { ThreadWords } from '../components/composer/words'
 import type { Entity } from '../protocol/messages'
+import type { Refusal } from '../store/store'
 import { useGlacier, useSelector } from '../select/hooks'
 import { draftOf, orchestratorTerminal, sameThread, threadView } from '../select/thread'
 import { Thread } from './Thread'
@@ -41,6 +42,8 @@ export interface OrchestratorProps {
   onOpenLanding(landing: Entity<'landing'>): void
   onOpenAgent(agent: Entity<'agent'>): void
   age(ms: number): string
+  /// Why the runner didn't take an answer, as a sentence.
+  notTaken?(refusal: Refusal): string
 }
 
 export function Orchestrator(props: OrchestratorProps): ReactNode {
@@ -122,7 +125,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
       ) : (
         <div className="g-orch-thread">
           <Thread terminal={terminal} workspace={workspace} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} pagePrimary={props.pagePrimary} onPrimary={props.onPrimary} onOpenNeeds={props.onOpenNeeds}
-            onOpenLanding={props.onOpenLanding} onOpenAgent={props.onOpenAgent} onReply={reply} age={props.age} />
+            onOpenLanding={props.onOpenLanding} onOpenAgent={props.onOpenAgent} onReply={reply} age={props.age} notTaken={props.notTaken} />
         </div>
       )}
       {view.doing && <p className="g-doing" role="status">{view.doing}…</p>}

@@ -113,6 +113,10 @@ pub fn aggregate(runners: Vec<RunnerInput>) -> Result<NeedsYouAggregateView, Inv
 
 /// Schema-versioned envelope carried over the existing native/wasm view-model bridge.
 pub fn json(request: &str) -> String {
+    // The browser's other Needs you question: why an answer wasn't taken.
+    if let Some(answer) = crate::answer_refusal::json(request) {
+        return answer;
+    }
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Request { schema: u32, needs_you: Vec<RunnerInput> }

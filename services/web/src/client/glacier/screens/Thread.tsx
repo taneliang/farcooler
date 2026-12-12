@@ -17,6 +17,7 @@ import { agentOf } from '../select/agents'
 import { rowOf } from '../select/board'
 import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
+import type { Refusal } from '../store/store'
 import type { Entity } from '../protocol/messages'
 
 export interface ThreadProps {
@@ -38,6 +39,8 @@ export interface ThreadProps {
   onOpenAgent?(agent: Entity<'agent'>): void
   /// A question's Reply: the composer.
   onReply?(): void
+  /// Why the last answer wasn't taken, as a sentence (the core's, by way of the app layer).
+  notTaken?(refusal: Refusal): string
   /// The time since `ms`, in the core's short form ("6m").
   age?(ms: number): string
 }
@@ -52,6 +55,7 @@ interface Lines {
   onOpenLanding(landing: Entity<'landing'>): void
   onOpenAgent(agent: Entity<'agent'>): void
   onReply(): void
+  notTaken(refusal: Refusal): string
   age(ms: number): string
 }
 
@@ -77,8 +81,9 @@ export function Thread(props: ThreadProps): ReactNode {
     onOpenLanding: props.onOpenLanding ?? none,
     onOpenAgent: props.onOpenAgent ?? none,
     onReply: props.onReply ?? none,
+    notTaken: props.notTaken ?? (() => ''),
     age: props.age ?? (() => ''),
-  }), [props.words, props.openOnNeeds, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.age])
+  }), [props.words, props.openOnNeeds, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
   const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
   const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
   // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you. A question's
@@ -227,8 +232,7 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
     // On success the card has gone with the item; on a refusal it is back, and its buttons with it.
     if (!ok) setAnswering(null)
   }
-  const said = shared.words?.notTaken
-  const notTaken = refusal && (said?.[refusal.what ?? ''] ?? said?.[refusal.code ?? ''] ?? said?.[refusal.error] ?? said?.other)
+  const notTaken = refusal && shared.notTaken(refusal)
   return (
     <div className="g-thread-row" data-kind="question" data-active={props.active}>
       <section className="g-question" aria-label={need.who}>

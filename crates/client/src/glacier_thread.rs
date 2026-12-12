@@ -35,21 +35,6 @@ pub fn words() -> Value {
         "openLanding": "Open on Landings",
         "notSent": "Not sent. The words are still in the box.",
         "noOrchestrator": "The orchestrator starts with this workspace's first ticket.",
-        // Why an answer wasn't taken, on the question's card: by the runner's `what`, then its code, then the
-        // connection's word, else `other`. As AgentKit's PhoneAnswer.refusal says them.
-        "notTaken": {
-            "not_held": farcooler_core::error::sentence("not_held"),
-            "not_delivered": "Couldn’t reach the agent. Try again.",
-            "too_soon": "An answer was just sent. Check the terminal before answering again.",
-            "unconfirmed": "Sent, but the agent hasn’t moved on yet. Check the terminal before answering again.",
-            "not_on_yes": "The prompt’s cursor didn’t reach your answer, so nothing was confirmed. Answer it in the terminal.",
-            "scope-denied": "This browser can only look at this runner. Answering needs control, which is granted from a device that already has it.",
-            "capability-unsupported": "Far Cooler on this runner is too old for this. Update it there, then try again.",
-            "not-found": "It isn’t on the runner anymore. Something else removed it while this was open.",
-            "closed": "The runner didn’t answer. Your answer may not have arrived. Check the terminal, then try again.",
-            "no_answer": "The runner didn’t answer. Your answer may not have arrived. Check the terminal, then try again.",
-            "other": "Your answer wasn’t taken. Try again.",
-        },
         "firstRun": {
             "intro": "I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.",
             "prompt": "Ask me anything, or start with one of these.",
