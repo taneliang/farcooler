@@ -59,3 +59,15 @@ The first draft failed every round because `worktree list --json` gives `exitCod
 0. Nothing in the daemon seems to store a terminal's exit code. That isn't fixed here.
 
 The rounds ran from a throwaway branch, `ov-1808-soak`, since deleted.
+
+## Checks on the branch
+
+Run once each on Carson, on Dec 12, at `c247d0266`. All passed:
+
+- Both TypeScript checks, `npm test` (582 and 53 tests) and the Canary build with its size gate.
+- `work-check`, `board-check`, `shell-check`, `split-check` and `review-check` (the last against its Rust fixture).
+- The two-runner workday walk and the local-core workday walk.
+- `copy-lint.py`, `file-size-budget.py` and `doc-comment-check.py`.
+
+The 20/20 is CI's: run 49000238210 passed all 40 rounds on GitHub's `ubuntu-latest` runners. Its commit differs from
+this branch only by this report and the throwaway soak files.
