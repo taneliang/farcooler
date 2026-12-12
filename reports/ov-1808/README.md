@@ -44,6 +44,21 @@ page's 5-second poll began the same read meanwhile, the start's answer was dropp
 `work-check.mjs` now holds the reads to force that order: it failed before the fix in `work-screen.ts` and passes
 after. The failing CI rounds weren't traced, so for them this is the likely cause, not a proven one.
 
+## Going elsewhere
+
+The first version of that fix kept the start's move until some read answered. In the app, going to the Board, Needs you
+or the Plan in the same workspace told the work screen nothing, so a late read pulled you off that page. After a failed
+read it could do that at any later time. Review found this by running the app.
+
+- The app now tells the work screen of every route change and every move of the frame. A command started before the
+  move opens nothing, whether its read or the command itself is the slow part.
+- The newest read settles the move, answered or failed. A failed read is not retried into a move.
+
+`late-read-walk.mjs`, run by `local-workday.mjs`, checks this in the real app. It holds reads through one edit to the
+served app bundle. Against the old `app.ts` and `work-screen.ts` its stays-put case fails, and so does the Board case
+when that one is skipped. With only the failed read's drop removed, the stays-put case fails. Nothing checks the case
+where the command itself is still out when you leave.
+
 ## CI rounds
 
 Each round is the two-runner walk. The "new step" rounds also run the local-core walk when the first one passes.
@@ -53,21 +68,25 @@ Each round is the two-runner walk. The "new step" rounds also run the local-core
 | 48995957371 | old step, with logging | 19/20 |
 | 48995957371 | a first draft of the new step, which also wanted exit code 0 | 0/20 |
 | 48998144111 | new step | 19/20 (the second flake) |
-| 49000238210 | new step and the page fix, as committed | 40/40 |
+| 49000238210 | new step and the first page fix | 40/40 |
+| 49013503056 | the drop on going elsewhere, both walks, at `bfa0080fd` | 20/20 |
 
 The first draft failed every round because `worktree list --json` gives `exitCode: null` for a shell that exited with
 0. Nothing in the daemon seems to store a terminal's exit code. That isn't fixed here.
 
-The rounds ran from a throwaway branch, `ov-1808-soak`, since deleted.
+The rounds ran from a throwaway branch, `ov-1808-soak`, since deleted. Every round of 49013503056 ran the two-runner
+walk and then the local-core walk, with the new check.
 
 ## Checks on the branch
 
-Run once each on Carson, on Dec 12, at `c247d0266`. All passed:
+Run on Carson, on Dec 12, on the code of `bfa0080fd`. All passed:
 
 - Both TypeScript checks, `npm test` (582 and 53 tests) and the Canary build with its size gate.
-- `work-check`, `board-check`, `shell-check`, `split-check` and `review-check` (the last against its Rust fixture).
+- `work-check`, `board-check`, `shell-check` and `split-check`.
 - The two-runner workday walk and the local-core workday walk.
-- `copy-lint.py`, `file-size-budget.py` and `doc-comment-check.py`.
+- `copy-lint.py`, `file-size-budget.py`, `doc-comment-check.py` and `web-gate-inputs.py`.
 
-The 20/20 is CI's: run 49000238210 passed all 40 rounds on GitHub's `ubuntu-latest` runners. Its commit differs from
-this branch only by this report and the throwaway soak files.
+`review-check` was last run at `c247d0266`; the change since touches nothing it loads.
+
+The 20/20 is CI's: run 49013503056 passed all 20 rounds on GitHub's `ubuntu-latest` runners. Its commit differs from
+`bfa0080fd` only by the throwaway workflow.
