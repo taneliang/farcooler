@@ -3,10 +3,10 @@
 /// rows, J / K through every row. It reads the store through selectors and
 /// draws through VirtualList; it holds no timer and no connection.
 
-import { memo, useCallback, type ReactNode } from 'react'
+import { memo, useCallback, useMemo, type ReactNode } from 'react'
 
 import { VirtualList } from '../components/list/VirtualList'
-import { boardLines, boardTabs, groupOf, sameTabs, ticketOf, type BoardLine } from '../select/board'
+import { boardTabs, boardView, groupOf, sameTabs, ticketOf, type BoardLine } from '../select/board'
 import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
 
 export const ROW_HEIGHT = 36
@@ -30,7 +30,7 @@ export function Board(props: BoardProps): ReactNode {
   useTopic({ kind: 'board', workspace })
   const tabs = useSelector(boardTabs, sameTabs)
   const tab = props.tab ?? tabs[0]?.id ?? ''
-  const select = useCallback((state: Parameters<typeof boardLines>[0]) => boardLines(state, tab), [tab])
+  const select = useMemo(() => boardView(tab), [tab])
   const lines = useSelector(select, sameItems)
   const list = `board:${tab}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)

@@ -9,7 +9,7 @@ import { topicKey } from '../src/client/glacier/protocol/messages'
 import { indexOfKey } from '../src/client/glacier/components/list/active'
 import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import { diff, PushTransport, touches, type PushLink, type RunnerEvent } from '../src/client/glacier/protocol/push'
-import { boardLines, boardTabs, threadRows } from '../src/client/glacier/select/board'
+import { boardLines, boardTabs, boardView, threadRows } from '../src/client/glacier/select/board'
 import { applyChanges, initialState, Store } from '../src/client/glacier/store/store'
 import { Actions } from '../src/client/glacier/sync/actions'
 import { Sync } from '../src/client/glacier/sync/sync'
@@ -96,6 +96,15 @@ describe('selectors', () => {
     expect(boardLines(store.read(), 'active')).toEqual(['head:needs', 'ticket:2', 'head:progress', 'ticket:3', 'head:next', 'ticket:4', 'ticket:1'])
     expect(boardLines(store.read(), 'done')).toEqual(['head:done', 'ticket:5'])
     expect(boardLines(store.read(), 'backlog')).toEqual([])
+    // The selector's lines are the same array until a ticket or a group changes (ov-1824).
+    const select = boardView('active')
+    const lines = select(store.read())
+    expect(lines).toEqual(boardLines(store.read(), 'active'))
+    store.ui({ sheet: true })
+    expect(select(store.read())).toBe(lines)
+    store.apply({ ticket: { drop: ['3'] } })
+    expect(select(store.read())).toEqual(boardLines(store.read(), 'active'))
+    expect(select(store.read())).not.toContain('ticket:3')
   })
 
   it('orders a thread by ord', () => {

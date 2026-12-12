@@ -15,9 +15,9 @@ import type { ThreadWords } from '../components/composer/words'
 import { VirtualList } from '../components/list/VirtualList'
 import { agentOf } from '../select/agents'
 import { rowOf } from '../select/board'
-import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf } from '../select/thread'
+import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf, type ThreadView } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
-import type { Refusal } from '../store/store'
+import type { Refusal, State } from '../store/store'
 import type { Entity } from '../protocol/messages'
 
 export interface ThreadProps {
@@ -25,6 +25,8 @@ export interface ThreadProps {
   terminal: string | null
   /// The workspace on show: whose agents and landings the thread draws.
   workspace?: string
+  /// The pane's own `threadView` of that terminal and workspace, so the pane and its thread work the rows out once.
+  view?(state: State): ThreadView
   label: string
   /// The pane's words; a thread without them (the budget check) draws its rows only.
   words?: ThreadWords
@@ -67,7 +69,7 @@ export function Thread(props: ThreadProps): ReactNode {
   const { actions, store, sync } = useGlacier()
   const topic = useMemo(() => terminal ? { kind: 'thread', terminal } as const : null, [terminal])
   useTopic(topic)
-  const select = useMemo(() => threadView(terminal, props.workspace), [terminal, props.workspace])
+  const select = useMemo(() => props.view ?? threadView(terminal, props.workspace), [props.view, terminal, props.workspace])
   const view = useSelector(select, sameThread)
   const list = `thread:${terminal ?? ''}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)

@@ -41,6 +41,19 @@ export function boardLines(state: State, tab: string): BoardLine[] {
   return lines
 }
 
+/// `boardLines` for `tab` as a selector with its own memory, so each Board
+/// makes one. Every store write asks every selector, and a thread opening or
+/// paging in history must not sort 1,500 tickets again each time: the lines
+/// are worked out again only when the tickets or the groups change.
+export function boardView(tab: string): (state: State) => readonly BoardLine[] {
+  let held: { ticket: State['server']['ticket']; group: State['server']['group']; lines: readonly BoardLine[] } | null = null
+  return state => {
+    const { ticket, group } = state.server
+    if (!held || held.ticket !== ticket || held.group !== group) held = { ticket, group, lines: boardLines(state, tab) }
+    return held.lines
+  }
+}
+
 export const groupOf = (id: string) => (state: State): Entity<'group'> | undefined => state.server.group.byId.get(id)
 
 export const ticketOf = (id: string) => (state: State): Entity<'ticket'> | undefined => state.server.ticket.byId.get(id)

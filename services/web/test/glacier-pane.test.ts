@@ -80,6 +80,17 @@ describe('threadView', () => {
     expect(sameThread(one, select(base))).toBe(true)
   })
 
+  it('is the same view after a write to nothing it draws (ov-1824)', () => {
+    const select = threadView('seat')
+    const one = select(base)
+    const drafted = { ...base, ui: { ...base.ui, drafts: { w: { text: 'typing', pasted: [], sending: false, notSent: false } } } }
+    const board = withChanges(drafted, { ticket: { put: [{ id: 't', v: 1, key: 'ov-1', title: 'T', group: 'g', since: 0, rank: 0 }] } })
+    expect(select(board)).toBe(one)
+    const landed = withChanges(board, { landing: { drop: ['l'] } })
+    expect(select(landed)).not.toBe(one)
+    expect(select(landed).lines).not.toContain('landing:l')
+  })
+
   it('is empty with nothing at all: first run', () => {
     expect(threadView(null)(initialState()).empty).toBe(true)
     expect(orchestratorTerminal(initialState(), 'w')).toBeNull()
