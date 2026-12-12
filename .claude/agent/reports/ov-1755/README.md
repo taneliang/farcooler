@@ -162,3 +162,41 @@ The wasm and `dist/` (`--channel canary`) were built at bc3e9ac61. Later commits
 Also: `npx vitest run` (591/591), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, web-gate-inputs, `cargo test -p farcooler-client --lib` (479 passed with `farcoolerd` built), `cargo test --manifest-path crates/web/Cargo.toml` and `cargo clippy -p farcooler-client --all-targets -D warnings`.
 
 The 1280 px screenshots were drawn again: the pane beside Needs you is now the real thread.
+
+## After the review of 579b5aa24 (Dec 12)
+
+| Finding | Now |
+|---|---|
+| Enter drew an error page: the route carried the ticket's key, and the Board reads by id | The need carries `task` (the id) and opens it in the item's own workspace, from any workspace. The link's address names the runner and workspace |
+| Items on another runner opened on the runner in front | Enter opens the ticket's card, read from the item's runner. Its Open isn't offered and takes no number key. On this runner, Open also reaches a terminal in another workspace |
+| A held number key answered items nobody had read | A held key answers once. A held R opens the reply empty; a held Enter opens one ticket |
+| Ages went stale | They follow the page's one 5 s tick, and a tick draws only the ages whose words changed. No new timer: glacier-lint allows none |
+| Ages didn't line up | Every age is in the last column; needs-check measures it, and the screenshots are redrawn |
+
+csp-check now reads the ticket that was drawn, where it used to read only the URL: from Billing, from Main, and from the second runner. It also opens a blocked agent's terminal from another workspace and watches an age move. The fake daemon has a blocked agent for this.
+
+Not changed, and already on main (from reading the code, not run): clicking an agent in the sidebar, or its line in the pane, while it has a question on a ticket also puts the ticket's key in the route (`Shell.tsx` `openAgent`, `glacier-host.tsx` `onOpenAgent`, from ov-1742 and ov-1743). On the Board that should reach the same error. It needs its own ticket.
+
+The wasm and `dist/` (`--channel canary`) were built at 245165993, the last commit that changes code. Each check ran in the foreground on that build:
+
+| Check | Result |
+|---|---|
+| board-check.mjs | pass |
+| chat-check.mjs, chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass |
+| csp-check.mjs --join (join-walk.mjs) | pass. An earlier run failed because the CLI had been built from a tree with uncommitted screenshots, which stamps it `local`; it passed once rebuilt |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass, after the same rebuild |
+| local-workday.mjs | pass |
+| engine-check.mjs | pass |
+| passkey-keep-check.mjs, pins-check.mjs | pass |
+| plan-render-check.mjs, real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs, with its Rust fixture session | pass |
+| rtc-walk.mjs (chromium, webkit, firefox) | pass |
+| shell-check.mjs | pass |
+| sleep-check.mjs --engines chromium --split | pass; its two new-network cases are skipped without --turnsrv, as in CI |
+| split-check.mjs, ticket-check.mjs, work-check.mjs | pass |
+| needs-check.mjs, pane-check.mjs, frame-check.mjs, gallery-check.mjs | pass |
+| budget-check.mjs (ov-1754's gate) | within budget |
+| idle-check.mjs | within budget: 760 bytes a minute, about 1,860 with SSH (budget 2,048) |
+
+Also: `npx vitest run` (592/592), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, `cargo test -p farcooler-client --lib` (479 passed), `cargo test --manifest-path crates/web/Cargo.toml` and `cargo clippy -p farcooler-client --all-targets -D warnings`.
