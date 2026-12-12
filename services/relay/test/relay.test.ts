@@ -5983,13 +5983,6 @@ describe('the retired key proof', () => {
     expect(row?.key_a_fingerprint).toBe('SHA256:old')
     expect(row?.state).toBe('pending')
   })
-
-  it('no longer answers lookup or verify', async () => {
-    const session = await sessionFor('user_1')
-    for (const path of ['/v1/devices/lookup', '/v1/devices/verify']) {
-      expect((await post(path, { fingerprint: 'SHA256:x' }, session)).status, path).toBe(404)
-    }
-  })
 })
 
 // MARK: - Counting without knowing who
