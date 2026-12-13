@@ -134,6 +134,7 @@ READERS = {
     "test/fixtures/task-usage-shown.json": "client",
     "test/fixtures/task-usage.json": "cli client core",
     "test/fixtures/web-pane-terminal.json": "cli",
+    "test/stand_in_agent.sh": "client",  # against_a_real_daemon.rs gives it to the runner it starts.
 }
 
 # Reviewed: no crate reads these and the Rust test run does not execute them (ov-1722). Wire, web
