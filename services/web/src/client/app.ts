@@ -1110,7 +1110,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     if (cameFrom?.page === 'ticket' && route.page !== 'ticket') {
       const task = opener?.task ? `[data-task="${CSS.escape(opener.task)}"]` : null
       const sameCard = task ? [...document.querySelectorAll<HTMLButtonElement>('button')].find(el => el.closest(task) && el.getClientRects().length) : null
-      const back = opener?.element instanceof HTMLElement && opener.element.getClientRects().length ? opener.element : sameCard ?? frameLink(route.tab)
+      // A screen of the frame's is drawn anew, so the list the card was opened from is another element now (Needs you).
+      const entry = [...document.querySelectorAll<HTMLElement>('#g-page [data-entry]')].find(el => el.getClientRects().length)
+      const back = opener?.element instanceof HTMLElement && opener.element.getClientRects().length ? opener.element : sameCard ?? entry ?? frameLink(route.tab)
       back?.focus({ preventScroll: true })
       opener = null
     }
