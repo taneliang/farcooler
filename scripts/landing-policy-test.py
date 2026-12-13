@@ -815,7 +815,7 @@ chmod +x "$root/bin/wasm-bindgen"
         shared = [s for s in steps if s.env.get("CARGO_PROFILE_DEV_STRIP") == "symbols"]
         self.assertEqual(len(shared), 4, [s.label() for s in shared])
         needs, = [s for s in shared if policy.WEB_PLAN_VIEW_SELECT in s.env]
-        self.assertEqual((needs.run.strip(), needs.cwd), ("npm test", "services/web"))
+        self.assertEqual((needs.run.split()[-2:], needs.cwd), (["npm", "test"], "services/web"))
         hook = json.loads((ROOT / "services/web/package.json").read_text())["scripts"]["pretest:needs"]
         self.assertIn("${%s:--p farcooler-client} --example plan_view_bin" % policy.WEB_PLAN_VIEW_SELECT, hook)
         for _, wide in policy.WEB_ARCHIVE_BUILDS:

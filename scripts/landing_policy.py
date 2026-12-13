@@ -910,6 +910,12 @@ def is_archive_build(step):
     return step.run.lstrip().startswith("./scripts/rust-archive.sh ")
 
 
+def is_web_npm_test(run):
+    """`npm test`, alone or under gate-flaky.py's wrapper (ov-1807)."""
+    words = run.split()
+    return words[-2:] == ["npm", "test"] and (len(words) == 2 or "gate-flaky.py" in run)
+
+
 def web_shares_archive_build(steps, profile):
     """The web job's builds in target/, made to reuse what the archive build compiled (ov-1744)."""
     for step in steps:
@@ -918,7 +924,7 @@ def web_shares_archive_build(steps, profile):
             run = run.replace(narrow, wide)
         if run != step.run or run.startswith(WEB_WASM_CHECK):
             step.run, step.env = run, {**step.env, **profile}
-        elif run.strip() == "npm test":
+        elif is_web_npm_test(run):
             step.env = {**step.env, **profile, WEB_PLAN_VIEW_SELECT: "--workspace"}
 
 
