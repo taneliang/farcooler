@@ -3,7 +3,7 @@
 /// from a link, a button or nothing, and leaves it where someone is writing
 /// (a field, a composer, a terminal) or in a dialog, a menu or the palette.
 
-const HELD = 'textarea, input, select, [contenteditable=""], [contenteditable="true"], .xterm, dialog, [role="dialog"], [role="menu"]'
+const HELD = ['textarea', 'input', 'select', '[contenteditable=""]', '[contenteditable="true"]', '.xterm', 'dialog', '[role="dialog"]', '[role="menu"]'].join(',')
 
 export function claimFocus(list: HTMLElement): void {
   const holder = list.ownerDocument.activeElement?.closest(HELD)
