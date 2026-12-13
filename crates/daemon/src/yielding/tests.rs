@@ -494,8 +494,26 @@ async fn a_gate_gives_up_on_a_stop_that_has_not_settled_after_two_seconds() {
     let dir = tempfile::tempdir().unwrap();
     let hold = dir.path().join("silent.hold.sock");
     std::fs::write(&hold, "").unwrap();
+    gives_up_after_two_seconds(dir.path(), hold).await;
+}
+
+#[tokio::test]
+async fn a_gate_gives_up_on_a_hold_that_never_confirms_its_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let hold = dir.path().join("deaf.hold.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&hold).unwrap();
+    // It names its group and hangs up on everything else.
+    std::thread::spawn(move || for mut stream in listener.incoming().flatten() {
+        let mut line = String::new();
+        let read = std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line);
+        if read.is_ok() && line == "group\n" { let _ = std::io::Write::write_all(&mut stream, b"999999999\n"); }
+    });
+    gives_up_after_two_seconds(dir.path(), hold).await;
+}
+
+async fn gives_up_after_two_seconds(root: &Path, hold: std::path::PathBuf) {
     let clock = TestClock::new();
-    let y = Yielding::at(dir.path(), None).on_clock(&clock);
+    let y = Yielding::at(root, None).on_clock(&clock);
     let _guard = y.builder(Target::Hold(hold));
     let admission = y.admit_gate();
     tokio::pin!(admission);
