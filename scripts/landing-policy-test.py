@@ -822,6 +822,70 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertEqual(sum(wide in s.run for s in shared), 1, wide)
         self.assertTrue(any(s.run.startswith(policy.WEB_WASM_CHECK) for s in shared))
 
+    def test_the_walks_canary_binaries_build_after_the_archive_from_its_units(self):
+        """ov-1744: read from ci.yml, so a changed walk command fails here rather than building cold at the end."""
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1744-plan"), "HEAD")
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        web = lane.steps_for("web", workflows, ctx)
+        policy.web_walks(web, ["services/web/src/a.ts"])
+        archive = lane.Step("rust", "archive", "./scripts/rust-archive.sh target/rust-tests.tar.zst\n",
+                            env={"CARGO_PROFILE_DEV_STRIP": "symbols"})
+        tests = lane.Step("rust", "run", "cargo nextest run --profile gate --archive-file x\n")
+        plans = {"rust": [archive, tests], "web": web}
+        walk, = [s for s in web if not s.skip and s.run.startswith(policy.WALK_TARGET)
+                 and policy.WALK_BUILDS[0] in s.run]
+        for narrow in policy.WALK_BUILDS:
+            self.assertEqual(walk.run.count(narrow), 1, narrow)
+        build = policy.walks_build_after_the_archive(plans, archive, {"CARGO_PROFILE_DEV_STRIP": "symbols"})
+        self.assertEqual(plans["rust"], [archive, build, tests], "right after the archive, before the tests")
+        self.assertEqual(walk.run.count(policy.WALK_BUILD), 2, "the walk's two builds are the one the Rust job ran")
+        self.assertFalse(any(narrow in walk.run for narrow in policy.WALK_BUILDS))
+        self.assertTrue(build.run.startswith(policy.WALK_SEED + policy.WALK_TARGET))
+        self.assertTrue(build.run.endswith(policy.WALK_BUILD))
+        # The same command, place and environment, so Cargo finds the walk's build fresh.
+        self.assertEqual((build.cwd, build.env), (walk.cwd, walk.env))
+        self.assertEqual((walk.env["FARCOOLER_CHANNEL"], walk.env["CARGO_PROFILE_DEV_STRIP"]), ("canary", "symbols"))
+        self.assertEqual((build.job, build.skip, build.walk, archive.name), ("rust", None, False, "archive"))
+        # A change the walks do not cover leaves them to CI, and the Rust job builds nothing for them.
+        web = lane.steps_for("web", workflows, ctx)
+        policy.web_walks(web, ["docs/a.md"])
+        plans = {"rust": [archive, tests], "web": web}
+        self.assertIsNone(policy.walks_build_after_the_archive(plans, archive, {}))
+        self.assertEqual(plans["rust"], [archive, tests])
+
+    def test_a_target_is_seeded_by_clone_or_not_at_all(self):
+        """ov-1744: scripts/seed_target.py clones a built target's units into a cold one, and only that."""
+        seed = lane.load_module("seed_target", ROOT / "scripts/seed_target.py")
+        quiet = lambda *a, **k: None
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            src = t / "target"
+            (src / "debug/build/serde/abc/out").mkdir(parents=True)
+            (src / "debug/build/serde/abc/out/lib.rlib").write_text("rlib")
+            (src / "debug/incremental/x").mkdir(parents=True)
+            (src / "debug/farcoolerd").write_text("binary")
+            (src / "debug/.cargo-lock").touch()
+            plain_copy = lambda a, b: ["cp", "-a", str(a), str(b)]
+            said = seed.seed(src, src / "walks", quiet, clone=plain_copy)
+            self.assertTrue(said.startswith("seeded "), said)
+            self.assertEqual((src / "walks/debug/build/serde/abc/out/lib.rlib").read_text(), "rlib")
+            self.assertEqual(sorted(p.name for p in (src / "walks/debug").iterdir()), ["build"],
+                             "units only: no incremental caches, binaries or locks")
+            self.assertEqual(seed.seed(src, src / "walks", quiet, clone=plain_copy).split(":")[0], "not seeded",
+                             "a target with a build of its own is left alone")
+            cannot = lambda a, b: ["sh", "-c", "echo 'cp: failed to clone: Operation not supported' >&2; exit 1"]
+            said = seed.seed(src, t / "cold", quiet, clone=cannot)
+            self.assertIn("cannot clone (cp: failed to clone: Operation not supported)", said)
+            self.assertFalse((t / "cold/debug").exists(), "a disk that cannot clone builds cold, from nothing")
+            self.assertEqual(list((t / "cold").iterdir()), [], "and keeps no half-copied units")
+            with open(src / "debug/.cargo-lock", "a+") as held:
+                import fcntl
+                fcntl.flock(held, fcntl.LOCK_EX)
+                said = seed.seed(src, t / "busy", quiet, clone=plain_copy, wait=0.2)
+            self.assertIn("held", said)
+            self.assertFalse((t / "busy/debug").exists(), "nothing is copied from a target a build is writing")
+            self.assertIn("nothing built", seed.seed(t / "none", t / "x", quiet))
+
     def test_a_niced_step_runs_at_that_niceness(self):
         """ov-1656: run_step starts a step with Step.nice under nice(1); others inherit the gate's."""
         own = os.getpriority(os.PRIO_PROCESS, 0)

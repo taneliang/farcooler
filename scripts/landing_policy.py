@@ -209,6 +209,7 @@ SCRIPT_USERS = {
     'scripts/rust-select-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/rust-select.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/rust-shards.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/seed_target.py': None,  # Full: the landing gate seeds the browser walks' target with it (ov-1744).
     'scripts/shared-core-baseline.json': {'wire'},  # wire shared-core-lint reads its baseline and checks it against main.
     'scripts/shared-core-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/sign-runner-manifest.mjs': None,  # Full: Linux runner manifest signer; retain conservative fallback.
@@ -273,6 +274,7 @@ _GATE_TEST_READS = (
     "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
     "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
     "scripts/heavy_lock.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
+    "scripts/seed_target.py",
     "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/gate_verdict.py",
     "scripts/fixtures/gate-verdicts/", "scripts/quarantine.py",
     "scripts/doc-comment-check.py", "scripts/actionlint.sh", "scripts/actionlint/queue.patch",
@@ -928,6 +930,44 @@ def web_shares_archive_build(steps, profile):
             step.env = {**step.env, **profile, WEB_PLAN_VIEW_SELECT: "--workspace"}
 
 
+# The browser walks' canary farcoolerd, farcooler and workday runner (ci.yml's web-workday job) build
+# in target/web-walks, so they never replace the binaries the Rust tests spawn. Built there cold, at the
+# end of the web job, the gate's longest, they compiled every dependency the archive build had just
+# compiled, and the workspace twice over: two narrow commands resolved two feature sets (ov-1744).
+# The Rust job builds them instead, right after the archive build, with time to spare before the web
+# job ends. Their target is seeded from the archive's units (scripts/seed_target.py), and one command
+# selecting the archive's packages (--workspace, with an example for the dev-dependencies) resolves the
+# archive's features, so only the crates the canary channel changes compile again. The walk then runs
+# that same command, which finds nothing to build.
+WALK_TARGET = 'export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'
+WALK_BUILDS = (
+    "cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --bin farcoolerd --example web_workday_runner\n",
+    "cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-cli --bin farcooler\n",
+)
+WALK_BUILD = ("cargo build --locked --manifest-path ../../Cargo.toml --workspace"
+              " --bin farcoolerd --bin farcooler --example web_workday_runner\n")
+WALK_SEED = ('python3 "$GITHUB_WORKSPACE/scripts/seed_target.py" "${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}"'
+             ' "${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n')
+
+
+def walks_build_after_the_archive(plans, archive, profile):
+    """Move the browser walks' build to just after the archive build (ov-1744). The new step, or None."""
+    import copy
+    walk = next((s for s in plans["web"] if not s.skip and s.run.startswith(WALK_TARGET)
+                 and WALK_BUILDS[0] in s.run), None)
+    if walk is None:
+        return None
+    for narrow in WALK_BUILDS:
+        walk.run = walk.run.replace(narrow, WALK_BUILD)
+    walk.env = {**walk.env, **profile}
+    build = copy.copy(archive)
+    build.name = "Browser walks' canary binaries (local)"
+    build.run = WALK_SEED + WALK_TARGET + WALK_BUILD
+    build.cwd, build.env = walk.cwd, dict(walk.env)
+    plans["rust"].insert(plans["rust"].index(archive) + 1, build)
+    return build
+
+
 def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     """Bounded parallel families, ordered steps, deterministic complete results."""
     import copy
@@ -990,9 +1030,10 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     if "rust" in chosen:
         archive = next((s for s in plans["rust"] if is_archive_build(s)), None)
         if archive and "web" in chosen:
+            profile = {k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")}
             plans["web"] = [copy.copy(s) for s in plans["web"]]
-            web_shares_archive_build(plans["web"], {
-                k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")})
+            web_shares_archive_build(plans["web"], profile)
+            walks_build_after_the_archive(plans, archive, profile)
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \
             ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:
