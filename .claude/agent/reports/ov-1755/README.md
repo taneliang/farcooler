@@ -246,3 +246,51 @@ The wasm and `dist/` (`--channel canary`) were built at 410ffb8ec, the last comm
 | idle-check.mjs | within budget |
 
 Also: `npx vitest run` (593/593), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, `cargo test -p farcooler-client --lib` (479 passed) and `cargo clippy -p farcooler-client --all-targets -D warnings`. The screenshots were drawn again and didn't change.
+
+## After the review of 4dbc31ab9 (Dec 12)
+
+The full text of the send-back still can't be read here (`workflow get` answers "scope denied: known caller required"), so this works from the part quoted in the brief, which stops partway through the second finding.
+
+| Finding | Now |
+|---|---|
+| The screen's keys did nothing until someone clicked or tabbed into the list | The list takes the focus as it first shows and as it comes back after being empty (`components/list/claim.ts`): on load or reload, by G I, the sidebar, the sidebar opened over the page, and the palette, and when an item arrives after the last was answered. It is never taken from a field, the composer, a terminal, a dialog or the palette |
+| A double-click on an answer also answered the next item | The second press in one place does nothing when the open item changed after the first. That holds whether the browser counts a double-click or two quick clicks, and for a double-click on a closed row |
+
+Decided here:
+
+- **Asking for the screen already showing gives its list the focus**, from the sidebar or the palette. Closing the palette does too when nothing had the focus, and so does the way back with ⌘J.
+- **The focus ring shows only when someone tabs into the list.** Otherwise it would frame the whole page on every visit. The open card shows where the keys go.
+- **Two separate presses of a number key still answer two items**, as before. A held key answers once.
+
+csp-check's walk of the real app found one more: closing a ticket's card opened from Needs you moved the focus to the sidebar's link, so the keys were dead again. Fixed in `app.ts`.
+
+`needs-check.mjs` has twelve new cases, none of which focus the list themselves: load, reload, G I, the sidebar, the sidebar over the page, the palette, an arrival after the last answer, the composer and palette keeping the focus, the ring, and three for double-clicks. With the two fixes taken out, the load, reload, G I, sidebar, arrival and double-click-on-an-answer cases fail. csp-check no longer focuses the list either, and checks J and K in the real app after a reload, G I, the sidebar and a closed card.
+
+The wasm and `dist/` (`--channel canary`) were built at 40bf75042, the last commit that changes code, and every check ran on that build:
+
+| Check | Result |
+|---|---|
+| board-check.mjs | pass |
+| chat-check.mjs, chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass on the second run (see below) |
+| csp-check.mjs --join (join-walk.mjs) | pass |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass |
+| local-workday.mjs | pass on the second run |
+| engine-check.mjs | pass |
+| passkey-keep-check.mjs, pins-check.mjs | pass |
+| plan-render-check.mjs, real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs, with its Rust fixture session | pass |
+| rtc-walk.mjs (chromium, webkit, firefox) | pass |
+| shell-check.mjs | pass |
+| sleep-check.mjs --engines chromium --split | pass; its new-network cases need --turnsrv and are skipped, as in CI |
+| split-check.mjs, ticket-check.mjs | pass |
+| work-check.mjs, needs-check.mjs | pass on the second run |
+| pane-check.mjs, frame-check.mjs, gallery-check.mjs, connect-capture.mjs | pass |
+| budget-check.mjs (ov-1754's gate) | within budget |
+| idle-check.mjs | within budget |
+
+The four second runs: the first run stalled for about 17 minutes (work-check took 1,125 s where it takes 23 s, and needs-check was ended by a signal), and the calls then ran over each other. Run again one at a time, in the foreground, on the same build, all four passed at their usual speed. What caused the stall wasn't found.
+
+budget-check missed once on the build before this one: the thread's first row, cold, took 21.4 ms of CPU against 20, at a load of 11. This change doesn't touch the thread. The three runs after it were within budget.
+
+Also: `npx vitest run` (593/593), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint and size-gate. The screenshots were drawn again and didn't change.
