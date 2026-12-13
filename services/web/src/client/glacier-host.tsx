@@ -312,12 +312,12 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     } catch { /* not loaded yet */ }
     return boardDeps
   }
-  // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const beside = besideStore({ words: silent().needs, notes: [] })
   const clock = pageClock()
   const needsPage = <NeedsPage beside={beside} clock={clock} store={store} />
   // The pane's one-line question opens its item on Needs you.
   const chooseNeed = (need: string): void => mounted.actions.activate('needs', need)
+  // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
