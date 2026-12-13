@@ -1,7 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { mountWebPush } from '../src/client/web-push'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it('opts in with a fresh endpoint after the relay forgets this browser', async () => {
   const staleEndpoint = 'https://fcm.googleapis.com/fcm/send/old'
@@ -35,8 +38,10 @@ it('opts in with a fresh endpoint after the relay forgets this browser', async (
   const setAttribute = vi.fn()
   const button = { hidden: true, disabled: false, onclick: async () => {}, setAttribute }
   const note = { hidden: true }
+  vi.useFakeTimers()
   mountWebPush(button as unknown as HTMLButtonElement, note as HTMLElement)
-  await vi.waitFor(() => expect(button.hidden).toBe(false))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(button.hidden).toBe(false)
   expect(setAttribute).toHaveBeenLastCalledWith('aria-pressed', 'false')
 
   await button.onclick()

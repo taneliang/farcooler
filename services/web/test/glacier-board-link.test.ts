@@ -135,15 +135,20 @@ describe('the Board link', () => {
   })
 
   it('reads a runner without revisions whole on its events, and never on a clock', async () => {
-    const b = board(false)
-    b.rows.set('a', row('a', 'todo'))
-    open(b)
-    await settle()
-    await new Promise(resolve => setTimeout(resolve, 30))
-    expect(b.asked.length).toBe(2)
-    b.say({ kind: 'task_changed', workspace: 'w' })
-    await settle()
-    expect(b.asked.slice(2)).toEqual(READS.first)
+    vi.useFakeTimers()
+    try {
+      const b = board(false)
+      b.rows.set('a', row('a', 'todo'))
+      open(b)
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+      expect(b.asked.length).toBe(2)
+      b.say({ kind: 'task_changed', workspace: 'w' })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(b.asked.slice(2)).toEqual(READS.first)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('pages a tab in as the list asks, through each of its reads in turn, and never re-reads it on an event', async () => {

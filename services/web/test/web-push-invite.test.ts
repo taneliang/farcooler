@@ -1,11 +1,15 @@
 // The Home Screen app's one notification step (src/client/web-push.ts,
 // ov-1614): offered on the first open, asking iOS from the tap itself.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Invite, mountWebPush } from '../src/client/web-push'
 
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 interface World {
   standalone?: boolean
@@ -33,8 +37,8 @@ function world({ standalone = true, permission = 'default', answer = 'granted', 
   const button = { ...control(), hidden: true }
   const mount = async () => {
     mountWebPush(button as unknown as HTMLButtonElement, { hidden: true } as HTMLElement, invite as unknown as Invite)
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
-    await new Promise(resolve => setTimeout(resolve, 10))
+    // What mounting asked for has answered and been drawn, with no time passing.
+    await vi.advanceTimersByTimeAsync(0)
   }
   return { invite, button, asked, subscribe, kept, mount }
 }
