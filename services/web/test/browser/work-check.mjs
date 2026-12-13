@@ -155,6 +155,36 @@ try {
     assert.deepEqual(await rpc(page, 'start'), { action: 'start', worktree: 'release', preset: 'codex', model: '' })
   })
 
+  /// Starts Codex with the page's poll reading the runner while the start's own read is out, and answers the start's
+  /// read, which the poll's has replaced (ov-1808). The poll's is still out.
+  const startUnderAPoll = async page => {
+    const dialog = await work(page)
+    await dialog.getByLabel('Worktree', { exact: true }).selectOption('release')
+    await dialog.getByLabel('Terminal Type').selectOption('codex')
+    await page.evaluate(() => window.holdReads())
+    await dialog.getByRole('button', { name: 'Start Terminal' }).click()
+    await page.waitForFunction(() => window.heldReads() === 1)
+    await page.evaluate(() => window.poll())
+    await page.waitForFunction(() => window.heldReads() === 2)
+    await page.evaluate(() => window.answerRead())
+    await page.locator('#start-work[aria-busy="false"]').waitFor({ state: 'attached' })
+  }
+  await test('a started terminal opens when the page’s poll read the runner over the start’s own read', async page => {
+    await startUnderAPoll(page)
+    await page.evaluate(() => window.answerRead())
+    await page.waitForURL('**terminal=codex')
+    await page.waitForFunction(() => window.calls.some(c => c.action === 'attach' && c.terminal === 'codex'))
+  })
+  await test('a terminal picked after a start, before the poll answers, is the one that stays', async page => {
+    await startUnderAPoll(page)
+    assert.equal(await page.evaluate(() => window.chooseTerminal('shell')), true)
+    await page.evaluate(() => window.answerRead())
+    // The poll's answer is drawn: it lists the started terminal.
+    await page.locator('#terminal-list a[data-terminal=codex]').waitFor({ state: 'attached' })
+    assert.equal(new URL(page.url()).searchParams.get('terminal'), 'shell')
+    assert.equal(await page.evaluate(() => window.calls.some(c => c.action === 'attach' && c.terminal === 'codex')), false)
+  })
+
   const options = select => select.locator('option').allTextContents()
   await test('start an agent with the Mac app’s choices of agent, model and worktree', async page => {
     const dialog = await work(page)

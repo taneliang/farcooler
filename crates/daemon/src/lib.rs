@@ -37,6 +37,7 @@ pub mod running_agent;
 pub mod fs_watch;
 pub mod gh_inert;
 pub mod git;
+pub(crate) mod change_events;
 pub mod git_capped;
 pub mod git_exclude;
 pub mod git_guard;

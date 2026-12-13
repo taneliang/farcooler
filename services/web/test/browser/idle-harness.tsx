@@ -26,6 +26,9 @@ const rowOf = (terminal: string, row: any) => ({
   kind: 'prose' as const, text: JSON.stringify(row.kind ?? row).slice(0, 80),
 })
 
+/// The Board's words, as the core's `glacierBoardWords` says them (ov-1756).
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+
 /// What the runner's reads were, and what its events said, for the check.
 const log = { reads: [] as string[], events: [] as string[] }
 
@@ -91,7 +94,7 @@ async function start() {
   transport.connect(linkOf(runner, workspace.repository))
   glacier.sync.want({ kind: 'needs' })
   glacier.render(<>
-    {createPortal(<Board workspace={workspace.id} title="Board" label="Tickets" tab="all" onTab={() => {}} onOpen={() => {}} age={() => ''} />, document.getElementById('board')!)}
+    {createPortal(<Board workspace={workspace.id} title="Board" words={BOARD_WORDS} tab={null} onTab={() => {}} onOpen={() => {}} age={() => ''} />, document.getElementById('board')!)}
     {createPortal(<Thread terminal={terminal} label="Orchestrator" />, document.getElementById('thread')!)}
   </>)
   Object.assign(window, { __idle: {

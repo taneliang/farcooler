@@ -144,7 +144,7 @@ fn join(
     }
     if held.is_none() {
         let into = sink.clone();
-        *held = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        *held = crate::change_events::watcher(move |res: notify::Result<notify::Event>| {
             let Ok(event) = res else { return };
             into.lock().unwrap_or_else(|e| e.into_inner()).extend(event.paths);
         })

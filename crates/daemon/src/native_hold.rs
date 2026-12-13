@@ -23,22 +23,29 @@
 //! A hold that is killed leaves its socket behind. What it kept in [`record`] lets the runner look for what it left
 //! (ov-1734).
 //!
-//! A process that leaves the group (`setsid`, `setpgid`) is out of the hold's reach, and the hold never ends it. A
-//! landing gate's `stop` and `cont` do reach it ([`strays`], ov-1732): agents run their commands that way, and a gate
-//! gets no CPU while they run.
-//! It is not out of sight: [`Lineage`] follows every descendant of the hold, in the group or not. `end` sends
-//! `SIGTERM` first and waits a second, so an agent can end what it started itself (as their parent it can do so
-//! without a race), then kills the group. It answers `ended`, and removes its socket, only once nothing descended
-//! from it is alive. While a detached descendant is alive the hold retains its socket, and the runner can read the
-//! leader's exit and the remaining processes with `status`. Once the runner has settled the step and taken those as
-//! its own, it asks the hold to `release` them: the hold continues what a gate stopped, removes its socket and exits
-//! (ov-1770). On macOS the hold uses observed lineage and the kernel's
+//! A process that leaves the group (`setsid`, `setpgid`) is out of the group's signals, but not out of sight:
+//! [`Lineage`] follows every descendant of the hold, in the group or not. A landing gate's `stop` and `cont` reach it
+//! ([`strays`], ov-1732): agents run their commands that way, and a gate gets no CPU while they run.
+//! `end` sends `SIGTERM` first and waits a second, so an agent can end what it started itself (as their parent it can
+//! do so without a race), then kills the group. With the agent gone and its group empty the session is over, and what
+//! it left outside the group is stopped too ([`leftovers`], ov-1816). The hold answers `ended`, and removes its
+//! socket, once nothing descended from it is alive but what it spares. Until then it keeps its socket, and the runner
+//! can read the leader's exit and the remaining processes with `status`.
+//!
+//! **A hold never outlives its agent by more than 10 seconds**, whatever its agent left and whether or not a runner
+//! is there to ask. It used to wait for leaked servers without end, and only a `release` from the runner ended that
+//! (ov-1770), so a lost message or a step the runner never released left a hold for days. `release` now only says
+//! there is no point waiting for what is left to finish by itself.
+//!
+//! On macOS the hold uses observed lineage and the kernel's
 //! responsibility record. Some launch environments only report self-responsibility, so a reparented process the hold
 //! never saw can escape observation there. On Linux the hold is a child subreaper. See reports/ov-1330/design.md.
 //!
 //! Requests are answered one at a time, in the order their clients connected, so a `stop` asked before a `cont` is
 //! done before it even when its words arrive later (a landing gate tells and does not wait).
 
+pub(crate) mod census;
+mod leftovers;
 pub(crate) mod record;
 mod strays;
 
@@ -66,10 +73,12 @@ const LEARN_EVERY: Duration = Duration::from_millis(100);
 /// How often a hold that need not learn looks, to keep its record of what left the group. It reads only its own
 /// descendants ([`Lineage::glance`]), not the whole process table, so an idle hold costs next to nothing (ov-1770).
 const RECORD_EVERY: Duration = Duration::from_secs(1);
-/// How often a hold whose agent has exited, but whose strays live on, ends what it can and looks at everything again.
-/// Linux learns when one of the hold's children exits (SIGCHLD), and every stray descends from one, so this only
-/// catches what that can't see (a test fixture to end, the record). Elsewhere it is the only way the hold learns.
-const UNSETTLED_LOOK: Duration = if cfg!(target_os = "linux") { Duration::from_secs(30) } else { Duration::from_millis(250) };
+/// How often a hold whose agent has exited, but whose strays live on, looks at everything again. Only while it stops
+/// them, which ends within [`leftovers::GIVE_UP`].
+const UNSETTLED_LOOK: Duration = Duration::from_millis(250);
+/// How long `end` looks every 10 ms, for an agent that exits at once, before it looks less often: each look reads the
+/// whole process table.
+const KEEN: Duration = Duration::from_millis(500);
 const PAUSE_ACK: [u8; 1] = *b"1";
 
 /// `farcoolerd --native-hold <socket> -- <program> [args…]`, if that is how this process was started: run the hold
@@ -102,6 +111,7 @@ struct Held {
     gate_stop: bool,
     /// What a gate's stop stopped outside the group, so that only those are continued.
     strays: strays::Stopped,
+    leftovers: leftovers::Stopping,
     end_requested: bool,
     reported_kill: bool,
 }
@@ -123,6 +133,9 @@ const RELAYED: &str = "FARCOOLER_NATIVE_HOLD_RELAYED";
 /// Debug builds only: the hold learns no lineage, so the tests can show that responsibility alone finds a process
 /// whose parent the hold never saw (macOS). Release builds never read it.
 const BLIND: &str = "FARCOOLER_NATIVE_HOLD_BLIND_FOR_TEST";
+/// Debug builds only: the hold waits for what its agent left, however long that runs, and doesn't know `release`, as
+/// holds did before ov-1816, so a test can be an older release's hold.
+pub(crate) const WAITS: &str = "FARCOOLER_NATIVE_HOLD_WAITS_FOR_TEST";
 
 /// Listen on `socket`, which appears only once it accepts. `UnixListener::bind`
 /// names the file at bind(2) and listens a moment later, so a client that saw
@@ -163,7 +176,7 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
         Ok(listener) => listener,
         Err(error) => { eprintln!("{FLAG}: cannot listen on {}: {error}", socket.display()); return 125; }
     };
-    for extension in ["exit", "cleanup", "proc"] {
+    for extension in ["exit", "cleanup", "leftovers", "proc"] {
         let record = socket.with_extension(extension);
         if let Err(error) = std::fs::remove_file(&record) && error.kind() != std::io::ErrorKind::NotFound {
             eprintln!("{FLAG}: cannot clear {}: {error}", record.display());
@@ -211,7 +224,7 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
     kept.write(socket);
     if let Some(look) = lineage.look(leader) { kept.saw(socket, &look); }
     let held = Arc::new(Mutex::new(Held { leader: Leader(leader), reaped: None, lineage, gate_stop: false, strays: Default::default(),
-        end_requested: false, reported_kill: false }));
+        leftovers: Default::default(), end_requested: false, reported_kill: false }));
     let socket: PathBuf = socket.to_path_buf();
     {
         let (held, socket) = (held.clone(), socket.clone());
@@ -240,8 +253,8 @@ pub fn serve(socket: &Path, argv: &[String]) -> i32 {
                     finish(&socket, code, !held.end_requested, None);
                 }
                 ended_at = Some(Instant::now());
-                // Something that left the group is still alive. Keep the socket, so nobody takes its absence for an
-                // ended agent, and look again. What it has adopted and what has exited is still reaped (ov-1731).
+                // Something that left the group is still alive, and is being stopped. Keep the socket, so nobody takes
+                // its absence for an ended agent, and look again. What has exited is still reaped (ov-1731).
                 if let Some(look) = held.lineage.look(leader) { kept.saw(&socket, &look); }
             } else if let Some(look) = lock(&held).lineage.glance(leader) { kept.saw(&socket, &look); }
             wait_for(UNSETTLED_LOOK.saturating_sub(ended_at.map_or(Duration::ZERO, |at| at.elapsed())));
@@ -403,15 +416,6 @@ fn finish(socket: &Path, code: i32, natural: bool, reply: Option<&UnixStream>) -
     std::process::exit(code)
 }
 
-/// Leave what the runner released to run on its own: remove the socket and the record, and exit with the agent's
-/// status. What is left is reparented to init.
-fn release(socket: &Path, code: i32, mut stream: &UnixStream) -> ! {
-    let _ = std::fs::remove_file(socket);
-    let _ = std::fs::remove_file(socket.with_extension("proc"));
-    let _ = stream.write_all(b"released\n");
-    std::process::exit(code)
-}
-
 /// One request and reply per connection. A manual pause also takes an acknowledgement.
 fn answer(stream: UnixStream, held: &Mutex<Held>, socket: &Path) {
     if !same_user(&stream) { return; }
@@ -467,18 +471,14 @@ fn answer(stream: UnixStream, held: &Mutex<Held>, socket: &Path) {
                 Ended::Unsettled => "unsettled",
             }
         }
-        // The runner has settled the step and taken what is left outside the group as its own (ov-1770): the leader
-        // has exited and the group is empty, so the hold has nothing more to do but wait, maybe for days, on what the
-        // agent's tests leaked. Continue what a gate stopped, take the socket away, and exit.
+        // The runner has settled the step, so what is left has no one to finish for (ov-1770). The hold's own loop
+        // stops it and exits, as it would by itself a little later; a hold whose agent still runs refuses.
         "release" if held.reaped.is_none() => {
             let leader = held.leader.0;
-            match exit_code(leader) {
-                Some(code) if held.lineage.look(leader).is_some_and(|look| look.group == 0) => {
-                    strays::resume(&mut held);
-                    release(socket, code, &stream)
-                }
-                _ => "running",
-            }
+            if exit_code(leader).is_some() && held.lineage.look(leader).is_some_and(|look| look.group == 0) {
+                held.leftovers.release();
+                "released"
+            } else { "running" }
         }
         "ready" | "pause" | "stop" | "stopped" | "cont" | "group" | "release" => "ended",
         _ => "unknown",
@@ -506,6 +506,29 @@ fn answer_pause(mut stream: &UnixStream, reader: &mut BufReader<&UnixStream>, he
         signal_group(held, libc::SIGCONT);
     }
 }
+
+/// The pid of the process listening at the other end of `stream`.
+#[cfg(target_os = "linux")]
+fn peer(stream: &UnixStream) -> Option<i32> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: `cred` is a plain struct, and `len` is its size.
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the kernel writes at most `len` bytes into `cred`.
+    let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
+    (got == 0 && cred.pid > 1).then_some(cred.pid)
+}
+#[cfg(target_os = "macos")]
+fn peer(stream: &UnixStream) -> Option<i32> {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: the kernel writes at most `len` bytes into `pid`.
+    let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &mut len) };
+    (got == 0 && pid > 1).then_some(pid)
+}
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn peer(_stream: &UnixStream) -> Option<i32> { None }
 
 #[cfg(target_os = "macos")]
 fn same_user(stream: &UnixStream) -> bool {
@@ -535,6 +558,7 @@ fn spawn(argv: &[String], socket: &Path) -> std::io::Result<i32> {
     #[cfg(target_os = "macos")]
     command.env_remove(RELAYED);
     command.env_remove(BLIND);
+    command.env_remove(WAITS);
     // SAFETY: only async-signal-safe calls between fork and exec.
     unsafe {
         command.pre_exec(|| {
@@ -657,9 +681,10 @@ enum Ended {
 }
 
 /// End the group, then wait for everything descended from the hold: SIGTERM, a grace for the agent to end its own
-/// work, then SIGKILL until two looks in a row find no member of the group and no descendant alive. Only the group is
-/// signalled. A descendant that left it is waited for, up to `wait` once the group is empty; if it is still alive then
-/// the answer is `Unsettled`, and a later `end` looks again.
+/// work, then SIGKILL until two looks in a row find no member of the group and no descendant that the hold must wait
+/// for. A descendant that left the group is stopped in its turn ([`leftovers`]), up to `wait` once the group is empty;
+/// if it is still alive then the answer is `Unsettled`, and a later `end` goes on with it. A group that `SIGKILL` can't
+/// end (a process stuck in the kernel) is given up on after [`leftovers::GIVE_UP`].
 fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
     // A stopped process can neither exit on its own nor handle the agent's `SIGTERM`.
     strays::resume(held);
@@ -688,9 +713,10 @@ fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
             }
             signal_group(held, libc::SIGKILL);
         }
-        let group_gone = look.as_ref().is_some_and(|l| l.group == 0) && exit_code(leader).is_some();
+        let exited = exit_code(leader).is_some();
+        let group_gone = look.as_ref().is_some_and(|l| l.group == 0) && exited;
         match look {
-            Some(l) if group_gone && l.strays.is_empty() => clear += 1,
+            Some(l) if group_gone && held.leftovers.step(&l, socket) => clear += 1,
             Some(l) if group_gone => {
                 clear = 0;
                 if fixture_look.is_none_or(|at| at.elapsed() >= FIXTURE_LOOK) {
@@ -700,9 +726,13 @@ fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
                 let ending_fixtures = fixtures.is_some_and(|at| at.elapsed() < FIXTURE_WAIT);
                 if emptied.get_or_insert_with(Instant::now).elapsed() >= wait && !ending_fixtures { return Ended::Unsettled; }
             }
+            _ if exited && started.elapsed() >= leftovers::GIVE_UP => {
+                eprintln!("{FLAG}: the agent has exited, and something in its group can't be ended; leaving it");
+                break;
+            }
             _ => clear = 0,
         }
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(if started.elapsed() < KEEN { 10 } else { 50 }));
     }
     let mut status = 0;
     // SAFETY: `status` is a valid int. The leader has exited (above), so this returns at once.
@@ -763,8 +793,8 @@ pub(crate) fn lima_stop(home: &str, name: &str) -> String {
     format!("LIMA_HOME='{}' limactl stop --force {name}", home.replace('\'', "'\\''"))
 }
 
-/// How to stop `leftovers` (ov-1608): each VM by its own command (ov-1604), the rest by `kill`. The engine never
-/// signals what left the builder's group, so the step names what a person can run.
+/// How to stop `leftovers` (ov-1608): each VM by its own command (ov-1604), the rest by `kill`. The hold
+/// stops what it can soon after the agent exits (ov-1816); this is for what it spares, and for a hold that is gone.
 fn stops(leftovers: &[Leftover]) -> String {
     let (mut vms, mut pids) = (Vec::new(), Vec::new());
     for left in leftovers {
@@ -797,6 +827,9 @@ pub(crate) fn cleanup_reason(socket: &Path) -> Option<String> {
     let killed: Vec<Leftover> = serde_json::from_slice(&bytes).ok()?;
     (!killed.is_empty()).then(|| format!("The engine ended builder processes still running after SIGTERM: {}.", process_list(&killed)))
 }
+
+/// What the hold stopped, and what it left, outside its agent's group (ov-1816).
+pub(crate) fn leftovers_reason(socket: &Path) -> Option<String> { leftovers::reason(socket) }
 
 pub(crate) fn detached_reason(leftovers: &[Leftover]) -> String {
     let commands: Vec<_> = leftovers.iter().take(12).map(|p| Leftover {
@@ -900,6 +933,8 @@ pub(crate) fn settled_exit(socket: &Path) -> Option<i32> {
 /// What one look found alive: members of the agent's group (the leader among them), and descendants outside it, with
 /// each one's pid and identity (`Row::id`) in `stray_ids`.
 struct Look { group: usize, jobs: Vec<Leftover>, strays: Vec<Leftover>, stray_ids: Vec<(i32, u64)>,
+    /// Each stray's identity and its parent's.
+    stray_parents: Vec<(u64, u64)>,
     /// The strays that are not stopped, as (pid, identity, name).
     running: Vec<(i32, u64, String)> }
 
@@ -936,7 +971,7 @@ impl Lineage {
             if self.known.len() == before { break; }
         }
         let me = std::process::id() as i32;
-        let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new(), stray_ids: Vec::new(), running: Vec::new() };
+        let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new(), stray_ids: Vec::new(), stray_parents: Vec::new(), running: Vec::new() };
         for row in rows.into_iter().filter(|row| row.pid != me) {
             if row.pgid == leader {
                 look.group += 1;
@@ -949,6 +984,7 @@ impl Lineage {
                 self.known.insert(row.id);
                 look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command) });
                 look.stray_ids.push((row.pid, row.id));
+                look.stray_parents.push((row.id, row.parent));
                 if !row.stopped { look.running.push((row.pid, row.id, display_command(&row.command))); }
             }
         }

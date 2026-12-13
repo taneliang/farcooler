@@ -121,6 +121,13 @@ declare module 'fc-web' {
   /// after}`, or `null` when the thread is to be read again.
   export function glacierRows(page: string, thread: string): string
   export function glacierRowsFollow(answer: string, thread: string, epoch: number): string
+  /// Glacier's Board (ov-1756, glacier_board): its rows as `{changes}` from
+  /// `{today, summaries, drop}`, which reads make up each tab, its words, and
+  /// a row's short age.
+  export function glacierBoard(request: string): string
+  export function glacierBoardReads(): string
+  export function glacierBoardWords(): string
+  export function glacierAge(at: number, now: number): string
   export function runnerHealth(runner: string, connection: string): string
   export function needsAttention(count: number): string | undefined
   export function needsYouView(request: string): string
@@ -148,6 +155,10 @@ declare module 'fc-web' {
     terminal_writer(terminal: string, action: string): Promise<string>
     web_review(workspace: string, ticket: string, request: string): Promise<string>
     board(workspace: string, repository: string): Promise<string>
+    /// Glacier's Board read (ov-1756): `read` as `{status, since, pageSize,
+    /// pageAfter, omitFinished}` JSON, each optional; the answer as
+    /// `{summaries, revision, next, removed, readAgain}`.
+    boardSummary(workspace: string, read: string): Promise<string>
     /// Every ticket on the runner's boards, by key, as JSON for `ticketHits`.
     ticketIndex(): Promise<string>
     board_ticket(workspace: string, task: string): Promise<string>

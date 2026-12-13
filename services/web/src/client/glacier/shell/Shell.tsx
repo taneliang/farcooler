@@ -66,8 +66,9 @@ export interface ShellProps {
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
-  /// The page for `route`: the screen's own head and list.
-  page(route: Route): ReactNode
+  /// The page for `route`: the screen's own head and list. `phone`: the
+  /// window is a phone's width, where lists draw their phone rows.
+  page(route: Route, phone: boolean): ReactNode
   /// The pane's thread and composer, in its current mode, beside the page at
   /// `at.route`; `at.open` moves the page (a question to Needs you, a landing
   /// to Landings, an agent to its ticket).
@@ -330,7 +331,7 @@ export function Shell(props: ShellProps): ReactNode {
       <div className="g-panel">
         <main id="g-page" className="g-page" data-region="page" aria-label={words.page} hidden={pageHidden || undefined}
           onPointerDownCapture={mode === 'overlay' ? () => actions.setSheet(false) : undefined}>
-          {props.page({ ...route, screen })}
+          {props.page({ ...route, screen }, phone)}
         </main>
         {!paneHidden && (
           <Pane words={words} mode={mode} mac={mac} canDock={viewport !== 'compact'} urgent={urgent}

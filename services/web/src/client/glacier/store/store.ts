@@ -15,6 +15,11 @@
 /// cursor gives it, and replaces what is held. A page of history may be
 /// older than what is held, so it only adds.
 ///
+/// A topic speaks only for what it holds. A ticket moved from one board to
+/// another is in both boards' topics for a while, and their reads land in
+/// either order: each topic keeps what it last said of an entity, so when one
+/// says it is gone, the entity is as the other says, not gone.
+///
 /// Optimistic writes are layers over the server's truth: the visible state
 /// is the server's state with each pending layer applied in order. Settling
 /// a layer drops it and applies the runner's answer to the truth; rolling
@@ -22,7 +27,7 @@
 /// under the layers, so a layer never hides a change it didn't make.
 
 import type { Changes, Entity, Kind } from '../protocol/messages'
-import { KINDS } from '../protocol/messages'
+import { KINDS, scopeOf } from '../protocol/messages'
 
 export interface Collection<E> {
   readonly byId: ReadonlyMap<string, E>
@@ -142,6 +147,25 @@ export function applyChanges(server: ServerState, changes: Changes, force = fals
   return next ? (next as unknown as ServerState) : server
 }
 
+/// `changes` without the entities `skip` names (`kind:id`).
+function without(changes: Changes, skip?: ReadonlySet<string>): Changes {
+  if (!skip?.size) return changes
+  const out: Record<string, { put?: unknown[]; drop?: string[] }> = {}
+  for (const kind of Object.keys(changes) as Kind[]) {
+    const change = changes[kind] as { put?: { id: string }[]; drop?: string[] } | undefined
+    if (!change) continue
+    out[kind] = {
+      put: change.put?.filter(entity => !skip.has(`${kind}:${entity.id}`)),
+      drop: change.drop?.filter(id => !skip.has(`${kind}:${id}`)),
+    }
+  }
+  return out as Changes
+}
+
+interface Versioned { id: string; v: number }
+type Change = { put?: Versioned[]; drop?: string[] }
+type Owned = Map<Kind, Map<string, Versioned>>
+
 interface Layer {
   readonly token: number
   readonly changes: Changes
@@ -155,9 +179,10 @@ export class Store {
   private batching = 0
   private dirty = false
   private nextToken = 1
-  /// Which entities each topic's snapshot brought, so the next snapshot can
-  /// drop the ones it no longer has.
-  private readonly owned = new Map<string, Map<Kind, Set<string>>>()
+  /// The entities each topic holds, as its board last said them: the next
+  /// snapshot drops the ones it no longer has, and a drop by one topic leaves
+  /// what another still holds.
+  private readonly owned = new Map<string, Owned>()
 
   constructor(initial: State = initialState()) {
     this.state = initial
@@ -183,38 +208,44 @@ export class Store {
 
   /// The runner's changes, from a delta or a page.
   apply(changes: Changes, topic?: string): void {
-    if (topic) this.own(topic, changes, false)
-    const truth = applyChanges(this.truth, changes)
+    if (topic) this.own(topic, changes)
+    const truth = applyChanges(this.truth, this.spared(changes))
     if (truth === this.truth) return
     this.truth = truth
     this.recompute()
   }
 
-  /// An older page of a topic's history: what it holds that isn't held already.
-  /// What is held was told later than the page was, so it stays.
-  page(topic: string, changes: Changes): void {
-    const added: Record<string, { put: { id: string }[] }> = {}
-    for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string }[] }][]) {
+  /// An older page of a topic's history. The topic holds all of it, but only
+  /// what isn't held already is taken: what is held was told later than the
+  /// page was, so it stays. `skip` names what has moved since the page was
+  /// asked (`kind:id`), so a removed one isn't brought back.
+  page(topic: string, changes: Changes, skip?: ReadonlySet<string>): void {
+    this.own(topic, changes, { skip, older: true })
+    const added: Record<string, { put: { id: string }[]; drop?: string[] }> = {}
+    for (const [kind, change] of Object.entries(changes) as [Kind, { put?: { id: string }[]; drop?: string[] }][]) {
       const held = this.truth[kind].byId
-      added[kind] = { put: (change.put ?? []).filter(entity => !held.has(entity.id)) }
+      added[kind] = { put: (change.put ?? []).filter(entity => !held.has(entity.id)), drop: change.drop }
     }
-    this.apply(added as Changes, topic)
+    const truth = applyChanges(this.truth, this.spared(without(added as Changes, skip)))
+    if (truth === this.truth) return
+    this.truth = truth
+    this.recompute()
   }
 
   /// A topic's snapshot: its entities as they are now. Those the topic held
   /// before and no longer has are dropped, unless another topic holds them.
-  replace(topic: string, changes: Changes): void {
+  /// `skip` as in `apply`.
+  replace(topic: string, changes: Changes, skip?: ReadonlySet<string>): void {
     const before = this.owned.get(topic)
-    this.own(topic, changes, true)
+    this.own(topic, changes, { skip, fresh: true })
     const after = this.owned.get(topic)!
-    const drops: Changes = {}
+    const drops: Record<string, Change> = {}
     for (const [kind, ids] of before ?? []) {
-      const still = after.get(kind) ?? new Set<string>()
-      const gone = [...ids].filter(id => !still.has(id) && !this.heldElsewhere(topic, kind, id))
-      if (gone.length) (drops as Record<string, unknown>)[kind] = { drop: gone }
+      const still = after.get(kind)
+      drops[kind] = { drop: [...ids.keys()].filter(id => !still?.has(id)) }
     }
-    let truth = applyChanges(this.truth, drops)
-    truth = applyChanges(truth, changes)
+    let truth = applyChanges(this.truth, this.spared(drops as Changes))
+    truth = applyChanges(truth, this.spared(without(changes, skip)))
     if (truth === this.truth) return
     this.truth = truth
     this.recompute()
@@ -224,13 +255,10 @@ export class Store {
   release(topic: string): void {
     const held = this.owned.get(topic)
     this.owned.delete(topic)
-    const drops: Changes = {}
-    for (const [kind, ids] of held ?? []) {
-      const gone = [...ids].filter(id => !this.heldElsewhere(topic, kind, id))
-      if (gone.length) (drops as Record<string, unknown>)[kind] = { drop: gone }
-    }
+    const drops: Record<string, Change> = {}
+    for (const [kind, ids] of held ?? []) drops[kind] = { drop: [...ids.keys()] }
     const { [topic]: _, ...topics } = this.state.topics
-    this.truth = applyChanges(this.truth, drops)
+    this.truth = applyChanges(this.truth, this.spared(drops as Changes))
     this.state = { ...this.state, topics }
     this.recompute(true)
   }
@@ -263,7 +291,10 @@ export class Store {
   /// goes, in one notification.
   settle(token: number, truth: Changes | null): void {
     this.layers = this.layers.filter(layer => layer.token !== token)
-    if (truth) this.truth = applyChanges(this.truth, truth)
+    if (truth) {
+      for (const held of this.owned.values()) this.retell(held, truth)
+      this.truth = applyChanges(this.truth, truth)
+    }
     this.recompute()
   }
 
@@ -286,21 +317,74 @@ export class Store {
     this.changed()
   }
 
-  private own(topic: string, changes: Changes, fresh: boolean): void {
-    let held = this.owned.get(topic)
-    if (!held || fresh) this.owned.set(topic, (held = new Map()))
-    for (const kind of Object.keys(changes) as Kind[]) {
-      const change = changes[kind] as { put?: { id: string }[]; drop?: string[] } | undefined
+  /// What `topic` now holds. `fresh`: these are all it holds. `skip` names
+  /// what its board has said more of since these were asked for, and `older`
+  /// says the same of anything it has said at all: those stay as last said,
+  /// and one it has dropped since is not held.
+  private own(topic: string, changes: Changes, how: { fresh?: boolean; older?: boolean; skip?: ReadonlySet<string> } = {}): void {
+    const scope = scopeOf(topic)
+    const board = [...this.owned].filter(([key]) => scopeOf(key) === scope).map(([, held]) => held)
+    const held: Owned = (!how.fresh && this.owned.get(topic)) || new Map()
+    const told: Record<string, Change> = {}
+    for (const [kind, change] of Object.entries(changes) as [Kind, Change | undefined][]) {
+      if (!change) continue
       let ids = held.get(kind)
-      if (!ids) held.set(kind, (ids = new Set()))
-      for (const entity of change?.put ?? []) ids.add(entity.id)
-      for (const id of change?.drop ?? []) ids.delete(id)
+      if (!ids) held.set(kind, (ids = new Map()))
+      const put: Versioned[] = []
+      for (const entity of change.put ?? []) {
+        const skipped = how.skip?.has(`${kind}:${entity.id}`)
+        const last = skipped || how.older ? board.find(each => each.get(kind)?.has(entity.id))?.get(kind)?.get(entity.id) : undefined
+        if (last) ids.set(entity.id, last)
+        else if (!skipped) {
+          ids.set(entity.id, entity)
+          put.push(entity)
+        }
+      }
+      told[kind] = { put, drop: change.drop?.filter(id => !how.skip?.has(`${kind}:${id}`)) }
+    }
+    this.owned.set(topic, held)
+    for (const each of new Set([...board, held])) this.retell(each, told as Changes)
+  }
+
+  /// `held`'s entities as `changes` says them, and none it says is gone.
+  private retell(held: Owned, changes: Changes): void {
+    for (const [kind, change] of Object.entries(changes) as [Kind, Change | undefined][]) {
+      const ids = held.get(kind)
+      if (!ids || !change) continue
+      for (const entity of change.put ?? []) if (ids.has(entity.id)) ids.set(entity.id, entity)
+      for (const id of change.drop ?? []) ids.delete(id)
     }
   }
 
-  private heldElsewhere(topic: string, kind: Kind, id: string): boolean {
-    for (const [other, held] of this.owned) if (other !== topic && held.get(kind)?.has(id)) return true
-    return false
+  /// `changes`, with each drop of an entity a topic still holds made into
+  /// what that topic last said of it. Called once `owned` is up to date.
+  private spared(changes: Changes): Changes {
+    const out: Record<string, Change> = {}
+    for (const [kind, change] of Object.entries(changes) as [Kind, Change | undefined][]) {
+      if (!change) continue
+      const put = [...(change.put ?? [])]
+      const drop: string[] = []
+      for (const id of change.drop ?? []) {
+        const held = this.heldAs(kind, id)
+        if (held) put.push(held)
+        else drop.push(id)
+      }
+      out[kind] = { put, drop }
+    }
+    return out as Changes
+  }
+
+  /// What the topics that hold an entity say of it: as it is shown, if any
+  /// of them says that.
+  private heldAs(kind: Kind, id: string): Versioned | undefined {
+    const shown = this.truth[kind].byId.get(id)
+    let said: Versioned | undefined
+    for (const held of this.owned.values()) {
+      const entity = held.get(kind)?.get(id)
+      if (entity && entity.v === shown?.v) return entity
+      said = entity ?? said
+    }
+    return said
   }
 
   private changed(): void {

@@ -290,7 +290,7 @@ fn watch_directory(
     parent: &Path,
     tx: std::sync::mpsc::Sender<()>,
 ) -> Option<notify::RecommendedWatcher> {
-    let mut watcher = match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+    let mut watcher = match crate::change_events::watcher(move |res: notify::Result<notify::Event>| {
         if res.is_ok() {
             let _ = tx.send(());
         }

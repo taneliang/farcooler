@@ -199,14 +199,14 @@ impl LogWatcher {
 /// the blocking half of `LogWatcher::start`, run on its own thread.
 ///
 /// A root that does not exist is not an error and not even logged above
-/// debug: see `LogWatcher::start`. Every path in every event is kept, with no
-/// filtering by `EventKind`. The three backends (FSEvents, inotify,
+/// debug: see `LogWatcher::start`. Every path in every change is kept (reads
+/// never get here: see `change_events`), with no filtering by `EventKind`. The three backends (FSEvents, inotify,
 /// ReadDirectoryChangesW) do not agree on which kind an append surfaces as,
 /// and the cost of being wrong in the permissive direction is a redundant
 /// entry in a `HashSet` — the cost of being wrong the other way is a session
 /// log that grows and nobody notices.
 fn watch_roots(roots: &[PathBuf], sink: Arc<Mutex<HashSet<PathBuf>>>) -> Option<RecommendedWatcher> {
-    let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+    let watcher = crate::change_events::watcher(move |res: notify::Result<notify::Event>| {
         let Ok(event) = res else { return };
         let mut set = sink.lock().unwrap_or_else(|e| e.into_inner());
         set.extend(event.paths);

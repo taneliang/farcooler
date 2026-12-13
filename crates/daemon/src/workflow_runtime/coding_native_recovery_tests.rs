@@ -573,15 +573,17 @@ impl Drop for ReleaseLeftover {
     fn drop(&mut self) { let _ = std::fs::write(&self.0, []); }
 }
 
-/// ov-1770: a step settled with what its agent left outside the group taken as the runner's own releases the hold,
-/// which used to wait on it for days. The hold goes, and leaves the leftover running: nothing signalled it.
-async fn released_leaving(socket: &std::path::Path, dir: &std::path::Path) {
+/// ov-1816: the hold of a settled step goes, and stops what its agent left outside the group before it does. It used
+/// to wait on that for days (ov-1770), and then to leave it running.
+async fn gone_with_its_leftover(socket: &std::path::Path, dir: &std::path::Path) {
     tokio::time::timeout(Duration::from_secs(10), async {
         while socket.exists() { tokio::time::sleep(Duration::from_millis(25)).await; }
-    }).await.expect("the runner released the hold once the step settled");
+    }).await.expect("the hold exits once the step settled");
     let pid: i32 = std::fs::read_to_string(dir.join("leftover")).unwrap().trim().parse().unwrap();
     // SAFETY: signal 0 only checks that the process exists.
-    assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the released leftover {pid} runs on");
+    let gone = crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(5), Duration::from_millis(25),
+        || unsafe { libc::kill(pid, 0) } != 0).await;
+    assert!(gone, "the leftover {pid} outlived the hold");
 }
 
 #[tokio::test]
@@ -631,7 +633,7 @@ async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() 
     assert!(hooks.iter().any(|hook| hook.payload["last_assistant_message"] == "Saved before quiescence."));
     let state = super::super::tests::finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
-    released_leaving(&socket, dir.path()).await;
+    gone_with_its_leftover(&socket, dir.path()).await;
     drop(release);
 }
 
@@ -666,7 +668,7 @@ async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
     sweep.unwrap();
     let state = super::super::tests::finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
-    released_leaving(&socket, dir.path()).await;
+    gone_with_its_leftover(&socket, dir.path()).await;
     drop(release);
 }
 
@@ -695,8 +697,10 @@ async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you
     assert!(needs_you.iter().any(|entry| entry.item == task.key && entry.question == note.body));
 }
 
+/// What a finished builder left running gets 2 seconds to finish by itself, then the hold stops it and the slot is free
+/// (ov-1816). The engine used to give it 8, and then to leave it running.
 #[tokio::test]
-async fn a_completed_builder_releases_its_slot_after_the_detached_grace() {
+async fn a_completed_builder_releases_its_slot_once_its_hold_stops_what_it_left() {
     let (dir, mut runtime, _fake) = tests::native("leftover-resolve").await;
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
@@ -707,8 +711,8 @@ async fn a_completed_builder_releases_its_slot_after_the_detached_grace() {
     let state = tokio::time::timeout(Duration::from_secs(25), super::super::tests::finish(&mut runtime, "w"))
         .await.expect("the detached command must not hold the ticket");
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
-    assert!(started.elapsed() >= Duration::from_secs(8));
-    released_leaving(&socket, dir.path()).await;
+    assert!(started.elapsed() >= Duration::from_secs(2), "the leftover had no time to finish: {:?}", started.elapsed());
+    gone_with_its_leftover(&socket, dir.path()).await;
     drop(release);
 }
 

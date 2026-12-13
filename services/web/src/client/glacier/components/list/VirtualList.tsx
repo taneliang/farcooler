@@ -43,6 +43,14 @@ export interface VirtualListProps {
   onOpen?(index: number): void
   /// The view is within a screen of the first row: page older rows in.
   onNearStart?(): void
+  /// The view is within a screen of the last row: page the next rows in
+  /// (a Board tab read a page at a time).
+  onNearEnd?(): void
+  /// Where the next page starts, or null when there is none. With it, the
+  /// end is checked after layout too: a list that doesn't fill its view
+  /// never scrolls, so it asks here, again each time the rows, the height or
+  /// this changes, until the view is full or there is no more.
+  nextPage?: string | null
   /// Rows drawn beyond each edge of the view, in px.
   overscan?: number
   className?: string
@@ -212,6 +220,30 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     redraw()
   })
 
+  const { nextPage, onNearEnd } = props
+  useLayoutEffect(() => {
+    const node = scroller.current
+    if (!node || !nextPage || !onNearEnd) return
+    // With no rows a page is needed whatever the height (the list may have none yet).
+    if (count && (!node.clientHeight || extent.indexAt(node.scrollTop + 2 * node.clientHeight) < count - 1)) return
+    onNearEnd()
+  }, [count, view.current.height, nextPage, onNearEnd, extent])
+
+  // A taller window shows more rows, with no scroll and no new render to say so. A hidden list draws nothing: it keeps
+  // its rows and its position, and the height held here makes it look at both again when it shows.
+  useLayoutEffect(() => {
+    const node = scroller.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => {
+      const height = node.clientHeight
+      if (view.current.height === height) return
+      view.current = { top: height ? node.scrollTop : view.current.top, height }
+      if (height) redraw()
+    })
+    watch.observe(node)
+    return () => watch.disconnect()
+  }, [])
+
   // One observer for every drawn row of a measured list.
   const observer = useMemo(() => {
     if (rowHeight !== undefined || typeof ResizeObserver === 'undefined') return null
@@ -219,12 +251,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       const node = scroller.current
       if (!node) return
       const height = node.clientHeight
-      // Every row of a hidden list reports 0 px, which isn't its height. They report again when the list shows, and no
-      // height held here makes it look at its position then.
-      if (!height) {
-        view.current = { ...view.current, height }
-        return
-      }
+      // Every row of a hidden list reports 0 px, which isn't its height. They report again when the list shows.
+      if (!height) return
       // A row scrolled out was unmounted: the observer reports it as 0 px.
       const rows = entries.filter(entry => entry.target.isConnected)
         .map(entry => [entry.target as HTMLElement, entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).offsetHeight] as const)
@@ -250,6 +278,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       redraw()
     }
     if (props.onNearStart && extent.indexAt(top) < 20) props.onNearStart()
+    if (props.onNearEnd && extent.indexAt(top + 2 * node.clientHeight) >= count - 1) props.onNearEnd()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {

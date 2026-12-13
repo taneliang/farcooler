@@ -44,7 +44,8 @@ import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
 import { WebSocket } from 'ws'
 
-import { runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
+import { atWork, runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
+import { lateReadWalk } from './late-read-walk.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 
 const args = process.argv.slice(2)
@@ -207,7 +208,7 @@ async function newContext() {
 const watch = page => page.on('pageerror', e => failures.push(`page error: ${e.stack ?? e.message}`))
 
 async function opened(page) {
-  await page.locator('#work:not([hidden])').waitFor(wait)
+  await atWork(page, wait)
   await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
 }
 
@@ -296,8 +297,9 @@ async function workday() {
   console.log('local: a second farcooler web relaunches this bridge; the address reopens on the kept session; a used launch token opens nothing elsewhere')
 
   const work = page.getByRole('dialog', { name: 'New Terminal' })
-  async function chooseCheckout() {
-    await runCommand(page, 'New Terminal')
+  async function chooseCheckout(on = page) {
+    await runCommand(on, 'New Terminal')
+    const work = on.getByRole('dialog', { name: 'New Terminal' })
     await work.getByLabel('Repository').selectOption({ label: 'workday' })
     const worktree = work.getByLabel('Worktree', { exact: true })
     const checkout = await worktree.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value')
@@ -458,6 +460,17 @@ async function workday() {
 
   await terminalsWalk({ page, runtime: core.runtime, label: 'local', agents: true, chooseCheckout, work, assert, wait, cli, shoot, failures })
   await context.close()
+
+  await step('a terminal started before going elsewhere opened nothing, its read late or failed', async () => {
+    const gated = await newContext()
+    try {
+      // A launch link of its own: the one the bridge printed is used.
+      const link = spawnSync(cli, ['web', '--no-open', '--assets', dist], { env: { ...process.env, FARCOOLER_HOME: core.runtime }, encoding: 'utf8', timeout: 30_000 })
+      await lateReadWalk({ context: gated, url: link.stdout.trim(), opened, chooseCheckout, assert, wait })
+    } finally {
+      await gated.close()
+    }
+  })
   await bridge.stop()
 }
 

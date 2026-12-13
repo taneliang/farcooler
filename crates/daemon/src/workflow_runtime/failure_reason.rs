@@ -82,6 +82,8 @@ impl Exec {
     /// process's code, so it quotes the agent's last message where there is one. `None` for a process that was
     /// stopped (a cancel, a person's stop): that is not a failure to explain, and it settles as before.
     pub(super) fn exit_reason(&self, binding: &Binding, exit: Option<i32>, timed_out: bool) -> Option<String> {
+        // The runner stopped it for its build folder's size (ov-1776): that is the reason, however it ended.
+        if exit.is_none() && let Some(reason) = self.build_cap_stop(binding) { return Some(reason); }
         let who = if matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build | StageKind::Review(_))) { "agent" } else { "command" };
         let native = self.is_native_agent(binding);
         let said = match exit {

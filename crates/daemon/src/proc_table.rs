@@ -367,6 +367,34 @@ fn process_cwd(pid: i32) -> Option<std::path::PathBuf> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn process_cwd(_pid: i32) -> Option<std::path::PathBuf> { None }
 
+/// A process that still needs the build output in `dir/target`, named: one running from it or with its working
+/// directory there, or a cargo whose `CARGO_TARGET_DIR` is in `dir`, which runs what it built after letting go of its
+/// lock (ov-1776). A table that can't be read counts as one, so nothing is cleared on a guess.
+pub(crate) fn build_output_user(dir: &std::path::Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let dir = canonical(dir);
+    let target = dir.join("target");
+    // Read here rather than through `topology`, whose deadline a busy host can miss: the caller is on a blocking thread.
+    let Some(table) = walk(false) else { return Some("a process the runner couldn't list".into()) };
+    for pid in table.lines().filter_map(|row| row.split_whitespace().next()?.parse::<i32>().ok()) {
+        let exe = read_path_of(pid).map(std::path::PathBuf::from);
+        let name = exe.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let runs_there = exe.as_deref().is_some_and(|exe| exe.starts_with(&target))
+            || process_cwd(pid).is_some_and(|cwd| cwd.starts_with(&target));
+        let builds_there = name.starts_with("cargo") && process_environment(pid).is_some_and(|env| {
+            env.split(|&b| b == 0).filter_map(|entry| entry.strip_prefix(b"CARGO_TARGET_DIR="))
+                .any(|value| canonical(Path::new(std::ffi::OsStr::from_bytes(value))).starts_with(&dir))
+        });
+        if runs_there || builds_there {
+            return Some(format!("{} (PID {pid})", if name.is_empty() { "a process" } else { &name }));
+        }
+    }
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn walk(arguments: bool) -> Option<String> {
     let mut out = String::new();

@@ -75,7 +75,7 @@ import { chromium } from 'playwright-core'
 import { scrolling, typing } from './measure.mjs'
 import { startRtc } from './rtc-stub.mjs'
 import { filledButtons } from './shell-audit.mjs'
-import { agentTitles, needsCount, openTerminal, pickedSpace, pickSpace, runCommand, showBoard, showNeeds, showPlan, shownTerminal, spaceOptions, terminalRows } from './frame-steps.mjs'
+import { agentTitles, atWork, needsCount, openTerminal, pickedSpace, pickSpace, runCommand, showBoard, showNeeds, showPlan, shownTerminal, spaceOptions, terminalRows } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 import { joinWalk, startJoinStub } from './join-walk.mjs'
 import { record } from './perf.mjs'
@@ -920,7 +920,7 @@ async function everyRunner(page) {
   await page.reload()
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('#work:not([hidden])', { timeout: 120_000 })
+  await atWork(page, { timeout: 120_000 })
   await showNeeds(page)
   const rows = () => page.$$eval('#needs .need', rows => rows.map(r => ({ text: r.textContent, runner: r.querySelector('.need-runner')?.textContent ?? '' })))
   const deferred = page.locator('.need-runner-note').filter({ hasText: 'build-box' })
@@ -958,7 +958,7 @@ async function everyRunner(page) {
   await page.reload()
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
-  await page.waitForSelector('#work:not([hidden])', { timeout: 120_000 })
+  await atWork(page, { timeout: 120_000 })
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelector('.need-runner-note')?.textContent?.includes('build-box'), null, { timeout: 60_000 })
   // Studio's own list is read over its own connection, and may land after the note.
@@ -1174,14 +1174,16 @@ async function workstationWalk(page) {
   await side.locator('.bubble').first().waitFor()
   await shoot(page, 'workstation-plan')
   await showBoard(page)
+  // The Board's list is Glacier's (ov-1756): a ticket is a row of its listbox; an opened ticket is the old board's card.
   const board = page.locator('#board')
-  await board.getByRole('link', { name: /Invoice export/ }).waitFor()
+  const row = page.locator('.g-board .g-ticket[data-ticket="bil-7"]', { hasText: 'Invoice export' })
+  await row.waitFor()
   await shoot(page, 'workstation-board')
-  await board.getByRole('link', { name: /Invoice export/ }).click()
+  await row.click()
   await board.getByRole('heading', { name: 'Invoice export', exact: true }).waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'the board ticket hid the orchestrator draft')
   await page.goBack()
-  await board.locator('#board-title').waitFor({ state: 'attached' })
+  await row.waitFor()
   await page.goBack()
   await page.locator('#plan .plan-ticket').waitFor()
   await page.setViewportSize({ width: 390, height: 560 })
@@ -1399,7 +1401,7 @@ async function remoteWorkday({ context, page, passkeys }) {
   async function connectRunner(tab, label) {
     await statusSays(tab, `Connect to ${label}`)
     await tab.click('#status-action')
-    await tab.locator('#work:not([hidden])').waitFor(wait)
+    await atWork(tab, wait)
     await tab.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
     await tab.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
   }

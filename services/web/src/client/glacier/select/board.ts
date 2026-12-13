@@ -22,14 +22,18 @@ export function boardTabs(state: State): { id: string; title: string }[] {
 export const sameTabs = (a: { id: string; title: string }[], b: { id: string; title: string }[]): boolean =>
   a.length === b.length && a.every((tab, i) => tab.id === b[i].id && tab.title === b[i].title)
 
-/// The Board's lines for `tab`: each group's head, then its tickets by rank.
+/// Whether a ticket is on `workspace`'s Board. A workspace left a moment ago
+/// keeps its topics open a while (sync's `linger`), and its tickets with them.
+const on = (ticket: Entity<'ticket'>, workspace: string): boolean => !ticket.workspace || ticket.workspace === workspace
+
+/// The Board's lines for `tab` of `workspace`: each group's head, then its tickets by rank.
 /// O(tickets) per call; `useSelector` with `sameItems` keeps the old array
 /// when the lines didn't change, so a ticket's title changing renders its
 /// row and not the list.
-export function boardLines(state: State, tab: string): BoardLine[] {
+export function boardLines(state: State, tab: string, workspace: string): BoardLine[] {
   const groups = [...state.server.group.byId.values()].filter(group => group.tab === tab).sort((a, b) => a.order - b.order)
   const by = new Map<string, Entity<'ticket'>[]>(groups.map(group => [group.id, []]))
-  for (const ticket of state.server.ticket.byId.values()) by.get(ticket.group)?.push(ticket)
+  for (const ticket of state.server.ticket.byId.values()) if (on(ticket, workspace)) by.get(ticket.group)?.push(ticket)
   const lines: BoardLine[] = []
   for (const group of groups) {
     const tickets = by.get(group.id)!
@@ -41,18 +45,39 @@ export function boardLines(state: State, tab: string): BoardLine[] {
   return lines
 }
 
-/// `boardLines` for `tab` as a selector with its own memory, so each Board
-/// makes one. Every store write asks every selector, and a thread opening or
-/// paging in history must not sort 1,500 tickets again each time: the lines
-/// are worked out again only when the tickets or the groups change.
-export function boardView(tab: string): (state: State) => readonly BoardLine[] {
-  let held: { ticket: State['server']['ticket']; group: State['server']['group']; lines: readonly BoardLine[] } | null = null
+/// How many tickets each of `tab`'s groups holds, for its head. One pass
+/// over the tickets; `sameCounts` keeps the old object when no count moved.
+export function groupCounts(state: State, tab: string, workspace: string): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {}
+  for (const group of state.server.group.byId.values()) if (group.tab === tab) counts[group.id] = 0
+  for (const ticket of state.server.ticket.byId.values()) if (ticket.group in counts && on(ticket, workspace)) counts[ticket.group]++
+  return counts
+}
+
+export function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key])
+}
+
+/// `work` as a selector with its own memory, worked out again only when the
+/// tickets or the groups change. Every store write asks every selector, and a
+/// thread opening or paging in history must not sort 1,500 tickets again each
+/// time.
+function held<T>(work: (state: State) => T): (state: State) => T {
+  let was: { ticket: State['server']['ticket']; group: State['server']['group']; value: T } | null = null
   return state => {
     const { ticket, group } = state.server
-    if (!held || held.ticket !== ticket || held.group !== group) held = { ticket, group, lines: boardLines(state, tab) }
-    return held.lines
+    if (!was || was.ticket !== ticket || was.group !== group) was = { ticket, group, value: work(state) }
+    return was.value
   }
 }
+
+/// `boardLines` and `groupCounts` as such selectors; each Board makes its own.
+export const boardView = (tab: string, workspace: string): ((state: State) => readonly BoardLine[]) =>
+  held(state => boardLines(state, tab, workspace))
+
+export const countsView = (tab: string, workspace: string): ((state: State) => Readonly<Record<string, number>>) =>
+  held(state => groupCounts(state, tab, workspace))
 
 export const groupOf = (id: string) => (state: State): Entity<'group'> | undefined => state.server.group.byId.get(id)
 

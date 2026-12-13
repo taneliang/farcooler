@@ -644,6 +644,16 @@ impl WebRunner {
         Ok(self.0.workflow_call(&method, args).await.map_err(web_failure)?.to_string())
     }
 
+    /// Glacier's Board read (ov-1756): `read` as JSON (`{status, since,
+    /// pageSize, pageAfter, omitFinished}`, each optional), the answer as
+    /// `{summaries, revision, next, removed, readAgain}`.
+    #[wasm_bindgen(js_name = boardSummary)]
+    pub async fn board_summary(&self, workspace: String, read: String) -> Result<String, JsValue> {
+        let workspace = board_id(&workspace)?;
+        let read = serde_json::from_str(&read).map_err(|e| failure("protocol", &e.to_string()))?;
+        Ok(self.0.session.web_board_summary(workspace, read).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
     /// `needs_you.list`, as JSON in the phones' shape (`needs_you_json`).
     #[wasm_bindgen(js_name = needsYou)]
     pub async fn needs_you(&self) -> Result<String, JsValue> {

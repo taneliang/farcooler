@@ -12,7 +12,7 @@ All the code is in `glacier/`. Each directory there is one layer. A module may i
 |---|---|---|---|---|
 | `protocol/` | The messages (`messages.ts`: entities, topics, snapshot, delta, reset, page). `Transport`, the one seam to a runner. `MemoryRunner`, used by tests and the budget check. `PushTransport`, over a runner's event stream | — | — | — |
 | `store/` | `Store`: entities normalized by kind and id, UI state, each topic's sync state, and optimistic layers | protocol | — | — |
-| `sync/` | `Sync`, the subscription layer, and `Actions`, the writes and their optimistic patches. The only code that talks to a `Transport`, and the only code with a timer | protocol, store | — | — |
+| `sync/` | `Sync`, the subscription layer, `Actions`, the writes and their optimistic patches, and `Clock`, the minute that ages and midnight follow. The only code that talks to a `Transport`, and the only code with a timer | protocol, store | — | — |
 | `select/` | `useSelector`, `useTopic`, `GlacierContext`, and the selectors themselves (pure functions of `State`) | protocol, store | — | react |
 | `route/` | URL state: `parseRoute` and `routeUrl` | — | — | — |
 | `components/` | Presentational pieces that know nothing of the store. `VirtualList` and `Extent` | — | — | react |
@@ -36,7 +36,7 @@ Ruling R-112 holds here as in the rest of the client, and `scripts/shared-core-l
 - A screen's title and list label are props, in the core's words.
 - A refused write is stored as `{ action, error, need?, code?, what? }`. The core words it: a question's card shows `answerRefusal` (crates/client answer_refusal.rs, by way of the app layer), as the old Needs You does.
 
-The frame's projections are in `crates/client/src/glacier_shell.rs` (ov-1742): `words` (every label of `ShellWords`), `agents` (`terminal.list` and Needs You into the Agents list, with the glyph and the `orchestrator`, `urgent` and `shell` flags the core chose) and `needs` (`needs_you.list` into the Needs you rows). Each entity's `v` is a hash of what it says (the thread's rows too), so the push transport hands the store only the rows that changed. It says nothing about order. `fc-web` exports them as `glacierWords`, `glacierAgents` and `glacierNeeds`. The Board's and a ticket's projections (`groups`, `tickets`) are still to come with ov-1756: until then the budget check's fixture (`test/browser/budget-fixture.mjs`) stands in for them. The frame draws no word of its own: the client never compares a status word.
+The frame's projections are in `crates/client/src/glacier_shell.rs` (ov-1742): `words` (every label of `ShellWords`), `agents` (`terminal.list` and Needs You into the Agents list, with the glyph and the `orchestrator`, `urgent` and `shell` flags the core chose) and `needs` (`needs_you.list` into the Needs you rows). Each entity's `v` is a hash of what it says (the thread's rows too), so the push transport hands the store only the rows that changed. It says nothing about order. `fc-web` exports them as `glacierWords`, `glacierAgents` and `glacierNeeds`. The Board's are in `crates/client/src/glacier_board.rs` (ov-1756): `groups`, `tickets` (summary rows into ticket entities, each with its group, glyph and tooltip), `reads` (which `task.list` reads make up each tab), `words` and `age`, exported as `glacierBoard`, `glacierBoardReads`, `glacierBoardWords` and `glacierAge`. A ticket's page is still to come (ov-1757); the budget check's fixture (`test/browser/budget-fixture.mjs`) stands in for the core there. The frame draws no word of its own: the client never compares a status word.
 
 ## One rendering model
 
@@ -88,9 +88,14 @@ A screen says what it reads with `useTopic({ kind: 'board', workspace })`. `Sync
 - **Opens each topic once**, however many screens read it. When the last reader goes, the topic stays open for `linger` (30 s by default), so switching away and back costs nothing.
 - **Snapshot**: replaces what the topic held. Entities that were only in that topic and are missing from the snapshot are dropped.
 - **Delta**: applied when its `from` is the cursor the layer holds. Otherwise something was lost in between, and the layer opens the topic again from a snapshot.
+- **Two boards, one ticket**: a ticket moved between workspaces is in both boards' topics while the one left lingers, and their reads land in either order. The store keeps what each topic last said of an entity. When one topic drops it, the entity is as the other says; it goes only when no topic holds it. A board's tabs speak together (`scopeOf`), so what the first tab drops leaves Backlog and Done too.
 - **Reset**: covers a runner restart, `events_missed` and a new projection epoch. The layer reads the topic again.
 - **Batches**: messages that arrive in the same task are applied in one store batch, so subscribers are told once.
 - **History**: `sync.older(topic)` asks for the page before the topic's `more` cursor. Calls made while that page is on its way share it.
+
+### The clock
+
+What moves with the time and not with the runner (a row's age, and "Landed today" at midnight) follows `Clock` (`sync/clock.ts`). `mountGlacier` makes one per root. Screens reach it through `GlacierContext` (`useAge` in `select/clock.ts`), and the host through `mounted.clock`. It beats once a minute, only while something listens, and once more when a hidden page shows again. Nothing is read on it.
 
 ### The push transport
 
@@ -111,7 +116,7 @@ An idle link still carries its liveness probe, every 3 quiet seconds (`Liveness:
 
 `test/browser/idle-check.mjs` measures the idle budget against a real runner: the Board, Needs you and the orchestrator over the real wasm session and `farcooler web`. CI's web-workday job runs it. On 2026-12-08 it measured 760 bytes a minute at the browser's WebSockets, and about 1,860 estimated with SSH around each frame, against 2,048.
 
-The frame's two topics, `agents:<workspace>` and `needs`, are read from the real runner (`client/glacier-link.ts`, a `PushLink` over `WebRunner`): `terminal.list` and Needs You when the topic opens, again on `terminal_changed`, `fleet_changed`, `task_changed` or `needs_you_changed`, and nothing on a clock. The orchestrator's thread (ov-1743) is read the same way: `agent.rows` for its newest 100 rows when the topic opens, `agent.rows_follow` held open from the cursor it returns (`epoch:rev`), and `agent.rows` before the oldest `ord`, 200 at a time, as you scroll up. The core projects the rows (`glacierRows`, `glacierRowsFollow`). `landings:<workspace>` reads empty until the runner has `landing.list` (ov-1765). The other old screens don't use Glacier yet, and still poll until each moves over (see Migration). The Board's topic reads as empty from this link.
+The frame's two topics, `agents:<workspace>` and `needs`, are read from the real runner (`client/glacier-link.ts`, a `PushLink` over `WebRunner`): `terminal.list` and Needs You when the topic opens, again on `terminal_changed`, `fleet_changed`, `task_changed` or `needs_you_changed`, and nothing on a clock. The orchestrator's thread (ov-1743) is read the same way: `agent.rows` for its newest 100 rows when the topic opens, `agent.rows_follow` held open from the cursor it returns (`epoch:rev`), and `agent.rows` before the oldest `ord`, 200 at a time, as you scroll up. The core projects the rows (`glacierRows`, `glacierRowsFollow`). `landings:<workspace>` reads empty until the runner has `landing.list` (ov-1765). The Board's topics are `client/glacier-board-link.ts`'s (ov-1756): `board:<workspace>` reads the core's first-tab reads in `task.list`'s summary form once, then only `since` the board's revision on `task_changed` (a `readAgain` reply is the only whole re-read); `board:<workspace>:<tab>` (Backlog, Done) reads a page as the list nears its end and is never read again on an event, only when a `readAgain` reply reads the board again. A page starts after the last ticket of the one before that is still where it was, else at the column's start. The old Board reads only an open ticket now. The other old screens don't use Glacier yet, and still poll until each moves over (see Migration).
 
 ### The orchestrator pane
 

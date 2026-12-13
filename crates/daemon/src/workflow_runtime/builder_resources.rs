@@ -1,6 +1,7 @@
 //! Builders yield to landing (ov-1214), and a new build waits while starting it could leave a
 //! landing check without the disk it needs (ov-1516). A build, test or landing check also waits while this
 //! user's processes are too near the per-user limit to start one without starving tmux and git (ov-1501).
+use super::build_cap::{gb, most};
 use super::*;
 use farcooler_core::process_limit::Headroom;
 use super::machine_limits::DiskFloor;
@@ -40,25 +41,33 @@ fn free_bytes(path: &Path) -> std::io::Result<u64> {
 }
 
 /// What the ticket says while its build waits for space. The runner checks again about once a minute.
-pub(super) fn low_disk(free: u64, floor: DiskFloor) -> String {
-    format!("{RESOURCE_HOLD_PREFIX}{BUILD_DISK_WAIT} {} GB is free, and builds start at {} GB so a landing check keeps the {} GB it needs. \
-        It starts by itself once space is free.", free / GIB, floor.min_free() / GIB, floor.need / GIB)
+/// `this_build` is the most its folder may reach under target_cap_gb, and `running` what the folders of the builds
+/// running now may still grow: the floor has to stay free besides both (ov-1776).
+pub(super) fn low_disk(free: u64, floor: DiskFloor, this_build: u64, running: u64) -> String {
+    let others = if running == 0 { String::new() } else { format!(", {} GB for running builds", gb(running)) };
+    format!("{RESOURCE_HOLD_PREFIX}{BUILD_DISK_WAIT} {} GB is free, and this build starts at {} GB: {} GB so a landing \
+        check keeps the {} GB it needs, {} GB it may grow to (target_cap_gb){others}. It starts by itself once space is free.",
+        free / GIB, gb(floor.min_free().saturating_add(this_build).saturating_add(running)), floor.min_free() / GIB,
+        floor.need / GIB, gb(this_build))
 }
 
 impl Exec {
     /// The free bytes on the fuller of the engine's volume and the build's worktree, when they're
-    /// under what a new build needs; `None` when there's room.
-    pub(super) fn build_short_of_space(&self, tree: &Path) -> Result<Option<u64>> {
-        self.short_of_space(tree, self.disk_floor().min_free())
-    }
-
-    /// The same, for a build that needs `need` free to start.
+    /// under the `need` of work that isn't a build step (the dependency seed); `None` when there's room. What the
+    /// running builds may still grow, each from its measured size up to the most target_cap_gb allows, is set aside
+    /// first (ov-1776): four builds started together at 95 GB free on Dec 9 then took the disk under the floor. A build
+    /// step is admitted by `reserve_build`, which counts and sets aside its own too.
     pub(super) fn short_of_space(&self, tree: &Path, need: u64) -> Result<Option<u64>> {
         let free = self.available_bytes(tree)?;
-        Ok((free < need).then_some(free))
+        Ok((free < need.saturating_add(self.reserved_for_builds())).then_some(free))
     }
 
-    fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
+    /// What a ticket says while its build waits for `free` bytes.
+    pub(super) fn low_disk(&self, free: u64) -> String {
+        low_disk(free, self.disk_floor(), most(self.target_cap_bytes()), self.reserved_for_builds())
+    }
+
+    pub(super) fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
         #[cfg(test)]
         if let Some(bytes) = self.build_free_bytes { return Ok(bytes); }
         #[cfg(debug_assertions)]
@@ -92,9 +101,16 @@ impl Exec {
     pub(super) fn build_disk_status(&self, workspace: &str) -> serde_json::Value {
         let min_free = self.published_floor(workspace).min_free();
         let free = self.available_bytes(&self.root).ok();
-        let warning = free.filter(|&bytes| bytes < min_free).map(|bytes| format!(
-            "The engine has {} GB free. Builds need {} GB free to start.", bytes / GIB, min_free / GIB));
-        serde_json::json!({ "free_bytes": free, "min_free_bytes": min_free, "warning": warning })
+        let reserved = self.reserved_for_builds();
+        let this_build = most(self.published_cap_bytes(workspace));
+        let starts_at = min_free.saturating_add(this_build).saturating_add(reserved);
+        let warning = free.filter(|&bytes| bytes < starts_at).map(|bytes| {
+            let others = if reserved == 0 { String::new() } else { format!(", {} GB for running builds", gb(reserved)) };
+            format!("The engine has {} GB free. A build needs {} GB free to start: the {} GB floor, {} GB it may grow to \
+                (target_cap_gb){others}.", bytes / GIB, gb(starts_at), min_free / GIB, gb(this_build))
+        });
+        serde_json::json!({ "free_bytes": free, "min_free_bytes": min_free, "build_bytes": this_build,
+            "reserved_bytes": reserved, "warning": warning })
     }
 }
 

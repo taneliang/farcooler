@@ -109,7 +109,16 @@ for small files, and its own `$FARCOOLER_BUILD_DIR` folder on the main disk
 (under `$XDG_CACHE_HOME` or `~/.cache`, in `farcooler-builds`) for large output:
 the engine sets `CARGO_TARGET_DIR` to `$FARCOOLER_BUILD_DIR/target`, so Rust
 builds stay off the 16 GB RAM-backed `/tmp` and leave a landing gate its 4 GB
-there (ov-1768). The build disk floor counts that volume too. Both folders are
+there (ov-1768). The build disk floor counts that volume too. That folder is held to the
+workflow's `target_cap_gb` (ov-1776): near it the runner removes finished incremental
+caches; over it with nothing using the target it clears the target; over it while cargo
+compiles it stops the step, which fails saying so. While a cargo of the step is running
+tests or a built program runs from the target, the runner waits to clear it, and stops
+the step at a quarter over the cap. Each is noted on the ticket. A new build
+starts only with the floor free besides the most its own folder may reach (a quarter over the
+cap) and what the running builds may still grow up to that, each from its measured size. So with
+the default 61 GB floor, 10 GB margin and a 10 GB cap, one build starts at 83.5 GB free and a
+second at 96 GB. Both folders are
 recorded by exact path when they are made. The engine deletes it once its step can
 no longer write to it: the step settled, or the run ended, failed, was
 cancelled or moved on even though its agent's hold never reported. A folder

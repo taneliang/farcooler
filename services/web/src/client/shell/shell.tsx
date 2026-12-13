@@ -56,21 +56,46 @@ export function parked(...ids: string[]): LegacyView {
   }
 }
 
+/// The node with this id, lent to the shell from wherever it stands and put
+/// back in the same place on dispose.
+export function lent(id: string): LegacyView {
+  let node: HTMLElement | null = null
+  let parent: Node | null = null
+  let next: Node | null = null
+  return {
+    mount(host) {
+      node = document.getElementById(id)
+      if (!node) return
+      parent = node.parentNode
+      next = node.nextSibling
+      host.append(node)
+    },
+    update() {},
+    dispose() {
+      if (node && parent) parent.insertBefore(node, next && next.parentNode === parent ? next : null)
+      node = parent = next = null
+    },
+  }
+}
+
 const VIEWS = {
   banners: parked('update', 'notify-invite', 'copy-note'),
+  // The connection's notice and its Reconnect live in #work, which a Glacier
+  // screen hides: while one shows, the notice stands above it.
+  link: lent('link-note'),
   screens: parked('status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'),
   side: parked('workspace-side'),
   unenrolled: parked('side-unenrolled'),
 }
 
-function Legacy({ view, state, className }: { view: LegacyView; state: ShellState; className?: string }) {
+function Legacy({ view, state, className, hidden }: { view: LegacyView; state: ShellState; className?: string; hidden?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     view.mount(host.current!)
     return () => view.dispose()
   }, [view])
   useLayoutEffect(() => view.update(state), [view, state])
-  return <div className={className} ref={host} />
+  return <div className={className} ref={host} hidden={hidden} />
 }
 
 /// A page's heading. Needs You's nav label carries its count; the heading
@@ -117,13 +142,20 @@ const NOWHERE = stay()
 /// (Connect, enrolling, Add Runner) the frame is bare, with no sidebar and so no
 /// Settings in it: a Settings button at the foot keeps the account's controls
 /// and Sign Out in reach there, as the old footer did (ov-1778).
-export function LegacyPage({ store = defaultStore, onSettings }: { store?: ShellStore; onSettings?: () => void }): ReactNode {
+///
+/// `screen` is a Glacier screen that stands in for the old page showing (the
+/// Board, ov-1756): it takes the head's and the body's place, and the old
+/// nodes stay mounted, hidden, for the code that finds them by id.
+export function LegacyPage({ store = defaultStore, onSettings, screen }: { store?: ShellStore; onSettings?: () => void; screen?: (state: ShellState) => ReactNode }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)
   const work = state.screen === 'work'
+  const glacier = work ? screen?.(state) : null
   return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
     <Legacy view={VIEWS.banners} state={state} className="banners" />
-    {work && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
-    <Legacy view={VIEWS.screens} state={state} className="page-body" />
+    {work && !glacier && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
+    {glacier && <Legacy view={VIEWS.link} state={state} className="page-link" />}
+    {glacier}
+    <Legacy view={VIEWS.screens} state={state} className="page-body" hidden={!!glacier} />
     {!work && !state.local && onSettings && <footer className="bare-foot">
       <Button variant="ghost" id="open-settings" aria-haspopup="dialog" onClick={onSettings}>Settings</Button>
     </footer>}

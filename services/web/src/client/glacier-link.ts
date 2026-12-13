@@ -10,6 +10,8 @@
 /// - `needs` is `needs_you.list` (`glacierNeeds`), read again on
 ///   `needs_you_changed`.
 ///
+/// - `board:<workspace>` and its tabs are glacier-board-link.ts's (ov-1756):
+///   read once, then only what changed since the board's revision.
 /// - `thread:<terminal>` is the orchestrator's rows (ov-1743): the newest
 ///   page of `agent.rows` when it opens, then `agent.rows_follow`, which the
 ///   runner holds open while nothing changes; older pages of 200 as the pane
@@ -19,16 +21,16 @@
 ///   ov-1739), Stop (`interrupt`), and a question's answer (`answer`, or
 ///   `answerDecision` for a decision), by the Needs You item last read.
 ///
-/// The Board is still the old screens' (ov-1755 to ov-1760), and landings
-/// wait on the runner's `landing.list` (ov-1765): their topics read as empty,
-/// and nothing here polls.
+/// Landings wait on the runner's `landing.list` (ov-1765): their topic reads
+/// as empty, and nothing here polls.
 
 import type { PushLink, Topic, TopicRead, Write } from './glacier/app'
 import { eventFeed } from './runner-events'
+import { BoardLink, type BoardCore, type BoardRunner } from './glacier-board-link'
 
 /// The parts of a `WebRunner` the link uses. The thread's and the writes'
 /// are absent from a runner that only lists (the tests of the frame).
-export interface LinkedRunner {
+export interface LinkedRunner extends BoardRunner {
   subscribe(listener: ((json: string) => void) | undefined): void
   terminals(): Promise<string>
   needsYou(): Promise<string>
@@ -42,8 +44,9 @@ export interface LinkedRunner {
 }
 
 /// The core's projections (`fc-web`'s `glacierAgents`, `glacierNeeds`,
-/// `glacierRows` and `glacierRowsFollow`).
-export interface Projections {
+/// `glacierRows` and `glacierRowsFollow`, and the
+/// Board's `glacierBoard` and `glacierBoardReads`).
+export interface Projections extends BoardCore {
   agents(request: string): string
   needs(list: string): string
   rows?(page: string, thread: string): string
@@ -107,6 +110,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     if (!runner.agentRows || !project.rows) return nothing()
     return JSON.parse(project.rows(await runner.agentRows(terminal, before, limit), terminal)) as TopicRead
   }
+  const board = new BoardLink(runner, project)
   return {
     // Through each runner's one event feed (runner-events.ts): `WebRunner.subscribe` holds a single listener, so
     // calling it here would be replaced by the plan tab's, and the Agents list would stop hearing terminals come and
@@ -134,6 +138,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         return JSON.parse(project.agents(request)) as TopicRead
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)
+      if (topic.kind === 'board') return topic.tab ? board.tab(topic.workspace, topic.tab) : board.first(topic.workspace)
       return nothing()
     },
     async follow(topic, after) {
@@ -142,7 +147,9 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const answer = await runner.agentRowsFollow(topic.terminal, epoch, rev, FOLLOW_WAIT_MS)
       return JSON.parse(project.rowsFollow(answer, topic.terminal, epoch)) as { changes: TopicRead['changes']; after: string } | null
     },
+    local: topic => (topic.kind === 'board' && !topic.tab ? board.local(topic.workspace) : null),
     async older(topic, before) {
+      if (topic.kind === 'board' && topic.tab) return board.older(topic.workspace, topic.tab, before)
       if (topic.kind !== 'thread') return { changes: {}, more: null }
       const page = await rows(topic.terminal, Number(before), OLDER_ROWS)
       return { changes: page.changes, more: page.more ?? null }

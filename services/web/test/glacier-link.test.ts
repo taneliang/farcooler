@@ -21,6 +21,7 @@ function fake() {
     subscribe: listener => { hear = listener },
     terminals: async () => { calls.terminals++; return JSON.stringify([{ id: 'a' }, { id: 'b' }]) },
     needsYou: async () => { calls.needs++; return JSON.stringify({ items: [] }) },
+    boardSummary: async () => JSON.stringify({ summaries: [], revision: 1, next: null, removed: [], readAgain: false }),
   }
   const project = {
     // What the core would answer: each row's `v` is a hash of what it says.
@@ -30,6 +31,8 @@ function fake() {
         id: t.id, v: t.id === 'a' ? (state === 'running' ? 1 : 2) : 1, terminal: t.id, label: t.id, glyph: 'run', rank: i })) } } })
     },
     needs: () => JSON.stringify({ changes: { need: { put: [] } } }),
+    reads: () => JSON.stringify({ first: [], tabs: {} }),
+    board: () => JSON.stringify({ changes: {} }),
   }
   return { runner, project, calls, say: (event: object) => hear?.(JSON.stringify(event)), set: (next: string) => { state = next } }
 }
@@ -119,10 +122,10 @@ describe('runnerLink', () => {
     expect(calls.needs).toBe(reads + 1)
   })
 
-  it('leaves the Board to the old screens, and polls nothing', async () => {
+  it('reads nothing for a thread whose rows the runner can\'t page, and polls nothing', async () => {
     const { runner, project, calls } = fake()
     const link = runnerLink(runner, project)
-    expect(await link.read({ kind: 'board', workspace: 'w' })).toEqual({ changes: {}, more: null })
+    expect(await link.read({ kind: 'thread', terminal: 't' })).toEqual({ changes: {}, more: null })
     expect(await link.follow({ kind: 'needs' }, '1')).toBeNull()
     expect(calls).toEqual({ terminals: 0, needs: 0 })
   })

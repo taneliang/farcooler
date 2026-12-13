@@ -63,7 +63,7 @@ import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
 
-import { openTerminal, pickSpace, runCommand, terminalRows } from './frame-steps.mjs'
+import { atWork, openTerminal, pickSpace, runCommand, terminalRows } from './frame-steps.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
 import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, SCREEN_WITHIN_MS, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 

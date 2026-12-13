@@ -388,7 +388,7 @@ impl Registry {
         }
         self.watch_attempts.fetch_add(1, Ordering::Relaxed);
         let dirty = self.dirty.clone();
-        let Ok(mut watcher) = notify::recommended_watcher(move |_: notify::Result<notify::Event>| {
+        let Ok(mut watcher) = crate::change_events::watcher(move |_: notify::Result<notify::Event>| {
             dirty.store(true, Ordering::Relaxed);
         }) else {
             return;

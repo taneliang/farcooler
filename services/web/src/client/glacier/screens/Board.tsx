@@ -1,101 +1,164 @@
-/// The Board's list, as the skeleton ov-1742 builds on (ov-1751 §3, Board):
-/// groups in the order you act on them, Backlog and Done as tabs, 36 px
-/// rows, J / K through every row. It reads the store through selectors and
-/// draws through VirtualList; it holds no timer and no connection.
+/// The Board (ov-1756; ov-1751 §3, board.html): one list, grouped in the
+/// order you act on it (Needs you, In progress, Up next, Landed today), with
+/// Backlog and Done as tabs. A row is a status glyph, the ticket's id, its
+/// title and its age; the agent's name is the glyph's tooltip. There is no
+/// Unread tag, no Mark read and no Refresh: the board keeps itself current.
+///
+/// - The list is VirtualList: about a screen of rows is in the DOM, however
+///   long the board.
+/// - The first tab's topic holds the groups and its tickets, and hears every
+///   change on the board as it happens (glacier-board-link.ts). Another tab
+///   is its own topic, read a page at a time as the list nears its end.
+/// - A row's age follows the page's clock (sync/clock.ts), and only its cell
+///   draws again.
+/// - Each row selects its own ticket, so a change draws that row and no
+///   other; the list draws again only when a ticket arrives, leaves or
+///   changes group.
+/// - The keyboard: J / K (and the arrows) through every row, Enter opens.
+///
+/// Every word is the core's (R-112): the groups' and tabs' names come with
+/// the group entities, the rest in `words`.
 
 import { memo, useCallback, useMemo, type ReactNode } from 'react'
 
+import { EmptyState, Skeleton, StatusGlyph, Tabs } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
-import { boardTabs, boardView, groupOf, sameTabs, ticketOf, type BoardLine } from '../select/board'
+import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '../select/board'
+import { useAge } from '../select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
 
+/// A row's height in px (ov-1751: 36 on a desktop, 48 on a phone).
 export const ROW_HEIGHT = 36
+export const PHONE_ROW_HEIGHT = 48
+
+/// The Board's own words, from the core (`glacierBoardWords`).
+export interface BoardWords {
+  /// The list's accessible name, and the tabs'.
+  label: string
+  tabs: string
+  loading: string
+  /// What an empty tab says, by tab id.
+  empty: Readonly<Record<string, string>>
+}
 
 export interface BoardProps {
   workspace: string
-  /// The screen's name and its list's, in the core's words.
+  /// The screen's name, in the core's words.
   title: string
-  label: string
+  words: BoardWords
   /// The tab showing, by the core's id; null for the first.
   tab: string | null
   onTab(tab: string): void
   onOpen(ticket: string): void
   /// The age of a timestamp, as the row shows it.
   age(ms: number): string
+  /// A phone: 48 px rows without the id.
+  phone?: boolean
 }
 
 export function Board(props: BoardProps): ReactNode {
-  const { workspace } = props
-  const { actions } = useGlacier()
+  const { workspace, words } = props
+  const { actions, sync } = useGlacier()
   useTopic({ kind: 'board', workspace })
   const tabs = useSelector(boardTabs, sameTabs)
-  const tab = props.tab ?? tabs[0]?.id ?? ''
-  const select = useMemo(() => boardView(tab), [tab])
-  const lines = useSelector(select, sameItems)
+  const first = tabs[0]?.id ?? ''
+  const tab = props.tab && tabs.some(each => each.id === props.tab) ? props.tab : first
+  // A tab after the first is read in pages, while it shows.
+  const paged = tab && tab !== first ? { kind: 'board', workspace, tab } as const : null
+  useTopic(paged)
+  const lines = useSelector(useMemo(() => boardView(tab, workspace), [tab, workspace]), sameItems)
+  const counts = useSelector(useMemo(() => countsView(tab, workspace), [tab, workspace]), sameCounts)
   const list = `board:${tab}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
-  const opening = useSelector(state => state.topics[`board:${workspace}`]?.status !== 'live')
+  const topicKey = paged ? `board:${workspace}:${tab}` : `board:${workspace}`
+  const live = useSelector(state => state.topics[topicKey]?.status === 'live')
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = useCallback(
-    (i: number, isActive: boolean) => <BoardRow line={lines[i]} active={isActive} age={props.age} />,
-    [lines, props.age],
+    (i: number, isActive: boolean) => <BoardRow line={lines[i]} active={isActive} counts={counts} age={props.age} onOpen={props.onOpen} />,
+    [lines, counts, props.age, props.onOpen],
   )
+  // Where the tab's next page starts, once its first has arrived.
+  const next = useSelector(state => (paged && state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
+  const more = useCallback(() => {
+    // A page that fails is asked for again on the next scroll.
+    if (paged) void sync.older(paged).catch(() => {})
+    // The topic stands for itself; `paged` is a new object each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sync, workspace, tab, !!paged])
+
+  // The list is always there, so focus has its place before the first rows arrive.
+  const listbox = (
+    <VirtualList
+      label={words.label}
+      idPrefix="g-board"
+      entry
+      count={lines.length}
+      keyOf={keyOf}
+      row={row}
+      rowHeight={props.phone ? PHONE_ROW_HEIGHT : ROW_HEIGHT}
+      activeKey={activeKey}
+      onActive={key => actions.activate(list, key)}
+      onOpen={index => {
+        const line = lines[index]
+        if (line.startsWith('ticket:')) props.onOpen(line.slice('ticket:'.length))
+      }}
+      onNearEnd={paged ? more : undefined}
+      nextPage={next}
+    />
+  )
+  // Empty only once there is no more to read.
+  const note = lines.length ? null : live && !next ? <EmptyState title={words.empty[tab] ?? ''} /> : <Skeleton rows={8} label={words.loading} />
   return (
-    <section className="g-screen" aria-labelledby="g-board-title">
-      <header className="g-head">
+    <section className="g-screen g-board" data-phone={props.phone || undefined} aria-labelledby="g-board-title">
+      <header className="g-head g-board-head" data-drag>
         <h1 id="g-board-title">{props.title}</h1>
-        <div className="g-tabs">
-          {tabs.map(each => (
-            <button key={each.id} type="button" className="quiet" aria-pressed={tab === each.id} onClick={() => props.onTab(each.id)}>
-              {each.title}
-            </button>
-          ))}
-        </div>
+        {tabs.length > 1 && (
+          <Tabs label={words.tabs} items={tabs.map(each => ({ id: each.id, label: each.title }))} value={tab} onChange={props.onTab} />
+        )}
       </header>
-      <div className="g-body" aria-busy={opening}>
-        <VirtualList
-          label={props.label}
-          idPrefix="g-board"
-          entry
-          count={lines.length}
-          keyOf={keyOf}
-          row={row}
-          rowHeight={ROW_HEIGHT}
-          activeKey={activeKey}
-          onActive={key => actions.activate(list, key)}
-          onOpen={index => {
-            const line = lines[index]
-            if (line.startsWith('ticket:')) props.onOpen(line.slice('ticket:'.length))
-          }}
-        />
-      </div>
+      <div className="g-body" aria-busy={!live}>{note}{listbox}</div>
     </section>
   )
 }
 
 /// One line: a group's head, or a ticket that renders when it changes and
 /// at no other time.
-const BoardRow = memo(function BoardRow(props: { line: BoardLine; active: boolean; age(ms: number): string }): ReactNode {
+const BoardRow = memo(function BoardRow(props: {
+  line: BoardLine; active: boolean; counts: Readonly<Record<string, number>>; age(ms: number): string; onOpen(ticket: string): void
+}): ReactNode {
   const { line } = props
-  if (line.startsWith('head:')) return <GroupHead id={line.slice('head:'.length)} />
-  return <TicketLine id={line.slice('ticket:'.length)} active={props.active} age={props.age} />
+  if (line.startsWith('head:')) {
+    const id = line.slice('head:'.length)
+    return <GroupHead id={id} count={props.counts[id] ?? 0} />
+  }
+  return <TicketRow id={line.slice('ticket:'.length)} active={props.active} age={props.age} onOpen={props.onOpen} />
 })
 
-const GroupHead = memo(function GroupHead(props: { id: string }): ReactNode {
-  const select = useCallback(groupOf(props.id), [props.id])
-  const group = useSelector(select)
-  return <div className="g-line g-head-line" role="presentation">{group?.title}</div>
-})
-
-const TicketLine = memo(function TicketLine(props: { id: string; active: boolean; age(ms: number): string }): ReactNode {
-  const select = useCallback(ticketOf(props.id), [props.id])
-  const ticket = useSelector(select)
-  if (!ticket) return null
+const GroupHead = memo(function GroupHead(props: { id: string; count: number }): ReactNode {
+  const group = useSelector(useCallback(groupOf(props.id), [props.id]))
   return (
-    <div className="g-line" data-active={props.active} data-ticket={ticket.key} data-pending={ticket.pending}>
-      <span className="g-key">{ticket.key}</span>
-      <span className="g-title">{ticket.title}</span>
-      <span className="g-age">{props.age(ticket.since)}</span>
+    <div className="g-group" data-group={props.id} role="presentation">
+      <span>{group?.title}</span>
+      <span className="g-group-count">{props.count}</span>
     </div>
   )
 })
+
+const TicketRow = memo(function TicketRow(props: { id: string; active: boolean; age(ms: number): string; onOpen(ticket: string): void }): ReactNode {
+  const ticket = useSelector(useCallback(ticketOf(props.id), [props.id]))
+  if (!ticket) return null
+  return (
+    <div className="ui-row g-ticket" data-ui="row" data-active={props.active || undefined} data-ticket={ticket.key}
+      data-pending={ticket.pending} title={ticket.detail} onClick={() => props.onOpen(ticket.id)}>
+      {ticket.glyph ? <StatusGlyph status={ticket.glyph} label={ticket.detail} /> : <span />}
+      <span className="ui-row-id">{ticket.key}</span>
+      <span className="ui-row-title">{ticket.title}</span>
+      <Age since={ticket.since} age={props.age} />
+    </div>
+  )
+})
+
+/// A row's age, which moves on with the time while its row does not change.
+function Age(props: { since: number; age(ms: number): string }): ReactNode {
+  return <span className="ui-row-age">{useAge(props.age, props.since)}</span>
+}

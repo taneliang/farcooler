@@ -92,6 +92,8 @@ export enum FactKind {
 	Stuck = "stuck",
 	NextLanding = "next_landing",
 	Done = "done",
+	/** The processes holding the engine's agents (ov-1816). */
+	AgentHolds = "agent_holds",
 }
 
 /** One run of a fact's text: the number is strong. */

@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsAttention, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierAge, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -416,6 +416,8 @@ function followFrame(screen: string, ticket: string | null): void {
   if (!navigation) return
   // The workspace the frame's URL names: on Back or Forward across a workspace switch the frame moves before the
   // page has picked that workspace, and the one still picked would overwrite the entry (ov-1778).
+  // Moving, even where no old route changes (the phone's home screen): a command started before opens nothing.
+  workScreen?.moved()
   const space = new URL(location.href).searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return void shell.handlers.tool('engine')
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
@@ -1028,7 +1030,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
       }
       inventoryWorkspace = route.space
       presentRepository()
-      board.show(route.page === 'board', view.workspace, view.repository, route.boardTask, route.review)
+      board.show(route.page === 'board' && !!route.boardTask, view.workspace, view.repository, route.boardTask, route.review)
       presentLayout(route.page)
       const pending = pendingTerminal
       pendingTerminal = undefined
@@ -1067,6 +1069,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
       opener = { element, task: element?.closest('[data-task]')?.getAttribute('data-task') ?? null }
     }
     previous = route
+    // Every route change, not only the ones that reach `show` below (ov-1808).
+    screen?.moved()
     sheet?.close()
     engineSheet?.close()
     engineSheet = null
@@ -1097,7 +1101,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
         [tab, workspaceUrl(target.id, { space: chosenSpace, page: tab, tab }).href])),
     })
     presentRepository()
-    board.show(route.page === 'board', changedSpace ? null : currentWork.workspace, currentWork.repository, route.boardTask, route.review)
+    // The Board's list is Glacier's (glacier-host.tsx, ov-1756), which hears each change as it happens; the old board
+    // reads only an open ticket, so nothing reads the whole board on a timer.
+    board.show(route.page === 'board' && !!route.boardTask, changedSpace ? null : currentWork.workspace, currentWork.repository, route.boardTask, route.review)
     if (changedSpace || pendingTerminal || changedWorktree) void screen?.show(route.space, pendingTerminal?.id, route.worktree)
     else if (inventoryWorkspace === route.space) presentLayout(route.page)
     planTab?.show(route.page === 'plan')
@@ -1316,7 +1322,11 @@ function installShellHandlers(): void {
 }
 
 async function boot(): Promise<void> {
-  frame.mount($('shell'), { projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow }, words: glacierWords })
+  frame.mount($('shell'), {
+    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads },
+    words: glacierWords,
+    board: { words: glacierBoardWords, age: glacierAge },
+  })
   installShellHandlers()
   $('reload').addEventListener('click', () => location.reload())
   $('bar-count').addEventListener('click', () => showTab('needs'))

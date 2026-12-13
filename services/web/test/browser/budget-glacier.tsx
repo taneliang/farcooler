@@ -14,6 +14,9 @@ import { useGlacier, useSelector, useTopic } from '../../src/client/glacier/sele
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 import { budgetPage, type Fixture } from './budget-page'
 
+/// The Board's words, as the core's `glacierBoardWords` says them.
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+
 /// The state model under test: Glacier's selectors (the default), or
 /// `?variant=context`, the alternative of one subscription at the screen's
 /// top that renders the screen and every drawn row on any change, as a
@@ -24,7 +27,7 @@ function ContextBoard(props: { workspace: string; tab: string; age(ms: number): 
   const { store, actions } = useGlacier()
   useTopic({ kind: 'board', workspace: props.workspace })
   const state = useSyncExternalStore(store.subscribe, store.read)
-  const lines = useMemo(() => boardLines(state, props.tab), [state, props.tab])
+  const lines = useMemo(() => boardLines(state, props.tab, props.workspace), [state, props.tab, props.workspace])
   const list = `board:${props.tab}`
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = (i: number, active: boolean) => {
@@ -53,7 +56,7 @@ function AllRowsBoard(props: { workspace: string; tab: string; age(ms: number): 
   const { store } = useGlacier()
   useTopic({ kind: 'board', workspace: props.workspace })
   const state = useSyncExternalStore(store.subscribe, store.read)
-  const lines = useMemo(() => boardLines(state, props.tab), [state.server.ticket, state.server.group, props.tab])
+  const lines = useMemo(() => boardLines(state, props.tab, props.workspace), [state.server.ticket, state.server.group, props.tab, props.workspace])
   const style = props.skip ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 36px', height: 36 } as const : { height: 36 }
   return (
     <section className="g-screen"><div className="g-body"><div className="v-list" role="listbox" aria-label="Tickets" tabIndex={0}>
@@ -174,7 +177,7 @@ function render(): void {
       ? <ContextBoard workspace={workspace} tab={tab} age={age} />
       : variant === 'all' || variant === 'cv'
       ? <AllRowsBoard workspace={workspace} tab={tab} age={age} skip={variant === 'cv'} />
-      : <Board workspace={workspace} title="Board" label="Tickets" tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
+      : <Board workspace={workspace} title="Board" words={BOARD_WORDS} tab={tab} onTab={t => { tab = t; render() }} onOpen={() => {}} age={age} />, boardHost)}
     {paneOn && createPortal(<Pane open={threadOn} />, threadHost)}
   </>))
 }
@@ -196,7 +199,7 @@ budgetPage({
   board: {
     show: () => { boardShownAt = performance.now(); boardOn = true; render() },
     hide: () => { boardOn = false; render() },
-    firstRow: '.g-line[data-ticket]',
+    firstRow: '#board [data-ticket]',
     scroller: '#board .v-list',
     rows: () => document.querySelectorAll('#board .v-row, #board .v-row-all').length,
     lineCount: () => glacier.store.read().server.ticket.byId.size,
@@ -217,7 +220,7 @@ budgetPage({
   /// delta from the runner.
   edit(n: number) {
     edits++
-    const visible = [...document.querySelectorAll<HTMLElement>('#board .g-line[data-ticket]')].map(node => node.dataset.ticket)
+    const visible = [...document.querySelectorAll<HTMLElement>('#board [data-ticket]')].map(node => node.dataset.ticket)
     const changed: Entity<'ticket'>[] = []
     for (const ticket of tickets.values()) {
       if (changed.length >= n) break

@@ -206,7 +206,8 @@ it on the board. For a complete definition and adapter bundle, use `workspace wo
 can't land this workspace yet.
 The machine's limits are the definition's `machine` section, which you publish yourself: `build_jobs`, `load_limit`,
 `disk_floor_gib`, `disk_margin_gib`, `target_cap_gb` and `build_slots`. One left out takes the runner's default for its cores,
-memory and disk; `plan --json` shows each under `machine_limits`, with whether the workflow sets it.
+memory and disk; `plan --json` shows each under `machine_limits`, with whether the workflow sets it. Its
+`agent_holds` counts the processes holding the engine's agents; `orphans` there are ones whose run is over, which the runner stops within a minute.
 ```
 {{cli}} workspace workflow-draft <ws> batched-push --reason "<the owner's words>" --gate "scripts/landing-gate.sh" --orchestrator-gate
 {{cli}} workspace workflow-draft-status <ws>

@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { mountGlacierShell, Orchestrator, PushTransport, type Entity, type MountedShell, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { Board, mountGlacierShell, Orchestrator, PushTransport, type BoardWords, type Entity, type MountedShell, type Navigator, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
@@ -45,6 +45,9 @@ export interface FrameDeps {
   projections: Projections
   /// The core's words for the frame, as JSON text (wasm must be loaded).
   words(): string
+  /// The Board's (ov-1756): its words as JSON text, and a row's age. Without
+  /// them (a browser check's harness of the old pages) the old Board shows.
+  board?: { words(): string; age(at: number, now: number): string }
   store?: ShellStore
 }
 
@@ -126,8 +129,19 @@ function runTool(store: ShellStore, id: string): void {
   else if (id === 'lost') openSheet('lost-sheet')
 }
 
+/// What the Board draws with, read once the wasm module has loaded.
+interface BoardDeps {
+  title: string
+  words: BoardWords
+  age(ms: number): string
+}
+
 /// The page slot: the old pages, which move to follow the frame's route.
-function FramePage({ route, store }: { route: Route; store: ShellStore }): ReactNode {
+/// The Board's list is Glacier's own (ov-1756); a ticket opened on it is
+/// still the old page's (ov-1757).
+function FramePage({ route, store, phone, board, nav }: {
+  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; nav(): Navigator
+}): ReactNode {
   const first = useRef(true)
   const { screen, ticket } = route
   // A URL that names no view is a page the frame has no screen for (a terminal): the old pages are already showing it.
@@ -143,11 +157,17 @@ function FramePage({ route, store }: { route: Route; store: ShellStore }): React
     if (!named) return
     store.handlers.follow(screen, ticket)
   }, [screen, ticket, named, store])
+  const glacierBoard = (state: ShellState): ReactNode => {
+    const deps = state.page === 'board' && !ticket && state.space ? board() : null
+    if (!deps || !state.space) return null
+    return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} phone={phone} age={deps.age}
+      onTab={tab => nav().go({ ...route, tab })} onOpen={id => nav().go({ ...route, ticket: id })} />
+  }
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
   const body = document.getElementById('runner-sheet-body')
   const close = (): void => (document.getElementById('runner-sheet') as HTMLDialogElement | null)?.close()
   return <>
-    <LegacyPage store={store} onSettings={() => openSheet('settings')} />
+    <LegacyPage store={store} screen={glacierBoard} onSettings={() => openSheet('settings')} />
     {body && createPortal(<RunnerSheet store={store} close={close} />, body)}
   </>
 }
@@ -197,11 +217,26 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   const words = (): ShellWords => { try { return wordsFrom(deps.words()) } catch { return silent() } }
   // The words the pane draws with: silent until the core's arrive with the wasm module.
   let current = silent()
+  let boardDeps: BoardDeps | null = null
+  // The Board's words come with the wasm module; until it loads there is no Board to draw.
+  const board = (): BoardDeps | null => {
+    if (!deps.board) return null
+    const { words: boardWords, age } = deps.board
+    try {
+      boardDeps ??= {
+        title: wordsFrom(deps.words()).screens.board,
+        words: JSON.parse(boardWords()) as BoardWords,
+        age: ms => age(ms, Date.now()),
+      }
+    } catch { /* not loaded yet */ }
+    return boardDeps
+  }
+  // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
-    page: route => <FramePage route={route} store={store} />,
+    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} nav={() => mounted.nav} />,
     pane: (_mode, at) => <FramePane at={at} store={store} words={current} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),
@@ -260,6 +295,8 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     }
     hold()
   })
+  // "Landed today" turns over at local midnight, with nothing read (ov-1784).
+  const stopDay = mounted.clock.onNewDay(() => transport.reproject())
   let front: LinkedRunner | null = null
   const beside = new Map<string, LinkedRunner>()
   const link = (): void => {
@@ -279,6 +316,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     dispose() {
       window.removeEventListener(URL_MOVED, moved)
       stop()
+      stopDay()
       mounted.dispose()
     },
   }

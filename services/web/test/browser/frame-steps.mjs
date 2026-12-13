@@ -59,6 +59,11 @@ export const pickedSpace = page => page.getAttribute('.g-shell', 'data-workspace
 /// The label the frame's sidebar shows for it.
 export const pickedLabel = page => page.locator('.g-switch-name').innerText()
 
+/// Wait until the page is at work (connected, past Connect). Not `#work` shown:
+/// on the Board, Glacier's list stands in for the old page and the old nodes,
+/// `#work` among them, stay mounted but hidden (ov-1756).
+export const atWork = (page, options) => page.locator('.page[data-screen="work"]').waitFor(options)
+
 /// Wait for the frame to show the workspace with this id.
 export const spaceIs = (page, id, options) =>
   page.waitForFunction(id => document.querySelector('.g-shell')?.dataset.workspace === id, id, options)

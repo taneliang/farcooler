@@ -60,6 +60,10 @@ pub fn event_json(event: &Event) -> Option<Value> {
             // repository may have moved.
             "workspace": some_uuid(t.workspace_id.as_deref()).map(|id| id.to_string()),
             "fromWorkspace": some_uuid(t.from_workspace_id.as_deref()).map(|id| id.to_string()),
+            // The boards' revisions once this is in them (ov-1763), from a
+            // runner with `board_summary`.
+            "boardRevision": t.board_revision,
+            "fromBoardRevision": t.from_board_revision,
             "actor": t.actor,
             // Which of the task moved, so a ticket page re-reads only that
             // part; empty is "all of it" (ov-1766).
@@ -108,12 +112,14 @@ mod tests {
             workspace_id: Some(bytes(board)),
             from_workspace_id: Some(bytes(left)),
             parts: vec![],
+            board_revision: Some(9),
             ..Default::default()
         }));
         assert_eq!(
             json,
             json!({ "kind": "task_changed", "task": task.to_string(), "repository": repository.to_string(),
-                    "workspace": board.to_string(), "fromWorkspace": left.to_string(), "actor": "user", "parts": [] })
+                    "workspace": board.to_string(), "fromWorkspace": left.to_string(), "actor": "user", "parts": [],
+                    "boardRevision": 9, "fromBoardRevision": null })
         );
     }
 

@@ -51,6 +51,8 @@ pub(crate) struct Watches {
 pub(super) struct Seam {
     /// Every event is thrown away, as a busy fseventsd loses them.
     pub drop_events: std::sync::atomic::AtomicBool,
+    /// How many times the thread has read what the watch said (ov-1816).
+    pub reads: std::sync::atomic::AtomicUsize,
     /// The thread each directory was handed to the watcher on.
     pub routed_on: Mutex<Vec<std::thread::ThreadId>>,
 }
@@ -118,7 +120,7 @@ impl Watches {
             return None;
         }
         let (tx, rx) = std::sync::mpsc::channel::<Batch>();
-        let made = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        let made = crate::change_events::watcher(move |event: notify::Result<notify::Event>| {
             // Never more than a send: a callback that waits holds up the
             // stream, and stopping the stream waits for the callback.
             if let Ok(event) = event {
@@ -144,6 +146,8 @@ impl Watches {
                 if seam.drop_events.load(std::sync::atomic::Ordering::SeqCst) {
                     continue;
                 }
+                #[cfg(test)]
+                seam.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if !deliver(&routes, &inner, batch) {
                     break;
                 }

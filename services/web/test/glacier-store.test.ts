@@ -9,7 +9,7 @@ import { topicKey } from '../src/client/glacier/protocol/messages'
 import { indexOfKey } from '../src/client/glacier/components/list/active'
 import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import { diff, PushTransport, touches, type PushLink, type RunnerEvent } from '../src/client/glacier/protocol/push'
-import { boardLines, boardTabs, boardView, threadRows } from '../src/client/glacier/select/board'
+import { boardLines, boardTabs, boardView, countsView, threadRows } from '../src/client/glacier/select/board'
 import { applyChanges, initialState, Store } from '../src/client/glacier/store/store'
 import { Actions } from '../src/client/glacier/sync/actions'
 import { Sync } from '../src/client/glacier/sync/sync'
@@ -64,6 +64,29 @@ describe('Store', () => {
     expect([...store.read().server.ticket.byId.keys()]).toEqual(['1'])
   })
 
+  it('an entity a topic lets go is as the other that holds it last said', () => {
+    const store = new Store()
+    const title = () => store.read().server.ticket.byId.get('1')?.title
+    const said = (v: number, title: string) => ({ ticket: { put: [{ ...ticket('1', 'next', v), title }] } })
+    store.replace('board:b', said(1, 'b'))
+    store.replace('board:a', said(2, 'a'))
+    expect(title()).toBe('a')
+    store.release('board:a')
+    expect(title()).toBe('b')
+    store.apply(said(2, 'a'), 'board:a')
+    store.replace('board:a', { ticket: { put: [] } })
+    expect(title()).toBe('b')
+    // A board's first tab speaks for its others: what it drops, they don't hold.
+    store.replace('board:b:done', said(1, 'b'))
+    store.apply({ ticket: { drop: ['1'] } }, 'board:b')
+    expect(title()).toBeUndefined()
+    // Nor does a page asked before the drop bring it back, now or later.
+    store.page('board:b:done', said(1, 'b'), new Set(['ticket:1']))
+    store.apply(said(2, 'a'), 'board:a')
+    store.apply({ ticket: { drop: ['1'] } }, 'board:a')
+    expect(title()).toBeUndefined()
+  })
+
   it('a page of history only adds: what is held was said later', () => {
     const store = new Store()
     store.apply({ ticket: { put: [ticket('1', 'done', 2)] } })
@@ -93,18 +116,9 @@ describe('selectors', () => {
       ticket: { put: [ticket('1', 'next', 1, 2), ticket('2', 'needs'), ticket('3', 'progress'), ticket('4', 'next', 1, 1), ticket('5', 'done'), ticket('6', 'gone')] },
     })
     expect(boardTabs(store.read())).toEqual([{ id: 'active', title: 'Tab active' }, { id: 'backlog', title: 'Tab backlog' }, { id: 'done', title: 'Tab done' }])
-    expect(boardLines(store.read(), 'active')).toEqual(['head:needs', 'ticket:2', 'head:progress', 'ticket:3', 'head:next', 'ticket:4', 'ticket:1'])
-    expect(boardLines(store.read(), 'done')).toEqual(['head:done', 'ticket:5'])
-    expect(boardLines(store.read(), 'backlog')).toEqual([])
-    // The selector's lines are the same array until a ticket or a group changes (ov-1824).
-    const select = boardView('active')
-    const lines = select(store.read())
-    expect(lines).toEqual(boardLines(store.read(), 'active'))
-    store.ui({ sheet: true })
-    expect(select(store.read())).toBe(lines)
-    store.apply({ ticket: { drop: ['3'] } })
-    expect(select(store.read())).toEqual(boardLines(store.read(), 'active'))
-    expect(select(store.read())).not.toContain('ticket:3')
+    expect(boardLines(store.read(), 'active', 'w')).toEqual(['head:needs', 'ticket:2', 'head:progress', 'ticket:3', 'head:next', 'ticket:4', 'ticket:1'])
+    expect(boardLines(store.read(), 'done', 'w')).toEqual(['head:done', 'ticket:5'])
+    expect(boardLines(store.read(), 'backlog', 'w')).toEqual([])
   })
 
   it('orders a thread by ord', () => {
@@ -112,6 +126,22 @@ describe('selectors', () => {
     const row = (id: string, ord: number, thread = 't'): Entity<'row'> => ({ id, v: 1, thread, ord, kind: 'prose', text: id })
     store.apply({ row: { put: [row('b', 2), row('a', 1), row('x', 0, 'other')] } })
     expect(threadRows(store.read(), 't')).toEqual(['a', 'b'])
+  })
+})
+
+describe('the Board selectors', () => {
+  it('work their lines and counts out again only when a ticket or group changes (ov-1824)', () => {
+    const store = new Store()
+    store.apply({ group: { put: [{ id: 'next', v: 1, title: 'Up next', tab: 'active', tabTitle: 'Board', order: 0 }] }, ticket: { put: [ticket('1', 'next', 1)] } })
+    const lines = boardView('active', 'w')
+    const counts = countsView('active', 'w')
+    const [first, counted] = [lines(store.read()), counts(store.read())]
+    store.apply({ row: { put: [{ id: 'r', v: 1, thread: 't', ord: 1, kind: 'prose', text: 'x' }] } })
+    expect(lines(store.read())).toBe(first)
+    expect(counts(store.read())).toBe(counted)
+    store.apply({ ticket: { put: [ticket('2', 'next', 1)] } })
+    expect(lines(store.read())).toEqual(['head:next', 'ticket:1', 'ticket:2'])
+    expect(counts(store.read())).toEqual({ next: 2 })
   })
 })
 
@@ -223,7 +253,7 @@ describe('The keyboard row', () => {
       ticket: { put: [ticket('1', 'needs'), ticket('2', 'progress', 1, 0), ticket('3', 'progress', 1, 1)] },
     })
     const actions = new Actions(store, new MemoryRunner())
-    let lines = boardLines(store.read(), 'active')
+    let lines = boardLines(store.read(), 'active', 'w')
     actions.activate('board:active', lines[4])
     expect(store.read().ui.active['board:active']).toBe('ticket:3')
     let was = at(lines, 'ticket:3', -1)
@@ -231,17 +261,17 @@ describe('The keyboard row', () => {
 
     // Ticket 2 moves up into Needs you: rows shift, the key doesn't.
     store.apply({ ticket: { put: [ticket('2', 'needs', 2, 1)] } })
-    lines = boardLines(store.read(), 'active')
+    lines = boardLines(store.read(), 'active', 'w')
     was = at(lines, store.read().ui.active['board:active'], was)
     expect(lines[was]).toBe('ticket:3')
 
     // A new ticket lands above it, then one above it is dropped.
     store.apply({ ticket: { put: [ticket('4', 'needs', 1, -1)] } })
-    lines = boardLines(store.read(), 'active')
+    lines = boardLines(store.read(), 'active', 'w')
     was = at(lines, store.read().ui.active['board:active'], was)
     expect(lines[was]).toBe('ticket:3')
     store.apply({ ticket: { drop: ['1', '4'] } })
-    lines = boardLines(store.read(), 'active')
+    lines = boardLines(store.read(), 'active', 'w')
     was = at(lines, store.read().ui.active['board:active'], was)
     expect(lines[was]).toBe('ticket:3')
   })

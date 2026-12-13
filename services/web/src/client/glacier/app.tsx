@@ -1,7 +1,7 @@
 /// Glacier's root (ARCHITECTURE.md, "Layers"): the one place that makes the
-/// store, the sync layer and the actions for a runner's transport and gives
-/// them to the screens. The only Glacier module the rest of the client may
-/// import.
+/// store, the sync layer, the actions and the clock for a runner's transport
+/// and gives them to the screens. The only Glacier module the rest of the
+/// client may import.
 
 import { CSPProvider } from '@base-ui/react/csp-provider'
 import type { ReactNode } from 'react'
@@ -14,9 +14,11 @@ import { Navigator } from './shell/navigator'
 import { Shell, type ShellProps } from './shell/Shell'
 import { initialState, Store, type UiState } from './store/store'
 import { Actions } from './sync/actions'
+import { Clock } from './sync/clock'
 import { Sync, type SyncOptions } from './sync/sync'
 
 export interface Mounted extends Glacier {
+  clock: Clock
   root: Root
   render(screen: ReactNode): void
   dispose(): void
@@ -33,10 +35,12 @@ export function mountGlacier(host: HTMLElement, transport: Transport, options: G
   const store = new Store(options.ui ? { ...first, ui: { ...first.ui, ...options.ui } } : first)
   const sync = new Sync(store, transport, options)
   const actions = new Actions(store, transport)
+  const clock = new Clock()
   const root = createRoot(host)
-  const glacier: Glacier = { store, sync, actions }
+  const glacier: Glacier = { store, sync, actions, clock }
   return {
     ...glacier,
+    clock,
     root,
     render(screen) {
       root.render(<GlacierContext.Provider value={glacier}>{screen}</GlacierContext.Provider>)
@@ -44,6 +48,7 @@ export function mountGlacier(host: HTMLElement, transport: Transport, options: G
     dispose() {
       root.unmount()
       sync.dispose()
+      clock.dispose()
     },
   }
 }
@@ -140,15 +145,16 @@ export function mountGlacierShell(
   }
 }
 
-export { Board } from './screens/Board'
+export { Board, type BoardWords } from './screens/Board'
 export { Thread } from './screens/Thread'
 export { Orchestrator, type OrchestratorProps } from './screens/Orchestrator'
 export type { ThreadWords } from './components/composer/words'
 export type { Entity } from './protocol/messages'
+export { startOfDay } from './sync/clock'
 export { MemoryRunner } from './protocol/memory'
 export { PushTransport, type Delay, type PushLink, type TopicRead } from './protocol/push'
 export { parseRoute, routeUrl, type Route, type Screen } from './route/route'
-export type { Topic } from './protocol/messages'
+export type { Changes, Page, Topic } from './protocol/messages'
 export type { Write } from './protocol/transport'
 export type { Refusal } from './store/store'
 export { Navigator } from './shell/navigator'
