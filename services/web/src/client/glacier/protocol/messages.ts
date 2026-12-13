@@ -198,6 +198,10 @@ export interface Entities {
     answers: NeedAnswer[]
     /// R writes a reply, sent as the answer to the ticket's question.
     reply?: { task: string }
+    /// The pull request or review thread on github.com, which the open item
+    /// links in a new tab: the core carries only a link that passes the
+    /// `githubLink` rule. A pull request to review has no other way forward.
+    link?: string
     /// Set only by an optimistic layer.
     pending?: string
   }

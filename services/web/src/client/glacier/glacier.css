@@ -81,6 +81,7 @@
 .g-need-ref { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); }
 .g-need-ref:hover { color: var(--text); }
 .g-need-answers { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.g-need-answers a.ui-button { text-decoration: none; }
 .g-need-reply { display: grid; gap: var(--sp-2); }
 .g-need-reply textarea { box-sizing: border-box; width: 100%; max-width: var(--measure); min-height: calc(2 * var(--row-h-list)); padding: var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: inherit; resize: vertical; }
 .g-need-reply textarea:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }

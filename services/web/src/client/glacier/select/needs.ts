@@ -73,6 +73,8 @@ export interface NeedsWords {
   send: string
   cancel: string
   openTicket: string
+  /// The open item's link to its pull request or thread.
+  onGitHub: string
   answering: string
   /// Said when an answer was refused and the item came back.
   refused: string

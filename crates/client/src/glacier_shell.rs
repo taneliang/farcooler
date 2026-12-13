@@ -54,10 +54,10 @@ fn needs_words() -> Value {
     json!({
         "title": "Needs you", "label": "Waiting on you", "empty": "Nothing is waiting on you.",
         "opening": "Reading what is waiting…", "reply": "Reply…", "replyLabel": "Your reply",
-        "send": "Send", "cancel": "Cancel", "openTicket": "Open the ticket (Enter)",
+        "send": "Send", "cancel": "Cancel", "openTicket": "Open the ticket (Enter)", "onGitHub": "View on GitHub",
         "answering": "Sending…", "refused": "That answer didn’t reach the runner. The item is back.",
         "gone": "The item you had open is no longer waiting. Choose another to open it.",
-        "keys": "J / K move · 1–9 answer · R reply · Enter opens the ticket",
+        "keys": "J / K move · 1–9 answer · R reply · Enter opens the ticket or pull request",
         "ages": { "now": "now", "m": "{n}m", "h": "{n}h", "d": "{n}d" },
         "tab": "Far Cooler", "tabCount": "({n}) Far Cooler",
     })
@@ -204,6 +204,28 @@ fn first_line(text: &str) -> &str {
     text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default()
 }
 
+/// `link` if it is github.com's: https, the bare host and that host whole, with
+/// no space or backslash in it. It is text from a repository, so it is checked
+/// again here: the same rule as the web's `githubLink` (needs.ts).
+fn github_link(link: &str) -> Option<&str> {
+    if link.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') { return None }
+    let rest = link.get(..19).filter(|head| head.eq_ignore_ascii_case("https://github.com/"))
+        .map(|_| &link[19..])
+        .or_else(|| link.eq_ignore_ascii_case("https://github.com").then_some(""))?;
+    // Nothing in the path that a URL reads as an authority.
+    (!rest.starts_with('/')).then_some(link)
+}
+
+/// `#213` from `https://github.com/acme/billing/pull/213`, if it is shaped so.
+fn pull_number(link: &str) -> Option<String> {
+    let path = link.get(19..)?.split(['#', '?']).next()?;
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        [owner, name, "pull", number, ..] if !owner.is_empty() && !name.is_empty() && number.parse::<u32>().is_ok() => Some(format!("#{number}")),
+        _ => None,
+    }
+}
+
 /// One Needs you row, or None for an item with no id. `runner` is the id of
 /// the connection it came from ("" for the runner in front).
 fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64, Value)> {
@@ -215,7 +237,8 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     let ticket = task["key"].as_str().filter(|k| !k.is_empty());
     let ticket_title = task["title"].as_str().unwrap_or_default();
     let draft = draft_approval(item);
-    let group = if kind == "claude_login" || (task.is_null() && terminal.is_none()) { RUNNER }
+    // A pull request to review is the owner's own, wherever its runner is: Runner is the runner's own items.
+    let group = if kind == "claude_login" || (kind != "pr_review" && task.is_null() && terminal.is_none()) { RUNNER }
         else if !runner.is_empty() { ELSEWHERE }
         else if item["concern"]["yours"] == false { OTHERS }
         else { YOURS };
@@ -278,8 +301,12 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     // Whether this browser can answer it: an ask needs its id (absent below Control), a decision its task.
     let answerable = answers.iter().any(|a| a["press"]["how"] != "open");
     let counted = kind != "fyi";
+    // The pull request or thread on GitHub, for a kind that has one, and only when the link is github.com's.
+    let link = matches!(kind, "pr_review" | "pr_thread").then(|| item["link"].as_str().and_then(github_link)).flatten();
+    // A pull request with no ticket shows its number (the detail says where); the runner's own items its name.
+    let number = (kind == "pr_review").then(|| link.and_then(pull_number).unwrap_or_default());
     let key = ticket.or(item["terminal"]["label"].as_str().filter(|l| !l.is_empty()))
-        .unwrap_or(runner_name);
+        .map(str::to_string).or(number).unwrap_or_else(|| runner_name.to_string());
     let mut row = json!({
         "id": if runner.is_empty() { id.to_string() } else { format!("{runner}|{id}") },
         "runner": runner, "group": group.id, "groupTitle": group.title, "groupOrder": group.order,
@@ -300,6 +327,7 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
         row["who"] = json!(who);
         if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
     }
+    if let Some(link) = link { row["link"] = json!(link) }
     if group.headed { row["headed"] = json!(true) }
     // The key is what the row shows; the id, on the board of `workspace`, is what opens it.
     if let Some(key) = ticket { row["ticket"] = json!(key) }
@@ -511,6 +539,48 @@ mod tests {
         assert_eq!(ordered[4]["headed"], true);
         assert_eq!(ordered[4]["key"], "carson");
         assert_eq!(ordered[3]["runner"], "studio");
+    }
+
+    /// A pull request to review is the owner's, not the runner's: Yours (or On
+    /// other runners), its number in the id column, and its one way forward,
+    /// the link. A thread keeps its answers and its link too. A link that isn't
+    /// github.com's is never carried.
+    #[test]
+    fn a_pull_request_and_a_thread_carry_their_github_link() {
+        let review = |id: &str, link: &str| json!({ "id": id, "kind": "pr_review", "rank": 1, "question": "Add retries",
+            "detail": "acme/billing #213 \u{b7} bob", "actions": [], "link": link });
+        let thread = json!({ "id": "pr-thread:t", "kind": "pr_thread", "rank": 2, "question": "bob asked, says the agent: \u{201c}Why?\u{201d}",
+            "task": { "id": "t", "key": "ov-5" }, "actions": [{ "id": "Retry", "title": "Retry" }],
+            "link": "https://github.com/acme/billing/pull/213#discussion_r1" });
+        let out = needs(&json!({ "runners": [
+            { "id": "", "name": "carson", "items": [review("pr-review:a", "https://github.com/acme/billing/pull/213"), thread,
+                review("pr-review:b", "https://github.com.evil.example/acme/billing/pull/1"),
+                review("pr-review:c", "javascript:alert(1)"), review("pr-review:d", "https://github.com@evil.example/x"),
+                review("pr-review:e", "https://github.com:8443/acme/billing/pull/2"), review("pr-review:f", "https://github.com/a b")] },
+            { "id": "studio", "name": "studio", "items": [review("pr-review:g", "https://github.com/acme/web/pull/7")] },
+        ] }));
+        let list = rows(&out);
+        let row = |id: &str| list.iter().find(|r| r["id"] == id).unwrap().clone();
+        let a = row("pr-review:a");
+        assert_eq!((a["group"].as_str(), a["key"].as_str(), a["link"].as_str()),
+            (Some("yours"), Some("#213"), Some("https://github.com/acme/billing/pull/213")));
+        assert!(a.get("headed").is_none() && a["answers"] == json!([]) && a["counted"] == true);
+        assert_eq!(a["body"], "Add retries\n\nacme/billing #213 \u{b7} bob", "the detail says where it is");
+        let g = row("studio|pr-review:g");
+        assert_eq!((g["group"].as_str(), g["key"].as_str(), g["link"].as_str()),
+            (Some("elsewhere"), Some("#7"), Some("https://github.com/acme/web/pull/7")));
+        let t = row("pr-thread:t");
+        assert_eq!((t["group"].as_str(), t["key"].as_str(), t["link"].as_str()),
+            (Some("yours"), Some("ov-5"), Some("https://github.com/acme/billing/pull/213#discussion_r1")));
+        assert_eq!(t["answers"][0]["press"], json!({ "how": "decide", "task": "t", "body": "Retry" }));
+        for unsafe_one in ["pr-review:b", "pr-review:c", "pr-review:d", "pr-review:e", "pr-review:f"] {
+            let r = row(unsafe_one);
+            assert!(r.get("link").is_none(), "{unsafe_one} carries no link");
+            assert_eq!((r["group"].as_str(), r["key"].as_str()), (Some("yours"), Some("")), "{unsafe_one} is still the owner's, not the runner's");
+        }
+        // Only a pull request's or a thread's link is carried.
+        let other = needs(&json!({ "items": [{ "id": "d", "kind": "decision", "task": { "id": "t" }, "question": "?", "link": "https://github.com/x" }] }));
+        assert!(rows(&other)[0].get("link").is_none());
     }
 
     #[test]

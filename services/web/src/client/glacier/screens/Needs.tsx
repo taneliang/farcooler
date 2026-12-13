@@ -4,7 +4,10 @@
 /// - 36 px rows (48 on a phone, without the id); one item is open inline with
 ///   its answers, the window's one filled card and one accent button.
 /// - J / K move the open item, 1–9 press its answers in order, R writes a
-///   reply, Enter opens its ticket.
+///   reply, Enter opens its ticket. An item with a pull request or thread on
+///   GitHub links it in a new tab, after its answers and numbered with them;
+///   with no answer of its own (a pull request to review) it is the primary,
+///   and Enter opens it where there is no ticket.
 /// - The open item is held by its id from the moment it shows, so nothing that
 ///   arrives moves it: only the person does, or their answer. When it leaves
 ///   the list without one (another device answered it), nothing is open, so no
@@ -74,6 +77,12 @@ export interface NeedsNote {
 }
 
 type Answerable = Exclude<NeedAnswer['press'], { how: 'open' }>
+
+/// The open item's GitHub link, which a key presses as a click would: a new
+/// tab, with no opener and no referrer.
+function followLink(list: HTMLElement | null): void {
+  list?.querySelector<HTMLAnchorElement>('.g-need[data-open] a[data-link]')?.click()
+}
 
 export function Needs(props: NeedsProps): ReactNode {
   const { words } = props
@@ -160,8 +169,14 @@ export function Needs(props: NeedsProps): ReactNode {
     if (/^[1-9]$/.test(event.key)) {
       // While a reply is open its answers aren't on screen, and none is pressed.
       if (store.read().ui.replies[need.id] !== undefined) return
-      const chosenAnswer = answersOf(need, props.canOpen)[Number(event.key) - 1]
-      if (!chosenAnswer) return
+      const offered = answersOf(need, props.canOpen)
+      const n = Number(event.key)
+      const chosenAnswer = offered[n - 1]
+      if (!chosenAnswer) {
+        // The number after the answers is the link.
+        if (need.link && n === offered.length + 1) { event.preventDefault(); followLink(list.current) }
+        return
+      }
       event.preventDefault()
       answer(need, chosenAnswer.press)
     } else if ((event.key === 'r' || event.key === 'R') && need.reply && !event.shiftKey) {
@@ -245,6 +260,8 @@ export function Needs(props: NeedsProps): ReactNode {
                 if (near !== null) return show(near)
                 const need = store.read().server.need.byId.get(lineNeed(lines[index]))
                 if (need?.task) props.onTicket(need)
+                // No ticket: its pull request is where it goes on.
+                else if (need?.link && lineNeed(lines[index]) === open) followLink(list.current)
               }}
             />
           )}
@@ -330,6 +347,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
     if (!body || !need.reply) return
     props.onAnswer(need, { how: 'decide', task: need.reply.task, body })
   }
+  const offered = answersOf(need, props.canOpen)
   const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
   return (
     <div className="g-need-body" onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}>
@@ -363,13 +381,21 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
         </form>
       ) : (
         <div className="g-need-answers">
-          {answersOf(need, props.canOpen).map((answer, i) => (
+          {offered.map((answer, i) => (
             <Button key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} data-destructive={answer.destructive || undefined}
               aria-keyshortcuts={i < 9 ? String(i + 1) : undefined} title={i < 9 ? String(i + 1) : undefined}
               onClick={() => props.onAnswer(need, answer.press)}>
               {answer.title}
             </Button>
           ))}
+          {need.link && (
+            <a className="ui-button" data-ui="button" data-variant={offered.some(a => a.primary) ? 'secondary' : 'primary'} data-link=""
+              href={need.link} target="_blank" rel="noopener noreferrer"
+              aria-keyshortcuts={offered.length < 9 ? String(offered.length + 1) : undefined}
+              title={offered.length < 9 ? String(offered.length + 1) : undefined}>
+              <span className="ui-button-label">{words.onGitHub}</span>
+            </a>
+          )}
           {need.reply && <Button variant="ghost" aria-keyshortcuts="R" title="R" onClick={props.onReply}>{words.reply}</Button>}
         </div>
       )}

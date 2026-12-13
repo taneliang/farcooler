@@ -17,6 +17,9 @@
 //   nor a reply being written, and when it leaves without an answer from here
 //   nothing is open, so no key answers an item nobody has read;
 // - a draft's Approve is the primary and sends its approve answer;
+// - a pull request to review links GitHub as its primary, by click, 1 or
+//   Enter, in a new tab with no opener; a review thread links it after its
+//   answers;
 // - the list has the keyboard whenever it shows, with no click or Tab: on load,
 //   by G I, the sidebar or the palette, and when an item arrives after the last
 //   one was answered; but not while someone writes or the palette is open;
@@ -198,6 +201,68 @@ await test('an Open is offered, and numbered, only where this page can open the 
   await page.waitForFunction(() => !document.querySelector('.g-need[data-need="r2|there"]'))
   assert.deepEqual(await writes(page), [{ action: 'answer', need: 'r2|there', runner: 'r2', press: { how: 'decide', task: 't9', body: 'wait' } }])
   assert.deepEqual(await page.evaluate(() => window.__frame.opened), [])
+})
+
+// A pull request waiting for the owner's review has no answer of its own:
+// its link to GitHub is the primary, pressed by 1 or Enter, in a new tab with
+// no opener. A review thread keeps its answers, and its link comes after them.
+const pullRequest = {
+  key: '#213', title: 'Add retries to the billing webhook', about: 'Pull request to review',
+  body: 'Add retries to the billing webhook\n\nacme/billing #213 · bob', link: 'https://github.com/acme/billing/pull/213',
+}
+const prThread = {
+  key: 'ov-5', ticket: 'ov-5', task: 't5', title: 'bob asked, says the agent: “Why retry twice?”', about: 'Review thread on',
+  body: 'bob asked, says the agent: “Why retry twice?”\n\nacme/billing #213', link: 'https://github.com/acme/billing/pull/213#discussion_r1',
+  answers: [{ id: 'Retry', title: 'Retry', primary: true, press: { how: 'decide', task: 't5', body: 'Retry' } }], reply: { task: 't5' },
+}
+async function gitHubTab(page, press) {
+  await page.context().route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>' }))
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), press()])
+  await tab.waitForLoadState()
+  const seen = { url: tab.url(), opener: await tab.evaluate(() => window.opener === null ? 'none' : 'some'), referrer: await tab.evaluate(() => document.referrer) }
+  await tab.close()
+  return seen
+}
+
+await test('a pull request to review: View on GitHub is its primary, by click, 1 or Enter, in a new tab with no opener', async page => {
+  await page.evaluate(item => window.__frame.addNeed('pr-review:a', -1, item), pullRequest)
+  // The item being read stays open as one ranked above it arrives: open it.
+  await page.locator('.g-need[data-need="pr-review:a"] .g-need-line').click()
+  assert.equal(await openId(page), 'pr-review:a')
+  const link = page.locator('.g-need[data-open] .g-need-answers a[data-link]')
+  assert.equal(await link.innerText(), 'View on GitHub')
+  assert.deepEqual(await page.locator('.g-need[data-open] .g-need-answers .ui-button').allInnerTexts(), ['View on GitHub'], 'the link is its only way forward')
+  assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target'), await link.getAttribute('rel'), await link.getAttribute('data-variant')],
+    [pullRequest.link, '_blank', 'noopener noreferrer', 'primary'])
+  assert.equal(await page.locator('.g-page .ui-button[data-variant="primary"]').count(), 1, 'one accent in the page')
+  assert.equal(await page.locator('.g-need[data-need="pr-review:a"] .g-key').innerText(), '#213')
+  assert.match(await page.locator('.g-need[data-open] .g-need-body').innerText(), /acme\/billing #213 · bob/)
+  const expected = { url: pullRequest.link, opener: 'none', referrer: '' }
+  assert.deepEqual(await gitHubTab(page, () => link.click()), expected, 'a click')
+  await focusList(page)
+  assert.deepEqual(await gitHubTab(page, () => page.keyboard.press('1')), expected, 'the key 1')
+  assert.deepEqual(await gitHubTab(page, () => page.keyboard.press('Enter')), expected, 'Enter, with no ticket to open')
+  assert.equal(await openId(page), 'pr-review:a', 'following the link answers nothing: the item stays until GitHub says so')
+  assert.deepEqual(await writes(page), [])
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), [])
+})
+
+await test('a review thread keeps its answers, and its link to GitHub comes after them, by click or its number', async page => {
+  await page.evaluate(item => window.__frame.addNeed('pr-thread:t5', -1, item), prThread)
+  // The item being read stays open as one ranked above it arrives: open it.
+  await page.locator('.g-need[data-need="pr-thread:t5"] .g-need-line').click()
+  assert.equal(await openId(page), 'pr-thread:t5')
+  assert.deepEqual(await page.locator('.g-need[data-open] .g-need-answers .ui-button').allInnerTexts(), ['Retry', 'View on GitHub', 'Reply…'])
+  const link = page.locator('.g-need[data-open] .g-need-answers a[data-link]')
+  assert.deepEqual([await link.getAttribute('rel'), await link.getAttribute('data-variant'), await link.getAttribute('aria-keyshortcuts')],
+    ['noopener noreferrer', 'secondary', '2'], 'Retry stays the primary')
+  const expected = { url: prThread.link, opener: 'none', referrer: '' }
+  assert.deepEqual(await gitHubTab(page, () => link.click()), expected, 'a click')
+  await focusList(page)
+  assert.deepEqual(await gitHubTab(page, () => page.keyboard.press('2')), expected, 'the key 2')
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket t5'], 'Enter still opens its ticket')
+  assert.deepEqual(await writes(page), [])
 })
 
 await test('ages move on while the screen stays open, on one right edge', async page => {
