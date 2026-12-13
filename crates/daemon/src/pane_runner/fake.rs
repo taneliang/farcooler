@@ -43,6 +43,8 @@ pub(crate) enum Event {
 /// What a process runs. It goes on living after each event until it calls [`Os::exit`] or a signal ends it.
 pub(crate) type Program = Box<dyn FnMut(Event, &mut Os<'_>) + Send>;
 
+type Find = Box<dyn Fn(&str) -> Option<Program> + Send>;
+
 /// How long a `vfork` child takes to exec. Until then its parent waits in the kernel.
 const EXEC: Duration = Duration::from_millis(1);
 /// How long a read of the process table is waited for, as `process_reads` does on an idle host.
@@ -103,7 +105,7 @@ struct World {
     time: Instant,
     next_pid: i32,
     next_pane: u32,
-    programs: Vec<Box<dyn Fn(&str) -> Option<Program> + Send>>,
+    programs: Vec<Find>,
     procs: BTreeMap<i32, Proc>,
     /// By tmux pane id.
     panes: BTreeMap<String, PaneState>,
@@ -295,7 +297,7 @@ impl World {
         let time = self.time;
         let Some(proc) = self.procs.get_mut(&pid) else { return };
         match signal {
-            libc::SIGKILL => return self.die(pid, Exit::Signal(signal)),
+            libc::SIGKILL => self.die(pid, Exit::Signal(signal)),
             libc::SIGSTOP if proc.waits_for.is_some() => proc.stop_pending = true,
             libc::SIGSTOP => proc.stopped = true,
             libc::SIGCONT => {

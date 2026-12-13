@@ -28,7 +28,7 @@ impl Act {
 
     /// Says back each line it reads, in a terminal that edits and echoes it first.
     pub(super) fn lines() -> Self {
-        Self::new("echo ready; exec cat", || Box::new(|event, os| says_lines(event, os)))
+        Self::new("echo ready; exec cat", || Box::new(says_lines))
     }
 
     pub(super) fn reads_late() -> Self {
