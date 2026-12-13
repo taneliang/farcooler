@@ -38,12 +38,22 @@ export class Extent {
   /// row kept keeps its measured height wherever it moved, so a row added
   /// above the last ones (a thread's new row above its live lines) doesn't
   /// leave a height at the wrong index. O(rows); called when the count changes.
+  /// Rows are nearly always added or dropped in one place, so the rows before
+  /// and after it are copied whole and only those between are looked up by key.
   remap(was: readonly string[], next: readonly string[]): void {
     if (this.fixed === null) {
+      const count = Math.min(was.length, this.count)
+      const shared = Math.min(count, next.length)
+      let head = 0
+      while (head < shared && was[head] === next[head]) head++
+      let tail = 0
+      while (tail < shared - head && was[count - 1 - tail] === next[next.length - 1 - tail]) tail++
+      const heights = new Float64Array(next.length).fill(this.estimate)
+      heights.set(this.heights.subarray(0, head))
+      heights.set(this.heights.subarray(count - tail, count), next.length - tail)
       const held = new Map<string, number>()
-      for (let i = 0; i < was.length && i < this.count; i++) held.set(was[i], this.heights[i])
-      const heights = new Float64Array(next.length)
-      for (let i = 0; i < next.length; i++) heights[i] = held.get(next[i]) ?? this.estimate
+      for (let i = head; i < count - tail; i++) held.set(was[i], this.heights[i])
+      if (held.size) for (let i = head; i < next.length - tail; i++) heights[i] = held.get(next[i]) ?? this.estimate
       this.heights = heights
       this.offsets = new Float64Array(next.length + 1)
       this.stale = 0

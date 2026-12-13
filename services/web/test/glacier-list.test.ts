@@ -51,6 +51,27 @@ describe('Extent', () => {
     expect(extent.total).toBe(4 * 40)
   })
 
+  it('carries heights by key wherever rows were added, dropped or moved (ov-1824)', () => {
+    const heightsOf = (extent: Extent): number[] => Array.from({ length: extent.length }, (_, i) => extent.heightOf(i))
+    const cases: [was: string[], next: string[]][] = [
+      [['a', 'b', 'c'], ['x', 'y', 'a', 'b', 'c']], // history
+      [['a', 'b', 'c'], ['a', 'b', 'c', 'd']], // a new row
+      [['a', 'b', 'c', 'd'], ['a', 'd']], // two gone from the middle
+      [['l', 'b', 'c'], ['x', 'l', 'y', 'b', 'c']], // a landing placed again among older rows
+      [['a', 'b', 'c', 'd'], ['c', 'x', 'a', 'd']], // moved
+      [['a', 'b'], ['x', 'y', 'z']], // another thread
+      [['a', 'b'], []],
+    ]
+    for (const [was, next] of cases) {
+      const extent = new Extent(null, 40)
+      extent.remap([], was)
+      was.forEach((_, i) => extent.measure(i, 100 + i))
+      extent.remap(was, next)
+      expect(heightsOf(extent)).toEqual(next.map(key => (was.includes(key) ? 100 + was.indexOf(key) : 40)))
+      expect(extent.total).toBe(heightsOf(extent).reduce((a, b) => a + b, 0))
+    }
+  })
+
   it('reveal scrolls only as far as it must', () => {
     const extent = new Extent(36)
     extent.resize(100)
