@@ -1,0 +1,56 @@
+diff --git a/.github/workflows/test-proof.yml b/.github/workflows/test-proof.yml
+index 546a7f6a1..49f337b09 100644
+--- a/.github/workflows/test-proof.yml
++++ b/.github/workflows/test-proof.yml
+@@ -129,6 +129,16 @@ jobs:
+           workspaces: src -> target
+           shared-key: test-proof-mutants
+           save-if: ${{ matrix.side == 'head' && matrix.shard == 1 }}
++      # ov-1801: the client's real-daemon tests spawn farcoolerd, which
++      # `--package farcooler-client` never builds. target/farcoolerd is above
++      # both the plain and the llvm-cov test binaries.
++      - name: Build the daemon the tests spawn
++        run: |
++          cd src
++          cargo build -p farcooler-daemon -p farcooler-cli --bin farcoolerd --bin farcooler-lfs-filter --bin farcooler
++          cp target/debug/farcoolerd target/debug/farcooler-lfs-filter target/debug/farcooler target/
++          ln -sf farcooler target/farcooler-local
++          echo "$PWD/target" >> "$GITHUB_PATH"
+       # The version docs/research/low-confidence-deletions.md used; both
+       # sides of one run always use the same one.
+       - uses: taiki-e/install-action@v2.87.28
+@@ -177,6 +187,16 @@ jobs:
+           workspaces: src -> target
+           shared-key: test-proof-coverage
+           save-if: ${{ matrix.side == 'head' }}
++      # ov-1801: the client's real-daemon tests spawn farcoolerd, which
++      # `--package farcooler-client` never builds. target/farcoolerd is above
++      # both the plain and the llvm-cov test binaries.
++      - name: Build the daemon the tests spawn
++        run: |
++          cd src
++          cargo build -p farcooler-daemon -p farcooler-cli --bin farcoolerd --bin farcooler-lfs-filter --bin farcooler
++          cp target/debug/farcoolerd target/debug/farcooler-lfs-filter target/debug/farcooler target/
++          ln -sf farcooler target/farcooler-local
++          echo "$PWD/target" >> "$GITHUB_PATH"
+       - uses: taiki-e/install-action@v2.87.28
+         with:
+           tool: cargo-llvm-cov@0.9.1
+@@ -217,6 +237,17 @@ jobs:
+           workspaces: src -> target
+           shared-key: test-proof-mutants
+           save-if: false
++      # ov-1801: the client's real-daemon tests spawn farcoolerd, which
++      # `--package farcooler-client` never builds. target/farcoolerd is above
++      # both the plain and the llvm-cov test binaries.
++      - name: Build the daemon the tests spawn
++        run: |
++          cd src
++          git checkout -qf "$(jq -r .head "$RUNNER_TEMP/request/request.json")"
++          cargo build -p farcooler-daemon -p farcooler-cli --bin farcoolerd --bin farcooler-lfs-filter --bin farcooler
++          cp target/debug/farcoolerd target/debug/farcooler-lfs-filter target/debug/farcooler target/
++          ln -sf farcooler target/farcooler-local
++          echo "$PWD/target" >> "$GITHUB_PATH"
+       - name: Revert each fix on head and run its tests
+         run: python3 tool/scripts/test-proof.py replay --request "$RUNNER_TEMP/request/request.json" --src src --out "$RUNNER_TEMP/out"
+       - uses: actions/upload-artifact@v4

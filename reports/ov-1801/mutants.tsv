@@ -1,0 +1,211 @@
+base location	head location	mutant	base	head
+crates/client/src/session.rs:126:9	session.rs:126:9	replace SessionError::word -> &'static str with ""	caught	caught
+crates/client/src/session.rs:126:9	session.rs:126:9	replace SessionError::word -> &'static str with "xyzzy"	caught	caught
+crates/client/src/session.rs:149:9	session.rs:149:9	replace SessionError::is_disconnect -> bool with false	caught	caught
+crates/client/src/session.rs:149:9	session.rs:149:9	replace SessionError::is_disconnect -> bool with true	caught	caught
+crates/client/src/session.rs:165:9	session.rs:165:9	replace <impl From<ClientError> for SessionError>::from -> Self with Default::default()	unviable	unviable
+crates/client/src/session.rs:339:9	session.rs:339:9	replace FleetEvent::of -> Option<Self> with None	timeout	timeout
+crates/client/src/session.rs:339:9	session.rs:339:9	replace FleetEvent::of -> Option<Self> with Some(Default::default())	unviable	unviable
+crates/client/src/session.rs:431:5	session.rs:431:5	replace daemon_binary -> &'static str with ""	missed	missed
+crates/client/src/session.rs:431:5	session.rs:431:5	replace daemon_binary -> &'static str with "xyzzy"	missed	missed
+crates/client/src/session.rs:437:9	session.rs:437:9	replace Session::link_ended -> bool with false	timeout	timeout
+crates/client/src/session.rs:437:9	session.rs:437:9	replace Session::link_ended -> bool with true	caught	caught
+crates/client/src/session.rs:441:9	session.rs:441:9	replace Session::daemon_version -> &str with ""	caught	caught
+crates/client/src/session.rs:441:9	session.rs:441:9	replace Session::daemon_version -> &str with "xyzzy"	caught	caught
+crates/client/src/session.rs:453:9	session.rs:453:9	replace Session::capabilities -> &[String] with Vec::leak(Vec::new())	caught	caught
+crates/client/src/session.rs:453:9	session.rs:453:9	replace Session::capabilities -> &[String] with Vec::leak(vec!["xyzzy".into()])	caught	caught
+crates/client/src/session.rs:453:9	session.rs:453:9	replace Session::capabilities -> &[String] with Vec::leak(vec![String::new()])	caught	caught
+crates/client/src/session.rs:483:9	session.rs:483:9	replace Session::granted_scope -> &'static str with ""	caught	caught
+crates/client/src/session.rs:483:9	session.rs:483:9	replace Session::granted_scope -> &'static str with "xyzzy"	caught	caught
+crates/client/src/session.rs:494:9	session.rs:494:9	replace Session::can -> bool with false	caught	caught
+crates/client/src/session.rs:494:9	session.rs:494:9	replace Session::can -> bool with true	caught	caught
+crates/client/src/session.rs:504:9	session.rs:504:9	replace Session::fleet -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:516:30	session.rs:516:30	replace != with == in Session::fleet	missed	missed
+crates/client/src/session.rs:587:9	session.rs:587:9	replace Session::workspaces -> Result<Vec<farcooler_protocol::v1::Workspace>, SessionError> with Ok(vec![Default::default()])	caught	caught
+crates/client/src/session.rs:587:9	session.rs:587:9	replace Session::workspaces -> Result<Vec<farcooler_protocol::v1::Workspace>, SessionError> with Ok(vec![])	caught	caught
+crates/client/src/session.rs:595:9	session.rs:595:9	replace Session::host -> Result<farcooler_protocol::v1::Host, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:602:9	session.rs:602:9	replace Session::worktrees -> Result<Vec<Worktree>, SessionError> with Ok(vec![Default::default()])	caught	caught
+crates/client/src/session.rs:602:9	session.rs:602:9	replace Session::worktrees -> Result<Vec<Worktree>, SessionError> with Ok(vec![])	caught	caught
+crates/client/src/session.rs:609:9	session.rs:609:9	replace Session::terminals -> Result<Vec<Terminal>, SessionError> with Ok(vec![Default::default()])	missed	missed
+crates/client/src/session.rs:609:9	session.rs:609:9	replace Session::terminals -> Result<Vec<Terminal>, SessionError> with Ok(vec![])	missed	missed
+crates/client/src/session.rs:621:9	session.rs:621:9	replace Session::terminal_list -> Result<farcooler_protocol::v1::TerminalList, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:628:9	session.rs:628:9	replace Session::repositories -> Result<Vec<Repository>, SessionError> with Ok(vec![Default::default()])	caught	caught
+crates/client/src/session.rs:628:9	session.rs:628:9	replace Session::repositories -> Result<Vec<Repository>, SessionError> with Ok(vec![])	caught	caught
+crates/client/src/session.rs:635:9	session.rs:635:9	replace Session::roots -> Result<Vec<RepositoryRoot>, SessionError> with Ok(vec![Default::default()])	caught	caught
+crates/client/src/session.rs:635:9	session.rs:635:9	replace Session::roots -> Result<Vec<RepositoryRoot>, SessionError> with Ok(vec![])	caught	caught
+crates/client/src/session.rs:647:9	session.rs:647:9	replace Session::themes -> Result<Vec<farcooler_protocol::v1::Theme>, SessionError> with Ok(vec![Default::default()])	missed	missed
+crates/client/src/session.rs:647:9	session.rs:647:9	replace Session::themes -> Result<Vec<farcooler_protocol::v1::Theme>, SessionError> with Ok(vec![])	missed	missed
+crates/client/src/session.rs:673:9	session.rs:673:9	replace Session::create_worktree -> Result<Worktree, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:694:9	session.rs:694:9	replace Session::create_worktree_in -> Result<Worktree, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:705:41	session.rs:705:41	replace && with || in Session::create_worktree_in	missed	missed
+crates/client/src/session.rs:739:9	session.rs:739:9	replace Session::create_terminal -> Result<Terminal, SessionError> with Ok(Default::default())	caught	timeout
+crates/client/src/session.rs:754:9	session.rs:754:9	replace Session::hide_worktree -> Result<(), SessionError> with Ok(())	caught	caught
+crates/client/src/session.rs:759:9	session.rs:759:9	replace Session::hydrate_lfs -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:763:9	session.rs:763:9	replace Session::unhide_worktree -> Result<(), SessionError> with Ok(())	timeout	caught
+crates/client/src/session.rs:768:9	session.rs:768:9	replace Session::reorder_worktrees -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:778:9	session.rs:778:9	replace Session::remove_worktree -> Result<crate::actions::RemoveWorktreeOutcome, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:785:9	session.rs:785:9	replace Session::add_repository_root -> Result<RepositoryRoot, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:792:9	session.rs:792:9	replace Session::register_repository -> Result<Repository, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:805:9	session.rs:805:9	replace Session::set_branch_prefix -> Result<farcooler_protocol::v1::Host, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:820:9	session.rs:820:9	replace Session::upsert_theme -> Result<Vec<farcooler_protocol::v1::Theme>, SessionError> with Ok(vec![Default::default()])	missed	missed
+crates/client/src/session.rs:820:9	session.rs:820:9	replace Session::upsert_theme -> Result<Vec<farcooler_protocol::v1::Theme>, SessionError> with Ok(vec![])	missed	missed
+crates/client/src/session.rs:834:9	session.rs:834:9	replace Session::delete_theme -> Result<Vec<farcooler_protocol::v1::Theme>, SessionError> with Ok(vec![Default::default()])	missed	missed
+crates/client/src/session.rs:834:9	session.rs:834:9	replace Session::delete_theme -> Result<Vec<farcooler_protocol::v1::Theme>, SessionError> with Ok(vec![])	missed	missed
+crates/client/src/session.rs:844:9	session.rs:844:9	replace Session::stop_terminal -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:848:9	session.rs:848:9	replace Session::restart_terminal -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:852:9	session.rs:852:9	replace Session::dismiss_lost -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:858:9	session.rs:858:9	replace Session::remove_terminal -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:868:9	session.rs:868:9	replace Session::mark_seen -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:892:9	session.rs:892:9	replace Session::report_watching -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:920:9	session.rs:920:9	replace Session::screen -> Result<farcooler_protocol::v1::TerminalScreen, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:931:9	session.rs:931:9	replace Session::write -> Result<(), SessionError> with Ok(())	caught	caught
+crates/client/src/session.rs:937:9	session.rs:937:9	replace Session::start_write -> Result<Pending, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:963:9	session.rs:963:9	replace Session::paste_file -> Result<String, SessionError> with Ok("xyzzy".into())	missed	missed
+crates/client/src/session.rs:963:9	session.rs:963:9	replace Session::paste_file -> Result<String, SessionError> with Ok(String::new())	missed	missed
+crates/client/src/session.rs:964:18	session.rs:964:18	replace == with != in Session::paste_file	missed	missed
+crates/client/src/session.rs:967:18	session.rs:967:18	replace > with < in Session::paste_file	missed	missed
+crates/client/src/session.rs:967:18	session.rs:967:18	replace > with == in Session::paste_file	missed	missed
+crates/client/src/session.rs:967:18	session.rs:967:18	replace > with >= in Session::paste_file	missed	missed
+crates/client/src/session.rs:983:9	session.rs:983:9	replace Session::resize_terminal -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:989:9	session.rs:989:9	replace Session::start_resize -> Result<Pending, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:1015:9	session.rs:1015:9	replace Session::agent_subscribe -> Result<AgentEventBatch, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1035:9	session.rs:1035:9	replace Session::agent_answer -> Result<Terminal, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1059:9	session.rs:1059:9	replace Session::search_worktree_files -> Result<Vec<String>, SessionError> with Ok(vec!["xyzzy".into()])	missed	missed
+crates/client/src/session.rs:1059:9	session.rs:1059:9	replace Session::search_worktree_files -> Result<Vec<String>, SessionError> with Ok(vec![String::new()])	missed	missed
+crates/client/src/session.rs:1059:9	session.rs:1059:9	replace Session::search_worktree_files -> Result<Vec<String>, SessionError> with Ok(vec![])	missed	missed
+crates/client/src/session.rs:1078:9	session.rs:1078:9	replace Session::needs_you -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1092:9	session.rs:1092:9	replace Session::usage_report -> Result<farcooler_protocol::v1::UsageReport, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:1101:9	session.rs:1101:9	replace Session::task_usage -> Result<farcooler_protocol::v1::TaskUsage, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:1113:9	session.rs:1113:9	replace Session::branches -> Result<serde_json::Value, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:1136:9	session.rs:1136:9	replace Session::stack -> Result<serde_json::Value, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:1148:9	session.rs:1148:9	replace Session::pr_refresh -> Result<serde_json::Value, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:1176:9	session.rs:1176:9	replace Session::tasks -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1185:9	session.rs:1185:9	replace Session::task -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1189:9	session.rs:1189:9	replace Session::task_record -> Result<farcooler_protocol::v1::TaskDetail, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1209:9	session.rs:1209:9	replace Session::task_note -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1216:9	session.rs:1216:9	replace Session::task_note_record -> Result<farcooler_protocol::v1::TaskNote, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1232:9	session.rs:1232:9	replace Session::start_orchestrator -> Result<Terminal, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1251:9	session.rs:1251:9	replace Session::daemon_capabilities -> Result<serde_json::Value, SessionError> with Ok(Default::default())	missed	missed
+crates/client/src/session.rs:1268:9	session.rs:1268:9	replace Session::probe -> Result<(), SessionError> with Ok(())	caught	caught
+crates/client/src/session.rs:1276:9	session.rs:1276:9	replace Session::ping_within -> Result<(), SessionError> with Ok(())	missed	missed
+crates/client/src/session.rs:1276:12	session.rs:1276:12	delete ! in Session::ping_within	missed	missed
+crates/client/src/session.rs:1280:54	session.rs:1280:54	delete field deadline from struct farcooler_transport::CallOptions expression in Session::ping_within	missed	missed
+crates/client/src/session.rs:1287:9	session.rs:1287:9	replace Session::probe_within -> Result<(), SessionError> with Ok(())	caught	caught
+crates/client/src/session.rs:1288:54	session.rs:1288:54	delete field deadline from struct farcooler_transport::CallOptions expression in Session::probe_within	missed	missed
+crates/client/src/session.rs:1299:9	session.rs:1299:9	replace Session::say_ending with ()	missed	missed
+crates/client/src/session.rs:1311:9	session.rs:1311:9	replace Session::say_opening with ()	missed	missed
+crates/client/src/session.rs:1343:9	session.rs:1343:9	replace Session::enrolled_clients -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1373:9	session.rs:1373:9	replace Session::enroll_client -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1392:9	session.rs:1392:9	replace Session::enroll_client_for -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1412:9	session.rs:1412:9	replace Session::revoke_client -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1424:9	session.rs:1424:9	replace Session::revoke_client_with -> Result<serde_json::Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session.rs:1451:9	session.rs:1451:9	replace Session::remove_repository_root -> Result<crate::actions::RemoveRootOutcome, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:1460:9	session.rs:1460:9	replace Session::value -> Result<result::Value, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:1475:9	session.rs:1475:9	replace Session::value_requiring -> Result<result::Value, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:1487:9	session.rs:1487:9	replace Session::start -> Result<Pending, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:1491:19	session.rs:1491:19	replace == with != in Session::start	caught	caught
+crates/client/src/session.rs:1504:9	session.rs:1504:9	replace Session::start_request -> Result<Pending, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:1519:9	session.rs:1519:9	replace Pending::value -> Result<result::Value, SessionError> with Ok(Default::default())	unviable	unviable
+crates/client/src/session.rs:1533:5	session.rs:1533:5	replace advertises -> bool with false	caught	caught
+crates/client/src/session.rs:1533:5	session.rs:1533:5	replace advertises -> bool with true	caught	caught
+crates/client/src/session.rs:1534:27	session.rs:1534:27	replace == with != in advertises	caught	caught
+crates/client/src/session.rs:1535:13	session.rs:1535:13	replace || with && in advertises	missed	missed
+crates/client/src/session.rs:1535:27	session.rs:1535:27	replace == with != in advertises	caught	caught
+crates/client/src/session.rs:1537:33	session.rs:1537:33	replace == with != in advertises	caught	caught
+crates/client/src/session.rs:1558:5	session.rs:1558:5	replace task_list_request -> (farcooler_protocol::v1::TaskListRequest, Vec<String>) with (Default::default(), vec!["xyzzy".into()])	caught	caught
+crates/client/src/session.rs:1558:5	session.rs:1558:5	replace task_list_request -> (farcooler_protocol::v1::TaskListRequest, Vec<String>) with (Default::default(), vec![String::new()])	caught	caught
+crates/client/src/session.rs:1558:5	session.rs:1558:5	replace task_list_request -> (farcooler_protocol::v1::TaskListRequest, Vec<String>) with (Default::default(), vec![])	caught	caught
+crates/client/src/session.rs:1561:9	session.rs:1561:9	delete field repository_id from struct farcooler_protocol::v1::TaskListRequest expression in task_list_request	caught	caught
+crates/client/src/session.rs:1562:9	session.rs:1562:9	delete field status from struct farcooler_protocol::v1::TaskListRequest expression in task_list_request	missed	missed
+crates/client/src/session.rs:1563:9	session.rs:1563:9	delete field stale_after_millis from struct farcooler_protocol::v1::TaskListRequest expression in task_list_request	missed	missed
+crates/client/src/session.rs:1564:9	session.rs:1564:9	delete field workspace_id from struct farcooler_protocol::v1::TaskListRequest expression in task_list_request	caught	caught
+crates/client/src/session.rs:1565:9	session.rs:1565:9	delete field page_after from struct farcooler_protocol::v1::TaskListRequest expression in task_list_request	missed	missed
+crates/client/src/session.rs:1585:5	session.rs:1585:5	replace claim -> (Option<bytes::Bytes>, Vec<String>) with (None, vec!["xyzzy".into()])	caught	caught
+crates/client/src/session.rs:1585:5	session.rs:1585:5	replace claim -> (Option<bytes::Bytes>, Vec<String>) with (None, vec![String::new()])	caught	caught
+crates/client/src/session.rs:1585:5	session.rs:1585:5	replace claim -> (Option<bytes::Bytes>, Vec<String>) with (None, vec![])	caught	caught
+crates/client/src/session.rs:1585:5	session.rs:1585:5	replace claim -> (Option<bytes::Bytes>, Vec<String>) with (Some(Default::default()), vec!["xyzzy".into()])	caught	caught
+crates/client/src/session.rs:1585:5	session.rs:1585:5	replace claim -> (Option<bytes::Bytes>, Vec<String>) with (Some(Default::default()), vec![String::new()])	caught	caught
+crates/client/src/session.rs:1585:5	session.rs:1585:5	replace claim -> (Option<bytes::Bytes>, Vec<String>) with (Some(Default::default()), vec![])	caught	caught
+crates/client/src/session.rs:1594:29	session.rs:1594:29	replace && with || in claim	caught	caught
+crates/client/src/session.rs:1594:57	session.rs:1594:57	replace == with != in claim	caught	caught
+crates/client/src/session.rs:1608:5	session.rs:1608:5	replace task_note_append -> farcooler_protocol::v1::TaskNoteAppend with Default::default()	caught	caught
+crates/client/src/session.rs:1622:5	session.rs:1622:5	replace require -> Result<(), SessionError> with Ok(())	caught	caught
+crates/client/src/session.rs:1635:5	session.rs:1635:5	replace now_millis -> i64 with -1	caught	caught
+crates/client/src/session.rs:1635:5	session.rs:1635:5	replace now_millis -> i64 with 0	caught	caught
+crates/client/src/session.rs:1635:5	session.rs:1635:5	replace now_millis -> i64 with 1	caught	caught
+crates/client/src/session.rs:1645:5	session.rs:1645:5	replace now_millis -> i64 with -1	missed	missed
+crates/client/src/session.rs:1645:5	session.rs:1645:5	replace now_millis -> i64 with 0	missed	missed
+crates/client/src/session.rs:1645:5	session.rs:1645:5	replace now_millis -> i64 with 1	missed	missed
+crates/client/src/session.rs:1649:5	session.rs:1649:5	replace uuid_of -> Uuid with Default::default()	caught	caught
+crates/client/src/session.rs:1660:5	session.rs:1660:5	replace some_uuid -> Option<Uuid> with None	caught	caught
+crates/client/src/session.rs:1660:5	session.rs:1660:5	replace some_uuid -> Option<Uuid> with Some(Default::default())	caught	caught
+crates/client/src/session.rs:1660:61	session.rs:1660:61	delete ! in some_uuid	caught	caught
+crates/client/src/session.rs:1666:5	session.rs:1666:5	replace short -> String with "xyzzy".into()	caught	caught
+crates/client/src/session.rs:1666:5	session.rs:1666:5	replace short -> String with String::new()	caught	caught
+crates/client/src/session.rs:1667:15	session.rs:1667:15	replace - with + in short	caught	caught
+crates/client/src/session.rs:1667:15	session.rs:1667:15	replace - with / in short	caught	caught
+crates/client/src/session.rs:1676:5	session.rs:1676:5	replace activity_label -> &'static str with ""	timeout	caught
+crates/client/src/session.rs:1676:5	session.rs:1676:5	replace activity_label -> &'static str with "xyzzy"	timeout	caught
+crates/client/src/session.rs:1693:5	session.rs:1693:5	replace activity_since -> Option<i64> with None	missed	missed
+crates/client/src/session.rs:1693:5	session.rs:1693:5	replace activity_since -> Option<i64> with Some(-1)	missed	missed
+crates/client/src/session.rs:1693:5	session.rs:1693:5	replace activity_since -> Option<i64> with Some(0)	missed	missed
+crates/client/src/session.rs:1693:5	session.rs:1693:5	replace activity_since -> Option<i64> with Some(1)	missed	missed
+crates/client/src/session.rs:1693:56	session.rs:1693:56	replace * with + in activity_since	missed	missed
+crates/client/src/session.rs:1693:56	session.rs:1693:56	replace * with / in activity_since	missed	missed
+crates/client/src/session.rs:1693:63	session.rs:1693:63	replace + with * in activity_since	missed	caught
+crates/client/src/session.rs:1693:63	session.rs:1693:63	replace + with - in activity_since	missed	missed
+crates/client/src/session.rs:1693:83	session.rs:1693:83	replace / with % in activity_since	missed	missed
+crates/client/src/session.rs:1693:83	session.rs:1693:83	replace / with * in activity_since	missed	missed
+crates/client/src/session.rs:1702:5	session.rs:1702:5	replace turn_started_at -> Option<i64> with None	missed	missed
+crates/client/src/session.rs:1702:5	session.rs:1702:5	replace turn_started_at -> Option<i64> with Some(-1)	missed	missed
+crates/client/src/session.rs:1702:5	session.rs:1702:5	replace turn_started_at -> Option<i64> with Some(0)	missed	missed
+crates/client/src/session.rs:1702:5	session.rs:1702:5	replace turn_started_at -> Option<i64> with Some(1)	missed	missed
+crates/client/src/session.rs:1702:52	session.rs:1702:52	replace * with + in turn_started_at	missed	missed
+crates/client/src/session.rs:1702:52	session.rs:1702:52	replace * with / in turn_started_at	missed	missed
+crates/client/src/session.rs:1702:59	session.rs:1702:59	replace + with * in turn_started_at	missed	missed
+crates/client/src/session.rs:1702:59	session.rs:1702:59	replace + with - in turn_started_at	missed	missed
+crates/client/src/session.rs:1702:79	session.rs:1702:79	replace / with % in turn_started_at	missed	missed
+crates/client/src/session.rs:1702:79	session.rs:1702:79	replace / with * in turn_started_at	missed	missed
+crates/client/src/session.rs:1710:5	session.rs:1710:5	replace pane_mode_label -> &'static str with ""	caught	caught
+crates/client/src/session.rs:1710:5	session.rs:1710:5	replace pane_mode_label -> &'static str with "xyzzy"	caught	caught
+crates/client/src/session.rs:1711:9	session.rs:1711:9	delete match arm Ok(farcooler_protocol::v1::PaneMode::Changes) in pane_mode_label	missed	missed
+crates/client/src/session.rs:1712:9	session.rs:1712:9	delete match arm Ok(farcooler_protocol::v1::PaneMode::Web) in pane_mode_label	missed	missed
+crates/client/src/session.rs:1721:5	session.rs:1721:5	replace worktree_label -> &'static str with ""	caught	caught
+crates/client/src/session.rs:1721:5	session.rs:1721:5	replace worktree_label -> &'static str with "xyzzy"	caught	caught
+crates/client/src/session.rs:1734:5	session.rs:1734:5	replace enrolled_json -> serde_json::Value with Default::default()	caught	caught
+crates/client/src/session.rs:1746:5	session.rs:1746:5	replace enrolled_client_json -> serde_json::Value with Default::default()	caught	caught
+crates/client/src/session.rs:1789:5	session.rs:1789:5	replace scope_label -> &'static str with ""	caught	caught
+crates/client/src/session.rs:1789:5	session.rs:1789:5	replace scope_label -> &'static str with "xyzzy"	caught	caught
+crates/client/src/session.rs:1791:9	session.rs:1791:9	delete match arm Ok(Scope::Read) in scope_label	caught	caught
+crates/client/src/session.rs:1792:9	session.rs:1792:9	delete match arm Ok(Scope::Control) in scope_label	caught	caught
+crates/client/src/session.rs:1793:9	session.rs:1793:9	delete match arm Ok(Scope::HostAdmin) in scope_label	caught	caught
+crates/client/src/session.rs:1806:5	session.rs:1806:5	replace scope_from_word -> Option<farcooler_protocol::v1::Scope> with None	caught	caught
+crates/client/src/session.rs:1806:5	session.rs:1806:5	replace scope_from_word -> Option<farcooler_protocol::v1::Scope> with Some(Default::default())	caught	caught
+crates/client/src/session.rs:1808:9	session.rs:1808:9	delete match arm "read" in scope_from_word	caught	caught
+crates/client/src/session.rs:1809:9	session.rs:1809:9	delete match arm "control" in scope_from_word	caught	caught
+crates/client/src/session.rs:1810:9	session.rs:1810:9	delete match arm "host_admin" in scope_from_word	caught	caught
+crates/client/src/session.rs:1818:5	session.rs:1818:5	replace terminal_label -> &'static str with ""	missed	missed
+crates/client/src/session.rs:1818:5	session.rs:1818:5	replace terminal_label -> &'static str with "xyzzy"	missed	missed
+crates/client/src/session.rs:1854:5	session.rs:1854:5	replace with_workspaces -> serde_json::Value with Default::default()	caught	caught
+crates/client/src/session.rs:1866:58	session.rs:1866:58	replace == with != in with_workspaces	caught	caught
+crates/client/src/session.rs:1895:5	session.rs:1895:5	replace fleet_json -> serde_json::Value with Default::default()	caught	caught
+crates/client/src/session.rs:1923:5	session.rs:1923:5	replace fleet_trace -> Option<String> with None	caught	caught
+crates/client/src/session.rs:1923:5	session.rs:1923:5	replace fleet_trace -> Option<String> with Some("xyzzy".into())	caught	caught
+crates/client/src/session.rs:1923:5	session.rs:1923:5	replace fleet_trace -> Option<String> with Some(String::new())	caught	caught
+crates/client/src/session.rs:1923:6	session.rs:1923:6	delete ! in fleet_trace	caught	caught
+crates/client/src/session.rs:1929:5	session.rs:1929:5	replace fleet_trace_anchor -> Option<i64> with None	caught	caught
+crates/client/src/session.rs:1929:5	session.rs:1929:5	replace fleet_trace_anchor -> Option<i64> with Some(-1)	caught	caught
+crates/client/src/session.rs:1929:5	session.rs:1929:5	replace fleet_trace_anchor -> Option<i64> with Some(0)	caught	caught
+crates/client/src/session.rs:1929:5	session.rs:1929:5	replace fleet_trace_anchor -> Option<i64> with Some(1)	caught	caught
+crates/client/src/session.rs:1929:40	session.rs:1929:40	delete ! in fleet_trace_anchor	caught	caught
+crates/client/src/session/board_reads.rs:32:5	board_reads.rs:32:5	replace reads_json -> Value with Default::default()	caught	caught
+crates/client/src/session/board_reads.rs:44:9	board_reads.rs:44:9	replace MarkRead::into_wire -> pb::WorkspaceMarkRead with Default::default()	caught	caught
+crates/client/src/session/board_reads.rs:66:9	board_reads.rs:66:9	replace Session::mark_read -> Result<Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session/files.rs:24:9	files.rs:24:9	replace FilesPlace::ids -> (bytes::Bytes, String) with (Default::default(), "xyzzy".into())	caught	caught
+crates/client/src/session/files.rs:24:9	files.rs:24:9	replace FilesPlace::ids -> (bytes::Bytes, String) with (Default::default(), String::new())	caught	caught
+crates/client/src/session/files.rs:34:9	files.rs:34:9	replace FilesPlace::required -> Vec<String> with vec!["xyzzy".into()]	caught	caught
+crates/client/src/session/files.rs:34:9	files.rs:34:9	replace FilesPlace::required -> Vec<String> with vec![String::new()]	caught	caught
+crates/client/src/session/files.rs:34:9	files.rs:34:9	replace FilesPlace::required -> Vec<String> with vec![]	caught	caught
+crates/client/src/session/files.rs:43:9	files.rs:43:9	replace FilesPlace::check -> Result<(), SessionError> with Ok(())	caught	caught
+crates/client/src/session/files.rs:54:9	files.rs:54:9	replace Session::list_dir -> Result<Value, SessionError> with Ok(Default::default())	caught	caught
+crates/client/src/session/files.rs:66:9	files.rs:66:9	replace Session::read_file -> Result<Value, SessionError> with Ok(Default::default())	caught	caught
