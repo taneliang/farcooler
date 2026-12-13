@@ -392,6 +392,15 @@ async fn a_builder_paused_by_gate_and_hand_resumes_only_after_both_are_lifted_in
     wait_for(|| running(&child));
 }
 
+/// Until the running gate holds the builder. A stop can miss on its first look (another test's fork holding the latch,
+/// a slow process read), and the next sweep makes it. Time passes only while nothing holds it, so none is counted.
+async fn took_hold(clock: &TestClock, guard: &BuilderGuard) {
+    while !guard.held().1 {
+        clock.asleep(Duration::from_millis(500)).await;
+        if !guard.held().1 { clock.advance(Duration::from_millis(500)); }
+    }
+}
+
 /// A gate's hold is counted per builder, so its step's limit and quiet periods can leave it out (ov-1301); time it
 /// is also paused by hand is not counted twice, since a hand pause stops those clocks itself.
 #[tokio::test]
@@ -404,6 +413,7 @@ async fn a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause() {
     clock.advance(HOLD);
     assert_eq!(guard.held(), (Duration::ZERO, false), "no gate yet");
     let gate = y.gate();
+    took_hold(&clock, &guard).await;
     clock.advance(HOLD);
     assert_eq!(guard.held(), (HOLD, true), "a gate holds it");
     pause_by_hand(&guard, &child);
@@ -416,9 +426,11 @@ async fn a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause() {
     assert_eq!(guard.held_clock().held(), HOLD, "the clock's handle reads the same");
     // A later gate adds to it, and so does a gate that still holds it after a hand pause.
     let gate = y.gate();
+    took_hold(&clock, &guard).await;
     clock.advance(Duration::from_millis(100));
     pause_by_hand(&guard, &child);
     guard.manual(false);
+    took_hold(&clock, &guard).await;
     clock.advance(Duration::from_millis(20));
     assert_eq!(guard.held(), (Duration::from_millis(420), true));
     drop(gate);
@@ -450,6 +462,20 @@ async fn a_running_gate_stops_again_what_has_run_on_half_a_second_later() {
     assert!(stopped(&child), "the sweep stopped it: {:?}", states(&child));
     drop(gate);
     wait_for(|| running(&child));
+}
+
+/// Admission, with the clock moved along its retries. A stop that has not taken effect at the first look (a slow hold,
+/// a busy latch) is looked at again only when the clock moves.
+async fn admitted(y: &Yielding, clock: &TestClock) -> std::io::Result<GateGuard> {
+    let admission = y.admit_gate();
+    tokio::pin!(admission);
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut admission => return result,
+            _ = clock.asleep(Duration::from_millis(10)) => clock.advance(Duration::from_millis(10)),
+        }
+    }
 }
 
 /// No process is needed: a hold whose socket is there but never answers never settles.
@@ -520,7 +546,7 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
     let target = Target::Hold(socket.clone());
     let builder = y.builder(target.clone());
     assert!(manual_pause_latch(Some(&builder), &socket).is_err(), "a hand pause would strand the heavy lock");
-    let gate = y.admit_gate().await.unwrap();
+    let gate = admitted(&y, &clock).await.unwrap();
     assert!(matches!(crate::proc_table::process_state(group), crate::proc_table::ProcessState::Stopped),
         "a gate pauses a builder that holds a heavy ticket (ov-1732)");
     drop(gate);
@@ -535,7 +561,6 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
         _ = clock.asleep(Duration::from_millis(10)) => {}
     }
     drop(blocker);
-    // Each turn lets the admission look once more.
     let gate = loop {
         tokio::select! {
             biased;

@@ -34,6 +34,9 @@ assert_eq!(guard.held(), (Duration::from_millis(300), true)); // exactly
 - For a future that sleeps inside, pin it and poll it with
   `select! { biased; r = &mut it => …, _ = clock.asleep(d) => … }`. See
   `a_gate_gives_up_on_a_stop_that_has_not_settled_after_two_seconds`.
+- A retry loop that sleeps on the clock never retries unless the clock moves. If
+  the work behind it can fail on a busy machine, advance while you wait, as
+  `admitted` does. A plain `.await` on it can hang forever.
 - For a spawned loop, call `asleep` before and after `advance`, as `sweep` in
   the yielding tests does.
 - To wait for a real process, file or socket, poll for the condition with a
