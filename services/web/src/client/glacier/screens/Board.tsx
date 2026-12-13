@@ -71,7 +71,6 @@ export function Board(props: BoardProps): ReactNode {
   const list = `board:${tab}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const topicKey = paged ? `board:${workspace}:${tab}` : `board:${workspace}`
-  const live = useSelector(state => state.topics[topicKey]?.status === 'live')
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = useCallback(
     (i: number, isActive: boolean) => <BoardRow line={lines[i]} active={isActive} counts={counts} age={props.age} onOpen={props.onOpen} />,
@@ -106,8 +105,6 @@ export function Board(props: BoardProps): ReactNode {
       nextPage={next}
     />
   )
-  // Empty only once there is no more to read.
-  const note = lines.length ? null : live && !next ? <EmptyState title={words.empty[tab] ?? ''} /> : <Skeleton rows={8} label={words.loading} />
   return (
     <section className="g-screen g-board" data-phone={props.phone || undefined} aria-labelledby="g-board-title">
       <header className="g-head g-board-head" data-drag>
@@ -116,9 +113,22 @@ export function Board(props: BoardProps): ReactNode {
           <Tabs label={words.tabs} items={tabs.map(each => ({ id: each.id, label: each.title }))} value={tab} onChange={props.onTab} />
         )}
       </header>
-      <div className="g-body" aria-busy={!live}>{note}{listbox}</div>
+      <BoardBody topicKey={topicKey} empty={!lines.length} more={next !== null} emptyTitle={words.empty[tab] ?? ''} loading={words.loading}>
+        {listbox}
+      </BoardBody>
     </section>
   )
+}
+
+/// The list's box, busy until the tab's topic is live, with the loading rows
+/// or the empty note over the list while it has no rows. A component of its
+/// own, so that the topic going live draws this box and not the list: the list
+/// is the same element as before, and React leaves it be (ov-1834).
+function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emptyTitle: string; loading: string; children: ReactNode }): ReactNode {
+  const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
+  // Empty only once there is no more to read.
+  const note = !props.empty ? null : live && !props.more ? <EmptyState title={props.emptyTitle} /> : <Skeleton rows={8} label={props.loading} />
+  return <div className="g-body" aria-busy={!live}>{note}{props.children}</div>
 }
 
 /// One line: a group's head, or a ticket that renders when it changes and

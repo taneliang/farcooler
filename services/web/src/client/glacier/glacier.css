@@ -37,6 +37,11 @@
    then one list inset from the panel's edge. A group's head is a list line of
    its own, its space above inside the line, since every line is one height. */
 .g-board-head { gap: var(--sp-4); padding-inline: var(--page-pad); border-bottom: 0; }
+/* As tall before its tabs arrive as after: the tabs come with the rows, and a
+   head that grew then would shrink the list as it drew them, and draw it again
+   (ov-1834). The app's head has its own height (shell.css); this holds where it
+   doesn't. */
+.g-board-head { min-height: var(--control-h); }
 .g-board-head h1 { flex: none; letter-spacing: var(--head-tracking); }
 .g-board .g-body { position: relative; display: flex; flex-direction: column; }
 .g-board .g-body > * { flex: 1; min-height: 0; }
