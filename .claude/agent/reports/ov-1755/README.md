@@ -320,3 +320,30 @@ Sent back because the workflow changed, with nothing to fix. The branch already 
 | idle-check.mjs | within budget |
 
 Also: `npx vitest run` (593/593), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, `cargo test -p farcooler-client --lib` (480 passed), `cargo test --manifest-path crates/web/Cargo.toml` (102 passed) and `cargo clippy -p farcooler-client --all-targets -D warnings`. The screenshots were drawn again and didn't change.
+
+## Rebased onto 6224f0b8d (Dec 12)
+
+Sent back to rebase onto the landing base 6224f0b8d, which brought ov-1756 and ov-1784 (the Board as Glacier's own grouped list, the root's minute clock) and ov-1824 (VirtualList draws once per change). Conflicts were in app.ts, glacier-host.tsx, glacier/app.tsx, glacier.css, Thread.tsx, select/thread.ts, ARCHITECTURE.md, VirtualList.tsx, csp-check.mjs and the frame, harness-shell and glacier-link tests. Each kept both sides: the frame's page slot draws the Board through the old page's `screen` prop and Needs you in front of it; the harness runners answer `boardSummary` as well as `answer` and `answerDecision`; VirtualList keeps `keysOf` (rows changed with the count the same) on ov-1824's drawing, whose `placed` flag it no longer needs; csp-check waits with `atWork(..., { state: 'attached' })` where Needs you holds the old page unshown. Needs you keeps the host's clock on the page's 5 s tick rather than moving to the root's minute clock, so "now" still turns to "1m" within seconds; moving it is left for later.
+
+The wasm (`crates/web/build.sh --channel canary`, wasm-bindgen 0.2.129) and `dist/` (`build.sh --channel canary`) were built at 41518b38d, and each check ran once, in the foreground, on that build, at a load average of about 4 on 12 cores:
+
+| Check | Result |
+|---|---|
+| board-check.mjs, work-check.mjs (work_view_bin) | pass |
+| chat-check.mjs, chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass |
+| csp-check.mjs --join (join-walk.mjs) | pass |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass |
+| local-workday.mjs (late-read-walk.mjs, terminals-walk.mjs) | pass |
+| engine-check.mjs (fixture from `ov1486_a_board`) | pass |
+| passkey-keep-check.mjs, pins-check.mjs | pass |
+| plan-render-check.mjs, real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs, with its Rust fixture session | pass |
+| rtc-walk.mjs (chromium, webkit, firefox) | pass |
+| shell-check.mjs, split-check.mjs, ticket-check.mjs | pass |
+| sleep-check.mjs --engines chromium --split | pass; its new-network cases need --turnsrv and are skipped, as in CI |
+| needs-check.mjs, pane-check.mjs, frame-check.mjs, board-glacier-check.mjs, gallery-check.mjs, connect-capture.mjs | pass |
+| budget-check.mjs (ov-1754's gate) | within budget over 5 runs |
+| idle-check.mjs | within budget |
+
+Also: `npm test` (token lint, vitest 631/631, test:needs 53/53), both `tsc --noEmit` configs, glacier-lint, shared-core-lint, copy-lint, test-leak-check --lint, web-client-tree-check, web-gate-inputs, size-gate, `cargo clippy -p farcooler-client --all-targets -D warnings`, and the farcooler-client glacier and work_view lib tests. `cargo clippy` on crates/web fails on `tests/support/mod.rs` (a deprecated `fetch_update` and two complex types), which this branch doesn't touch and CI doesn't lint. The screenshots were drawn again and didn't change.
