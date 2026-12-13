@@ -1,0 +1,34 @@
+{
+  "label": "ov-1794",
+  "head": "40f886f28957d155c0ba788b6ec92fee1c84cf3e",
+  "base": "c8157e301749345ba338a595b1d9358ff5b9cd94",
+  "files": [
+    "crates/daemon/src/yielding.rs"
+  ],
+  "test_args": [
+    "--",
+    "yielding::"
+  ],
+  "shards": 8,
+  "replay": [],
+  "replay_patches": [
+    {
+      "name": "e4bba0659-ov-1214-stop-without-a-record.patch",
+      "file": ".test-proof/replay/1.patch",
+      "test_args": []
+    },
+    {
+      "name": "e7db93961-ov-1236-gate-end-continues-hand-paused.patch",
+      "file": ".test-proof/replay/2.patch",
+      "test_args": []
+    },
+    {
+      "name": "b4cf8a0c0-ov-1301-hand-pause-counted-as-hold.patch",
+      "file": ".test-proof/replay/3.patch",
+      "test_args": []
+    }
+  ],
+  "packages": [
+    "farcooler-daemon"
+  ]
+}
