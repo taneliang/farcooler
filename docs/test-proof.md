@@ -27,9 +27,17 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding
   of the same package, and only a build of all its targets makes it, from the
   same mutated source as the tests.
 - `--replay SHA` reverts that fix's non-test files on the head and runs the
-  tests, which must go red. `--replay 'SHA --lib gate_tests::'` gives a fix its
-  own arguments. A fix that no longer reverts cleanly is reported as such: take
-  its behaviour out by hand, as ov-1794 did.
+  tests, which must go red. `--replay 'SHA gate_tests::'` gives a fix its
+  own arguments.
+- `--replay-patch PATH` applies a patch you wrote on the head that takes a
+  fix's behaviour out, and runs the tests, which must go red. Use it for a fix
+  whose commit no longer reverts: once code is rewritten after a fix, its old
+  diff rarely applies (none of the 19 earlier commits to `yielding.rs` revert on
+  ov-1794's head). Write the removal with `git diff > fix.patch` in your
+  worktree, then reset. `'PATH args…'` gives it its own arguments. The patches
+  ride in the pushed commit; keep them in your report folder.
+  There is no partial-revert fallback: reverting only the hunks that still
+  apply is a different change, whose green proves nothing.
 - `--shards N` (default 8) splits each side's mutants over N runners. Raise it
   for a file with hundreds of mutants: a shard must finish within 340 minutes.
 - `--base` defaults to the merge base with `origin/main`, `--head` to `HEAD`.
@@ -56,7 +64,8 @@ branch, the files and the test arguments.
   holds a named file, and the lines lost: a covered line of base that is
   unchanged on the head (matched by diff) and not covered there. Files with no
   change are counted, not listed.
-- **Fix replay.** Each fix: reverted, then red, green, or why it couldn't run.
+- **Fix replay.** Each fix: reverted or patched out, then red, green, or why
+  it couldn't run. A fix that doesn't revert is not shown, so the verdict fails.
 - **Verdict.** Holds only if every part ran. A shard or package with no result
   makes the table say INCOMPLETE.
 

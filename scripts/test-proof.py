@@ -101,13 +101,14 @@ def canonical_test_args(args):
     return opts + (["--", *names] if names else [])
 
 
-def make_request(label, head, base, files, test_args, shards, replay):
+def make_request(label, head, base, files, test_args, shards, replay, replay_patches=()):
     if not files:
         raise SystemExit("name at least one source file (-f)")
     if not 1 <= shards <= 40:
         raise SystemExit("--shards must be 1 to 40")
     return {"label": label, "head": head, "base": base, "files": list(files),
-            "test_args": canonical_test_args(test_args), "shards": shards, "replay": list(replay)}
+            "test_args": canonical_test_args(test_args), "shards": shards, "replay": list(replay),
+            "replay_patches": list(replay_patches)}
 
 
 def package_of(repo, shas, path):
@@ -136,7 +137,7 @@ def plan(request, repo):
                                 for s in SIDES for k in range(1, n + 1)]},
         "coverage": {"include": [{"side": s, "sha": shas[s], "package": p}
                                  for s in SIDES for p in packages]},
-        "replay": bool(request["replay"]),
+        "replay": bool(request["replay"] or request.get("replay_patches")),
         "packages": packages,
     }
 
@@ -205,41 +206,68 @@ def is_test_path(path):
     return bool(TEST_PATH.search(path))
 
 
-def run_replay(request, src, out):
-    """Take each fix's non-test hunks out of head; its tests must go red."""
+def run_replay(request, src, out, tool=None):
+    """Take each fix out of head; its tests must go red.
+
+    A fix commit (`replay`) is reverted: its non-test files' diff, applied in
+    reverse. A removal patch (`replay_patches`, carried in the request commit
+    under .test-proof/replay/) is applied as it is: the builder wrote it on
+    head to take a fix's behaviour out where the old diff no longer reverts.
+    """
+    tool = Path(tool or Path(__file__).resolve().parent.parent)
     rows = []
     for entry in request["replay"]:
         commit, _, args = entry.partition(" ")
         test_args = canonical_test_args(shlex.split(args)) if args else request["test_args"]
-        git("checkout", "-qf", request["head"], cwd=src)
-        git("clean", "-qfd", cwd=src)
-        row = {"commit": commit, "test_args": test_args}
+        reset(request, src)
+        row = {"commit": commit, "kind": "revert", "test_args": test_args}
         changed = git("diff-tree", "--no-commit-id", "-r", "--name-only", f"{commit}^", commit, cwd=src).split("\n")
         fix = [p for p in changed if p and not is_test_path(p)]
         row["reverted"] = fix
         if not fix:
             row["result"] = "touches only tests: nothing to revert"
-            rows.append(row)
-            continue
-        diff = git("diff", f"{commit}^", commit, "--", *fix, cwd=src, text=False)
-        row["in_file_tests"] = bool(re.search(rb"^[-+ ].*#\[cfg\(test\)\]|^[-+].*#\[test\]", diff, re.M))
-        applied = subprocess.run(["git", "apply", "-R", "--3way"], cwd=src, input=diff, capture_output=True)
-        if applied.returncode or git("diff", "--name-only", "--diff-filter=U", cwd=src):
-            row["result"] = "does not revert cleanly on head: take it out by hand"
-            rows.append(row)
-            continue
-        built = subprocess.run(["cargo", "test", "--no-run", *test_args], cwd=src)
-        if built.returncode:
-            row["result"] = "head does not build without it: check by hand"
         else:
-            ran = subprocess.run(["cargo", "test", *test_args], cwd=src)
-            row["result"] = "red" if ran.returncode else "GREEN: no test catches it"
+            diff = git("diff", f"{commit}^", commit, "--", *fix, cwd=src, text=False)
+            row["in_file_tests"] = in_file_tests(diff)
+            row["result"] = apply_and_test(src, diff, ["-R", "--3way"], test_args) or (
+                "does not revert cleanly on head: write its removal on head and pass it with --replay-patch")
         rows.append(row)
         print(f"{commit}: {row['result']}", flush=True)
-    git("checkout", "-qf", request["head"], cwd=src)
+    for entry in request.get("replay_patches", []):
+        reset(request, src)
+        test_args = entry.get("test_args") or request["test_args"]
+        row = {"commit": entry["name"], "kind": "patch", "test_args": test_args}
+        diff = Path(tool, entry["file"]).read_bytes()
+        row["reverted"] = sorted(set(re.findall(rb"^\+\+\+ b/(\S+)", diff, re.M)), key=bytes)
+        row["reverted"] = [p.decode() for p in row["reverted"]]
+        row["in_file_tests"] = in_file_tests(diff)
+        row["result"] = apply_and_test(src, diff, ["--3way"], test_args) or "does not apply on head"
+        rows.append(row)
+        print(f"{entry['name']}: {row['result']}", flush=True)
+    reset(request, src)
     Path(out).mkdir(parents=True, exist_ok=True)
     Path(out, "replay.json").write_text(json.dumps(rows))
     return 0
+
+
+def reset(request, src):
+    git("checkout", "-qf", request["head"], cwd=src)
+    git("clean", "-qfd", cwd=src)
+
+
+def in_file_tests(diff):
+    return bool(re.search(rb"^[-+ ].*#\[cfg\(test\)\]|^[-+].*#\[test\]", diff, re.M))
+
+
+def apply_and_test(src, diff, apply_args, test_args):
+    """The result of cargo test with diff applied, or None when it doesn't apply cleanly."""
+    applied = subprocess.run(["git", "apply", *apply_args], cwd=src, input=diff, capture_output=True)
+    if applied.returncode or git("diff", "--name-only", "--diff-filter=U", cwd=src):
+        return None
+    if subprocess.run(["cargo", "test", "--no-run", *test_args], cwd=src).returncode:
+        return "head does not build without it: check by hand"
+    ran = subprocess.run(["cargo", "test", *test_args], cwd=src)
+    return "red" if ran.returncode else "GREEN: no test catches it"
 
 
 # --- the table -----------------------------------------------------------------
@@ -407,11 +435,13 @@ def render(request, rows, cov_rows, replay, missing, run_url=""):
         out += ["", f"Lost in `{c['file']}`:", ""]
         out += [f"- head line {l['head_line']} (base {l['base_line']}): `{l['text'][:100]}`" for l in c["lost"][:40]]
     if replay is not None:
-        out += ["", "## Fix replay", "", "Each fix's non-test files reverted on head, then `cargo test` run.", "",
-                "| Fix | Reverted | Result |", "|---|---|---|"]
+        out += ["", "## Fix replay", "", "Each fix taken out of head (its non-test files reverted, or a removal patch "
+                "written on head applied), then `cargo test` run. It must go red.", "",
+                "| Fix | Taken out by | Files | Result |", "|---|---|---|---|"]
         for x in replay:
-            note = " (the reverted diff touches in-file tests too)" if x.get("in_file_tests") else ""
-            out.append(f"| `{x['commit'][:9]}` | {len(x['reverted'])} files | {x['result']}{note} |")
+            note = " (the diff touches in-file tests too)" if x.get("in_file_tests") else ""
+            how, name = ("removal patch", x["commit"]) if x.get("kind") == "patch" else ("revert", x["commit"][:9])
+            out.append(f"| `{name}` | {how} | {len(x['reverted'])} | {x['result']}{note} |")
     held = (not missing and all(x["holds"] for x in rows) and not lost_files
             and all(x["result"] == "red" for x in replay or []))
     out += ["", "## Verdict", "",
@@ -480,7 +510,15 @@ def cmd_run(a):
         if show(top, head, f) is None and show(top, base, f) is None:
             raise SystemExit(f"{f}: on neither head {head[:9]} nor base {base[:9]}")
     label = re.sub(r"[^A-Za-z0-9._-]+", "-", a.label or git("rev-parse", "--abbrev-ref", "HEAD", cwd=top)).strip("-")
-    request = make_request(label, head, base, a.file, shlex.split(a.test_args), a.shards, a.replay)
+    patches = []
+    for k, entry in enumerate(a.replay_patch, 1):
+        path, _, args = entry.partition(" ")
+        if not Path(path).is_file():
+            raise SystemExit(f"--replay-patch {path}: no such file")
+        patches.append({"name": Path(path).name, "file": f".test-proof/replay/{k}.patch",
+                        "source": str(Path(path).resolve()),
+                        "test_args": canonical_test_args(shlex.split(args)) if args else []})
+    request = make_request(label, head, base, a.file, shlex.split(a.test_args), a.shards, a.replay, patches)
     request["packages"] = plan(request, top)["packages"]
     commit = request_commit(top, tool, request)
     branch = f"proof/{label}-{commit[:8]}"
@@ -512,8 +550,13 @@ def request_commit(top, tool, request):
     with tempfile.TemporaryDirectory(dir=os.environ.get("FARCOOLER_SCRATCH")) as tmp:
         env = {"GIT_INDEX_FILE": str(Path(tmp, "index"))}
         git("read-tree", tool, cwd=top, env=env)
-        blob = git("hash-object", "-w", "--stdin", cwd=top, input=json.dumps(request, indent=2) + "\n")
+        blob = git("hash-object", "-w", "--stdin", cwd=top, input=json.dumps(
+            {**request, "replay_patches": [{k: v for k, v in p.items() if k != "source"}
+                                           for p in request.get("replay_patches", [])]}, indent=2) + "\n")
         git("update-index", "--add", "--cacheinfo", f"100644,{blob},{REQUEST}", cwd=top, env=env)
+        for p in request.get("replay_patches", []):
+            pb = git("hash-object", "-w", p["source"], cwd=top)
+            git("update-index", "--add", "--cacheinfo", f"100644,{pb},{p['file']}", cwd=top, env=env)
         tree = git("write-tree", cwd=top, env=env)
     parents = []
     for p in (tool, request["head"], request["base"]):
@@ -567,6 +610,9 @@ def main(argv):
     r.add_argument("--shards", type=int, default=8, help="mutant shards per side (default 8)")
     r.add_argument("--replay", action="append", default=[],
                    help="a fix commit to revert on head; 'SHA args…' gives it its own cargo test arguments")
+    r.add_argument("--replay-patch", action="append", default=[],
+                   help="a patch, written on head, that takes a fix's behaviour out where its commit no longer "
+                        "reverts; 'PATH args…' gives it its own cargo test arguments")
     r.add_argument("--label", help="default: the branch name")
     r.add_argument("--out", help="where to save the table (default: a new folder in $FARCOOLER_SCRATCH)")
     r.add_argument("--poll", type=int, default=60)
@@ -765,6 +811,49 @@ def self_test():
                 self.assertEqual(git("rev-parse", f"{c}^@", cwd=tmp).split(), [tool])  # head is the tool's ancestor
                 self.assertEqual(json.loads(show(tmp, c, REQUEST))["head"], sha)
                 self.assertEqual(show(tmp, c, "w.yml"), "x\n")
+
+        def test_replay_reverts_a_fix_or_applies_a_removal_patch(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                src, bin_ = Path(tmp, "src"), Path(tmp, "bin")
+                src.mkdir(); bin_.mkdir()
+                # A stand-in cargo: the tests fail when the guard is gone.
+                Path(bin_, "cargo").write_text('#!/bin/sh\n[ "$2" = --no-run ] && exit 0\n'
+                                               'grep -q guard x.rs\n')
+                Path(bin_, "cargo").chmod(0o755)
+                for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+                    git(*c, cwd=src)
+                def commit(text, msg):
+                    Path(src, "x.rs").write_text(text)
+                    git("add", ".", cwd=src)
+                    git("commit", "-qm", msg, cwd=src)
+                    return git("rev-parse", "HEAD", cwd=src)
+                commit("a\nb\n", "start")
+                fix = commit("a\nguard\nb\n", "fix")
+                head = commit("a\nguard rewritten\nb2\n", "rewrite")  # the fix no longer reverts
+                Path(tmp, "rm.patch").write_text("--- a/x.rs\n+++ b/x.rs\n@@ -1,3 +1,2 @@\n a\n-guard rewritten\n b2\n")
+                Path(tmp, "tool", ".test-proof/replay").mkdir(parents=True)
+                Path(tmp, "tool", ".test-proof/replay/1.patch").write_text(Path(tmp, "rm.patch").read_text())
+                req = make_request("t", head, fix, ["x.rs"], [], 1, [fix[:9]],
+                                   [{"name": "rm.patch", "file": ".test-proof/replay/1.patch", "test_args": []}])
+                path = os.environ["PATH"]
+                os.environ["PATH"] = f"{bin_}:{path}"
+                try:
+                    run_replay(req, str(src), str(Path(tmp, "out")), tool=Path(tmp, "tool"))
+                finally:
+                    os.environ["PATH"] = path
+                rows = json.loads(Path(tmp, "out", "replay.json").read_text())
+                self.assertIn("--replay-patch", rows[0]["result"])
+                self.assertEqual((rows[1]["kind"], rows[1]["reverted"], rows[1]["result"]), ("patch", ["x.rs"], "red"))
+                self.assertEqual(git("rev-parse", "HEAD", cwd=src), head)
+                self.assertEqual(Path(src, "x.rs").read_text(), "a\nguard rewritten\nb2\n")
+                md, held = render(req, [], [], rows, [])
+                self.assertIn("| `rm.patch` | removal patch | 1 | red |", md)
+                self.assertFalse(held)  # the fix that didn't revert is not shown
+                # The request commit carries the patch, without the builder's local path.
+                req["replay_patches"][0]["source"] = str(Path(tmp, "rm.patch"))
+                c = request_commit(str(src), head, req)
+                self.assertEqual(show(str(src), c, ".test-proof/replay/1.patch"), Path(tmp, "rm.patch").read_text())
+                self.assertNotIn("source", json.loads(show(str(src), c, REQUEST))["replay_patches"][0])
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(T)
     return 0 if unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful() else 1
