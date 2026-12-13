@@ -25,7 +25,7 @@ import { EmptyState, Skeleton, StatusGlyph, Tabs } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity } from '../protocol/messages'
 import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '../select/board'
-import { useAge } from '../select/clock'
+import { Minutes, useAge } from '../select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
 
 /// A row's height in px (ov-1751: 36 on a desktop, 48 on a phone).
@@ -120,7 +120,7 @@ export function Board(props: BoardProps): ReactNode {
         )}
       </header>
       <BoardBody topicKey={topicKey} empty={!lines.length} more={next !== null} emptyTitle={words.empty[tab] ?? ''} loading={words.loading}>
-        {listbox}
+        <Minutes>{listbox}</Minutes>
       </BoardBody>
     </section>
   )
@@ -171,7 +171,8 @@ const BoardRow = memo(function BoardRow(props: {
   )
 })
 
-/// A row's age, which moves on with the time while its row does not change.
+/// A row's age, which moves on with the time while its row does not change
+/// (on the beat of the `Minutes` around the list).
 function Age(props: { since: number; age(ms: number): string }): ReactNode {
   return <span className="ui-row-age">{useAge(props.age, props.since)}</span>
 }
