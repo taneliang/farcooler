@@ -323,6 +323,14 @@ The suite for this runs on its own (`vitest.signal.config.ts`), because the
 test pool can't isolate storage under a SQLite Durable Object holding a
 WebSocket. `npm test` runs both.
 
+## Tests and time
+
+No test sleeps or checks a margin against the real clock. Wait for the event
+itself (the signaling suite's `line.dealtWith()`, `line.closed`), and stop the
+clock with `vi.useFakeTimers` to assert exact values. On Linux the suite keeps
+workerd's D1 files in `/dev/shm`: on disk, each commit waits for whatever else
+is writing, and tests timed out (ov-1806).
+
 ## Refused Web Pushes
 
 A push service that doesn't take a Web Push says why, and the relay keeps it
