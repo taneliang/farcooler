@@ -23,6 +23,7 @@ import { memo, useCallback, useMemo, type ReactNode } from 'react'
 
 import { EmptyState, Skeleton, StatusGlyph, Tabs } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
+import type { Entity } from '../protocol/messages'
 import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '../select/board'
 import { useAge } from '../select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
@@ -73,7 +74,12 @@ export function Board(props: BoardProps): ReactNode {
   const topicKey = paged ? `board:${workspace}:${tab}` : `board:${workspace}`
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = useCallback(
-    (i: number, isActive: boolean) => <BoardRow line={lines[i]} active={isActive} counts={counts} age={props.age} onOpen={props.onOpen} />,
+    (i: number, isActive: boolean) => {
+      const line = lines[i]
+      // A head's count, so that a count changing draws its head and no ticket.
+      const count = line.startsWith('head:') ? counts[line.slice('head:'.length)] ?? 0 : undefined
+      return <BoardRow line={line} active={isActive} count={count} age={props.age} onOpen={props.onOpen} />
+    },
     [lines, counts, props.age, props.onOpen],
   )
   // Where the tab's next page starts, once its first has arrived.
@@ -132,35 +138,32 @@ function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emp
 }
 
 /// One line: a group's head, or a ticket that renders when it changes and
-/// at no other time.
+/// at no other time. One component for both, with one selector: a row is
+/// drawn 34 times for a first paint, so each component and hook in it counts
+/// (ov-1834).
 const BoardRow = memo(function BoardRow(props: {
-  line: BoardLine; active: boolean; counts: Readonly<Record<string, number>>; age(ms: number): string; onOpen(ticket: string): void
+  line: BoardLine; active: boolean; count?: number; age(ms: number): string; onOpen(ticket: string): void
 }): ReactNode {
   const { line } = props
-  if (line.startsWith('head:')) {
-    const id = line.slice('head:'.length)
-    return <GroupHead id={id} count={props.counts[id] ?? 0} />
+  const head = line.startsWith('head:')
+  const id = line.slice(head ? 'head:'.length : 'ticket:'.length)
+  const entity = useSelector<Entity<'group'> | Entity<'ticket'> | undefined>(useCallback(head ? groupOf(id) : ticketOf(id), [head, id]))
+  if (head) {
+    const group = entity as Entity<'group'> | undefined
+    return (
+      <div className="g-group" data-group={id} role="presentation">
+        <span>{group?.title}</span>
+        <span className="g-group-count">{props.count ?? 0}</span>
+      </div>
+    )
   }
-  return <TicketRow id={line.slice('ticket:'.length)} active={props.active} age={props.age} onOpen={props.onOpen} />
-})
-
-const GroupHead = memo(function GroupHead(props: { id: string; count: number }): ReactNode {
-  const group = useSelector(useCallback(groupOf(props.id), [props.id]))
-  return (
-    <div className="g-group" data-group={props.id} role="presentation">
-      <span>{group?.title}</span>
-      <span className="g-group-count">{props.count}</span>
-    </div>
-  )
-})
-
-const TicketRow = memo(function TicketRow(props: { id: string; active: boolean; age(ms: number): string; onOpen(ticket: string): void }): ReactNode {
-  const ticket = useSelector(useCallback(ticketOf(props.id), [props.id]))
+  const ticket = entity as Entity<'ticket'> | undefined
   if (!ticket) return null
   return (
     <div className="ui-row g-ticket" data-ui="row" data-active={props.active || undefined} data-ticket={ticket.key}
       data-pending={ticket.pending} title={ticket.detail} onClick={() => props.onOpen(ticket.id)}>
-      {ticket.glyph ? <StatusGlyph status={ticket.glyph} label={ticket.detail} /> : <span />}
+      {/* The row's title is the glyph's tooltip already. */}
+      {ticket.glyph ? <StatusGlyph status={ticket.glyph} label={ticket.detail} tip={!ticket.detail} /> : <span />}
       <span className="ui-row-id">{ticket.key}</span>
       <span className="ui-row-title">{ticket.title}</span>
       <Age since={ticket.since} age={props.age} />

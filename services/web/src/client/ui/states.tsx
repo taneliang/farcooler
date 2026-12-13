@@ -29,14 +29,16 @@ export const STATUS_WORDS: Readonly<Record<Status, string>> = Object.freeze({
 /// The one place a row says its state, by shape first and color second: a
 /// ring, a ring filling like a clock, a ring with a centre, a tick, a cross.
 /// `progress` (0 to 1) is a building ring's fill. Nothing pulses.
-export function StatusGlyph({ status, progress, label }: { status: Status; progress?: number; label?: string }) {
+/// `tip={false}` when what holds the glyph shows the same words on hover:
+/// the glyph then names itself to assistive tech alone, with no `<title>`.
+export function StatusGlyph({ status, progress, label, tip = true }: { status: Status; progress?: number; label?: string; tip?: boolean }) {
   const words = label ?? STATUS_WORDS[status]
   // The shapes are the sprite's; the fill is an attribute, so there is no
   // inline style under the strict CSP.
   const filled = Math.round(Math.min(1, Math.max(0, progress ?? 0)) * 100)
   const shape = (name: string, part: string) => <use href={`#s-${name}`} className={`ui-status-${part}`} />
   return <svg className="ui-status" data-status={status} viewBox="0 0 16 16" role="img" aria-label={words}>
-    <title>{words}</title>
+    {tip && <title>{words}</title>}
     {status === 'done' || status === 'fail'
       ? <>{shape('disc', 'disc')}{shape(status, 'mark')}</>
       : <>
