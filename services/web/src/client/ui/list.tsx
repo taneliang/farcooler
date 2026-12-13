@@ -1,8 +1,7 @@
 /// The rows (ov-1741): list row, sidebar item and text tabs. A current row is
 /// a neutral fill that stays put when the pointer moves.
 
-import { Tabs as BaseTabs } from '@base-ui/react/tabs'
-import type { ComponentPropsWithRef, ReactNode } from 'react'
+import { useId, type ComponentPropsWithRef, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Icon, Spinner, StatusGlyph, type IconName, type Status } from './states'
 
@@ -60,18 +59,62 @@ export function SidebarItem({ icon, status, label, count, collapsed = false, tit
 export type TabItem = { id: string; label: string; count?: number; disabled?: boolean; loading?: boolean; panel?: ReactNode }
 
 /// Two to four views of one thing. Arrows move, Enter or Space chooses.
+///
+/// Made here, not from base-ui's Tabs (ov-1834): its composite list measures
+/// the tab strip in a layout effect to scroll the current tab into view, and
+/// that forced a layout of the whole page in the commit that first drew the
+/// Board's rows, which the frame then laid out again: 3 ms of the Board's
+/// first row. Two to four tabs never overflow, so nothing here reads layout.
+/// The DOM and the keys are base-ui's: a tablist of buttons, one tab stop on
+/// the current tab, arrows (looping) and Home / End move focus over enabled
+/// tabs, and a disabled tab is focusable but not chosen.
 export function Tabs({ label, items, value, onChange }: {
   label: string; items: TabItem[]; value: string; onChange: (id: string) => void
 }) {
-  return <BaseTabs.Root value={value} onValueChange={next => { if (typeof next === 'string') onChange(next) }}>
-    <BaseTabs.List className="ui-tabs" aria-label={label}>
-      {items.map(item => <BaseTabs.Tab key={item.id} value={item.id} disabled={item.disabled} className="ui-tab" data-ui="tab"
-        aria-busy={item.loading || undefined} data-loading={item.loading || undefined}>
-        {item.loading && <Spinner />}
-        {item.label}
-        {item.count !== undefined && <span className="ui-tab-count">{item.count}</span>}
-      </BaseTabs.Tab>)}
-    </BaseTabs.List>
-    {items.map(item => item.panel !== undefined && <BaseTabs.Panel key={item.id} value={item.id}>{item.panel}</BaseTabs.Panel>)}
-  </BaseTabs.Root>
+  const base = useId()
+  const tabId = (id: string) => `${base}tab-${id}`
+  const panelId = (id: string) => `${base}panel-${id}`
+  const hasPanels = items.some(item => item.panel !== undefined)
+  // The tab stop: the current tab, or the first enabled one when that is disabled.
+  const stop = items.find(item => item.id === value && !item.disabled)?.id ?? items.find(item => !item.disabled)?.id
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > [role="tab"]')]
+    const enabled = tabs.filter(tab => tab.getAttribute('aria-disabled') !== 'true')
+    if (!enabled.length) return
+    const at = enabled.indexOf(event.target as HTMLButtonElement)
+    const forward = direction(event.currentTarget) === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+    const back = forward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft'
+    let to: HTMLButtonElement | undefined
+    if (event.key === forward) to = enabled[(at + 1) % enabled.length]
+    else if (event.key === back) to = enabled[at <= 0 ? enabled.length - 1 : at - 1]
+    else if (event.key === 'Home') to = enabled[0]
+    else if (event.key === 'End') to = enabled.at(-1)
+    if (!to) return
+    event.preventDefault()
+    to.focus()
+  }
+  return <div data-orientation="horizontal">
+    <div role="tablist" aria-label={label} aria-orientation="horizontal" data-orientation="horizontal" className="ui-tabs" onKeyDown={onKeyDown}>
+      {items.map(item => {
+        const selected = item.id === value
+        return <button key={item.id} type="button" role="tab" id={tabId(item.id)} className="ui-tab" data-ui="tab" data-orientation="horizontal"
+          aria-selected={selected} data-active={selected ? '' : undefined} aria-controls={hasPanels && selected ? panelId(item.id) : undefined}
+          aria-disabled={!!item.disabled} data-disabled={item.disabled ? '' : undefined} tabIndex={item.id === stop ? 0 : -1}
+          aria-busy={item.loading || undefined} data-loading={item.loading || undefined}
+          onClick={() => { if (!selected && !item.disabled) onChange(item.id) }}>
+          {item.loading && <Spinner />}
+          {item.label}
+          {item.count !== undefined && <span className="ui-tab-count">{item.count}</span>}
+        </button>
+      })}
+    </div>
+    {items.map(item => item.id === value && item.panel !== undefined &&
+      <div key={item.id} role="tabpanel" id={panelId(item.id)} aria-labelledby={tabId(item.id)} tabIndex={0} data-orientation="horizontal">{item.panel}</div>)}
+  </div>
+}
+
+/// The text direction an element is laid out in, read from its attribute
+/// rather than its computed style (which would force a style recalculation).
+function direction(node: Element): 'ltr' | 'rtl' {
+  return node.closest('[dir]')?.getAttribute('dir') === 'rtl' ? 'rtl' : 'ltr'
 }

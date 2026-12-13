@@ -40,9 +40,12 @@
    its own, its space above inside the line, since every line is one height. */
 .g-board-head { gap: var(--sp-4); padding-inline: var(--page-pad); border-bottom: 0; }
 .g-board-head h1 { flex: none; letter-spacing: var(--head-tracking); }
-.g-board .g-body { display: flex; flex-direction: column; }
+.g-board .g-body { position: relative; display: flex; flex-direction: column; }
 .g-board .g-body > * { flex: 1; min-height: 0; }
-.g-board .g-body > .ui-empty, .g-board .g-body > .ui-skeleton { flex: none; margin: var(--sp-2) var(--list-inset); }
+/* The loading rows and the empty note lie over the list, so the list has its
+   whole height from the start: rows that arrive are drawn once, for the view
+   they fill, not for the space left under the loading rows (ov-1834). */
+.g-board .g-body > .ui-empty, .g-board .g-body > .ui-skeleton { position: absolute; z-index: 1; top: 0; left: 0; right: 0; margin: var(--sp-2) var(--list-inset); }
 .g-board .v-row { left: var(--list-inset); right: var(--list-inset); }
 .g-group { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--sp-2); height: 100%; padding: 0 var(--sp-4) var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
 .g-group-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
