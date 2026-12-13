@@ -1,4 +1,4 @@
-//! Builders pause while a landing gate runs, and resume after (ov-1214).
+//! Builders and native reviews pause while a landing gate runs, and resume after (ov-1214, ov-1829).
 //!
 //! A gate that shares ten cores with four builders and their compilers ran 40 minutes at load 40. Niceness can't
 //! be taken back without privilege, so a builder is paused with SIGSTOP and resumed with SIGCONT instead. The
@@ -6,7 +6,8 @@
 //! while it runs. A builder yields even while it holds or waits for the machine-wide heavy-job lock: whoever
 //! waits passes a stopped holder (`scripts/heavy_lock.py`, ov-1732, ov-1736). Only a ticket in an older temp-folder queue,
 //! which the gate may not see as stopped, keeps its builder running.
-//! The builder for the marked red-main fix keeps running.
+//! The marked red-main fix keeps running, in its build and in its review.
+//! A review compiles and tests as a build does, so it is recorded here as one: below, a builder is either.
 //! When the last gate ends every automatically paused builder is continued. A pause is written to disk, so
 //! a daemon that died mid-gate continues what it had stopped when it starts again.
 mod heavy_queue;
@@ -18,6 +19,9 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+
+/// What a build's or a review's run says while a gate holds it stopped.
+pub(crate) const PAUSED_FOR_LANDING: &str = "This step is paused for a landing check. It continues when the check ends.";
 
 /// What a builder's processes are found by.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

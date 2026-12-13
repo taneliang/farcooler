@@ -730,10 +730,10 @@ impl Exec {
         let stream = runtime.attach_to_fanout(&owner.pane).await
             .map_err(|_| Error::Refused("native output stream unavailable"))?;
         let mut output = tokio::spawn(crate::effect_runner::capture(stream, self.process_log(binding)));
-        // A native builder pauses while a landing gate runs; a review never does (ov-1214).
-        let _builder = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build))
-            .then(|| self.yielding.for_ticket(&binding.workspace, &binding.effect.item)
-                .register(crate::yielding::Target::Hold(self.native_hold_socket(binding))));
+        // A native agent, building or reviewing, pauses while a landing gate runs (ov-1214, ov-1829). One launched
+        // during a gate is stopped here, before its launch barrier is released.
+        let yielded = self.yielding.for_ticket(&binding.workspace, &binding.effect.item)
+            .register(crate::yielding::Target::Hold(self.native_hold_socket(binding)));
         // Every ticket this run owns can watch and message it (ov-1171). Declared after `host`, so
         // all tickets are unlisted before the server is reaped, on success, failure or cancellation.
         let _watchable = crate::watch_view::publish_effect(&binding.workspace, &binding.effect, tmux.clone(), pane.clone());
@@ -748,13 +748,13 @@ impl Exec {
             })
         });
         // Start timing as the barrier is released. Time paused by the runner is credited back.
-        let clock = super::native_control::ActiveClock::held_by(_builder.as_ref());
+        let clock = super::native_control::ActiveClock::held_by(Some(&yielded));
         tmux.send_keys(&window.pane_id, "\n").await.map_err(|_| Error::Refused("native launch delivery uncertain"))?;
         // A build stopped on a question, or never heard from, is told in Needs You (ov-1077).
         let heard_from = std::sync::atomic::AtomicBool::new(false);
         // One that prints nothing and uses no CPU for a long stretch is told as stalled there too (ov-1515).
         let pulse = crate::engine_stuck::Pulse::of(self.process_log(binding), self.native_hold_socket(binding));
-        let stuck = crate::engine_stuck::watch(startup, tmux, &window.pane_id, &heard_from, _builder.as_ref(), Some(pulse));
+        let stuck = crate::engine_stuck::watch(startup, tmux, &window.pane_id, &heard_from, Some(&yielded), Some(pulse));
         let (send, orders) = mpsc::channel(8);
         let review = !matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build));
         let _steerable = crate::engine_steering::publish(&binding.workspace, &binding.effect.item, id,
@@ -766,7 +766,7 @@ impl Exec {
         let mut frozen = None;
         let hold = self.native_hold_socket(binding);
         let controlled = super::native_control::controlled(turn, tmux, &window.pane_id, &hold, id,
-            &clock, Duration::from_millis(command.timeout_ms), orders, cancel, &mut frozen, _builder.as_ref(), &mut stop_reply);
+            &clock, Duration::from_millis(command.timeout_ms), orders, cancel, &mut frozen, Some(&yielded), &mut stop_reply);
         let _ = super::execution::ACTIVITY.try_with(|a| a.session.store(true, std::sync::atomic::Ordering::SeqCst));
         let turn = tokio::select! {
             never = stuck => match never {},
@@ -1079,3 +1079,7 @@ mod unread_tests;
 #[cfg(test)]
 #[path = "coding_native_idle_tests.rs"]
 mod idle_tests;
+
+#[cfg(test)]
+#[path = "coding_native_review_pause_tests.rs"]
+mod review_pause_tests;

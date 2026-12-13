@@ -196,23 +196,48 @@ fn listed(item: &str) -> Vec<Stuck> { list().into_iter().filter(|s| s.item == it
 #[tokio::test(start_paused = true)]
 async fn a_builder_silent_for_sixty_seconds_after_start_is_stalled_and_one_that_spoke_is_not() {
     let (silent, spoke) = (Startup::new("ws-clock", "silent", "claude"), Startup::new("ws-clock", "spoke", "claude"));
-    silent.observe(false, false, None, false, None);
-    spoke.observe(true, false, None, false, None);
+    silent.observe(false, None, None, false, None);
+    spoke.observe(true, None, None, false, None);
     tokio::time::advance(secs(59)).await;
-    silent.observe(false, false, None, false, None);
-    spoke.observe(true, false, None, false, None);
+    silent.observe(false, None, None, false, None);
+    spoke.observe(true, None, None, false, None);
     assert!(listed("silent").is_empty() && listed("spoke").is_empty(), "nothing is stalled before 60 seconds");
 
     tokio::time::advance(secs(1)).await;
-    silent.observe(false, false, None, false, None);
-    spoke.observe(true, false, None, false, None);
+    silent.observe(false, None, None, false, None);
+    spoke.observe(true, None, None, false, None);
     let stalled = listed("silent");
     assert_eq!(stalled.len(), 1, "the silent builder is stalled at 60 seconds");
     assert!(stalled[0].question.contains("has not reported its start within 60 seconds"), "{}", stalled[0].question);
     assert!(listed("spoke").is_empty(), "a builder that produced output is not stalled");
 
-    silent.observe(true, false, None, false, None);
+    silent.observe(true, None, None, false, None);
     assert!(listed("silent").is_empty(), "the alert clears once it speaks");
+}
+
+/// ov-1829: an agent a landing gate holds stopped is paused, not stalled, and has its whole start check after it.
+#[tokio::test(start_paused = true)]
+async fn the_start_check_and_the_stalled_notice_leave_out_time_a_gate_held_the_agent() {
+    let activity = std::sync::Arc::new(crate::workflow_runtime::execution::Activity::default());
+    crate::workflow_runtime::execution::ACTIVITY.scope(activity.clone(), async {
+        let yielding = crate::yielding::Yielding::default();
+        // No hold listens here, so stopping and continuing it signals nothing.
+        let review = yielding.builder(crate::yielding::Target::Hold("/nonexistent/start-check.hold.sock".into()));
+        let startup = Startup::new("ws-gate", "review", "claude");
+        let paused = || activity.paused.load(Ordering::SeqCst);
+        tokio::time::advance(secs(30)).await;
+        let gate = yielding.gate();
+        tokio::time::advance(secs(40 * 60)).await;
+        startup.observe(false, Some(&review), None, false, Some("claude has printed nothing"));
+        assert!(listed("review").is_empty() && paused(), "a paused agent is not stalled: {:?}", listed("review"));
+        drop(gate);
+        tokio::time::advance(secs(29)).await;
+        startup.observe(false, Some(&review), None, false, None);
+        assert!(listed("review").is_empty() && !paused(), "59 seconds of its own: {:?}", listed("review"));
+        tokio::time::advance(secs(1)).await;
+        startup.observe(false, Some(&review), None, false, None);
+        assert_eq!(listed("review").len(), 1, "60 seconds of its own");
+    }).await;
 }
 
 /// A build stopped at a first-run prompt is told by which one, from claude's real screen, not as a claude that "has
@@ -238,7 +263,7 @@ async fn a_build_at_a_first_run_prompt_names_it() {
     crate::workflow_runtime::execution::ACTIVITY.scope(activity.clone(), async {
         let startup = Startup::new("ws-first", "ov-t", "claude");
         tokio::time::advance(secs(61)).await;
-        startup.observe(false, false, Some(&trust), false, None);
+        startup.observe(false, None, Some(&trust), false, None);
         assert_eq!(activity.startup_stall.lock().unwrap().as_deref(), Some(trust.as_str()), "the execution text");
         assert_eq!(listed("ov-t")[0].question, trust, "Needs You");
     }).await;

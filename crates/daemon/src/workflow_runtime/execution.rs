@@ -15,6 +15,8 @@ pub(crate) struct Activity {
     pub(crate) startup_stall: Mutex<Option<String>>,
     /// What the live agent's screen asks, while it asks (ov-1580). Outranks a stall: it says why it is quiet.
     pub(crate) question: Mutex<Option<String>>,
+    /// Whether a landing gate holds the live agent stopped (ov-1829).
+    pub(crate) paused: AtomicBool,
     landing_logs: OnceLock<PathBuf>,
     pub(super) session: AtomicBool,
     pub(super) lost: AtomicBool,
@@ -239,6 +241,9 @@ impl Exec {
                 view.position = None;
                 view.holders.clear();
             }
+            if view.phase == Phase::Running && activity.is_some_and(|a| a.paused.load(Ordering::SeqCst)) {
+                view.text = crate::yielding::PAUSED_FOR_LANDING.into();
+            }
             if view.phase == Phase::Running && item.group_of.is_some()
                 && matches!(stored.map(|s| &s.effect.kind), Some(EffectKind::Execute(StageKind::Run)))
                 && let Some(activity) = activity
@@ -307,12 +312,12 @@ mod tests {
         ACTIVITY.scope(activity, async {
             let startup = crate::engine_stuck::Startup::new("w", ticket, "codex");
             tokio::time::advance(Duration::from_secs(59)).await;
-            startup.observe(false, false, None, false, None);
+            startup.observe(false, None, None, false, None);
             assert!(crate::engine_stuck::list().is_empty());
             assert_ne!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Stalled);
 
             tokio::time::advance(Duration::from_secs(1)).await;
-            startup.observe(false, false, None, false, None);
+            startup.observe(false, None, None, false, None);
             let items = crate::engine_stuck::list();
             assert_eq!(items.len(), 1);
             assert_eq!(items[0].item, ticket);
@@ -331,7 +336,7 @@ mod tests {
             assert!(guidance.contains("farcooler workflow hold w ov-1469"), "{guidance}");
             assert!(guidance.contains("farcooler workflow resume-ticket w ov-1469"), "{guidance}");
 
-            startup.observe(true, false, None, false, None);
+            startup.observe(true, None, None, false, None);
             assert_eq!(runtime.wire_command("w", "orchestrator", retry).unwrap(), answer, "a retried request keeps its receipt");
             assert!(crate::engine_stuck::list().is_empty());
             assert_eq!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Running);
@@ -357,7 +362,7 @@ mod tests {
         ACTIVITY.scope(activity, async {
             let startup = crate::engine_stuck::Startup::new("w", ticket, "claude");
             tokio::time::advance(Duration::from_secs(600)).await;
-            startup.observe(true, false, Some(&asked), true, Some(quiet));
+            startup.observe(true, None, Some(&asked), true, Some(quiet));
             let item = &runtime.execution_state("w").unwrap().unwrap().items[ticket];
             assert_eq!(item.phase, Phase::WaitingQuestion);
             let text = &item.execution.as_ref().unwrap().text;
@@ -365,11 +370,11 @@ mod tests {
             assert!(text.contains("farcooler workflow answer w ov-1558 <number>"), "{text}");
 
             // The same quiet with a permission prompt on the screen: the owner's, so a stall, never a question.
-            startup.observe(true, false, Some("Do you want to allow this?"), false, Some(quiet));
+            startup.observe(true, None, Some("Do you want to allow this?"), false, Some(quiet));
             assert_eq!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Stalled);
 
             // Answered, it runs again.
-            startup.observe(true, false, None, false, None);
+            startup.observe(true, None, None, false, None);
             assert_eq!(runtime.execution_state("w").unwrap().unwrap().items[ticket].phase, Phase::Running);
         }).await;
     }

@@ -6,7 +6,8 @@
 //! `LOOK` it reads the pane, and lists the build here when
 //!
 //! - the pane shows a question (`Registry::blocked_question`), with that question; or
-//! - no hook of the agent's session has been heard `START_WITHIN` after it opened, whatever the pane shows.
+//! - no hook of the agent's session has been heard `START_WITHIN` after it opened, whatever the pane shows. Time a
+//!   landing gate held the agent stopped is not counted.
 //!
 //! `needs_you::gather` reads `list`; a build leaves it when the question goes, its first hook arrives, or
 //! its run ends (`Listed`'s drop). Nothing here types into the pane: the person answers it by watching it
@@ -409,16 +410,19 @@ impl Startup {
     /// `quiet` is the report of a build that has gone quiet (`Quiet`), which counts as stalled whether or not it
     /// was ever heard from. `answerable` says the question is claude's question box, which `workflow answer`
     /// answers (ov-1580); a trust or permission prompt is a question too, but only the owner's to answer.
-    pub(crate) fn observe(&self, heard: bool, held: bool, question: Option<&str>, answerable: bool, quiet: Option<&str>) {
-        let stalled = !heard && self.opened.elapsed() >= START_WITHIN;
+    /// An agent a landing gate holds stopped is paused, not stalled, and that time is not its own (ov-1829).
+    pub(crate) fn observe(&self, heard: bool, yielded: Option<&crate::yielding::BuilderGuard>, question: Option<&str>,
+        answerable: bool, quiet: Option<&str>) {
+        let (held_for, held) = yielded.map_or((Duration::ZERO, false), crate::yielding::BuilderGuard::held);
+        let stalled = !heard && !held && self.opened.elapsed().saturating_sub(held_for) >= START_WITHIN;
+        let quiet = quiet.filter(|_| !held);
         let fallback = stalled.then(|| format!(
-            "{} has not reported its start within {} seconds. {}",
+            "{} has not reported its start within {} seconds. The agent may be blocked during launch or waiting for input.",
             self.command, START_WITHIN.as_secs(),
-            if held { "The builder is paused for a landing check." }
-            else { "The agent may be blocked during launch or waiting for input." },
         ));
         let reason = question.or(quiet).or(fallback.as_deref());
         if let Some(activity) = &self.activity {
+            activity.paused.store(held, Ordering::SeqCst);
             if let Ok(mut state) = activity.startup_stall.lock() {
                 *state = reason.filter(|_| stalled || quiet.is_some()).map(str::to_owned);
             }
@@ -437,6 +441,7 @@ impl Startup {
 impl Drop for Startup {
     fn drop(&mut self) {
         if let Some(activity) = &self.activity {
+            activity.paused.store(false, Ordering::SeqCst);
             if let Ok(mut state) = activity.startup_stall.lock() { *state = None; }
             if let Ok(mut state) = activity.question.lock() { *state = None; }
         }
@@ -515,7 +520,7 @@ fn asking(command: &str, screen: &str) -> Option<String> {
 /// spoken. Never returns.
 pub(crate) async fn watch(
     startup: Startup, tmux: &TmuxServer, pane: &str, heard: &AtomicBool,
-    builder: Option<&crate::yielding::BuilderGuard>, pulse: Option<Pulse>,
+    yielded: Option<&crate::yielding::BuilderGuard>, pulse: Option<Pulse>,
 ) -> std::convert::Infallible {
     let mut quiet = Quiet::default();
     let mut pulsed: Option<tokio::time::Instant> = None;
@@ -560,17 +565,19 @@ pub(crate) async fn watch(
                 }
             }
         }
-        let held = builder.is_some_and(|b| b.held().1);
+        let (held_for, held) = yielded.map_or((Duration::ZERO, false), crate::yielding::BuilderGuard::held);
+        // What was seen before the pause says nothing of the agent once it continues.
+        if held { stalled = None; }
         if let Some(pulse) = &pulse
             && pulsed.is_none_or(|at| at.elapsed() >= pulse.every) {
             pulsed = Some(tokio::time::Instant::now());
             let output = std::fs::metadata(&pulse.log).map_or(0, |m| m.len());
-            // A build held for a landing check is quiet because the engine stopped it.
+            // An agent held for a landing check is quiet because the engine stopped it.
             let cpu = if held { None } else { pulse.cpu().await };
-            stalled = quiet.look(startup.opened.elapsed(), output, cpu, pulse.after)
+            stalled = quiet.look(startup.opened.elapsed().saturating_sub(held_for), output, cpu, pulse.after)
                 .then(|| stalled_report(&startup.command, pulse.after, &last_screen));
         }
-        startup.observe(heard.load(Ordering::Relaxed), held, question.as_deref(), answerable, stalled.as_deref());
+        startup.observe(heard.load(Ordering::Relaxed), yielded, question.as_deref(), answerable, stalled.as_deref());
     }
 }
 

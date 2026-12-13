@@ -323,7 +323,7 @@ impl Exec {
         self.pin_context(&mut command, binding, &binding.effect.candidate.clone().unwrap_or_default(), &self.provider_path(binding))?;
         if managed_build && matches!(kind, StageKind::Build) {
             // Inherited by the agent's compilers and test runners, including native PTY launches. Niceness is the
-            // standing bias; while a landing gate runs the builder is also paused (see `yielding.rs`).
+            // standing bias; while a landing gate runs the agent is also paused (see `yielding.rs`).
             command.argv.splice(0..0, ["/usr/bin/nice".into(), "-n".into(), "10".into()]);
         }
         Ok(command)
