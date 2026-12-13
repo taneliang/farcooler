@@ -14,7 +14,8 @@ test queue by that name is part of the real lock wherever it is.
 
     scripts/heavy_lock.py --self-test
 
-Locking is off under CI (separate runners) and with --no-lock.
+Locking is off under CI (separate runners) and with --no-lock. scripts/heavy also leaves it alone inside a
+runner step (`runner_step`, ov-1845), where the runner's own limits gate heavy work; lane-gate.py still takes it.
 """
 import contextlib
 import errno
@@ -212,6 +213,19 @@ def lock_path():
 def lock_wanted(no_lock=False):
     """Locking is on unless --no-lock, or CI is set (separate runners there)."""
     return not (no_lock or os.environ.get("CI"))
+
+
+# What marks a command as part of a runner step (ov-1845): the runner pins FARCOOLER_WORKFLOW_RUN on every step's
+# command, and the native hold names itself in the environment of everything a held agent starts. Inside a step the
+# runner already caps the cargo jobs (build_jobs), waits on the load limit, limits steps to build_slots and pauses
+# steps for landing checks, so scripts/heavy waits on the load and leaves the machine lock to people's own terminals.
+STEP_MARKERS = ("FARCOOLER_WORKFLOW_RUN", "FARCOOLER_NATIVE_HOLD_SOCKETS")
+
+
+def runner_step(env=None):
+    """The marker that puts this process in a runner step, or None outside one."""
+    env = os.environ if env is None else env
+    return next((name for name in STEP_MARKERS if env.get(name)), None)
 
 
 def load1():
@@ -648,6 +662,8 @@ def self_test():
     # need fresh takers even when the suite itself runs inside that wrapper.
     with patch.dict(os.environ):
         os.environ.pop(HELD_ENV, None)
+        for name in STEP_MARKERS:  # the suite runs inside a runner step too; its takers are a person's unless a test says not
+            os.environ.pop(name, None)
         return _self_test()
 
 
@@ -681,6 +697,8 @@ def _self_test():
         env = {**os.environ, "TMPDIR": str(t), "HEAVY_POLL": "0.05", "HEAVY_LOAD_LIMIT": "100000"}
         env.pop("CI", None)
         env.pop("FARCOOLER_OPERATION_BINDING", None)
+        for name in STEP_MARKERS:
+            env.pop(name, None)
 
         # In-process: a second taker waits, names the first, and the note goes with the lock.
         said, order = [], []
@@ -988,6 +1006,68 @@ def _self_test():
             p1.wait()
             p2.wait()
             expect(f"{how} lets two wrappers overlap", marks.read_text().split()[:2], ["one-in", "two-in"])
+
+        # Inside a runner step the wrapper does not queue behind a held lock; outside one it does (ov-1845).
+        expect("no marker, no step", runner_step({}), None)
+        expect("the runner's run marks a step", runner_step({"FARCOOLER_WORKFLOW_RUN": "wf1:x"}), "FARCOOLER_WORKFLOW_RUN")
+        expect("a native hold marks a step", runner_step({"FARCOOLER_NATIVE_HOLD_SOCKETS": "/s"}), "FARCOOLER_NATIVE_HOLD_SOCKETS")
+        expect("an empty marker is no step", runner_step({"FARCOOLER_WORKFLOW_RUN": ""}), None)
+        held, go = threading.Event(), threading.Event()
+
+        def hold_lock():
+            with machine_lock("/wt/person", "a person's build", path=lock, poll=0.05):
+                held.set()
+                go.wait(20)
+
+        keeper = threading.Thread(target=hold_lock)
+        keeper.start()
+        try:
+            held.wait(5)
+            show = 'echo "jobs=${CARGO_BUILD_JOBS:-} held=${%s:-}"' % HELD_ENV
+            for marker in STEP_MARKERS:
+                try:
+                    done = subprocess.run([heavy, "--", "sh", "-c", show], env={**env2, marker: "step", "CARGO_BUILD_JOBS": "3"},
+                                          capture_output=True, text=True, timeout=5)
+                    got = (done.returncode, done.stdout.strip(), "held by" in done.stderr)
+                except subprocess.TimeoutExpired:
+                    got = "still queued after 5 s"
+                expect(f"a step marked by {marker} runs at once while another holds the lock, under the step's build jobs",
+                       got, (0, "jobs=3 held=1", False))
+            done = subprocess.run([heavy, "--", "sh", "-c", show], env={**{k: v for k, v in env2.items() if k != "CARGO_BUILD_JOBS"},
+                                  "FARCOOLER_WORKFLOW_RUN": "step"}, capture_output=True, text=True, timeout=5)
+            expect("a step whose workflow names no build_jobs runs under the machine default",
+                   done.stdout.strip(), f"jobs={machine_limits.build_jobs({})} held=1")
+            expect("a step's run left no ticket behind", [p.name for p in queue_dir(lock).glob("*.ticket")
+                                                          if not p.name.endswith(f"-{os.getpid()}.ticket")], [])
+            out = t / "unmarked.log"
+            marks.write_text("")
+            with out.open("w") as log:
+                person = subprocess.Popen([heavy, "--", "sh", "-c", f'echo person-ran >> "{marks}"'], env=env2, stdout=log, stderr=log)
+                try:
+                    deadline = time.monotonic() + 5
+                    while "held by" not in out.read_text() and person.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    expect("an unmarked run queues behind the held lock and says who holds it",
+                           (person.poll(), marks.read_text(), "/wt/person" in out.read_text()), (None, "", True))
+                    go.set()
+                    person.wait(timeout=10)
+                finally:
+                    if person.poll() is None:
+                        person.kill()
+                        person.wait()
+            expect("... and runs once the lock is let go", (person.returncode, marks.read_text()), (0, "person-ran\n"))
+            # A step still waits for the load: a limit of 0 never clears.
+            marks.write_text("")
+            p = subprocess.Popen([heavy, "--load-limit", "0", "--", "sh", "-c", f'echo step-ran >> "{marks}"'],
+                                 env={**env2, "FARCOOLER_WORKFLOW_RUN": "step"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            time.sleep(0.6)
+            still_waiting = p.poll() is None
+            p.terminate()
+            o = p.communicate()[0]
+            expect("a step's run still waits while the load is over the limit", (still_waiting, marks.read_text(), "load average" in o), (True, "", True))
+        finally:
+            go.set()
+            keeper.join(10)
 
         # The wrapper waits for load: a limit of 0 never clears, so the command must not have started.
         marks.write_text("")

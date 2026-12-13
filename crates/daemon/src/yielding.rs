@@ -6,6 +6,7 @@
 //! while it runs. A builder yields even while it holds or waits for the machine-wide heavy-job lock: whoever
 //! waits passes a stopped holder (`scripts/heavy_lock.py`, ov-1732, ov-1736). Only a ticket in an older temp-folder queue,
 //! which the gate may not see as stopped, keeps its builder running.
+//! A step's own scripts/heavy runs no longer take that lock (ov-1845): it is for people's terminals and lane-gate.py.
 //! The marked red-main fix keeps running, in its build and in its review.
 //! A review compiles and tests as a build does, so it is recorded here as one: below, a builder is either.
 //! When the last gate ends every automatically paused builder is continued. A pause is written to disk, so

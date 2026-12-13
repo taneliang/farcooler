@@ -120,7 +120,9 @@ runpy.run_path(sys.argv.pop(1), run_name='__main__')
         } else { Command::new("python3") };
         cmd.args(["-c", driver]).arg(&scripts).arg(if old { old_tmp.join("test-gate.lock") } else { lock.clone() })
             .arg(if old { "legacy" } else { "current" }).arg(scripts.join("heavy"));
+        // A person's wrapper, not a step's: inside a step scripts/heavy leaves the lock alone (ov-1845).
         cmd.env_remove("CI").env_remove("HEAVY_LOCK_HELD").env_remove("FARCOOLER_OPERATION_BINDING")
+            .env_remove("FARCOOLER_WORKFLOW_RUN").env_remove("FARCOOLER_NATIVE_HOLD_SOCKETS")
             .env("TMPDIR", if old && !delayed { &old_tmp } else { dir.path() }).env("HEAVY_LOAD_LIMIT", "100000").env("HEAVY_POLL", "0.02")
             .current_dir(dir.path()).process_group(0);
         cmd

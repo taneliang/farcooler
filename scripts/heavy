@@ -9,6 +9,9 @@ Waits for the 5-minute load average to fall under 20, takes the same flock
 scripts/lane-gate.py takes (scripts/heavy_lock.py), writes the holder note
 (worktree, PID, start time, command), runs the command, passes its exit status
 through, and releases. A wait prints who holds the lock. Off under CI.
+Inside a runner step (FARCOOLER_WORKFLOW_RUN or a native hold in the environment) the lock and the light slots
+are left out: the command waits for the load and runs under the step's CARGO_BUILD_JOBS (else the machine default), and the runner's
+build_slots and landing pauses do the rest (ov-1845). A person's own terminal queues as before.
 In a lane worktree a cargo command also builds without debug info and keeps target/ under 20 GB, which
 keeps the disk from filling (ov-837, scripts/heavy_lock.py); FARCOOLER_LEAN_BUILD=off opts out.
 Use it for builds and test suites: cargo and the web and relay test suites.
@@ -43,13 +46,25 @@ def main(argv):
             return 2
     if not hl.lock_wanted(args.no_lock) or os.environ.get(hl.HELD_ENV):
         return run(cmd)
+    say_load = lambda m, **k: print(m.replace("load average", "5-minute load average"), file=sys.stderr, **k)
+    if hl.runner_step():  # the runner gates this step already; a second, machine-wide queue only holds it up (ov-1845)
+        hl.wait_for_load(args.load_limit, load=hl.load5, say=say_load)
+        if not hl.runs_cargo(cmd):
+            extra = {}
+        elif args.light:
+            extra = hl.lean_cargo_env(top)
+        else:
+            extra = hl.prepare_lane_build(top, say=lambda m, **k: print(m, file=sys.stderr, **k))
+        # The step's build_jobs: the runner sets CARGO_BUILD_JOBS only when the workflow names it, and the lock no longer
+        # spaces the steps' builds out, so an unset one takes the machine default, as lane-gate.py does.
+        extra[hl.machine_limits.BUILD_JOBS_ENV] = str(hl.machine_limits.build_jobs())
+        return run(cmd, held=True, extra=extra)
     poll = float(os.environ.get("HEAVY_POLL", hl.LOCK_POLL))
     announce = float(os.environ.get("HEAVY_ANNOUNCE", 60))
     if args.light:  # no place in the gate queue; the load wait above and a light slot are the whole gate (ov-843)
         with hl.light_slot(shlex.join(cmd), slots=None, limit=args.load_limit, poll=poll, announce=announce, say=lambda m, **k: print(m, file=sys.stderr, **k)):
             return run(cmd, held=True, extra=hl.lean_cargo_env(top) if hl.runs_cargo(cmd) else {})
-    hl.wait_for_load(args.load_limit, load=hl.load5,
-                     say=lambda m, **k: print(m.replace("load average", "5-minute load average"), file=sys.stderr, **k))
+    hl.wait_for_load(args.load_limit, load=hl.load5, say=say_load)
     with hl.machine_lock(top, shlex.join(cmd), poll=poll, announce=announce, say=lambda m, **k: print(m, file=sys.stderr, **k)):
         extra = hl.prepare_lane_build(top, say=lambda m, **k: print(m, file=sys.stderr, **k)) if hl.runs_cargo(cmd) else {}
         return run(cmd, held=True, extra=extra)
