@@ -1263,6 +1263,15 @@ fn a_budget_reads_as_tokens() {
     }
 }
 
+/// Themes were kept before the line: a runner without it still lists them.
+/// What it is refused is in `old_runner_tests`.
+#[tokio::test]
+async fn a_runner_without_the_line_still_lists_its_themes() {
+    let mut link = runner();
+    link.capabilities.retain(|c| c != capability::BOARD_LINE);
+    say(&mut link, "theme list").await.expect("themes were kept before the line");
+}
+
 /// A budget goes to the theme and the ticket as tokens, `--no-budget` as
 /// zero, and a runner without `board_cost` is told before anything is changed.
 #[tokio::test]

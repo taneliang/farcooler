@@ -615,3 +615,9 @@ fn a_terminal_reports_its_pane_mode_as_a_word_a_client_can_switch_on() {
     // An unknown value is the mode that always works, not a guess.
     assert_eq!(pane_mode_label(99), "terminal");
 }
+
+#[test]
+fn a_terminal_with_no_agent_reads_as_none() {
+    // Said, and not left as unknown: the runner looked and found no agent.
+    assert_eq!(super::activity_label(farcooler_protocol::v1::AgentActivity::None as i32), "none");
+}
