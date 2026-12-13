@@ -124,6 +124,10 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
       - name: cargo mutants
+        # rust-cache turns incremental builds off; each mutant rebuilds only
+        # the mutated crate, which is what incremental builds are for.
+        env:
+          CARGO_INCREMENTAL: "1"
         run: python3 tool/scripts/test-proof.py mutants --request "$RUNNER_TEMP/request/request.json" --side ${{ matrix.side }} --shard ${{ matrix.shard }} --src src --out "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()

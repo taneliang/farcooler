@@ -144,8 +144,9 @@ def plan(request, repo):
 # --- runner steps --------------------------------------------------------------
 
 def run_mutants(request, side, shard, src, out):
+    """Shard 1 to n of the matrix is cargo-mutants' --shard 0/n to n-1/n."""
     of = request["shards"]
-    cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--shard", f"{shard}/{of}",
+    cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--shard", f"{shard - 1}/{of}",
            "--output", str(out)]
     for f in request["files"]:
         cmd += ["--file", f]
