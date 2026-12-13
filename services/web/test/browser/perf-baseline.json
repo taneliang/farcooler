@@ -19,7 +19,8 @@
       "baseline": 25,
       "unit": "ms",
       "slack": 17,
-      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)",
+      "_unscaled": "a wall clock to a painted frame, which waits on the display's 16.7 ms frame: a slower runner doesn't lengthen the frame, and ov-1841's ten runs spread wider scaled than raw. Its main-thread CPU twin is scaled."
     },
     "board: first row, switched back (main-thread CPU ms)": {
       "baseline": 6.9,
@@ -30,40 +31,48 @@
       "baseline": 18,
       "unit": "ms",
       "slack": 17,
-      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)",
+      "_unscaled": "a wall clock to a painted frame, which waits on the display's 16.7 ms frame: a slower runner doesn't lengthen the frame, and ov-1841's ten runs spread wider scaled than raw. Its main-thread CPU twin is scaled."
     },
     "board: main-thread CPU per frame while sweeping (ms)": {
       "baseline": 2.6,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "board: sweep frames p95 (ms)": {
       "baseline": 17.2,
       "unit": "ms",
       "slack": 17,
-      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)",
+      "_unscaled": "a wall clock to a painted frame, which waits on the display's 16.7 ms frame: a slower runner doesn't lengthen the frame, and ov-1841's ten runs spread wider scaled than raw. Its main-thread CPU twin is scaled."
     },
     "board: sweep frames dropped (%)": {
       "baseline": 0,
       "unit": "%",
-      "slack": 5
+      "slack": 5,
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "board: long tasks while sweeping (over 50 ms of main-thread CPU)": {
       "baseline": 0,
-      "unit": "tasks"
+      "unit": "tasks",
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "board: long tasks while sweeping": {
       "baseline": 0,
-      "unit": "tasks"
+      "unit": "tasks",
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "board: longest task while sweeping (main-thread CPU ms)": {
       "baseline": 5,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "board: longest task while sweeping (ms)": {
       "baseline": 0,
       "unit": "ms",
       "slack": 50,
-      "_why": "a long task is 50 ms; the median is 0 on a quiet runner"
+      "_why": "a long task is 50 ms; the median is 0 on a quiet runner",
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "thread: first row, cold (main-thread CPU ms)": {
       "baseline": 7.2,
@@ -74,62 +83,75 @@
       "baseline": 29,
       "unit": "ms",
       "slack": 17,
-      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)",
+      "_unscaled": "a wall clock to a painted frame, which waits on the display's 16.7 ms frame: a slower runner doesn't lengthen the frame, and ov-1841's ten runs spread wider scaled than raw. Its main-thread CPU twin is scaled."
     },
     "thread: main-thread CPU per frame while sweeping (ms)": {
       "baseline": 2.1,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "thread: sweep frames p95 (ms)": {
       "baseline": 17,
       "unit": "ms",
       "slack": 17,
-      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)",
+      "_unscaled": "a wall clock to a painted frame, which waits on the display's 16.7 ms frame: a slower runner doesn't lengthen the frame, and ov-1841's ten runs spread wider scaled than raw. Its main-thread CPU twin is scaled."
     },
     "thread: sweep frames dropped (%)": {
       "baseline": 0,
       "unit": "%",
-      "slack": 5
+      "slack": 5,
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "thread: long tasks while sweeping (over 50 ms of main-thread CPU)": {
       "baseline": 0,
-      "unit": "tasks"
+      "unit": "tasks",
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "thread: long tasks while sweeping": {
       "baseline": 0,
-      "unit": "tasks"
+      "unit": "tasks",
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "thread: longest task while sweeping (main-thread CPU ms)": {
       "baseline": 3,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "thread: longest task while sweeping (ms)": {
       "baseline": 0,
       "unit": "ms",
       "slack": 50,
-      "_why": "a long task is 50 ms; the median is 0 on a quiet runner"
+      "_why": "a long task is 50 ms; the median is 0 on a quiet runner",
+      "_unscaled": "its baseline is 0, which no runner's speed scales: its slack judges it."
     },
     "thread: paging in history (CPU ms per 1,000 rows)": {
       "baseline": 13,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "update: one ticket (main-thread CPU ms)": {
       "baseline": 3.4,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "update: one ticket, message to DOM (ms)": {
       "baseline": 1.6,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "update: one ticket, message to painted frame (ms)": {
       "baseline": 4.5,
       "unit": "ms",
       "slack": 17,
-      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)"
+      "_why": "wall clock to a painted frame moves by a frame (16.7 ms)",
+      "_unscaled": "a wall clock to a painted frame, which waits on the display's 16.7 ms frame: a slower runner doesn't lengthen the frame, and ov-1841's ten runs spread wider scaled than raw. Its main-thread CPU twin is scaled."
     },
     "update: a hundred tickets (main-thread CPU ms)": {
       "baseline": 3.5,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     }
   },
   "engine": {
@@ -137,13 +159,15 @@
       "baseline": 87,
       "unit": "ms",
       "tolerance": 2,
-      "_why": "wall clock over a whole page or a loaded pane: twice its baseline"
+      "_why": "wall clock over a whole page or a loaded pane: twice its baseline",
+      "scaled": true
     },
     "every row of the large board shows at 1280 px": {
       "baseline": 96,
       "unit": "ms",
       "tolerance": 2,
-      "_why": "wall clock over a whole page or a loaded pane: twice its baseline"
+      "_why": "wall clock over a whole page or a loaded pane: twice its baseline",
+      "scaled": true
     }
   },
   "echo": {
@@ -151,7 +175,8 @@
       "baseline": 52.8,
       "unit": "ms",
       "tolerance": 2,
-      "_why": "wall clock over a whole page or a loaded pane: twice its baseline"
+      "_why": "wall clock over a whole page or a loaded pane: twice its baseline",
+      "scaled": true
     }
   },
   "_measured": "Perf run 48831589021 (perf/ov-1773, 2026-12-11), ubuntu-latest: the medians it printed. Confirmed by a second run before they were stored."
