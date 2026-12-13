@@ -249,9 +249,15 @@ async function measureOnce(last) {
     const cpuMs = Math.round(((await threadMs()) - before) * 10) / 10
     return typeof result === 'object' && result !== null ? { ...result, cpuMs } : result
   }
+  /// The steps before a timing leave the heap a major GC due, and on CI it landed in the one timed next: the pane's
+  /// mount in 1 page in 5 (ov-1842's traces: 13.5 to 14.4 ms of CPU against 5 to 6, a mark-compact in every one), and
+  /// the longest task of a sweep (5 to 11 ms against 3 to 5). So the pane's mount and each sweep pay it first, as
+  /// `memory` does before it reads the heap. The first rows aren't: the first is a fresh page's, timed as its reference.
+  const collected = () => cdp.send('HeapProfiler.collectGarbage')
   /// A sweep, traced: each of the main thread's tasks with the CPU time it
   /// took (a top-level task's `tdur`), the twin of the long tasks' wall clock.
   const swept = async which => {
+    await collected()
     await browser.startTracing(page, { categories: ['toplevel'] })
     const r = await run('sweep', which)
     const tasks = mainThreadTasks(JSON.parse((await browser.stopTracing()).toString()))
@@ -290,10 +296,8 @@ async function measureOnce(last) {
   // The app's frame keeps the pane on the page, and its thread opens there once the Agents list names the orchestrator.
   // So the pane's mount is a measurement of its own (ov-1824): timed with the thread's first row, the composer's 2 ms
   // read as the thread's, against a baseline taken on a thread alone.
-  // The steps before leave the heap a major GC due, and on CI it landed in the mount in 1 of 5 pages, its CPU doubled
-  // (ov-1842's traces: 13.5 to 14.4 ms against 5 to 6, a mark-compact in every one). So it is paid first.
   if (client === 'glacier') {
-    await cdp.send('HeapProfiler.collectGarbage')
+    await collected()
     r.pane = await run('mountPane')
   }
   r.thread = { first: await run('firstRow', 'thread') }
