@@ -21,7 +21,11 @@
 # perf-baseline.json's _runner pins, read from git (hence fetch-depth: 0).
 # Every timing, the engine's and echo's included, is judged against its
 # baseline scaled by it, since GitHub's runners differ in speed by more than
-# 15%, unless its _unscaled says why not (ov-1842). A regression fails this workflow on main,
+# 15%, unless its _unscaled says why not (ov-1842). The reference's page goes
+# through the same steps as far as the thread's sweep, and a short-burst check
+# marked "scaled": "own" is scaled by its twin there instead. Keystroke echo's
+# walk ends once echo is recorded (csp-check --echo-only): ci.yml walks the
+# rest. A regression fails this workflow on main,
 # naming the check, the baseline and the measurement in an annotation and in
 # the run's summary. Changing a baseline is a reviewed edit to that file.
 name: Perf

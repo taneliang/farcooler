@@ -45,8 +45,12 @@
 // recorded as the runner's speed. GitHub's runners differ in speed by far more
 // than a 15% band (ov-1834), so perf-compare.mjs judges every timing against
 // its baseline scaled by it, unless perf-baseline.json says why not (ov-1842).
-// `--no-reference` skips it. The one-ticket change's message to DOM, a wall
-// clock, is timed again when the OS demonstrably held the main thread up.
+// `--no-reference` skips it. The reference's page then goes through the same
+// steps as the measured page as far as the thread's sweep, and its CPU timings
+// are recorded as twins of the checks of the same name: a short-burst check
+// marked `"scaled": "own"` is judged against its twin instead (ov-1842). The
+// one-ticket change's message to DOM, a wall clock, is timed again in a fresh
+// page as cold as the first when the OS demonstrably held the main thread up.
 //
 // `--client glacier`, the default and what CI runs, measures
 // Glacier's skeleton (src/client/glacier) and reads no wasm. `--client today`

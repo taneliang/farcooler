@@ -7,7 +7,30 @@
     "check": "the Board at 050df7893: first row, cold (main-thread CPU ms)",
     "commit": "050df7893d6e24d4ccc1c92c60e36a8cd33ddb32",
     "baseline": 16.6,
-    "unit": "ms"
+    "unit": "ms",
+    "own": {
+      "_": "Twins (ov-1842): the same CPU timing on the reference's own page, which goes through the measured page's steps as far as the thread's sweep. A check marked \"scaled\": \"own\" is judged against its baseline times its twin's median over the twin's baseline here, so a runner that runs short tasks slower than the Board's first row (one read a sweep's longest task and one ticket's CPU at about 2x where the first row read 1.48x) is judged by the same kind of work. Each twin's baseline is its median over the runner's speed across ten Perf runs of 8e4513268 (perf/ov-1842-d01..d10, 49116753340..49116773790): what the reference reads on a 1.00x runner. A check is scaled by its twin where that narrowed its spread over those runs; the Board's longest task and a hundred tickets spread wider against their twins (14% -> 32%, 26% -> 38%), so they stay scaled by the speed.",
+      "board: first row, switched back (main-thread CPU ms)": {
+        "baseline": 6,
+        "unit": "ms"
+      },
+      "board: main-thread CPU per frame while sweeping (ms)": {
+        "baseline": 2.3,
+        "unit": "ms"
+      },
+      "thread: main-thread CPU per frame while sweeping (ms)": {
+        "baseline": 2.2,
+        "unit": "ms"
+      },
+      "thread: longest task while sweeping (main-thread CPU ms)": {
+        "baseline": 3.2,
+        "unit": "ms"
+      },
+      "update: one ticket (main-thread CPU ms)": {
+        "baseline": 2.6,
+        "unit": "ms"
+      }
+    }
   },
   "budget": {
     "board: first row, cold (main-thread CPU ms)": {
@@ -25,7 +48,7 @@
     "board: first row, switched back (main-thread CPU ms)": {
       "baseline": 6.9,
       "unit": "ms",
-      "scaled": true
+      "scaled": "own"
     },
     "board: first row, switched back (ms)": {
       "baseline": 18,
@@ -37,7 +60,7 @@
     "board: main-thread CPU per frame while sweeping (ms)": {
       "baseline": 2.6,
       "unit": "ms",
-      "scaled": true
+      "scaled": "own"
     },
     "board: sweep frames p95 (ms)": {
       "baseline": 17.2,
@@ -89,7 +112,7 @@
     "thread: main-thread CPU per frame while sweeping (ms)": {
       "baseline": 2.1,
       "unit": "ms",
-      "scaled": true
+      "scaled": "own"
     },
     "thread: sweep frames p95 (ms)": {
       "baseline": 17,
@@ -117,7 +140,7 @@
     "thread: longest task while sweeping (main-thread CPU ms)": {
       "baseline": 3,
       "unit": "ms",
-      "scaled": true
+      "scaled": "own"
     },
     "thread: longest task while sweeping (ms)": {
       "baseline": 0,
@@ -134,7 +157,7 @@
     "update: one ticket (main-thread CPU ms)": {
       "baseline": 3.4,
       "unit": "ms",
-      "scaled": true
+      "scaled": "own"
     },
     "update: one ticket, message to DOM (ms)": {
       "baseline": 1.6,
