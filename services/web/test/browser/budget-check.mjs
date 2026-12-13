@@ -15,12 +15,14 @@
 // - the cost of the runner changing one ticket, and a hundred;
 // - a new row at the bottom of the thread keeps it at the bottom;
 // - bytes the runner sends while nothing changes;
-// - the JS heap and DOM nodes with all of it open, after a GC.
+// - the JS heap and DOM nodes with all of it open, after a GC;
+// - the layouts the Board's script forces before its first row paints, cold
+//   and switched back (ov-1834), in a fresh page of their own, traced.
 //
 // `--counts` is what the landing gate runs (ov-1773): one fresh page, and
 // only what a busy machine can't move fails it: rows in the DOM, DOM nodes a
 // one-ticket change touches, bytes while idle, heap and DOM nodes, the
-// keyboard, the bottom of the thread, page errors. Its timings are printed,
+// keyboard, the bottom of the thread, the Board's forced layouts, page errors. Its timings are printed,
 // never judged. The gate's Mac runs at loads of 30 to 66, where a timing
 // measures the queue: four landings unrelated to speed failed on them.
 //
@@ -145,6 +147,14 @@ function mainThreadTasks(trace) {
   return [...byThread.values()].sort((a, b) => sum(b) - sum(a))[0] ?? []
 }
 
+/// The page, with the board variant and the slowdowns asked for.
+function pageUrl() {
+  const query = new URLSearchParams({
+    ...(variant ? { variant } : {}), ...(slowThread ? { slowThread: String(slowThread) } : {}), ...(slowBoard !== 1 ? { slowBoard: String(slowBoard) } : {}),
+  })
+  return `http://127.0.0.1:${server.address().port}/${query.size ? `?${query}` : ''}`
+}
+
 /// One run: a fresh page (a cold store, cold caches), every timed
 /// measurement once. The last run also takes the ones that aren't timed
 /// (bytes, memory, the keyboard, the soak), which a repeat wouldn't change.
@@ -155,10 +165,7 @@ async function measureOnce(last) {
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`)))
-  const query = new URLSearchParams({
-    ...(variant ? { variant } : {}), ...(slowThread ? { slowThread: String(slowThread) } : {}), ...(slowBoard !== 1 ? { slowBoard: String(slowBoard) } : {}),
-  })
-  await page.goto(`http://127.0.0.1:${server.address().port}/${query.size ? `?${query}` : ''}`)
+  await page.goto(pageUrl())
   await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
@@ -258,8 +265,38 @@ async function measureOnce(last) {
   return r
 }
 
+/// The layouts the page's script forced while `act` ran: Layout events on the
+/// renderer's main thread with a script stack, which a frame's own layout has
+/// none of. Each commit that reads the layout it just changed forces one, so
+/// the count follows the client's code and not the machine: the Board's first
+/// row runs in one task, whatever the load (ov-1834).
+async function forcedLayouts(page, act) {
+  await browser.startTracing(page, { categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.stack'] })
+  await act()
+  const events = JSON.parse((await browser.stopTracing()).toString()).traceEvents
+  const mains = new Set(events.filter(e => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map(e => `${e.pid}:${e.tid}`))
+  return events.filter(e => e.name === 'Layout' && (e.ph === 'X' || e.ph === 'B') && mains.has(`${e.pid}:${e.tid}`) && e.args?.beginData?.stackTrace?.length).length
+}
+
+/// The Board's first row, cold and switched back, in a fresh page traced for
+/// its forced layouts: apart from the timed runs, which tracing would slow.
+/// ov-1784's Board forced two each time: base-ui's tabs measured their strip
+/// in a layout effect, and the list read its height in the next.
+async function boardLayouts() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const page = await context.newPage()
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(pageUrl())
+  await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
+  const out = {}
+  for (const which of ['firstRow', 'switchBack']) out[which] = await forcedLayouts(page, () => page.evaluate(name => window.__budget[name]('board'), which))
+  await context.close()
+  return out
+}
+
 const runs = []
 for (let i = 0; i < RUNS; i++) runs.push(await measureOnce(i === RUNS - 1))
+const layouts = client === 'glacier' ? await boardLayouts() : null
 await browser.close()
 server.close()
 
@@ -331,6 +368,11 @@ for (const which of ['board', 'thread']) {
   timed(`${which}: longest task while sweeping (main-thread CPU ms)`, r(x => x.sweep.longestTaskCpuMs), b.longestTaskMs)
   wall(`${which}: longest task while sweeping (ms)`, r(x => x.sweep.longestTask), b.longestTaskMs)
   check(`${which}: rows in the DOM`, Math.max(...r(x => Math.max(x.sweep.domRows, x.domRowsAtRest ?? 0))), b.domRowsMax)
+}
+if (layouts) {
+  check('board: layouts forced before the first row paints, cold', layouts.firstRow, budget.board.forcedLayoutsMax)
+  check('board: layouts forced before the first row paints, switched back', layouts.switchBack, budget.board.forcedLayoutsMax)
+  results.boardLayouts = layouts
 }
 if (client === 'glacier') {
   // Judged against budget.json only: a recording needs a baseline, and a baseline is a Perf run's own number.

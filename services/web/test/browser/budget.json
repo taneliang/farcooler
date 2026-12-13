@@ -1,5 +1,5 @@
 {
-  "_": "The Glacier client's performance budget (ov-1754). Each number's reason is in services/web/src/client/ARCHITECTURE.md, 'The budget'. The landing gate runs budget-check.mjs --counts and fails only on what load can't move: domRowsMax, pageInRowsDrawnMax, oneTicketMutationsMax, idleBytesPerMinute, memory, staysAtBottom (ov-1773). The timings are judged by the Perf workflow (.github/workflows/perf.yml) on main and nightly: the median of 5 fresh pages against these limits, and against its stored baseline in perf-baseline.json. The main thread's CPU time is judged whatever the load; its wall-clock twins (firstRowColdMs, firstRowWarmMs, oneTicketToFrameMs) only while the machine is quiet. framesP95Ms, droppedFramesPct and oneTicketWorkMs are only reported here, and judged against their baselines.",
+  "_": "The Glacier client's performance budget (ov-1754). Each number's reason is in services/web/src/client/ARCHITECTURE.md, 'The budget'. The landing gate runs budget-check.mjs --counts and fails only on what load can't move: domRowsMax, pageInRowsDrawnMax, oneTicketMutationsMax, idleBytesPerMinute, memory, staysAtBottom (ov-1773), and the Board's forcedLayoutsMax (ov-1834). The timings are judged by the Perf workflow (.github/workflows/perf.yml) on main and nightly: the median of 5 fresh pages against these limits, and against its stored baseline in perf-baseline.json. The main thread's CPU time is judged whatever the load; its wall-clock twins (firstRowColdMs, firstRowWarmMs, oneTicketToFrameMs) only while the machine is quiet. framesP95Ms, droppedFramesPct and oneTicketWorkMs are only reported here, and judged against their baselines.",
   "board": {
     "firstRowColdCpuMs": 50,
     "firstRowColdMs": 250,
@@ -10,7 +10,8 @@
     "droppedFramesPct": 5,
     "longTasks": 1,
     "longestTaskMs": 100,
-    "domRowsMax": 120
+    "domRowsMax": 120,
+    "forcedLayoutsMax": 1
   },
   "pane": {
     "mountCpuMs": 10

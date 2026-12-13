@@ -45,20 +45,28 @@ export function useGlacier(): Glacier {
 
 /// `select(state)`, kept while it is `equal` to what it was, so the caller
 /// renders only when its slice changes.
+///
+/// Each selector is compared with its own last answer. A render that makes a
+/// new selector (the Board's lines once its tab is known) commits before React
+/// hands the store's listener that selector, in the passive effects after; a
+/// store write from an earlier effect (that tab's topic opening) still asks
+/// the old one. Compared with the new one's answer, the old answer looked like
+/// a change, and the screen drew again for nothing, its lines worked out twice
+/// (ov-1834). A new selector is compared with the last answer of any.
 export function useSelector<T>(select: (state: State) => T, equal: (a: T, b: T) => boolean = Object.is): T {
   const { store } = useGlacier()
-  const memo = useRef<{ state: State; value: T; select: (state: State) => T } | null>(null)
+  const answers = useRef<WeakMap<(state: State) => T, { state: State; value: T }> | null>(null)
+  const last = useRef<{ value: T } | null>(null)
   const read = (): T => {
     const state = store.read()
-    const held = memo.current
-    if (held && held.state === state && held.select === select) return held.value
+    const mine = (answers.current ??= new WeakMap()).get(select)
+    if (mine?.state === state) return mine.value
     const value = select(state)
-    if (held && equal(held.value, value)) {
-      memo.current = { state, value: held.value, select }
-      return held.value
-    }
-    memo.current = { state, value, select }
-    return value
+    const before = mine ?? last.current
+    const kept = before && equal(before.value, value) ? before.value : value
+    answers.current.set(select, { state, value: kept })
+    last.current = { value: kept }
+    return kept
   }
   return useSyncExternalStore(store.subscribe, read, read)
 }
