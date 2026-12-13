@@ -133,3 +133,14 @@ Landing replays commits and drops a merge, so the branch is now a straight line 
 Run again on the rebased branch, all passing: both tsc configs and the list, pane and store tests at every commit, then `npm test` (620 and 53), glacier-lint, budget `--counts`, pane, frame and Glacier's Board at the tip. The checks that need a canary bundle weren't run again.
 
 Timings on Carson against the unchanged baselines: the thread's first row 8.3 ms (limit 10.8), paging 10 (limit 19.5), and the longest sweep task 5, at its limit of 5. 24 of 25 pass; the Board's first row is the other.
+
+## Sent back: two bugs in a list with no height
+
+Review of 01d5365c2..70d800fb7 found two bugs in VirtualList.tsx that the base commit doesn't have. Both are fixed, and each has a pane check that fails on 70d800fb7 and passes now.
+
+1. **Rows stayed drawn over each other after the thread was squeezed to 0 px.** A long draft takes the thread's whole height, and replies arrive meanwhile. At `clientHeight` 0 the layout effect dropped the new rows unmeasured, and the row ResizeObserver returned early. A list squeezed to 0 px still lays its rows out, so their size never changes again and nothing reported them: when the draft was cleared, each reply was drawn 160 px over the next. Now a row is skipped only when it measures 0 px itself (every row of a display:none list does, and reports again when it shows). Check: "a thread squeezed to nothing by the draft…", the reviewer's steps at 1280×260 with 300 rows. On 70d800fb7 it finds the 160 px overlaps.
+2. **A bottom-anchored list that was display:none and at its bottom crashed on any render** with React error 185 (maximum update depth). The render draws a stuck list for `total - height`, but a hidden list reads `scrollTop` as 0, so `look` found the rows drawn for the wrong place, called the view short, and redrew forever. Now a list of no height keeps the position it had and counts as filled. The ResizeObserver on the list draws it when it gets a height. Check: "a hidden thread at its bottom takes a new row…" (300 rows, three rows added while hidden). On 70d800fb7 the pane unmounts.
+
+Both changes touch only the no-height paths, so the timings stand. On Carson, timed budget run: the thread's first row 7.8 ms (limit 10.8), paging 10 per 1,000 rows (limit 19.5), longest sweep task 4.
+
+Run at the fix, all passing: pane (now 18 checks), frame, Glacier's Board, budget `--counts` and a timed budget run, `npm test` (620 and 53), both tsc configs, glacier-lint.

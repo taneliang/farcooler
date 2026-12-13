@@ -177,9 +177,15 @@ export function VirtualList(props: VirtualListProps): ReactNode {
 
   /// Read where the view is now, and how much of it and the overscan around it the rows drawn fill. They fall short when
   /// rows measured shorter than their estimate, or the browser didn't take a position. It rounds one to device pixels, so
-  /// a few px short of the overscan is whole: drawing again wouldn't fill them.
+  /// a few px short of the overscan is whole: drawing again wouldn't fill them. A list of no height shows nothing to fill:
+  /// it keeps the position it had, which a hidden list reads as 0 and the render didn't draw for, and drawing again for
+  /// it would only find it short again (React error 185). The ResizeObserver below draws it when it has a height.
   const look = useCallback((node: HTMLDivElement, height: number): 'whole' | 'most' | 'short' => {
     if (stuck.current) node.scrollTop = extent.total - height
+    if (!height) {
+      view.current = { top: view.current.top, height }
+      return 'whole'
+    }
     const resized = height !== view.current.height
     view.current = { top: node.scrollTop, height }
     const filled = (margin: number): boolean => {
@@ -205,8 +211,10 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     if (rowHeight === undefined) arrange(node)
     const height = node.clientHeight
     if (shift > 0 && !stuck.current) node.scrollTop += extent.offsetOf(shift)
-    // Layout is clean here, read for `clientHeight` above. A row or a list of no height is hidden or empty: not measured.
-    const heights = height > 0 ? rows.map(row => [row, row.getBoundingClientRect().height] as const).filter(([, px]) => px > 0) : []
+    // Layout is clean here, read for `clientHeight` above. A row of no height is hidden (so is every row of a display:none
+    // list) or empty: not measured, and the observer reports it when it has one. A list squeezed to 0 px still lays its
+    // rows out, and they are measured: their size never changes again, so nothing would report them later.
+    const heights = rows.map(row => [row, row.getBoundingClientRect().height] as const).filter(([, px]) => px > 0)
     place(node, heights)
     const fill = look(node, height)
     most.current = fill === 'most'
@@ -251,11 +259,11 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       const node = scroller.current
       if (!node) return
       const height = node.clientHeight
-      // Every row of a hidden list reports 0 px, which isn't its height. They report again when the list shows.
-      if (!height) return
-      // A row scrolled out was unmounted: the observer reports it as 0 px.
+      // A row scrolled out was unmounted: the observer reports it as 0 px. Every row of a display:none list reports 0 px
+      // too, which isn't its height: they report again, with it, when the list shows.
       const rows = entries.filter(entry => entry.target.isConnected)
         .map(entry => [entry.target as HTMLElement, entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).offsetHeight] as const)
+        .filter(([, px]) => px > 0)
       if ((place(node, rows) || height !== view.current.height) && look(node, height) !== 'whole') redraw()
     })
   }, [rowHeight, place, look])

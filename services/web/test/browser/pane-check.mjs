@@ -360,6 +360,50 @@ await test('a 10,000-row thread: the newest page, under 120 rows drawn, history 
   assert.ok(from < 4, `still at the bottom (${from})`)
 }))
 
+// Rows drawn over each other: each row's top is where the one above it ends.
+const overlaps = list => list.evaluate(node => {
+  const rows = [...node.querySelectorAll('.v-row')].map(row => row.getBoundingClientRect()).sort((a, b) => a.top - b.top)
+  return rows.slice(1).map((row, i) => rows[i].bottom - row.top).filter(px => Math.abs(px) > 1)
+})
+const fromBottom = list => list.evaluate(n => n.scrollHeight - n.clientHeight - n.scrollTop)
+
+await test('a thread squeezed to nothing by the draft: the rows that arrived meanwhile are in place when it shows again (ov-1824)', () => withPage({ query: '?state=talking&rows=300', height: 260 }, async page => {
+  const list = page.locator(`${pane} .v-list`)
+  await page.locator(`${pane} [data-composer]`).click()
+  for (let i = 0; i < 14; i++) {
+    await page.keyboard.type(`line ${i + 1}`)
+    if (i < 13) await page.keyboard.press('Shift+Enter')
+  }
+  await settled(page)
+  assert.equal(await list.evaluate(n => n.clientHeight), 0, 'the draft takes the thread\'s whole height')
+  const long = 'A long reply that wraps over several lines of the thread, so that it is much taller than the estimate. '.repeat(6)
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(text => window.__pane.append(text), `${i + 1}. ${long}`)
+    await settled(page)
+  }
+  await page.locator(`${pane} [data-composer]`).fill('')
+  for (let i = 0; i < 4; i++) await settled(page)
+  assert.ok(await list.evaluate(n => n.clientHeight) > 0, 'the thread shows again')
+  assert.deepEqual(await overlaps(list), [], 'no row drawn over another')
+  assert.ok(await fromBottom(list) < 4, `at the bottom (${await fromBottom(list)})`)
+}))
+
+await test('a hidden thread at its bottom takes a new row, and shows it in place (ov-1824)', () => withPage({ query: '?state=talking&rows=300' }, async page => {
+  const list = page.locator(`${pane} .v-list`)
+  await list.evaluate(n => { n.style.display = 'none' })
+  await settled(page)
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(n => window.__pane.append(`A new line while hidden, ${n}.`), i)
+    await settled(page)
+  }
+  assert.equal(await page.locator(`${pane} .g-orch`).count(), 1, 'the pane is still drawn')
+  await list.evaluate(n => { n.style.display = '' })
+  for (let i = 0; i < 4; i++) await settled(page)
+  assert.equal(await list.locator('.v-row').last().innerText(), 'A new line while hidden, 2.')
+  assert.deepEqual(await overlaps(list), [], 'no row drawn over another')
+  assert.ok(await fromBottom(list) < 4, `at the bottom (${await fromBottom(list)})`)
+}))
+
 const fold = async page => {
   await page.keyboard.press('Meta+Shift+J')
   await settled(page)
