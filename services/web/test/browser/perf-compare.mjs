@@ -11,7 +11,14 @@
 //   than the slack, so a 1 ms number doesn't fail on 0.6 ms of noise): a
 //   regression, reported with the check, the baseline and the measurement;
 // - a baseline's check wasn't measured (it was renamed or stopped running);
-// - a measurement has no baseline (a new check needs one stored).
+// - a measurement has no baseline (a new check needs one stored);
+// - a check marked `scaled` has no reference timed on its runner.
+// A `scaled` check (ov-1841) is judged against its baseline times the
+// runner's speed: the reference perf-baseline.json's `_runner` names, timed in
+// the same job (budget-check.mjs records it in the group "runner"), over that
+// reference's own baseline. GitHub's runners differ in speed by more than a
+// 15% band, so one fixed number can't tell slower code from a slower runner.
+// The tolerance and slack apply to the scaled baseline as to any other.
 // The Perf workflow (.github/workflows/perf.yml) runs it on main and nightly,
 // never in the landing gate. Each failure is also a GitHub error annotation
 // and a row in the run's summary. To store a new baseline, take the numbers
@@ -27,6 +34,18 @@ export function compare(baselines, measured, groups) {
   const tolerance = baselines._tolerance ?? 1.5
   const slack = baselines._slack ?? 2
   const out = []
+  const ref = baselines._runner
+  const refMeasured = ref && measured.findLast(m => m.group === 'runner' && m.check === ref.check)
+  /// How much slower than the baselines' runner this one is, or null when the reference wasn't timed.
+  const speed = refMeasured && refMeasured.value > 0 ? Math.round((refMeasured.value / ref.baseline) * 100) / 100 : null
+  const wantsSpeed = groups.some(g => Object.values(baselines[g] ?? {}).some(b => b?.scaled))
+  if (wantsSpeed) {
+    out.push(speed === null
+      ? { group: 'runner', check: ref?.check ?? '(reference)', verdict: 'missing', baseline: ref?.baseline, unit: 'ms',
+          text: `runner: ${ref ? `${ref.check}: not measured` : 'perf-baseline.json has no _runner'}, so the scaled checks can't be judged` }
+      : { group: 'runner', check: ref.check, verdict: 'ok', baseline: ref.baseline, value: refMeasured.value, ratio: speed, unit: 'ms',
+          text: `runner: ${ref.check}: measured ${refMeasured.value} ms, baseline ${ref.baseline} ms: this runner is ${speed}x, and the scaled checks' baselines are multiplied by it` })
+  }
   for (const group of groups) {
     const base = baselines[group]
     if (!base) {
@@ -42,13 +61,21 @@ export function compare(baselines, measured, groups) {
           text: `${group}: ${check}: not measured (baseline ${b.baseline} ${b.unit}); was it renamed or skipped?` })
         continue
       }
+      if (b.scaled && speed === null) {
+        out.push({ group, check, verdict: 'missing', baseline: b.baseline, value: m.value, unit: b.unit,
+          text: `${group}: ${check}: measured ${m.value} ${b.unit}, baseline ${b.baseline} ${b.unit} on a runner whose speed wasn't timed` })
+        continue
+      }
       const factor = b.tolerance ?? tolerance
-      const limit = Math.round(Math.max(b.baseline * factor, b.baseline + (b.slack ?? slack)) * 10) / 10
-      const ratio = b.baseline > 0 ? Math.round((m.value / b.baseline) * 100) / 100 : Infinity
+      const baseline = b.scaled ? Math.round(b.baseline * speed * 10) / 10 : b.baseline
+      const limit = Math.round(Math.max(baseline * factor, baseline + (b.slack ?? slack)) * 10) / 10
+      const ratio = baseline > 0 ? Math.round((m.value / baseline) * 100) / 100 : Infinity
       const regressed = m.value > limit
+      const raw = b.scaled ? ` = ${b.baseline} ${b.unit} stored x ${speed} for this runner; ${b.baseline > 0 ? Math.round((m.value / b.baseline) * 100) / 100 : Infinity}x unscaled` : ''
       out.push({
-        group, check, verdict: regressed ? 'regression' : 'ok', baseline: b.baseline, value: m.value, limit, ratio, unit: b.unit,
-        text: `${group}: ${check}: measured ${m.value} ${b.unit}, baseline ${b.baseline} ${b.unit} (${ratio}x; a regression past ${limit} ${b.unit})`,
+        group, check, verdict: regressed ? 'regression' : 'ok', baseline, value: m.value, limit, ratio, unit: b.unit,
+        ...(b.scaled ? { stored: b.baseline, speed } : {}),
+        text: `${group}: ${check}: measured ${m.value} ${b.unit}, baseline ${baseline} ${b.unit}${raw} (${ratio}x; a regression past ${limit} ${b.unit})`,
       })
     }
     for (const [check, m] of got) {
@@ -76,6 +103,15 @@ function selfTest() {
     { group: 'budget', check: 'board: frame (ms)', value: frame },
     { group: 'budget', check: 'echo p95', value: echo }, ...extra]
   const verdict = (measured, check) => compare(base, measured, ['budget']).find(v => v.check === check)?.verdict
+  const scaledBase = { _tolerance: 1.5, _slack: 2, _runner: { check: 'ref', baseline: 20, unit: 'ms' }, budget: {
+    'board: first row, cold (CPU ms)': { baseline: 16, unit: 'ms', scaled: true },
+    'board: frame (ms)': { baseline: 1, unit: 'ms' },
+  } }
+  const runner = (refMs, cold, frame = 1) => [
+    ...(refMs === null ? [] : [{ group: 'runner', check: 'ref', value: refMs }]),
+    { group: 'budget', check: 'board: first row, cold (CPU ms)', value: cold },
+    { group: 'budget', check: 'board: frame (ms)', value: frame }]
+  const scaled = (measured, check = 'board: first row, cold (CPU ms)') => compare(scaledBase, measured, ['budget']).find(v => v.check === check)
   const cases = [
     ['as built passes', failed(compare(base, at(44), ['budget'])).length === 0],
     ['three times the first row is a regression', verdict(at(120), 'board: first row, cold (ms)') === 'regression'],
@@ -86,6 +122,15 @@ function selfTest() {
     ['a baseline not measured fails', verdict(at(40).slice(1), 'board: first row, cold (ms)') === 'missing'],
     ['a measurement with no baseline fails', verdict(at(40, 1, 30, [{ group: 'budget', check: 'new', value: 1, unit: 'ms' }]), 'new') === 'unbaselined'],
     ['an unknown group fails', failed(compare(base, [], ['nope'])).length === 1],
+    ['a slow runner scales a scaled baseline', scaled(runner(26, 30)).verdict === 'ok' && scaled(runner(26, 30)).baseline === 20.8],
+    ['a scaled check past its scaled baseline fails', scaled(runner(26, 32)).verdict === 'regression'],
+    ['a fast runner tightens a scaled baseline', scaled(runner(16, 20)).verdict === 'regression' && scaled(runner(20, 20)).verdict === 'ok'],
+    ['three times as long fails on a slow runner', scaled(runner(30, 3 * 16 * 1.5)).verdict === 'regression'],
+    ['an unscaled check ignores the runner', scaled(runner(40, 16, 2.9), 'board: frame (ms)').verdict === 'ok' && scaled(runner(40, 16, 3.5), 'board: frame (ms)').verdict === 'regression'],
+    ['the scaled verdict names the stored baseline and the runner', /baseline 20\.8 ms = 16 ms stored x 1\.3 for this runner/.test(scaled(runner(26, 30)).text)],
+    ['a scaled check without the runner\'s reference fails', scaled(runner(null, 16)).verdict === 'missing'
+      && compare(scaledBase, runner(null, 16), ['budget']).find(v => v.group === 'runner')?.verdict === 'missing'],
+    ['the runner\'s reference is reported', compare(scaledBase, runner(26, 30), ['budget']).find(v => v.group === 'runner')?.verdict === 'ok'],
     ['another group\'s numbers are not judged', failed(compare(base, [...at(40), { group: 'echo', check: 'x', value: 9 }], ['budget'])).length === 0],
   ]
   const bad = cases.filter(([, ok]) => !ok).map(([name]) => name)
@@ -117,7 +162,7 @@ function main(argv) {
     for (const v of bad) console.log(`::error title=Perf ${v.verdict}: ${v.group}: ${v.check}::${v.text}`)
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const rows = verdicts.map(v => `| ${v.verdict === 'ok' ? 'ok' : `**${v.verdict}**`} | ${v.group} | ${v.check} | ${v.baseline ?? ''} | ${v.value ?? ''} | ${v.limit ?? ''} | ${v.unit ?? ''} |`)
+    const rows = verdicts.map(v => `| ${v.verdict === 'ok' ? 'ok' : `**${v.verdict}**`} | ${v.group} | ${v.check} | ${v.stored !== undefined ? `${v.baseline} (${v.stored} x ${v.speed})` : v.baseline ?? ''} | ${v.value ?? ''} | ${v.limit ?? ''} | ${v.unit ?? ''} |`)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY,
       `### Perf: ${groups.join(', ')}\n\n| verdict | group | check | baseline | measured | regression past | unit |\n|---|---|---|---|---|---|---|\n${rows.join('\n')}\n\n`)
   }

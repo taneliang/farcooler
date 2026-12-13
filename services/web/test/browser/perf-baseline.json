@@ -2,10 +2,18 @@
   "_": "Stored baselines for the web client's real-speed measurements (ov-1773), judged by perf-compare.mjs in the Perf workflow (.github/workflows/perf.yml) on a GitHub ubuntu-latest runner. A measurement past its baseline times _tolerance (or a check's own tolerance), and more than _slack over it, is a regression. The baselines are the numbers the Perf workflow measured; change one only with the run that justifies it.",
   "_tolerance": 1.5,
   "_slack": 2,
+  "_runner": {
+    "_": "The runner's speed (ov-1841). GitHub's ubuntu-latest runners differ in speed by far more than a 15% band: the code this file's 16.6 ms came from read 0.97x to 1.30x of it over 7 Perf runs (ov-1834). So each Perf run times this reference on its own runner, in the same job: the Board's first row, cold, as the Board was at `commit`, built from that commit's tree. Its baseline is the 16.6 ms that Board's cold first row stores below. A check marked `scaled` is judged against its baseline times the reference's median over its baseline, so a slow runner's timings are judged as that runner would have read the code its baselines were taken on. Changing `commit` needs a new reference baseline, measured from it.",
+    "check": "the Board at 050df7893: first row, cold (main-thread CPU ms)",
+    "commit": "050df7893d6e24d4ccc1c92c60e36a8cd33ddb32",
+    "baseline": 16.6,
+    "unit": "ms"
+  },
   "budget": {
     "board: first row, cold (main-thread CPU ms)": {
       "baseline": 16.6,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "board: first row, cold (ms)": {
       "baseline": 25,
@@ -15,7 +23,8 @@
     },
     "board: first row, switched back (main-thread CPU ms)": {
       "baseline": 6.9,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "board: first row, switched back (ms)": {
       "baseline": 18,
@@ -58,7 +67,8 @@
     },
     "thread: first row, cold (main-thread CPU ms)": {
       "baseline": 7.2,
-      "unit": "ms"
+      "unit": "ms",
+      "scaled": true
     },
     "thread: first row, cold (ms)": {
       "baseline": 29,

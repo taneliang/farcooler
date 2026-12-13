@@ -37,6 +37,15 @@
 // thread's first rows. `--slow-board FACTOR` makes the Board's first render
 // FACTOR times as long, the regression the Perf workflow must report.
 //
+// Without `--counts`, each run also times a reference on the same machine
+// (ov-1841): the Board's first row, cold, as the Board was at the commit
+// perf-baseline.json's `_runner` pins (050df7893), the code its 16.6 ms
+// baseline was measured on. That tree is read from git, built here and shown
+// in a fresh page of its own before each run's page, and its median is
+// recorded as the runner's speed. GitHub's runners differ in speed by far more
+// than a 15% band (ov-1834), so perf-compare.mjs judges the first-row CPU
+// timings against their baselines scaled by it. `--no-reference` skips it.
+//
 // `--client glacier`, the default and what CI runs, measures
 // Glacier's skeleton (src/client/glacier) and reads no wasm. `--client today`
 // measures today's Board and chat (board-screen.ts, chat.ts) and needs
@@ -48,8 +57,9 @@
 // seconds, polling as the client does, and reports the heap each minute.
 
 import { createServer } from 'node:http'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { cpus, loadavg } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpus, loadavg, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { build } from 'esbuild'
@@ -73,6 +83,9 @@ if (slowThread && client !== 'glacier') throw new Error('--slow-thread is for --
 const slowBoard = Number(flag('--slow-board') ?? 1)
 if (slowBoard !== 1 && (client !== 'glacier' || !(slowBoard > 1))) throw new Error('--slow-board takes a factor over 1, for --client glacier')
 const budget = JSON.parse(readFileSync(new URL('./budget.json', import.meta.url), 'utf8'))
+/// The runner's reference (ov-1841): only where timings are judged against perf-baseline.json.
+const runnerRef = client === 'glacier' && !countsOnly && !args.includes('--no-reference')
+  ? JSON.parse(readFileSync(new URL('./perf-baseline.json', import.meta.url), 'utf8'))._runner : null
 const began = Date.now()
 
 // The inputs.
@@ -93,13 +106,15 @@ const wasmDir = client === 'today' ? flag('--wasm') : null
 if (client === 'today' && !wasmDir) throw new Error('--client today needs --wasm DIR, the built crates/web wasm directory')
 const bundle = await build({
   entryPoints: [client === 'today' ? 'test/browser/budget-today.ts' : 'test/browser/budget-glacier.tsx'],
+  // The reference's tree, outside this one, finds the same packages here.
+  nodePaths: [resolve('node_modules')],
   bundle: true, format: 'esm', target: 'es2022', write: false, jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' }, minify: true,
   ...(client === 'today' ? { alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') } } : {}),
 })
-const css = client === 'today'
-  ? styles().toString()
-  : ['src/client/tokens.css', 'src/client/components.css', 'src/client/glacier/glacier.css', 'src/client/glacier/pane.css'].map(file => readFileSync(file, 'utf8')).join('\n')
+const glacierCss = root => ['src/client/tokens.css', 'src/client/components.css', 'src/client/glacier/glacier.css', 'src/client/glacier/pane.css']
+  .map(file => readFileSync(join(root, file), 'utf8')).join('\n')
+const css = client === 'today' ? styles().toString() : glacierCss('.')
 const layout = `html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 main.budget { display: grid; grid-template-columns: minmax(0, 1fr) 456px; height: 100vh; }
 #board, #thread { height: 100vh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -119,16 +134,60 @@ const files = {
 }
 // The shell's own policy (src/headers.ts), Trusted Types included.
 const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; require-trusted-types-for 'script'; trusted-types fc"
-const server = createServer((req, res) => {
-  const hit = files[new URL(req.url, 'http://budget').pathname]
-  if (!hit) return void res.writeHead(404).end()
-  res.writeHead(200, { 'content-type': hit[1], 'content-security-policy': csp }).end(hit[0])
-}).listen(0, '127.0.0.1')
-await new Promise(ready => server.once('listening', ready))
+async function serve(served) {
+  const server = createServer((req, res) => {
+    const hit = served[new URL(req.url, 'http://budget').pathname]
+    if (!hit) return void res.writeHead(404).end()
+    res.writeHead(200, { 'content-type': hit[1], 'content-security-policy': csp }).end(hit[0])
+  }).listen(0, '127.0.0.1')
+  await new Promise(ready => server.once('listening', ready))
+  return server
+}
+const server = await serve(files)
+
+/// The reference's page (ov-1841): the pinned commit's own budget page, built from its tree as that commit built it, on
+/// the same fixture (budget-fixture.mjs and the page's layout are unchanged since). It never takes --slow-board.
+let refServer = null
+if (runnerRef) {
+  const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+  const dir = mkdtempSync(join(tmpdir(), 'perf-reference-'))
+  try {
+    const tree = execFileSync('git', ['-C', top, 'archive', runnerRef.commit, 'services/web/src', 'services/web/test/browser', 'services/web/tsconfig.json'], { maxBuffer: 1 << 28 })
+    execFileSync('tar', ['-x', '-C', dir], { input: tree })
+    const web = join(dir, 'services/web')
+    const refBundle = await build({
+      entryPoints: [join(web, 'test/browser/budget-glacier.tsx')], nodePaths: [resolve('node_modules')],
+      bundle: true, format: 'esm', target: 'es2022', write: false, jsx: 'automatic',
+      define: { 'process.env.NODE_ENV': '"production"' }, minify: true,
+    })
+    refServer = await serve({ ...files, '/app.js': [refBundle.outputFiles[0].text, 'text/javascript'], '/app.css': [glacierCss(web), 'text/css'] })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  console.log(`budget: the runner's reference is ${runnerRef.check}, built from ${runnerRef.commit.slice(0, 9)}`)
+}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined })
 const errors = []
 const loads = []
+const references = []
+
+/// The main thread's CPU time, in ms, of the reference's Board showing its first row in a fresh page (ov-1841).
+async function measureReference() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const page = await context.newPage()
+  page.on('pageerror', error => errors.push(`reference: ${error.message}`))
+  await page.goto(`http://127.0.0.1:${refServer.address().port}/`)
+  await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const threadMs = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'ThreadTime').value * 1000
+  const before = await threadMs()
+  await page.evaluate(() => window.__budget.firstRow('board'))
+  const cpuMs = Math.round(((await threadMs()) - before) * 10) / 10
+  await context.close()
+  return cpuMs
+}
 
 /// The CPU time, in ms, of each task the page's main thread ran in a trace:
 /// the renderer's main thread that ran the most.
@@ -201,6 +260,11 @@ async function measureOnce(last) {
 
   const r = {}
   r.board = { first: await run('firstRow', 'board') }
+  if (slowBoard !== 1) {
+    const burned = await page.evaluate(() => window.__slowBoardBurned ?? 0)
+    if (!(burned > 0)) errors.push('--slow-board burned nothing: the page never saw the Board\'s first row')
+    r.board.first.slowBurnedMs = Math.round(burned * 10) / 10
+  }
   r.board.warm = await run('switchBack', 'board')
   r.board.domRowsAtRest = await run('rows', 'board')
   r.board.sweep = await swept('board')
@@ -295,10 +359,15 @@ async function boardLayouts() {
 }
 
 const runs = []
-for (let i = 0; i < RUNS; i++) runs.push(await measureOnce(i === RUNS - 1))
+for (let i = 0; i < RUNS; i++) {
+  // Each run's reference just before it, so a runner that slows down partway slows both.
+  if (refServer) references.push(await measureReference())
+  runs.push(await measureOnce(i === RUNS - 1))
+}
 const layouts = client === 'glacier' ? await boardLayouts() : null
 await browser.close()
 server.close()
+refServer?.close()
 
 // Against the budget. Every timing is the median of the runs, and the line
 // lists each run's value in the order taken.
@@ -320,6 +389,10 @@ console.log(`machine: load ${load.toFixed(1)} on ${cores} cores (${countsOnly
   ? 'busy: wall-clock timings are reported, CPU time is judged' : 'quiet: wall-clock timings are judged too'})`)
 
 const failures = []
+if (runnerRef) {
+  record('runner', runnerRef.check, median(references), 'ms', `runs: ${references.join(' ')}; ${Math.round((median(references) / runnerRef.baseline) * 100) / 100}x its ${runnerRef.baseline} ms`)
+  results.reference = { commit: runnerRef.commit, cpuMs: references }
+}
 const line = (mark, what, value, limit, values, tail = '') =>
   console.log(`${mark} ${what}: ${value} (budget ${limit}${tail})${values ? `  runs: ${values.join(' ')}` : ''}`)
 /// A count or a flag, which load can't move: judged in every mode.

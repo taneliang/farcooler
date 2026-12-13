@@ -152,15 +152,20 @@ if (slowThread > 0) {
 /// Board's first render takes FACTOR times as long. Its own render, from
 /// show() to its first rows reaching the DOM, is timed, and (FACTOR - 1)
 /// times that is burned in the same task before the first frame. The Perf
-/// workflow must report it as a regression.
+/// workflow must report it as a regression. A row is `[data-ticket]`, as
+/// the harness's firstRow has it: ov-1834's rows dropped `.g-line`, and an
+/// observer still waiting for it burned nothing, so `__slowBoardBurned` says
+/// how much was burned and budget-check.mjs fails when it was nothing.
 const slowBoard = Number(search.get('slowBoard') ?? 1)
 let boardShownAt = 0
 if (slowBoard > 1) {
   const spend = burner()
   const slow = new MutationObserver(() => {
-    if (!boardHost.querySelector('.g-line[data-ticket]')) return
+    if (!boardHost.querySelector('[data-ticket]')) return
     slow.disconnect()
-    spend((slowBoard - 1) * (performance.now() - boardShownAt))
+    const ms = (slowBoard - 1) * (performance.now() - boardShownAt)
+    spend(ms)
+    ;(window as unknown as { __slowBoardBurned: number }).__slowBoardBurned = ms
   })
   slow.observe(boardHost, { childList: true, subtree: true })
 }

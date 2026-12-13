@@ -68,7 +68,9 @@ on what load can't move (rows and nodes in the DOM, bytes, heap); the Perf
 workflow (`.github/workflows/perf.yml`) judges its timings, the median of 5
 fresh pages, against `budget.json` and the baselines in
 `test/browser/perf-baseline.json` (`src/client/ARCHITECTURE.md`, "The
-budget"). `--client today --wasm DIR` runs it on today's Board and chat for
+budget"). There each run also times a reference on its own runner, the
+Board's first row as built from a pinned commit, and the first-row CPU
+timings are judged against their baselines scaled by it. `--client today --wasm DIR` runs it on today's Board and chat for
 comparison.
 
 `test/browser/shell-check.mjs` covers keyboard focus order, the pickers and

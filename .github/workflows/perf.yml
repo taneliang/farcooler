@@ -14,7 +14,11 @@
 #
 # Each measurement is recorded (test/browser/perf.mjs) and
 # test/browser/perf-compare.mjs judges it against its baseline in
-# test/browser/perf-baseline.json. A regression fails this workflow on main,
+# test/browser/perf-baseline.json. The budget step also times a reference on
+# this runner (ov-1841): the Board's first row as built from the commit
+# perf-baseline.json's _runner pins, read from git (hence fetch-depth: 0). The
+# first-row CPU timings are judged against their baselines scaled by it, since
+# GitHub's runners differ in speed by more than 15%. A regression fails this workflow on main,
 # naming the check, the baseline and the measurement in an annotation and in
 # the run's summary. Changing a baseline is a reviewed edit to that file.
 name: Perf
