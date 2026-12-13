@@ -1,14 +1,33 @@
 use super::*;
+use crate::clock::TestClock;
 use std::process::{Command, Stdio};
 use std::os::unix::process::CommandExt;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+/// A builder's shell, killed with its group when dropped, so a failed test leaves nothing stopped behind.
+struct Build(std::process::Child);
+impl std::ops::Deref for Build {
+    type Target = std::process::Child;
+    fn deref(&self) -> &std::process::Child { &self.0 }
+}
+impl Drop for Build {
+    fn drop(&mut self) { unsafe { libc::killpg(self.0.id() as i32, libc::SIGKILL); } let _ = self.0.wait(); }
+}
 /// A builder: a shell with a compiler-like child, in a group of its own.
-fn builder() -> std::process::Child {
+fn builder() -> Build {
     let child = Command::new("/bin/sh").args(["-c", "sleep 60 & sleep 60"]).stdout(Stdio::null()).process_group(0).spawn().unwrap();
     // Until the shell has forked both sleeps, a stop could miss them.
-    while states(&child).len() < 3 { std::thread::sleep(Duration::from_millis(10)); }
+    let child = Build(child);
+    wait_for(|| states(&child).len() >= 3);
     child
+}
+/// A hang guard around something a real process does in its own time. It says nothing about how long that may take.
+fn wait_for(mut done: impl FnMut() -> bool) {
+    for _ in 0..2000 {
+        if done() { return; }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the processes never got there");
 }
 fn group(child: &std::process::Child) -> Target {
     Target::Group { pid: child.id(), started: crate::effect_runner::Owner::started_at(child.id()).unwrap() }
@@ -142,7 +161,7 @@ runpy.run_path(sys.argv.pop(1), run_name='__main__')
     if late {
         let mut state = y.0.state.lock().unwrap();
         let mut ready = false;
-        stop_builders_with_snapshot(&mut state, &y.0.queue, || {
+        stop_builders_with_snapshot(&mut state, &y.0, || {
             let raw = crate::proc_table::snapshot()?;
             // Release the shell only after discovery has its process list.
             std::io::Write::write_all(&mut holder.stdin.take().unwrap(), b"start\n").unwrap();
@@ -205,14 +224,12 @@ async fn a_running_gate_stops_a_builder_and_its_children_and_the_end_of_it_resum
     let y = Yielding::default();
     let child = builder();
     let _guard = y.builder(group(&child));
-    std::thread::sleep(Duration::from_millis(200));
     assert!(running(&child), "no gate: the builder runs: {:?}", states(&child));
     let gate = y.gate();
     assert!(y.paused() && stopped(&child), "a gate runs: builder and children stop: {:?}", states(&child));
     drop(gate);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(!y.paused() && running(&child), "the gate ended: they resume: {:?}", states(&child));
-    end(child);
+    wait_for(|| running(&child));
+    assert!(!y.paused(), "the gate ended");
 }
 
 #[tokio::test]
@@ -224,9 +241,7 @@ async fn builders_resume_only_when_the_last_of_several_gates_ends() {
     drop(first);
     assert!(stopped(&child), "one gate still runs");
     drop(second);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(running(&child), "no gate runs");
-    end(child);
+    wait_for(|| running(&child));
 }
 
 #[tokio::test]
@@ -237,9 +252,7 @@ async fn a_builder_that_starts_during_a_gate_is_stopped_at_once() {
     let _guard = y.builder(group(&child));
     assert!(stopped(&child), "{:?}", states(&child));
     drop(gate);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(running(&child));
-    end(child);
+    wait_for(|| running(&child));
 }
 
 #[tokio::test]
@@ -250,10 +263,8 @@ async fn a_builder_that_ends_is_continued_and_never_signalled_again() {
     let guard = y.builder(group(&child));
     assert!(stopped(&child));
     drop(guard); // as when a cancelled build is killed: continued, then forgotten
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(running(&child), "{:?}", states(&child));
+    wait_for(|| running(&child));
     drop(gate);
-    end(child);
 }
 
 #[tokio::test]
@@ -268,10 +279,8 @@ async fn a_daemon_that_died_during_a_gate_continues_what_it_stopped_when_it_star
     // The daemon dies: nothing runs its drops.
     std::mem::forget(guard); std::mem::forget(gate);
     let _again = Yielding::at(dir.path(), None);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(running(&child), "{:?}", states(&child));
+    wait_for(|| running(&child));
     assert!(!dir.path().join("yielding.json").exists());
-    end(child);
 }
 
 #[tokio::test]
@@ -280,9 +289,7 @@ async fn a_pid_that_started_at_another_time_is_not_stopped() {
     let child = builder();
     let _guard = y.builder(Target::Group { pid: child.id(), started: "Mon Jan  1 00:00:00 2001".into() });
     let _gate = y.gate();
-    std::thread::sleep(Duration::from_millis(200));
     assert!(running(&child), "someone else's process is left alone");
-    end(child);
 }
 
 fn read_only(dir: &Path, on: bool) {
@@ -298,11 +305,9 @@ async fn a_first_pause_that_cannot_be_recorded_stops_nothing() {
     let _guard = y.builder(group(&child));
     read_only(dir.path(), true);
     assert!(y.admit_gate().await.is_err(), "a gate cannot start without a durable pause");
-    std::thread::sleep(Duration::from_millis(100));
     assert!(running(&child), "no record, no stop: {:?}", states(&child));
     assert!(!y.paused());
     read_only(dir.path(), false);
-    end(child);
 }
 
 #[tokio::test]
@@ -316,12 +321,10 @@ async fn an_update_that_cannot_be_recorded_continues_what_was_stopped_and_keeps_
     let old = std::fs::read(dir.path().join("yielding.json")).unwrap();
     read_only(dir.path(), true);
     let g2 = y.builder(group(&second)); // the update cannot be written
-    std::thread::sleep(Duration::from_millis(100));
-    assert!(running(&first) && running(&second), "{:?} {:?}", states(&first), states(&second));
+    wait_for(|| running(&first) && running(&second));
     assert_eq!(std::fs::read(dir.path().join("yielding.json")).unwrap(), old, "the valid record is retained");
     read_only(dir.path(), false);
     drop((g1, g2, gate));
-    end(first); end(second);
 }
 
 #[tokio::test]
@@ -337,9 +340,7 @@ async fn a_restart_after_an_update_resumes_every_stopped_builder() {
     std::fs::write(dir.path().join("yielding.json.tmp"), b"[{\"Gro").unwrap();
     std::mem::forget((g1, g2, gate));
     let _again = Yielding::at(dir.path(), None);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(running(&first) && running(&second), "{:?} {:?}", states(&first), states(&second));
-    end(first); end(second);
+    wait_for(|| running(&first) && running(&second));
 }
 
 #[tokio::test]
@@ -350,11 +351,11 @@ async fn an_unreadable_record_is_kept_not_deleted() {
     assert!(dir.path().join("yielding.json").exists());
 }
 
-fn settle() { std::thread::sleep(Duration::from_millis(200)); }
 /// Stopped by hand, as a native pause does, then recorded.
 fn pause_by_hand(guard: &BuilderGuard, child: &std::process::Child) {
     guard.manual(true);
     unsafe { libc::killpg(child.id() as i32, libc::SIGSTOP); }
+    wait_for(|| stopped(child));
 }
 
 #[tokio::test]
@@ -365,12 +366,9 @@ async fn a_manually_paused_builder_stays_paused_when_a_gate_ends() {
     let gate = y.gate();
     pause_by_hand(&guard, &child);
     drop(gate);
-    settle();
     assert!(stopped(&child), "the orchestrator still holds it: {:?}", states(&child));
     guard.manual(false);
-    settle();
-    assert!(running(&child), "no gate and no hand pause: it runs: {:?}", states(&child));
-    end(child);
+    wait_for(|| running(&child));
 }
 
 #[tokio::test]
@@ -382,48 +380,110 @@ async fn a_builder_paused_by_gate_and_hand_resumes_only_after_both_are_lifted_in
     let gate = y.gate();
     pause_by_hand(&guard, &child);
     drop(gate);
-    settle();
     assert!(stopped(&child), "the hand still holds it: {:?}", states(&child));
     guard.manual(false);
-    settle();
-    assert!(running(&child), "both lifted: {:?}", states(&child));
+    wait_for(|| running(&child));
     // The hand resume comes first.
     let gate = y.gate();
     pause_by_hand(&guard, &child);
     guard.manual(false);
-    settle();
     assert!(stopped(&child), "the gate still holds it: {:?}", states(&child));
     drop(gate);
-    settle();
-    assert!(running(&child), "both lifted: {:?}", states(&child));
-    end(child);
+    wait_for(|| running(&child));
 }
 
 /// A gate's hold is counted per builder, so its step's limit and quiet periods can leave it out (ov-1301); time it
 /// is also paused by hand is not counted twice, since a hand pause stops those clocks itself.
 #[tokio::test]
 async fn a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause() {
-    let y = Yielding::default();
+    const HOLD: Duration = Duration::from_millis(300);
+    let clock = TestClock::new();
+    let y = Yielding::default().on_clock(&clock);
     let child = builder();
     let guard = y.builder(group(&child));
+    clock.advance(HOLD);
     assert_eq!(guard.held(), (Duration::ZERO, false), "no gate yet");
     let gate = y.gate();
-    std::thread::sleep(Duration::from_millis(300));
-    let (held, holding) = guard.held();
-    assert!(holding && held >= Duration::from_millis(300), "a gate holds it: {held:?}");
+    clock.advance(HOLD);
+    assert_eq!(guard.held(), (HOLD, true), "a gate holds it");
     pause_by_hand(&guard, &child);
-    let (by_gate, holding) = guard.held();
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(!holding && guard.held().0 == by_gate, "a hand pause's time is the hand's: {:?}", guard.held());
+    clock.advance(HOLD);
+    assert_eq!(guard.held(), (HOLD, false), "a hand pause's time is the hand's");
     guard.manual(false);
     drop(gate);
-    let (held, holding) = guard.held();
-    // The hand pause's 300 ms must not be counted: only the moments since the pause began may add to the gate's time,
-    // so anything under that 300 ms is a pass however slow a loaded machine made those calls (a fixed 550 ms ceiling
-    // on the whole sum failed at 637 ms under load).
-    assert!(!holding && held >= by_gate && held - by_gate < Duration::from_millis(250), "{held:?} after {by_gate:?}");
-    assert_eq!(guard.held_clock().held(), held, "the clock's handle reads the same");
-    end(child);
+    clock.advance(HOLD);
+    assert_eq!(guard.held(), (HOLD, false), "nothing holds it");
+    assert_eq!(guard.held_clock().held(), HOLD, "the clock's handle reads the same");
+    // A later gate adds to it, and so does a gate that still holds it after a hand pause.
+    let gate = y.gate();
+    clock.advance(Duration::from_millis(100));
+    pause_by_hand(&guard, &child);
+    guard.manual(false);
+    clock.advance(Duration::from_millis(20));
+    assert_eq!(guard.held(), (Duration::from_millis(420), true));
+    drop(gate);
+    assert_eq!(guard.held(), (Duration::from_millis(420), false));
+}
+
+/// One turn of a running gate's sweep, done when it has gone back to sleep.
+async fn sweep(clock: &TestClock) {
+    clock.asleep(Duration::from_millis(500)).await;
+    clock.advance(Duration::from_millis(500));
+    clock.asleep(Duration::from_millis(500)).await;
+}
+
+/// A native agent can fork past the first stop, so a running gate stops again every half second.
+#[tokio::test]
+async fn a_running_gate_stops_again_what_has_run_on_half_a_second_later() {
+    let clock = TestClock::new();
+    let y = Yielding::default().on_clock(&clock);
+    let child = builder();
+    let _guard = y.builder(group(&child));
+    let gate = y.gate();
+    unsafe { libc::killpg(child.id() as i32, libc::SIGCONT); }
+    clock.asleep(Duration::from_millis(500)).await;
+    clock.advance(Duration::from_millis(499));
+    tokio::task::yield_now().await;
+    assert!(running(&child), "not due yet: {:?}", states(&child));
+    clock.advance(Duration::from_millis(1));
+    clock.asleep(Duration::from_millis(500)).await;
+    assert!(stopped(&child), "the sweep stopped it: {:?}", states(&child));
+    drop(gate);
+    wait_for(|| running(&child));
+}
+
+/// No process is needed: a hold whose socket is there but never answers never settles.
+#[tokio::test]
+async fn a_gate_gives_up_on_a_stop_that_has_not_settled_after_two_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let hold = dir.path().join("silent.hold.sock");
+    std::fs::write(&hold, "").unwrap();
+    let clock = TestClock::new();
+    let y = Yielding::at(dir.path(), None).on_clock(&clock);
+    let _guard = y.builder(Target::Hold(hold));
+    let admission = y.admit_gate();
+    tokio::pin!(admission);
+    // Just short of the limit it still waits; the sweep's sleep is longer than the retry's 10 ms.
+    for passed in [0, 1990] {
+        clock.advance(Duration::from_millis(passed));
+        tokio::select! {
+            biased;
+            result = &mut admission => panic!("gave up early: {}", result.is_ok()),
+            _ = clock.asleep(Duration::from_millis(10)) => {}
+        }
+    }
+    clock.advance(Duration::from_millis(10));
+    let Err(error) = admission.await else { panic!("admitted a gate over a builder that may still run") };
+    assert_eq!(error.to_string(), "builder pauses did not settle before the landing gate");
+}
+
+/// Wait until a running pane has ticked a few more times: long enough to see that a stopped one has not.
+async fn goes_on(ticks: &Path, from: usize) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while std::fs::read(ticks).unwrap().len() < from + 3 * "tick\n".len() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.expect("the other pane stopped ticking");
 }
 
 /// Confirm that gate admission waits for the hold and that its signals only affect the builder.
@@ -451,7 +511,8 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
-    let y = Yielding::at(&dir, None);
+    let clock = TestClock::new();
+    let y = Yielding::at(&dir, None).on_clock(&clock);
     let group = crate::native_hold::group(&socket).unwrap().unwrap();
     std::fs::create_dir_all(&y.0.queue).unwrap();
     let ticket = y.0.queue.join(format!("1-{group}.ticket"));
@@ -471,23 +532,31 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
     tokio::select! {
         biased;
         result = &mut admission => panic!("gate decided before the hold could answer: {}", result.is_ok()),
-        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+        _ = clock.asleep(Duration::from_millis(10)) => {}
     }
     drop(blocker);
-    let gate = admission.await.unwrap();
+    // Each turn lets the admission look once more.
+    let gate = loop {
+        tokio::select! {
+            biased;
+            result = &mut admission => break result.unwrap(),
+            _ = clock.asleep(Duration::from_millis(10)) => clock.advance(Duration::from_millis(10)),
+        }
+    };
     let recorded: Vec<Target> = serde_json::from_slice(&std::fs::read(dir.join("yielding.json")).unwrap()).unwrap();
     assert_eq!(recorded, vec![target]);
     let paused = std::fs::read(dir.join("first")).unwrap();
     let other = std::fs::read(dir.join("other")).unwrap();
-    tokio::time::sleep(Duration::from_millis(700)).await; // also covers the gate's periodic sweep
+    sweep(&clock).await;
+    goes_on(&dir.join("other"), other.len()).await;
     assert_eq!(std::fs::read(dir.join("first")).unwrap(), paused);
-    assert!(std::fs::read(dir.join("other")).unwrap().len() > other.len());
     for (pane, terminal) in &panes {
         assert_eq!(tmux.pane_life(pane, *terminal).await.unwrap(), farcooler_tmux::PaneLife::Live);
     }
     builder.manual(true);
+    let other = std::fs::read(dir.join("other")).unwrap();
     drop(gate);
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    goes_on(&dir.join("other"), other.len()).await;
     assert_eq!(std::fs::read(dir.join("first")).unwrap(), paused, "a hand pause survives the gate");
     builder.manual(false);
     tokio::time::timeout(Duration::from_secs(5), async {

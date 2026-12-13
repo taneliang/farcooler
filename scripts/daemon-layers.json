@@ -245,6 +245,7 @@
    "watch_view"
   ],
   "process": [
+   "clock",
    "boot_session",
    "process_reads",
    "pane_runner"
