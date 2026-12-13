@@ -187,7 +187,7 @@ impl Drop for Place {
 }
 
 impl Lane {
-    const fn new(name: &'static str, width: usize, deadline: Duration) -> Self {
+    pub(crate) const fn new(name: &'static str, width: usize, deadline: Duration) -> Self {
         Self {
             workers: OnceLock::new(),
             available: Mutex::new(0),
@@ -200,7 +200,7 @@ impl Lane {
     /// This lane with its deadline kept in tests too, for a test that times
     /// it: no test floor, and an idle host unless `under` says otherwise.
     #[cfg(test)]
-    const fn exact(mut self) -> Self {
+    pub(crate) const fn exact(mut self) -> Self {
         self.exact = true;
         self.load = || None;
         self

@@ -62,6 +62,8 @@ pub mod needs_you;
 pub(crate) mod notice_audience;
 pub mod opening;
 pub mod orchestrator;
+#[cfg(test)]
+pub(crate) mod pane_runner;
 pub mod paste_mode;
 pub mod pastes;
 pub mod paths;
@@ -168,6 +170,8 @@ pub mod task_starts;
 pub mod usage;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(test)]
+pub(crate) mod tmux_runner;
 pub mod transcript_tail;
 pub mod watch;
 pub mod watch_view;

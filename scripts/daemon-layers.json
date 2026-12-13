@@ -56,7 +56,8 @@
   "bin",
   "request_watchdog",
   "compose_log",
-  "shutdown"
+  "shutdown",
+  "tmux_runner"
  ],
  "modules": {
   "git": [
@@ -245,7 +246,8 @@
   ],
   "process": [
    "boot_session",
-   "process_reads"
+   "process_reads",
+   "pane_runner"
   ]
  }
 }

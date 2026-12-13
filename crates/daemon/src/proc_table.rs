@@ -68,7 +68,7 @@ pub(crate) async fn topology_async() -> Option<String> {
     crate::process_reads::TOPOLOGY.read_async(|| sample(false)).await.flatten()
 }
 
-fn sample(arguments: bool) -> Option<String> {
+pub(crate) fn sample(arguments: bool) -> Option<String> {
     let text = walk(arguments)?;
     (!text.is_empty()).then_some(text)
 }
