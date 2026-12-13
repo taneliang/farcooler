@@ -1,7 +1,7 @@
 /// The rows (ov-1741): list row, sidebar item and text tabs. A current row is
 /// a neutral fill that stays put when the pointer moves.
 
-import { useId, type ComponentPropsWithRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useState, type ComponentPropsWithRef, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Icon, Spinner, StatusGlyph, type IconName, type Status } from './states'
 
@@ -65,9 +65,10 @@ export type TabItem = { id: string; label: string; count?: number; disabled?: bo
 /// that forced a layout of the whole page in the commit that first drew the
 /// Board's rows, which the frame then laid out again: 3 ms of the Board's
 /// first row. Two to four tabs never overflow, so nothing here reads layout.
-/// The DOM and the keys are base-ui's: a tablist of buttons, one tab stop on
-/// the current tab, arrows (looping) and Home / End move focus over enabled
-/// tabs, and a disabled tab is focusable but not chosen.
+/// The DOM and the keys are base-ui's: a tablist of buttons with one tab
+/// stop, which follows focus and goes back to the current tab when that
+/// changes; arrows (looping) and Home / End move focus over every tab, a
+/// disabled one too, which takes focus but is not chosen.
 export function Tabs({ label, items, value, onChange }: {
   label: string; items: TabItem[]; value: string; onChange: (id: string) => void
 }) {
@@ -75,20 +76,22 @@ export function Tabs({ label, items, value, onChange }: {
   const tabId = (id: string) => `${base}tab-${id}`
   const panelId = (id: string) => `${base}panel-${id}`
   const hasPanels = items.some(item => item.panel !== undefined)
-  // The tab stop: the current tab, or the first enabled one when that is disabled.
-  const stop = items.find(item => item.id === value && !item.disabled)?.id ?? items.find(item => !item.disabled)?.id
+  // The tab focused last, while `value` was what it is now.
+  const [focused, setFocused] = useState<{ id: string; value: string } | null>(null)
+  // The tab stop: the tab focused last, else the current tab, else the first.
+  const stop = focused?.value === value && items.some(item => item.id === focused.id) ? focused.id
+    : items.some(item => item.id === value) ? value : items[0]?.id
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > [role="tab"]')]
-    const enabled = tabs.filter(tab => tab.getAttribute('aria-disabled') !== 'true')
-    if (!enabled.length) return
-    const at = enabled.indexOf(event.target as HTMLButtonElement)
+    if (!tabs.length) return
+    const at = tabs.indexOf(event.target as HTMLButtonElement)
     const forward = direction(event.currentTarget) === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
     const back = forward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft'
     let to: HTMLButtonElement | undefined
-    if (event.key === forward) to = enabled[(at + 1) % enabled.length]
-    else if (event.key === back) to = enabled[at <= 0 ? enabled.length - 1 : at - 1]
-    else if (event.key === 'Home') to = enabled[0]
-    else if (event.key === 'End') to = enabled.at(-1)
+    if (event.key === forward) to = tabs[(at + 1) % tabs.length]
+    else if (event.key === back) to = tabs[at <= 0 ? tabs.length - 1 : at - 1]
+    else if (event.key === 'Home') to = tabs[0]
+    else if (event.key === 'End') to = tabs.at(-1)
     if (!to) return
     event.preventDefault()
     to.focus()
@@ -101,6 +104,7 @@ export function Tabs({ label, items, value, onChange }: {
           aria-selected={selected} data-active={selected ? '' : undefined} aria-controls={hasPanels && selected ? panelId(item.id) : undefined}
           aria-disabled={!!item.disabled} data-disabled={item.disabled ? '' : undefined} tabIndex={item.id === stop ? 0 : -1}
           aria-busy={item.loading || undefined} data-loading={item.loading || undefined}
+          onFocus={() => { if (focused?.id !== item.id || focused.value !== value) setFocused({ id: item.id, value }) }}
           onClick={() => { if (!selected && !item.disabled) onChange(item.id) }}>
           {item.loading && <Spinner />}
           {item.label}
