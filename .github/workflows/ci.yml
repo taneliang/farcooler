@@ -168,6 +168,8 @@ jobs:
       # fixture equals the golden file, and nothing outside its markers moves
       # (ov-499).
       - run: ./scripts/site-proof.py --self-test
+      # The test-refactor proof's table: kill rates, lost lines, an incomplete run (ov-1844).
+      - run: ./scripts/test-proof.py --self-test
       # Which paths let a push skip the code jobs (ov-507): the allowlist against
       # the code paths it must never swallow, and the green-base rule against a
       # scratch repository.

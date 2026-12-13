@@ -1,0 +1,237 @@
+# The proof a test-refactor ticket owes (ov-1844), run here instead of in a
+# build slot on carson. Section 6 of docs/research/test-architecture.md sets
+# the bar: cargo mutants on the files the ticket rewrites, kill rate before
+# and after; cargo llvm-cov file by file; past fixes reverted on the new suite.
+# On Dec 13 that proof held build slots for 3 and 4 hours and queued behind
+# scripts/heavy's machine-wide lock.
+#
+#   push to proof/**   → scripts/test-proof.py run, from a builder's worktree:
+#                        a commit holding .test-proof/request.json (this
+#                        workflow's tree plus the request; the head and base
+#                        are its other parents). The script waits, prints the
+#                        table and deletes the branch.
+#   workflow_dispatch  → by hand: a pushed branch or commit, the files, and
+#                        the cargo test arguments.
+#
+# Base and head each run every mutant of the named files, split into `shards`
+# jobs (cargo mutants --shard k/n), and cargo llvm-cov once per package that
+# holds them. The table job compares them file by file and uploads
+# `test-proof-table` (table.md, table.json); it is also the run's summary.
+# A missing or failed part makes the table say INCOMPLETE rather than pass.
+name: Test proof
+
+on:
+  push:
+    branches: ['proof/**']
+  workflow_dispatch:
+    inputs:
+      head:
+        description: Branch or commit to prove (pushed)
+        required: true
+      base:
+        description: 'Commit to compare against (default: its merge base with main)'
+        required: false
+      files:
+        description: Source files whose tests the ticket rewrites, space-separated
+        required: true
+      test_args:
+        description: "cargo test arguments for both sides, e.g. --lib yielding::"
+        required: false
+      shards:
+        description: Mutant shards per side
+        required: false
+        default: '8'
+      replay:
+        description: "Fix commits to revert on head, comma-separated ('SHA args…' gives one its own cargo test arguments)"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # Symbols only, as in CI: per-mutant rebuilds and instrumented builds are
+  # most of the time and disk here.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  FARCOOLER_TEST_SHELL: /bin/sh
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mutants: ${{ steps.plan.outputs.mutants }}
+      coverage: ${{ steps.plan.outputs.coverage }}
+      replay: ${{ steps.plan.outputs.replay }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Write the request from the inputs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TP_HEAD: ${{ inputs.head }}
+          TP_BASE: ${{ inputs.base }}
+          TP_FILES: ${{ inputs.files }}
+          TP_TEST_ARGS: ${{ inputs.test_args }}
+          TP_SHARDS: ${{ inputs.shards }}
+          TP_REPLAY: ${{ inputs.replay }}
+        run: python3 scripts/test-proof.py dispatch-request --out .test-proof/request.json
+      - id: plan
+        run: python3 scripts/test-proof.py plan --request .test-proof/request.json --out "$RUNNER_TEMP/request/request.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-proof-request
+          path: ${{ runner.temp }}/request/request.json
+          if-no-files-found: error
+
+  mutants:
+    name: Mutants (${{ matrix.side }} ${{ matrix.shard }}/${{ matrix.of }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    # GitHub's ceiling is 360. A shard is a baseline run plus one incremental
+    # build and test run per mutant: raise `shards` rather than this.
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.mutants) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tool
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-proof-request
+          path: ${{ runner.temp }}/request
+      - name: Set up the runner
+        run: |
+          tool/scripts/test-proof-setup.sh
+          rustup toolchain install --profile minimal --no-self-update "$(cat src/rust-toolchain)"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src -> target
+          shared-key: test-proof-mutants
+          save-if: ${{ matrix.side == 'head' && matrix.shard == 1 }}
+      # The version docs/research/low-confidence-deletions.md used; both
+      # sides of one run always use the same one.
+      - uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: cargo mutants
+        run: python3 tool/scripts/test-proof.py mutants --request "$RUNNER_TEMP/request/request.json" --side ${{ matrix.side }} --shard ${{ matrix.shard }} --src src --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-${{ matrix.side }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  coverage:
+    name: Coverage (${{ matrix.side }} ${{ matrix.package }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.coverage) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tool
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-proof-request
+          path: ${{ runner.temp }}/request
+      - name: Set up the runner
+        run: |
+          tool/scripts/test-proof-setup.sh
+          rustup toolchain install --profile minimal --no-self-update --component llvm-tools-preview "$(cat src/rust-toolchain)"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src -> target
+          shared-key: test-proof-coverage
+          save-if: ${{ matrix.side == 'head' }}
+      - uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      - name: cargo llvm-cov
+        run: python3 tool/scripts/test-proof.py coverage --request "$RUNNER_TEMP/request/request.json" --side ${{ matrix.side }} --package ${{ matrix.package }} --src src --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-${{ matrix.side }}-${{ matrix.package }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  replay:
+    name: Fix replay
+    needs: plan
+    if: needs.plan.outputs.replay == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tool
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: src
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-proof-request
+          path: ${{ runner.temp }}/request
+      - name: Set up the runner
+        run: |
+          tool/scripts/test-proof-setup.sh
+          rustup toolchain install --profile minimal --no-self-update "$(cd src && git show "$(jq -r .head "$RUNNER_TEMP/request/request.json"):rust-toolchain")"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src -> target
+          shared-key: test-proof-mutants
+          save-if: false
+      - name: Revert each fix on head and run its tests
+        run: python3 tool/scripts/test-proof.py replay --request "$RUNNER_TEMP/request/request.json" --src src --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  table:
+    name: Table
+    needs: [plan, mutants, coverage, replay]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/artifacts
+      - name: Compare base and head
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/test-proof.py table --request "$RUNNER_TEMP/artifacts/test-proof-request/request.json" \
+            --artifacts "$RUNNER_TEMP/artifacts" --repo . --out "$RUNNER_TEMP/table" --run-url "$RUN_URL"
+          cat "$RUNNER_TEMP/table/table.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-proof-table
+          path: ${{ runner.temp }}/table
+          if-no-files-found: error

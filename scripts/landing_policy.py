@@ -44,6 +44,7 @@ SCRIPT_USERS = {
     '.github/workflows/release.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/site-analytics.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/site.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
+    '.github/workflows/test-proof.yml': {'wire'},  # Wire lints workflow syntax; the proof runs only in Actions on proof/** pushes and dispatches, never in a landing.
     '.github/workflows/web.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/actionlint.sh': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
     'scripts/actionlint/queue.patch': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
@@ -221,6 +222,8 @@ SCRIPT_USERS = {
     'scripts/site-proof-refresh.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/site-proof-tokens.json': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/site-proof.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
+    'scripts/test-proof-setup.sh': {'wire'},  # Only test-proof.yml runs it, on GitHub; wire lints that workflow.
+    'scripts/test-proof.py': {'wire'},  # ci.yml wire runs its self-test; the proof itself runs only in test-proof.yml, never in a landing.
     'scripts/test-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-stale-sockets.py': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -324,6 +327,7 @@ NO_SELF_TEST_READS = (
     "scripts/macos-rust-soak-test.py", "scripts/macos-rust-soak.py", "scripts/migration-lint.py",
     "scripts/openai-prices.py", "scripts/plan-layer-lint.py", "scripts/site-proof-fixtures/",
     "scripts/site-proof.py", "scripts/web-link-soak-test.py", "scripts/web-link-soak.py",
+    "scripts/test-proof.py", "scripts/test-proof-setup.sh", ".github/workflows/test-proof.yml",
     ".github/workflows/web.yml", ".github/workflows/site.yml", ".github/workflows/relay.yml",
     ".github/workflows/claude-prices.yml", ".github/workflows/openai-prices.yml",
     ".github/workflows/site-analytics.yml",
