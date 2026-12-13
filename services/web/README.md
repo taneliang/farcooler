@@ -72,7 +72,9 @@ budget"). There each run also times a reference on its own runner, the
 Board's first row as built from a pinned commit, and every timing is judged
 against its baseline scaled by it, the large board's rows and keystroke echo
 included, except the wall clocks to a painted frame and the zero baselines,
-whose `_unscaled` in `perf-baseline.json` says why. `--client today --wasm DIR` runs it on today's Board and chat for
+whose `_unscaled` in `perf-baseline.json` says why. The reference's page
+takes the same steps too, and a short-burst check marked `"scaled": "own"`
+is scaled by its own twin there. `--client today --wasm DIR` runs it on today's Board and chat for
 comparison.
 
 `test/browser/shell-check.mjs` covers keyboard focus order, the pickers and
