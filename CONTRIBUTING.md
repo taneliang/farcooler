@@ -217,6 +217,11 @@ A few things that save time:
 - A test that spawns a daemon needs a short temporary directory on macOS,
   for the same socket-path limit as above: `TMPDIR=/tmp/fc-t cargo test …`.
 
+A ticket that rewrites or deletes tests proves the new suite with
+`scripts/test-proof.py run`: mutation kill rate, coverage per file and replayed
+fixes, run on GitHub rather than on your machine
+([`docs/test-proof.md`](docs/test-proof.md)).
+
 ### Tests that run real agents
 
 Far Cooler recognizes each agent by what it draws on screen, and that changes

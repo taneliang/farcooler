@@ -613,6 +613,11 @@ Every follow-up ticket shows three things in its PR. None of them is a
 load run on carson: each runs once per ticket, on CI or on a machine that
 isn't landing.
 
+**Run all three with `scripts/test-proof.py run`** (ov-1844), which runs them in
+`.github/workflows/test-proof.yml`, sharded across runners, and prints the
+comparison table. Don't run cargo mutants or cargo llvm-cov in a build slot.
+[`docs/test-proof.md`](../test-proof.md) has the options.
+
 1. **Replay the bugs.** The 60 most recent `main` commits whose message
    names a fix, crash, loss, flake or leak (Dec 2 to Dec 10). Select them
    with:

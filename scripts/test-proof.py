@@ -413,11 +413,11 @@ def find_run(branch, sha, repo_slug, wait=300):
     deadline = time.time() + wait
     while time.time() < deadline:
         try:
-            runs = gh_json("run", "list", "-R", repo_slug, "--workflow", WORKFLOW, "--branch", branch,
-                           "--json", "databaseId,headSha,url", "--limit", "5")
-            for r in runs:
-                if r["headSha"] == sha:
-                    return r
+            # Not `gh run list --workflow`: that 404s until the workflow is on the default branch.
+            runs = gh_json("api", f"repos/{repo_slug}/actions/runs?branch={branch}&head_sha={sha}&per_page=20")
+            for r in runs.get("workflow_runs", []):
+                if r["path"].endswith(f"/{WORKFLOW}") or r["path"] == f".github/workflows/{WORKFLOW}":
+                    return {"databaseId": r["id"], "url": r["html_url"]}
         except RuntimeError as e:
             print(f"gh run list: {e}", file=sys.stderr)
         time.sleep(10)
