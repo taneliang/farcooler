@@ -1781,6 +1781,7 @@ def _self_test():
         ("rust", "./scripts/rust-archive.sh target/rust-tests.tar.zst"),
         ("rust", "cargo clippy --workspace --all-targets -- -D warnings"),
         ("rust", "cargo test --workspace --doc"),
+        ("rust", "./scripts/apple-check.sh"),
         ("relay", "npm test"),
         ("site", "npm test"),
         ("web", "npm test"),

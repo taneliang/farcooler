@@ -47,6 +47,8 @@ SCRIPT_USERS = {
     '.github/workflows/web.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/actionlint.sh': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
     'scripts/actionlint/queue.patch': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
+    'scripts/apple-cc-stub.sh': {'rust'},  # apple-check.sh, a step of CI's Rust job, is its only caller.
+    'scripts/apple-check.sh': {'rust'},  # CI's Rust job runs it, and so the gate's rust-lints thread.
     'scripts/build-linux.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/build-mac-runner.sh': None,  # Full: release build wrapper run by canary.yml; no gate job executes it, so retain conservative fallback.
     'scripts/canary-baseline-test.sh': {'wire'},  # ci.yml wire invokes this shell test; subprocesses exercise temporary repositories or fake tools.
@@ -763,15 +765,16 @@ def clippy_steps(steps):
 def beside_tests(steps):
     """CI Rust steps that use nothing the archive run makes: (lints, feature tests) (ov-1656).
 
-    Lints are Clippy, CI's feature-variant `cargo check`s and the quarantine
-    runner's own test; feature tests are the `cargo nextest run --features`
+    Lints are Clippy, CI's feature-variant `cargo check`s, the Apple check
+    (scripts/apple-check.sh, ov-1833, which picks its own target) and the
+    quarantine runner's own test; feature tests are the `cargo nextest run --features`
     lines. Each group gets a target of its own (beside_target). Together they
     took about eight minutes of the serial Rust job ahead of its archive.
     """
     def first(step):
         return step.run.lstrip()
     lints = [s for s in steps if first(s).startswith(("cargo clippy ", "cargo check "))
-             or first(s) == "python3 scripts/quarantine-test.py\n"]
+             or first(s) in {"python3 scripts/quarantine-test.py\n", "./scripts/apple-check.sh\n"}]
     features = [s for s in steps if first(s).startswith("cargo nextest run ") and " --features " in s.run]
     return lints, features
 

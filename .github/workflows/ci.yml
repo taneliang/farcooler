@@ -347,14 +347,16 @@ jobs:
       - name: Install and report the pinned Rust toolchain
         run: |
           rustup toolchain install --profile minimal --no-self-update --component clippy "$(cat rust-toolchain)"
+          rustup target add --toolchain "$(cat rust-toolchain)" aarch64-apple-darwin
           rustc --version
       - uses: Swatinem/rust-cache@v2
         with:
           # The key names what this job builds, not only where (ov-1165): the
-          # dev/test profile with clippy, at default features. rust-cache already folds in the rustc version and the
+          # dev/test profile with clippy, at default features, and the Apple
+          # check's own target. rust-cache already folds in the rustc version and the
           # Cargo manifests, but it never re-saves after an exact-key hit, so a
           # job whose build set changes must change its key to rebuild the cache.
-          key: ${{ matrix.os }}-dev-test-clippy-features-default
+          key: ${{ matrix.os }}-dev-test-clippy-features-default-apple-check
 
       # cargo-nextest runs the tests below (ov-540). `cargo test` ran this
       # workspace's ~90 test binaries one after another, so a binary whose
@@ -488,6 +490,12 @@ jobs:
       # All Clippy feature variants run once, on Linux (ov-1182).
       # The Mac's native tests and bin build are in macos.yml.
       - run: cargo clippy --workspace --all-targets -- -D warnings
+        if: runner.os == 'Linux'
+
+      # macOS-only Rust, tests included, compiled here so it fails before
+      # landing and not on main (ov-1833): `cargo check` for the Apple target
+      # with a stand-in C compiler, in a target folder of its own.
+      - run: ./scripts/apple-check.sh
         if: runner.os == 'Linux'
 
       # A `changes` pane runs THIS CHANNEL'S CLI by name — `changes_host_command`

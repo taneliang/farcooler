@@ -605,7 +605,9 @@ class LandingTests(unittest.TestCase):
         labels = [s.label() for s in lints]
         self.assertIn("cargo clippy --workspace --all-targets -- -D warnings", labels)
         self.assertIn("python3 scripts/quarantine-test.py", labels)
-        self.assertTrue(all(l.startswith(("cargo clippy ", "cargo check ", "python3 scripts/quarantine-test.py"))
+        self.assertIn("./scripts/apple-check.sh", labels)
+        self.assertTrue(all(l.startswith(("cargo clippy ", "cargo check ", "python3 scripts/quarantine-test.py",
+                                          "./scripts/apple-check.sh"))
                             for l in labels), labels)
         labels = [s.label() for s in features]
         self.assertTrue(all(l.startswith("cargo nextest run --profile ci -p ") and " --features " in l
