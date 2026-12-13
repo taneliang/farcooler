@@ -390,6 +390,7 @@ async fn a_client_learns_what_the_runner_can_do_before_asking_it_anything() {
     let daemon = start().await;
     let session = Session::connect_local(&daemon.socket).await.expect("connect");
 
+    assert_eq!(session.daemon_version(), farcooler_protocol::BUILD, "the version the hello carried");
     assert!(session.can(farcooler_protocol::capability::WORKTREES));
     assert!(session.can(farcooler_protocol::capability::CHANGES));
     assert!(!session.can("time-travel"), "a runner must not claim what it cannot do");
