@@ -1,9 +1,14 @@
-//! The mobile client core, against a real daemon.
+//! The mobile client core, against a runner.
 //!
 //! This is the code iOS and Android will run, so it is worth proving against
-//! the actual daemon binary rather than a stub: the JSON shapes a phone decodes
-//! have to match what a host actually sends, and a mock would agree with
-//! whatever this file believed on the day it was written.
+//! the runner's own dispatch rather than a stub: the JSON shapes a phone
+//! decodes have to match what a host actually sends, and a mock would agree
+//! with whatever this file believed on the day it was written.
+//!
+//! The runner is the daemon's `Service`, served in this process
+//! (`test/in_process_daemon.rs`, ov-1801), so no test but one waits for a
+//! binary to start. That one spawns the real `farcoolerd` for what only a
+//! process does: reading its environment and its config, and going away.
 //!
 //! The transport here is the local socket rather than SSH, because SSH is not
 //! what can go wrong at this layer — it is a byte pipe, and `ssh.rs` puts an
@@ -21,37 +26,33 @@ fn daemon_binary() -> PathBuf {
     test_binary::daemon_binary().expect("no farcoolerd above the test binary: run `cargo build -p farcooler-daemon` first")
 }
 
-/// A daemon on a private socket with a private database.
+#[path = "../../../test/in_process_daemon.rs"]
+mod in_process;
+
+/// Every agent launch in this binary's runners runs `test/stand_in_agent.sh`,
+/// never a `claude` found by searching. Named before the first runner: the
+/// daemon reads the variable once.
+static STAND_IN: std::sync::LazyLock<()> = std::sync::LazyLock::new(|| {
+    let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/stand_in_agent.sh");
+    let program = program.canonicalize().expect("test/stand_in_agent.sh");
+    // SAFETY: once, before the first runner, and nothing in this binary writes
+    // the environment besides this and `in_process`.
+    unsafe { std::env::set_var("FARCOOLER_STAND_IN_AGENT", program) };
+});
+
+/// A runner on a private socket with a private database. The socket stops
+/// being served before the directory goes.
 struct Daemon {
-    dir: tempfile::TempDir,
     socket: PathBuf,
-    process: std::process::Child,
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-
-        // And the tmux server that daemon started, which killing the daemon does
-        // not touch. It sits on a socket named after this runtime directory's
-        // install id, so the moment the `TempDir` is deleted nothing on the
-        // machine can work out what it was called: it stays up until the machine
-        // is restarted, holding a session, a pane and an interactive shell.
-        //
-        // The last of four fixtures with this hole. Same guard as
-        // `rpc_over_socket.rs`, `stdio_transport.rs` and the daemon's own
-        // `test_support.rs`.
-        let Ok(install) = std::fs::read_to_string(self.dir.path().join("install-id")) else {
-            return;
-        };
-        let socket = format!("farcooler-{}", install.trim());
-        farcooler_tmux::reap_server(&socket);
-    }
+    _runner: in_process::InProcess,
+    _dir: tempfile::TempDir,
 }
 
 async fn start() -> Daemon {
-    spawn(false).await
+    std::sync::LazyLock::force(&STAND_IN);
+    let dir = tempfile::tempdir().expect("private runner directory");
+    let runner = in_process::serve(dir.path()).await;
+    Daemon { socket: runner.socket.clone(), _runner: runner, _dir: dir }
 }
 
 struct EnrollmentDaemon {
@@ -75,6 +76,7 @@ async fn start_enrollment_daemon() -> (EnrollmentDaemon, PathBuf) {
     use farcooler_transport::{HandshakeConfig, Peer, UnixListenerServer};
     use std::sync::Arc;
 
+    std::sync::LazyLock::force(&STAND_IN);
     let dir = tempfile::tempdir().expect("private runner directory");
     let authorized_keys = dir.path().join("ssh").join("authorized_keys");
     let service = Arc::new(Service::open_in(dir.path().to_path_buf()).await.expect("service"));
@@ -104,75 +106,44 @@ async fn start_enrollment_daemon() -> (EnrollmentDaemon, PathBuf) {
     (EnrollmentDaemon { server, _dir: dir, socket }, authorized_keys)
 }
 
-/// A daemon every agent launch of which runs a stand-in named by absolute
-/// path, never a `claude` found by searching.
-///
-/// For the one test that opens an agent pane for a task: the daemon refuses a
-/// task on a shell (`takes_a_task`), so the pane has to be an agent, and a test
-/// must never start the developer's real Claude Code on a prompt.
-///
-/// **Not by PATH.** A pane runs `<login shell> -ilc 'claude …'`, and that
-/// login shell's search order — `/etc/paths` ahead of anything inherited on
-/// macOS, then its own config — is not this test's to control. So the daemon
-/// is started with `FARCOOLER_STAND_IN_AGENT` naming the stand-in by absolute
-/// path (see `agent_program` in `crates/daemon/src/service.rs`), and the
-/// launch never says a bare `claude` at all.
-///
-/// **And proven, not assumed.** The scratch `HOME` gives every login shell a
-/// config that puts a TRAP directory first on its PATH, holding a `claude`
-/// that only writes a marker. `bare_claude_resolves_to` shows a bare
-/// `claude` from that shell would have hit it; the test then asserts the trap
-/// never ran and the stand-in did.
-///
-/// The absolute path and the trap are the protection, and the only one that
-/// matters. The daemon also starts without any variable an agent reads
-/// credentials or config from (`stripped_agent_environment`), so nothing in
-/// the ENVIRONMENT would sign a stray agent in — but Claude Code on macOS
-/// keeps its sign-in in the login Keychain, which no HOME swap or strip
-/// reaches, so a real `claude` started by a regression would still be signed
-/// in. That is why the launch must never search for it.
-async fn start_with_a_stand_in_agent() -> Daemon {
-    spawn_with(true, Some(Launch::StandIn)).await
+/// A spawned `farcoolerd` on a private runtime directory, for the smoke test.
+struct RealDaemon {
+    dir: tempfile::TempDir,
+    socket: PathBuf,
+    process: std::process::Child,
 }
 
-/// A daemon fenced off from the real agent exactly as
-/// `start_with_a_stand_in_agent`'s is (the scratch HOME, the trap first on
-/// every login shell's PATH, the stripped environment) but with no stand-in
-/// named: its agent launches are left to `FARCOOLER_TEST_STUB_AGENTS`, which
-/// every daemon here is started with.
-async fn start_with_only_the_stub_switch() -> Daemon {
-    spawn_with(true, Some(Launch::StubOnly)).await
+impl Drop for RealDaemon {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+
+        // And the tmux server that daemon started, which killing the daemon does
+        // not touch. It sits on a socket named after this runtime directory's
+        // install id, so the moment the `TempDir` is deleted nothing on the
+        // machine can work out what it was called: it stays up until the machine
+        // is restarted, holding a session, a pane and an interactive shell.
+        let Ok(install) = std::fs::read_to_string(self.dir.path().join("install-id")) else {
+            return;
+        };
+        farcooler_tmux::reap_server(&format!("farcooler-{}", install.trim()));
+    }
 }
 
-/// A daemon like `start_with_a_stand_in_agent`'s, whose stand-in runs `body`
-/// (a `/bin/sh` script, after the shebang) instead of only leaving its marker.
-/// `@OUT@` in `body` is the daemon's scratch directory.
-async fn spawn_with_stand_in(body: &str) -> Daemon {
-    spawn_with(true, Some(Launch::StandInRunning(body.to_string()))).await
-}
-
-/// What a trapped daemon's agent launches run. See `spawn_with`.
-enum Launch {
-    /// `FARCOOLER_STAND_IN_AGENT` names the stand-in.
-    StandIn,
-    /// The same, with the stand-in running this body.
-    StandInRunning(String),
-    /// Nothing but `FARCOOLER_TEST_STUB_AGENTS`.
-    StubOnly,
-}
-
-/// Variables removed from the stand-in daemon's environment, and so from every
+/// Variables removed from the spawned daemon's environment, and so from every
 /// pane's: everything a real agent reads credentials, a provider or a config
 /// directory from — by prefix, so a provider this file has never heard of
-/// under a known prefix goes too — and the ones that point a login shell at a
+/// under a known prefix goes too — the ones that point a login shell at a
 /// config other than the scratch HOME's (`ZDOTDIR`, `BASH_ENV`, `ENV`,
-/// `XDG_CONFIG_HOME`), which would put the user's own PATH ahead of the trap.
+/// `XDG_CONFIG_HOME`), which would put the user's own PATH ahead of the trap,
+/// and the stand-in this binary's own runners name.
 fn stripped_agent_environment() -> Vec<std::ffi::OsString> {
     const PREFIXES: &[&str] = &[
         "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CURSOR_", "CODEX_", "AWS_", "GOOGLE_", "VERTEX_",
-        "BEDROCK_",
+        "BEDROCK_", "FARCOOLER_NATIVE_",
     ];
-    const NAMES: &[&str] = &["CLOUD_ML_REGION", "XDG_CONFIG_HOME", "ZDOTDIR", "BASH_ENV", "ENV"];
+    const NAMES: &[&str] =
+        &["CLOUD_ML_REGION", "XDG_CONFIG_HOME", "ZDOTDIR", "BASH_ENV", "ENV", "FARCOOLER_STAND_IN_AGENT"];
     std::env::vars_os()
         .map(|(name, _)| name)
         .filter(|name| {
@@ -182,118 +153,87 @@ fn stripped_agent_environment() -> Vec<std::ffi::OsString> {
         .collect()
 }
 
-/// The stand-in, the trap, and the two markers, under a daemon's scratch dir.
-struct StandIn {
-    program: PathBuf,
-    ran: PathBuf,
-    trap_dir: PathBuf,
-    trapped: PathBuf,
+/// The trap: a `claude` first on every login shell's PATH that only writes a
+/// marker, so a launch that searches for `claude` is caught.
+struct Trap {
+    bin: PathBuf,
+    sprung: PathBuf,
 }
 
-impl StandIn {
-    fn under(dir: &std::path::Path) -> StandIn {
-        StandIn {
-            program: dir.join("stand-in").join("claude"),
-            ran: dir.join("stand-in-ran"),
-            trap_dir: dir.join("trap-bin"),
-            trapped: dir.join("REAL-CLAUDE-WAS-RESOLVED"),
-        }
-    }
-
-    /// Write the stand-in, the trap, and a login-shell config for every shell
-    /// this could be that puts the trap first.
-    ///
-    /// `body` is the stand-in's script after its shebang; `None` is the one
-    /// that only leaves its marker and sleeps.
-    fn install(&self, home: &std::path::Path, body: Option<&str>) {
+impl Trap {
+    /// Write the trap, and a config for every login shell this could be that
+    /// puts it first.
+    fn under(home: &std::path::Path) -> Trap {
         use std::os::unix::fs::PermissionsExt;
-        let exec = |path: &std::path::Path, body: String| {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, body).unwrap();
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        };
-        let body = match body {
-            Some(body) => body.replace("@OUT@", &home.display().to_string()),
-            None => "exec sleep 60\n".to_string(),
-        };
-        exec(&self.program, format!("#!/bin/sh\ntouch '{}'\n{body}", self.ran.display()));
-        exec(
-            &self.trap_dir.join("claude"),
-            format!("#!/bin/sh\ntouch '{}'\nexit 97\n", self.trapped.display()),
-        );
-        let trap = self.trap_dir.display();
+        let trap = Trap { bin: home.join("trap-bin"), sprung: home.join("REAL-CLAUDE-WAS-RESOLVED") };
+        std::fs::create_dir_all(&trap.bin).unwrap();
+        let claude = trap.bin.join("claude");
+        std::fs::write(&claude, format!("#!/bin/sh\ntouch '{}'\nexit 97\n", trap.sprung.display())).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = trap.bin.display();
         for (path, line) in [
-            (".config/fish/conf.d/00-trap.fish", format!("set -gx PATH '{trap}' $PATH\n")),
-            (".zshenv", format!("export PATH='{trap}':$PATH\n")),
-            (".zprofile", format!("export PATH='{trap}':$PATH\n")),
-            (".bash_profile", format!("export PATH='{trap}':$PATH\n")),
-            (".profile", format!("export PATH='{trap}':$PATH\n")),
+            (".config/fish/conf.d/00-trap.fish", format!("set -gx PATH '{bin}' $PATH\n")),
+            (".zshenv", format!("export PATH='{bin}':$PATH\n")),
+            (".zprofile", format!("export PATH='{bin}':$PATH\n")),
+            (".bash_profile", format!("export PATH='{bin}':$PATH\n")),
+            (".profile", format!("export PATH='{bin}':$PATH\n")),
         ] {
             let path = home.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, line).unwrap();
         }
+        trap
+    }
+
+    /// The trap first, then what tmux and git need. The real agent's usual
+    /// homes are left on it deliberately: the test is that nothing searches
+    /// them, not that they are missing.
+    fn path(&self) -> String {
+        format!("{}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", self.bin.display())
+    }
+
+    /// What a bare `claude` resolves to in the login shell a pane runs, in the
+    /// environment the daemon is given. The control: if this is not the trap,
+    /// "the trap never ran" would prove nothing.
+    fn assert_it_is_first(&self, home: &std::path::Path) {
+        let mut probe = std::process::Command::new(farcooler_core::shell::login_shell());
+        probe.args(["-ilc", "command -v claude"]);
+        for name in stripped_agent_environment() {
+            probe.env_remove(name);
+        }
+        probe.env("HOME", home).env("PATH", self.path());
+        let out = probe.output().expect("run the login shell");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            self.bin.join("claude").display().to_string(),
+            "the trap is not first for a bare claude, so launching one could start the real agent"
+        );
     }
 }
 
-/// The PATH the stand-in daemon runs with: the trap first, then what tmux and
-/// git need. The real agent's usual homes are left on it deliberately — the
-/// test is that nothing searches them, not that they are missing.
-fn stand_in_path(stand_in: &StandIn) -> String {
-    format!("{}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", stand_in.trap_dir.display())
-}
-
-async fn spawn(scratch_home: bool) -> Daemon {
-    spawn_with(scratch_home, None).await
-}
-
-/// `trapped`, when given, installs the trap and the stand-in under the
-/// daemon's directory and starts it in their environment; only
-/// `Launch::StandIn` also names the stand-in.
-async fn spawn_with(scratch_home: bool, trapped: Option<Launch>) -> Daemon {
-    spawn_configured(scratch_home, trapped, None).await
-}
-
-/// `spawn_with`, with `config` written as the daemon's own config.toml before
-/// it starts. The daemon always reads that file and never this Mac's shared
-/// one (`FARCOOLER_CONFIG`), whose `[agents] projector` (ov-372) or adapters a
-/// test must neither read nor write (ov-394).
-async fn spawn_configured(scratch_home: bool, trapped: Option<Launch>, config: Option<&str>) -> Daemon {
+/// Spawn `farcoolerd` with a scratch HOME, its own config.toml holding
+/// `config`, the trap first on PATH and the stub switch set.
+async fn spawn_real_daemon(config: &str) -> (RealDaemon, Trap) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("farcoolerd.sock");
-    if let Some(config) = config {
-        std::fs::write(dir.path().join("config.toml"), config).unwrap();
-    }
+    std::fs::write(dir.path().join("config.toml"), config).unwrap();
+    let trap = Trap::under(dir.path());
+    trap.assert_it_is_first(dir.path());
 
     let mut command = std::process::Command::new(daemon_binary());
+    for name in stripped_agent_environment() {
+        command.env_remove(name);
+    }
     command
         .env("FARCOOLER_HOME", dir.path())
         .env("FARCOOLER_CONFIG", dir.path().join("config.toml"))
-        // Never the real agent: the daemon stubs every launch and refuses
-        // one it cannot vouch for (`agent_program`). A stand-in, below,
-        // still wins over the stub.
         .env("FARCOOLER_TEST_STUB_AGENTS", "1")
+        .env("HOME", dir.path())
+        .env("PATH", trap.path())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    if scratch_home {
-        command.env("HOME", dir.path());
-    }
-    if let Some(launch) = trapped {
-        let stand_in = StandIn::under(dir.path());
-        let body = match &launch {
-            Launch::StandInRunning(body) => Some(body.as_str()),
-            _ => None,
-        };
-        stand_in.install(dir.path(), body);
-        for name in stripped_agent_environment() {
-            command.env_remove(name);
-        }
-        command.env("PATH", stand_in_path(&stand_in));
-        if matches!(launch, Launch::StandIn | Launch::StandInRunning(_)) {
-            command.env("FARCOOLER_STAND_IN_AGENT", &stand_in.program);
-        }
-    }
     let process = command.spawn().expect("spawn farcoolerd");
+    let daemon = RealDaemon { dir, socket, process };
 
     // Wait for the socket rather than sleeping a fixed amount: a slow machine
     // would otherwise make this flaky and a fast one would waste the time.
@@ -301,61 +241,142 @@ async fn spawn_configured(scratch_home: bool, trapped: Option<Launch>, config: O
     // machine and the test failed later, on a socket that wasn't there yet
     // (ov-547).
     let started = std::time::Instant::now();
-    while tokio::net::UnixStream::connect(&socket).await.is_err() {
+    while tokio::net::UnixStream::connect(&daemon.socket).await.is_err() {
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "the daemon never listened");
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-
-    Daemon { dir, socket, process }
+    (daemon, trap)
 }
 
-/// What a bare `claude` resolves to in the login shell a pane runs. The
-/// control for the trap: if this is not the trap, "the trap never ran" would
-/// prove nothing.
-///
-/// In the environment the pane gets, built the way the daemon's is — this
-/// process's, minus `stripped_agent_environment`, with the scratch HOME and
-/// the fixture's PATH — and NOT a clean one. A clean control would answer
-/// "trap" for a machine whose exported `ZDOTDIR` or `XDG_CONFIG_HOME` points
-/// the pane's shell at the user's own config, where the trap is not first.
-fn bare_claude_resolves_to(daemon: &Daemon, stand_in: &StandIn) -> String {
-    let shell = farcooler_core::shell::login_shell();
-    let mut probe = std::process::Command::new(&shell);
-    probe.args(["-ilc", "command -v claude"]);
-    for name in stripped_agent_environment() {
-        probe.env_remove(name);
-    }
-    probe.env("HOME", daemon.dir.path()).env("PATH", stand_in_path(stand_in));
-    let out = probe.output().expect("run the login shell");
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
+/// **The one test against the binary** (ov-1801). A client connects to a
+/// spawned `farcoolerd`, which reads its own config and environment — the
+/// planted branch prefix is the one it says (without `FARCOOLER_CONFIG` it
+/// would read this machine's), and it names no stand-in — opens a claude pane
+/// on the stub with the trap untouched, and going away reads as a dropped
+/// link.
 #[tokio::test]
-async fn a_client_connects_and_learns_the_daemon_version() {
-    let daemon = start().await;
+async fn a_real_daemon_serves_a_client_and_going_away_reads_as_a_dropped_link() {
+    let (mut daemon, trap) = spawn_real_daemon("[branches]\nprefix = \"scratch-830/\"\n").await;
     let session = Session::connect_local(&daemon.socket).await.expect("connect");
     assert!(!session.daemon_version().is_empty());
+    let host = session.host().await.expect("host");
+    assert_eq!(host.settings.map(|s| s.branch_prefix).as_deref(), Some("scratch-830/"), "the planted prefix was not read");
+    assert_eq!(host.stand_in_agent, "", "a daemon with no stand-in named one");
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("demo");
+    std::fs::create_dir(&repo).unwrap();
+    for args in [
+        vec!["init", "-q", "."],
+        vec!["config", "user.email", "t@example.com"],
+        vec!["config", "commit.gpgsign", "false"],
+        vec!["config", "user.name", "t"],
+        vec!["commit", "-q", "--allow-empty", "-m", "base"],
+    ] {
+        std::process::Command::new("git").args(&args).current_dir(&repo).status().unwrap();
+    }
+    register_root_and_repository(&daemon.socket, dir.path(), &repo).await;
+    let repositories = session.repositories().await.expect("repositories");
+    let repository = farcooler_client::session::uuid_of(&repositories[0].id);
+    let worktree = session
+        .create_worktree(repository, "stub lane", "feat/stub", "HEAD", "", false)
+        .await
+        .expect("create_worktree");
+    let worktree_id = farcooler_client::session::uuid_of(&worktree.id);
+    let opened = session.create_terminal(worktree_id, "claude", "claude", false).await;
+
+    // Until a process under the pane is the stub's `sleep` (its last word:
+    // nothing after it can start claude) or the trap has run. The pane's
+    // process OR one under it: with bash as the login shell, every shell in
+    // the chain (tmux's `-c` wrapper, `env`, `bash -ilc`, the stub's `sh -c
+    // exec`) runs a single command and so execs it, and the pane's own
+    // process becomes `sleep`. fish forks instead and keeps the foreground,
+    // so there `sleep` is a grandchild.
+    let install = std::fs::read_to_string(daemon.dir.path().join("install-id")).expect("install id");
+    let tmux = farcooler_core::programs::find("tmux").expect("tmux");
+    let mut panes = String::new();
+    let mut stub_running = false;
+    // Up to a minute or so, for the reason above.
+    for _ in 0..1200 {
+        if trap.sprung.exists() {
+            break;
+        }
+        let out = std::process::Command::new(&tmux)
+            .args(["-L", &format!("farcooler-{}", install.trim()), "list-panes", "-a", "-F"])
+            .arg("#{pane_pid} #{pane_start_command}")
+            .output()
+            .expect("tmux list-panes");
+        panes = String::from_utf8_lossy(&out.stdout).into_owned();
+        let stubs: Vec<&str> = panes
+            .lines()
+            .filter(|l| l.contains("farcooler-test-stub-agent"))
+            .filter_map(|l| l.split(' ').next())
+            .collect();
+        stub_running = stubs.iter().any(|pid| runs_under(pid, "sleep"));
+        if stub_running {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(!trap.sprung.exists(), "the claude pane started `claude`, and found the trap");
+    opened.expect("a claude pane opens, on the stub");
+    assert!(stub_running, "the claude pane is not running the stub: {panes}");
+
+    // A session that connected fine and then stops being a session has to be
+    // distinguishable from the daemon refusing a request: one is fixed by
+    // reconnecting and the other by not sending it again.
+    daemon.process.kill().expect("kill");
+    daemon.process.wait().expect("reap");
+    let error = session.fleet().await.expect_err("a dead daemon cannot answer");
+    assert!(
+        error.is_disconnect(),
+        "a closed socket has to read as a dropped link, not as a protocol error: {error}"
+    );
+}
+
+/// Whether process `pid`, or some descendant of it, is running `program`.
+/// Compared by basename: `comm` is `/bin/sleep` on macOS and `sleep` on
+/// Linux.
+fn runs_under(pid: &str, program: &str) -> bool {
+    let out = std::process::Command::new("ps").args(["-ax", "-o", "pid=,ppid=,comm="]).output().expect("ps");
+    let table: Vec<(String, String, String)> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            Some((w.next()?.to_string(), w.next()?.to_string(), w.collect::<Vec<_>>().join(" ")))
+        })
+        .collect();
+    let is_program = |comm: &str| comm.rsplit('/').next() == Some(program);
+    if table.iter().any(|(p, _, comm)| p == pid && is_program(comm)) {
+        return true;
+    }
+    let mut parents = vec![pid.to_string()];
+    while let Some(parent) = parents.pop() {
+        for (child, ppid, comm) in &table {
+            if *ppid == parent {
+                if is_program(comm) {
+                    return true;
+                }
+                parents.push(child.clone());
+            }
+        }
+    }
+    false
 }
 
 /// **A runner says when its agents run a stand-in** (ov-20 R-M3), over the
-/// real wire: the daemon started with `FARCOOLER_STAND_IN_AGENT` names the
-/// program in `Host`, and one started without it names nothing. A value leaked
-/// into a real daemon's environment was otherwise visible only in its log.
+/// wire: a runner with `FARCOOLER_STAND_IN_AGENT` set names the program in
+/// `Host`. The smoke test above is the runner with none, which names nothing.
 #[tokio::test]
 async fn a_runner_says_when_its_agents_run_a_stand_in() {
-    let daemon = start_with_a_stand_in_agent().await;
+    let daemon = start().await;
     let session = Session::connect_local(&daemon.socket).await.expect("connect");
     let host = session.host().await.expect("host");
-    assert!(host.stand_in_agent.starts_with('/'), "no stand-in named: {:?}", host.stand_in_agent);
+    assert!(host.stand_in_agent.ends_with("/test/stand_in_agent.sh"), "no stand-in named: {:?}", host.stand_in_agent);
     // And every agent reads as one it can start (ov-205): the stand-in answers
     // each launch, so no harness is greyed out on a runner that runs one.
     assert!(session.can(farcooler_protocol::capability::AGENTS_FOUND));
     assert_eq!(host.agents_found, ["claude", "codex", "cursor-agent"]);
-
-    let plain = start().await;
-    let session = Session::connect_local(&plain.socket).await.expect("connect");
-    let host = session.host().await.expect("host");
-    assert_eq!(host.stand_in_agent, "", "a daemon with no stand-in named one");
 }
 
 #[tokio::test]
@@ -383,26 +404,6 @@ async fn the_fleet_shape_is_the_one_a_phone_decodes() {
     assert!(fleet.get("runtime_healthy").is_some_and(|v| v.is_boolean()));
     assert!(fleet.get("live_panes").is_some_and(|v| v.is_number()));
     assert!(fleet.get("worktrees").is_some_and(|v| v.is_array()));
-}
-
-#[tokio::test]
-async fn a_daemon_that_goes_away_mid_session_reads_as_a_dropped_link() {
-    // The case both phones had no answer for: a session that connected fine
-    // and then stopped being a session. It has to be distinguishable from the
-    // daemon refusing a request, because one of those is fixed by
-    // reconnecting and the other is fixed by not sending it again.
-    let mut daemon = start().await;
-    let session = Session::connect_local(&daemon.socket).await.expect("connect");
-    session.fleet().await.expect("the session works before the daemon goes away");
-
-    daemon.process.kill().expect("kill");
-    daemon.process.wait().expect("reap");
-
-    let error = session.fleet().await.expect_err("a dead daemon cannot answer");
-    assert!(
-        error.is_disconnect(),
-        "a closed socket has to read as a dropped link, not as a protocol error: {error}"
-    );
 }
 
 #[tokio::test]
@@ -1172,7 +1173,7 @@ async fn a_scope_word_nobody_has_is_refused_rather_than_guessed_at() {
 async fn a_board_and_the_pane_working_it_come_back_through_the_client() {
     use farcooler_protocol::v1::request::Payload;
 
-    let daemon = start_with_a_stand_in_agent().await;
+    let daemon = start().await;
     let session = Session::connect_local(&daemon.socket).await.expect("connect");
     assert!(session.can(farcooler_protocol::capability::TASKS), "this daemon keeps a board");
 
@@ -1302,28 +1303,17 @@ async fn a_board_and_the_pane_working_it_come_back_through_the_client() {
     assert_eq!(find(&on_task.id)["taskId"], task_id.to_string());
     assert!(find(&plain.id)["taskId"].is_null(), "a pane nobody dispatched names no task");
 
-    // What ran in the agent pane. A bare `claude` in this pane's login shell
-    // would have been the trap (the control), so the stand-in running and the
-    // trap not is the launch naming its program by absolute path.
-    let stand_in = StandIn::under(daemon.dir.path());
-    assert_eq!(
-        bare_claude_resolves_to(&daemon, &stand_in),
-        stand_in.trap_dir.join("claude").display().to_string(),
-        "the trap is not first for a bare claude, so its silence would prove nothing"
-    );
-    // Up to a minute: a pane's program starts through a login shell, late on
-    // a loaded machine (ov-547).
+    // What ran in the agent pane: the stand-in, in the pane's worktree. Up to
+    // a minute: a pane's program starts through a login shell, late on a
+    // loaded machine (ov-547).
+    let ran = PathBuf::from(worktree.worktree_path.as_deref().expect("a path")).join(".stand-in-ran");
     for _ in 0..1200 {
-        if stand_in.ran.exists() || stand_in.trapped.exists() {
+        if ran.exists() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert!(
-        !stand_in.trapped.exists(),
-        "the agent pane resolved `claude` by searching, and found the trap"
-    );
-    assert!(stand_in.ran.exists(), "the agent pane never ran the stand-in");
+    assert!(ran.exists(), "the agent pane never ran the stand-in");
 }
 
 /// **A decision reaches Needs You, and a phone's answer takes it away**
@@ -1454,118 +1444,6 @@ async fn a_decision_answered_from_a_phone_leaves_needs_you() {
         !listed["items"].as_array().unwrap().iter().any(|i| i["id"] == decision.as_str()),
         "the answered decision is still there: {listed}"
     );
-}
-
-/// **A daemon started with `FARCOOLER_TEST_STUB_AGENTS` never starts a real
-/// agent** (ov-10). Integration tests build the daemon without `cfg(test)`,
-/// so a `claude` pane here would run whatever `claude` its login shell
-/// finds. With the switch, which every harness here sets, it runs the unit
-/// tests' stub instead.
-///
-/// The `claude` a bare name would find is the trap, a fake that only leaves a
-/// marker, and that is checked BEFORE anything is launched: if the trap were
-/// not first, a regression would reach the developer's real Claude Code.
-/// Take the switch out of the daemon and this goes red on the trap's marker.
-#[tokio::test]
-async fn a_daemon_under_the_stub_switch_never_starts_claude() {
-    let daemon = start_with_only_the_stub_switch().await;
-    let stand_in = StandIn::under(daemon.dir.path());
-    assert_eq!(
-        bare_claude_resolves_to(&daemon, &stand_in),
-        stand_in.trap_dir.join("claude").display().to_string(),
-        "the trap is not first for a bare claude, so launching one could start the real agent"
-    );
-
-    let session = Session::connect_local(&daemon.socket).await.expect("connect");
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("demo");
-    std::fs::create_dir(&repo).unwrap();
-    for args in [
-        vec!["init", "-q", "."],
-        vec!["config", "user.email", "t@example.com"],
-        vec!["config", "commit.gpgsign", "false"],
-        vec!["config", "user.name", "t"],
-        vec!["commit", "-q", "--allow-empty", "-m", "base"],
-    ] {
-        std::process::Command::new("git").args(&args).current_dir(&repo).status().unwrap();
-    }
-    register_root_and_repository(&daemon.socket, dir.path(), &repo).await;
-    let repositories = session.repositories().await.expect("repositories");
-    let repository = farcooler_client::session::uuid_of(&repositories[0].id);
-    let worktree = session
-        .create_worktree(repository, "stub lane", "feat/stub", "HEAD", "", false)
-        .await
-        .expect("create_worktree");
-    let worktree_id = farcooler_client::session::uuid_of(&worktree.id);
-    let opened = session.create_terminal(worktree_id, "claude", "claude", false).await;
-
-    // Until a process under the pane is the stub's `sleep` (its last word:
-    // nothing after it can start claude) or the trap has run. The pane's
-    // process OR one under it: with bash as the login shell, every shell in
-    // the chain (tmux's `-c` wrapper, `env`, `bash -ilc`, the stub's `sh -c
-    // exec`) runs a single command and so execs it, and the pane's own
-    // process becomes `sleep`. fish forks instead and keeps the foreground,
-    // so there `sleep` is a grandchild.
-    let install = std::fs::read_to_string(daemon.dir.path().join("install-id")).expect("install id");
-    let tmux = farcooler_core::programs::find("tmux").expect("tmux");
-    let mut panes = String::new();
-    let mut stub_running = false;
-    // Up to a minute or so, for the reason above.
-    for _ in 0..1200 {
-        if stand_in.trapped.exists() {
-            break;
-        }
-        let out = std::process::Command::new(&tmux)
-            .args(["-L", &format!("farcooler-{}", install.trim()), "list-panes", "-a", "-F"])
-            .arg("#{pane_pid} #{pane_start_command}")
-            .output()
-            .expect("tmux list-panes");
-        panes = String::from_utf8_lossy(&out.stdout).into_owned();
-        let stubs: Vec<&str> = panes
-            .lines()
-            .filter(|l| l.contains("farcooler-test-stub-agent"))
-            .filter_map(|l| l.split(' ').next())
-            .collect();
-        stub_running = stubs.iter().any(|pid| runs_under(pid, "sleep"));
-        if stub_running {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(!stand_in.trapped.exists(), "the claude pane started `claude`, and found the trap");
-    assert!(!stand_in.ran.exists(), "no stand-in was named, so none may run");
-    opened.expect("a claude pane opens, on the stub");
-    assert!(stub_running, "the claude pane is not running the stub: {panes}");
-}
-
-/// Whether process `pid`, or some descendant of it, is running `program`.
-/// Compared by basename: `comm` is `/bin/sleep` on macOS and `sleep` on
-/// Linux.
-fn runs_under(pid: &str, program: &str) -> bool {
-    let out = std::process::Command::new("ps").args(["-ax", "-o", "pid=,ppid=,comm="]).output().expect("ps");
-    let table: Vec<(String, String, String)> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| {
-            let mut w = l.split_whitespace();
-            Some((w.next()?.to_string(), w.next()?.to_string(), w.collect::<Vec<_>>().join(" ")))
-        })
-        .collect();
-    let is_program = |comm: &str| comm.rsplit('/').next() == Some(program);
-    if table.iter().any(|(p, _, comm)| p == pid && is_program(comm)) {
-        return true;
-    }
-    let mut parents = vec![pid.to_string()];
-    while let Some(parent) = parents.pop() {
-        for (child, ppid, comm) in &table {
-            if *ppid == parent {
-                if is_program(comm) {
-                    return true;
-                }
-                parents.push(child.clone());
-            }
-        }
-    }
-    false
 }
 
 /// Two workstreams in one repository come back through the client apart: in
@@ -1822,19 +1700,23 @@ touch "$OUT/tui-answered"
 exec sleep 600
 "#;
 
-/// A daemon running `ASKING_CLAUDE` in a `claude` pane, the pane, and the id
+/// A runner running `ASKING_CLAUDE` in a `claude` pane, the pane, and the id
 /// of the ask its hook is being held on.
 struct Asking {
-    daemon: Daemon,
     session: Session,
     terminal: uuid::Uuid,
     id: String,
+    /// What the stand-in writes, and reads its dialog from.
+    out: tempfile::TempDir,
+    /// The pane's worktree, where the stand-in says it ran.
+    worktree: PathBuf,
+    _daemon: Daemon,
     _repo: tempfile::TempDir,
 }
 
 impl Asking {
     fn out(&self, name: &str) -> PathBuf {
-        self.daemon.dir.path().join(name)
+        self.out.path().join(name)
     }
 
     /// Every event in the pane's ring, as JSON.
@@ -1862,7 +1744,7 @@ impl Asking {
         panic!("the ring never ended in this ask's Resolved: {:?}", self.ring().await);
     }
 
-    /// Waits for `name` under the daemon's directory to exist.
+    /// Waits for `name` under the stand-in's directory to exist.
     async fn exists(&self, name: &str, within: std::time::Duration) -> bool {
         let until = std::time::Instant::now() + within;
         while std::time::Instant::now() < until {
@@ -1878,36 +1760,30 @@ impl Asking {
         std::fs::read_to_string(self.out("hook-stdout")).unwrap_or_default()
     }
 
-    /// The trap never ran: nothing searched for a real `claude`.
-    fn never_trapped(&self) {
-        let stand_in = StandIn::under(self.daemon.dir.path());
-        assert!(stand_in.ran.exists(), "the pane never ran the stand-in");
-        assert!(!stand_in.trapped.exists(), "the pane searched for claude and found the trap");
+    /// What answered was the stand-in, not a `claude` found by searching.
+    fn ran_the_stand_in(&self) {
+        assert!(self.worktree.join(".stand-in-ran").exists(), "the pane never ran the stand-in");
     }
 }
 
-/// Start the daemon, open a `claude` pane, and wait for its ask to reach the
+/// Start a runner, open a `claude` pane, and wait for its ask to reach the
 /// ring as a `Permission`.
 async fn a_claude_asking() -> Asking {
-    // The hook the daemon writes into claude's settings is the `farcooler`
-    // beside `farcoolerd` (`cli_binary`). Without one there, it would be
-    // whatever `farcooler` is on PATH, which is not this build.
+    // The hook the runner writes into claude's settings is the `farcooler`
+    // in cargo's profile directory (`cli_binary`, under the stub switch).
+    // Without one there, it would be whatever `farcooler` is on PATH, which is
+    // not this build.
     let cli = daemon_binary().with_file_name("farcooler");
     assert!(cli.is_file(), "no farcooler at {} — run `cargo build -p farcooler-cli` first", cli.display());
     assert!(farcooler_core::programs::find("tmux").is_some(), "tmux is required for a pane");
 
-    let daemon = spawn_with_stand_in(ASKING_CLAUDE).await;
+    let daemon = start().await;
+    let out = tempfile::tempdir().unwrap();
     std::fs::write(
-        daemon.dir.path().join("dialog.txt"),
+        out.path().join("dialog.txt"),
         include_str!("../../core/captures/claude-permission-hook-waiting.txt"),
     )
     .unwrap();
-    let stand_in = StandIn::under(daemon.dir.path());
-    assert_eq!(
-        bare_claude_resolves_to(&daemon, &stand_in),
-        stand_in.trap_dir.join("claude").display().to_string(),
-        "the trap is not first for a bare claude, so its silence would prove nothing"
-    );
     let session = Session::connect_local(&daemon.socket).await.expect("connect");
 
     let repo_dir = tempfile::tempdir().unwrap();
@@ -1930,10 +1806,13 @@ async fn a_claude_asking() -> Asking {
         .await
         .expect("create_worktree");
     let worktree_id = farcooler_client::session::uuid_of(&worktree.id);
+    let worktree = PathBuf::from(worktree.worktree_path.as_deref().expect("a path"));
+    let body = ASKING_CLAUDE.replace("@OUT@", &out.path().display().to_string());
+    std::fs::write(worktree.join(".stand-in"), body).unwrap();
     let terminal = session.create_terminal(worktree_id, "claude", "claude", false).await.expect("a claude pane");
     let terminal = farcooler_client::session::uuid_of(&terminal.id);
 
-    let mut asking = Asking { daemon, session, terminal, id: String::new(), _repo: repo_dir };
+    let mut asking = Asking { session, terminal, id: String::new(), out, worktree, _daemon: daemon, _repo: repo_dir };
     for _ in 0..400 {
         let ring = asking.ring().await;
         if let Some(id) = ring.iter().find_map(|e| e["Permission"]["id"].as_str()) {
@@ -1973,7 +1852,7 @@ async fn a_permission_answered_from_a_phone_reaches_the_held_hook() {
         })
     );
     assert_eq!(asking.resolved().await, "allow");
-    asking.never_trapped();
+    asking.ran_the_stand_in();
 }
 
 /// A held ask reaches `needs_you` spelled exactly as the shared fixture
@@ -2029,7 +1908,7 @@ async fn a_held_ask_reaches_needs_you_as_the_shared_fixture_spells_it() {
     assert_eq!(spelled["question"], spelled["actions"][0]["title"]);
     assert_eq!(item["actions"][1]["title"], spelled["actions"][1]["title"]);
     asking.session.agent_answer(terminal, &id, "deny", Default::default()).await.expect("the answer landed");
-    asking.never_trapped();
+    asking.ran_the_stand_in();
 }
 
 /// The local socket has no client id, so the device is the runner itself:
@@ -2047,7 +1926,7 @@ async fn a_permission_denied_from_the_mac_says_so_to_the_model() {
     let local = if cfg!(target_os = "macos") { "Mac" } else { "this computer" };
     assert_eq!(printed["hookSpecificOutput"]["decision"]["message"], format!("Denied from {local}"));
     assert_eq!(asking.resolved().await, "deny");
-    asking.never_trapped();
+    asking.ran_the_stand_in();
 }
 
 /// The keyboard answers first. The hook is released with nothing to say
@@ -2102,18 +1981,5 @@ async fn a_permission_answered_at_the_keyboard_releases_the_held_hook_and_the_ph
         }
         other => panic!("a late answer was not refused as a conflict: {other:?}"),
     }
-    asking.never_trapped();
-}
-
-/// The daemon a test starts reads the config.toml in its own scratch
-/// directory, not this machine's shared one: a branch prefix planted there is
-/// the one it says, whatever this Mac's owner has set. Without
-/// `FARCOOLER_CONFIG` in `spawn_configured`, it would read the owner's file.
-/// (It read `[agents] projector` until ov-830 removed that setting.)
-#[tokio::test]
-async fn a_spawned_daemon_reads_its_own_config_and_not_this_machines() {
-    let planted = spawn_configured(false, None, Some("[branches]\nprefix = \"scratch-830/\"\n")).await;
-    let session = Session::connect_local(&planted.socket).await.expect("connect");
-    let host = session.host().await.expect("host");
-    assert_eq!(host.settings.map(|s| s.branch_prefix).as_deref(), Some("scratch-830/"), "the planted prefix was not read");
+    asking.ran_the_stand_in();
 }

@@ -1,9 +1,10 @@
 //! A terminal's agent rows the way an app reads them (ov-366): `dispatch`
-//! with the JSON an app passes, a `Session`, and a real `farcoolerd` run as a
-//! runner is, with no projector flag (ov-830), killed and started again. The daemon's own tests
-//! cover the socket and the relayed stdio (`tests/agent_rows_over_every_
-//! transport.rs`); this is the FFI's JSON on top, which iOS, Android and the
-//! Mac decode.
+//! with the JSON an app passes, a `Session`, and the runner's `Service` served
+//! in this process (`test/in_process_daemon.rs`, ov-1801), with no projector
+//! flag (ov-830). The daemon's own tests cover the
+//! socket, the relayed stdio and a killed `farcoolerd`
+//! (`tests/agent_rows_over_every_transport.rs`); this is the FFI's JSON on top,
+//! which iOS, Android and the Mac decode. One test spawns the binary.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -22,32 +23,28 @@ fn daemon_binary() -> PathBuf {
     test_binary::daemon_binary().expect("no farcoolerd above the test binary: run `cargo build -p farcooler-daemon` first")
 }
 
-struct Daemon {
+#[path = "../../../../test/in_process_daemon.rs"]
+mod in_process;
+
+/// A spawned `farcoolerd`, killed with its tmux server when the test ends.
+struct RealDaemon {
     process: std::process::Child,
+    dir: PathBuf,
 }
 
-impl Drop for Daemon {
+impl Drop for RealDaemon {
     fn drop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
-    }
-}
-
-/// Reaps the tmux server of the runtime directory when the test ends,
-/// however many daemons it ran there.
-struct Reaper(PathBuf);
-
-impl Drop for Reaper {
-    fn drop(&mut self) {
-        if let Ok(install) = std::fs::read_to_string(self.0.join("install-id")) {
+        if let Ok(install) = std::fs::read_to_string(self.dir.join("install-id")) {
             farcooler_tmux::reap_server(&format!("farcooler-{}", install.trim()));
         }
     }
 }
 
-/// A daemon whose projectors open as a viewer asks, as a runner's do. Its
-/// config.toml is the test's own, never this Mac's.
-async fn daemon(dir: &Path) -> Daemon {
+/// A daemon run as a runner is. Its config.toml is the test's own, never this
+/// Mac's.
+async fn real_daemon(dir: &Path) -> RealDaemon {
     let process = std::process::Command::new(daemon_binary())
         .env("FARCOOLER_HOME", dir)
         .env("FARCOOLER_CONFIG", dir.join("config.toml"))
@@ -57,39 +54,21 @@ async fn daemon(dir: &Path) -> Daemon {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("spawn farcoolerd");
-    for _ in 0..200 {
-        if tokio::net::UnixStream::connect(dir.join("farcoolerd.sock")).await.is_ok() {
-            break;
-        }
+    let daemon = RealDaemon { process, dir: dir.to_path_buf() };
+    // Up to a minute, and said if not: ten seconds went by on a loaded gate
+    // and the test failed later, on a socket that wasn't there (ov-1801).
+    let started = std::time::Instant::now();
+    while tokio::net::UnixStream::connect(dir.join("farcoolerd.sock")).await.is_err() {
+        assert!(started.elapsed() < Duration::from_secs(60), "the daemon never listened");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    Daemon { process }
-}
-
-/// Kills `daemon` as a crash would, and returns once the next one can start in
-/// `dir` (ov-1638). SIGKILL closes the daemon's own descriptors, but a child it
-/// was forking (git, tmux) holds copies of them until it execs, close-on-exec
-/// or not. Through such a copy the old listener still accepts on the socket
-/// left behind, so `daemon`'s probe was answered by nobody and its connection
-/// reset at the exec; and the old lock is still held, so a daemon started then
-/// takes another to be running and exits.
-///
-/// Both ends are waited for, not timed: the lock is free once every copy is
-/// closed, and with the old socket removed only the next daemon can answer.
-fn kill_and_release(daemon: Daemon, dir: &Path) {
-    use std::os::fd::AsRawFd;
-    drop(daemon);
-    let lock = std::fs::File::open(dir.join("farcoolerd.lock")).expect("the daemon's lock file");
-    // SAFETY: `lock` owns the descriptor for the whole call.
-    let taken = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
-    assert_eq!(taken, 0, "flock: {}", std::io::Error::last_os_error());
-    std::fs::remove_file(dir.join("farcoolerd.sock")).expect("the killed daemon's socket");
+    daemon
 }
 
 /// A worktree and a claude pane in it, made over the socket, and the path
 /// claude would write the pane's transcript to.
-async fn a_claude_pane(dir: &Path) -> (String, PathBuf) {
-    let mut client = Client::connect(dir.join("farcoolerd.sock"), "test", "0.0.0").await.expect("socket");
+async fn a_claude_pane(socket: &Path, dir: &Path) -> (String, PathBuf) {
+    let mut client = Client::connect(socket, "test", "0.0.0").await.expect("socket");
     let repo = dir.join("repos/demo");
     std::fs::create_dir_all(&repo).unwrap();
     for args in [
@@ -148,15 +127,14 @@ fn ids(page: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn an_app_pages_follows_and_pages_again_after_a_restart() {
+async fn an_app_pages_follows_and_is_told_to_page_again() {
     let dir = farcooler_core::scratch::temp("r");
-    let _reaper = Reaper(dir.path().to_path_buf());
-    let first = daemon(dir.path()).await;
-    let (terminal, path) = a_claude_pane(dir.path()).await;
+    let runner = in_process::serve(dir.path()).await;
+    let (terminal, path) = a_claude_pane(&runner.socket, dir.path()).await;
     append(&path, prompt("p1", "Tidy the parser."));
     append(&path, json!({"type":"assistant","uuid":"a1","timestamp":"2026-10-06T10:00:01Z","message":{"content":[{"type":"text","text":"Tidied."}],"stop_reason":"end_turn"}}));
 
-    let session = Session::connect_local(&dir.path().join("farcoolerd.sock")).await.expect("connect");
+    let session = Session::connect_local(&runner.socket).await.expect("connect");
     let page = dispatch(&session, "agent.rows", &json!({ "terminal": terminal, "limit": 1 })).await.expect("agent.rows");
     assert_eq!(ids(&page), ["prose:a1:0"], "{page}");
     assert_eq!(page["moreBefore"], true);
@@ -179,29 +157,26 @@ async fn an_app_pages_follows_and_pages_again_after_a_restart() {
     let insert = changes["changes"].as_array().unwrap().iter().find(|c| c["id"] == "turn:p2").unwrap_or_else(|| panic!("{changes}"));
     assert_eq!(insert["kind"], "insert");
     assert_eq!(insert["row"]["kind"]["Turn"]["prompt"], "And the lexer.");
-    let before = dispatch(&session, "agent.rows", &json!({ "terminal": terminal })).await.unwrap();
-    drop(session);
-    kill_and_release(first, dir.path());
-
-    let _second = daemon(dir.path()).await;
-    let session = Session::connect_local(&dir.path().join("farcoolerd.sock")).await.expect("reconnect");
-    let stale = json!({ "terminal": terminal, "epoch": before["epoch"], "afterRev": before["rev"], "waitMs": 0 });
+    // What a follower from before a restart holds is an epoch this runner
+    // doesn't: told to page again. The restart itself is the daemon's to
+    // prove, against a killed `farcoolerd` (`agent_rows_over_every_
+    // transport.rs`): a runner's projectors outlive an in-process `Service`.
+    let now = dispatch(&session, "agent.rows", &json!({ "terminal": terminal })).await.unwrap();
+    let stale = json!({ "terminal": terminal, "epoch": now["epoch"].as_u64().unwrap() - 1, "afterRev": now["rev"], "waitMs": 0 });
     let stale = dispatch(&session, "agent.rows_follow", &stale).await.unwrap();
     assert_eq!(stale["reset"], true, "a follower from before the restart pages again: {stale}");
-    let after = dispatch(&session, "agent.rows", &json!({ "terminal": terminal })).await.unwrap();
-    assert_eq!(ids(&after), ids(&before), "the same rows by id, rebuilt from the file");
-    assert_ne!(after["epoch"], before["epoch"]);
+    assert_eq!(stale["epoch"], now["epoch"], "and is told which epoch to page: {stale}");
     assert!(matches!(dispatch(&session, "agent.rows", &json!({})).await, Err(crate::session::SessionError::Protocol(_))), "no terminal, no call");
 }
 
 /// No setting (ov-830): with nothing in its config.toml a runner's hello
 /// offers `agent_rows`, and `host` says its projector is on, which an app
 /// from before reads as its switch. Goes red with the setting's gate back.
+/// **This binary's one test against a spawned `farcoolerd`** (ov-1801).
 #[tokio::test]
 async fn a_runner_offers_rows_with_no_setting() {
     let dir = farcooler_core::scratch::temp("p");
-    let _reaper = Reaper(dir.path().to_path_buf());
-    let _daemon = daemon(dir.path()).await;
+    let _daemon = real_daemon(dir.path()).await;
     let socket = dir.path().join("farcoolerd.sock");
     let session = Session::connect_local(&socket).await.expect("connect");
     let host = dispatch(&session, "host", &json!({})).await.expect("host");
