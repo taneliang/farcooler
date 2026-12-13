@@ -32,7 +32,9 @@ removed, and does not fail the run. gate-flaky names those tests in the file
 FC_LEAK_FLAKY points to, and its reruns carry FC_LEAK_RERUN, which the runner
 records, so a leftover of a flake's rerun, which passed, still fails. A test
 that fails on the landing base too failed every rerun as well, so what its
-reruns left is excused with the rest (ov-1807). A leftover of any test that
+reruns left is excused with the rest (ov-1807). So is what the failed reruns of
+a flake left when it passed only after the base (ov-1827), but not what that
+passing run left. A leftover of any test that
 passed on its first run, or that is not in any test's folder, still fails.
 
 It also fails a run that leaves an entry in the machine's heavy-job lock
@@ -113,7 +115,11 @@ while [ -e "$FC_LEAK_BASE/$name" ]; do name=${name}_; done
 if mkdir "$FC_LEAK_BASE/$name" 2>/dev/null; then
   if [ -n "${NEXTEST_TEST_NAME:-}" ]; then
     who="test ${NEXTEST_BINARY_ID:-} $NEXTEST_TEST_NAME"
-    if [ -n "${FC_LEAK_RERUN:-}" ]; then who="$who (gate rerun)"; fi
+    case "${FC_LEAK_RERUN:-}" in
+      "") ;;
+      after-base) who="$who (gate rerun after the base)" ;;
+      *) who="$who (gate rerun)" ;;
+    esac
   else
     who="`printf '%s' "$*" | tr '\t\n' '  ' | cut -c1-300`"
     who="\`$who\`"
@@ -171,7 +177,8 @@ def flaky_tests(flaky):
     Both results count: a nextest timeout kills the test, and a test whose own deadline kills its child, then
     panics, is reported "failed" though the child's leftover is a kill's. Its reruns passed, so what they left is
     never excused. A test that fails on the landing base too failed each rerun as it failed the main run, so its
-    reruns' folders are excused with the main run's."""
+    reruns' folders are excused with the main run's. So are they for a "flake after base" (ov-1827): every rerun
+    failed, and only the run after the base, whose folder has its own name, passed."""
     try:
         with open(flaky, encoding="utf-8", errors="replace") as f:
             rows = [line.rstrip("\n").split("\t") for line in f]
@@ -182,6 +189,8 @@ def flaky_tests(flaky):
         who = f"test {binary} {test}"
         if verdict == "flake":
             excused[who] = "failed or were killed before they could clean up and passed each rerun alone"
+        elif verdict == "flake after base":
+            excused[who] = excused[who + RERUN] = "failed or were killed in this run and in each rerun, and passed after the base"
         elif verdict == "fails on base":
             excused[who] = excused[who + RERUN] = "failed or were killed in this run and in each rerun, and fail on the landing base too"
     return excused
@@ -512,7 +521,8 @@ def run(command, grace=GRACE_SECONDS, lock=None):
 # the test make the folder itself and be killed by the runner, as nextest kills a test at its timeout.
 # gate-flaky's rerun (`-E`) passes, tidy unless RERUN_LEAKS. ALSO_LEAKY adds a test that passes and leaves a file.
 # RERUN_FAILS makes each rerun fail as the main run did, leaving a file; the run on the landing base (its cwd under
-# gate-base-) does the same, unless BASE_PASSES. LEAVES_CHILD has the failing runs, or a RERUN_LEAKS one, also leave
+# gate-base-) does the same, unless BASE_PASSES. AFTER_PASSES lets the run after the base pass, AFTER_LEAKS has it
+# leave a file. LEAVES_CHILD has the failing runs, or a RERUN_LEAKS one, also leave
 # a process behind, whose pid goes to the file it names.
 FAKE_GATE_CARGO = r"""#!/usr/bin/env python3
 import os, subprocess, sys, time
@@ -524,6 +534,10 @@ CHILD = ("import os, subprocess\n"
          "left = subprocess.Popen(['sleep', '300'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=os.setpgrp)\n"
          "open(os.environ['LEAVES_CHILD'], 'a').write(f'{left.pid}\\n')\n" if os.environ.get("LEAVES_CHILD") else "")
 if "-E" in sys.argv:
+    if os.environ.get("FC_LEAK_RERUN") == "after-base" and os.environ.get("AFTER_PASSES"):
+        body = ("import os; open(os.path.join(os.environ['TMPDIR'], 'after-left'), 'w').close()"
+                if os.environ.get("AFTER_LEAKS") else "pass")
+        sys.exit(test("mod::slow", body).wait())
     if os.environ.get("RERUN_FAILS") and not ("gate-base-" in os.getcwd() and os.environ.get("BASE_PASSES")):
         sys.exit(100 if test("mod::slow", CHILD + "import os, sys; open(os.path.join(os.environ['TMPDIR'], 'rerun-left'), 'w').close(); sys.exit(1)").wait() else 0)
     body = (CHILD if os.environ.get("RERUN_LEAKS") == "process"
@@ -637,7 +651,7 @@ def self_test():
     saved = {k: os.environ.pop(k, None) for k in ("GATE_FLAKY_LOG", "GATE_DISK_REPO", "PATH", "KIND", "ALSO_LEAKY", "RERUN_LEAKS",
                                          # an outer landing gate's base and cards: this made-up flake files nothing (ov-1807)
                                          "GATE_BASE", "GATE_CARD_FILE", "GATE_FAILING_TALLY", "FARCOOLER_BUILD_DIR",
-                                         "RERUN_FAILS", "BASE_PASSES", "LEAVES_CHILD")}
+                                         "RERUN_FAILS", "BASE_PASSES", "LEAVES_CHILD", "AFTER_PASSES", "AFTER_LEAKS")}
     # A small repository to check the landing base out of.
     small, cwd = os.path.join(scratch, "small"), os.getcwd()
     os.makedirs(small)
@@ -670,7 +684,14 @@ def self_test():
             ("that, and a test that passed first time and leaked", {"RERUN_FAILS": "1", "ALSO_LEAKY": "1", **based}, 1,
              ["removed 4 entries", "the run left 1 temp entries", ".tmpKeep1  made by test crate::bin mod::leaky"], []),
             ("a test the change broke, each run leaving files", {"RERUN_FAILS": "1", "BASE_PASSES": "1", **based}, 100,
-             ["the run left 4 temp entries"], ["removed"]),
+             ["the run left 5 temp entries"], ["removed"]),
+            # Every rerun failed under load and it passed after the base (ov-1827): a flake, and only the failed
+            # runs' leftovers are excused.
+            ("a flake that passed only after the base", {"RERUN_FAILS": "1", "BASE_PASSES": "1", "AFTER_PASSES": "1", **based},
+             0, ["removed 4 entries", "passed after the base"], ["FAILED", "the run left"]),
+            ("that, whose passing run leaks", {"RERUN_FAILS": "1", "BASE_PASSES": "1", "AFTER_PASSES": "1", "AFTER_LEAKS": "1",
+                                              **based}, 1,
+             ["removed 4 entries", "the run left 1 temp entries", "made by test crate::bin mod::slow (gate rerun after the base)"], []),
             # The same for a process it left running, which the process guard and tmux-leak-check would fail.
             ("a test that fails on the base too, each run leaving a process", {"RERUN_FAILS": "1", "LEAVES_CHILD": pids, **based}, 0,
              ["removed 4 entries"], ["FAILED", "the run left"]),

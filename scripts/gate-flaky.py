@@ -9,8 +9,8 @@ The local lane gate and the landing gate run the Rust suite and the vitest suite
 services/relay through this wrapper; CI on main does not, so a real flake still shows there. The rule is
 scripts/gate_verdict.py's (ov-1807): at most 5 failing tests in the whole gate are each rerun alone, one after another, 3 times on
 the candidate; all passing is a flake (passed, and a card filed or bumped), all failing is run on the landing base
-(GATE_BASE): failing there too passes it with a red-main card, passing there rejects the landing naming the test
-as caused by the change. Mixed results, or more than 5 failing tests, fail as they did before (ov-1285 reran
+(GATE_BASE): failing there too passes it with a red-main card; passing there runs it once more on the candidate
+(ov-1827), where passing is a flake and failing rejects the landing naming the test as caused by the change. Mixed results, or more than 5 failing tests, fail as they did before (ov-1285 reran
 each failed test once). Each test's verdict and its reruns are printed as `VERDICT: ...` lines, and a flake
 also as the older
 
@@ -36,7 +36,8 @@ rerun's own temp folder apart from the killed run's, and each test the gate pass
 on base too) is appended to the file FC_LEAK_FLAKY names as `<binary id>\t<test>\t<first result>\t<verdict>`. The
 leak check then excuses what that test left in its own folder when it failed: a killed process never runs its
 cleanup, and the test's leftovers there are not the change's. For a flake that is the main run; its reruns passed,
-so their own leftovers still fail. A test that fails on base failed every rerun too, so theirs are excused as well.
+so their own leftovers still fail. A test that fails on base failed every rerun too, so theirs are excused as well;
+so is a flake that passed only after the base, whose run there carries FC_LEAK_RERUN=after-base to stay apart.
 What such a run left running is ended here, before the process guard and tmux-leak-check.py look for it.
 """
 import datetime as dt
@@ -60,6 +61,9 @@ LOG = pathlib.Path(os.environ["GATE_FLAKY_LOG"]) if os.environ.get("GATE_FLAKY_L
 HEADER = "date\tbinary\ttest\tfirst_secs\trerun_secs\tfirst_result\n"
 FIXTURES = ROOT / "scripts" / "fixtures" / "gate-verdicts"
 NEXTEST_FAILED, NEXTEST_NO_TESTS = 100, 4
+# The leak check's verdict column for a flake whose reruns all failed and that passed once more after the base: what
+# those reruns left is excused too (scripts/test-leak-check.py reads this).
+AFTER_BASE = "flake after base"
 ALIASES = ('mkdir -p target/debug\nfor name in farcooler-local farcooler-preview farcooler-canary; do\n'
            '  ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"\ndone\n')
 
@@ -106,12 +110,13 @@ def conclude(verdicts, rc, say, log, handoff_where):
     handoff = os.environ.get("FC_LEAK_FLAKY")
     if passed and handoff:
         with open(handoff, "a") as f:
-            f.writelines(f"{handoff_where(v)}\t{v.failure.name}\t{v.failure.kind}\t{v.verdict}\n" for v in passed)
+            f.writelines(f"{handoff_where(v)}\t{v.failure.name}\t{v.failure.kind}\t"
+                         f"{AFTER_BASE if v.again else v.verdict}\n" for v in passed)
     gv.end_left_running([folder for v in passed for folder in gv.own_folders(v)], say)
     flaky = [v for v in verdicts if v.verdict == gv.FLAKE]
     if flaky and log:
         record([(v.failure.extra.get("binary", f"{v.failure.suite}:{v.failure.where}"), v.failure.name, v.failure.first,
-                 sum(s for _, s in v.reruns) / len(v.reruns), v.failure.kind) for v in flaky], log)
+                 sum(v.passing()) / len(v.passing()), v.failure.kind) for v in flaky], log)
         say(f"gate-flaky: {len(flaky)} flaky test(s) appended to {log}")
     gv.request_cards(verdicts, os.environ.get("GITHUB_SHA", ""), os.environ.get("GATE_STEP_LOG", ""), say)
     return 0 if gv.forgiven(verdicts) else rc
@@ -175,16 +180,17 @@ def run_extracted(command, say=print, log=None, repo=None):
             tail.append(arg)
     found = [gv.Failure("rust", binary, test, first, kind, {"binary": binary}) for binary, test, first, kind in bad]
 
-    def rerun(f):
+    def rerun(f, mark="1"):
         started = time.monotonic()
         code = subprocess.call(tail + ["-E", f"binary_id({exact(f.where)}) & test({exact(f.name)})", "--test-threads", "1"],
-                               env={**os.environ, "FC_LEAK_RERUN": "1"})
+                               env={**os.environ, "FC_LEAK_RERUN": mark})
         return code == 0, time.monotonic() - started
 
     repo = repo or repo_root()
     tree = gv.BaseTree(repo, os.environ.get("GATE_BASE", ""), say)
     try:
-        verdicts = gv.decide(found, rerun, lambda f: rust_on_base(f, tree, repo, say), say)
+        verdicts = gv.decide(found, rerun, lambda f: rust_on_base(f, tree, repo, say), say,
+                             after_base=lambda f: rerun(f, "after-base"))
     finally:
         tree.close()
     return conclude(verdicts, rc, say, log, lambda v: v.failure.where)
@@ -349,7 +355,8 @@ def run_vitest(command, suite, say=print, log=None, repo=None):
 # ------------------------------------------------------------------ self-test
 
 # A stand-in for `cargo nextest run`. The main run writes the JUnit report in FIXTURE; a rerun names one
-# test alone (`--test-threads 1`), and the letters in OUTCOMES[test] say how its reruns go in turn (p passes, f fails); a run from the
+# test alone (`--test-threads 1`), and the letters in OUTCOMES[test] say how its runs on the candidate go in turn, the
+# 3 reruns then the one after the base (p passes, f fails); a run from the
 # base's worktree (its cwd under gate-base-) passes or fails by BASE[test], or exits 4 (no such test) for "absent".
 FAKE_CARGO = r"""#!/usr/bin/env python3
 import json, os, pathlib, re, shutil, sys
@@ -574,33 +581,53 @@ def self_test():
             os.environ.update(kept)
 
             # The recorded real failure: fails on the candidate every time and passes on the base.
-            rc, text, calls, cards, flaky, handoff = rust("real", "rust-real.xml", {real: "fff"}, {real: "pass"})
+            rc, text, calls, cards, flaky, handoff = rust("real", "rust-real.xml", {real: "ffff"}, {real: "pass"})
             expect("a failure the change caused fails the gate", rc, 100)
-            expect("it ran 3 reruns, then once on the base",
-                   [("gate-base-" in c["cwd"]) for c in calls[1:]], [False, False, False, True])
+            expect("it ran 3 reruns, once on the base, then once more on the candidate",
+                   [(c["rerun"], "gate-base-" in c["cwd"]) for c in calls[1:]],
+                   [("1", False)] * 3 + [(None, True), ("after-base", False)])
             expect("the base run's TMPDIR leaves room for a test's socket, and is removed", _base_tmp(calls), [(True, True)])
             expect("the base runs its own build's CLI, never the candidate's",
                    [(c["path"][0] == os.path.join(c["cwd"], "target", "debug"), [p for p in candidate_bin if p in c["path"]])
                     for c in calls if "gate-base-" in c["cwd"]], [(True, [])])
             expect("the real failure's verdict names the test and the base",
                    bool(re.search(rf"VERDICT: caused by change: rust farcooler-daemon {real}: first 0\.4s \(failed\); "
-                                  rf"reruns failed .*; base {base[:12]} passed", text)), True)
+                                  rf"reruns failed .*; base {base[:12]} passed; rerun after the base failed", text)), True)
             expect("no card for a failure the change caused", [c for c in cards if c[1] != "list"], [])
             expect("nothing excused for the leak check", handoff.exists(), False)
             expect("the base's worktree is removed", subprocess.run(["git", "-C", str(repo), "worktree", "list"],
                                                                     capture_output=True, text=True).stdout.count("\n"), 1)
 
+            # Fails its reruns under load, the base passes, and so does the candidate run again after it: a flake.
+            rc, text, calls, cards, flaky, handoff = rust("load", "rust-real.xml", {real: "fffp"}, {real: "pass"})
+            expect("a test that passes after the base passes the gate", rc, 0)
+            expect("with one run after the base and no more", [("gate-base-" in c["cwd"]) for c in calls[1:]],
+                   [False, False, False, True, False])
+            expect("it is a flake, not caused by the change",
+                   (bool(re.search(rf"VERDICT: flake: rust farcooler-daemon {real}: .*; base {base[:12]} passed; "
+                                   r"rerun after the base passed \d\.\ds", text)), "caused by change" in text), (True, False))
+            expect("its FLAKY line counts the one pass", bool(re.search(r"FLAKY: .*\(passed 1 of 4\)", text)), True)
+            expect("it is in the flaky log", flaky.exists() and f"farcooler-daemon\t{real}\t" in flaky.read_text(), True)
+            expect("the leak check is told its reruns failed", handoff.read_text(),
+                   f"farcooler-daemon\t{real}\tfailed\tflake after base\n")
+            made = [c for c in cards if c[:2] == ["task", "create"]]
+            expect("it files a flaky card saying so", [(c[c.index("--title") + 1], "more run on the candidate" in
+                                                        c[c.index("--intent") + 1]) for c in made],
+                   [(f"Flaky test: rust farcooler-daemon {real}", True)])
+
             # Fails on the base too: main is red on it, the gate passes it and files a red-main card.
             rc, text, calls, cards, _, handoff = rust("red", "rust-real.xml", {real: "fff"}, {real: "fail"})
             expect("the leak check is told it fails on the base", handoff.read_text(), f"farcooler-daemon\t{real}\tfailed\tfails on base\n")
             expect("a test that fails on the base too passes the gate", rc, 0)
+            expect("and gets no run after the base", "gate-base-" in calls[-1]["cwd"], True)
             expect("fails-on-base verdict", f"VERDICT: fails on base: rust farcooler-daemon {real}" in text, True)
             made = [c for c in cards if c[:2] == ["task", "create"]]
             expect("a red-main card", [c[c.index("--title") + 1] for c in made],
                    [f"Red main: rust farcooler-daemon {real} fails on the landing base"])
 
             # A new test that fails: not on the base, so caused by the change.
-            rc, text, *_ = rust("new", "rust-real.xml", {real: "fff"}, {real: "absent"})
+            rc, text, calls, *_ = rust("new", "rust-real.xml", {real: "fff"}, {real: "absent"})
+            expect("a new test gets no run after the base", "gate-base-" in calls[-1]["cwd"], True)
             expect("a failing new test fails the gate", (rc, f"VERDICT: caused by change: rust farcooler-daemon {real}" in text), (100, True))
 
             # Mixed: rejected, and the base is never built.
@@ -660,24 +687,28 @@ def self_test():
             expect("the relay flake's verdict", "VERDICT: flake: relay test/directory.test.ts > " in text, True)
             expect("a relay flake files a card", sum(1 for c in cards if c[:2] == ["task", "create"]), 1)
 
-            rc, text, calls, cards, full = vitest("real", "relay-real.json", "fff", {})
+            rc, text, calls, cards, full = vitest("real", "relay-real.json", "ffff", {})
             expect("a relay failure the change caused fails the gate", rc, 1)
-            expect("3 reruns, then the base", [("gate-base-" in c["cwd"]) for c in calls], [False, False, False, True])
+            expect("3 reruns, the base, then the candidate again", [("gate-base-" in c["cwd"]) for c in calls],
+                   [False, False, False, True, False])
             expect("the vitest base run's TMPDIR leaves room for a socket too, and is removed", _base_tmp(calls), [(True, True)])
             expect("its verdict", bool(re.search(rf"VERDICT: caused by change: relay test/sessions.test.ts > .*base {base[:12]} passed", text)), True)
+
+            rc, text, *_ = vitest("load", "relay-real.json", "fffp", {})
+            expect("a relay test that passes after the base is a flake", (rc, "VERDICT: flake: relay" in text), (0, True))
 
             rc, text, calls, cards, _ = vitest("red", "relay-real.json", "fff", {full: "fail"})
             expect("a relay test that fails on the base too passes", (rc, "VERDICT: fails on base: relay" in text), (0, True))
 
             # A needs-config test (web's vitest.needs.config.ts) on the base: the base first runs that script's
             # pre-hook (it builds plan_view_bin), into the base's own target dir, and the test runs against it.
-            rc, text, calls, *_ = vitest("needs", "relay-real.json", "fff", {}, ["--config", "vitest.needs.config.ts"])
+            rc, text, calls, *_ = vitest("needs", "relay-real.json", "ffff", {}, ["--config", "vitest.needs.config.ts"])
             hooks = [c for c in calls if "npm" in c]
             expect("the base builds what the needs tests exec, once, into its own target",
                    [(c["npm"], "gate-base-" in c["cwd"], "gate-base-" in c["target"]) for c in hooks],
                    [(["run", "pretest:needs"], True, True)])
             expect("then the needs test runs on the base", (rc, [("gate-base-" in c["cwd"]) for c in calls if "argv" in c]),
-                   (1, [False, False, False, True]))
+                   (1, [False, False, False, True, False]))
 
             rc, text, calls, *_ = vitest("untrusted", "relay-unhandled.json", "ppp")
             expect("a run with an unhandled error is never forgiven", (rc, calls), (1, []))

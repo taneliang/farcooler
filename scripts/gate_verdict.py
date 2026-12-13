@@ -13,8 +13,12 @@ vitest), once the suite's whole run is over:
                                              the candidate and the log
       all failed           run once on the landing base (a detached worktree of it, built apart):
                              fails there too   fails on base     the gate passes it and files a red-main card
-                             passes there      caused by change  the landing is rejected naming the test
-                             (or is not there: a new test; or could not be run there: unproven, so rejected)
+                             passes there      run once more on the candidate, under the load the base just ran
+                                               under (ov-1827):
+                                                 passes there    flake             as above
+                                                 fails there     caused by change  the landing is rejected naming the test
+                             (or is not there: a new test; or could not be run there: unproven, so "caused by
+                             change", with no further run)
       mixed                mixed             rejected, as before
 
 The run is forgiven only when every failing test is a flake or fails on base, and only when the suite named every
@@ -72,12 +76,20 @@ class Verdict:
     verdict: str
     reruns: list    # [(passed, seconds)]
     base: str = ""  # what the base run showed, as a phrase
+    again: tuple = ()  # (passed, seconds) of the candidate's run after the base passed, if there was one
 
     def line(self):
         f = self.failure
         reruns = ", ".join(f"{'passed' if ok else 'failed'} {secs:.1f}s" for ok, secs in self.reruns) or "none"
         text = f"VERDICT: {self.verdict}: {f.label()}: first {f.first:.1f}s ({f.kind}); reruns {reruns}"
-        return text + (f"; {self.base}" if self.base else "")
+        text += f"; {self.base}" if self.base else ""
+        if self.again:
+            text += f"; rerun after the base {'passed' if self.again[0] else 'failed'} {self.again[1]:.1f}s"
+        return text
+
+    def passing(self):
+        """The seconds of each run on the candidate, after the main one, that passed."""
+        return [secs for ok, secs in [*self.reruns, *([self.again] if self.again else [])] if ok]
 
 
 def tally(failures):
@@ -99,12 +111,13 @@ def tally(failures):
     return others
 
 
-def decide(failures, rerun, on_base, say=print, limit=LIMIT, reruns=RERUNS):
+def decide(failures, rerun, on_base, say=print, limit=LIMIT, reruns=RERUNS, after_base=None):
     """A Verdict per failure, by the rule in the module docstring.
 
     rerun(f) -> (passed, seconds) runs `f` alone on the candidate; on_base(f) -> ("failed" | "passed" | "absent" |
-    "unknown", phrase) runs it on the landing base. Neither is called past `limit` failures, counted over every suite
-    of the gate so far."""
+    "unknown", phrase) runs it on the landing base; after_base(f), rerun when not given, is the one more run on the
+    candidate for a test that passes there. None is called past `limit` failures, counted over every suite of the gate
+    so far."""
     others = tally(failures)
     total = len(failures) + sum(others.values())
     if total > limit:
@@ -122,7 +135,11 @@ def decide(failures, rerun, on_base, say=print, limit=LIMIT, reruns=RERUNS):
             out.append(Verdict(f, MIXED, runs))
         else:
             state, phrase = on_base(f)
-            out.append(Verdict(f, ON_BASE if state == "failed" else CAUSED, runs, phrase))
+            # The reruns and the base ran at different times, maybe under different loads (ov-1805's gate reran under
+            # another ticket's compile and ran the base once it was quiet), so the candidate runs again after the base.
+            again = (after_base or rerun)(f) if state == "passed" else ()
+            verdict = ON_BASE if state == "failed" else FLAKE if again and again[0] else CAUSED
+            out.append(Verdict(f, verdict, runs, phrase, again))
     return out
 
 
@@ -133,8 +150,10 @@ def forgiven(verdicts):
 def flaky_line(v):
     """The ov-1285 FLAKY line for a flake, which the summary and the leak check's self-test read."""
     f = v.failure
-    secs = sum(s for _, s in v.reruns) / max(len(v.reruns), 1)
-    return f"FLAKY: {f.label()}: first {f.first:.1f}s ({f.kind}), rerun {secs:.1f}s (passed {len(v.reruns)} of {len(v.reruns)})"
+    passed = v.passing()
+    secs = sum(passed) / max(len(passed), 1)
+    runs = len(v.reruns) + bool(v.again)
+    return f"FLAKY: {f.label()}: first {f.first:.1f}s ({f.kind}), rerun {secs:.1f}s (passed {len(passed)} of {runs})"
 
 
 def report(verdicts, say=print):
@@ -284,12 +303,13 @@ def end_left_running(folders, say=print):
 
 def own_folders(v):
     """The folders test-leak-check.py gave the runs of `v`'s test that failed: the main run's, and each rerun's for a
-    test that fails on the base too. A flake's reruns passed, so what those left is still a leak."""
+    test that fails on the base too, or that passed only after the base. A passing rerun's leftovers are still a
+    leak."""
     base, owners = os.environ.get("FC_LEAK_BASE"), os.environ.get("FC_LEAK_OWNERS")
     if not base or not owners:
         return []
     who = f"test {v.failure.where} {v.failure.name}"
-    names = {who, who + " (gate rerun)"} if v.verdict == ON_BASE else {who}
+    names = {who, who + " (gate rerun)"} if v.verdict == ON_BASE or v.again else {who}
     try:
         rows = [line.split("\t", 1) for line in pathlib.Path(owners).read_text(errors="replace").splitlines() if "\t" in line]
     except OSError:
@@ -308,7 +328,10 @@ def card_title(v, candidate):
 
 def card_body(v, candidate, log):
     return (f"{v.line()}\nCandidate: {candidate or '(unknown)'}\nLog: {log or '(none)'}\n"
-            + ("Failed in the landing gate's run and passed each of its isolated reruns, so the gate let it through (ov-1807)."
+            + ("Failed in the landing gate's run and in each isolated rerun, passed on the landing base, then passed one "
+               "more run on the candidate, so the gate let it through (ov-1827)."
+               if v.again and v.verdict == FLAKE else
+               "Failed in the landing gate's run and passed each of its isolated reruns, so the gate let it through (ov-1807)."
                if v.verdict == FLAKE else
                "Failed in the landing gate's run, in each isolated rerun, and again on the landing base, so main is red "
                "on it and the gate let the landing through (ov-1807)."))

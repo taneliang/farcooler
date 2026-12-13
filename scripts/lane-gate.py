@@ -1558,11 +1558,12 @@ def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None, 
     lines += ["| " + " | ".join(md(c) for c in r) + " |" for r in rows]
     if VERDICT_LINES:
         lines += ["", "### Failing tests and their verdicts (ov-1807: each rerun alone 3 times; all passed is a flake, all failed "
-                  "is run on the landing base: failing there too is \"fails on base\", passing there \"caused by change\"; "
+                  "is run on the landing base: failing there too is \"fails on base\"; passing there runs it once more on the "
+                  "candidate, where passing is a flake and failing \"caused by change\"; "
                   "only flakes and fails-on-base pass, each with a card; past 5 failing tests in the whole gate none is rerun and it fails)", ""]
         lines += [f"- {line}" for line in VERDICT_LINES]
     if FLAKY_LINES:
-        lines += ["", "### FLAKY tests (each failed in the main run and passed alone on every rerun; the landing gate files or bumps a card per test; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
+        lines += ["", "### FLAKY tests (each failed in the main run and passed alone on every rerun, or on the one more run after the base; the landing gate files or bumps a card per test; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
         lines += [f"- {line}" for line in FLAKY_LINES]
     if expiring:
         lines += ["", "### Quarantine expiry", ""] + [f"- {line}" for line in expiring]
@@ -2441,7 +2442,7 @@ def _self_test():
     # A fake `cargo nextest` stands in for the real one, replaying the recorded Dec 10 flake.
     flaky_mod = load_module("gate_flaky", ROOT / "scripts" / "gate-flaky.py")
     flaky_test = "yielding::tests::a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause"
-    for pass_on, want_ok, want_flaky in (("ppp", True, True), ("fff", False, False)):
+    for pass_on, want_ok, want_flaky in (("ppp", True, True), ("ffff", False, False)):
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             for name in ("cargo", "cargo-nextest"):

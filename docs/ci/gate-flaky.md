@@ -14,9 +14,16 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
 | more than 5 | not rerun | `not rerun` | fails, as before |
 | up to 5 | all 3 pass | `flake` | passes it; files or bumps a `Flaky test: ...` card |
 | up to 5 | all 3 fail, then run on the landing base: fails there too | `fails on base` | passes it; files or bumps a `Red main: ...` card |
-| up to 5 | all 3 fail, then passes on the base, is not there, or cannot run there | `caused by change` | fails, naming the test |
+| up to 5 | all 3 fail, passes on the base, then passes once more on the candidate | `flake` | passes it; files or bumps a `Flaky test: ...` card |
+| up to 5 | all 3 fail, passes on the base, then fails once more on the candidate | `caused by change` | fails, naming the test |
+| up to 5 | all 3 fail, then is not there on the base, or cannot run there | `caused by change` | fails, naming the test |
 | up to 5 | some pass, some fail | `mixed` | fails, as before |
 
+- The run after the base (ov-1827) is there because the reruns and the base run can be under different loads. In
+  ov-1805's gate the reruns ran while another ticket's review compiled (load 20 to 34), the base ran after it went
+  quiet, and a load flake was called `caused by change`. It is one run per test, only when the base passed. Its
+  verdict line ends `; rerun after the base passed 1.0s` (or `failed`), and a flake's `FLAKY:` line says
+  `(passed 1 of 4)`.
 - The limit of 5 is the whole gate's, over the Rust, relay and web suites together. The families run in parallel and
   each suite judges its own failing tests as soon as its run ends, so each first adds them, under a lock, to
   `failing-tests.tsv` in the gate's log directory (`GATE_FAILING_TALLY`, emptied when a gate starts). The suite that
@@ -62,7 +69,8 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
   run that left files in its private `TMPDIR`, even when every test passed in the end, except what a test the
   gate passed left in its own folder when it failed (ov-1779, ov-1807). For a flake that is the main run: its reruns
   passed, so a rerun's own leftovers still fail. A test that fails on the base too failed every rerun, so what its
-  reruns left is excused as well. What those same runs left running (a child, a tmux server, a `farcoolerd`) would
+  reruns left is excused as well, and likewise for a flake that passed only after the base, though not what that
+  passing run left. What those same runs left running (a child, a tmux server, a `farcoolerd`) would
   fail the run in `tmux-leak-check.py` and the process guard, so `gate-flaky.py` ends it first and names it; it finds
   each by its `TMPDIR`, which is that test's own folder, and does the same after a run on the base. A process
   started without that `TMPDIR` is not found, and still fails the run. It then prints
