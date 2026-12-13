@@ -147,7 +147,7 @@ jobs:
           ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
           WEB_WASM_DIR="$RUNNER_TEMP/wasm-canary" ./build.sh --channel canary --build "$GITHUB_SHA"
           cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
-          node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+          node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100 --echo-only
       - name: Judge every measurement against its baseline
         if: ${{ !cancelled() }}
         run: |
