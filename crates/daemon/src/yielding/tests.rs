@@ -394,8 +394,11 @@ async fn a_builder_paused_by_gate_and_hand_resumes_only_after_both_are_lifted_in
 }
 
 /// Wait until the queue's latch can be taken again. A test running beside this one may have forked while this
-/// instance held it: the child keeps the lock until it execs, so the next stop would miss.
-fn latch_free(y: &Yielding) { wait_for(|| heavy_queue::try_enter(&y.0.queue).is_ok()); }
+/// instance held it: the child keeps the lock until it execs, so the next stop would miss. A stop that has not settled
+/// yet keeps the latch for its retry, and then there is nothing to wait for.
+fn latch_free(y: &Yielding) {
+    wait_for(|| y.0.state.lock().unwrap().queue_latch.is_some() || heavy_queue::try_enter(&y.0.queue).is_ok());
+}
 
 /// Until the running gate holds the builder. A stop can miss on its first look (another test's fork holding the latch,
 /// a slow process read), and the next sweep makes it. Time passes only while nothing holds it, so none is counted.
