@@ -40,6 +40,7 @@
       "workflow_runtime::machine_limits": "macOS cfg in machine_limits.rs.",
       "workflow_runtime::dependency_seed": "macOS cfg in dependency_seed.rs (APFS clones).",
       "workflow_runtime::scratch_sweep": "macOS cfg in scratch_sweep.rs (ps -E reads what Linux reads from /proc).",
+      "workflow_runtime::hold_reconcile": "Real holds matched to their runs; on macOS each is a relay and the hold it starts (ov-1835).",
       "workflow_runtime::coding_native::recovery_tests": "macOS cfg tests; covers coding_native.rs's quarantine retention.",
       "workflow_runtime::coding_native::delivery_tests": "macOS cfg tests; covers coding_native.rs's peer uid, launch receipt and quarantine refusal.",
       "watch::answer_wake::tests::compose_tests": "macOS cfg in compose_tests.rs; pane delivery while ps is stalled.",
