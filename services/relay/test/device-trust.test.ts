@@ -39,6 +39,7 @@ async function sessionFor(user: string): Promise<string> {
 let pushes: { token: string; alert: { title: string; body: string } }[] = []
 
 beforeEach(() => {
+  vi.useRealTimers()
   pushes = []
   vi.stubGlobal('fetch', async (input: any, init: any = {}) => {
     const url = typeof input === 'string' ? input : input.url
@@ -115,10 +116,11 @@ describe('signing in confirms a device (ov-1601)', () => {
   })
 
   it('dates each device’s place on the account to its arrival', async () => {
-    const before = Date.now()
+    const now = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now })
     const { device } = await signIn('bob', await makeKey())
     const row = (await rows('bob')).find(d => d.id === device)
-    expect(row.trustedAt).toBeGreaterThanOrEqual(before)
+    expect(row.trustedAt).toBe(now)
     expect(row.trustedAt).toBe(row.createdAt)
     // Nothing of the old trust model is reported.
     for (const gone of ['trustReset', 'heldUntil', 'holdConfirmations', 'certifiedBy', 'certifiedAt']) expect(row).not.toHaveProperty(gone)

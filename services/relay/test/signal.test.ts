@@ -101,6 +101,7 @@ beforeEach(() => {
 
 const sockets: WebSocket[] = []
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   for (const ws of sockets.splice(0)) {
     try {
@@ -147,9 +148,13 @@ interface Line {
   closed: Promise<number>
   next(): Promise<any>
   send(message: unknown): void
+  /// Resolves once the object has dealt with everything sent on this socket,
+  /// and everything it sent this way before then has arrived (or the socket
+  /// closed). The barrier a test waits on instead of a clock.
+  dealtWith(): Promise<void>
 }
 
-async function connect(token: string): Promise<Line> {
+async function connect(token: string, runner: string): Promise<Line> {
   const response = await worker.fetch(
     new Request(`${RELAY}/v1/rtc/runner`, { headers: { upgrade: 'websocket', authorization: `Bearer ${token}` } }),
     env as never,
@@ -163,7 +168,9 @@ async function connect(token: string): Promise<Line> {
   const closed = new Promise<number>(resolve => ws.addEventListener('close', event => resolve((event as CloseEvent).code)))
   let read = 0
   let waiting: (() => void) | null = null
+  let pong: (() => void) | null = null
   ws.addEventListener('message', event => {
+    if (event.data === 'pong') return pong?.()
     heard.push(JSON.parse(event.data as string))
     waiting?.()
   })
@@ -172,11 +179,10 @@ async function connect(token: string): Promise<Line> {
     heard,
     closed,
     async next() {
+      // A message that never comes fails the test at its timeout.
       while (read >= heard.length) {
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error(`runner heard nothing more (has ${JSON.stringify(heard)})`)), 2000)
+        await new Promise<void>(resolve => {
           waiting = () => {
-            clearTimeout(timer)
             waiting = null
             resolve()
           }
@@ -187,11 +193,43 @@ async function connect(token: string): Promise<Line> {
     send(message: unknown) {
       ws.send(JSON.stringify(message))
     },
+    async dealtWith() {
+      // The object answers `ping` without waking, in order with all it sent,
+      // and after it has read all that came before. A closed socket answers
+      // nothing, and its close already came after everything else.
+      if (ws.readyState === WebSocket.OPEN) {
+        const answered = new Promise<void>(resolve => (pong = resolve))
+        ws.send('ping')
+        await Promise.race([answered, closed])
+      }
+      // What it read may still be in hand, waiting on the directory.
+      await inObject(runner, signal => signal.inbox)
+    },
   }
 }
 
-/// Let messages already sent cross the socket.
-const settle = () => new Promise(resolve => setTimeout(resolve, 50))
+/// Run `body` against the live object of `runner`.
+async function inObject<T>(runner: string, body: (signal: any) => T | Promise<T>): Promise<T> {
+  const stub = env.SIGNAL.get(env.SIGNAL.idFromName(runner))
+  return await runInDurableObject(stub, async (signal: unknown) => await body(signal))
+}
+
+/// Resolves with the milliseconds a poll parked for, as `runner`'s object
+/// parks its next one.
+async function nextPark(runner: string): Promise<{ parked: Promise<number> }> {
+  let resolve!: (ms: number) => void
+  const parked = new Promise<number>(done => (resolve = done))
+  await inObject(runner, signal => {
+    const real = signal.waitFor
+    signal.waitFor = (session: string, ms: number) => {
+      delete signal.waitFor
+      const waiting = real.call(signal, session, ms)
+      resolve(ms)
+      return waiting
+    }
+  })
+  return { parked }
+}
 
 // MARK: - The directory, set up the way the product sets it up
 
@@ -274,7 +312,7 @@ async function scene(user: string) {
   const key = await fp(`${user}-browser-${runner.id}`)
   const dev = await device(user, key)
   await onRunner(runner.token, [key])
-  const line = await connect(runner.token)
+  const line = await connect(runner.token, runner.id)
   return { runner, device: dev, key, line, browser: browser(user) }
 }
 
@@ -310,7 +348,7 @@ describe('a browser and its runner', () => {
     // The runner answers and trickles back.
     line.send({ session, type: 'answer', sdp: ANSWER })
     line.send({ session, type: 'candidate', candidate: CANDIDATE, sdpMid: '0', sdpMLineIndex: 0 })
-    await settle()
+    await line.dealtWith()
     const first = await alice.poll(runner.id, session)
     expect(first.status).toBe(200)
     expect(first.body.messages).toEqual([
@@ -321,13 +359,13 @@ describe('a browser and its runner', () => {
 
     // Polling past a cursor acknowledges what came before it.
     line.send({ session, type: 'candidate', candidate: `${CANDIDATE} 2`, sdpMid: '0', sdpMLineIndex: 0 })
-    await settle()
+    await line.dealtWith()
     const second = await alice.poll(runner.id, session, first.body.cursor)
     expect(second.body.messages).toEqual([{ session, type: 'candidate', candidate: `${CANDIDATE} 2`, sdpMid: '0', sdpMLineIndex: 0 }])
 
     // The runner ends it; the browser reads that, and can send no more.
     line.send({ session, type: 'end', reason: 'closed' })
-    await settle()
+    await line.dealtWith()
     const last = await alice.poll(runner.id, session, second.body.cursor)
     expect(last.body).toEqual({ messages: [{ session, type: 'end', reason: 'closed' }], cursor: second.body.cursor + 1, ended: true })
     expect((await alice.send(runner.id, dev, { session, type: 'candidate', candidate: CANDIDATE })).status).toBe(410)
@@ -338,13 +376,15 @@ describe('a browser and its runner', () => {
     const { session } = (await alice.open(runner.id, dev)).body
     await alice.send(runner.id, dev, { session, type: 'offer', sdp: OFFER })
 
-    const started = Date.now()
+    const park = await nextPark(runner.id)
+    // Frozen: the poll's own 10 s can't run out, so only a wake ends it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const waiting = alice.poll(runner.id, session, 0, 10)
-    await settle()
+    expect(await park.parked).toBe(10_000)
     line.send({ session, type: 'answer', sdp: ANSWER })
     const polled = await waiting
     expect(polled.body.messages).toEqual([{ session, type: 'answer', sdp: ANSWER }])
-    expect(Date.now() - started).toBeLessThan(5000)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('carries the browser’s end to the runner and forgets the session', async () => {
@@ -373,9 +413,9 @@ describe('a browser and its runner', () => {
     line.send({ session, type: 'offer', sdp: OFFER })
     line.send({ session, type: 'ice_servers', urls: ['turn:evil.example'], username: 'u', credential: 'c' })
     line.send({ session, type: 'answer', sdp: ANSWER, injected: true })
-    await settle()
+    await line.dealtWith()
     expect((await alice.poll(runner.id, session)).body.messages).toEqual([{ session, type: 'answer', sdp: ANSWER }])
-    await settle()
+    await line.dealtWith()
     expect(line.heard).toHaveLength(2)
 
     expect(messageOf({ session, type: 'candidate', candidate: 'x'.repeat(2000) }, 'browser')).toBeNull()
@@ -417,8 +457,8 @@ describe('a browser and its runner', () => {
 
   it('lets a runner’s second connection replace its first', async () => {
     const { runner, device: dev, line: old, browser: alice } = await scene('alice')
-    const fresh = await connect(runner.token)
-    await settle()
+    const fresh = await connect(runner.token, runner.id)
+    expect(await old.closed).toBe(4000)
     expect(old.ws.readyState).not.toBe(WebSocket.OPEN)
     const { session } = (await alice.open(runner.id, dev)).body
     expect((await fresh.next()).session).toBe(session)
@@ -433,7 +473,7 @@ describe('who may reach a runner', () => {
   /// runner, listening the whole time, heard nothing.
   async function refusedBeforeRunner(line: Line, attempt: () => Promise<{ status: number }>, status = 404) {
     expect((await attempt()).status).toBe(status)
-    await settle()
+    await line.dealtWith()
     expect(line.heard).toEqual([])
     expect(minted).toHaveLength(0)
   }
@@ -546,7 +586,7 @@ describe('who may reach a runner', () => {
     const secondDevice = await device('alice', second)
     await onRunner(runner.token, [await fp(`alice-browser-${runner.id}`), key, second])
     expect((await alice.send(runner.id, secondDevice, { session, type: 'offer', sdp: OFFER })).status).toBe(404)
-    await settle()
+    await line.dealtWith()
     // Only the session's `ice_servers`, from its open.
     expect(line.heard.map(m => m.type)).toEqual(['ice_servers'])
     // The session's own device still gets through.
@@ -557,7 +597,7 @@ describe('who may reach a runner', () => {
     const { runner, device: dev, line, browser: alice } = await scene('alice')
     const { session } = (await alice.open(runner.id, dev)).body
     line.send({ session, type: 'answer', sdp: ANSWER })
-    await settle()
+    await line.dealtWith()
     const stolen = await browser('mallory').poll(runner.id, session)
     expect(stolen.status).toBe(404)
     expect(stolen.text).not.toContain(ANSWER)
@@ -599,16 +639,16 @@ describe('two runners', () => {
 
     // Runner B names A's session: dropped. A's browser hears only A.
     b.line.send({ session, type: 'answer', sdp: 'from-runner-b' })
-    await settle()
+    await b.line.dealtWith()
     expect((await a.browser.poll(a.runner.id, session)).body.messages).toEqual([])
     a.line.send({ session, type: 'answer', sdp: ANSWER })
-    await settle()
+    await a.line.dealtWith()
     expect((await a.browser.poll(a.runner.id, session)).body.messages).toEqual([{ session, type: 'answer', sdp: ANSWER }])
 
     // A's offer reaches A alone.
     await a.browser.send(a.runner.id, a.device, { session, type: 'offer', sdp: OFFER })
     expect((await a.line.next()).type).toBe('offer')
-    await settle()
+    await b.line.dealtWith()
     expect(b.line.heard).toEqual([])
 
     // A's device is enrolled on A, not B: A's browser can't open B.
@@ -621,7 +661,7 @@ describe('two runners', () => {
     const one = await scene('carol')
     const two = await runnerFor('carol')
     await onRunner(two.token, [one.key])
-    const twoLine = await connect(two.token)
+    const twoLine = await connect(two.token, two.id)
 
     const toOne = (await one.browser.open(one.runner.id, one.device)).body.session
     const toTwo = (await one.browser.open(two.id, one.device)).body.session
@@ -630,9 +670,9 @@ describe('two runners', () => {
 
     // Runner two answering runner one's session reaches nobody.
     twoLine.send({ session: toOne, type: 'answer', sdp: 'wrong runner' })
-    await settle()
+    await twoLine.dealtWith()
     expect((await one.browser.poll(one.runner.id, toOne)).body.messages).toEqual([])
-    await settle()
+    await one.line.dealtWith()
     expect(one.line.heard).toHaveLength(1)
     expect(twoLine.heard).toHaveLength(1)
   })
@@ -716,38 +756,6 @@ describe('TURN credentials', () => {
 
 // MARK: - Access ends when it is taken away (ov-1541)
 
-/// `promise`, or a failure naming `what` if it takes longer than `ms`.
-async function within<T>(promise: Promise<T>, what: string, ms = 2000): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} took over ${ms} ms`)), ms)
-  })
-  try {
-    return await Promise.race([promise, late])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-/// Polls until `count` messages are there (or `until` matches the last), as
-/// the runner's messages each wait on the directory before they are queued.
-async function pollFor(
-  b: ReturnType<typeof browser>,
-  runner: string,
-  session: string,
-  after: number,
-  count: number,
-  until?: (m: any) => boolean,
-): Promise<{ messages: any[]; cursor: number }> {
-  const deadline = Date.now() + 3000
-  for (;;) {
-    const polled = (await b.poll(runner, session, after)).body
-    const done = until ? polled.messages.some(until) : polled.messages.length >= count
-    if (done || Date.now() > deadline) return polled
-    await settle()
-  }
-}
-
 async function daemonOf(runner: string): Promise<string> {
   const row = await env.DB.prepare(`SELECT daemon_id FROM runners WHERE id = ?`).bind(runner).first<{ daemon_id: string }>()
   return row!.daemon_id
@@ -768,14 +776,14 @@ describe('a revoked runner', () => {
     const revoked = await call('/v1/daemons/revoke', { id: await daemonOf(runner.id) }, await sessionFor('alice'))
     expect(revoked.body.ok).toBe(true)
     // At once: nothing else has crossed the socket to make the relay look.
-    expect(await within(line.closed, 'the socket closing')).toBe(4001)
+    expect(await line.closed).toBe(4001)
 
     // The browser is told, and can send no more; nothing reaches the runner.
     const polled = await alice.poll(runner.id, session)
     expect(polled.body).toEqual({ messages: [{ session, type: 'end', reason: 'runner_revoked' }], cursor: 1, ended: true })
     expect((await alice.send(runner.id, dev, { session, type: 'offer', sdp: OFFER })).status).toBe(410)
     expect((await alice.open(runner.id, dev)).status).toBe(503)
-    await settle()
+    await line.dealtWith()
     expect(line.heard.map(m => m.type)).toEqual(['ice_servers'])
   })
 
@@ -788,7 +796,7 @@ describe('a revoked runner', () => {
 
     // What the runner says next is dropped, and closes it.
     line.send({ session, type: 'answer', sdp: ANSWER })
-    expect(await within(line.closed, 'the socket closing')).toBe(4001)
+    expect(await line.closed).toBe(4001)
     const polled = await alice.poll(runner.id, session)
     expect(polled.text).not.toContain(ANSWER)
     expect(polled.body.messages).toEqual([{ session, type: 'end', reason: 'runner_revoked' }])
@@ -802,15 +810,15 @@ describe('a revoked runner', () => {
     expect(line.ws.readyState).toBe(WebSocket.OPEN)
 
     expect((await alice.send(runner.id, dev, { session, type: 'offer', sdp: OFFER })).status).toBe(410)
-    await settle()
+    await line.dealtWith()
     expect(line.heard.map(m => m.type)).toEqual(['ice_servers'])
-    expect(await within(line.closed, 'the socket closing')).toBe(4001)
+    expect(await line.closed).toBe(4001)
   })
 
   it('closes when its runner is removed from the directory', async () => {
     const { runner, line } = await scene('alice')
     expect((await as('alice', 'runners/remove', { runner: runner.id })).body.ok).toBe(true)
-    expect(await within(line.closed, 'the socket closing')).toBe(4001)
+    expect(await line.closed).toBe(4001)
   })
 
   it('is refused when two runner rows name its token, rather than given the first', async () => {
@@ -840,7 +848,7 @@ describe('a revoked runner', () => {
       .bind(`twin-${runner.id}`, runner.team, `twin-fp-${runner.id}`, await daemonOf(runner.id))
       .run()
     expect((await alice.open(runner.id, dev)).status).toBe(503)
-    await settle()
+    await line.dealtWith()
     expect(line.heard).toEqual([])
   })
 })
@@ -850,15 +858,17 @@ describe('a revoked device or a removed member', () => {
     const { runner, device: dev, line, browser: alice } = await scene('alice')
     const { session } = (await alice.open(runner.id, dev)).body
     await line.next()
-    const started = Date.now()
+    const park = await nextPark(runner.id)
+    // Frozen: the poll's own 10 s can't run out, so only the revoke ends it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const waiting = alice.poll(runner.id, session, 0, 10)
-    await settle()
+    await park.parked
 
     expect((await as('alice', 'devices/revoke', { device: dev })).body.ok).toBe(true)
     expect(await line.next()).toEqual({ session, type: 'end', reason: 'revoked' })
     const woken = await waiting
     expect(woken.status).toBe(404)
-    expect(Date.now() - started).toBeLessThan(5000)
+    expect(vi.getTimerCount()).toBe(0)
     expect((await alice.poll(runner.id, session)).status).toBe(404)
     expect((await alice.send(runner.id, dev, { session, type: 'offer', sdp: OFFER })).status).toBe(404)
     expect(await stored(runner.id)).toHaveProperty('size', 0)
@@ -869,7 +879,7 @@ describe('a revoked device or a removed member', () => {
     const { session } = (await alice.open(runner.id, dev)).body
     await line.next()
     line.send({ session, type: 'answer', sdp: ANSWER })
-    await settle()
+    await line.dealtWith()
     await env.DB.prepare(`UPDATE device_keys SET state = 'revoked' WHERE id = ?`).bind(dev).run()
 
     const polled = await alice.poll(runner.id, session)
@@ -951,7 +961,7 @@ describe('a session', () => {
     })
     expect((await alice.send(runner.id, dev, { session, type: 'candidate', candidate: CANDIDATE })).status).toBe(404)
     expect((await alice.poll(runner.id, session)).status).toBe(404)
-    await settle()
+    await line.dealtWith()
     expect(line.heard).toHaveLength(1)
   })
 
@@ -963,7 +973,7 @@ describe('a session', () => {
     }
     expect((await alice.send(runner.id, dev, { session, type: 'candidate', candidate: CANDIDATE })).status).toBe(429)
     expect((await alice.send(runner.id, dev, { session, type: 'end', reason: 'done' })).status).toBe(200)
-    await settle()
+    await line.dealtWith()
     expect(line.heard).toHaveLength(1 + MAX_MESSAGES + 1)
   })
 
@@ -974,7 +984,7 @@ describe('a session', () => {
     const fits = Math.floor(MAX_BYTES / big.length)
     for (let i = 0; i < fits; i++) expect((await alice.send(runner.id, dev, { session, type: 'offer', sdp: big })).status).toBe(200)
     expect((await alice.send(runner.id, dev, { session, type: 'offer', sdp: big })).status).toBe(429)
-    await settle()
+    await line.dealtWith()
     expect(line.heard).toHaveLength(1 + fits)
   })
 
@@ -984,7 +994,8 @@ describe('a session', () => {
     let cursor = 0
     for (let sent = 0; sent < MAX_MESSAGES; sent += MAX_QUEUE) {
       for (let i = 0; i < MAX_QUEUE; i++) line.send({ session, type: 'candidate', candidate: `${CANDIDATE} ${sent + i}` })
-      const polled = await pollFor(alice, runner.id, session, cursor, MAX_QUEUE)
+      await line.dealtWith()
+      const polled = (await alice.poll(runner.id, session, cursor)).body
       // In the order the runner sent them.
       expect(polled.messages.map((m: any) => m.candidate)).toEqual([...Array(MAX_QUEUE).keys()].map(i => `${CANDIDATE} ${sent + i}`))
       cursor = polled.cursor
@@ -993,7 +1004,8 @@ describe('a session', () => {
     }
     line.send({ session, type: 'candidate', candidate: 'one too many' })
     line.send({ session, type: 'end', reason: 'done' })
-    const last = await pollFor(alice, runner.id, session, cursor, 1)
+    await line.dealtWith()
+    const last = (await alice.poll(runner.id, session, cursor)).body
     expect(last.messages).toEqual([{ session, type: 'end', reason: 'done' }])
 
     // Bytes: a second session, answered with large answers.
@@ -1001,7 +1013,8 @@ describe('a session', () => {
     const big = `v=0\r\n${'a'.repeat(31 * 1024)}`
     for (let i = 0; i < 5; i++) line.send({ session: other, type: 'answer', sdp: big })
     line.send({ session: other, type: 'end', reason: 'done' })
-    const answered = await pollFor(alice, runner.id, other, 0, 1, m => m.type === 'end')
+    await line.dealtWith()
+    const answered = (await alice.poll(runner.id, other, 0)).body
     expect(answered.messages.filter((m: any) => m.type === 'answer')).toHaveLength(Math.floor(MAX_BYTES / big.length))
   })
 
@@ -1015,7 +1028,7 @@ describe('a session', () => {
     }
     expect((await alice.open(runner.id, dev)).body.error).toBe('busy')
     line.send({ session: sessions[0], type: 'end', reason: 'closed' })
-    await settle()
+    await line.dealtWith()
     expect((await alice.open(runner.id, dev)).status).toBe(200)
     // And its end is still there to read.
     expect((await alice.poll(runner.id, sessions[0])).body.ended).toBe(true)
@@ -1027,7 +1040,8 @@ describe('a session', () => {
     const ok = turnReply
     turnReply = (async () => {
       line.ws.close(1000, 'gone')
-      await settle()
+      // The relay answers the close only once its object has seen it.
+      await line.closed
       return ok()
     }) as never
     const opened = await browser('alice', withTurn).open(runner.id, dev)
@@ -1060,7 +1074,7 @@ describe('a change on the web app’s account page', () => {
     )
     expect(made.body.state).toBe('trusted')
     await onRunner(runner.token, [print])
-    const line = await connect(runner.token)
+    const line = await connect(runner.token, runner.id)
     const b = browser(user)
     const { session } = (await b.open(runner.id, made.body.device)).body
     await line.next()
@@ -1074,15 +1088,17 @@ describe('a change on the web app’s account page', () => {
   }
 
   it('records when a device last signaled, for its last seen', async () => {
+    const now = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now })
     const { device: dev } = await passkeyScene()
     const row = await env.DB.prepare(`SELECT last_seen_at FROM device_keys WHERE id = ?`).bind(dev).first<{ last_seen_at: number | null }>()
-    expect(row?.last_seen_at).toBeGreaterThan(Date.now() - 60_000)
+    expect(row?.last_seen_at).toBe(now)
   })
 
   it('removing a device ends its sessions at once, and only after a verified passkey', async () => {
     const { user, key, print, device: dev, line, session } = await passkeyScene()
     expect((await change(user, key, print, 'devices/remove', 'remove-device', dev, { device: dev }, 0x01)).status).toBe(403)
-    await settle()
+    await line.dealtWith()
     expect(line.heard.map(m => m.type)).toEqual(['ice_servers'])
 
     expect((await change(user, key, print, 'devices/remove', 'remove-device', dev, { device: dev })).body.ok).toBe(true)
@@ -1094,13 +1110,13 @@ describe('a change on the web app’s account page', () => {
     expect((await change(user, key, print, 'runners/remove', 'remove-runner', runner.id, { runner: runner.id }, 0x01)).status).toBe(403)
     expect(line.ws.readyState).toBe(WebSocket.OPEN)
     expect((await change(user, key, print, 'runners/remove', 'remove-runner', runner.id, { runner: runner.id })).body.ok).toBe(true)
-    expect(await within(line.closed, 'the socket closing')).toBe(4001)
+    expect(await line.closed).toBe(4001)
   })
 
   it('signing out everywhere ends every session the account had open, at once', async () => {
     const { user, runner, key, print, device: dev, line, session, browser: b } = await passkeyScene()
     expect((await change(user, key, print, 'signout-all', 'sign-out-everywhere', null, {}, 0x01)).status).toBe(403)
-    await settle()
+    await line.dealtWith()
     expect(line.heard.map(m => m.type)).toEqual(['ice_servers'])
 
     expect((await change(user, key, print, 'signout-all', 'sign-out-everywhere', null, {})).body.ok).toBe(true)

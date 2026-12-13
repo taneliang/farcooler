@@ -37,7 +37,24 @@ let pushes: { token: string; body: any }[] = []
 /// The most pushes in flight at once.
 let inFlight = { now: 0, most: 0 }
 
+/// What each push waits for before its service answers: nothing, unless a test
+/// holds them with `answerTogether`.
+let held: () => Promise<void>
+
+/// No push is answered until `count` are waiting at once. Sent one after
+/// another they never are, and the test fails at its timeout.
+function answerTogether(count: number) {
+  const waiting: (() => void)[] = []
+  held = () =>
+    new Promise<void>(resolve => {
+      waiting.push(resolve)
+      if (waiting.length >= count) for (const go of waiting.splice(0)) go()
+    })
+}
+
 beforeEach(() => {
+  vi.useRealTimers()
+  held = async () => {}
   pushes = []
   inFlight = { now: 0, most: 0 }
   vi.stubGlobal('fetch', async (input: any, init: any = {}) => {
@@ -50,7 +67,7 @@ beforeEach(() => {
       pushes.push(apple ? { token: url.split('/').pop(), body } : { token: body.message.token, body: body.message })
       inFlight.now += 1
       inFlight.most = Math.max(inFlight.most, inFlight.now)
-      await new Promise(resolve => setTimeout(resolve, 20))
+      await held()
       inFlight.now -= 1
     }
     return new Response('{}')
@@ -153,6 +170,7 @@ describe("the account is told about its devices (M1)", () => {
     await install('bob', 'bobs-iphone')
     await install('bob', 'bobs-ipad')
     await install('bob', 'bobs-pixel', 'fcm')
+    answerTogether(3)
     await registered('bob', await makeKey(), 'MacBook Air')
     expect(pushes.map(p => p.token).sort()).toEqual(['bobs-ipad', 'bobs-iphone', 'bobs-pixel'])
     // Android: its own channel, so muting finished agents doesn't mute it (L2).
@@ -181,14 +199,16 @@ describe("the account is told about its devices (M1)", () => {
     for (const device of ((await listed.json()) as any).devices) {
       expect((await relay('/v1/devices/revoke', { id: device.id }, 'bob')).status).toBe(200)
     }
-    const before = Date.now()
+    const now = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now })
     const id = (await registered('bob', await makeKey(), 'Impostor')).body.device
     expect(pushes).toEqual([])
+    vi.setSystemTime(now + 1000)
     await as('bob', 'devices/revoke', { device: id })
     const device = (await as('bob', 'me')).body.devices.find((d: any) => d.id === id)
     expect(device.label).toBe('Impostor')
-    expect(device.createdAt).toBeGreaterThanOrEqual(before)
-    expect(device.revokedAt).toBeGreaterThanOrEqual(device.createdAt)
+    expect(device.createdAt).toBe(now)
+    expect(device.revokedAt).toBe(now + 1000)
   })
 
   it('stops reaching a phone that signed out (L1)', async () => {

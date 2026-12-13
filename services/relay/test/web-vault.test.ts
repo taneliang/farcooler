@@ -69,6 +69,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -131,9 +132,12 @@ describe('a browser’s sealed copy', () => {
   })
 
   it('holds at most VAULTS_MAX passkeys for one account, and refuses a new one rather than drop a copy', async () => {
+    // Each copy saved a millisecond after the last, so their order is known.
+    const start = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now: start })
     for (let i = 0; i < VAULTS_MAX; i++) {
       expect((await save('alice', { credential: base64Url(`cred-${i}`), uv: false, sealed: sealedOf(i + 1) })).status).toBe(200)
-      await new Promise(resolve => setTimeout(resolve, 2))
+      vi.setSystemTime(start + i + 1)
     }
     // A passkey already kept is saved again at capacity, whichever row it is:
     // cred-3 is neither the oldest nor the newest.

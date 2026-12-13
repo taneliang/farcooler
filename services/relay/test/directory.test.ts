@@ -49,6 +49,7 @@ async function sessionFor(user: string): Promise<string> {
 let workosUser: Record<string, unknown> = {}
 
 beforeEach(() => {
+  vi.useRealTimers()
   workosUser = {}
   vi.stubGlobal('fetch', async (input: any) => {
     const url = typeof input === 'string' ? input : input.url
@@ -817,7 +818,9 @@ describe('proving a runner (B1)', () => {
   it('refuses a statement dated too far ahead of the relay clock', async () => {
     const team = await personalTeam('alice')
     const box = await boxKey('box')
-    const issuedAt = Date.now() + 5 * 60_000
+    const now = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now })
+    const issuedAt = now + 60_001
     const proof = await box.sign(RUNNER_NAMESPACE, runnerStatement('register', 'alice', team, 'box', RELAY, issuedAt))
     expect((await as('alice', 'runners/register', { install: 'box', runnerKey: box.line, issuedAt, proof })).body).toEqual({ error: 'stale' })
   })
@@ -849,7 +852,9 @@ describe('proving a runner (B1)', () => {
   it('refuses a statement more than ten minutes old', async () => {
     const team = await personalTeam('alice')
     const box = await boxKey('box')
-    const issuedAt = Date.now() - 11 * 60 * 1000
+    const now = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now })
+    const issuedAt = now - 10 * 60 * 1000 - 1
     const proof = await box.sign(RUNNER_NAMESPACE, runnerStatement('register', 'alice', team, 'box', RELAY, issuedAt))
     expect((await as('alice', 'runners/register', { install: 'box', runnerKey: box.line, issuedAt, proof })).body).toEqual({ error: 'stale' })
   })

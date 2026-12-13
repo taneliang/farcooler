@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The deployment configuration, as text, so one test below can check what the
 // four relays are actually configured to accept. Raw rather than parsed by a
@@ -386,6 +386,15 @@ async function roster(account: string): Promise<string[]> {
 /// What one value costs on the wire, which is the only unit either cap is in.
 function bytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).length
+}
+
+afterEach(() => void vi.useRealTimers())
+
+/// Stops the clock, and says what it stopped at.
+function freeze(): number {
+  const now = Date.now()
+  vi.useFakeTimers({ toFake: ['Date'], now })
+  return now
 }
 
 beforeEach(async () => {
@@ -3170,7 +3179,8 @@ describe('/v1/notify and Live Activities', () => {
 
       // `aria` has been working for an hour.
       await post('/v1/notify', { title: 'aria', terminal: 'aria', status: 'working' }, 'mine')
-      const hourAgo = Date.now() - 60 * 60 * 1000
+      const now = freeze()
+      const hourAgo = now - 60 * 60 * 1000
       await env.DB.prepare(
         `UPDATE live_activities SET status_since = ?, updated_at = ? WHERE terminal = 'aria'`,
       )
@@ -3182,7 +3192,7 @@ describe('/v1/notify and Live Activities', () => {
       await env.DB.prepare(
         `UPDATE live_activities SET status_since = ? WHERE terminal = 'zeno'`,
       )
-        .bind(Date.now() - 10 * 60 * 1000)
+        .bind(now - 10 * 60 * 1000)
         .run()
 
       // And now `aria` asks its first question.
@@ -3200,7 +3210,7 @@ describe('/v1/notify and Live Activities', () => {
       const moved = await env.DB.prepare(
         `SELECT status_since, updated_at FROM live_activities WHERE terminal = 'aria'`,
       ).first<{ status_since: number; updated_at: number }>()
-      expect(moved?.status_since).toBeGreaterThan(hourAgo)
+      expect(moved?.status_since).toBe(now)
       expect(moved?.status_since).toBe(moved?.updated_at)
     })
 
@@ -3213,14 +3223,14 @@ describe('/v1/notify and Live Activities', () => {
       watchFetch()
       await ready()
       await running('term-1')
-      const before = Date.now()
+      const now = freeze()
       await post('/v1/notify', { title: 'aria needs you', terminal: 'aria', status: 'blocked' }, 'mine')
 
       const row = await env.DB.prepare(
         `SELECT status_since FROM live_activities WHERE terminal = 'aria'`,
       ).first<{ status_since: number | null }>()
       expect(row?.status_since).not.toBe(null)
-      expect(row!.status_since!).toBeGreaterThanOrEqual(before)
+      expect(row!.status_since!).toBe(now)
     })
 
     it('totals what the whole fleet changed, and says nothing for what nobody measured', async () => {
@@ -6330,7 +6340,7 @@ describe('the runner heartbeat', () => {
 
   it('records the beat on the runner, and how often it promised one', async () => {
     await pair('user_1', 'mine')
-    const before = Date.now()
+    const now = freeze()
     const response = await post('/v1/heartbeat', { beatEvery: 300, version: '0.9.0+abc' }, 'mine')
     expect(response.status).toBe(200)
     const row = await env.DB.prepare(`SELECT beat_every, last_seen_at, version FROM daemons`).first<{
@@ -6339,7 +6349,7 @@ describe('the runner heartbeat', () => {
       version: string
     }>()
     expect(row?.beat_every).toBe(300)
-    expect(row?.last_seen_at).toBeGreaterThanOrEqual(before)
+    expect(row?.last_seen_at).toBe(now)
     expect(row?.version).toBe('0.9.0+abc')
   })
 
@@ -6434,6 +6444,7 @@ describe('the runner heartbeat', () => {
   })
 
   it('answers how long ago each beating runner was heard, and its promise', async () => {
+    freeze()
     const token = await pulseToken('user_1')
     await pair('user_1', 'mine')
     await post('/v1/heartbeat', { beatEvery: 300 }, 'mine')
@@ -6443,8 +6454,7 @@ describe('the runner heartbeat', () => {
     expect(answer[0].label).toBe('Studio')
     expect(answer[0].name).toBeNull()
     expect(answer[0].beatEvery).toBe(300)
-    expect(answer[0].heardAgo).toBeGreaterThanOrEqual(0)
-    expect(answer[0].heardAgo).toBeLessThan(60_000)
+    expect(answer[0].heardAgo).toBe(0)
   })
 
   it("carries the runner's own name, which a phone reads before the pairing label", async () => {
@@ -6460,14 +6470,14 @@ describe('the runner heartbeat', () => {
   })
 
   it('reports an age, so a runner silent for an hour reads as an hour', async () => {
+    const now = freeze()
     const token = await pulseToken('user_1')
     await pair('user_1', 'mine')
     await post('/v1/heartbeat', { beatEvery: 300 }, 'mine')
-    await env.DB.prepare(`UPDATE daemons SET last_seen_at = ?`).bind(Date.now() - 3_600_000).run()
+    await env.DB.prepare(`UPDATE daemons SET last_seen_at = ?`).bind(now - 3_600_000).run()
 
     const answer = await runners(token)
-    expect(answer[0].heardAgo).toBeGreaterThanOrEqual(3_600_000)
-    expect(answer[0].heardAgo).toBeLessThan(3_660_000)
+    expect(answer[0].heardAgo).toBe(3_600_000)
   })
 
   it('leaves out a runner too old to beat, so its silence means nothing', async () => {
@@ -6511,6 +6521,7 @@ describe('the runner heartbeat', () => {
     // "lost touch" (ov-77). Same install on another account is not this
     // runner.
     const mine = await pulseToken('user_1')
+    const now = freeze()
     const theirs = phoneToken()
     await register('user_2', { pushToken: 'their-phone', pulseToken: theirs })
     await pair('user_1', 'old')
@@ -6522,13 +6533,13 @@ describe('the runner heartbeat', () => {
     await post('/v1/heartbeat', { beatEvery: 300, install: 'runner-b' }, 'other')
     await post('/v1/heartbeat', { beatEvery: 300, install: 'runner-a' }, 'elsewhere')
     await env.DB.prepare(`UPDATE daemons SET last_seen_at = ? WHERE token_hash = ?`)
-      .bind(Date.now() - 3_600_000, await sha256('old'))
+      .bind(now - 3_600_000, await sha256('old'))
       .run()
     await post('/v1/heartbeat', { withdrawn: true }, 'new')
 
     const answer = await runners(mine)
     expect(answer).toHaveLength(1)
-    expect(answer[0].heardAgo).toBeLessThan(60_000)
+    expect(answer[0].heardAgo).toBe(0)
     expect(await runners(theirs)).toHaveLength(1)
   })
 
@@ -6569,17 +6580,18 @@ describe('the runner heartbeat', () => {
 
   it('counts one runner paired twice once, by its newest beat', async () => {
     const token = await pulseToken('user_1')
+    const now = freeze()
     await pair('user_1', 'first')
     await pair('user_1', 'second')
     await post('/v1/heartbeat', { beatEvery: 300, install: 'runner-a' }, 'first')
     await post('/v1/heartbeat', { beatEvery: 300, install: 'runner-a' }, 'second')
     await env.DB.prepare(`UPDATE daemons SET last_seen_at = ? WHERE token_hash = ?`)
-      .bind(Date.now() - 3_600_000, await sha256('first'))
+      .bind(now - 3_600_000, await sha256('first'))
       .run()
 
     const answer = await runners(token)
     expect(answer).toHaveLength(1)
-    expect(answer[0].heardAgo).toBeLessThan(60_000)
+    expect(answer[0].heardAgo).toBe(0)
   })
 
   it('names each runner by a key only its own account can make', async () => {

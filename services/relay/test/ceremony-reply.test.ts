@@ -111,8 +111,16 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
+
+/// Stops the clock, and says what it stopped at.
+function freeze(): number {
+  const now = Date.now()
+  vi.useFakeTimers({ toFake: ['Date'], now })
+  return now
+}
 
 describe('the sealed ceremony reply', () => {
   it('goes from the offer’s own account to it, once', async () => {
@@ -236,16 +244,16 @@ describe('the sealed ceremony reply', () => {
   })
 
   it('is gone 120 s after it was posted', async () => {
-    const start = Date.now()
+    const start = freeze()
     await post(ALICE)
-    vi.spyOn(Date, 'now').mockReturnValue(start + REPLY_TTL_MS + 1000)
+    vi.setSystemTime(start + REPLY_TTL_MS + 1)
     expect((await take(ALICE)).status).toBe(404)
   })
 
   it('is still there just inside the window', async () => {
-    const start = Date.now()
+    const start = freeze()
     await post(ALICE)
-    vi.spyOn(Date, 'now').mockReturnValue(start + REPLY_TTL_MS - 1000)
+    vi.setSystemTime(start + REPLY_TTL_MS)
     expect((await take(ALICE)).status).toBe(200)
   })
 
@@ -308,9 +316,9 @@ describe('the sealed ceremony reply', () => {
   })
 
   it('takes a poster’s new reply once its old one outlived its window', async () => {
-    const start = Date.now()
+    const start = freeze()
     await post(ALICE)
-    vi.spyOn(Date, 'now').mockReturnValue(start + REPLY_TTL_MS + 1000)
+    vi.setSystemTime(start + REPLY_TTL_MS + 1)
     expect((await post(ALICE, { ceremony: CEREMONY, account: ALICE, sealed: junk(7) })).status).toBe(200)
     expect((await take(ALICE)).body).toEqual(one(junk(7), ALICE))
   })
@@ -359,12 +367,12 @@ describe('the sealed ceremony reply', () => {
   })
 
   it('is swept by the five-minute cron once its window is over', async () => {
-    const start = Date.now()
+    const start = freeze()
     await post(ALICE)
     await env.DB.prepare(`INSERT INTO ceremony_replies (ceremony, account_id, posted_by, sealed, created_at) VALUES (?, ?, ?, 'x', ?)`)
       .bind('f'.repeat(32), ALICE, ALICE, start + 60_000)
       .run()
-    vi.spyOn(Date, 'now').mockReturnValue(start + REPLY_TTL_MS + 1000)
+    vi.setSystemTime(start + REPLY_TTL_MS + 1)
     await worker.scheduled({} as ScheduledController, env as never)
     expect((await stored()).map(row => row.ceremony)).toEqual(['f'.repeat(32)])
   })

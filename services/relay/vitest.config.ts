@@ -1,3 +1,4 @@
+import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs'
 import { Server } from 'node:http'
 import { fileURLToPath } from 'node:url'
 
@@ -40,6 +41,35 @@ Server.prototype.listen = function (this: Server, ...args: Parameters<typeof lis
   return listen.apply(this, args)
 } as typeof listen
 
+/// How long a server here keeps an idle connection, for `test/storage-pop.test.ts`.
+async function idleConnectionMs(): Promise<number> {
+  const server = new Server()
+  await new Promise<void>(done => void server.listen(0, '127.0.0.1', done))
+  const ms = server.keepAliveTimeout
+  server.close()
+  return ms
+}
+
+const TEST_TIMEOUT_MS = 30_000
+
+// The pool keeps each test's D1 and Durable Object storage in SQLite files under
+// TMPDIR, and pushes and pops them around every test. SQLite waits for the disk
+// on each commit, so the suite's time was the disk's: `test/directory.test.ts`
+// took 18 s on a busy host's disk and 3 s on a RAM disk, and tests that do
+// nothing slow hit the 30 s timeout when other work was writing (ov-1806). Where
+// Linux has one, the files go to `/dev/shm`; macOS keeps TMPDIR.
+function keepStorageInMemory() {
+  try {
+    accessSync('/dev/shm', constants.W_OK)
+  } catch {
+    return
+  }
+  const dir = mkdtempSync('/dev/shm/farcooler-relay-test-')
+  process.env.TMPDIR = dir
+  process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
+}
+keepStorageInMemory()
+
 export async function relayTestConfig({ isolated }: { isolated: boolean }) {
   const migrations = await readD1Migrations(fileURLToPath(new URL('./migrations', import.meta.url)))
 
@@ -52,7 +82,7 @@ export async function relayTestConfig({ isolated }: { isolated: boolean }) {
       setupFiles: ['./test/migrations.ts'],
       // vitest's 5 s caught load, not hangs: on a busy runner a different test
       // that does a few seconds of real requests went over it each time (ov-1726).
-      testTimeout: 30_000,
+      testTimeout: TEST_TIMEOUT_MS,
       poolOptions: {
         workers: {
           singleWorker: true,
@@ -82,6 +112,8 @@ export async function relayTestConfig({ isolated }: { isolated: boolean }) {
             analyticsEngineDatasets: { METRICS: { dataset: 'farcooler_events' } },
             bindings: {
               TEST_MIGRATIONS: migrations,
+              TEST_TIMEOUT_MS,
+              IDLE_CONNECTION_MS: await idleConnectionMs(),
               WORKOS_CLIENT_ID: 'client_test',
               // The `iss` every token in this suite carries, in the shape a real
               // AuthKit access token carries it: the path form, ending in this

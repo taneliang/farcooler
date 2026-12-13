@@ -1,16 +1,13 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 
-/// A test that keeps workerd busy past 5 s still gets its storage popped. It
-/// failed "Network connection lost" after passing, until `vitest.config.ts`
-/// lengthened the keep-alive of the server the pool pops over (ov-1805). The
-/// migration comparison took that long on a busy runner and failed the landing
-/// gate. Nothing shorter than the 5 s reaches it.
-it('pops the storage of a test that ran longer than 5 s', async () => {
-  const db = (env as any).SCRATCH as D1Database
-  const until = Date.now() + 6_000
-  let answered = 0
-  // Queries, not a sleep: an idle workerd sees the close and reconnects.
-  while (Date.now() < until) answered += (await db.prepare('SELECT 1').all()).results.length
-  expect(answered).toBeGreaterThan(0)
+// The pool's storage push and pop must outlast a test that keeps workerd busy:
+// Node's default closes an idle connection to their server after 5 s, and the
+// pop sent on it then failed a test whose body had passed (ov-1805). The server
+// is in the vitest process, where no test can move its clock, so this reads the
+// idle limit that process gives its servers (`vitest.config.ts`) rather than
+// keep workerd busy for 6 s of real time to meet it (ov-1806).
+it('keeps the pool’s storage connections open longer than any test runs', () => {
+  const { IDLE_CONNECTION_MS, TEST_TIMEOUT_MS } = env as unknown as { IDLE_CONNECTION_MS: number; TEST_TIMEOUT_MS: number }
+  expect(IDLE_CONNECTION_MS).toBeGreaterThan(TEST_TIMEOUT_MS)
 })

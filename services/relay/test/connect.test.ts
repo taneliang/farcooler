@@ -122,11 +122,13 @@ const WRONG = 'BBBB-BBBB'
 describe('farcooler runner connect (ov-1612)', () => {
   it('starts with an 8-letter code from the 20-letter alphabet, and a secret only the runner holds', async () => {
     const box = await makeKey('runner')
+    const now = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now })
     const s = await start(box)
     expect(s.code).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/)
     expect(s.secret).toMatch(/^[0-9a-f]{64}$/)
     expect(s.interval).toBe(POLL_INTERVAL_S)
-    expect(s.expiresAt - Date.now()).toBeLessThanOrEqual(CONNECT_TTL_MS)
+    expect(s.expiresAt).toBe(now + CONNECT_TTL_MS)
     // The code and secret are kept as hashes only.
     const row = await env.DB.prepare(`SELECT * FROM connect_requests`).first<Record<string, unknown>>()
     expect(JSON.stringify(row)).not.toContain(s.code)
