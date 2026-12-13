@@ -48,6 +48,7 @@ export interface OrchestratorProps {
   notStopped?(word: string): string
 }
 
+
 export function Orchestrator(props: OrchestratorProps): ReactNode {
   const { words, workspace } = props
   const { actions, store } = useGlacier()
@@ -131,7 +132,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
         </div>
       ) : (
         <div className="g-orch-thread">
-          <Thread terminal={terminal} workspace={workspace} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} pagePrimary={props.pagePrimary} onPrimary={props.onPrimary} onOpenNeeds={props.onOpenNeeds}
+          <Thread terminal={terminal} workspace={workspace} view={select} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} pagePrimary={props.pagePrimary} onPrimary={props.onPrimary} onOpenNeeds={props.onOpenNeeds}
             onOpenLanding={props.onOpenLanding} onOpenAgent={props.onOpenAgent} onReply={reply} age={props.age} notTaken={props.notTaken} />
         </div>
       )}

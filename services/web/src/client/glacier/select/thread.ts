@@ -20,7 +20,7 @@
 /// `linger`), and none of them may be drawn here or written to.
 
 import type { Entity } from '../protocol/messages'
-import { NO_DRAFT, type Collection, type Draft, type Refusal, type State } from '../store/store'
+import { NO_DRAFT, type Collection, type Draft, type Refusal, type ServerState, type State } from '../store/store'
 import { agentIn } from './agents'
 import { sameItems } from './hooks'
 
@@ -108,15 +108,20 @@ export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean, works
 }
 
 /// The thread's view for the orchestrator at `thread` (null before there is
-/// one): a selector with its own memory, so each pane makes one.
+/// one): a selector with its own memory, so each pane makes one and the pane
+/// and its thread read the same one. A write to nothing a thread draws (the
+/// board, the composer's words) returns the view it already had.
 export function threadView(thread: string | null, workspace?: string): (state: State) => ThreadView {
   let held: { rows: Collection<Entity<'row'>>; landings: Collection<Entity<'landing'>>; part: RowsPart } | null = null
+  let last: { server: ServerState; view: ThreadView } | null = null
   return state => {
-    const { row, landing } = state.server
+    const { row, landing, agent, need } = state.server
+    if (last && last.server.row === row && last.server.landing === landing && last.server.agent === agent && last.server.need === need) return last.view
     if (!held || held.rows !== row || held.landings !== landing) held = { rows: row, landings: landing, part: rowLines(row, landing, thread, workspace) }
     const { part } = held
     const lines = [...part.lines, ...agentLines(state, workspace), ...questionLines(state, workspace)]
-    return { lines, working: part.working, turn: part.turn, doing: part.doing, empty: lines.length === 0 }
+    last = { server: state.server, view: { lines, working: part.working, turn: part.turn, doing: part.doing, empty: lines.length === 0 } }
+    return last.view
   }
 }
 
