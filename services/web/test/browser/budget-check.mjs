@@ -258,7 +258,8 @@ async function measureOnce(last) {
     const long = tasks.filter(ms => ms > 50)
     return {
       ...r, frameCpuMs: Math.round((r.cpuMs / r.frames.n) * 10) / 10,
-      longTasksCpu: long.length, longestTaskCpuMs: Math.round(Math.max(0, ...tasks)),
+      // To 0.1 ms, as every other CPU timing: a whole ms flips a 3 ms baseline's scaled limit (ov-1842).
+      longTasksCpu: long.length, longestTaskCpuMs: Math.round(Math.max(0, ...tasks) * 10) / 10,
     }
   }
 
@@ -289,7 +290,12 @@ async function measureOnce(last) {
   // The app's frame keeps the pane on the page, and its thread opens there once the Agents list names the orchestrator.
   // So the pane's mount is a measurement of its own (ov-1824): timed with the thread's first row, the composer's 2 ms
   // read as the thread's, against a baseline taken on a thread alone.
-  if (client === 'glacier') r.pane = await run('mountPane')
+  // The steps before leave the heap a major GC due, and on CI it landed in the mount in 1 of 5 pages, its CPU doubled
+  // (ov-1842's traces: 13.5 to 14.4 ms against 5 to 6, a mark-compact in every one). So it is paid first.
+  if (client === 'glacier') {
+    await cdp.send('HeapProfiler.collectGarbage')
+    r.pane = await run('mountPane')
+  }
   r.thread = { first: await run('firstRow', 'thread') }
   const paged = await run('loadThread')
   r.thread.pageIn = { ...paged, cpuMsPer1000: Math.round((paged.cpuMs / Math.max(1, paged.rows)) * 1000) }
