@@ -261,6 +261,7 @@ async fn web_review_socket_projects_pure_and_edited_renames() {
                 .await;
         assert_eq!(reviewed["mark"]["label"], "Mark unreviewed");
     }
+    h.shutdown().await;
 }
 
 #[tokio::test]
@@ -312,6 +313,7 @@ async fn web_review_socket_refuses_marks_for_byte_and_line_limited_diffs() {
             );
         }
     }
+    h.shutdown().await;
 }
 
 #[tokio::test]
@@ -400,6 +402,7 @@ async fn web_review_socket_checks_scope_exact_line_and_candidate_after_head_move
             .count(),
         1
     );
+    h.shutdown().await;
 }
 
 /// Private browser harness. The browser drives the production screen and
@@ -486,4 +489,5 @@ async fn web_review_browser_bridge() {
             break;
         }
     }
+    h.shutdown().await;
 }

@@ -10,7 +10,28 @@ struct Harness {
     scope: Arc<AtomicI32>, server: tokio::task::JoinHandle<()>, worker: tokio::task::JoinHandle<()>,
     stop: tokio::sync::watch::Sender<bool>,
 }
-impl Drop for Harness { fn drop(&mut self) { let _=self.stop.send(true);self.server.abort();self.worker.abort(); } }
+impl Harness {
+    /// Stops the server and the runtime and waits for both to end, then removes the folder. Every test that
+    /// starts a harness ends with this: `abort` alone waits for nothing, so the runtime's git could still be
+    /// writing while the folder was removed, which left it behind (ov-1831).
+    async fn shutdown(mut self) {
+        self.server.abort();
+        let _ = (&mut self.server).await;
+        let _ = self.stop.send(true);
+        // The runtime returns once the effects it has running have ended.
+        (&mut self.worker).await.expect("the workflow runtime ends cleanly");
+    }
+}
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let finished = self.worker.is_finished();
+        let _ = self.stop.send(true);
+        self.server.abort();
+        self.worker.abort();
+        // A test that already failed keeps its own message.
+        assert!(finished || std::thread::panicking(), "end the test with Harness::shutdown");
+    }
+}
 async fn start() -> Harness { start_seeded(|_, _| {}).await }
 async fn start_seeded(seed: impl FnOnce(&std::path::Path, Uuid)) -> Harness {
     start_with_service(|path, workspace, _| seed(path, workspace)).await
@@ -126,6 +147,7 @@ async fn landing_group_reaches_the_plan_over_the_socket() {
     let group = &response["view"]["landingGroups"][0];
     assert_eq!(group["lines"][0], "Wait for base · Awaiting approval");
     assert_eq!(group["lines"][2], "ov-1105");
+    h.shutdown().await;
 }
 
 #[tokio::test]
@@ -203,6 +225,7 @@ async fn workflow_session_socket_lost_reply_reconnect_stale_and_auth_change() {
         assert!(replacement.workflow_call("workflow.snapshot",json!({"workspace":h.workspace})).await.is_err());
     }
     eprintln!("trace=Session/C-JNI-dispatch -> authenticated getter -> schema2 -> opaque Cancel -> prepared bytes -> dropped answer -> reconnect durable receipt; stale/auth-context/withdrawal refused; prepared={bytes}; receipt={receipt}");
+    h.shutdown().await;
 }
 
 #[tokio::test]
@@ -233,6 +256,7 @@ async fn workflow_session_socket_effectful_approval_retry_does_not_reexecute() {
     assert_eq!(replacement.workflow_snapshot(h.workspace,Style::Apple).await.unwrap().state,done.state);
     assert!(done.state.revision>receipt["receipt"]["result"]["Ok"].as_u64().unwrap());
     eprintln!("effectful trace=opaque Approve -> pending exact bytes -> automatic fixture stages Done -> discard reply -> reconnect same receipt twice; unchanged final state revision={}; request={bytes}; receipt={receipt}",done.state.revision);
+    h.shutdown().await;
 }
 
 #[tokio::test]
@@ -265,6 +289,7 @@ async fn workflow_session_selection_route_stale_auth_and_retry() {
     h.service.sessions().mark_revoked("phone");
     assert!(replacement.workflow_call("workflow.submit_action",json!({"prepared":prepared})).await.is_err());
     eprintln!("FeatureA actual socket/shared selection -> persisted envelope -> submit -> replacement Session same receipt -> stale selection and revoked retry refused; bytes={before}; receipt={accepted}");
+    h.shutdown().await;
 }
 
 /// Private browser evidence bridge. Explicit trusted fixture admission, never
@@ -324,6 +349,7 @@ async fn workflow_host_browser_bridge() {
     std::fs::write(output.join("result.json"),json!({"preparations":preparations,"submitted":submitted,"receipts":receipts,
         "lossless_stale_observations":lossless,"final_revision":final_state.state.revision,"phase":final_state.state.items["FeatureA"].phase}).to_string()).unwrap();
     eprintln!("actual browser -> host adapter -> shared Session/C-JNI dispatch -> Unix socket -> Runtime FeatureA Done; same prepared bytes/receipt after discarded answer, preparations={preparations}");
+    h.shutdown().await;
 }
 
 #[tokio::test]
@@ -372,6 +398,7 @@ async fn workflow_reasoned_socket_selection_loss_and_reconnect() {
     let mut unsupported=restored;unsupported.schema=99;
     assert!(replacement.workflow_submit_action(&unsupported).await.is_err());
     eprintln!("B authenticated Session validation -> exact prepared reason -> accepted-before-answer-loss -> replacement Session identical receipt; request={bytes}; receipt={receipt}");
+    h.shutdown().await;
 }
 
 /// A ticket filed as the orchestrator files one: the web board makes none.
@@ -407,6 +434,7 @@ async fn web_board_ticket_marks_read_over_the_socket() {
     assert!(reader.web_ticket(h.workspace, task).await.unwrap()["mark"].is_null());
     assert!(matches!(reader.web_board_intent(h.workspace, Intent::Mark { task: Some(task), through }).await,
         Err(SessionError::Refused { code, .. }) if code == farcooler_protocol::v1::ErrorCode::ScopeDenied as i32));
+    h.shutdown().await;
 }
 
 #[tokio::test]
@@ -427,6 +455,7 @@ async fn web_board_collects_a_workspace_bigger_than_a_control_response() {
     assert_eq!(rows.len(), count);
     assert_eq!(rows[0]["title"], "Ticket 0");
     assert_eq!(rows[count - 1]["title"], format!("Ticket {}", count - 1));
+    h.shutdown().await;
 }
 
 mod web_review;
