@@ -1,0 +1,736 @@
+#!/usr/bin/env python3
+"""The test-refactor proof on GitHub, not in a build slot (ov-1844).
+
+A test-refactor ticket shows the new suite keeps confidence (section 6 of
+docs/research/test-architecture.md): cargo-mutants kill rate before and
+after, cargo llvm-cov file by file, and past fixes replayed. Run on carson,
+that held a build slot for hours. This runs it in .github/workflows/
+test-proof.yml instead, sharded across runners, and prints the comparison.
+
+From a builder's worktree, on its branch:
+
+    scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args '--lib yielding::'
+    scripts/test-proof.py run -f a.rs -f b.rs --replay e7db93961 --shards 12
+
+It proves HEAD (--head) against its merge base with origin/main (--base),
+pushes one commit to `proof/<label>-<hash>`, waits for the run, prints the
+table and deletes the branch. The table is also the run's summary and its
+`test-proof-table` artifact. Nothing builds on this machine: the wait is a
+poll once a minute.
+
+The pushed commit's tree is the tree of the checkout holding this script
+(the workflow and its scripts), plus .test-proof/request.json; its other
+parents are the head and base, so their history goes up with it. The
+branch under test need not contain the workflow.
+
+Both sides run the same cargo-mutants (pinned in the workflow) on the same
+files with the same `cargo test` arguments; a shard's baseline must pass.
+Kill rate is (caught + timeout) / (caught + missed + timeout), as cargo
+mutants counts a timeout as caught. A mutant missed on head whose file and
+description were caught on base is listed: section 6 says it blocks. A
+coverage line is lost when a covered line of base maps to an unchanged line
+of head that isn't covered.
+
+Subcommands the workflow runs: plan, mutants, coverage, replay, table.
+    scripts/test-proof.py --self-test
+"""
+
+import argparse
+import difflib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+REQUEST = ".test-proof/request.json"
+WORKFLOW = "test-proof.yml"
+TABLE_ARTIFACT = "test-proof-table"
+SIDES = ("base", "head")
+MUTANTS_OK = {0, 2, 3}  # all caught, some missed, some timed out
+MUTANTS_EXIT = {1: "usage error", 4: "the baseline tests failed", 70: "cargo-mutants failed"}
+
+
+def git(*args, cwd=None, check=True, text=True, input=None, env=None):
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=text, input=input,
+                       env={**os.environ, **(env or {})})
+    if check and r.returncode:
+        raise SystemExit(f"git {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout.strip() if text else r.stdout
+
+
+def show(repo, sha, path):
+    """The file at sha, or None when it isn't there."""
+    r = subprocess.run(["git", "show", f"{sha}:{path}"], cwd=repo, capture_output=True)
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+
+# --- the request -------------------------------------------------------------
+
+def make_request(label, head, base, files, test_args, shards, replay):
+    if not files:
+        raise SystemExit("name at least one source file (-f)")
+    if not 1 <= shards <= 40:
+        raise SystemExit("--shards must be 1 to 40")
+    return {"label": label, "head": head, "base": base, "files": list(files),
+            "test_args": list(test_args), "shards": shards, "replay": list(replay)}
+
+
+def package_of(repo, shas, path):
+    """The Cargo package whose directory holds path, at the first sha that has one."""
+    parts = path.split("/")[:-1]
+    while True:
+        manifest = "/".join(parts + ["Cargo.toml"])
+        for sha in shas:
+            text = show(repo, sha, manifest)
+            if text is not None:
+                name = tomllib.loads(text).get("package", {}).get("name")
+                if name:
+                    return name
+        if not parts:
+            raise SystemExit(f"{path}: no Cargo package holds it")
+        parts.pop()
+
+
+def plan(request, repo):
+    """The matrices the workflow fans out over."""
+    shas = {"base": request["base"], "head": request["head"]}
+    packages = sorted({package_of(repo, [shas["head"], shas["base"]], f) for f in request["files"]})
+    n = request["shards"]
+    return {
+        "mutants": {"include": [{"side": s, "sha": shas[s], "shard": k, "of": n}
+                                for s in SIDES for k in range(1, n + 1)]},
+        "coverage": {"include": [{"side": s, "sha": shas[s], "package": p}
+                                 for s in SIDES for p in packages]},
+        "replay": bool(request["replay"]),
+        "packages": packages,
+    }
+
+
+# --- runner steps --------------------------------------------------------------
+
+def run_mutants(request, side, shard, src, out):
+    of = request["shards"]
+    cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--shard", f"{shard}/{of}",
+           "--output", str(out)]
+    for f in request["files"]:
+        cmd += ["--file", f]
+    if request["test_args"]:
+        cmd += ["--", *request["test_args"]]
+    print("+", shlex.join(cmd), flush=True)
+    code = subprocess.run(cmd, cwd=src).returncode
+    status = "ok" if code in MUTANTS_OK else MUTANTS_EXIT.get(code, f"exit {code}")
+    Path(out).mkdir(parents=True, exist_ok=True)
+    Path(out, "shard.json").write_text(json.dumps({"side": side, "shard": shard, "of": of,
+                                                   "exit": code, "status": status}))
+    if code not in MUTANTS_OK:
+        print(f"::error::{side} shard {shard}/{of}: {status}")
+        return 1
+    return 0
+
+
+def lcov_lines(text, root):
+    """{repo-relative file: {"covered": [...], "lines": [...]}} from an lcov report."""
+    files, cur = {}, None
+    root = str(root).rstrip("/") + "/"
+    for line in text.splitlines():
+        if line.startswith("SF:"):
+            path = line[3:]
+            cur = None if not path.startswith(root) else files.setdefault(path[len(root):], {})
+        elif line.startswith("DA:") and cur is not None:
+            n, count = line[3:].split(",")[:2]
+            cur[int(n)] = max(cur.get(int(n), 0), int(count))
+        elif line == "end_of_record":
+            cur = None
+    return {f: {"covered": sorted(n for n, c in lines.items() if c > 0), "lines": sorted(lines)}
+            for f, lines in files.items()}
+
+
+def run_coverage(request, side, package, src, out):
+    Path(out).mkdir(parents=True, exist_ok=True)
+    lcov = Path(out, "coverage.lcov")
+    cmd = ["cargo", "llvm-cov", "--lcov", "--output-path", str(lcov), "--package", package, *request["test_args"]]
+    print("+", shlex.join(cmd), flush=True)
+    code = subprocess.run(cmd, cwd=src).returncode
+    result = {"side": side, "package": package, "exit": code, "files": {}}
+    if code == 0:
+        result["files"] = lcov_lines(lcov.read_text(), Path(src).resolve())
+        lcov.unlink()
+    else:
+        print(f"::error::{side} coverage of {package}: cargo llvm-cov exited {code}")
+    Path(out, "coverage.json").write_text(json.dumps(result))
+    return 0 if code == 0 else 1
+
+
+TEST_PATH = re.compile(r"(^|/)(tests?|testdata|fixtures)/|(^|/)[^/]*(_tests?|-test|_test)\.[a-z]+$"
+                       r"|(^|/)tests?\.rs$|(^|/)test_[^/]*\.py$|\.(test|spec)\.[jt]sx?$")
+
+
+def is_test_path(path):
+    return bool(TEST_PATH.search(path))
+
+
+def run_replay(request, src, out):
+    """Take each fix's non-test hunks out of head; its tests must go red."""
+    rows = []
+    for entry in request["replay"]:
+        commit, _, args = entry.partition(" ")
+        test_args = shlex.split(args) if args else request["test_args"]
+        git("checkout", "-qf", request["head"], cwd=src)
+        git("clean", "-qfd", cwd=src)
+        row = {"commit": commit, "test_args": test_args}
+        changed = git("diff-tree", "--no-commit-id", "-r", "--name-only", f"{commit}^", commit, cwd=src).split("\n")
+        fix = [p for p in changed if p and not is_test_path(p)]
+        row["reverted"] = fix
+        if not fix:
+            row["result"] = "touches only tests: nothing to revert"
+            rows.append(row)
+            continue
+        diff = git("diff", f"{commit}^", commit, "--", *fix, cwd=src, text=False)
+        row["in_file_tests"] = bool(re.search(rb"^[-+ ].*#\[cfg\(test\)\]|^[-+].*#\[test\]", diff, re.M))
+        applied = subprocess.run(["git", "apply", "-R", "--3way"], cwd=src, input=diff, capture_output=True)
+        if applied.returncode or git("diff", "--name-only", "--diff-filter=U", cwd=src):
+            row["result"] = "does not revert cleanly on head: take it out by hand"
+            rows.append(row)
+            continue
+        built = subprocess.run(["cargo", "test", "--no-run", *test_args], cwd=src)
+        if built.returncode:
+            row["result"] = "head does not build without it: check by hand"
+        else:
+            ran = subprocess.run(["cargo", "test", *test_args], cwd=src)
+            row["result"] = "red" if ran.returncode else "GREEN: no test catches it"
+        rows.append(row)
+        print(f"{commit}: {row['result']}", flush=True)
+    git("checkout", "-qf", request["head"], cwd=src)
+    Path(out).mkdir(parents=True, exist_ok=True)
+    Path(out, "replay.json").write_text(json.dumps(rows))
+    return 0
+
+
+# --- the table -----------------------------------------------------------------
+
+def mutant_lines(text):
+    """[(file, description)] from a cargo-mutants list file: `path:line:col: description`."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^(.+?):(\d+):(\d+): (.*)$", line)
+        if m:
+            out.append((m.group(1), m.group(4), int(m.group(2))))
+    return out
+
+
+def collect(artifacts, request):
+    """Read every shard's and package's results under artifacts/."""
+    n = request["shards"]
+    mutants = {s: {"caught": [], "missed": [], "timeout": [], "unviable": []} for s in SIDES}
+    missing = []
+    for s in SIDES:
+        for k in range(1, n + 1):
+            d = Path(artifacts, f"mutants-{s}-{k}")
+            meta = d / "shard.json"
+            if not meta.exists():
+                missing.append(f"mutants {s} shard {k}/{n}: no result")
+                continue
+            info = json.loads(meta.read_text())
+            if info["status"] != "ok":
+                missing.append(f"mutants {s} shard {k}/{n}: {info['status']}")
+                continue
+            for kind in mutants[s]:
+                f = d / "mutants.out" / f"{kind}.txt"
+                if f.exists():
+                    mutants[s][kind] += mutant_lines(f.read_text())
+    coverage = {s: {} for s in SIDES}
+    for s in SIDES:
+        for p in plan_packages(request):
+            f = Path(artifacts, f"coverage-{s}-{p}", "coverage.json")
+            if not f.exists():
+                missing.append(f"coverage {s} {p}: no result")
+                continue
+            data = json.loads(f.read_text())
+            if data["exit"]:
+                missing.append(f"coverage {s} {p}: cargo llvm-cov exited {data['exit']}")
+                continue
+            for path, lines in data["files"].items():
+                cur = coverage[s].setdefault(path, {"covered": set(), "lines": set()})
+                cur["covered"] |= set(lines["covered"])
+                cur["lines"] |= set(lines["lines"])
+    replay = None
+    if request["replay"]:
+        f = Path(artifacts, "replay", "replay.json")
+        if f.exists():
+            replay = json.loads(f.read_text())
+        else:
+            missing.append("fix replay: no result")
+    return mutants, coverage, replay, missing
+
+
+def plan_packages(request):
+    return request.get("packages", [])
+
+
+def line_map(old, new):
+    """{old line number: new line number} for lines diff leaves unchanged."""
+    sm = difflib.SequenceMatcher(None, old.splitlines(), new.splitlines(), autojunk=False)
+    out = {}
+    for tag, i1, i2, j1, _ in sm.get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                out[i1 + k + 1] = j1 + k + 1
+    return out
+
+
+def kill_rate(m):
+    viable = len(m["caught"]) + len(m["missed"]) + len(m["timeout"])
+    killed = len(m["caught"]) + len(m["timeout"])
+    return killed, viable
+
+
+def compare(request, mutants, coverage, source):
+    """The comparison as data. source(side, path) gives a file's text or None."""
+    files = request["files"]
+    rows = []
+    for f in files:
+        per = {}
+        for s in SIDES:
+            m = {k: [x for x in v if x[0] == f] for k, v in mutants[s].items()}
+            killed, viable = kill_rate(m)
+            per[s] = {"caught": len(m["caught"]), "missed": len(m["missed"]), "timeout": len(m["timeout"]),
+                      "unviable": len(m["unviable"]), "killed": killed, "viable": viable}
+        caught_base = {}
+        for x in mutants["base"]["caught"] + mutants["base"]["timeout"]:
+            if x[0] == f:
+                caught_base[x[1]] = caught_base.get(x[1], 0) + 1
+        newly_missed = []
+        for x in sorted((x for x in mutants["head"]["missed"] if x[0] == f), key=lambda x: x[2]):
+            if caught_base.get(x[1], 0) > 0:
+                caught_base[x[1]] -= 1
+                newly_missed.append(f"{x[0]}:{x[2]}: {x[1]}")
+        b, h = per["base"], per["head"]
+        holds = not newly_missed and h["killed"] * max(b["viable"], 1) >= b["killed"] * max(h["viable"], 1) \
+            if b["viable"] and h["viable"] else not newly_missed
+        rows.append({"file": f, "base": b, "head": h, "newly_missed": newly_missed, "holds": holds})
+    cov_rows = []
+    for path in sorted(set(coverage["base"]) | set(coverage["head"]) | set(files)):
+        b, h = coverage["base"].get(path), coverage["head"].get(path)
+        row = {"file": path, "base": len(b["covered"]) if b else None, "head": len(h["covered"]) if h else None,
+               "lost": [], "named": path in files}
+        if b and b["covered"]:
+            old, new = source("base", path), source("head", path)
+            if new is None:
+                row["deleted"] = True
+            else:
+                mapping = line_map(old or "", new)
+                hc = h["covered"] if h else set()
+                newtext = new.splitlines()
+                row["lost"] = [{"base_line": n, "head_line": mapping[n], "text": newtext[mapping[n] - 1].strip()}
+                               for n in sorted(b["covered"]) if n in mapping and mapping[n] not in hc]
+        cov_rows.append(row)
+    return rows, cov_rows
+
+
+def render(request, rows, cov_rows, replay, missing, run_url=""):
+    r = request
+    out = [f"# Test proof: {r['label']}", "",
+           f"Base `{r['base'][:9]}`, head `{r['head'][:9]}`. `cargo test` arguments: "
+           f"`{shlex.join(r['test_args']) or '(none: every test of the package)'}`. "
+           f"{r['shards']} mutant shards per side." + (f" Run: {run_url}" if run_url else ""), ""]
+    if missing:
+        out += ["**INCOMPLETE.** These parts have no result, so the table below is not the proof:", ""]
+        out += [f"- {m}" for m in missing] + [""]
+    out += ["## Mutants", "",
+            "Killed is caught plus timed out, of caught + missed + timed out. "
+            "cargo-mutants: `--in-place --shard k/n`, the same files and arguments on both sides.", "",
+            "| File | Base killed / viable | Base missed, timeout, unviable | Head killed / viable "
+            "| Head missed, timeout, unviable | Holds |", "|---|---|---|---|---|---|"]
+    for x in rows:
+        b, h = x["base"], x["head"]
+        pct = lambda s: f" ({100 * s['killed'] / s['viable']:.1f}%)" if s["viable"] else ""
+        out.append(f"| `{x['file']}` | {b['killed']}/{b['viable']}{pct(b)} | {b['missed']}, {b['timeout']}, "
+                   f"{b['unviable']} | {h['killed']}/{h['viable']}{pct(h)} | {h['missed']}, {h['timeout']}, "
+                   f"{h['unviable']} | {'yes' if x['holds'] else '**no**'} |")
+    for x in rows:
+        if x["newly_missed"]:
+            out += ["", f"Missed on head, caught on base, in `{x['file']}`:", ""]
+            out += [f"- `{m}`" for m in x["newly_missed"]]
+    out += ["", "## Coverage", "",
+            "Covered lines per file, `cargo llvm-cov` over the same packages and arguments. "
+            "Lost: a covered line of base that is unchanged on head and not covered there.", "",
+            "| File | Base covered | Head covered | Unchanged lines lost |", "|---|---|---|---|"]
+    same = 0
+    for c in cov_rows:
+        if not (c["named"] or c["lost"] or c["base"] != c["head"]):
+            same += 1
+            continue
+        fmt = lambda v, other: "absent" if v is None else str(v)
+        lost = "deleted" if c.get("deleted") else str(len(c["lost"])) + (
+            " (lines " + ", ".join(str(l["head_line"]) for l in c["lost"][:12])
+            + (", …" if len(c["lost"]) > 12 else "") + " on head)" if c["lost"] else "")
+        out.append(f"| `{c['file']}` | {fmt(c['base'], c['head'])} | {fmt(c['head'], c['base'])} | {lost} |")
+    out += ["", f"{same} other files have the same covered-line count and lose no line."]
+    lost_files = [c for c in cov_rows if c["lost"]]
+    for c in lost_files:
+        out += ["", f"Lost in `{c['file']}`:", ""]
+        out += [f"- head line {l['head_line']} (base {l['base_line']}): `{l['text'][:100]}`" for l in c["lost"][:40]]
+    if replay is not None:
+        out += ["", "## Fix replay", "", "Each fix's non-test files reverted on head, then `cargo test` run.", "",
+                "| Fix | Reverted | Result |", "|---|---|---|"]
+        for x in replay:
+            note = " (the reverted diff touches in-file tests too)" if x.get("in_file_tests") else ""
+            out.append(f"| `{x['commit'][:9]}` | {len(x['reverted'])} files | {x['result']}{note} |")
+    held = (not missing and all(x["holds"] for x in rows) and not lost_files
+            and all(x["result"] == "red" for x in replay or []))
+    out += ["", "## Verdict", "",
+            "**Holds**: no kill rate fell, no mutant base caught is missed, no covered line is lost"
+            + (", every replayed fix goes red." if replay else ".") if held else
+            "**Does not hold, or not shown**: see the rows above marked no, lost or not red, and any missing part."]
+    return "\n".join(out) + "\n", held
+
+
+def build_table(request, artifacts, repo, run_url=""):
+    mutants, coverage, replay, missing = collect(artifacts, request)
+    rows, cov_rows = compare(request, mutants, coverage, lambda s, p: show(repo, request[s], p))
+    md, held = render(request, rows, cov_rows, replay, missing, run_url)
+    data = {"request": request, "mutants": rows, "coverage": cov_rows, "replay": replay,
+            "missing": missing, "holds": held}
+    return md, data
+
+
+# --- the builder's command -----------------------------------------------------------
+
+def gh_json(*args):
+    r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip())
+    return json.loads(r.stdout)
+
+
+def find_run(branch, sha, repo_slug, wait=300):
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        try:
+            runs = gh_json("run", "list", "-R", repo_slug, "--workflow", WORKFLOW, "--branch", branch,
+                           "--json", "databaseId,headSha,url", "--limit", "5")
+            for r in runs:
+                if r["headSha"] == sha:
+                    return r
+        except RuntimeError as e:
+            print(f"gh run list: {e}", file=sys.stderr)
+        time.sleep(10)
+    raise SystemExit(f"no {WORKFLOW} run for {branch} after {wait} s")
+
+
+def repo_slug(top):
+    url = git("remote", "get-url", "origin", cwd=top)
+    m = re.search(r"github\.com[:/](.+?)(\.git)?$", url)
+    if not m:
+        raise SystemExit(f"origin is not on GitHub: {url}")
+    return m.group(1)
+
+
+def cmd_run(a):
+    top = git("rev-parse", "--show-toplevel")
+    tool_repo = Path(__file__).resolve().parent.parent
+    tool = git("rev-parse", "HEAD", cwd=tool_repo)
+    if show(tool_repo, tool, f".github/workflows/{WORKFLOW}") is None:
+        raise SystemExit(f"{tool_repo} at {tool[:9]} has no .github/workflows/{WORKFLOW}")
+    if git("status", "--porcelain", "--untracked-files=no", cwd=top) and a.head == "HEAD":
+        print("note: uncommitted changes are not part of the proof; commit them first", file=sys.stderr)
+    head = git("rev-parse", "--verify", f"{a.head}^{{commit}}", cwd=top)
+    if a.base:
+        base = git("rev-parse", "--verify", f"{a.base}^{{commit}}", cwd=top)
+    else:
+        git("fetch", "-q", "origin", "main", cwd=top)
+        base = git("merge-base", head, "origin/main", cwd=top)
+    for f in a.file:
+        if show(top, head, f) is None and show(top, base, f) is None:
+            raise SystemExit(f"{f}: on neither head {head[:9]} nor base {base[:9]}")
+    label = re.sub(r"[^A-Za-z0-9._-]+", "-", a.label or git("rev-parse", "--abbrev-ref", "HEAD", cwd=top)).strip("-")
+    request = make_request(label, head, base, a.file, shlex.split(a.test_args), a.shards, a.replay)
+    request["packages"] = plan(request, top)["packages"]
+    commit = request_commit(top, tool, request)
+    branch = f"proof/{label}-{commit[:8]}"
+    slug = repo_slug(top)
+    git("push", "-q", "origin", f"{commit}:refs/heads/{branch}", cwd=top)
+    print(f"pushed {branch}: {head[:9]} against {base[:9]}, files {' '.join(a.file)}", flush=True)
+    run = find_run(branch, commit, slug)
+    print(f"run: {run['url']}", flush=True)
+    if a.no_wait:
+        print(f"not waiting; delete the branch afterwards: git push origin --delete {branch}")
+        return 0
+    try:
+        conclusion = wait_run(run["databaseId"], slug, a.poll)
+        out = Path(a.out or tempfile.mkdtemp(prefix="test-proof-", dir=os.environ.get("FARCOOLER_SCRATCH")))
+        r = subprocess.run(["gh", "run", "download", str(run["databaseId"]), "-R", slug, "-n", TABLE_ARTIFACT,
+                            "-D", str(out)], capture_output=True, text=True)
+        if r.returncode:
+            print(f"run ended {conclusion}; no table: {r.stderr.strip()}", file=sys.stderr)
+            return 1
+        print((out / "table.md").read_text())
+        print(f"table: {out / 'table.md'} and {out / 'table.json'}; run: {run['url']}")
+        return 0 if json.loads((out / "table.json").read_text())["holds"] else 3
+    finally:
+        subprocess.run(["git", "push", "-q", "origin", "--delete", branch], cwd=top)
+
+
+def request_commit(top, tool, request):
+    """A commit with the tool's tree plus the request, its parents the tool, head and base."""
+    with tempfile.TemporaryDirectory(dir=os.environ.get("FARCOOLER_SCRATCH")) as tmp:
+        env = {"GIT_INDEX_FILE": str(Path(tmp, "index"))}
+        git("read-tree", tool, cwd=top, env=env)
+        blob = git("hash-object", "-w", "--stdin", cwd=top, input=json.dumps(request, indent=2) + "\n")
+        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{REQUEST}", cwd=top, env=env)
+        tree = git("write-tree", cwd=top, env=env)
+    parents = []
+    for p in (tool, request["head"], request["base"]):
+        if p not in parents and not any(
+                subprocess.run(["git", "merge-base", "--is-ancestor", p, q], cwd=top).returncode == 0
+                for q in parents):
+            parents.append(p)
+    args = [x for p in parents for x in ("-p", p)]
+    return git("commit-tree", tree, *args, "-m", f"test-proof: {request['label']}", cwd=top)
+
+
+def wait_run(run_id, slug, poll):
+    seen = None
+    while True:
+        try:
+            v = gh_json("run", "view", str(run_id), "-R", slug, "--json", "status,conclusion,jobs")
+        except RuntimeError as e:
+            print(f"gh run view: {e}", file=sys.stderr)
+            time.sleep(poll)
+            continue
+        jobs = v.get("jobs", [])
+        done = sum(j["status"] == "completed" for j in jobs)
+        failed = [j["name"] for j in jobs if j.get("conclusion") in ("failure", "timed_out", "cancelled")]
+        line = f"{time.strftime('%H:%M')} {v['status']}: {done}/{len(jobs)} jobs done" + (
+            f", failed: {', '.join(failed)}" if failed else "")
+        if line[6:] != (seen or "")[6:]:
+            print(line, flush=True)
+            seen = line
+        if v["status"] == "completed":
+            return v["conclusion"]
+        time.sleep(poll)
+
+
+# --- entry -----------------------------------------------------------------------
+
+def load(path):
+    return json.loads(Path(path).read_text())
+
+
+def main(argv):
+    if argv[:1] == ["--self-test"]:
+        return self_test()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="prove this worktree's branch on GitHub and print the table")
+    r.add_argument("-f", "--file", action="append", required=True, help="a source file the ticket rewrites tests for")
+    r.add_argument("--test-args", default="", help="arguments for cargo test on both sides, e.g. '--lib yielding::'")
+    r.add_argument("--head", default="HEAD")
+    r.add_argument("--base", help="default: merge base with origin/main")
+    r.add_argument("--shards", type=int, default=8, help="mutant shards per side (default 8)")
+    r.add_argument("--replay", action="append", default=[],
+                   help="a fix commit to revert on head; 'SHA args…' gives it its own cargo test arguments")
+    r.add_argument("--label", help="default: the branch name")
+    r.add_argument("--out", help="where to save the table (default: a new folder in $FARCOOLER_SCRATCH)")
+    r.add_argument("--poll", type=int, default=60)
+    r.add_argument("--no-wait", action="store_true")
+    p = sub.add_parser("plan", help="print the job matrices; write the request with its packages to --out")
+    p.add_argument("--request", required=True)
+    p.add_argument("--out", required=True)
+    d = sub.add_parser("dispatch-request", help="write the request for a workflow_dispatch run")
+    d.add_argument("--out", required=True)
+    for name in ("mutants", "coverage", "replay"):
+        s = sub.add_parser(name)
+        s.add_argument("--request", required=True)
+        s.add_argument("--src", required=True)
+        s.add_argument("--out", required=True)
+        if name != "replay":
+            s.add_argument("--side", choices=SIDES, required=True)
+        if name == "mutants":
+            s.add_argument("--shard", type=int, required=True)
+        if name == "coverage":
+            s.add_argument("--package", required=True)
+    t = sub.add_parser("table")
+    t.add_argument("--request", required=True)
+    t.add_argument("--artifacts", required=True)
+    t.add_argument("--repo", default=".")
+    t.add_argument("--out", required=True)
+    t.add_argument("--run-url", default="")
+    a = ap.parse_args(argv)
+    if a.cmd == "run":
+        return cmd_run(a)
+    if a.cmd == "plan":
+        req = load(a.request)
+        p = plan(req, ".")
+        req["packages"] = p["packages"]
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(req, indent=2) + "\n")
+        print(f"mutants={json.dumps(p['mutants'])}\ncoverage={json.dumps(p['coverage'])}\n"
+              f"replay={'true' if p['replay'] else 'false'}")
+        return 0
+    if a.cmd == "dispatch-request":
+        return dispatch_request(a.out)
+    if a.cmd == "mutants":
+        return run_mutants(load(a.request), a.side, a.shard, a.src, a.out)
+    if a.cmd == "coverage":
+        return run_coverage(load(a.request), a.side, a.package, a.src, a.out)
+    if a.cmd == "replay":
+        return run_replay(load(a.request), a.src, a.out)
+    if a.cmd == "table":
+        md, data = build_table(load(a.request), a.artifacts, a.repo, a.run_url)
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        Path(a.out, "table.md").write_text(md)
+        Path(a.out, "table.json").write_text(json.dumps(data, indent=2, default=sorted))
+        print(md)
+        return 0
+    return 2
+
+
+def dispatch_request(out):
+    """A request from workflow_dispatch inputs (TP_* in the environment), shas resolved."""
+    e = os.environ
+    head = git("rev-parse", "--verify", f"{e['TP_HEAD']}^{{commit}}", check=False) or \
+        git("rev-parse", "--verify", f"origin/{e['TP_HEAD']}^{{commit}}")
+    base = git("rev-parse", "--verify", f"{e['TP_BASE']}^{{commit}}") if e.get("TP_BASE") else \
+        git("merge-base", head, "origin/main")
+    label = re.sub(r"[^A-Za-z0-9._-]+", "-", e["TP_HEAD"]).strip("-")
+    req = make_request(label, head, base, e["TP_FILES"].split(), shlex.split(e.get("TP_TEST_ARGS", "")),
+                       int(e.get("TP_SHARDS") or 8), [x for x in e.get("TP_REPLAY", "").split(",") if x.strip()])
+    req["replay"] = [x.strip() for x in req["replay"]]
+    req["packages"] = plan(req, ".")["packages"]
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(req, indent=2) + "\n")
+    print(json.dumps(req, indent=2))
+    return 0
+
+
+# --- self-test --------------------------------------------------------------------
+
+def self_test():
+    import unittest
+
+    class T(unittest.TestCase):
+        def test_lcov_keeps_repo_files_and_merges_counts(self):
+            text = ("SF:/w/src/crates/a/src/x.rs\nDA:3,0\nDA:4,2\nDA:4,0\nDA:9,1\nend_of_record\n"
+                    "SF:/home/u/.cargo/registry/dep.rs\nDA:1,5\nend_of_record\n")
+            self.assertEqual(lcov_lines(text, "/w/src/"),
+                             {"crates/a/src/x.rs": {"covered": [4, 9], "lines": [3, 4, 9]}})
+
+        def test_mutant_list_lines(self):
+            self.assertEqual(mutant_lines("crates/a/src/x.rs:12:5: replace f -> bool with true\n"
+                                          "junk\ncrates/a/src/x.rs:30:9: replace < with == in g\n"),
+                             [("crates/a/src/x.rs", "replace f -> bool with true", 12),
+                              ("crates/a/src/x.rs", "replace < with == in g", 30)])
+
+        def test_test_paths(self):
+            for p in ("crates/d/src/yielding/tests.rs", "crates/d/tests/a.rs", "crates/d/src/gate_tests.rs",
+                      "scripts/heavy-test.py", "services/web/src/a.test.ts", "test/browser/x.mjs",
+                      "crates/c/src/testdata/x.json"):
+                self.assertTrue(is_test_path(p), p)
+            for p in ("crates/d/src/yielding.rs", "crates/d/src/testing_clock.rs", "scripts/heavy",
+                      "services/web/src/contest.ts"):
+                self.assertFalse(is_test_path(p), p)
+
+        def test_line_map_follows_unchanged_lines(self):
+            self.assertEqual(line_map("a\nb\nc\nd\n", "a\nNEW\nb\nd\n"), {1: 1, 2: 3, 4: 4})
+
+        def fixture(self, tmp, head_missed=(), head_caught=(), cover_head=(1, 2, 3)):
+            req = make_request("t", "h" * 40, "b" * 40, ["crates/a/src/x.rs"], ["--lib"], 2, [])
+            req["packages"] = ["a"]
+            def put(side, shard, kind, lines):
+                d = Path(tmp, f"mutants-{side}-{shard}", "mutants.out")
+                d.mkdir(parents=True, exist_ok=True)
+                Path(d.parent, "shard.json").write_text(json.dumps({"status": "ok"}))
+                with open(d / f"{kind}.txt", "a") as f:
+                    f.write("".join(f"crates/a/src/x.rs:{n}:1: {m}\n" for n, m in lines))
+            put("base", 1, "caught", [(1, "replace f with 0"), (2, "replace g with 1")])
+            put("base", 2, "missed", [(5, "replace h with ()")])
+            put("head", 1, "caught", list(head_caught))
+            put("head", 2, "missed", list(head_missed))
+            for side, cov in (("base", (1, 2, 3)), ("head", cover_head)):
+                d = Path(tmp, f"coverage-{side}-a")
+                d.mkdir(parents=True)
+                Path(d, "coverage.json").write_text(json.dumps({"exit": 0, "files": {
+                    "crates/a/src/x.rs": {"covered": list(cov), "lines": [1, 2, 3, 4]}}}))
+            return req
+
+        def table(self, req, tmp, src):
+            mutants, coverage, replay, missing = collect(tmp, req)
+            rows, cov = compare(req, mutants, coverage, lambda s, p: src[s])
+            return render(req, rows, cov, replay, missing)
+
+        def test_held_proof(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=[(1, "replace f with 0"), (2, "replace g with 1"),
+                                                     (5, "replace h with ()")])
+                md, held = self.table(req, tmp, {"base": "a\nb\nc\nd\n", "head": "a\nb\nc\nd\n"})
+                self.assertTrue(held, md)
+                self.assertIn("| `crates/a/src/x.rs` | 2/3 (66.7%) | 1, 0, 0 | 3/3 (100.0%) | 0, 0, 0 | yes |", md)
+                self.assertIn("| `crates/a/src/x.rs` | 3 | 3 | 0 |", md)
+
+        def test_a_survivor_base_caught_blocks_even_at_equal_rate(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=[(1, "replace f with 0"), (5, "replace h with ()")],
+                                   head_missed=[(7, "replace g with 1")])
+                md, held = self.table(req, tmp, {"base": "a\nb\nc\nd\n", "head": "a\nb\nc\nd\n"})
+                self.assertFalse(held)
+                self.assertIn("crates/a/src/x.rs:7: replace g with 1", md)
+                self.assertIn("| **no** |", md)
+
+        def test_a_lost_unchanged_line_is_named_after_an_insertion(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=[(1, "replace f with 0"), (2, "replace g with 1")],
+                                   cover_head=(1, 2, 4))
+                md, held = self.table(req, tmp, {"base": "a\nb\nc\nd\n", "head": "a\nX\nb\nc\nd\n"})
+                self.assertFalse(held)
+                self.assertIn("1 (lines 3 on head)", md)  # base 2 (b) is head 3, uncovered; base 3 (c) is head 4, covered
+                self.assertIn("head line 3 (base 2): `b`", md)
+
+        def test_a_missing_shard_makes_it_incomplete(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=[(1, "replace f with 0"), (2, "replace g with 1")])
+                Path(tmp, "mutants-head-2", "shard.json").write_text(json.dumps({"status": "the baseline tests failed"}))
+                md, held = self.table(req, tmp, {"base": "a\n", "head": "a\n"})
+                self.assertFalse(held)
+                self.assertIn("mutants head shard 2/2: the baseline tests failed", md)
+
+        def test_plan_fans_out_sides_shards_and_packages(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+                    git(*c, cwd=tmp)
+                Path(tmp, "crates/a/src").mkdir(parents=True)
+                Path(tmp, "crates/a/Cargo.toml").write_text('[package]\nname = "pkg-a"\n')
+                Path(tmp, "crates/a/src/x.rs").write_text("fn f() {}\n")
+                git("add", ".", cwd=tmp)
+                git("commit", "-qm", "x", cwd=tmp)
+                sha = git("rev-parse", "HEAD", cwd=tmp)
+                req = make_request("t", sha, sha, ["crates/a/src/x.rs"], [], 3, [])
+                p = plan(req, tmp)
+                self.assertEqual(p["packages"], ["pkg-a"])
+                self.assertEqual(len(p["mutants"]["include"]), 6)
+                self.assertEqual({(m["side"], m["shard"]) for m in p["mutants"]["include"]},
+                                 {(s, k) for s in SIDES for k in (1, 2, 3)})
+                self.assertEqual([c["package"] for c in p["coverage"]["include"]], ["pkg-a", "pkg-a"])
+                tool = sha
+                Path(tmp, "w.yml").write_text("x\n")
+                git("add", ".", cwd=tmp)
+                git("commit", "-qm", "tool", cwd=tmp)
+                tool = git("rev-parse", "HEAD", cwd=tmp)
+                c = request_commit(tmp, tool, req)
+                self.assertEqual(git("rev-parse", f"{c}^@", cwd=tmp).split(), [tool])  # head is the tool's ancestor
+                self.assertEqual(json.loads(show(tmp, c, REQUEST))["head"], sha)
+                self.assertEqual(show(tmp, c, "w.yml"), "x\n")
+
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(T)
+    return 0 if unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
