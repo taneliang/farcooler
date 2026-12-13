@@ -9,7 +9,7 @@ test-proof.yml instead, sharded across runners, and prints the comparison.
 
 From a builder's worktree, on its branch:
 
-    scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args '--lib yielding::'
+    scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding::'
     scripts/test-proof.py run -f a.rs -f b.rs --replay e7db93961 --shards 12
 
 It proves HEAD (--head) against its merge base with origin/main (--base),
@@ -561,7 +561,7 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="prove this worktree's branch on GitHub and print the table")
     r.add_argument("-f", "--file", action="append", required=True, help="a source file the ticket rewrites tests for")
-    r.add_argument("--test-args", default="", help="arguments for cargo test on both sides, e.g. '--lib yielding::'")
+    r.add_argument("--test-args", default="", help="arguments for cargo test on both sides, e.g. 'yielding::' (see docs/test-proof.md)")
     r.add_argument("--head", default="HEAD")
     r.add_argument("--base", help="default: merge base with origin/main")
     r.add_argument("--shards", type=int, default=8, help="mutant shards per side (default 8)")

@@ -35,7 +35,7 @@ on:
         description: Source files whose tests the ticket rewrites, space-separated
         required: true
       test_args:
-        description: "cargo test arguments for both sides, e.g. --lib yielding::"
+        description: "cargo test arguments for both sides, e.g. yielding:: (see docs/test-proof.md)"
         required: false
       shards:
         description: Mutant shards per side
