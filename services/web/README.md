@@ -69,8 +69,10 @@ workflow (`.github/workflows/perf.yml`) judges its timings, the median of 5
 fresh pages, against `budget.json` and the baselines in
 `test/browser/perf-baseline.json` (`src/client/ARCHITECTURE.md`, "The
 budget"). There each run also times a reference on its own runner, the
-Board's first row as built from a pinned commit, and the first-row CPU
-timings are judged against their baselines scaled by it. `--client today --wasm DIR` runs it on today's Board and chat for
+Board's first row as built from a pinned commit, and every timing is judged
+against its baseline scaled by it, the large board's rows and keystroke echo
+included, except the wall clocks to a painted frame and the zero baselines,
+whose `_unscaled` in `perf-baseline.json` says why. `--client today --wasm DIR` runs it on today's Board and chat for
 comparison.
 
 `test/browser/shell-check.mjs` covers keyboard focus order, the pickers and

@@ -43,8 +43,10 @@
 // baseline was measured on. That tree is read from git, built here and shown
 // in a fresh page of its own before each run's page, and its median is
 // recorded as the runner's speed. GitHub's runners differ in speed by far more
-// than a 15% band (ov-1834), so perf-compare.mjs judges the first-row CPU
-// timings against their baselines scaled by it. `--no-reference` skips it.
+// than a 15% band (ov-1834), so perf-compare.mjs judges every timing against
+// its baseline scaled by it, unless perf-baseline.json says why not (ov-1842).
+// `--no-reference` skips it. The one-ticket change's message to DOM, a wall
+// clock, is timed again when the OS demonstrably held the main thread up.
 //
 // `--client glacier`, the default and what CI runs, measures
 // Glacier's skeleton (src/client/glacier) and reads no wasm. `--client today`
@@ -87,6 +89,8 @@ const budget = JSON.parse(readFileSync(new URL('./budget.json', import.meta.url)
 const runnerRef = client === 'glacier' && !countsOnly && !args.includes('--no-reference')
   ? JSON.parse(readFileSync(new URL('./perf-baseline.json', import.meta.url), 'utf8'))._runner : null
 const began = Date.now()
+/// How many times a one-ticket change the OS held up is timed again (ov-1842).
+const RETIMES = 4
 
 // The inputs.
 const boardJson = flag('--board') ? JSON.parse(readFileSync(flag('--board'), 'utf8')) : make.board()
@@ -269,6 +273,19 @@ async function measureOnce(last) {
   r.board.domRowsAtRest = await run('rows', 'board')
   r.board.sweep = await swept('board')
   r.update = { one: await run('edit', 1), hundred: await run('edit', 100) }
+  // The one-ticket change's message to DOM is one task's wall clock, and on a shared runner the OS takes the main thread
+  // away mid-task: ov-1842's traces read 6.1 ms of wall clock for 2.6 ms of CPU, nothing else run between. A wall clock
+  // past all the main-thread CPU the whole change took (to its painted frame) can only be that, or the client waiting;
+  // then the change is timed again, up to RETIMES times, and the first the OS left alone counts. A client that waits
+  // waits every time, and the least of the retimes still reads it. Its CPU twin and the rest are the first change's.
+  r.update.retimed = []
+  r.update.workMs = r.update.one.workMs
+  for (let held = r.update.one.workMs > r.update.one.cpuMs; held && r.update.retimed.length < RETIMES;) {
+    const again = await run('edit', 1)
+    r.update.retimed.push(again.workMs)
+    held = again.workMs > again.cpuMs
+    r.update.workMs = held ? Math.min(r.update.one.workMs, ...r.update.retimed) : again.workMs
+  }
   // The app's frame keeps the pane on the page, and its thread opens there once the Agents list names the orchestrator.
   // So the pane's mount is a measurement of its own (ov-1824): timed with the thread's first row, the composer's 2 ms
   // read as the thread's, against a baseline taken on a thread alone.
@@ -456,7 +473,9 @@ timed('thread: paging in history (CPU ms per 1,000 rows)', each(x => x.thread.pa
 if (client === 'glacier') check('thread: rows drawn again while history pages in at the bottom', Math.max(...each(x => x.thread.pageIn.drawn)), budget.thread.pageInRowsDrawnMax)
 if (last.thread.append) check('thread: a new row keeps it at the bottom', last.thread.append.atBottom, true, last.thread.append.atBottom)
 timed('update: one ticket (main-thread CPU ms)', each(x => x.update.one.cpuMs), budget.update.oneTicketCpuMs)
-note('update: one ticket, message to DOM (ms)', each(x => x.update.one.workMs), budget.update.oneTicketWorkMs)
+note('update: one ticket, message to DOM (ms)', each(x => x.update.workMs), budget.update.oneTicketWorkMs)
+const retimed = runs.map((x, i) => x.update.retimed.length ? `run ${i + 1}: ${x.update.one.workMs} ms over ${x.update.one.cpuMs} ms of CPU, then ${x.update.retimed.join(', ')}` : null).filter(Boolean)
+if (retimed.length) console.log(`     message to DOM held up by the OS, timed again: ${retimed.join('; ')}`)
 wall('update: one ticket, message to painted frame (ms)', each(x => x.update.one.ms), budget.update.oneTicketToFrameMs)
 check('update: one ticket (DOM nodes added, removed or changed)', Math.max(...each(x => x.update.one.mutations)), budget.update.oneTicketMutationsMax)
 timed('update: a hundred tickets (main-thread CPU ms)', each(x => x.update.hundred.cpuMs), budget.update.hundredTicketsCpuMs)

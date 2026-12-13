@@ -9,16 +9,19 @@
 #   schedule           → nightly, to catch a slow drift and the runner image changing
 #   push to perf/**    → measure a branch before it lands
 #   workflow_dispatch  → slow_board_render: 3 makes the Board's first render
-#                        three times as long, which this run must report as a
-#                        regression (budget-check.mjs --slow-board)
+#                        three times as long, and slow_thread_ms: 15 burns
+#                        15 ms in the thread's first frame: either run must
+#                        report a regression (budget-check.mjs --slow-board,
+#                        --slow-thread)
 #
 # Each measurement is recorded (test/browser/perf.mjs) and
 # test/browser/perf-compare.mjs judges it against its baseline in
 # test/browser/perf-baseline.json. The budget step also times a reference on
 # this runner (ov-1841): the Board's first row as built from the commit
-# perf-baseline.json's _runner pins, read from git (hence fetch-depth: 0). The
-# first-row CPU timings are judged against their baselines scaled by it, since
-# GitHub's runners differ in speed by more than 15%. A regression fails this workflow on main,
+# perf-baseline.json's _runner pins, read from git (hence fetch-depth: 0).
+# Every timing, the engine's and echo's included, is judged against its
+# baseline scaled by it, since GitHub's runners differ in speed by more than
+# 15%, unless its _unscaled says why not (ov-1842). A regression fails this workflow on main,
 # naming the check, the baseline and the measurement in an annotation and in
 # the run's summary. Changing a baseline is a reviewed edit to that file.
 name: Perf
@@ -36,6 +39,10 @@ on:
         description: How many times as long the Board's first render takes (1 is as built)
         required: true
         default: '1'
+      slow_thread_ms:
+        description: Main-thread ms burned in the task that draws the thread's first rows (0 is as built)
+        required: true
+        default: '0'
 
 concurrency:
   group: perf-${{ github.ref }}
@@ -53,6 +60,7 @@ jobs:
         working-directory: services/web
     env:
       SLOW_BOARD: ${{ inputs.slow_board_render || '1' }}
+      SLOW_THREAD: ${{ inputs.slow_thread_ms || '0' }}
       # The wasm tools, pinned as ci.yml's web-bundles job pins them.
       WASM_BINDGEN_VERSION: 0.2.129
       WASM_BINDGEN_SHA256: 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
@@ -120,6 +128,7 @@ jobs:
           set -euo pipefail
           slow=()
           if [ "$SLOW_BOARD" != 1 ]; then slow=(--slow-board "$SLOW_BOARD"); fi
+          if [ "$SLOW_THREAD" != 0 ]; then slow+=(--slow-thread "$SLOW_THREAD"); fi
           node test/browser/budget-check.mjs "${slow[@]}"
       - name: Every row of the large board in the Engine view
         if: ${{ !cancelled() }}

@@ -19,6 +19,11 @@
 // reference's own baseline. GitHub's runners differ in speed by more than a
 // 15% band, so one fixed number can't tell slower code from a slower runner.
 // The tolerance and slack apply to the scaled baseline as to any other.
+// Every check is scaled (ov-1842), the engine's and echo's included, unless
+// its `_unscaled` says why not: a wall clock to a painted frame waits on the
+// display's frame, which a slower runner doesn't lengthen, and a baseline of
+// 0 scales to 0. The self-test fails on a check in perf-baseline.json that is
+// neither, so a new check can't quietly go unscaled.
 // The Perf workflow (.github/workflows/perf.yml) runs it on main and nightly,
 // never in the landing gate. Each failure is also a GitHub error annotation
 // and a row in the run's summary. To store a new baseline, take the numbers
@@ -133,6 +138,12 @@ function selfTest() {
     ['the runner\'s reference is reported', compare(scaledBase, runner(26, 30), ['budget']).find(v => v.group === 'runner')?.verdict === 'ok'],
     ['another group\'s numbers are not judged', failed(compare(base, [...at(40), { group: 'echo', check: 'x', value: 9 }], ['budget'])).length === 0],
   ]
+  // The stored baselines themselves: each check is scaled or says why not (ov-1842).
+  const stored = JSON.parse(readFileSync(new URL('./perf-baseline.json', import.meta.url), 'utf8'))
+  const undecided = Object.entries(stored).filter(([group]) => !group.startsWith('_'))
+    .flatMap(([group, checks]) => Object.entries(checks).filter(([check, b]) => !check.startsWith('_') && !b.scaled === !b._unscaled).map(([check]) => `${group}: ${check}`))
+  for (const check of undecided) console.log(`self-test: perf-baseline.json: ${check} is neither \`scaled\` nor gives its \`_unscaled\` reason (or is both)`)
+  cases.push(['every stored check is scaled or says why not', undecided.length === 0])
   const bad = cases.filter(([, ok]) => !ok).map(([name]) => name)
   for (const name of bad) console.log(`self-test FAILED: ${name}`)
   console.log(`perf-compare self-test: ${cases.length - bad.length} of ${cases.length} passed`)
