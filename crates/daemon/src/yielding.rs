@@ -18,6 +18,13 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+use crate::clock::Clock;
+
+/// How long a gate's admission waits for the stops to take effect, and how often it looks.
+const SETTLE: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_millis(10);
+/// How often a running gate stops again.
+const SWEEP: Duration = Duration::from_millis(500);
 
 /// What a builder's processes are found by.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -48,17 +55,17 @@ impl Builder {
         self.ticket.as_ref().is_none_or(|ticket| Some(ticket) != marked)
     }
 
-    fn count_hold(&mut self, held: bool) {
+    fn count_hold(&mut self, held: bool, clock: &dyn Clock) {
         match (held && !self.manual, self.held_since) {
-            (true, None) => self.held_since = Some(tokio::time::Instant::now()),
-            (false, Some(at)) => { self.held_for += at.elapsed(); self.held_since = None; }
+            (true, None) => self.held_since = Some(clock.now()),
+            (false, Some(at)) => { self.held_for += clock.now().duration_since(at); self.held_since = None; }
             _ => {}
         }
     }
 
-    fn continue_from_gate(&mut self) {
+    fn continue_from_gate(&mut self, clock: &dyn Clock) {
         if self.held_since.is_some() { signal(&self.target, libc::SIGCONT); }
-        self.count_hold(false);
+        self.count_hold(false, clock);
     }
 }
 
@@ -77,6 +84,7 @@ pub(crate) struct Inner {
     record: Option<PathBuf>,
     queue: PathBuf,
     store: Option<Arc<farcooler_store::Store>>,
+    clock: Arc<dyn Clock>,
     #[cfg(test)]
     _scratch: Option<tempfile::TempDir>,
 }
@@ -89,7 +97,7 @@ impl Default for Yielding {
     fn default() -> Self {
         let scratch = tempfile::tempdir().expect("isolated heavy queue");
         let queue = scratch.path().join(heavy_queue::NAME);
-        Self(Arc::new(Inner { state: Default::default(), record: None, queue, store: None, _scratch: Some(scratch) }))
+        Self(Arc::new(Inner { state: Default::default(), record: None, queue, store: None, clock: crate::clock::system(), _scratch: Some(scratch) }))
     }
 }
 
@@ -126,7 +134,7 @@ impl BuilderGuard {
             if let Some(b) = s.builders.get_mut(&self.1) {
                 b.manual = on;
                 let gate_holds = !s.gates.is_empty() && b.yields_to_gate(s.red_main_fix.as_ref());
-                b.count_hold(gate_holds);
+                b.count_hold(gate_holds, &*self.0.0.clock);
                 if !on && !gate_holds { signal(&b.target, libc::SIGCONT); }
             }
         });
@@ -175,14 +183,15 @@ fn signal(target: &Target, sig: i32) -> bool {
     true
 }
 
-fn stop_builders(state: &mut State, queue: &Path) -> bool {
-    stop_builders_with_snapshot(state, queue, heavy_queue::snapshot)
+fn stop_builders(state: &mut State, inner: &Inner) -> bool {
+    stop_builders_with_snapshot(state, inner, heavy_queue::snapshot)
 }
 
-fn stop_builders_with_snapshot(state: &mut State, queue: &Path, snapshot: impl FnOnce() -> Option<String>) -> bool {
+fn stop_builders_with_snapshot(state: &mut State, inner: &Inner, snapshot: impl FnOnce() -> Option<String>) -> bool {
+    let (queue, clock) = (inner.queue.as_path(), &*inner.clock);
     let marked = state.red_main_fix.as_ref();
     for b in state.builders.values_mut().filter(|b| !b.manual && !b.yields_to_gate(marked)) {
-        b.continue_from_gate();
+        b.continue_from_gate(clock);
     }
     let pausable = |b: &Builder| !b.manual && b.yields_to_gate(marked);
     if !state.builders.values().any(pausable) {
@@ -202,11 +211,11 @@ fn stop_builders_with_snapshot(state: &mut State, queue: &Path, snapshot: impl F
         if ticketed.contains(id) {
             // An older wrapper's ticket: leave the whole builder runnable so it can
             // reap its children and remove it. Any queued ticket may become head.
-            b.continue_from_gate();
+            b.continue_from_gate(clock);
             continue;
         }
         settled &= signal(&b.target, libc::SIGSTOP);
-        b.count_hold(true);
+        b.count_hold(true, clock);
     }
     // A legacy wrapper can fork or create its private queue after the first
     // snapshot. Check again while the canonical and known legacy latches are
@@ -219,7 +228,7 @@ fn stop_builders_with_snapshot(state: &mut State, queue: &Path, snapshot: impl F
         for (id, b) in state.builders.iter_mut().filter(|(_, b)| !b.manual && b.held_since.is_some()) {
             let keep_paused = checked.as_ref().is_ok_and(|ticketed| !ticketed.contains(id));
             if !keep_paused {
-                b.continue_from_gate();
+                b.continue_from_gate(clock);
             }
         }
         settled &= checked.is_ok();
@@ -271,7 +280,14 @@ pub(crate) fn manual_pause_latch(builder: Option<&BuilderGuard>, hold: &Path) ->
 
 impl Yielding {
     fn new(record: Option<PathBuf>, queue: PathBuf, store: Option<Arc<farcooler_store::Store>>) -> Self {
-        Self(Arc::new(Inner { state: Default::default(), record, queue, store, #[cfg(test)] _scratch: None }))
+        Self(Arc::new(Inner { state: Default::default(), record, queue, store, clock: crate::clock::system(), #[cfg(test)] _scratch: None }))
+    }
+
+    /// Read time from `clock`. Only on an instance nothing else holds yet.
+    #[cfg(test)]
+    pub(crate) fn on_clock(mut self, clock: &crate::clock::TestClock) -> Self {
+        Arc::get_mut(&mut self.0).expect("a fresh instance").clock = Arc::new(clock.clone());
+        self
     }
 
     /// Persist pauses under `root`, and continue anything an earlier daemon left stopped.
@@ -308,18 +324,18 @@ impl Yielding {
     /// Hold builders and confirm the stops took effect before admitting gate work.
     pub(crate) async fn admit_gate(&self) -> std::io::Result<GateGuard> {
         let gate = self.gate();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let deadline = self.0.clock.now() + SETTLE;
         loop {
             {
                 let mut state = self.0.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if !state.paused { return Err(std::io::Error::other("could not record the builder pause")); }
                 self.0.refresh_mark(&mut state);
-                if stop_builders(&mut state, &self.0.queue) { return Ok(gate); }
+                if stop_builders(&mut state, &self.0) { return Ok(gate); }
             }
-            if tokio::time::Instant::now() >= deadline {
+            if self.0.clock.now() >= deadline {
                 return Err(std::io::Error::other("builder pauses did not settle before the landing gate"));
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            self.0.clock.sleep(RETRY).await;
         }
     }
     pub(crate) fn for_ticket<'a>(&'a self, workspace: &'a str, item: &'a str) -> BuilderRegistration<'a> {
@@ -351,7 +367,7 @@ impl Yielding {
     fn held(&self, id: u64) -> (Duration, bool) {
         let state = self.0.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.builders.get(&id).map_or((Duration::ZERO, false),
-            |b| (b.held_for + b.held_since.map_or(Duration::ZERO, |at| at.elapsed()), b.held_since.is_some()))
+            |b| (b.held_for + b.held_since.map_or(Duration::ZERO, |at| self.0.clock.now().duration_since(at)), b.held_since.is_some()))
     }
     fn change(&self, edit: impl FnOnce(&mut State)) {
         let mut state = self.0.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -362,7 +378,7 @@ impl Yielding {
         if state.gates.is_empty() {
             if state.paused {
                 for b in state.builders.values_mut().filter(|b| !b.manual) {
-                    b.continue_from_gate();
+                    b.continue_from_gate(&*self.0.clock);
                 }
                 if let Some(record) = &self.0.record { let _ = std::fs::remove_file(record); }
             }
@@ -376,7 +392,7 @@ impl Yielding {
         if let Err(e) = self.write(state) {
             tracing::warn!(error = %e, "could not record the builders to pause");
             for b in state.builders.values_mut().filter(|b| !b.manual) {
-                b.continue_from_gate();
+                b.continue_from_gate(&*self.0.clock);
             }
             state.paused = false;
             state.queue_latch = None;
@@ -384,7 +400,7 @@ impl Yielding {
         }
         // Also covers a builder that is new, and children a native agent forked before it stopped.
         self.0.refresh_mark(state);
-        stop_builders(state, &self.0.queue);
+        stop_builders(state, &self.0);
         state.paused = true;
         if !state.ticking { state.ticking = self.tick(); }
     }
@@ -407,14 +423,15 @@ impl Yielding {
     fn tick(&self) -> bool {
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return false };
         let weak: Weak<Inner> = Arc::downgrade(&self.0);
+        let clock = self.0.clock.clone();
         handle.spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                clock.sleep(SWEEP).await;
                 let Some(inner) = weak.upgrade() else { return };
                 let mut state = inner.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if state.gates.is_empty() || !state.paused { state.ticking = false; return; }
                 inner.refresh_mark(&mut state);
-                stop_builders(&mut state, &inner.queue);
+                stop_builders(&mut state, &inner);
             }
         });
         true

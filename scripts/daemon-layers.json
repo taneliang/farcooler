@@ -243,6 +243,7 @@
    "watch_view"
   ],
   "process": [
+   "clock",
    "boot_session",
    "process_reads"
   ]

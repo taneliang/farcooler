@@ -4,6 +4,7 @@
 mod test_binary;
 
 pub(crate) mod activity_source;
+pub(crate) mod clock;
 pub mod cutover_gate;
 pub mod cutover_admin;
 pub mod cutover_delegate;
