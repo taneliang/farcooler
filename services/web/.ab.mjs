@@ -43,4 +43,6 @@ for (let r = 0; r < RUNS; r++) for (const [i] of trees.entries()) {
 }
 await browser.close(); server.close()
 const median = v => { const s = [...v].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
-for (const [i, tree] of trees.entries()) console.log(`${median(results[i].firstRow).toFixed(1).padStart(6)} ${median(results[i].switchBack).toFixed(1).padStart(6)}  ${tree}`)
+const q = (v, f) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(f * (s.length - 1))] }
+console.log('  cold: min p25 med | warm: min p25 med')
+for (const [i, tree] of trees.entries()) { const c = results[i].firstRow, w = results[i].switchBack; console.log(`${[q(c, 0), q(c, .25), q(c, .5)].map(x => x.toFixed(1).padStart(5)).join(' ')} | ${[q(w, 0), q(w, .25), q(w, .5)].map(x => x.toFixed(1).padStart(5)).join(' ')}  ${tree}`) }

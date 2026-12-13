@@ -95,7 +95,7 @@ A screen says what it reads with `useTopic({ kind: 'board', workspace })`. `Sync
 
 ### The clock
 
-What moves with the time and not with the runner (a row's age, and "Landed today" at midnight) follows `Clock` (`sync/clock.ts`). `mountGlacier` makes one per root. Screens reach it through `GlacierContext` (`useAge` in `select/clock.ts`), and the host through `mounted.clock`. It beats once a minute, only while something listens, and once more when a hidden page shows again. Nothing is read on it.
+What moves with the time and not with the runner (a row's age, and "Landed today" at midnight) follows `Clock` (`sync/clock.ts`). `mountGlacier` makes one per root. Screens reach it through `GlacierContext`, and the host through `mounted.clock`. A list listens once (`Minutes` in `select/clock.ts`) and its rows' ages read the beat from there (`useAge`), so a row mounts with no listener of its own (ov-1834). It beats once a minute, only while something listens, and once more when a hidden page shows again. Nothing is read on it.
 
 ### The push transport
 
