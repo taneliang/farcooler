@@ -347,7 +347,9 @@ export class Store {
       told[kind] = { put, drop: change.drop?.filter(id => !how.skip?.has(`${kind}:${id}`)) }
     }
     this.owned.set(topic, held)
-    for (const each of new Set([...board, held])) this.retell(each, told as Changes)
+    // `held` has these entities as told already; of what it is told, only the drops are left to take.
+    for (const each of board) if (each !== held) this.retell(each, told as Changes)
+    for (const [kind, change] of Object.entries(told) as [Kind, Change][]) for (const id of change.drop ?? []) held.get(kind)?.delete(id)
   }
 
   /// `held`'s entities as `changes` says them, and none it says is gone.
@@ -366,6 +368,11 @@ export class Store {
     const out: Record<string, Change> = {}
     for (const [kind, change] of Object.entries(changes) as [Kind, Change | undefined][]) {
       if (!change) continue
+      // Nothing dropped, nothing to spare: a snapshot's 1,500 tickets aren't copied for nothing.
+      if (!change.drop?.length) {
+        out[kind] = change
+        continue
+      }
       const put = [...(change.put ?? [])]
       const drop: string[] = []
       for (const id of change.drop ?? []) {
