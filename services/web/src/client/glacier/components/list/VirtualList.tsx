@@ -97,6 +97,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   const view = useRef({ top: 0, height: 0 })
   /// A scroll asked for the next draw.
   const scrolled = useRef(false)
+  /// The list has been laid out with rows to show, so `view` holds its height (0 when it is hidden).
+  const laidOut = useRef(false)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   /// Bottom-anchored and at the bottom: new rows keep it there.
   const stuck = useRef(anchor === 'bottom')
@@ -133,13 +135,18 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   if (scrolled.current && scroller.current) view.current = { ...view.current, top: scroller.current.scrollTop }
   // Draw for where the effect below is about to scroll to, not for where the view was: rows drawn for the old position
   // would be laid out and thrown away in the same task (ov-1824).
-  const top = stuck.current ? Math.max(0, extent.total - view.current.height)
+  // A list not yet laid out doesn't know its height. One of fixed rows draws for the window's, which it can't be taller
+  // than, so the first rows fill whatever height it turns out to have: the effect below finds them whole and doesn't
+  // draw them again in the same task (ov-1834). A measured list's rows are measured first, so it waits for its height.
+  const guess = !laidOut.current && !view.current.height && rowHeight !== undefined && typeof window !== 'undefined' ? window.innerHeight : 0
+  const height = guess || view.current.height
+  const top = stuck.current ? Math.max(0, extent.total - height)
     : shift > 0 ? view.current.top + extent.offsetOf(shift) : view.current.top
   /// Rows mounted since the last commit's effect, not measured yet.
   const fresh = useRef<HTMLDivElement[]>([])
-  const { start, end } = extent.window(top, view.current.height, overscan)
-  /// The rows the last commit drew: `[start, end)`.
-  const drawn = useRef({ start, end })
+  const { start, end } = extent.window(top, height, overscan)
+  /// The rows the last commit drew: `[start, end)`, and the height guessed for them (0 when it was the view's).
+  const drawn = useRef({ start, end, guess })
   /// Where each drawn row of a measured list was last put.
   const spots = useRef(new WeakMap<Element, number>())
   const tall = useRef(-1)
@@ -189,7 +196,8 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       view.current = { top: view.current.top, height }
       return 'whole'
     }
-    const resized = height !== view.current.height
+    // Rows drawn for a guess fill any height up to it; the ones past the view go with the next draw.
+    const resized = drawn.current.guess ? height > drawn.current.guess : height !== view.current.height
     view.current = { top: node.scrollTop, height }
     const filled = (margin: number): boolean => {
       const need = extent.window(view.current.top, height, margin)
@@ -206,12 +214,19 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     first.current = { key: count ? keyOf(0) : null, count }
     lastActive.current = active
     scrolled.current = false
-    drawn.current = { start, end }
+    drawn.current = { start, end, guess }
+    if (count) laidOut.current = true
     const rows = fresh.current
     fresh.current = []
     // Before anything moves the scroll position, which the list has to be tall enough to take; and before the rows are
     // measured, so that a commit whose rows all have their heights already is laid out once.
     if (rowHeight === undefined) arrange(node)
+    // No rows: nothing to fill, so nothing is read. A list that shows before its rows (a screen's first paint, behind its
+    // loading rows) forces no layout of its own; the commit that brings the rows lays it out once (ov-1834).
+    if (!count) {
+      most.current = false
+      return
+    }
     const height = node.clientHeight
     if (shift > 0 && !stuck.current) node.scrollTop += extent.offsetOf(shift)
     // Layout is clean here, read for `clientHeight` above. A row of no height is hidden (so is every row of a display:none
