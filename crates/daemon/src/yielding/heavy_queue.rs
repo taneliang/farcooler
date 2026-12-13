@@ -82,9 +82,58 @@ pub(super) fn try_enter(queue: &Path) -> io::Result<File> {
 }
 
 pub(super) struct Ticket {
+    /// The holder as this process sees it: for a ticket kept by an flock, whoever holds that flock (ov-1846).
     pub pid: i32,
+    /// The PID the ticket's name and text give, which a holder in a PID namespace wrote as seen from inside it.
+    named: i32,
     arrived: u128,
     path: PathBuf,
+}
+
+/// The second line of a ticket whose holder keeps an flock on it (scripts/heavy_lock.py, `FLOCK_MARK`).
+const FLOCK_MARK: &str = "liveness: flock";
+
+/// What a ticket's holder is: gone; the PID its name gives; its PID here; or alive but outside our PID namespace.
+enum Holder { Gone, Named, Pid(i32), Unseen }
+
+/// A ticket kept by an flock lives exactly as long as that flock: the PID in its name may be one from inside a
+/// PID namespace (PID 2 under bwrap, kthreadd on the host). The holder's PID here is the one /proc/locks lists.
+fn flock_holder(path: &Path) -> io::Result<Holder> {
+    let mut file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Holder::Gone),
+        Err(error) => return Err(error),
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() { return Ok(Holder::Gone); }
+    let mut text = String::new();
+    (&mut file).take(4096).read_to_string(&mut text)?;
+    if !text.lines().skip(1).any(|line| line == FLOCK_MARK) { return Ok(Holder::Named); }
+    // Shared, so it never fails another reader's look; the holder's exclusive flock refuses it.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 { return Ok(Holder::Gone); }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() != Some(libc::EWOULDBLOCK) { return Err(error); }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let locks = std::fs::read_to_string("/proc/locks")?;
+        Ok(lock_owner(&locks, (libc::major(meta.dev()), libc::minor(meta.dev()), meta.ino())).map_or(Holder::Unseen, Holder::Pid))
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(Holder::Named) // no PID namespaces here, so the named PID is the holder's
+}
+
+/// The PID /proc/locks gives the holder of the write flock on (major, minor, inode); None when it is not listed
+/// or its holder is outside this process's PID namespace (listed as 0).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn lock_owner(locks: &str, file: (u32, u32, u64)) -> Option<i32> {
+    locks.lines().find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let [_, "FLOCK", _, "WRITE", pid, id, ..] = fields[..] else { return None };
+        let mut id = id.split(':');
+        let found = (u32::from_str_radix(id.next()?, 16).ok()?, u32::from_str_radix(id.next()?, 16).ok()?, id.next()?.parse().ok()?);
+        (found == file).then(|| pid.parse().ok().filter(|pid| *pid > 0)).flatten()
+    })
 }
 
 pub(super) fn live_tickets(queue: &Path) -> io::Result<Vec<Ticket>> {
@@ -94,14 +143,24 @@ pub(super) fn live_tickets(queue: &Path) -> io::Result<Vec<Ticket>> {
         let name = entry.file_name();
         let Some((arrived, pid)) = name.to_str().and_then(|s| s.strip_suffix(".ticket"))
             .and_then(|s| s.split_once('-')) else { continue };
-        let (Ok(arrived), Ok(pid)) = (arrived.parse::<u128>(), pid.parse::<i32>()) else { continue };
-        if pid <= 1 || process_state(pid) == ProcessState::Gone { continue; }
+        let (Ok(arrived), Ok(named)) = (arrived.parse::<u128>(), pid.parse::<i32>()) else { continue };
         match entry.file_type() {
-            Ok(kind) if kind.is_file() => tickets.push(Ticket { pid, arrived, path: entry.path() }),
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Ok(kind) if kind.is_file() => {}
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         }
+        let pid = match flock_holder(&entry.path())? {
+            Holder::Gone => continue,
+            Holder::Pid(pid) => pid,
+            // Alive, but not where this process can see it: no PID of ours names it, so nothing is paused for it.
+            Holder::Unseen => continue,
+            Holder::Named => {
+                if named <= 1 || process_state(named) == ProcessState::Gone { continue; }
+                named
+            }
+        };
+        tickets.push(Ticket { pid, named, arrived, path: entry.path() });
     }
     tickets.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     Ok(tickets)
@@ -145,7 +204,7 @@ impl Ticket {
             if !file.metadata().ok()?.is_file() { return None; }
             let mut note = String::new();
             file.take(4096).read_to_string(&mut note).ok()?;
-            let (path, _) = note.strip_prefix("worktree ")?.split_once(&format!(", PID {},", self.pid))?;
+            let (path, _) = note.strip_prefix("worktree ")?.split_once(&format!(", PID {},", self.named))?;
             Some(path.chars().filter(|c| !c.is_control()).take(512).collect::<String>())
         })();
         let holder = match worktree {
@@ -154,5 +213,51 @@ impl Ticket {
         };
         let paused = if paused { " and is paused" } else { "" };
         format!("Waiting for the machine-wide heavy-job lock. {holder} holds it{paused}.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ticket(queue: &Path, named: i32, flock: bool) -> PathBuf {
+        let path = queue.join(format!("{:020}-{named}.ticket", 1));
+        let mark = if flock { format!("{FLOCK_MARK}\n") } else { String::new() };
+        std::fs::write(&path, format!("worktree /wt/step, PID {named}, started now, running tests\n{mark}")).unwrap();
+        path
+    }
+
+    /// ov-1846: a holder under bwrap --unshare-pid names itself PID 2, which on the host is kthreadd and never ends.
+    #[test]
+    fn a_flock_ticket_lives_by_its_flock_and_names_its_holder_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = ticket(dir.path(), 2, true);
+        assert!(live_tickets(dir.path()).unwrap().is_empty(), "an unheld flock ticket naming a live PID is not live");
+        let held = File::open(&path).unwrap();
+        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let live = live_tickets(dir.path()).unwrap();
+        assert_eq!(live.len(), 1);
+        if cfg!(target_os = "linux") {
+            assert_eq!(live[0].pid, std::process::id() as i32, "the holder is the flock's, not the PID the ticket names");
+        }
+        assert!(live[0].diagnostic(false).contains("/wt/step"), "{}", live[0].diagnostic(false));
+        drop(held);
+        assert!(live_tickets(dir.path()).unwrap().is_empty(), "the flock let go, the ticket is gone at the next look");
+    }
+
+    #[test]
+    fn a_ticket_without_the_mark_goes_by_its_pid() {
+        let dir = tempfile::tempdir().unwrap();
+        ticket(dir.path(), std::process::id() as i32, false);
+        assert_eq!(live_tickets(dir.path()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn proc_locks_names_the_write_flock_holder_only() {
+        let locks = "1: FLOCK  ADVISORY  READ  10 103:01:77 0 EOF\n1: -> FLOCK  ADVISORY  WRITE 11 103:01:77 0 EOF\n\
+                     2: POSIX  ADVISORY  WRITE 12 103:01:77 0 EOF\n3: FLOCK  ADVISORY  WRITE 13 103:01:77 0 EOF\n";
+        assert_eq!(lock_owner(locks, (0x103, 1, 77)), Some(13));
+        assert_eq!(lock_owner(locks, (0x103, 1, 78)), None);
+        assert_eq!(lock_owner("1: FLOCK  ADVISORY  WRITE 0 103:01:77 0 EOF\n", (0x103, 1, 77)), None, "0: outside our namespace");
     }
 }

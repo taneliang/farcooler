@@ -5,7 +5,8 @@ Several lanes share one Mac. Two builds or test suites at once push the load pas
 100 and make timing tests fail for no reason, so anything heavy takes the lock on
 /tmp/lane-gate.lock first: a first-come, first-served queue of ticket files in
 /tmp/lane-gate.lock.queue/. The oldest live ticket runs; a waiter says who holds it (worktree,
-PID, start time, what it runs) and how many are ahead. A holder that dies loses its place. A holder that
+PID, start time, what it runs) and how many are ahead. A holder that dies loses its place: it keeps an flock on
+its ticket, and a ticket no one holds is dropped at the next look, whatever PID it names (ov-1846). A holder that
 is stopped, or is a test fixture, is passed with a line saying so (ov-1736).
 
 A test of this lock or of paused builders names its lock `test-gate.lock`, never `lane-gate.lock`: the real
@@ -366,19 +367,91 @@ def pid_alive(pid):
     return not stat.startswith("Z")
 
 
-def live_tickets(qd):
-    """The queue, oldest first: (ticket path, text). A ticket whose process is gone is deleted."""
+# A holder keeps an flock on its own ticket for as long as it holds its place (ov-1846), and the ticket's second
+# line says so. Liveness is that flock, not the PID in the name: a taker inside a PID namespace (a step's lane-gate
+# under bwrap --unshare-pid) knows itself as PID 2, which on the host is kthreadd and always alive. The holder's real
+# PID, for the "is it stopped" check, is the one the kernel lists for that flock in /proc/locks, which it gives in
+# this reader's own PID namespace. Tickets without the line (a test's, or one from before ov-1846) go by their PID.
+FLOCK_MARK = "liveness: flock"
+
+
+def _flock_free(path):
+    """True when no one holds an flock on `path`, False when someone does, None when it cannot be opened."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)  # shared: two readers never fail each other's look
+        return True
+    except BlockingIOError:
+        return False
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def flock_holder(path, locks=None):
+    """The PID, as this process sees it, of whoever holds the write flock on `path`; None when unknown.
+
+    Linux lists every lock in /proc/locks with the PID translated into the reader's namespace (0 when the holder
+    is outside it). Elsewhere there is no list, and no PID namespace either, so the caller uses the ticket's own PID."""
+    try:
+        st = os.stat(path, follow_symlinks=False)
+        if locks is None:
+            locks = pathlib.Path("/proc/locks").read_text()
+    except OSError:
+        return None
+    want = (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
+    for line in locks.splitlines():
+        fields = line.split()
+        if len(fields) < 6 or fields[1] != "FLOCK" or fields[3] != "WRITE":
+            continue  # a blocked waiter ("->"), a POSIX lock, or a shared look by another reader
+        try:
+            major, minor, ino = fields[5].split(":")
+            if (int(major, 16), int(minor, 16), int(ino)) == want and int(fields[4]) > 0:
+                return int(fields[4])
+        except ValueError:
+            continue
+    return None
+
+
+def _ticket_holder(ticket, text):
+    """(alive, PID to check for a stop) for one ticket and its text."""
+    if FLOCK_MARK not in text.splitlines()[1:]:
+        pid = _ticket_pid(ticket)
+        return pid_alive(pid), pid
+    free = _flock_free(ticket)
+    if free is not False:
+        return False, None  # no one holds it: its holder is gone, whatever its PID names (or the ticket is)
+    if sys.platform.startswith("linux"):
+        return True, flock_holder(ticket)
+    return True, _ticket_pid(ticket)
+
+
+def _tickets(qd):
+    """The queue, oldest first: (ticket path, text's first line, holder's PID or None). A dead holder's ticket is deleted."""
     out = []
     for t in sorted(qd.glob("*.ticket")):
         try:
-            pid = int(t.name.split(".")[0].split("-")[1])
-            if not pid_alive(pid):
+            text = t.read_text()
+            alive, pid = _ticket_holder(t, text)
+            if not alive:
                 t.unlink(missing_ok=True)
                 continue
-            out.append((t, t.read_text().strip()))
+            shown = (text.strip().splitlines() or [""])[0]
+            if pid is not None and pid != _ticket_pid(t):
+                shown += f" (PID {pid} on this host)"
+            out.append((t, shown, pid))
         except (OSError, ValueError, IndexError):
             continue
     return out
+
+
+def live_tickets(qd):
+    """The queue, oldest first: (ticket path, text). A ticket whose holder is gone is deleted."""
+    return [(t, text) for t, text, _ in _tickets(qd)]
 
 
 def read_holder(path):
@@ -388,11 +461,13 @@ def read_holder(path):
 
 
 def _why_passed(pair):
-    """Why nothing waits for this (ticket, text): its job is not running, or never was one. None for a real job."""
-    ticket, text = pair
+    """Why nothing waits for this (ticket, text[, holder PID]): its job is not running, or never was one. None for a
+    real job, and for a holder whose PID this process cannot see."""
+    ticket, text, *pid = pair
     if text.startswith(FIXTURE_HOLDER):
         return "is a test fixture"
-    return "is stopped" if pid_stopped(_ticket_pid(ticket)) else None
+    pid = pid[0] if pid else _ticket_pid(ticket)
+    return "is stopped" if pid is not None and pid_stopped(pid) else None
 
 
 def _in_the_way(qd, ticket, machine, landing):
@@ -401,17 +476,17 @@ def _in_the_way(qd, ticket, machine, landing):
     A landing gate looks at what could be running: the oldest ticket of each queue, and any that passed others.
     Anyone else keeps their turn, so every ticket ahead of theirs counts, plus the oldest of each older queue.
     """
-    queue = live_tickets(qd)
+    queue = _tickets(qd)
     if landing:
         ahead = [pair for i, pair in enumerate(queue) if i == 0 or pair[0].name.startswith(FRONT)]
     else:
-        names = [t for t, _ in queue]
+        names = [pair[0] for pair in queue]
         ahead = queue[:names.index(ticket)] if ticket in names else queue
     found = [(_why_passed(pair), pair[1]) for pair in ahead if pair[0] != ticket]
     if any(why is None for why, _ in found):
         return None  # before the older queues, which take a look at every Python process to find
     for old in legacy_queues(qd) if machine else []:
-        for pair in live_tickets(old)[:1]:
+        for pair in _tickets(old)[:1]:
             found.append((_why_passed(pair), pair[1]))
     return None if any(why is None for why, _ in found) else found
 
@@ -458,17 +533,21 @@ def machine_lock(worktree, job, path=None, poll=LOCK_POLL, announce=60, say=prin
         fcntl.flock(enter, fcntl.LOCK_EX)
         ticket = qd / f"{time.time_ns():020d}-{os.getpid()}.ticket"
         tmp = qd / f".new-{os.getpid()}-{time.time_ns()}"
-        tmp.write_text(text)
+        tmp.write_text(f"{text}{FLOCK_MARK}\n")
+        # The place is held by this flock (ov-1846): taken before the ticket is visible, kept across the move to the
+        # front (a rename keeps the file), and let go by the kernel however this process ends.
+        held = open(tmp, "rb")
+        fcntl.flock(held, fcntl.LOCK_EX)
         os.rename(tmp, ticket)
     started = time.time()
     announced = -1
     try:
         while True:
-            queue = live_tickets(qd)
+            queue = _tickets(qd)
             if not queue or queue[0][0] == ticket:
                 # Old wrappers already in flight hold tickets in their own
                 # temp roots. Let those queues drain before admitting this head.
-                legacy = min((pair for old in legacy_queues(qd) for pair in live_tickets(old)),
+                legacy = min((pair for old in legacy_queues(qd) for pair in _tickets(old)),
                              key=lambda pair: (_why_passed(pair) is not None, pair[0].name),
                              default=None) if machine else None
                 if not legacy:
@@ -482,12 +561,13 @@ def machine_lock(worktree, job, path=None, poll=LOCK_POLL, announce=60, say=prin
                 break
             if time.time() - started >= (announced + 1) * announce:
                 announced += 1
-                ahead = [i for i, (t, _) in enumerate(queue) if t == ticket]
+                ahead = [i for i, pair in enumerate(queue) if pair[0] == ticket]
                 say(f"  waiting for the machine-wide heavy-job lock ({job}); held by {queue[0][1]} ({ahead[0] if ahead else len(queue)} in line ahead of you)", flush=True)
             time.sleep(poll)
         yield
     finally:
         ticket.unlink(missing_ok=True)
+        held.close()
 
 # ---- light runs (ov-843)
 #
@@ -828,6 +908,78 @@ def _self_test():
                 proc.wait()
             for held_ticket in tickets:
                 held_ticket.unlink(missing_ok=True)
+
+        # ov-1846: a real holder, as a step's lane-gate is, plain and inside a PID namespace (bwrap --unshare-pid, where
+        # it is PID 2 and the host's PID 2 is kthreadd). Paused, a landing gate passes it at once; ended, its ticket goes
+        # at the next look, whatever PID its name gives.
+        holder_driver = ("import pathlib, sys, time\nsys.path.insert(0, sys.argv[1])\nimport heavy_lock as hl\n"
+                         "with hl.machine_lock('/wt/step', 'timing the gate', path=pathlib.Path(sys.argv[2]), poll=0.01):\n"
+                         "    pathlib.Path(sys.argv[3]).touch()\n    time.sleep(120)\n")
+        sandbox = ["bwrap", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+                   "--bind", str(t), str(t)]
+        try:
+            sandboxed = shutil.which("bwrap") is not None and subprocess.run(
+                [*sandbox, "true"], capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            sandboxed = False
+        if not sandboxed:
+            print("heavy_lock self-test: no working bwrap --unshare-pid here; the PID-namespace holder is not tested")
+        for where, prefix in (("plain", []), ("in a PID namespace", sandbox)) if sandboxed else (("plain", []),):
+            ready = t / f"step ready {len(prefix)}"
+            holder = subprocess.Popen([*prefix, sys.executable, "-c", holder_driver, str(here), str(lock), str(ready)],
+                                      start_new_session=True)
+            order.clear()
+            release.clear()
+            gate = threading.Thread(target=landing, args=(f"landing past {where}",))
+            try:
+                deadline = time.time() + 10
+                while not ready.exists() and time.time() < deadline:
+                    time.sleep(0.01)
+                (ticket, _, host_pid), = _tickets(queue_dir(lock))
+                named = _ticket_pid(ticket)
+                try:
+                    host_cmd = pathlib.Path(f"/proc/{host_pid}/cmdline").read_bytes().split(b"\0")
+                except OSError:  # no /proc (macOS): the named PID is the holder's
+                    host_cmd = [str(ready).encode()] if host_pid == named else []
+                expect(f"the holder {where} is found by its flock, at its own PID here", str(ready).encode() in host_cmd, True)
+                if prefix:
+                    expect("... which is not the PID inside its namespace", (named != host_pid, pid_alive(named)), (True, True))
+                gate.start()
+                time.sleep(0.2)
+                expect(f"a landing gate waits behind a running holder {where}", order, [])
+                os.killpg(holder.pid, signal.SIGSTOP)  # as the runner pauses a step: its whole group
+                deadline = time.time() + 10
+                while not order and time.time() < deadline:
+                    time.sleep(0.01)
+                expect(f"a landing gate passes a paused holder {where}", order, [f"landing past {where}"])
+                release.set()
+                gate.join(10)
+                os.killpg(holder.pid, signal.SIGKILL)
+                holder.wait()
+                deadline = time.time() + 10  # a namespace's processes die just after its outer bwrap is reaped
+                while pid_alive(host_pid) and time.time() < deadline:
+                    time.sleep(0.01)
+                expect(f"an ended holder {where} is dropped at the next look, its named PID {named} alive or not",
+                       (_tickets(queue_dir(lock)), ticket.exists()), ([], False))
+            finally:
+                release.set()
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(holder.pid, signal.SIGKILL)
+                holder.wait()
+                if gate.ident:
+                    gate.join(10)
+                for left in queue_dir(lock).glob("*.ticket"):
+                    left.unlink()
+
+        # A ticket kept by an flock no one holds is dropped at the first look, though the PID it names is alive.
+        for named in (os.getpid(), 2):
+            ticket = queue_dir(lock) / f"{1:020d}-{named}.ticket"
+            ticket.write_text(f"worktree /wt/sandboxed, PID {named}, started earlier, running tests\n{FLOCK_MARK}\n")
+            expect(f"an unheld flock ticket naming live PID {named} is dropped at once", (live_tickets(queue_dir(lock)), ticket.exists()), ([], False))
+        expect("/proc/locks: the write flock's holder, not a waiter's or a reader's",
+               flock_holder(lock.parent, locks="1: FLOCK  ADVISORY  READ  10 00:00:1 0 EOF\n1: -> FLOCK  ADVISORY  WRITE 11 00:00:1 0 EOF\n"
+                            f"2: FLOCK  ADVISORY  WRITE 12 {os.major(lock.parent.stat().st_dev):02x}:{os.minor(lock.parent.stat().st_dev):02x}:{lock.parent.stat().st_ino} 0 EOF\n"),
+               12)
 
         # The same for an older temp-folder queue, which only the machine lock looks for: the Dec 7 leak.
         old_tmp = t / "stopped temp"

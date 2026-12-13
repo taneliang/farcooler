@@ -80,7 +80,11 @@ While a landing gate (a `Run` step of a landing group) is running, the workflow
 engine pauses builders and their compilers and tests with SIGSTOP, including
 the commands an agent started in sessions of their own, and a builder that holds
 the heavy-job lock. A waiting job passes a holder that is stopped or a test
-fixture, and says so; a landing gate passes it ahead of other waiters. A test of
+fixture, and says so; a landing gate passes it ahead of other waiters. A
+holder keeps an flock on its ticket, and that flock, not the PID in the
+ticket's name, says whether it is alive and (through `/proc/locks`) which
+process to check for a stop: under `bwrap --unshare-pid` the name says PID 2,
+which on the host is kthreadd. A test of
 this lock names its own `test-gate.lock` in a temp folder, never
 `lane-gate.lock`, and `scripts/test-leak-check.py` fails a run that leaves an
 entry in the real one. A pause lands on whatever is running, so a command
