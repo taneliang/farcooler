@@ -45,7 +45,8 @@
       "workflow_runtime::coding_native::delivery_tests": "macOS cfg tests; covers coding_native.rs's peer uid, launch receipt and quarantine refusal.",
       "watch::answer_wake::tests::compose_tests": "macOS cfg in compose_tests.rs; pane delivery while ps is stalled.",
       "watch::answer_wake::tests::mid_turn_tests": "Reads a process's environment with ps -E, the fallback only a Mac takes.",
-      "watch::answer_wake::check_in": "Reads a process's executable through the fallback only a Mac takes."
+      "watch::answer_wake::check_in": "Reads a process's executable through the fallback only a Mac takes.",
+      "yielding::heavy_queue": "The lane-gate ticket's holder lookup: on the Mac a flock ticket is read by its named PID, with no /proc/locks."
     },
     "farcooler-core": {
       "shell": "Darwin directory-service-backed passwd lookup used for the login shell.",
