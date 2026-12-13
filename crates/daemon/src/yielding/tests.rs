@@ -479,6 +479,43 @@ async fn a_running_gate_stops_again_what_has_run_on_half_a_second_later() {
     wait_for(|| running(&child));
 }
 
+/// A sweep releases only the builders that no longer yield. One it keeps held is never continued in between, where it
+/// would run for a moment twice a second. The hold here is a socket that notes what it is asked, so no timing decides.
+#[tokio::test]
+async fn a_running_gate_never_continues_a_builder_it_keeps_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let hold = dir.path().join("noting.hold.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&hold).unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let notes = asked.clone();
+    // One request at a time, in the order they were made.
+    std::thread::spawn(move || for mut stream in listener.incoming().flatten() {
+        let mut line = String::new();
+        if std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).is_err() { continue; }
+        notes.lock().unwrap().push(line.trim().to_string());
+        let answer: &[u8] = if line == "group\n" { b"999999999\n" } else { b"stopped\n" };
+        let _ = std::io::Write::write_all(&mut stream, answer);
+    });
+    let clock = TestClock::new();
+    let y = Yielding::default().on_clock(&clock);
+    let _guard = y.builder(Target::Hold(hold));
+    let gate = admitted(&y, &clock).await.unwrap();
+    latch_free(&y);
+    sweep(&clock).await;
+    let so_far = asked.lock().unwrap().clone();
+    assert!(so_far.iter().filter(|op| *op == "stop").count() >= 2, "the sweep stopped it again: {so_far:?}");
+    assert!(!so_far.iter().any(|op| op == "cont"), "held throughout: {so_far:?}");
+    drop(gate);
+}
+
+/// Move the clock to an admission's next retry, after as long in real time as production waits there. With no real time
+/// between them, all two seconds of retries pass in a few milliseconds, sooner than a busy hold or latch comes free.
+async fn next_retry(clock: &TestClock) {
+    clock.asleep(Duration::from_millis(10)).await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    clock.advance(Duration::from_millis(10));
+}
+
 /// Admission, with the clock moved along its retries. A stop that has not taken effect at the first look (a slow hold,
 /// a busy latch) is looked at again only when the clock moves.
 async fn admitted(y: &Yielding, clock: &TestClock) -> std::io::Result<GateGuard> {
@@ -488,7 +525,7 @@ async fn admitted(y: &Yielding, clock: &TestClock) -> std::io::Result<GateGuard>
         tokio::select! {
             biased;
             result = &mut admission => return result,
-            _ = clock.asleep(Duration::from_millis(10)) => clock.advance(Duration::from_millis(10)),
+            _ = next_retry(clock) => {}
         }
     }
 }
@@ -601,7 +638,7 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
         tokio::select! {
             biased;
             result = &mut admission => break result.unwrap(),
-            _ = clock.asleep(Duration::from_millis(10)) => clock.advance(Duration::from_millis(10)),
+            _ = next_retry(&clock) => {}
         }
     };
     let recorded: Vec<Target> = serde_json::from_slice(&std::fs::read(dir.join("yielding.json")).unwrap()).unwrap();

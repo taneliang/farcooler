@@ -42,7 +42,9 @@ assert_eq!(guard.held(), (Duration::from_millis(300), true)); // exactly
   `admitted` does. A plain `.await` on it can hang forever.
 - With the clock standing still, a bounded number of retries passes in
   milliseconds, however slow the host. Before advancing to the next retry, wait
-  for whatever made the last one fail, as `latch_free` does.
+  for whatever made the last one fail, as `latch_free` does. Where you can't
+  tell what that will be, give each retry as long in real time as production
+  does, as `next_retry` does.
 - For a spawned loop, call `asleep` before and after `advance`, as `sweep` in
   the yielding tests does.
 - To wait for a real process, file or socket, poll for the condition with a
