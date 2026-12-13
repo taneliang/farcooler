@@ -294,3 +294,29 @@ The four second runs: the first run stalled for about 17 minutes (work-check too
 budget-check missed once on the build before this one: the thread's first row, cold, took 21.4 ms of CPU against 20, at a load of 11. This change doesn't touch the thread. The three runs after it were within budget.
 
 Also: `npx vitest run` (593/593), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint and size-gate. The screenshots were drawn again and didn't change.
+
+## After the workflow change (Dec 12)
+
+Sent back because the workflow changed, with nothing to fix. The branch already sits on the base (2c1ae6eb2). ec1b6d009, the pull-request link, changed code after the last full run, so the wasm (`crates/web/build.sh --channel canary`, wasm-bindgen 0.2.129) and `dist/` (`build.sh --channel canary --build ec1b6d009`) were built again at ec1b6d009, and each check ran once, in the foreground, on that build, at a load average of 6 to 13 on 12 cores:
+
+| Check | Result |
+|---|---|
+| board-check.mjs (work_view_bin) | pass |
+| chat-check.mjs, chat-files-check.mjs | pass |
+| csp-check.mjs --fake-daemon --tunnel-delay 100 | pass |
+| csp-check.mjs --join (join-walk.mjs) | pass |
+| csp-check.mjs workday on two Rust runners (terminals-walk.mjs) | pass |
+| local-workday.mjs | pass |
+| engine-check.mjs (fixture from `ov1486_a_board`) | pass |
+| passkey-keep-check.mjs, pins-check.mjs | pass |
+| plan-render-check.mjs, real-refusals-fingerprint-check.mjs | pass |
+| review-check.mjs, with its Rust fixture session | pass |
+| rtc-walk.mjs (chromium, webkit, firefox) | pass |
+| shell-check.mjs | pass |
+| sleep-check.mjs --engines chromium --split | pass; its new-network cases need --turnsrv and are skipped, as in CI |
+| split-check.mjs, ticket-check.mjs, work-check.mjs | pass |
+| needs-check.mjs (with the two pull-request cases), pane-check.mjs, frame-check.mjs, gallery-check.mjs, connect-capture.mjs | pass |
+| budget-check.mjs (ov-1754's gate) | within budget over 5 runs |
+| idle-check.mjs | within budget |
+
+Also: `npx vitest run` (593/593), `npm run test:needs` (53/53), both `tsc --noEmit` configs, `sh scripts/lint-gate.sh`, glacier-lint, token-lint, size-gate, `cargo test -p farcooler-client --lib` (480 passed), `cargo test --manifest-path crates/web/Cargo.toml` (102 passed) and `cargo clippy -p farcooler-client --all-targets -D warnings`. The screenshots were drawn again and didn't change.
