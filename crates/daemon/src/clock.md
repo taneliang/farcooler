@@ -22,7 +22,10 @@
 ```rust
 let clock = TestClock::new();
 let y = Yielding::default().on_clock(&clock);
+let child = builder(); // a real process group, as the yielding tests make one
+let guard = y.builder(group(&child));
 let gate = y.gate();
+took_hold(&clock, &guard).await; // a first stop can miss; see the retry note below
 clock.advance(Duration::from_millis(300));
 assert_eq!(guard.held(), (Duration::from_millis(300), true)); // exactly
 ```
