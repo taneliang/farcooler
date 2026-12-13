@@ -2,7 +2,7 @@
 
 **Both the product and the harness changed.** ov-1781 made the thread slower to draw, and its harness also began timing the composer along with the thread. The product is fixed and is now faster than before ov-1781. The harness times the thread on its own again. No baseline moved.
 
-All numbers are medians of 5 fresh pages of `budget-check.mjs` on Carson (12 cores, load 0.4 to 2.5), in ms of main-thread CPU. Carson read b26427961 at 7.0 and 14, close to the stored baselines of 7.2 and 13.
+The tables down to "What changed" were taken at 577d6171d, before the sweep's fix. All numbers are medians of 5 fresh pages of `budget-check.mjs` on Carson (12 cores, load 0.4 to 2.5), in ms of main-thread CPU. Carson read b26427961 at 7.0 and 14, close to the stored baselines of 7.2 and 13.
 
 ## Product or harness
 
@@ -46,9 +46,9 @@ The double draw is older than ov-1781. Its richer rows made each wasted draw cos
 
 ## What changed
 
-- **`VirtualList`** draws for the position it is about to scroll to, and measures new rows in the same commit.
+- **`VirtualList`** draws for the position it is about to scroll to, and measures new rows in the same commit. It puts them in place itself, with no second render, and draws a scroll for where the list is by then.
 - **`Extent.remap`** looks up only the rows between the parts that didn't move.
-- **`threadView`** is shared by the pane and its thread, and keeps its view until something the thread draws changes. `boardView` does the same for the Board's lines.
+- **`threadView`** is shared by the pane and its thread, and keeps its view until something the thread draws changes. `boardView` does the same for the Board's lines (ov-1784 landed the same idea first, so the merge keeps main's).
 - **The harness** mounts the pane first, as the app's frame does, and then times the thread opening in it. The pane's mount (4.4 ms) has its own line and a 10 ms limit in `budget.json`.
 - **The landing gate** now fails when rows are drawn again while history pages in (`budget-check.mjs --counts`). Load can't move that count, and ov-1781 would have failed it.
 
@@ -67,28 +67,53 @@ Scrolling up through history in a script, 80 steps at each size, comparing how f
 
 A 900 px step goes past the 400 px drawn beyond the view, so it lands on rows nobody has measured.
 
+The same script run on the final list gives the same result: no jumps at 60, 100 or 350 px, and no frame with overlapping rows or a gap at any size.
+
+## The sweep's longest task
+
+The first version of this branch made "thread: longest task while sweeping" about 1 ms longer than at bf31a96d8, against a limit of 5 ms. A trace showed each scroll step drawn twice in one task:
+
+- **The position was out of date.** React runs a scroll's render in a later task, and by then the list had scrolled on. It drew for the old position, then its layout effect saw the new one and drew everything again.
+- **Rows were placed by a second render** once they had been measured.
+
+Both are gone. A scroll is drawn for the position read as it renders, and the list writes row positions itself. Overscan that is still missing, when rows are shorter than their estimate, is drawn in the next task.
+
+Medians of 5 fresh pages, unrounded, the builds taking turns on Carson, in ms of main-thread CPU (784095b93, load 0.7 to 2.3):
+
+| Build | Longest task, per round | CPU per frame |
+|---|---|---|
+| ov-1781 (bf31a96d8) | 3.25, 3.21 | 2.25, 2.21 |
+| This branch before (59cce4754) | 3.71, 4.38 | 2.08, 2.04 |
+| **This branch now** | **2.67, 2.56** | **1.78, 1.74** |
+
+Four more rounds against bf31a96d8 under load (4 to 35) read lower in three and 0.4 ms higher in one (5.06 against 4.65).
+
+## The Perf workflow, before landing
+
+Run on `perf/ov-1824`. All three pass, with no baseline moved:
+
+| Perf run | First row, cold | Paging | Longest sweep task | Board's first row |
+|---|---|---|---|---|
+| Limit | 10.8 | 19.5 | 5 | 24.9 |
+| main at bf31a96d8 (48988082282) | 13.6 | 21 | 3 | 17.1 |
+| main with ov-1784 (49041411349) | **16.1** | **27** | 5 | **30.7** |
+| This branch, 784095b93 (49041402801) | 6.9 | 7 | 3 | 17.1 |
+| The same, run again | 6.5 | 6 | 4 | 16.1 |
+| **Merged with main, 07ad8a7b4 (49045274155)** | **6.8** | **9** | **4** | **24.2** |
+
+Perf records whole milliseconds for the sweep.
+
 ## Worth watching
 
-**"Longest task while sweeping" is about 1 ms higher than before, and close to its limit.** Perf stores a baseline of 3 ms and fails above 5. Measuring and placing rows now happen in the same task as drawing them, so that the first frame is right. The sweep's CPU per frame is no worse.
-
-Three later rounds on Carson, taking turns between the builds (load 4 to 27):
-
-| Build | Longest task, per round |
-|---|---|
-| b26427961 | 4, 4 ms |
-| ov-1781 (bf31a96d8) | 5, 4 ms |
-| ov-1824 | 6, 6, 5 ms |
-
-The CI runner read 3 ms at bf31a96d8, so I expect about 4 there. That is a guess: only a Perf run can show it. Pushing this branch to `perf/ov-1824` would run one before landing.
+**The Board's first row may fail Perf on main, and this branch isn't the cause.** ov-1784's Board takes about 8 ms more CPU to show its first row than the old one (26 against 18 on Carson). Merged with this branch it reads 24.2 ms, just under the limit of 24.9, so a slower CI runner could fail it. The extra is spread over the tab strip, a status glyph and a live age on each row, with no single cost to remove. It needs its own ticket: make that Board cheaper, or decide its baseline.
 
 ## Checks
 
-Run at 577d6171d, one at a time, with this session's `FARCOOLER_*` variables cleared, over a canary bundle built from it. All pass:
+Run at 07ad8a7b4, which has main merged in, with this session's `FARCOOLER_*` variables cleared, over a canary bundle built from it. All pass:
 
-- pane, frame, budget `--counts`, gallery, board, chat, chat-files, passkey-keep, pins, plan-render, real-refusals-fingerprint, shell, split, ticket, work, connect-capture, engine, review
-- csp (with the echo budget), sleep, rtc-walk in three browsers, join walk, workday walk, local-workday, idle
-- `npm test` (584 and 53), both tsc configs, the Glacier, token, copy, shared-core and plan-layer lints, file size budget, web gate inputs, client tree check, size gate
+- pane, frame, Glacier's Board, budget `--counts`, gallery, shell, board, split, ticket, work, chat, chat-files, pins, plan-render, passkey-keep
+- csp (with the echo budget), sleep, join walk, workday walk, local-workday, idle, rtc-walk in three browsers
+- real-refusals-fingerprint, connect-capture, engine, review
+- `npm test` (620 and 53), both tsc configs, the Glacier, token, copy, shared-core and plan-layer lints, file size budget
 
-Run again at 12c13843d, which has the same code: npm test, both tsc configs, the token lint, pane, frame, budget `--counts`, and the timed budget with `perf-compare.mjs`. All pass. The first row read 7.7 ms and paging 9, at load 5 to 18.
-
-The Perf workflow runs on main after landing, so its result there isn't known yet. Its run on c78bd23c3, which is on main without this branch, failed on the same two thread lines (22 and 14.4 ms).
+Two `budget --counts` runs timed out on Carson, and so did one of bf31a96d8's beside them, while this session's processes were being paused (a 70-second limit took 548 seconds of wall clock). The check has passed every other time, in about 21 s.
