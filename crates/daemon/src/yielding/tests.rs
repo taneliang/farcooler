@@ -334,6 +334,7 @@ async fn a_restart_after_an_update_resumes_every_stopped_builder() {
     let (first, second) = (builder(), builder());
     let g1 = y.builder(group(&first));
     let gate = y.gate();
+    latch_free(&y);
     let g2 = y.builder(group(&second));
     assert!(stopped(&first) && stopped(&second));
     // A half-written update that died before its rename is left beside the record.
@@ -392,6 +393,10 @@ async fn a_builder_paused_by_gate_and_hand_resumes_only_after_both_are_lifted_in
     wait_for(|| running(&child));
 }
 
+/// Wait until the queue's latch can be taken again. A test running beside this one may have forked while this
+/// instance held it: the child keeps the lock until it execs, so the next stop would miss.
+fn latch_free(y: &Yielding) { wait_for(|| heavy_queue::try_enter(&y.0.queue).is_ok()); }
+
 /// Until the running gate holds the builder. A stop can miss on its first look (another test's fork holding the latch,
 /// a slow process read), and the next sweep makes it. Time passes only while nothing holds it, so none is counted.
 async fn took_hold(clock: &TestClock, guard: &BuilderGuard) {
@@ -399,7 +404,10 @@ async fn took_hold(clock: &TestClock, guard: &BuilderGuard) {
     for _ in 0..100 {
         if guard.held().1 { return; }
         clock.asleep(Duration::from_millis(500)).await;
-        if !guard.held().1 { clock.advance(Duration::from_millis(500)); }
+        if !guard.held().1 {
+            latch_free(&guard.0);
+            clock.advance(Duration::from_millis(500));
+        }
     }
     panic!("the gate never held the builder");
 }
@@ -460,6 +468,7 @@ async fn a_running_gate_stops_again_what_has_run_on_half_a_second_later() {
     clock.advance(Duration::from_millis(499));
     tokio::task::yield_now().await;
     assert!(running(&child), "not due yet: {:?}", states(&child));
+    latch_free(&y);
     clock.advance(Duration::from_millis(1));
     clock.asleep(Duration::from_millis(500)).await;
     assert!(stopped(&child), "the sweep stopped it: {:?}", states(&child));
@@ -542,7 +551,10 @@ async fn a_native_gate_pauses_only_the_builder_and_preserves_a_manual_pause() {
     }).await.unwrap();
     let clock = TestClock::new();
     let y = Yielding::at(&dir, None).on_clock(&clock);
-    let group = crate::native_hold::group(&socket).unwrap().unwrap();
+    // The hold answers within 100 ms or not at all, which a busy host can miss.
+    let mut group = None;
+    wait_for(|| { group = crate::native_hold::group(&socket).ok().flatten(); group.is_some() });
+    let group = group.unwrap();
     std::fs::create_dir_all(&y.0.queue).unwrap();
     let ticket = y.0.queue.join(format!("1-{group}.ticket"));
     std::fs::write(&ticket, "").unwrap();
