@@ -66,6 +66,7 @@ contract! {
     modes_are_the_ones_the_program_set
     bracketed_paste_is_right_or_unknown
     what_scrolls_off_the_screen_is_history
+    with_nothing_scrolled_off_history_is_the_top_row
     a_resize_reaches_the_program
     a_title_is_the_one_the_program_set
 
@@ -150,7 +151,9 @@ impl Bed {
     /// Everything the pane still holds, as text: what scrolled off, then the screen.
     async fn text(&self, pane: &Pane) -> String {
         let runner = self.runner();
-        let seen = runner.history(pane, 1000).await.expect("the history") + &runner.screen(pane).await.expect("the screen");
+        let scrolled = self.row(pane).await.is_some_and(|row| row.stamp.history > 0);
+        let mut seen = if scrolled { runner.history(pane, 1000).await.expect("the history") } else { String::new() };
+        seen += &runner.screen(pane).await.expect("the screen");
         farcooler_core::activity::strip_ansi(&seen)
     }
     async fn shows(&self, pane: &Pane, words: &str) {
@@ -421,7 +424,8 @@ async fn what_is_typed_before_a_program_reads_is_kept_for_it(bed: Bed) {
     let pane = bed.open(Act::reads_late()).await;
     bed.runner().send_text(&pane, "early\r").await.unwrap();
     bed.until("echoed, then said back", async || bed.text(&pane).await.matches("early").count() == 2).await;
-    assert!(bed.text(&pane).await.contains("ready"));
+    let text = bed.text(&pane).await;
+    assert!(text.contains("ready"), "{text:?}");
 }
 
 async fn ctrl_c_interrupts_the_program_in_front(bed: Bed) {
@@ -498,6 +502,15 @@ async fn what_scrolls_off_the_screen_is_history(bed: Bed) {
     let last: Vec<_> = all.lines().rev().take(3).collect();
     let tail = bed.runner().history(&pane, 3).await.unwrap();
     assert_eq!(tail.lines().rev().collect::<Vec<_>>(), last);
+}
+
+/// tmux has no way to say "nothing above the screen". Whoever puts a history above a screen must ask for its size first,
+/// or that row is there twice.
+async fn with_nothing_scrolled_off_history_is_the_top_row(bed: Bed) {
+    let pane = bed.open(Act::idle()).await;
+    bed.shows(&pane, "ready").await;
+    assert_eq!(bed.row(&pane).await.unwrap().stamp.history, 0);
+    assert_eq!(bed.runner().history(&pane, 10).await.unwrap(), "ready\n");
 }
 
 async fn a_resize_reaches_the_program(bed: Bed) {

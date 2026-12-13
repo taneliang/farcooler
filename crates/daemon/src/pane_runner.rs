@@ -94,7 +94,8 @@ pub(crate) trait PaneRunner: Send + Sync {
     async fn send_bytes(&self, pane: &Pane, bytes: &[u8]) -> Result<()>;
     /// The visible screen, a line per row, with its SGR sequences.
     async fn screen(&self, pane: &Pane) -> Result<String>;
-    /// Up to `lines` of what scrolled off the top, the newest, with SGR sequences.
+    /// Up to `lines` of what scrolled off the top, the newest, with SGR sequences. With nothing scrolled off, tmux
+    /// answers with the screen's top row: `panes` says in `stamp.history` whether there is any.
     async fn history(&self, pane: &Pane, lines: u32) -> Result<String>;
     /// The cursor's column and row, from zero.
     async fn cursor(&self, pane: &Pane) -> Result<(u32, u32)>;

@@ -39,10 +39,11 @@ impl Screen {
         snapshot(&self.vt).rows.iter().map(|row| self.line(&row.cells) + "\n").collect()
     }
 
-    /// The newest `lines` rows above the screen.
+    /// The newest `lines` rows above the screen, or its top row when there are none, as tmux answers.
     pub(super) fn history(&mut self, lines: u32) -> String {
         let mut above = Vec::new();
         let held = self.history_size().min(lines);
+        if held == 0 { return self.line(&snapshot(&self.vt).rows[0].cells) + "\n"; }
         while above.len() < held as usize {
             // The view's top row, scrolled back one row more each time.
             self.vt.scroll(1);
