@@ -38,8 +38,11 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding
   ride in the pushed commit; keep them in your report folder.
   There is no partial-revert fallback: reverting only the hunks that still
   apply is a different change, whose green proves nothing.
-- `--shards N` (default 8) splits each side's mutants over N runners. Raise it
+- `--shards N` (default 8) splits each side's mutants into N jobs. Raise it
   for a file with hundreds of mutants: a shard must finish within 340 minutes.
+  At most four mutant shards, two coverage jobs and the replay run at once,
+  and one proof at a time (others queue), so a landing's CI still finds its
+  runners on GitHub; the rest start as shards finish.
 - `--base` defaults to the merge base with `origin/main`, `--head` to `HEAD`.
 
 The command pushes one commit to `proof/<branch>-<hash>`, waits for the run

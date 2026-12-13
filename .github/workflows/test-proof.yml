@@ -48,6 +48,16 @@ on:
 permissions:
   contents: read
 
+# One proof at a time, each at most seven runners wide (four mutant shards,
+# two coverage packages and the replay), so a landing's CI still finds its
+# runners: scripts/ci-macos-capacity.py holds proof plus landing to 20 jobs.
+# ov-1794's run held 19 runners for 25 minutes uncapped. More shards still
+# help: they are shorter, and a queued shard starts when one finishes.
+concurrency:
+  group: test-proof
+  cancel-in-progress: false
+  queue: max
+
 env:
   CARGO_TERM_COLOR: never
   # Symbols only, as in CI: per-mutant rebuilds and instrumented builds are
@@ -96,6 +106,7 @@ jobs:
     timeout-minutes: 340
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.mutants) }}
     steps:
       - uses: actions/checkout@v4
@@ -143,6 +154,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix: ${{ fromJSON(needs.plan.outputs.coverage) }}
     steps:
       - uses: actions/checkout@v4

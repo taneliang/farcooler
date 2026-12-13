@@ -48,6 +48,11 @@ LINUX = {
     "perf.yml": "group: perf-${{ github.ref }}\ncancel-in-progress: false",
 }
 SOAK = "macos-rust-soak.yml"
+# The test-refactor proof (ov-1844): hours of Ubuntu shards on a builder's
+# request. One run at a time, never a Mac, outside background-macos, and
+# narrow enough that a landing beside it still fits in the 20 jobs.
+PROOF = "test-proof.yml"
+PROOF_GROUP = "group: test-proof\ncancel-in-progress: false\nqueue: max"
 SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"
 
 
@@ -97,6 +102,17 @@ def widths(keys, texts):
         if keys.get("runs-on") != "ubuntu-latest":
             raise ValueError("update the Site runner capacity model")
         return 2, 0
+    dynamic = re.fullmatch(
+        r"fail-fast: (?:false|true)\nmax-parallel: ([1-9]\d*)\nmatrix: \$\{\{ fromJSON\(needs\.[\w-]+\.outputs\.[\w-]+\) \}\}",
+        strategy)
+    if dynamic:
+        # A planned matrix is as wide as its plan says; only max-parallel
+        # bounds it, so it is required.
+        runner = keys.get("runs-on", "")
+        if not runner or "${{" in runner:
+            raise ValueError("unmodelled runner: " + runner)
+        limit = int(dynamic[1])
+        return limit, limit if re.search(r"macos|xcode", runner) else 0
     if "include:" in strategy:
         if (keys.get("runs-on") != "ubuntu-latest"
                 or not re.fullmatch(r"matrix:\ninclude:(?:\n- arch: [^\n]+\ntarget: [^\n]+\nmusl_sha256: [^\n]+)+", strategy)):
@@ -182,6 +198,9 @@ def check(texts):
                     problems.append(f"{name}/{job} must run on ubuntu-latest")
                 if name in RETRY_CONTROLLERS and keys.get("concurrency", "").strip() != RETRY_GROUP:
                     problems.append(f"{name}/{job} must share the ci-runner-retry queue")
+            elif name == PROOF:
+                if "group: background-macos" in top.get("concurrency", "").splitlines() + child_groups:
+                    problems.append(f"{name}/{job} must remain outside the background-macos queue")
             elif name in LINUX:
                 if "group: background-macos" in top.get("concurrency", "").splitlines() + child_groups:
                     problems.append(f"{name}/{job} must remain outside the background-macos queue")
@@ -224,6 +243,16 @@ def check(texts):
         canary_mac = peak(canary_jobs, {j: 0 if j in locked else widths(k, texts)[1] for j, k in canary_jobs.items()})
         if canary_linux > CANARY_LINUX_MAX:
             problems.append(f"Canary's Linux builds are {canary_linux} wide; the budget leaves {CANARY_LINUX_MAX} unmodelled")
+    if PROOF not in counts:
+        problems.append(f"{PROOF} was not checked")
+    else:
+        if proto.top_level(texts[PROOF]).get("concurrency", "").strip() != PROOF_GROUP:
+            problems.append(f"{PROOF} must queue one whole proof at a time: {PROOF_GROUP!r}")
+        if counts[PROOF][1] or any(not re.fullmatch(r"ubuntu-[\w.]+", k.get("runs-on", ""))
+                                   for k in proto.workflow_jobs(texts[PROOF]).values()):
+            problems.append(f"{PROOF} must run only on Ubuntu")
+        if counts[PROOF][0] + landing[0] > 20:
+            problems.append(f"{PROOF} is {counts[PROOF][0]} jobs wide; beside a landing's {landing[0]} that exceeds 20")
     background = max((entry[1] for entry in entries), default=0)
     background_mac = max((entry[2] for entry in entries), default=0)
     for name in LINUX:
@@ -271,6 +300,10 @@ def main():
             ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),
             ("soak controller uses a Mac", SOAK, "runs-on: ubuntu-latest", "runs-on: macos-latest"),
             ("soak worker escapes the background queue", "macos-rust-soak-round.yml", "group: background-macos", "group: other"),
+            ("a wider proof than a landing leaves room for", PROOF, "max-parallel: 4", "max-parallel: 12"),
+            ("overlapping proofs", PROOF, "group: test-proof", "group: test-proof-${{ github.ref }}"),
+            ("a proof on a Mac", PROOF, "runs-on: ubuntu-24.04\n    timeout-minutes: 120", "runs-on: macos-latest\n    timeout-minutes: 120"),
+            ("a proof in the background queue", PROOF, "group: test-proof", "group: background-macos"),
         ]
         for label, name, old, new in cases:
             changed = dict(texts)
@@ -299,6 +332,13 @@ def main():
             unordered[name] = texts[name].replace("  queue: max\n", "", 1)
             if not any(f"{name} must declare" in p for p in check(unordered)[0]):
                 problems.append(f"self-test let {name} drop its deploy queue")
+        unbounded = dict(texts)
+        unbounded[PROOF] = texts[PROOF].replace("      max-parallel: 4\n", "")
+        try:
+            check(unbounded)
+            problems.append("self-test: a planned matrix without max-parallel was modelled")
+        except ValueError:
+            pass
         new_workflow = dict(texts, **{"new.yml": "on:\n  push:\njobs:\n  job:\n    runs-on: ubuntu-latest\n"})
         if not check(new_workflow)[0]:
             problems.append("a newly discovered workflow escaped the budget")
@@ -331,6 +371,8 @@ def main():
     print(f"Mac capacity: landing {sum(counts[name][1] for name in LANDING)} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} (limit 5); "
           f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
     print(f"Outside the budget: {sum(counts[n][0] for n in LINUX)} short Ubuntu jobs (ov-1644)")
+    print(f"Test proof: one run at a time, {counts[PROOF][0]} Ubuntu jobs wide; with a landing's "
+          f"{sum(counts[name][0] for name in LANDING)}, within 20 (ov-1844)")
     print("All triggers/path matches conservatively overlap; reusable calls expanded inside their caller budget")
     print("Workflow peaks (total, macOS): " + str(counts))
     return 0
