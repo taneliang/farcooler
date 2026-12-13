@@ -32,8 +32,20 @@ impl Found {
 }
 
 /// Every live hold with its socket in `engine`, or `None` when the process table can't be read.
+///
+/// On macOS a hold is two processes with one command line (ov-1835): the pane's process only relays to the real hold,
+/// its child, which it started so that the kernel holds that child responsible for the agent (`super::relay`). The
+/// relay is not listed. It answers on no socket and is responsible for nothing the agent started, and it exits with
+/// the hold. Listed, it was counted twice, and stopping it killed the hold, as its child, before the hold had stopped
+/// what its agent left outside the group, which only the hold can find once that has left the hold's lineage.
 pub(crate) fn holds(engine: &Path) -> Option<Vec<Found>> {
-    Some(super::rows()?.into_iter().filter_map(|row| read(row.pid)).filter(|hold| hold.socket.parent() == Some(engine)).collect())
+    let found: Vec<_> = super::rows()?.into_iter()
+        .filter_map(|row| Some((row.id, row.parent, read(row.pid)?)))
+        .filter(|(_, _, hold)| hold.socket.parent() == Some(engine)).collect();
+    let relays: HashSet<u64> = found.iter()
+        .filter(|(_, parent, hold)| found.iter().any(|(id, _, other)| id == parent && other.socket == hold.socket))
+        .map(|&(_, parent, _)| parent).collect();
+    Some(found.into_iter().filter(|(id, _, _)| !relays.contains(id)).map(|(_, _, hold)| hold).collect())
 }
 
 fn read(pid: i32) -> Option<Found> {

@@ -93,6 +93,19 @@ fn wait_for_exit(pid: i32) {
 }
 fn ticks(dir: &Path) -> usize { std::fs::read(dir.join("ticks")).map_or(0, |t| t.len()) }
 
+/// ov-1835: the census lists a hold once, as the process that answers on its socket. On macOS the pane's process is a
+/// relay with the hold's own command line; listed too, a hold was counted twice and stopped through its relay.
+#[test]
+fn the_census_lists_a_hold_once_as_the_process_that_answers_on_its_socket() {
+    let held = hold("sleep 600");
+    let found = super::census::holds(held.dir.path()).expect("the process table");
+    assert_eq!(found.len(), 1, "{found:?}");
+    let stream = UnixStream::connect(&held.socket).unwrap();
+    assert_eq!(super::peer(&stream), Some(found[0].pid), "{found:?}");
+    #[cfg(target_os = "macos")]
+    assert_ne!(found[0].pid, held.child.id() as i32, "the relay was listed, not the hold");
+}
+
 #[test]
 fn a_hold_stops_continues_and_ends_its_agents_group() {
     let mut h = hold("/bin/sh -c 'while :; do echo t >> ticks; sleep 0.02; done' & echo $! > job; wait");
