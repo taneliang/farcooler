@@ -26,7 +26,7 @@ import { paneMode, sidebarMode, viewportOf, type Viewport } from '../select/layo
 import type { PaneMode } from '../store/store'
 import { commandRoute, paletteCommands, SCREEN_ORDER, type Tool } from './commands'
 import { trafficPosition, type DesktopBridge } from './desktop'
-import { focusRegion, nextRegion, regionOf, regionsIn } from './focus'
+import { focusRegion, isPlace, nextRegion, pageEntry, regionOf, regionsIn } from './focus'
 import { chord, contextOf, Keymap, type Do } from './keys'
 import type { Navigator } from './navigator'
 import { Pane } from './Pane'
@@ -132,6 +132,12 @@ export function Shell(props: ShellProps): ReactNode {
   const pageHidden = !props.bare && mode === 'takeover' && !paneHidden
 
   const [palette, setPalette] = useState<null | 'all' | 'workspaces'>(null)
+  /// Where the page and the focus were as the palette opened.
+  const openedOn = useRef<{ url: string; from: Element | null }>({ url: '', from: null })
+  const openPalette = useCallback((which: 'all' | 'workspaces'): void => {
+    openedOn.current = { url: nav.read(), from: document.activeElement }
+    setPalette(which)
+  }, [nav])
   const [help, setHelp] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   /// Where focus was before ⌘J took it to the composer.
@@ -140,8 +146,11 @@ export function Shell(props: ShellProps): ReactNode {
   const keymap = useMemo(() => new Keymap(mac), [mac])
 
   const go = useCallback((target: Screen): void => {
-    nav.screen(parseRoute(new URL(nav.read()), 'board'), target)
+    const was = nav.read()
+    nav.screen(parseRoute(new URL(was), 'board'), target)
     actions.setSidebarOver(false)
+    // Already there: nothing is drawn anew, so the list is given the focus here.
+    if (nav.read() === was && root.current) pageEntry(root.current)?.focus({ preventScroll: true })
   }, [nav, actions])
   const paneAt = useMemo((): PaneAt => ({
     route: { ...route, screen },
@@ -178,8 +187,10 @@ export function Shell(props: ShellProps): ReactNode {
     const host = root.current
     if (!host) return
     const inPane = regionOf(document.activeElement) === 'pane'
-    if (inPane && before.current?.isConnected) {
-      before.current.focus()
+    // Nothing, or the page as a whole, is no place to go back to: the page's list is.
+    const came = before.current
+    if (inPane && came && isPlace(came)) {
+      came.focus()
       before.current = null
       return
     }
@@ -202,8 +213,8 @@ export function Shell(props: ShellProps): ReactNode {
   const run = (action: Do): void => {
     if (props.bare) return
     switch (action.do) {
-      case 'palette': setPalette('all'); break
-      case 'workspace': setPalette('workspaces'); break
+      case 'palette': openPalette('all'); break
+      case 'workspace': openPalette('workspaces'); break
       case 'help': setHelp(true); break
       case 'settings': props.onSettings(); break
       case 'composer': composer(); break
@@ -259,7 +270,11 @@ export function Shell(props: ShellProps): ReactNode {
     if (!sidebarOver || !root.current) return
     const was = document.activeElement
     focusRegion(root.current, 'sidebar')
-    return () => { if (was instanceof HTMLElement && was.isConnected) was.focus() }
+    return () => {
+      // Unless the screen it went to has taken it.
+      if (document.activeElement && document.activeElement !== document.body) return
+      if (was instanceof HTMLElement && was.isConnected) was.focus()
+    }
   }, [sidebarOver])
 
   // The macOS traffic lights move with the sidebar's width (desktop.ts).
@@ -284,9 +299,17 @@ export function Shell(props: ShellProps): ReactNode {
     })
     return palette === 'workspaces' ? all.filter(command => command.id.startsWith('w:')) : all
   }, [words, mac, phone, store, props.workspaces, props.workspace, props.tools, mode, nav, route.ticket, side, sidebarOver, palette])
+  /// As the palette closes, the focus goes back to what had it, unless a command moved the page or nothing
+  /// had it: then the page's list takes it.
+  const focusAfter = useCallback((): HTMLElement | null => {
+    const { url, from } = openedOn.current
+    return root.current && (nav.read() !== url || !isPlace(from)) ? pageEntry(root.current) : null
+  }, [nav])
   const runCommand = (id: string): void => {
     setPalette(null)
     const what = commandRoute(id)
+    // The screen already showing was asked for all the same.
+    if (what.run === 'go') openedOn.current.from = null
     if (what.run === 'go') go(what.screen)
     else if (what.run === 'workspace') props.onWorkspace(what.id)
     else if (what.run === 'tool') props.onTool?.(what.id)
@@ -302,7 +325,7 @@ export function Shell(props: ShellProps): ReactNode {
       words={words} mode={over ? 'full' : side} route={route} screen={lit} terminal={terminal} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
       here={props.workspace}
       runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'} lost={props.lost ?? 0}
-      onGo={go} onSearch={() => setPalette('all')} onSwitch={() => setPalette('workspaces')} onSettings={props.onSettings}
+      onGo={go} onSearch={() => openPalette('all')} onSwitch={() => openPalette('workspaces')} onSettings={props.onSettings}
       onRunner={props.onRunner ?? props.onSettings} onLost={props.onLost}
       onToggle={toggleSidebar} onOpenAgent={openAgent}
     />
@@ -313,10 +336,10 @@ export function Shell(props: ShellProps): ReactNode {
       <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
       {phone && !props.bare && (
         <header className="g-phonetop">
-          <button type="button" className="g-switch" data-ui="switch" onClick={() => setPalette('workspaces')}>
+          <button type="button" className="g-switch" data-ui="switch" onClick={() => openPalette('workspaces')}>
             <span className="g-switch-name">{props.workspaces.find(w => w.id === props.workspace)?.label}</span>
           </button>
-          <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => setPalette('all')}>
+          <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => openPalette('all')}>
             <svg className="ui-icon" width="20" height="20" aria-hidden focusable="false"><use href="#i-search" /></svg>
           </button>
         </header>
@@ -342,7 +365,7 @@ export function Shell(props: ShellProps): ReactNode {
         )}
       </div>
       {phone && !props.bare && <TabBar words={words} screen={screen} href={hrefOf} onGo={go} />}
-      <CommandPalette open={palette !== null} onClose={() => setPalette(null)} commands={commands} onRun={runCommand} />
+      <CommandPalette open={palette !== null} onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
       <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
         <KeyMap words={words} mac={mac} />
       </Dialog>

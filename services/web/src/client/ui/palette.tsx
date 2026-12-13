@@ -73,13 +73,15 @@ function PaletteBody({ commands, loading, onRun }: { commands: PaletteCommand[];
   </>
 }
 
-export function CommandPalette({ open, onClose, commands, onRun, loading = false }: {
+export function CommandPalette({ open, onClose, commands, onRun, loading = false, focusAfter }: {
   open: boolean; onClose: () => void; commands: PaletteCommand[]; onRun: (id: string) => void; loading?: boolean
+  /// Where the focus goes as it closes; null is back to the opener.
+  focusAfter?: () => HTMLElement | null
 }) {
   return <BaseDialog.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
     <BaseDialog.Portal>
       <BaseDialog.Backdrop className="ui-scrim" />
-      <BaseDialog.Popup className="ui-palette" aria-label="Command palette">
+      <BaseDialog.Popup className="ui-palette" aria-label="Command palette" finalFocus={focusAfter && (() => focusAfter() ?? true)}>
         <PaletteBody commands={commands} loading={loading} onRun={onRun} />
       </BaseDialog.Popup>
     </BaseDialog.Portal>

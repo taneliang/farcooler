@@ -41,3 +41,16 @@ export function focusRegion(root: ParentNode, name: Region): boolean {
   target.focus({ preventScroll: true })
   return document.activeElement === target
 }
+
+/// The page's own list, when it has one on screen: where the focus goes when
+/// someone asked for the page itself.
+export function pageEntry(root: ParentNode): HTMLElement | null {
+  const entry = root.querySelector<HTMLElement>('[data-region="page"] [data-entry]')
+  return entry && entry.getClientRects().length ? entry : null
+}
+
+/// Whether `node` is a control the focus can go back to: still on the page,
+/// and neither the page's body nor a whole region.
+export function isPlace(node: Element | null): boolean {
+  return !!node && node.isConnected && node !== node.ownerDocument.body && !node.hasAttribute('data-region')
+}

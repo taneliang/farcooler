@@ -965,7 +965,6 @@ async function everyRunner(page) {
   if (offered.length) failures.push(`build-box's blocked item offers ${JSON.stringify(offered)}, which this page can't open`)
   const link = new URL(await ref.evaluate(a => a.href)).searchParams
   if (link.get('runner') !== 'r2' || link.get('view') !== 'board' || !/^[0-9a-f-]{36}$/.test(link.get('ticket') ?? '')) failures.push(`build-box's ticket links to ${link}`)
-  await page.locator('.g-needs [role="listbox"]').focus()
   const here = page.url()
   await page.keyboard.press('1')
   await page.waitForTimeout(300)
@@ -977,6 +976,7 @@ async function everyRunner(page) {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.getElementById('detail').open)
   await page.locator('.g-needs').waitFor({ timeout: 30_000 })
+  await listTakesKeys(page, 'the closed ticket')
   console.log("csp-check: build-box's blocked item offered no Open here, and Enter opened its ticket read from build-box")
 
   // An answer reaches the runner the row is on, and only that one.
@@ -1293,6 +1293,19 @@ async function workstationWalk(page) {
   console.log('csp-check: split, pane focus, palette and remapping, history and draft restoration passed')
 }
 
+/// Needs you has the keyboard as it shows, with no click or Tab: J moves the open item and K moves it back.
+async function listTakesKeys(page, how) {
+  await page.locator('.g-need[data-open]').waitFor({ timeout: 30_000 })
+  const open = () => page.locator('.g-need[data-open]').getAttribute('data-need')
+  const first = await open()
+  // The open item may be the last one, where only K moves.
+  await page.keyboard.press('j')
+  if ((await open()) === first) await page.keyboard.press('k')
+  if ((await open()) === first) {
+    failures.push(`after ${how}, J and K did nothing on Needs you; the focus is on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`)
+  }
+}
+
 /// A card's detail (ov-871), after `workspaceWalk`, on Billing. Needs you
 /// is Glacier's (ov-1755): Enter on an item opens its ticket on the Board, and
 /// its answers are the row's own; the card's sheet opens from the plan.
@@ -1300,6 +1313,19 @@ async function detailWalk(page) {
   // From a Needs You item: Enter opens its ticket.
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
+  // Loaded on it, as a person comes back to the page.
+  await page.reload()
+  await statusSays(page, 'Connect to studio')
+  await page.click('#status-action')
+  await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 120_000 })
+  await listTakesKeys(page, 'a reload')
+  await showPlan(page)
+  await page.keyboard.press('g')
+  await page.keyboard.press('i')
+  await listTakesKeys(page, 'G then I')
+  await showPlan(page)
+  await page.locator('.g-sidebar').getByRole('link', { name: /Needs you/ }).click()
+  await listTakesKeys(page, 'the sidebar')
   const decision = page.locator('.g-needs .g-need', { hasText: 'Which invoice format first?' })
   await decision.locator('.g-need-line').click()
   await decision.locator('.g-need-ref', { hasText: 'bil-7' }).waitFor({ timeout: 30_000 })
@@ -1311,7 +1337,6 @@ async function detailWalk(page) {
     await showNeeds(page)
     const space = await pickedSpace(page)
     await decision.locator('.g-need-line').click()
-    await page.locator('.g-needs [role="listbox"]').focus()
     await page.keyboard.press('Enter')
     const ticket = page.locator('#board .board-ticket')
     await ticket.waitFor({ timeout: 30_000 }).catch(() => {})
@@ -1378,7 +1403,6 @@ async function detailWalk(page) {
   await showNeeds(page)
   await blocked.locator('.g-need-line').click()
   await blocked.getByRole('button', { name: 'Open' }).waitFor({ timeout: 30_000 })
-  await page.locator('.g-needs [role="listbox"]').focus()
   await page.keyboard.press('1')
   await page.waitForFunction(() => document.querySelector('.g-sidebar .g-agent[aria-current="page"]')?.textContent.trim() === 'billing shell', null, { timeout: 30_000 })
     .catch(() => failures.push(`Open from Main went to ${page.url()}, not Billing's shell`))

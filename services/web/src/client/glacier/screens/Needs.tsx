@@ -9,6 +9,11 @@
 ///   arrives moves it: only the person does, or their answer. When it leaves
 ///   the list without one (another device answered it), nothing is open, so no
 ///   key answers an item nobody has read; J, K, Enter or a click opens one.
+/// - The list takes the keyboard when it first shows and when it comes back
+///   after being empty, but not from a field, a dialog or the palette.
+/// - The second press of a double-click does nothing when the first one
+///   changed which item is open: what is under the pointer now is another
+///   item's, which nobody has read.
 /// - It reads the `needs` topic, which the runner's `needs_you_changed` moves:
 ///   only open items, and only the rows that changed reach the store.
 /// - An answer drops the item at once (an optimistic layer), opens the next,
@@ -20,9 +25,10 @@
 /// It reads the store through selectors and draws through VirtualList; it
 /// holds no timer and no connection.
 
-import { memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { Button, EmptyState, Skeleton, StatusGlyph } from '../../ui'
+import { claimFocus, giveFocus } from '../components/list/claim'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity, NeedAnswer } from '../protocol/messages'
 import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '../select/needs'
@@ -34,6 +40,11 @@ import type { Refusal } from '../store/store'
 /// head are measured.
 export const NEED_ROW_HEIGHT = 36
 const LIST = 'needs'
+
+/// Presses this close together, in ms and px, are one double-click, for a
+/// browser or a finger that counts the second as a new click.
+const DOUBLE_MS = 500
+const DOUBLE_PX = 24
 
 export interface NeedsProps {
   words: NeedsWords
@@ -89,6 +100,13 @@ export function Needs(props: NeedsProps): ReactNode {
   const list = useRef<HTMLDivElement | null>(null)
   const goneNote = useRef<HTMLParagraphElement | null>(null)
 
+  // When the open item last changed, on the events' own clock.
+  const openedAt = useRef(0)
+  useLayoutEffect(() => { openedAt.current = performance.now() }, [open])
+
+  const shown = lines.length > 0
+  useLayoutEffect(() => { if (shown && list.current) claimFocus(list.current) }, [shown])
+
   useLayoutEffect(() => {
     if (open !== null) {
       held.current = { id: open, at: lines.findIndex(line => lineNeed(line) === open) }
@@ -101,7 +119,8 @@ export function Needs(props: NeedsProps): ReactNode {
   useLayoutEffect(() => {
     if (!gone || !list.current || list.current.ownerDocument.activeElement !== list.current.ownerDocument.body) return
     const wrote = store.read().ui.replies[held.current!.id] !== undefined
-    ;(wrote ? goneNote.current : list.current)?.focus()
+    if (wrote) goneNote.current?.focus()
+    else giveFocus(list.current)
   }, [gone, store])
 
   const show = useCallback((id: string): void => {
@@ -124,7 +143,7 @@ export function Needs(props: NeedsProps): ReactNode {
     else held.current = null
     setReplying(null)
     setRefused(null)
-    list.current?.focus()
+    if (list.current) giveFocus(list.current)
     // Refused, it is back in the list. The item opened since stays open, since
     // the next key is meant for that one: the note leads back.
     void actions.answer(need.id, press).then(ok => { if (!ok) setRefused(need.id) })
@@ -151,6 +170,25 @@ export function Needs(props: NeedsProps): ReactNode {
     }
   }
 
+  // The run of presses in one place that the last press belongs to, and whether that press is dropped.
+  const run = useRef({ start: 0, at: 0, x: 0, y: 0, drop: false })
+  const onMouseDown = (event: MouseEvent): void => {
+    const last = run.current
+    const again = event.detail > 1
+      || (event.timeStamp - last.at < DOUBLE_MS && Math.hypot(event.clientX - last.x, event.clientY - last.y) < DOUBLE_PX)
+    const start = again ? last.start : event.timeStamp
+    const drop = again && openedAt.current >= start
+    run.current = { start, at: event.timeStamp, x: event.clientX, y: event.clientY, drop }
+    // The focus stays on the list, not on a button of the item that just opened.
+    if (drop) event.preventDefault()
+  }
+  const onClick = (event: MouseEvent): void => {
+    // A click with no press (a key, a screen reader) has no detail and is never dropped.
+    if (!event.detail || !run.current.drop) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
   const keyOf = useCallback((i: number) => lineNeed(lines[i]), [lines])
   const row = useCallback((i: number) => {
     const line = lines[i]
@@ -158,7 +196,7 @@ export function Needs(props: NeedsProps): ReactNode {
     return (
       <NeedRow id={id} head={line.startsWith('^')} open={id === open} words={words} clock={props.clock} canOpen={props.canOpen}
         replying={replying === id} onAnswer={answer} onReply={() => reply(id)}
-        onCancelReply={() => { setReplying(null); actions.reply(id, null); list.current?.focus() }}
+        onCancelReply={() => { setReplying(null); actions.reply(id, null); if (list.current) giveFocus(list.current) }}
         onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => show(id)} />
     )
   }, [lines, open, words, props.clock, props.canOpen, replying, answer, reply, show, props.onTicket, props.ticketHref, actions])
@@ -176,7 +214,7 @@ export function Needs(props: NeedsProps): ReactNode {
               show(back.id)
               // Its words are waiting in the field: go on writing.
               if (store.read().ui.replies[back.id] !== undefined) setReplying(back.id)
-              else list.current?.focus()
+              else if (list.current) giveFocus(list.current)
             }}>{back.title}</Button>
           )}
         </div>
@@ -188,7 +226,7 @@ export function Needs(props: NeedsProps): ReactNode {
           {note.action && note.run && <Button variant="ghost" onClick={note.run}>{note.action}</Button>}
         </p>
       ))}
-      <div className="g-body" aria-busy={opening} onKeyDown={onKeyDown} title={words.keys}>
+      <div className="g-body" aria-busy={opening} onKeyDown={onKeyDown} onMouseDownCapture={onMouseDown} onClickCapture={onClick} title={words.keys}>
         {opening && !lines.length ? <Skeleton rows={4} label={words.opening} />
           : !lines.length ? <div className="g-needs-empty"><EmptyState title={words.empty} /></div>
           : (

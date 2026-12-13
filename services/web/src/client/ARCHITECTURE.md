@@ -62,7 +62,8 @@ Every new screen is a React function component.
 | Writes the runner refused | `store.ui.refused`, for the one toast | A rollback has to say why |
 | A composer's words, what of them was pasted, and whether a send is on its way or was refused | `store.ui.drafts`, by workspace | Folding the pane or closing its sheet unmounts the composer; the words stay, and one workspace's never show in another |
 | The reply being written to a Needs you item | `store.ui.replies`, by the item's id | It outlasts the row: an item that leaves the list, a refusal or another screen loses none of it. It goes when the runner takes the answer, or on Cancel |
-| Which Needs you item is open | `store.ui.active.needs`, set as the item first shows | Held by its id, so an arrival ranked above it moves nothing. If it leaves without an answer from this page, no item is open until the person opens one, so no key answers an item nobody has read |
+| Which Needs you item is open | `store.ui.active.needs`, set as the item first shows | Held by its id, so an arrival ranked above it moves nothing. If it leaves without an answer from this page, no item is open until the person opens one, so no key answers an item nobody has read. The second press of a double-click is dropped for the same reason |
+| Who has the keyboard on a list screen | The browser's focus. `claimFocus` (components/list/claim.ts) gives it to the list as the list first shows or comes back after being empty, except from a field, a dialog or the palette. Today only Needs you calls it | Its keys work with no click or Tab |
 | A menu that is open, a hover | Component state (`useState`) | Nothing else reads it |
 
 Nothing is kept in a module-level variable. The lint fails on a top-level `let` or `var` in `glacier/`. It also fails on a top-level `const` that holds a new object, array, `Map`, `Set` or instance, unless the value is `Object.freeze`d.

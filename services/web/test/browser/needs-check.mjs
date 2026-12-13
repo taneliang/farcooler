@@ -17,6 +17,11 @@
 //   nor a reply being written, and when it leaves without an answer from here
 //   nothing is open, so no key answers an item nobody has read;
 // - a draft's Approve is the primary and sends its approve answer;
+// - the list has the keyboard whenever it shows, with no click or Tab: on load,
+//   by G I, the sidebar or the palette, and when an item arrives after the last
+//   one was answered; but not while someone writes or the palette is open;
+// - the second press of a double-click does nothing to the item the first one
+//   opened;
 // - at 1280 and 390 px, light and dark: no sideways scroll, no console
 //   error, no CSP violation.
 //
@@ -56,7 +61,7 @@ const failures = []
 
 const PHONE = { width: 390, height: 844 }
 
-async function open({ width, height = 800, colorScheme = 'light' }) {
+async function open({ width, height = 800, colorScheme = 'light', view = 'needs' }) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
   await context.route(origin + '/**', route => {
     const path = new URL(route.request().url()).pathname
@@ -72,9 +77,9 @@ async function open({ width, height = 800, colorScheme = 'light' }) {
     document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
     Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' })
   })
-  await page.goto(`${origin}/?workspace=w&view=needs`)
+  await page.goto(`${origin}/?workspace=w&view=${view}`)
   await page.waitForFunction(() => window.__frame?.ready)
-  await page.waitForSelector('.g-need[data-open]')
+  await page.waitForSelector(view === 'needs' ? '.g-need[data-open]' : '.g-page .v-list')
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   return { context, page, problems }
 }
@@ -394,6 +399,158 @@ await test('J, K and the arrows are the reply\'s own keys while it is written', 
   await page.keyboard.press('ArrowDown')
   assert.equal(await draft(page).inputValue(), 'j-k')
   assert.equal(await openId(page), 'decision:ov-1747')
+})
+
+// None of these may call focusList: the keys work because the list took the focus itself.
+const ALL = ['decision:ov-1747', 'ask:1742', 'review:ov-1741', 'decision:ov-1760', 'login']
+/// J moves on, K back, and 1 answers the first item.
+const keysWork = async page => {
+  await page.waitForSelector('.g-need[data-open]')
+  assert.equal(await openId(page), ALL[0])
+  await page.keyboard.press('j')
+  assert.equal(await openId(page), ALL[1], 'J did nothing')
+  await page.keyboard.press('k')
+  await page.keyboard.press('1')
+  assert.deepEqual((await writes(page)).map(w => w.need), [ALL[0]], '1 did nothing')
+}
+const board = { width: 1280, view: 'board' }
+const sidebarLink = page => page.locator('.g-sidebar').last().getByRole('link', { name: /Needs you/ })
+
+await test('loaded on Needs you, the keys work at once', keysWork)
+
+await test('the list draws its focus ring when tabbed into, not when the screen gave it the focus', async page => {
+  const ring = () => page.evaluate(() => getComputedStyle(document.querySelector('.g-needs .v-list')).outlineStyle)
+  assert.equal(await focused(page), 'listbox')
+  assert.equal(await ring(), 'none')
+  await page.keyboard.press('Shift+Tab')
+  assert.notEqual(await focused(page), 'listbox')
+  await page.keyboard.press('Tab')
+  assert.equal(await focused(page), 'listbox')
+  assert.equal(await ring(), 'solid')
+})
+
+await test('reloaded on Needs you, the keys work at once', async page => {
+  await page.reload()
+  await keysWork(page)
+})
+
+await test('G then I from the Board: the keys work at once', async page => {
+  await page.keyboard.press('g')
+  await page.keyboard.press('i')
+  await keysWork(page)
+}, board)
+
+await test('Needs you in the sidebar: the keys work at once, and again when it is pressed while showing', async page => {
+  await sidebarLink(page).click()
+  await keysWork(page)
+  await sidebarLink(page).click()
+  await page.keyboard.press('j')
+  assert.equal(await openId(page), ALL[2])
+}, board)
+
+await test('Needs you in the sidebar opened over the page: the keys work at once', async page => {
+  await page.keyboard.press('Meta+\\')
+  await page.locator('.g-sidebar-over').waitFor()
+  // By the keyboard, from Board's item: that item's tooltip covers this one from the pointer.
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await page.locator('.g-sidebar-over').waitFor({ state: 'detached' })
+  await keysWork(page)
+}, { ...board, width: 1150 })
+
+await test('Needs you from the palette: the keys work at once, and again when it is already showing', async page => {
+  const go = async () => {
+    await page.locator('.g-sidebar').getByRole('button', { name: /Search/ }).click()
+    await page.getByRole('combobox', { name: 'Search commands' }).fill('Needs you')
+    await page.keyboard.press('Enter')
+    await page.locator('.ui-palette').waitFor({ state: 'detached' })
+  }
+  await go()
+  await keysWork(page)
+  await go()
+  await page.keyboard.press('j')
+  assert.equal(await openId(page), ALL[2])
+}, board)
+
+await test('the last item answered, then one arrives: the keys work on it', async page => {
+  for (const id of ALL.slice(1)) await drop(page, id)
+  await page.keyboard.press('1')
+  await page.locator('.g-needs-empty').waitFor()
+  await page.evaluate(answers => {
+    window.__frame.addNeed('ask:new', 0, { answers })
+    window.__frame.addNeed('ask:later', 1, { answers })
+  }, allow)
+  await page.locator('.g-need[data-need="ask:new"][data-open]').waitFor()
+  await page.keyboard.press('j')
+  assert.equal(await openId(page), 'ask:later')
+  await page.keyboard.press('k')
+  await page.keyboard.press('1')
+  assert.deepEqual((await writes(page)).map(w => w.need), [ALL[0], 'ask:new'])
+})
+
+await test('an item that arrives takes the focus from neither the composer nor the palette', async page => {
+  for (const id of ALL) await drop(page, id)
+  await page.keyboard.press('Meta+j')
+  await page.keyboard.type('Morn')
+  await arrive(page)
+  await page.keyboard.type('ing 1')
+  assert.equal(await page.locator('[data-composer]').inputValue(), 'Morning 1')
+  assert.deepEqual(await writes(page), [])
+  // ⌘J goes back, to the list that has come since.
+  await page.keyboard.press('Meta+j')
+  assert.equal(await focused(page), 'listbox')
+  await drop(page, 'ask:new')
+  await page.keyboard.press('Meta+k')
+  const search = page.getByRole('combobox', { name: 'Search commands' })
+  await search.waitFor()
+  await page.waitForFunction(() => document.activeElement?.closest('.ui-palette'))
+  await page.keyboard.type('pl')
+  await arrive(page)
+  await page.keyboard.type('an')
+  assert.equal(await search.inputValue(), 'plan')
+  await page.keyboard.press('Escape')
+  await page.locator('.ui-palette').waitFor({ state: 'detached' })
+  await page.keyboard.press('1')
+  assert.deepEqual((await writes(page)).map(w => w.need), ['ask:new'], 'the palette closed and the keys were dead')
+})
+
+/// Two presses in one place: as the browser counts a double-click, and as two clicks of their own.
+const twice = {
+  'a double-click': (page, x, y) => page.mouse.dblclick(x, y),
+  'two quick clicks': async (page, x, y) => { await page.mouse.click(x, y); await page.mouse.click(x, y) },
+}
+const middle = async locator => {
+  const b = await locator.boundingBox()
+  return [b.x + b.width / 2, b.y + b.height / 2]
+}
+for (const [how, press] of Object.entries(twice)) {
+  await test(`${how} on an answer answers one item: the next waits to be read`, async page => {
+    // The same buttons in the same place on the next item.
+    const answers = [{ id: 'a', title: 'Run 50 times', primary: true, press: { how: 'decide', task: 't9', body: 'next' } }]
+    await page.evaluate(answers => window.__frame.addNeed('next', 0.5, { answers }), answers)
+    // The same words above them too, so the second press lands on the next item's answer.
+    await page.evaluate(() => window.__frame.runner.push({ kind: 'needs' }, { need: { put: [
+      { ...window.__frame.store.read().server.need.byId.get('decision:ov-1747'), v: 2, body: 'next', ticketTitle: '' },
+    ] } }))
+    await page.waitForFunction(() => document.querySelector('.g-need[data-open] .g-need-text')?.textContent === 'next')
+    const at = await middle(page.locator('.g-need[data-open] .g-need-answers .ui-button').first())
+    await press(page, ...at)
+    await page.waitForFunction(() => document.querySelector('.g-need[data-need="next"][data-open]'))
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.ui-button')?.textContent, at), 'Run 50 times', 'the next answer is under the pointer')
+    assert.deepEqual((await writes(page)).map(w => w.need), [ALL[0]])
+    assert.equal(await focused(page), 'listbox')
+    // Read, and pressed again: it answers.
+    await page.waitForTimeout(600)
+    await page.mouse.click(...at)
+    assert.deepEqual((await writes(page)).map(w => w.need), [ALL[0], 'next'])
+  })
+}
+
+await test('a double-click on a closed row opens it, and presses nothing in it', async page => {
+  const [x, y] = await middle(page.locator(`.g-need[data-need="${ALL[1]}"] .g-need-line`))
+  await page.mouse.dblclick(x, y)
+  assert.equal(await openId(page), ALL[1])
+  assert.deepEqual(await writes(page), [])
 })
 
 await test('a phone: 48 px rows without the id, 40 px answers', async page => {

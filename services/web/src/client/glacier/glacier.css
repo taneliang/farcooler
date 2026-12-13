@@ -14,6 +14,8 @@
   overflow-anchor: none;
 }
 .v-list:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+/* The screen gave it the focus, not Tab or F6 (claim.ts). */
+.v-list[data-given]:focus-visible { outline: none; }
 .v-space { position: relative; width: 100%; }
 .v-row { position: absolute; top: 0; left: 0; right: 0; contain: layout style; }
 
