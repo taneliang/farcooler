@@ -1,0 +1,59 @@
+# The test-refactor proof, on GitHub
+
+A ticket that rewrites, moves or deletes tests owes the proof in section 6 of
+[`research/test-architecture.md`](research/test-architecture.md): replay past
+fixes, diff coverage file by file, and compare the mutation kill rate before
+and after. **Don't run cargo mutants or cargo llvm-cov on carson.** On Dec 13
+those runs held build slots for 3 and 4 hours (ov-1801, ov-1794), queued up to
+43 minutes for scripts/heavy's lock per batch, and wrote 13 GB of coverage
+output. Run them in `.github/workflows/test-proof.yml` (ov-1844) instead.
+
+## Running it
+
+From your worktree, with the work committed:
+
+```sh
+scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args '--lib yielding::'
+```
+
+- `-f` names a source file whose tests the ticket rewrites. Repeat it for
+  more. Name the code under test, not the test file: cargo mutants skips test
+  code.
+- `--test-args` is passed to `cargo test` (and `cargo llvm-cov`) on both
+  sides, after `--package`. Leave it empty to run the package's whole suite.
+  A filter is fine when no test outside it changed; say so in the report.
+- `--replay SHA` reverts that fix's non-test files on the head and runs the
+  tests, which must go red. `--replay 'SHA --lib gate_tests::'` gives a fix its
+  own arguments. A fix that no longer reverts cleanly is reported as such: take
+  its behaviour out by hand, as ov-1794 did.
+- `--shards N` (default 8) splits each side's mutants over N runners. Raise it
+  for a file with hundreds of mutants: a shard must finish within 340 minutes.
+- `--base` defaults to the merge base with `origin/main`, `--head` to `HEAD`.
+
+The command pushes one commit to `proof/<branch>-<hash>`, waits for the run
+(polling once a minute; nothing builds here), prints the table, saves
+`table.md` and `table.json`, and deletes the branch. It exits 0 when the proof
+holds, 3 when it doesn't, and 1 when the run produced no table. `--no-wait`
+prints the run's link and leaves the branch for you to delete. The pushed
+commit carries this checkout's workflow, so it works for a branch cut before
+the workflow landed: run the script from a checkout of main.
+
+By hand: run the **Test proof** workflow from the Actions tab with a pushed
+branch, the files and the test arguments.
+
+## What the table says
+
+- **Mutants.** Killed / viable per file on each side: caught plus timed out, of
+  caught, missed and timed out. Both sides run cargo-mutants 27.1.0 `--in-place`
+  on the same files with the same arguments, and every shard's baseline must
+  pass. A mutant missed on the head whose description base caught is listed by
+  name: it blocks the ticket even if the rate held.
+- **Coverage.** Covered lines per file on each side, for every package that
+  holds a named file, and the lines lost: a covered line of base that is
+  unchanged on the head (matched by diff) and not covered there. Files with no
+  change are counted, not listed.
+- **Fix replay.** Each fix: reverted, then red, green, or why it couldn't run.
+- **Verdict.** Holds only if every part ran. A shard or package with no result
+  makes the table say INCOMPLETE.
+
+Paste the table into the ticket's report.
