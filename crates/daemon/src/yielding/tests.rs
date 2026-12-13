@@ -393,10 +393,13 @@ async fn a_builder_paused_by_gate_and_hand_resumes_only_after_both_are_lifted_in
 /// Until the running gate holds the builder. A stop can miss on its first look (another test's fork holding the latch,
 /// a slow process read), and the next sweep makes it. Time passes only while nothing holds it, so none is counted.
 async fn took_hold(clock: &TestClock, guard: &BuilderGuard) {
-    while !guard.held().1 {
+    // A hang guard: 100 sweeps.
+    for _ in 0..100 {
+        if guard.held().1 { return; }
         clock.asleep(Duration::from_millis(500)).await;
         if !guard.held().1 { clock.advance(Duration::from_millis(500)); }
     }
+    panic!("the gate never held the builder");
 }
 
 /// A gate's hold is counted per builder, so its step's limit and quiet periods can leave it out (ov-1301); time it
