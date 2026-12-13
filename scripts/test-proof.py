@@ -318,7 +318,7 @@ def collect(artifacts, request):
                 cur["covered"] |= set(lines["covered"])
                 cur["lines"] |= set(lines["lines"])
     replay = None
-    if request["replay"]:
+    if request["replay"] or request.get("replay_patches"):
         f = Path(artifacts, "replay", "replay.json")
         if f.exists():
             replay = json.loads(f.read_text())
@@ -784,6 +784,22 @@ def self_test():
                 md, held = self.table(req, tmp, {"base": "a\n", "head": "a\n"})
                 self.assertFalse(held)
                 self.assertIn("mutants head shard 2/2: the baseline tests failed", md)
+
+        def test_a_patch_only_replay_shows_in_the_table(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=[(1, "replace f with 0"), (2, "replace g with 1"),
+                                                     (5, "replace h with ()")])
+                req["replay_patches"] = [{"name": "rm.patch", "file": ".test-proof/replay/1.patch", "test_args": []}]
+                src = {"base": "a\nb\nc\nd\n", "head": "a\nb\nc\nd\n"}
+                md, held = self.table(req, tmp, src)
+                self.assertFalse(held)
+                self.assertIn("fix replay: no result", md)
+                Path(tmp, "replay").mkdir()
+                Path(tmp, "replay", "replay.json").write_text(json.dumps([{
+                    "commit": "rm.patch", "kind": "patch", "reverted": ["crates/a/src/x.rs"], "result": "red"}]))
+                md, held = self.table(req, tmp, src)
+                self.assertTrue(held, md)
+                self.assertIn("| `rm.patch` | removal patch | 1 | red |", md)
 
         def test_plan_fans_out_sides_shards_and_packages(self):
             with tempfile.TemporaryDirectory() as tmp:
