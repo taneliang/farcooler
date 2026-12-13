@@ -107,6 +107,8 @@ Perf records whole milliseconds for the sweep.
 
 **The Board's first row may fail Perf on main, and this branch isn't the cause.** ov-1784's Board takes about 8 ms more CPU to show its first row than the old one (26 against 18 on Carson). Merged with this branch it reads 24.2 ms, just under the limit of 24.9, so a slower CI runner could fail it. The extra is spread over the tab strip, a status glyph and a live age on each row, with no single cost to remove. It needs its own ticket: make that Board cheaper, or decide its baseline.
 
+Since then main has read 31.9 ms twice (49049624009 and 49052225099), and Carson read 28 and 27.7 ms on this branch after its rebase, over the limit, with the load at 4 to 7. So Perf on main can stay red after this lands, on that one line. The same two runs read main's thread at 15.8 and 16.7 ms for the first row, and 26 and 29 for paging: those two are what this branch fixes.
+
 ## Checks
 
 Run at 07ad8a7b4, which has main merged in, with this session's `FARCOOLER_*` variables cleared, over a canary bundle built from it. All pass:
@@ -117,3 +119,17 @@ Run at 07ad8a7b4, which has main merged in, with this session's `FARCOOLER_*` va
 - `npm test` (620 and 53), both tsc configs, the Glacier, token, copy, shared-core and plan-layer lints, file size budget
 
 Two `budget --counts` runs timed out on Carson, and so did one of bf31a96d8's beside them, while this session's processes were being paused (a 70-second limit took 548 seconds of wall clock). The check has passed every other time, in about 21 s.
+
+## Rebased on 01d5365c2
+
+Landing replays commits and drops a merge, so the branch is now a straight line on 01d5365c2 and the merge 07ad8a7b4 is gone. The code is the same, byte for byte, as at 07ad8a7b4, so the numbers and checks above stand. They name commits by their ids from before the rebase:
+
+| Before | Now |
+|---|---|
+| 577d6171d | 61f9af53c |
+| 59cce4754 | a5ab00b32 |
+| 784095b93, and the merge 07ad8a7b4 | 504b17735 |
+
+Run again on the rebased branch, all passing: both tsc configs and the list, pane and store tests at every commit, then `npm test` (620 and 53), glacier-lint, budget `--counts`, pane, frame and Glacier's Board at the tip. The checks that need a canary bundle weren't run again.
+
+Timings on Carson against the unchanged baselines: the thread's first row 8.3 ms (limit 10.8), paging 10 (limit 19.5), and the longest sweep task 5, at its limit of 5. 24 of 25 pass; the Board's first row is the other.
