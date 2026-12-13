@@ -1,3 +1,4 @@
+import { Server } from 'node:http'
 import { fileURLToPath } from 'node:url'
 
 import { defineWorkersConfig, readD1Migrations } from '@cloudflare/vitest-pool-workers/config'
@@ -25,6 +26,19 @@ import { configDefaults } from 'vitest/config'
 // `vitest.signal.config.ts`, with isolation off; every test in it builds its
 // own runners, so none reads another's. `npm test` runs both.
 export const SIGNAL_SUITE = 'test/signal.test.ts'
+
+// The pool pushes and pops each test's storage over HTTP, from workerd to a
+// server miniflare runs in this process. Node closes a connection that server
+// has had idle for 5 s, and a test that kept workerd busy for longer than that
+// sent its pop on the closed one: "Network connection lost", on a test whose
+// body had passed (ov-1805; `test/storage-pop.test.ts` fails without this).
+// The pool has no option for it, so every HTTP server in the test process
+// keeps idle connections for longer than any test runs.
+const listen = Server.prototype.listen
+Server.prototype.listen = function (this: Server, ...args: Parameters<typeof listen>) {
+  this.keepAliveTimeout = 10 * 60 * 1000
+  return listen.apply(this, args)
+} as typeof listen
 
 export async function relayTestConfig({ isolated }: { isolated: boolean }) {
   const migrations = await readD1Migrations(fileURLToPath(new URL('./migrations', import.meta.url)))

@@ -26,13 +26,15 @@ list of migrations an older build may read past.
 | farcooler-store | 694 | 690 |
 | farcooler-core | 800 | 797 |
 | farcooler-rtc | 62 | 62 |
-| services/relay vitest | 925 | 924 |
+| services/relay vitest | 925 | 925 |
 | services/web vitest | 560 | 560 |
 | scripts/*-test.py | unchanged | unchanged |
 
 Rust counts are what `cargo nextest list` reports, ignored tests included.
-Relay counts are `vitest list` over both configs: 879 after in `vitest.config.ts`,
-and 45, unchanged, in `vitest.signal.config.ts`.
+Relay counts are `vitest list` over both configs: 880 after in `vitest.config.ts`,
+and 45, unchanged, in `vitest.signal.config.ts`. One test was deleted and one
+added, `test/storage-pop.test.ts`: the landing gate failed this branch on a
+harness fault in `test/migrations.test.ts`, which `vitest.config.ts` now fixes.
 
 ## Mutation kill rate on the files that lost tests
 
