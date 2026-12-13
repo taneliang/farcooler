@@ -3,12 +3,17 @@
 // failing on any violation (ov-764 acceptance 4), with its SSH key a passkey
 // held by Chromium's virtual authenticator (ov-767).
 //
-//   node test/browser/csp-check.mjs [--dist dist] [--fake-daemon BINARY] [--screenshots DIR] [--cpu-throttle N] [--tunnel-delay MS] [--max-sessions N]
+//   node test/browser/csp-check.mjs [--dist dist] [--fake-daemon BINARY] [--screenshots DIR] [--cpu-throttle N] [--tunnel-delay MS] [--max-sessions N] [--echo-only]
 //
 // With --join (and the workday binaries), only the join walk runs: adding a
 // runner with `farcooler join`, approving a second browser from the first,
 // removing it, and getting back in with no device left (ov-1490,
 // join-walk.mjs).
+//
+// With --echo-only (and --fake-daemon), the walk ends once keystroke echo under
+// load is recorded (ov-1842): the Perf workflow measures that and nothing
+// after it, and ci.yml walks the rest. A functional step after the echo
+// (a reconnect timing out, in one Perf run) then can't turn Perf red.
 //
 // To run just the workspace walks, add --workstation-only with --fake-daemon.
 // --workstation-screenshots DIR saves the split at phone and desktop widths.
@@ -103,6 +108,8 @@ const workstationOnly = args.includes('--workstation-only')
 const measureFile = flag('--measure')
 const measured = {}
 if (workstationOnly && !fakeDaemon) throw new Error('--workstation-only needs --fake-daemon')
+const echoOnly = args.includes('--echo-only')
+if (echoOnly && (!fakeDaemon || workstationOnly || joining)) throw new Error('--echo-only needs --fake-daemon, and is the walk up to the echo')
 // Slow the page's CPU by this factor (Chromium's own throttling), to run the
 // walk on a slow machine. A slow link is --tunnel-delay, which CI uses.
 const throttle = Number(flag('--cpu-throttle') ?? 1)
@@ -1897,6 +1904,10 @@ try {
         throw new WalkDone()
       }
       await panes(page)
+      if (echoOnly) {
+        console.log('csp-check: --echo-only: the walk ends here, after the echo under load')
+        throw new WalkDone()
+      }
 
       // Each reconnect is one touch, counted on eight.
       const counted = []

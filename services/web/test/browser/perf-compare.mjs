@@ -33,6 +33,9 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+/// The name a check's twin on the reference's own page is recorded under (ov-1842), in the group "runner".
+export const ownCheck = (runner, check) => `the reference at ${runner.commit.slice(0, 9)}: ${check}`
+
 /// Every verdict for the named groups. `baselines` is perf-baseline.json's
 /// content, `measured` the recordings. The last recording of a check wins.
 export function compare(baselines, measured, groups) {
@@ -66,20 +69,28 @@ export function compare(baselines, measured, groups) {
           text: `${group}: ${check}: not measured (baseline ${b.baseline} ${b.unit}); was it renamed or skipped?` })
         continue
       }
-      if (b.scaled && speed === null) {
+      // A check scaled by its own twin (ov-1842): the same short task on the reference's page, over its own baseline.
+      const twin = b.scaled === 'own' ? ref?.own?.[check] : null
+      const twinMeasured = twin && measured.findLast(m => m.group === 'runner' && m.check === ownCheck(ref, check))
+      const by = b.scaled === 'own'
+        ? (twinMeasured && twinMeasured.value > 0 && twin.baseline > 0 ? Math.round((twinMeasured.value / twin.baseline) * 100) / 100 : null)
+        : speed
+      if (b.scaled && by === null) {
         out.push({ group, check, verdict: 'missing', baseline: b.baseline, value: m.value, unit: b.unit,
-          text: `${group}: ${check}: measured ${m.value} ${b.unit}, baseline ${b.baseline} ${b.unit} on a runner whose speed wasn't timed` })
+          text: b.scaled === 'own'
+            ? `${group}: ${check}: measured ${m.value} ${b.unit}, baseline ${b.baseline} ${b.unit}, and its twin on the reference's page ${twin ? 'wasn\'t timed' : 'has no baseline in _runner.own'}`
+            : `${group}: ${check}: measured ${m.value} ${b.unit}, baseline ${b.baseline} ${b.unit} on a runner whose speed wasn't timed` })
         continue
       }
       const factor = b.tolerance ?? tolerance
-      const baseline = b.scaled ? Math.round(b.baseline * speed * 10) / 10 : b.baseline
+      const baseline = b.scaled ? Math.round(b.baseline * by * 10) / 10 : b.baseline
       const limit = Math.round(Math.max(baseline * factor, baseline + (b.slack ?? slack)) * 10) / 10
       const ratio = baseline > 0 ? Math.round((m.value / baseline) * 100) / 100 : Infinity
       const regressed = m.value > limit
-      const raw = b.scaled ? ` = ${b.baseline} ${b.unit} stored x ${speed} for this runner; ${b.baseline > 0 ? Math.round((m.value / b.baseline) * 100) / 100 : Infinity}x unscaled` : ''
+      const raw = b.scaled ? ` = ${b.baseline} ${b.unit} stored x ${by} for this runner${b.scaled === 'own' ? ` (its twin on the reference's page read ${twinMeasured.value} ${b.unit} against ${twin.baseline})` : ''}; ${b.baseline > 0 ? Math.round((m.value / b.baseline) * 100) / 100 : Infinity}x unscaled` : ''
       out.push({
         group, check, verdict: regressed ? 'regression' : 'ok', baseline, value: m.value, limit, ratio, unit: b.unit,
-        ...(b.scaled ? { stored: b.baseline, speed } : {}),
+        ...(b.scaled ? { stored: b.baseline, speed: by } : {}),
         text: `${group}: ${check}: measured ${m.value} ${b.unit}, baseline ${baseline} ${b.unit}${raw} (${ratio}x; a regression past ${limit} ${b.unit})`,
       })
     }
@@ -117,6 +128,11 @@ function selfTest() {
     { group: 'budget', check: 'board: first row, cold (CPU ms)', value: cold },
     { group: 'budget', check: 'board: frame (ms)', value: frame }]
   const scaled = (measured, check = 'board: first row, cold (CPU ms)') => compare(scaledBase, measured, ['budget']).find(v => v.check === check)
+  const ownBase = { ...scaledBase, _runner: { ...scaledBase._runner, commit: '0123456789abcdef', own: { 'longest task (CPU ms)': { baseline: 1.5 } } },
+    budget: { ...scaledBase.budget, 'longest task (CPU ms)': { baseline: 3, unit: 'ms', scaled: 'own' } } }
+  const own = (measured, value, twin) => compare(ownBase, [...measured, { group: 'budget', check: 'longest task (CPU ms)', value },
+    ...(twin === null ? [] : [{ group: 'runner', check: ownCheck(ownBase._runner, 'longest task (CPU ms)'), value: twin }])], ['budget'])
+    .find(v => v.check === 'longest task (CPU ms)')
   const cases = [
     ['as built passes', failed(compare(base, at(44), ['budget'])).length === 0],
     ['three times the first row is a regression', verdict(at(120), 'board: first row, cold (ms)') === 'regression'],
@@ -136,12 +152,23 @@ function selfTest() {
     ['a scaled check without the runner\'s reference fails', scaled(runner(null, 16)).verdict === 'missing'
       && compare(scaledBase, runner(null, 16), ['budget']).find(v => v.group === 'runner')?.verdict === 'missing'],
     ['the runner\'s reference is reported', compare(scaledBase, runner(26, 30), ['budget']).find(v => v.group === 'runner')?.verdict === 'ok'],
+    ['a check scaled by its own twin follows the twin, not the runner', own(runner(16, 16), 4.4, 2.2).verdict === 'ok' && own(runner(16, 16), 4.4, 2.2).baseline === 4.4
+      && own(runner(30, 16), 6.6, 1.5).verdict === 'regression'],
+    ['three times as long fails against its own twin', own(runner(16, 16), 9, 1.5).verdict === 'regression' && own(runner(16, 16), 9, 3).verdict === 'ok'],
+    ['the own verdict names its twin', /3 ms stored x 1\.47 for this runner \(its twin on the reference's page read 2\.2 ms against 1\.5\)/.test(own(runner(16, 16), 4.4, 2.2).text)],
+    ['a check scaled by its own twin fails without the twin', own(runner(16, 16), 3, null).verdict === 'missing'],
     ['another group\'s numbers are not judged', failed(compare(base, [...at(40), { group: 'echo', check: 'x', value: 9 }], ['budget'])).length === 0],
   ]
   // The stored baselines themselves: each check is scaled or says why not (ov-1842).
   const stored = JSON.parse(readFileSync(new URL('./perf-baseline.json', import.meta.url), 'utf8'))
   const undecided = Object.entries(stored).filter(([group]) => !group.startsWith('_'))
     .flatMap(([group, checks]) => Object.entries(checks).filter(([check, b]) => !check.startsWith('_') && !b.scaled === !b._unscaled).map(([check]) => `${group}: ${check}`))
+  // A check scaled by its own twin has the twin's baseline, and a twin's baseline belongs to such a check.
+  const owned = Object.entries(stored.budget ?? {}).filter(([, b]) => b.scaled === 'own').map(([check]) => check)
+  const twins = Object.keys(stored._runner?.own ?? {}).filter(check => !check.startsWith('_'))
+  const unpaired = [...owned.filter(c => !(stored._runner.own?.[c]?.baseline > 0)), ...twins.filter(c => stored.budget?.[c]?.scaled !== 'own')]
+  for (const check of unpaired) console.log(`self-test: perf-baseline.json: ${check} is scaled by its own twin without a twin's baseline in _runner.own, or the other way round`)
+  cases.push(['every check scaled by its own twin has its twin\'s baseline', unpaired.length === 0])
   for (const check of undecided) console.log(`self-test: perf-baseline.json: ${check} is neither \`scaled\` nor gives its \`_unscaled\` reason (or is both)`)
   cases.push(['every stored check is scaled or says why not', undecided.length === 0])
   const bad = cases.filter(([, ok]) => !ok).map(([name]) => name)

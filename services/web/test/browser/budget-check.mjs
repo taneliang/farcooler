@@ -69,6 +69,7 @@ import { chromium } from 'playwright-core'
 
 import * as make from './budget-fixture.mjs'
 import { record } from './perf.mjs'
+import { ownCheck } from './perf-compare.mjs'
 import { styles } from '../../scripts/styles.mjs'
 
 const args = process.argv.slice(2)
@@ -176,23 +177,6 @@ const errors = []
 const loads = []
 const references = []
 
-/// The main thread's CPU time, in ms, of the reference's Board showing its first row in a fresh page (ov-1841).
-async function measureReference() {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
-  const page = await context.newPage()
-  page.on('pageerror', error => errors.push(`reference: ${error.message}`))
-  await page.goto(`http://127.0.0.1:${refServer.address().port}/`)
-  await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
-  const cdp = await context.newCDPSession(page)
-  await cdp.send('Performance.enable')
-  const threadMs = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'ThreadTime').value * 1000
-  const before = await threadMs()
-  await page.evaluate(() => window.__budget.firstRow('board'))
-  const cpuMs = Math.round(((await threadMs()) - before) * 10) / 10
-  await context.close()
-  return cpuMs
-}
-
 /// The CPU time, in ms, of each task the page's main thread ran in a trace:
 /// the renderer's main thread that ran the most.
 const TASKS = new Set(['ThreadControllerImpl::RunTask', 'RunTask'])
@@ -218,17 +202,14 @@ function pageUrl() {
   return `http://127.0.0.1:${server.address().port}/${query.size ? `?${query}` : ''}`
 }
 
-/// One run: a fresh page (a cold store, cold caches), every timed
-/// measurement once. The last run also takes the ones that aren't timed
-/// (bytes, memory, the keyboard, the soak), which a repeat wouldn't change.
-async function measureOnce(last) {
-  loads.push(loadavg()[0])
+/// A fresh page (a cold store, cold caches) at `url`, and what times it. Errors on the reference's page are named so.
+async function openPage(url, label = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const page = await context.newPage()
-  page.on('pageerror', error => errors.push(error.message))
-  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  page.on('pageerror', error => errors.push(`${label}${error.message}`))
+  page.on('console', message => { if (message.type() === 'error') errors.push(`${label}${message.text()}`) })
   await page.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`)))
-  await page.goto(pageUrl())
+  await page.goto(url)
   await page.waitForFunction(() => window.__budget?.ready, null, { timeout: 60_000 })
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
@@ -268,27 +249,58 @@ async function measureOnce(last) {
       longTasksCpu: long.length, longestTaskCpuMs: Math.round(Math.max(0, ...tasks) * 10) / 10,
     }
   }
-
-  const r = {}
-  r.board = { first: await run('firstRow', 'board') }
-  if (slowBoard !== 1) {
-    const burned = await page.evaluate(() => window.__slowBoardBurned ?? 0)
-    if (!(burned > 0)) errors.push('--slow-board burned nothing: the page never saw the Board\'s first row')
-    r.board.first.slowBurnedMs = Math.round(burned * 10) / 10
+  /// The Board's steps up to the runner's changes, in the order every page takes them, so that a change is timed in
+  /// the same state wherever it is: the first row cold (the runner's reference, on the reference's page), switched
+  /// back, the rows at rest, the sweep.
+  const toUpdate = async r => {
+    r.board = { first: await run('firstRow', 'board') }
+    if (!label && slowBoard !== 1) {
+      const burned = await page.evaluate(() => window.__slowBoardBurned ?? 0)
+      if (!(burned > 0)) errors.push('--slow-board burned nothing: the page never saw the Board\'s first row')
+      r.board.first.slowBurnedMs = Math.round(burned * 10) / 10
+    }
+    r.board.warm = await run('switchBack', 'board')
+    r.board.domRowsAtRest = await run('rows', 'board')
+    r.board.sweep = await swept('board')
+    return r
   }
-  r.board.warm = await run('switchBack', 'board')
-  r.board.domRowsAtRest = await run('rows', 'board')
-  r.board.sweep = await swept('board')
+  return { context, page, run, swept, collected, memory, toUpdate }
+}
+
+/// The one-ticket change again, in a fresh page taken through the same steps first, so it is as cold as the first
+/// (ov-1842): a second change in the same page reads about half the first (5.3 then 0.8 ms, 5.7 then 0.9, against a
+/// 1.6 ms baseline), which would loosen the check.
+async function coldChange() {
+  const { context, run, toUpdate } = await openPage(pageUrl())
+  await toUpdate({})
+  const change = await run('edit', 1)
+  await context.close()
+  return change
+}
+
+/// One run: a fresh page (a cold store, cold caches), every timed
+/// measurement once. The last run also takes the ones that aren't timed
+/// (bytes, memory, the keyboard, the soak), which a repeat wouldn't change.
+/// With `reference`, the reference's own page (ov-1841), taken through the same steps as far as the thread's sweep:
+/// its Board's first row is the runner's speed, and its short tasks are the short-burst checks' own (ov-1842).
+async function measureOnce(last, reference = false) {
+  if (!reference) loads.push(loadavg()[0])
+  const { context, page, run, swept, collected, memory, toUpdate } = reference
+    ? await openPage(`http://127.0.0.1:${refServer.address().port}/`, 'reference: ')
+    : await openPage(pageUrl())
+
+  const r = await toUpdate({})
   r.update = { one: await run('edit', 1), hundred: await run('edit', 100) }
   // The one-ticket change's message to DOM is one task's wall clock, and on a shared runner the OS takes the main thread
   // away mid-task: ov-1842's traces read 6.1 ms of wall clock for 2.6 ms of CPU, nothing else run between. A wall clock
   // past all the main-thread CPU the whole change took (to its painted frame) can only be that, or the client waiting;
-  // then the change is timed again, up to RETIMES times, and the first the OS left alone counts. A client that waits
-  // waits every time, and the least of the retimes still reads it. Its CPU twin and the rest are the first change's.
+  // then the change is timed again, up to RETIMES times, each in a fresh page as cold as the first (`coldChange`), and
+  // the first the OS left alone counts. A client that waits waits every time, and the least of them still reads it.
+  // Its CPU twin and the rest are the first change's.
   r.update.retimed = []
   r.update.workMs = r.update.one.workMs
-  for (let held = r.update.one.workMs > r.update.one.cpuMs; held && r.update.retimed.length < RETIMES;) {
-    const again = await run('edit', 1)
+  for (let held = !reference && r.update.one.workMs > r.update.one.cpuMs; held && r.update.retimed.length < RETIMES;) {
+    const again = await coldChange()
     r.update.retimed.push(again.workMs)
     held = again.workMs > again.cpuMs
     r.update.workMs = held ? Math.min(r.update.one.workMs, ...r.update.retimed) : again.workMs
@@ -296,7 +308,8 @@ async function measureOnce(last) {
   // The app's frame keeps the pane on the page, and its thread opens there once the Agents list names the orchestrator.
   // So the pane's mount is a measurement of its own (ov-1824): timed with the thread's first row, the composer's 2 ms
   // read as the thread's, against a baseline taken on a thread alone.
-  if (client === 'glacier') {
+  // The reference's tree mounted its pane with the thread's first row: it has no mountPane.
+  if (client === 'glacier' && !reference) {
     await collected()
     r.pane = await run('mountPane')
   }
@@ -304,7 +317,7 @@ async function measureOnce(last) {
   const paged = await run('loadThread')
   r.thread.pageIn = { ...paged, cpuMsPer1000: Math.round((paged.cpuMs / Math.max(1, paged.rows)) * 1000) }
   r.thread.sweep = await swept('thread')
-  if (!last) {
+  if (!last || reference) {
     await context.close()
     return r
   }
@@ -385,10 +398,21 @@ async function boardLayouts() {
   return out
 }
 
+/// The CPU timings the reference's page takes too, by the check each is the twin of (ov-1842).
+const REFERENCE_TWINS = {
+  'board: first row, switched back (main-thread CPU ms)': x => x.board.warm.cpuMs,
+  'board: main-thread CPU per frame while sweeping (ms)': x => x.board.sweep.frameCpuMs,
+  'board: longest task while sweeping (main-thread CPU ms)': x => x.board.sweep.longestTaskCpuMs,
+  'update: one ticket (main-thread CPU ms)': x => x.update.one.cpuMs,
+  'update: a hundred tickets (main-thread CPU ms)': x => x.update.hundred.cpuMs,
+  'thread: main-thread CPU per frame while sweeping (ms)': x => x.thread.sweep.frameCpuMs,
+  'thread: longest task while sweeping (main-thread CPU ms)': x => x.thread.sweep.longestTaskCpuMs,
+}
+
 const runs = []
 for (let i = 0; i < RUNS; i++) {
   // Each run's reference just before it, so a runner that slows down partway slows both.
-  if (refServer) references.push(await measureReference())
+  if (refServer) references.push(await measureOnce(false, true))
   runs.push(await measureOnce(i === RUNS - 1))
 }
 const layouts = client === 'glacier' ? await boardLayouts() : null
@@ -417,8 +441,19 @@ console.log(`machine: load ${load.toFixed(1)} on ${cores} cores (${countsOnly
 
 const failures = []
 if (runnerRef) {
-  record('runner', runnerRef.check, median(references), 'ms', `runs: ${references.join(' ')}; ${Math.round((median(references) / runnerRef.baseline) * 100) / 100}x its ${runnerRef.baseline} ms`)
-  results.reference = { commit: runnerRef.commit, cpuMs: references }
+  const firsts = references.map(x => x.board.first.cpuMs)
+  record('runner', runnerRef.check, median(firsts), 'ms', `runs: ${firsts.join(' ')}; ${Math.round((median(firsts) / runnerRef.baseline) * 100) / 100}x its ${runnerRef.baseline} ms`)
+  // The reference's own short tasks (ov-1842), each the twin of a check of the same name: perf-compare.mjs judges a
+  // check marked `"scaled": "own"` against its baseline times its twin's median over the twin's baseline in `_runner.own`.
+  // Every CPU timing's twin is recorded, so a check can move to its own twin on a Perf run's numbers.
+  for (const [check, pick] of Object.entries(REFERENCE_TWINS)) {
+    const values = references.map(pick)
+    record('runner', ownCheck(runnerRef, check), median(values), 'ms', `runs: ${values.join(' ')}`)
+  }
+  for (const check of Object.keys(runnerRef.own ?? {})) {
+    if (!check.startsWith('_') && !(check in REFERENCE_TWINS)) throw new Error(`perf-baseline.json's _runner.own names ${check}, which the reference's page doesn't time`)
+  }
+  results.reference = { commit: runnerRef.commit, cpuMs: firsts, runs: references }
 }
 const line = (mark, what, value, limit, values, tail = '') =>
   console.log(`${mark} ${what}: ${value} (budget ${limit}${tail})${values ? `  runs: ${values.join(' ')}` : ''}`)
