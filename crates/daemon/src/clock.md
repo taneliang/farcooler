@@ -40,6 +40,9 @@ assert_eq!(guard.held(), (Duration::from_millis(300), true)); // exactly
 - A retry loop that sleeps on the clock never retries unless the clock moves. If
   the work behind it can fail on a busy machine, advance while you wait, as
   `admitted` does. A plain `.await` on it can hang forever.
+- With the clock standing still, a bounded number of retries passes in
+  milliseconds, however slow the host. Before advancing to the next retry, wait
+  for whatever made the last one fail, as `latch_free` does.
 - For a spawned loop, call `asleep` before and after `advance`, as `sweep` in
   the yielding tests does.
 - To wait for a real process, file or socket, poll for the condition with a
