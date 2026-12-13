@@ -72,13 +72,42 @@ def show(repo, sha, path):
 
 # --- the request -------------------------------------------------------------
 
+# cargo test options that take a value: what follows them is not a test name.
+VALUED = {"-p", "--package", "--test", "--bin", "--example", "--bench", "-F", "--features", "--target",
+          "--profile", "-j", "--jobs", "--manifest-path", "--target-dir", "--color", "-Z", "--config"}
+
+
+def canonical_test_args(args):
+    """`cargo test` arguments with the test name after `--`.
+
+    cargo test takes `--lib yielding::`, but cargo llvm-cov 0.9 takes no test
+    name before `--` (it reads one as a subcommand). `--lib -- yielding::`
+    means the same to cargo test, cargo mutants and cargo llvm-cov.
+    """
+    args = list(args)
+    if "--" in args:
+        return args
+    opts, names, i = [], [], 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith("-"):
+            opts.append(a)
+            if a in VALUED and i + 1 < len(args):
+                opts.append(args[i + 1])
+                i += 1
+        else:
+            names.append(a)
+        i += 1
+    return opts + (["--", *names] if names else [])
+
+
 def make_request(label, head, base, files, test_args, shards, replay):
     if not files:
         raise SystemExit("name at least one source file (-f)")
     if not 1 <= shards <= 40:
         raise SystemExit("--shards must be 1 to 40")
     return {"label": label, "head": head, "base": base, "files": list(files),
-            "test_args": list(test_args), "shards": shards, "replay": list(replay)}
+            "test_args": canonical_test_args(test_args), "shards": shards, "replay": list(replay)}
 
 
 def package_of(repo, shas, path):
@@ -180,7 +209,7 @@ def run_replay(request, src, out):
     rows = []
     for entry in request["replay"]:
         commit, _, args = entry.partition(" ")
-        test_args = shlex.split(args) if args else request["test_args"]
+        test_args = canonical_test_args(shlex.split(args)) if args else request["test_args"]
         git("checkout", "-qf", request["head"], cwd=src)
         git("clean", "-qfd", cwd=src)
         row = {"commit": commit, "test_args": test_args}
@@ -637,6 +666,14 @@ def self_test():
             for p in ("crates/d/src/yielding.rs", "crates/d/src/testing_clock.rs", "scripts/heavy",
                       "services/web/src/contest.ts"):
                 self.assertFalse(is_test_path(p), p)
+
+        def test_test_names_go_after_the_separator(self):
+            self.assertEqual(canonical_test_args(["--lib", "yielding::"]), ["--lib", "--", "yielding::"])
+            self.assertEqual(canonical_test_args(["--test", "it", "a::b", "--", "--exact"]),
+                             ["--test", "it", "a::b", "--", "--exact"])
+            self.assertEqual(canonical_test_args(["--test", "it", "a::b"]), ["--test", "it", "--", "a::b"])
+            self.assertEqual(canonical_test_args(["--lib"]), ["--lib"])
+            self.assertEqual(canonical_test_args([]), [])
 
         def test_line_map_follows_unchanged_lines(self):
             self.assertEqual(line_map("a\nb\nc\nd\n", "a\nNEW\nb\nd\n"), {1: 1, 2: 3, 4: 4})

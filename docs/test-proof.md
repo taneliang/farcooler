@@ -22,6 +22,8 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args '--lib yi
 - `--test-args` is passed to `cargo test` (and `cargo llvm-cov`) on both
   sides, after `--package`. Leave it empty to run the package's whole suite.
   A filter is fine when no test outside it changed; say so in the report.
+  A test name is moved after `--` (`--lib -- yielding::`), the form
+  cargo llvm-cov needs.
 - `--replay SHA` reverts that fix's non-test files on the head and runs the
   tests, which must go red. `--replay 'SHA --lib gate_tests::'` gives a fix its
   own arguments. A fix that no longer reverts cleanly is reported as such: take
