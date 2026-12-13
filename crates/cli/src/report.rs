@@ -60,7 +60,7 @@ pub async fn report(runner: Option<&str>, args: ReportArgs, json: bool) -> Falli
 }
 
 /// The report, read and printed as `--json` or the summary.
-async fn report_read<L: DispatchLink>(
+pub(crate) async fn report_read<L: DispatchLink>(
     link: &mut L,
     args: &ReportArgs,
     period: Period,
@@ -140,10 +140,10 @@ fn now_millis() -> i64 {
 
 /// `[since, until)`, and how to say it when it's "the last N".
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Period {
-    since: i64,
-    until: i64,
-    label: Option<String>,
+pub(crate) struct Period {
+    pub(crate) since: i64,
+    pub(crate) until: i64,
+    pub(crate) label: Option<String>,
 }
 
 fn period(args: &ReportArgs, now: i64) -> Result<Period, String> {

@@ -10,7 +10,7 @@ use farcooler_transport::codec::{FrameReader, FrameWriter};
 use serde_json::json;
 
 use super::dispatch;
-use crate::session::{Session, SessionError};
+use crate::session::Session;
 
 /// A runner offering `capabilities` whose box holds `box_text`: a read
 /// answers it, a clear empties it.
@@ -88,22 +88,4 @@ async fn a_read_then_a_clear_reach_the_runner_and_answer_text_and_cleared() {
         assert_eq!(p.terminal_id.as_ref(), terminal.as_bytes());
         assert_eq!(req.target_resource_id.as_deref(), Some(terminal.as_bytes().as_slice()), "kept in order with the pane's input");
     }
-}
-
-/// A runner from before Bring Here: refused here, nothing sent.
-#[tokio::test]
-async fn a_runner_without_bring_draft_is_never_asked() {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("r.sock");
-    let older = farcooler_protocol::capability::ALL
-        .iter()
-        .filter(|c| **c != farcooler_protocol::capability::BRING_DRAFT)
-        .map(|c| c.to_string())
-        .collect();
-    let seen = a_runner(&socket, older, "a draft").await;
-    let session = Session::connect_local(&socket).await.expect("connect");
-    let asked = dispatch(&session, "terminal.bring_draft", &json!({ "terminal": uuid::Uuid::now_v7().to_string() })).await;
-    let unsupported = farcooler_protocol::v1::ErrorCode::CapabilityUnsupported as i32;
-    assert!(matches!(asked, Err(SessionError::Refused { code, .. }) if code == unsupported), "{asked:?}");
-    assert!(seen.lock().unwrap().is_empty());
 }

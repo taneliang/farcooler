@@ -78,7 +78,7 @@ fn parse_mark(text: &str) -> Result<(Uuid, i64), Box<dyn std::error::Error>> {
 ///
 /// Refused here, without a round trip, for a runner without `board_reads` and
 /// for a board that is no workspace's.
-async fn mark_read<L: DispatchLink>(
+pub(crate) async fn mark_read<L: DispatchLink>(
     link: &mut L,
     board: &Board,
     floor_ms: Option<i64>,

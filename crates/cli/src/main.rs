@@ -3640,6 +3640,9 @@ pub(crate) fn resolve<'a, T>(
 }
 
 #[cfg(test)]
+mod old_runner_tests;
+
+#[cfg(test)]
 mod worktree_json_tests;
 
 #[cfg(test)]

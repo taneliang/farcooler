@@ -236,6 +236,21 @@ pub async fn plan(runner: Option<&str>, args: PlanArgs, json: bool) -> Fallible 
     Ok(())
 }
 
+/// `plan` or `agent` past the connection, as `old_runner_tests` runs them.
+#[cfg(test)]
+pub(crate) async fn run_parsed<L: DispatchLink>(
+    link: &mut L,
+    board: &Board,
+    command: crate::Command,
+    actor: &str,
+) -> Result<String, Failed> {
+    match command {
+        crate::Command::Plan(args) => run_on(link, board, args.cmd, actor, false, 0).await,
+        crate::Command::Agent(args) => agent::run_on(link, board, args.cmd, actor, false).await,
+        _ => panic!("neither plan nor agent"),
+    }
+}
+
 /// `farcooler agent ...`, on a connected runner.
 pub async fn agents(runner: Option<&str>, args: AgentArgs, json: bool) -> Fallible {
     let (mut link, board, actor) = open(runner, &args.common).await?;

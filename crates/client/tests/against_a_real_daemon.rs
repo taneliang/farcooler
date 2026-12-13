@@ -33,7 +33,10 @@ mod in_process;
 /// never a `claude` found by searching. Named before the first runner: the
 /// daemon reads the variable once.
 static STAND_IN: std::sync::LazyLock<()> = std::sync::LazyLock::new(|| {
-    let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/stand_in_agent.sh");
+    // Read at run time: a test runner that moved the workspace says where it
+    // is now.
+    let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    let program = PathBuf::from(crate_dir).join("../../test/stand_in_agent.sh");
     let program = program.canonicalize().expect("test/stand_in_agent.sh");
     // SAFETY: once, before the first runner, and nothing in this binary writes
     // the environment besides this and `in_process`.

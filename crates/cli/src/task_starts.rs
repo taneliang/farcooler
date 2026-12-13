@@ -121,7 +121,7 @@ pub enum StartCmd {
 
 /// What `task worker` reads from the session it runs in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct SessionEnv {
+pub(crate) struct SessionEnv {
     /// `CLAUDE_CODE_SESSION_ID`: the parent session, the same in its
     /// subagents.
     pub claude_session: Option<String>,
@@ -281,7 +281,7 @@ pub(super) struct WorkerArgs {
     pub stopped: bool,
 }
 
-pub(super) async fn run<L: DispatchLink>(link: &mut L, cmd: StartCmd, json: bool, env: &SessionEnv) -> Fallible {
+pub(crate) async fn run<L: DispatchLink>(link: &mut L, cmd: StartCmd, json: bool, env: &SessionEnv) -> Fallible {
     match cmd {
         StartCmd::Wait { key, until, after, park, clear, repo, actor } => {
             needs(link, capability::TASK_WAITS)?;

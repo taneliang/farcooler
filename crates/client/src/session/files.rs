@@ -90,13 +90,4 @@ mod tests {
         assert!(folder.is_empty());
     }
 
-    #[test]
-    fn an_older_runner_is_refused_before_the_wire() {
-        let files_only = vec!["worktree_files".to_string()];
-        let wt = FilesPlace::Worktree(Uuid::now_v7());
-        let folder = FilesPlace::Folder("logs".into());
-        assert!(wt.check(&files_only, "worktree.list_dir").is_ok());
-        assert!(matches!(folder.check(&files_only, "worktree.list_dir"), Err(SessionError::Refused { .. })));
-        assert!(matches!(wt.check(&["tasks".to_string()], "worktree.list_dir"), Err(SessionError::Refused { .. })));
-    }
 }

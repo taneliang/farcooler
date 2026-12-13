@@ -309,14 +309,7 @@ async fn repo_narrows_to_that_repository() {
 }
 
 #[tokio::test]
-async fn a_runner_without_reports_is_told_to_update() {
-    let mut link = FakeLink::answering(&a_week());
-    link.capabilities.clear();
-    let p = Period { since: 0, until: NOW, label: None };
-    let refused = report_read(&mut link, &args(None, None), p, false).await.unwrap_err();
-    assert_eq!(refused.to_string(), NO_REPORT);
-    assert!(link.sent.is_empty(), "refused without a round trip");
-
+async fn a_report_on_something_the_runner_does_not_have_says_which() {
     let mut link = FakeLink::answering(&a_week());
     link.answer = Err(ClientError::Daemon {
         code: pb::ErrorCode::NotFound as i32,

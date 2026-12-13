@@ -2756,6 +2756,8 @@ mod step_up_phone_tests;
 #[cfg(test)]
 mod teammate_enroll_tests;
 #[cfg(test)]
+mod old_runner_tests;
+#[cfg(test)]
 mod rows_phone_tests;
 #[cfg(test)]
 mod rows_fixture_tests;

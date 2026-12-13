@@ -193,17 +193,6 @@ async fn a_ticket_must_be_on_this_board() {
     assert!(crate::Cli::try_parse_from(["farcooler", "agent", "dispatch", "--ticket", "ov-1", "--worktree", "lane"]).is_err(), "a role is named");
 }
 
-/// A runner from before agents could be named on a pane is told so before
-/// anything is sent.
-#[tokio::test]
-async fn an_old_runner_is_refused_first() {
-    let mut link = runner();
-    link.capabilities.retain(|c| c != capability::BOARD_LINE);
-    let refused = say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap_err().to_string();
-    assert_eq!(refused, super::super::super::NEEDS_LINE);
-    assert!(link.methods().is_empty(), "{:?}", link.methods());
-}
-
 /// Dispatch looks for the agent's first turn and says it began (ov-493).
 #[tokio::test]
 async fn an_agent_says_it_began() {

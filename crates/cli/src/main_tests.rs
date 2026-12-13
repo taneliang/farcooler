@@ -234,20 +234,10 @@ async fn needs_you_refused_otherwise_says_so_in_its_own_words() {
     }
 }
 
+/// A runner that advertises it and refuses anyway says what one without it
+/// does (`old_runner_tests`).
 #[tokio::test]
-async fn needs_you_on_a_runner_without_the_capability_says_to_update_it() {
-    let mut old = answering(Err(conflict("")));
-    old.capabilities = vec![farcooler_protocol::capability::TASKS.to_string()];
-    let refused = needs_you_read(&mut old, false).await.expect_err("an older runner is refused");
-    assert!(refused.to_string().contains("update it"), "{refused}");
-    assert_eq!(error_code_lines(refused.as_ref(), true), ["code: capability-unsupported"], "a script can still tell");
-    assert!(old.sent.is_empty(), "refused without a round trip");
-
-    let mut ancient = answering(Err(conflict("")));
-    ancient.capabilities.clear();
-    assert!(needs_you_read(&mut ancient, false).await.is_err(), "a runner too old to name capabilities at all");
-
-    // One that advertises it and refuses anyway says the same.
+async fn a_needs_you_refused_as_unsupported_says_to_update_the_runner() {
     let mut refusing = answering(Err(farcooler_transport::ClientError::Daemon {
         code: farcooler_protocol::v1::ErrorCode::CapabilityUnsupported as i32,
         retryable: false,

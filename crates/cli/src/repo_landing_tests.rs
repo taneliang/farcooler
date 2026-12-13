@@ -93,15 +93,6 @@ async fn it_reads_with_the_capability_named_and_writes_nothing() {
     assert_eq!(r.sent, ["repository.list", "workspace.list", "repository.landing"], "one read, no setting touched");
 }
 
-#[tokio::test]
-async fn a_runner_without_the_capability_is_told_before_anything_is_sent() {
-    let mut r = runner(pull_request_rule(), None);
-    r.capabilities.retain(|c| c != capability::LANDING);
-    let said = read(&mut r, None, None, false).await.expect_err("refused").to_string();
-    assert_eq!(said, "This runner needs an update to read how it lands work.");
-    assert!(r.sent.is_empty(), "{:?}", r.sent);
-}
-
 #[test]
 fn a_protected_main_prints_its_reasons_warnings_facts_and_the_choice_left_alone() {
     let main = pb::Workspace { name: "Main".into(), landing: Some(pb::LandingMode::Direct as i32), ..Default::default() };

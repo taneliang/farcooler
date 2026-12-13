@@ -493,30 +493,6 @@ fn last(link: &Runner) -> &pb::Request {
     link.sent.last().expect("something was sent")
 }
 
-/// A runner without the layer is told so before anything is sent, with the
-/// sentence the design gives; one with themes and no line hears that it
-/// needs the line, and still keeps its themes.
-#[tokio::test]
-async fn an_old_runner_is_told_before_anything_is_sent() {
-    let mut link = runner();
-    link.capabilities.retain(|c| c != capability::BOARD_PLAN);
-    for args in ["", "set ov-2", "theme list", "ticket show ov-1", "ticket set ov-2"] {
-        let err = say(&mut link, args).await.unwrap_err();
-        assert_eq!(err.to_string(), "This runner needs an update to keep a plan.", "{args:?}");
-    }
-    assert!(link.sent.is_empty(), "sent {:?}", link.sent.iter().map(|r| &r.method).collect::<Vec<_>>());
-    assert_eq!(needs_the_layer(&link.capabilities()).unwrap_err().to_string(), NEEDS_UPDATE);
-
-    let mut link = runner();
-    link.capabilities.retain(|c| c != capability::BOARD_LINE);
-    for args in ["", "set ov-2", "ticket show ov-1", "ticket set ov-2 --stage building"] {
-        let err = say(&mut link, args).await.unwrap_err();
-        assert_eq!(err.to_string(), NEEDS_LINE, "{args:?}");
-    }
-    assert!(link.sent.is_empty(), "sent {:?}", link.sent.iter().map(|r| &r.method).collect::<Vec<_>>());
-    say(&mut link, "theme list").await.expect("themes were kept before the line");
-}
-
 /// Every layer request names the capability it needs, so an older runner
 /// refuses rather than dropping what it can't read, and who it's from.
 #[tokio::test]
@@ -1055,21 +1031,6 @@ async fn rule_as_owner(link: &mut Runner, args: &[&str], json: bool) -> Result<S
     run_on(link, &the_board(), cmd, "user", json, NOW).await
 }
 
-/// A runner with the plan and without rulings is told before anything is
-/// sent; one without the plan at all hears the plan's sentence first.
-#[tokio::test]
-async fn a_runner_without_rulings_is_told_before_anything_is_sent() {
-    let mut link = runner();
-    link.capabilities.retain(|c| c != capability::BOARD_RULINGS);
-    for args in [&["list"][..], &["add", "x", "--why", "y", "--reversal", "z"], &["set", "R-2", "--state", "confirmed"]] {
-        let err = rule(&mut link, args, false).await.unwrap_err();
-        assert_eq!(err.to_string(), "This runner needs an update to keep rulings.", "{args:?}");
-    }
-    assert!(link.sent.is_empty(), "sent {:?}", link.sent.iter().map(|r| &r.method).collect::<Vec<_>>());
-    link.capabilities.retain(|c| c != capability::BOARD_PLAN);
-    assert_eq!(rule(&mut link, &["list"], false).await.unwrap_err().to_string(), NEEDS_UPDATE);
-}
-
 /// `ruling add` sends what was decided, why, what reversing costs, the cards
 /// by id and the theme by id, naming the capability and the actor, in one
 /// write after one read.
@@ -1213,20 +1174,6 @@ async fn reverse_marks_a_ruling_with_its_commit() {
     link.refuse = Some("reversed_sha");
     let err = rule(&mut link, &["reverse", "R-2", "--sha", "zz"], false).await.unwrap_err();
     assert!(err.to_string().starts_with("Give the commit that reversed it"), "{err}");
-}
-
-/// A runner with `board_rulings` and none of the owner's actions is told
-/// before anything is sent; the older verbs still work.
-#[tokio::test]
-async fn a_runner_without_the_owner_s_actions_is_told() {
-    let mut link = runner();
-    link.capabilities.retain(|c| c != capability::BOARD_RULING_ACTIONS);
-    for args in [&["keep", "R-2"][..], &["keep", "--all"], &["reverse", "R-2", "--sha", "abcd"]] {
-        let err = rule_as_owner(&mut link, args, false).await.unwrap_err();
-        assert_eq!(err.to_string(), "This runner needs an update to keep or reverse rulings.", "{args:?}");
-    }
-    assert!(link.sent.is_empty());
-    assert!(rule(&mut link, &["set", "R-2", "--state", "reversed"], false).await.is_ok(), "set still works");
 }
 
 /// `list --state` filters in the owner's words; JSON carries the filter and

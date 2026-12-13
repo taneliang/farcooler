@@ -47,7 +47,3 @@ pub(crate) async fn hydrate_lfs<L: DispatchLink>(
         _ => Err(crate::daemon_link::UNREADABLE.into()),
     }
 }
-
-#[cfg(test)]
-#[path = "worktree_lfs_tests.rs"]
-mod tests;

@@ -110,23 +110,6 @@ mod tests {
         );
     }
 
-    /// A runner without `board_reads` is refused without a round trip, as a
-    /// capability the app words as "keep your own store".
-    #[test]
-    fn an_older_runner_is_refused_before_the_wire() {
-        let older = vec!["workspaces".to_string(), "tasks".to_string(), "workstreams".to_string()];
-        let refused = require(&older, farcooler_protocol::capability::BOARD_READS, "workspace.mark_read");
-        match refused {
-            Err(SessionError::Refused { code, retryable, .. }) => {
-                assert_eq!(code, pb::ErrorCode::CapabilityUnsupported as i32);
-                assert!(!retryable);
-            }
-            other => panic!("{other:?}"),
-        }
-        let newer = vec!["board_reads".to_string()];
-        assert!(require(&newer, farcooler_protocol::capability::BOARD_READS, "workspace.mark_read").is_ok());
-    }
-
     /// `tasks` is untouched, and `reads` is there only when the runner sent it.
     #[test]
     fn a_board_names_its_reads_beside_its_tasks_only_when_it_has_them() {

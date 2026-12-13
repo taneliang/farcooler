@@ -157,23 +157,16 @@ async fn both_places_or_neither_is_refused_before_the_wire() {
     assert!(seen.lock().unwrap().is_empty(), "something reached the runner");
 }
 
-/// A runner without `read_only_folders` is refused without a round trip, and
-/// `host` says null, not an empty list.
+/// A runner without `read_only_folders` says null in `host`, not an empty
+/// list. That it refuses a folder is `old_runner_tests`'s row.
 #[tokio::test]
-async fn an_older_runner_has_no_folders_and_refuses_one() {
+async fn an_older_runner_says_its_folders_are_null() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("r.sock");
-    let caps = vec!["worktree_files".to_string()];
-    let seen = a_recording_runner(&socket, caps).await;
+    a_recording_runner(&socket, vec!["worktree_files".to_string()]).await;
     let session = Session::connect_local(&socket).await.expect("connect");
-
-    match dispatch(&session, "worktree.list_dir", &json!({ "folder": "logs" })).await {
-        Err(SessionError::Refused { code, .. }) => assert_eq!(code, pb::ErrorCode::CapabilityUnsupported as i32),
-        other => panic!("{other:?}"),
-    }
     let host = dispatch(&session, "host", &json!({})).await.unwrap();
     assert!(host["readOnlyFolders"].is_null(), "{host}");
-    assert_eq!(seen.lock().unwrap().iter().filter(|s| s.method.starts_with("worktree.")).count(), 0);
 }
 
 /// `host` carries the folder names, and only the names.

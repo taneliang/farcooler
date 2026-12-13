@@ -77,14 +77,6 @@ async fn a_mark_is_sent_as_the_runner_clock_time_it_was_given() {
     assert_eq!(p.opened, vec![pb::TaskRead { task_id: id_bytes(TASK), opened_ms: 250 }]);
 }
 
-#[tokio::test]
-async fn a_runner_without_shared_read_state_is_refused_before_the_wire() {
-    let mut link = runner(&["workstreams"]);
-    let err = mark_read(&mut link, &the_board(), None, vec![(TASK, 5)]).await.unwrap_err();
-    assert_eq!(err.to_string(), NO_READS);
-    assert!(link.sent.is_empty(), "nothing was sent");
-}
-
 /// `task list --json` prints `reads` beside `tasks`, and a reader of `tasks`
 /// alone is unaffected.
 #[tokio::test]

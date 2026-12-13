@@ -23,30 +23,6 @@ fn a_needs_you_event_is_a_fleet_event() {
     );
 }
 
-/// A runner that does not advertise `tasks` is refused a board read here,
-/// with the code the runner itself would have used, and one that does is
-/// let through. An empty list is an old runner, which has no board.
-#[test]
-fn a_board_read_is_refused_by_name_on_a_runner_without_a_board() {
-    use farcooler_protocol::capability::TASKS;
-    let old: Vec<String> = Vec::new();
-    let without = vec!["workspaces".to_string(), "terminals".to_string()];
-    let with = vec!["workspaces".to_string(), TASKS.to_string()];
-    for advertised in [&old, &without] {
-        match super::require(advertised, TASKS, "task.list") {
-            Err(super::SessionError::Refused { code, retryable, .. }) => {
-                assert_eq!(
-                    code,
-                    farcooler_protocol::v1::ErrorCode::CapabilityUnsupported as i32
-                );
-                assert!(!retryable, "asking again will not grow the runner a board");
-            }
-            other => panic!("{advertised:?} was not refused: {other:?}"),
-        }
-    }
-    assert!(super::require(&with, TASKS, "task.list").is_ok());
-}
-
 /// A fleet row names its workspace, how it was claimed, who else is
 /// writing in it, and the tasks working in it; each of its terminals names its own workspace and role.
 /// A pane in another worktree does not lend its fields to this one's.

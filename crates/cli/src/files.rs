@@ -76,7 +76,7 @@ pub async fn files(runner: Option<&str>, cmd: FilesCmd, json: bool) -> Fallible 
     files_over(&mut link, cmd, json).await
 }
 
-async fn files_over<L: DispatchLink>(link: &mut L, cmd: FilesCmd, json: bool) -> Fallible {
+pub(crate) async fn files_over<L: DispatchLink>(link: &mut L, cmd: FilesCmd, json: bool) -> Fallible {
     if !link.capabilities().iter().any(|c| c == capability::WORKTREE_FILES) {
         return Err(Refused::new("this runner needs an update to show a worktree's files".into(), None).into());
     }

@@ -68,7 +68,7 @@ const SECTIONS: [&str; 10] =
     ["title", "status", "starts", "intent", "acceptance", "constraints", "labels", "blocks", "workers", "history"];
 
 #[path = "task_starts.rs"]
-mod starts;
+pub(crate) mod starts;
 #[path = "task_create.rs"]
 mod create;
 #[path = "task_order.rs"]

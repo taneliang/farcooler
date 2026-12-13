@@ -36,14 +36,3 @@ async fn an_agents_rows_name_it_and_the_capability_they_need() {
         [("a1".into(), vec!["subagent_rows".to_string()]), ("a1".into(), vec!["subagent_rows".to_string()]), (String::new(), vec![])]
     );
 }
-
-#[tokio::test]
-async fn a_runner_without_it_is_never_asked_for_an_agents_rows() {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("r.sock");
-    let seen = a_recording_runner(&socket, vec!["agent_rows".into()]).await;
-    let session = Session::connect_local(&socket).await.expect("connect");
-    let asked = dispatch(&session, "agent.rows", &json!({ "terminal": uuid::Uuid::now_v7().to_string(), "agent": "a1" })).await;
-    assert!(asked.is_err(), "{asked:?}");
-    assert!(seen.lock().unwrap().is_empty(), "refused before sending");
-}

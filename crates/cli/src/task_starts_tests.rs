@@ -1,27 +1,7 @@
-use std::time::Duration;
-
 use clap::Parser;
 use farcooler_transport::ClientError;
 
 use super::*;
-
-/// A runner that says what it can do and answers nothing: a test of what
-/// is refused before anything is sent.
-struct Silent {
-    capabilities: Vec<String>,
-    sent: Vec<pb::Request>,
-}
-
-impl DispatchLink for Silent {
-    fn capabilities(&self) -> Vec<String> {
-        self.capabilities.clone()
-    }
-    async fn call(&mut self, req: pb::Request) -> Result<pb::Result, ClientError> {
-        self.sent.push(req);
-        Err(ClientError::EmptyResult)
-    }
-    async fn pause(&mut self, _wait: Duration) {}
-}
 
 #[derive(Parser)]
 struct Cli {
@@ -31,25 +11,6 @@ struct Cli {
 
 fn parsed(args: &[&str]) -> Result<StartCmd, clap::Error> {
     Cli::try_parse_from(std::iter::once("task").chain(args.iter().copied())).map(|c| c.cmd)
-}
-
-/// A runner without the capability drops the request's fields on the floor,
-/// so each command refuses before sending anything, with the sentence that
-/// says what to do.
-#[tokio::test]
-async fn an_old_runner_is_told_before_anything_is_sent() {
-    let cases = [
-        (vec!["wait", "ov-1", "--park"], "this runner needs an update to record when a task starts"),
-        (vec!["line", "ov-1", "ov-2"], "this runner needs an update to record when a task starts"),
-        (vec!["line", "--build"], "this runner needs an update to record when a task starts"),
-        (vec!["worker", "ov-1", "--subagent", "a1"], "this runner needs an update to record subagents"),
-    ];
-    for (args, sentence) in cases {
-        let mut link = Silent { capabilities: vec![capability::TASKS.into(), capability::WORKSTREAMS.into()], sent: Vec::new() };
-        let err = run(&mut link, parsed(&args).unwrap(), false, &SessionEnv::default()).await.unwrap_err();
-        assert_eq!(err.to_string(), sentence, "{args:?}");
-        assert!(link.sent.is_empty(), "{args:?} sent {:?}", link.sent.iter().map(|r| &r.method).collect::<Vec<_>>());
-    }
 }
 
 /// Each `task wait` flag, read; a time that has passed and a word that

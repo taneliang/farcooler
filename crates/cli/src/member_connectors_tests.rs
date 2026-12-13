@@ -6,16 +6,11 @@ use crate::people::{MemberCmd, member_on};
 
 struct Runner {
     sent: Vec<pb::Request>,
-    connectors: bool,
 }
 
 impl tasks::DispatchLink for Runner {
     fn capabilities(&self) -> Vec<String> {
-        let mut have = vec![capability::REPRESENTATIVES.to_string()];
-        if self.connectors {
-            have.push(capability::REP_CONNECTORS.to_string());
-        }
-        have
+        vec![capability::REPRESENTATIVES.to_string(), capability::REP_CONNECTORS.to_string()]
     }
     async fn call(&mut self, req: pb::Request) -> Result<pb::Result, farcooler_transport::ClientError> {
         let Some(request::Payload::MemberConnectors(p)) = req.payload.clone() else { panic!("sent {}", req.method) };
@@ -39,7 +34,7 @@ fn cmd(line: &str) -> MemberCmd {
 /// capability, so an older runner refuses rather than ignoring it.
 #[tokio::test]
 async fn connectors_are_read_replaced_or_turned_off() {
-    let mut link = Runner { sent: Vec::new(), connectors: true };
+    let mut link = Runner { sent: Vec::new() };
     let said = member_on(&mut link, cmd("farcooler|member|connectors|alice"), false).await.unwrap();
     assert_eq!(said, "alice's rep may use these claude.ai connectors: Slack");
     let said = member_on(&mut link, cmd("farcooler|member|connectors|alice|--allow|Slack|--allow|Google Drive"), false).await.unwrap();
@@ -66,13 +61,4 @@ async fn connectors_are_read_replaced_or_turned_off() {
 
     use clap::Parser;
     assert!(crate::Cli::try_parse_from("farcooler|member|connectors|alice|--allow|Slack|--none".split('|')).is_err(), "both at once");
-}
-
-/// A runner from before connectors is told to update, and sent nothing.
-#[tokio::test]
-async fn an_older_runner_is_asked_nothing() {
-    let mut link = Runner { sent: Vec::new(), connectors: false };
-    let refused = member_on(&mut link, cmd("farcooler|member|connectors|alice|--allow|Slack"), false).await.unwrap_err();
-    assert!(refused.to_string().contains("update it"), "{refused}");
-    assert!(link.sent.is_empty());
 }

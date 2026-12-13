@@ -49,16 +49,6 @@ async fn a_folder_read_names_the_folder_and_no_worktree() {
     assert!(p.worktree_id.is_empty());
 }
 
-#[tokio::test]
-async fn a_runner_without_the_capability_is_refused_before_anything_is_sent() {
-    let mut link = runner(&[capability::WORKTREE_FILES]);
-    let err = files_over(&mut link, FilesCmd::FolderLs { folder: "logs".into(), path: String::new() }, true)
-        .await
-        .expect_err("refused");
-    assert!(err.to_string().contains("needs an update"), "{err}");
-    assert!(link.sent.is_empty());
-}
-
 /// A file name in a directory like /var/log is chosen by whoever writes
 /// there, so one shaped like a flag must still be read as a name.
 #[test]

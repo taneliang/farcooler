@@ -148,18 +148,6 @@ async fn an_unknown_agent_and_a_refusal_are_said_in_words() {
     assert_eq!(err.to_string(), "That agent has already finished.");
 }
 
-/// A runner without the line is told before anything is sent.
-#[tokio::test]
-async fn an_old_runner_is_told_first() {
-    let mut link = runner();
-    link.capabilities.retain(|c| c != capability::BOARD_LINE);
-    for args in ["list", "end a002 --verdict finished", "record --role builder --subagent x"] {
-        let err = agent_say(&mut link, args).await.unwrap_err();
-        assert_eq!(err.to_string(), NEEDS_LINE, "{args}");
-    }
-    assert!(link.sent.is_empty());
-}
-
 /// `agent stop` names the agent by a ticket it works, or its short id, sends
 /// the reason behind `agent_stop`, and says what happens next: a subagent is
 /// told to stop at its next tool call, after any command already running; a

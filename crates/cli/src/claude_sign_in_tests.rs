@@ -8,17 +8,12 @@ const SESSION: uuid::Uuid = uuid::Uuid::from_u128(0x5e55_1011);
 
 struct Runner {
     sent: Vec<pb::Request>,
-    sign_in: bool,
     refuse: Option<(pb::ErrorCode, &'static str)>,
 }
 
 impl tasks::DispatchLink for Runner {
     fn capabilities(&self) -> Vec<String> {
-        let mut have = vec![capability::REPRESENTATIVES.to_string()];
-        if self.sign_in {
-            have.push(capability::CLAUDE_SIGN_IN.to_string());
-        }
-        have
+        vec![capability::REPRESENTATIVES.to_string(), capability::CLAUDE_SIGN_IN.to_string()]
     }
     async fn call(&mut self, req: pb::Request) -> Result<pb::Result, farcooler_transport::ClientError> {
         if let Some((code, what)) = self.refuse {
@@ -44,7 +39,7 @@ impl tasks::DispatchLink for Runner {
 }
 
 fn runner() -> Runner {
-    Runner { sent: Vec::new(), sign_in: true, refuse: None }
+    Runner { sent: Vec::new(), refuse: None }
 }
 
 fn cmd(line: &str) -> MemberCmd {
@@ -105,14 +100,9 @@ async fn cancelling_and_signing_out() {
     assert_eq!(p.handle, "bob");
 }
 
-/// A runner from before sign-in is refused without a round trip, and a
-/// session that isn't an id is refused before anything is sent.
+/// A session that isn't an id is refused before anything is sent.
 #[tokio::test]
-async fn an_old_runner_and_a_bad_session_send_nothing() {
-    let mut old = Runner { sign_in: false, ..runner() };
-    let said = member_on(&mut old, cmd("farcooler member claude-sign-in bob"), false).await.expect_err("refused").to_string();
-    assert!(said.contains("can't sign a member in to Claude yet"), "{said}");
-    assert!(old.sent.is_empty());
+async fn a_bad_session_sends_nothing() {
     let mut link = runner();
     let bad = sign_in_on(&mut link, Call::Cancel { session: "not-an-id" }, true).await.expect_err("refused").to_string();
     assert!(bad.contains("session"), "{bad}");
