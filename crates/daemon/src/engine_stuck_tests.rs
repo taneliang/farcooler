@@ -47,21 +47,21 @@ impl Pane {
     }
 }
 
-/// Collect what the watch reports for `ms`.
-async fn run(pane: &Pane, item: &str, heard: &AtomicBool, ms: u64) -> Vec<Stuck> {
-    let mut seen = Vec::new();
+/// Watch the pane until `item` is listed with the trust question, then end the watch. How long the pane takes to
+/// draw and be read is the machine's business (ov-1826). The limit is short of `START_WITHIN`, and only guards a hang.
+async fn until_asked(pane: &Pane, item: &str, heard: &AtomicBool) {
     let mut watching = std::pin::pin!(watch(Startup::new("ws-test", item, "claude"), &pane.tmux, &pane.id, heard, None, None));
-    let end = tokio::time::sleep(Duration::from_millis(ms));
-    tokio::pin!(end);
-    let mut look = tokio::time::interval(Duration::from_millis(40));
-    loop {
-        tokio::select! {
-            never = &mut watching => match never {},
-            _ = &mut end => break,
-            _ = look.tick() => seen.extend(list().into_iter().filter(|s| s.item == item)),
+    let found = async {
+        while !listed(item).iter().any(|s| s.question.contains("Trust this folder")) {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    };
+    tokio::select! {
+        never = &mut watching => match never {},
+        found = tokio::time::timeout(Duration::from_secs(30), found) => {
+            found.unwrap_or_else(|_| panic!("the trust question was never listed: {:?}", listed(item)))
         }
     }
-    seen
 }
 
 #[tokio::test]
@@ -69,9 +69,8 @@ async fn a_build_on_the_trust_question_is_listed_with_it_before_any_hook() {
     let pane = Pane::showing(TRUST).await;
     let heard = AtomicBool::new(false);
     // Well inside `START_WITHIN`: the question alone puts it in the list.
-    let seen = run(&pane, "ov-t1", &heard, 200).await;
-    assert!(seen.iter().any(|s| s.question.contains("Trust this folder")), "{seen:?}");
-    assert!(list().iter().all(|s| s.item != "ov-t1"), "ending the watch unlists it");
+    until_asked(&pane, "ov-t1", &heard).await;
+    assert!(listed("ov-t1").is_empty(), "ending the watch unlists it");
     let _ = &pane.dir;
 }
 
@@ -83,7 +82,7 @@ async fn a_build_that_becomes_stuck_tells_clients_to_reread_needs_you() {
     let mut events = watcher.subscribe();
     let pane = Pane::showing(TRUST).await;
     let heard = AtomicBool::new(false);
-    run(&pane, "ov-t4", &heard, 1000).await;
+    until_asked(&pane, "ov-t4", &heard).await;
     let said = tokio::time::timeout(Duration::from_secs(3), async {
         while let Ok(event) = events.recv().await {
             if matches!(event.payload, Some(Payload::NeedsYouChanged(_))) { return true; }
