@@ -228,20 +228,29 @@ mod tests {
     }
 
     /// ov-1846: a holder under bwrap --unshare-pid names itself PID 2, which on the host is kthreadd and never ends.
+    /// The flock is held by a helper process, not this one: a test beside this one may fork, and its child keeps this
+    /// process's open files until it execs, so a flock taken here could outlive its drop.
     #[test]
     fn a_flock_ticket_lives_by_its_flock_and_names_its_holder_here() {
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
         let dir = tempfile::tempdir().unwrap();
         let path = ticket(dir.path(), 2, true);
         assert!(live_tickets(dir.path()).unwrap().is_empty(), "an unheld flock ticket naming a live PID is not live");
-        let held = File::open(&path).unwrap();
-        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let mut holder = Command::new("perl")
+            .args(["-MFcntl=:flock", "-e", "open my $f, '<', $ARGV[0] or die; flock($f, LOCK_EX) or die; $| = 1; print \"held\\n\"; sleep 60"])
+            .arg(&path).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        io::BufReader::new(holder.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        assert_eq!(line, "held\n");
         let live = live_tickets(dir.path()).unwrap();
         assert_eq!(live.len(), 1);
         if cfg!(target_os = "linux") {
-            assert_eq!(live[0].pid, std::process::id() as i32, "the holder is the flock's, not the PID the ticket names");
+            assert_eq!(live[0].pid, holder.id() as i32, "the holder is the flock's, not the PID the ticket names");
         }
         assert!(live[0].diagnostic(false).contains("/wt/step"), "{}", live[0].diagnostic(false));
-        drop(held);
+        holder.kill().unwrap();
+        holder.wait().unwrap();
         assert!(live_tickets(dir.path()).unwrap().is_empty(), "the flock let go, the ticket is gone at the next look");
     }
 
