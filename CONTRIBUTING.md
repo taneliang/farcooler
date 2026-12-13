@@ -146,6 +146,8 @@ The seed starts at 85 GiB free, covering the landing check's 61 GiB, a 14 GiB
 seed budget and the 10 GiB margin. The largest pre-strip target measured
 10.6 GiB on main (ov-1560). Plan shows why the seed failed or is waiting for disk.
 The engine removes the previous seed by its recorded path once the new one is ready.
+The seed command runs with `CARGO_BUILD_JOBS` set as a step's build has it, and
+starts only once the 5-minute load average is under `load_limit` (ov-1843).
 
 Dev and test builds use `debug = "line-tables-only"` (ov-1516). Backtraces keep
 files and lines, and a debugger still steps by line, but a cold full-workspace

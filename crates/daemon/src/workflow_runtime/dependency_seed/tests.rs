@@ -157,6 +157,66 @@ async fn a_seed_waits_until_a_landing_check_keeps_its_need_beside_a_full_seed() 
     assert!(runtime.seed_warning().is_none());
 }
 
+/// Make the seed command record the limits it received, and give how to read them.
+fn record_limits(dir: &Path) -> impl Fn() -> String {
+    let script = dir.canonicalize().unwrap().join("seed.sh");
+    let seen = dir.join("seed-limits");
+    let text = std::fs::read_to_string(&script).unwrap() + &format!(
+        "echo \"${{CARGO_BUILD_JOBS:--}} ${{HEAVY_LOAD_LIMIT:--}}\" > '{}'\n", seen.display());
+    std::fs::write(&script, text).unwrap();
+    move || std::fs::read_to_string(&seen).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+/// The seed builds with the jobs a step's build would get (ov-1843): the workflow's, else the command's own,
+/// else the machine's default. Before this it got none, and cargo used every core.
+#[tokio::test]
+async fn ov_1843_the_seed_command_runs_with_the_machines_build_jobs() {
+    use farcooler_workflow::machine::{Machine, MachineSize};
+    for (workflow, command, expected) in [
+        (None, None, "3 -"),
+        (None, Some("5"), "5 -"),
+        (Some(Machine { build_jobs: Some(2), load_limit: Some(30), ..Default::default() }), Some("5"), "2 30"),
+    ] {
+        let (dir, mut runtime) = seeded(false).await;
+        let seen = record_limits(dir.path());
+        runtime.machine_size = MachineSize { cores: 8, memory_gib: 64, disk_gib: 926 };
+        runtime.machine = workflow;
+        if let Some(jobs) = command {
+            let seed = runtime.coding.as_mut().unwrap().dependency_seed.as_mut().unwrap();
+            seed.environment.insert("CARGO_BUILD_JOBS".into(), jobs.into());
+        }
+        let base = head(&runtime).await;
+        seed_now(&runtime, &base).await;
+        assert_eq!(seen(), expected);
+        assert_eq!(runtime.seed_ledger().unwrap().current, Some(base));
+    }
+}
+
+/// At or over the load limit the seed neither checks out nor runs; it starts at the first reading under it.
+#[tokio::test]
+async fn ov_1843_the_seed_waits_while_the_load_is_over_the_limit() {
+    use farcooler_workflow::machine::Machine;
+    use std::sync::{Arc, Mutex};
+    let (dir, mut runtime) = seeded(false).await;
+    let seen = record_limits(dir.path());
+    runtime.machine = Some(Machine { load_limit: Some(24), ..Default::default() });
+    let base = head(&runtime).await;
+    let folder = runtime.root.join(super::SEEDS);
+    let (checkout, ran) = (folder.join(format!("{base}.checkout")), dir.path().join("seed-limits"));
+    // What each reading found already started.
+    let readings = Arc::new(Mutex::new(Vec::new()));
+    let log = readings.clone();
+    runtime.seed_load = Some(Arc::new(move || {
+        let mut log = log.lock().unwrap();
+        log.push(checkout.exists() || ran.exists());
+        Some([30.0, 24.0, 27.5, 23.9][(log.len() - 1).min(3)])
+    }));
+    seed_now(&runtime, &base).await;
+    assert_eq!(*readings.lock().unwrap(), [false; 4], "it looked until the load fell, with nothing started meanwhile");
+    assert!(!seen().is_empty(), "then the command ran");
+    assert_eq!(runtime.seed_ledger().unwrap().current, Some(base));
+}
+
 #[tokio::test]
 async fn only_folders_the_ledger_names_are_removed_and_never_while_open() {
     let (_dir, runtime) = seeded(false).await;

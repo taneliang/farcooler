@@ -18,6 +18,8 @@ use std::time::Duration;
 
 const SEEDS: &str = "dependency-seed";
 const LEDGER: &str = "ledger.json";
+/// How often a seed waiting for the load to fall looks again, as `scripts/heavy` does.
+const LOAD_POLL: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 30 });
 
 #[derive(Clone, Default)]
 pub(super) struct Seeds(std::sync::Arc<std::sync::Mutex<SeedState>>);
@@ -127,6 +129,10 @@ impl Exec {
     async fn build_seed(&self, command: &CodingCommand, commit: &str) -> Result<bool> {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(self.seeds_dir())?;
         self.remove_retired_seeds().await;
+        let (mut environment, load_limit) = self.seed_limits(command);
+        // Before the disk check and the checkout, so both are as fresh as the build, and the command's own
+        // deadline doesn't count the wait.
+        self.wait_for_seed_load(load_limit, commit).await;
         // Cold every time, a seed writes its whole peak before it strips, and keeps it while it pauses for a
         // landing check: it starts only when that check would still have its need with the seed at full size.
         if let Some(free) = self.short_of_space(&self.root, self.disk_floor().seed_min_free())? {
@@ -150,7 +156,6 @@ impl Exec {
         }
         let built = async {
             std::fs::DirBuilder::new().mode(0o700).create(&partial)?;
-            let mut environment = command.environment.clone();
             environment.insert("FARCOOLER_SEED".into(), partial.to_string_lossy().into_owned());
             let log = self.seeds_dir().join(format!("{commit}.log"));
             let _ = std::fs::remove_file(&log);
@@ -185,6 +190,30 @@ impl Exec {
         }
         self.remove_retired_seeds().await;
         Ok(true)
+    }
+
+    /// Wait while the 5-minute load average is at or above `limit`, as a step's build does (`scripts/heavy`).
+    /// A load that can't be read doesn't hold the seed back.
+    async fn wait_for_seed_load(&self, limit: f64, commit: &str) {
+        let mut said = false;
+        while let Some(load) = self.seed_load_average().filter(|load| *load >= limit) {
+            if !std::mem::replace(&mut said, true) {
+                tracing::info!(%commit, load, limit, "the dependency seed is waiting for the load to fall");
+            }
+            tokio::time::sleep(LOAD_POLL).await;
+        }
+    }
+
+    /// The machine's 5-minute load average, or a test's stand-in for it.
+    fn seed_load_average(&self) -> Option<f64> {
+        #[cfg(test)]
+        return self.seed_load.as_ref().and_then(|load| load());
+        #[cfg(not(test))]
+        {
+            let mut load = [0.0f64; 2];
+            // SAFETY: `load` holds the two samples asked for.
+            (unsafe { libc::getloadavg(load.as_mut_ptr(), 2) } == 2).then_some(load[1])
+        }
     }
 
     /// Whether a file in the seed folder clones beside itself. Says once, in the log, why seeds are off when not.

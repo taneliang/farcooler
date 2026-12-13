@@ -40,8 +40,10 @@ KEPT = {"flat": ("deps", "build", ".fingerprint"), "per-package": ("build",)}
 
 def cargo_environment(target: Path) -> dict:
     """Use builder flags and skip the local incremental cache."""
+    # The engine's job count stays (ov-1843): it changes no unit's hash, and without it cargo uses every core.
     environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith(("CARGO_", "RUSTFLAGS", "RUSTDOCFLAGS", "RUSTC_"))}
+                   if key == "CARGO_BUILD_JOBS"
+                   or not key.startswith(("CARGO_", "RUSTFLAGS", "RUSTDOCFLAGS", "RUSTC_"))}
     environment.pop("FARCOOLER_SEED", None)
     environment["CARGO_TARGET_DIR"] = str(target)
     # Cargo's incremental cache is for local crates. It is stripped from the seed.
@@ -144,6 +146,12 @@ def remove(path: Path) -> None:
 def self_test() -> int:
     """Only third-party units survive, in both layouts, and a layout of neither kind stops the seed."""
     import tempfile
+    from unittest.mock import patch
+    with patch.dict(os.environ, {"CARGO_BUILD_JOBS": "4", "CARGO_PROFILE_DEV_DEBUG": "2", "RUSTFLAGS": "-g"}):
+        environment = cargo_environment(Path("target"))
+        assert environment["CARGO_BUILD_JOBS"] == "4", "the engine's job count reaches cargo"
+        assert "CARGO_PROFILE_DEV_DEBUG" not in environment and "RUSTFLAGS" not in environment, environment
+
     with tempfile.TemporaryDirectory() as scratch:
         profile = Path(scratch) / "debug"
         ours, theirs, script = "0123456789abcdef", "fedcba9876543210", "00112233445566aa"

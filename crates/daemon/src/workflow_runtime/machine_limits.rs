@@ -2,8 +2,8 @@
 //! `farcooler_workflow::machine` says what each limit is; this reads the machine and applies them.
 use std::path::Path;
 use farcooler_store::Store;
-use super::{Exec, places};
-use farcooler_workflow::machine::{Machine, MachineSize, Resolved};
+use super::{CodingCommand, Exec, places};
+use farcooler_workflow::machine::{BUILD_JOBS_ENV, LOAD_LIMIT_ENV, Machine, MachineSize, Resolved};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -51,6 +51,19 @@ impl Exec {
         let mut resolved = machine.unwrap_or_default().resolved(&self.machine_size);
         resolved.build_slots.value = self.places().agent as u64;
         resolved
+    }
+
+    /// What the dependency seed's command runs with, and the load it waits under (ov-1843). As for a step, a limit
+    /// the run's workflow sets wins over the command's own; one neither names takes this machine's default, so the
+    /// seed never builds on every core beside the steps.
+    pub(super) fn seed_limits(&self, command: &CodingCommand) -> (std::collections::BTreeMap<String, String>, f64) {
+        let mut environment = command.environment.clone();
+        environment.extend(self.machine.as_ref().map(Machine::environment).unwrap_or_default());
+        let defaults = self.machine_size.defaults();
+        environment.entry(BUILD_JOBS_ENV.into()).or_insert_with(|| defaults.build_jobs.to_string());
+        let load_limit = environment.get(LOAD_LIMIT_ENV).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0)
+            .unwrap_or(defaults.load_limit as f64);
+        (environment, load_limit)
     }
 
     /// What this run's workflow sets for the disk, else the defaults.
