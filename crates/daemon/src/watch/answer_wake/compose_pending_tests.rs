@@ -900,6 +900,25 @@ async fn a_resumed_wait_stops_trying_an_unreadable_claude_when_its_time_is_out()
     }
 }
 
+/// ov-823: claude quit to a shell while its message waits. The box is gone
+/// from the screen, and that is said as claude gone, not as a box someone
+/// changed. The clock moves only once the process has left.
+#[tokio::test]
+async fn claude_gone_from_the_pane_is_not_a_box_that_changed() {
+    let b = board().await;
+    let (clock, agent, si) = waiting_on(&b, "shells-busy").await;
+    b.watcher.with_timing(|t| t.compose_confirm = crate::watch::Timing::SHORT);
+    let pid = stand_in_pid(&si);
+    std::fs::write(&si.control, "quit").unwrap();
+    super::logs(&si, "MODE quit").await;
+    // SAFETY: signal 0 sends nothing; it asks whether the process is there.
+    until(|| "claude gone".into(), || unsafe { libc::kill(pid, 0) } != 0).await;
+    wait_tick(&b, &clock, agent.id, POLL).await;
+    waits_over(&b).await;
+    assert!(enters(&si).is_empty(), "{}", si.log());
+    assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude isn’t running in this pane anymore."]);
+}
+
 /// Stop and Bring Here hold the box while they act. A try that finds it held
 /// reads nothing, so a read between turns before it and one after are not the
 /// two the Enter needs.
