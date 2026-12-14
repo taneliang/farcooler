@@ -93,8 +93,10 @@ pub(super) struct Ticket {
 /// The second line of a ticket whose holder keeps an flock on it (scripts/heavy_lock.py, `FLOCK_MARK`).
 const FLOCK_MARK: &str = "liveness: flock";
 
-/// What a ticket's holder is: gone; the PID its name gives; its PID here; or alive but outside our PID namespace.
-enum Holder { Gone, Named, Pid(i32), Unseen }
+/// What a ticket's holder is: gone; the PID its name gives, if that process lives; its flock is held and the PID its
+/// name gives is the holder's; its PID here; or alive but outside our PID namespace.
+#[allow(dead_code)] // Held is built only off Linux; Pid and Unseen only on it
+enum Holder { Gone, Named, Held, Pid(i32), Unseen }
 
 /// A ticket kept by an flock lives exactly as long as that flock: the PID in its name may be one from inside a
 /// PID namespace (PID 2 under bwrap, kthreadd on the host). The holder's PID here is the one /proc/locks lists.
@@ -119,8 +121,10 @@ fn flock_holder(path: &Path) -> io::Result<Holder> {
         let locks = std::fs::read_to_string("/proc/locks")?;
         Ok(lock_owner(&locks, (libc::major(meta.dev()), libc::minor(meta.dev()), meta.ino())).map_or(Holder::Unseen, Holder::Pid))
     }
+    // ov-1848: no /proc/locks and no PID namespaces here. The refused flock alone says the ticket is live, and the
+    // PID its name gives is the holder's; whether that PID still runs says nothing more.
     #[cfg(not(target_os = "linux"))]
-    Ok(Holder::Named) // no PID namespaces here, so the named PID is the holder's
+    Ok(Holder::Held)
 }
 
 /// The PID /proc/locks gives the holder of the write flock on (major, minor, inode); None when it is not listed
@@ -153,6 +157,7 @@ pub(super) fn live_tickets(queue: &Path) -> io::Result<Vec<Ticket>> {
         let pid = match flock_holder(&entry.path())? {
             Holder::Gone => continue,
             Holder::Pid(pid) => pid,
+            Holder::Held => named,
             // Alive, but not where this process can see it: no PID of ours names it, so nothing is paused for it.
             Holder::Unseen => continue,
             Holder::Named => {
