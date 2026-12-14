@@ -446,7 +446,7 @@ impl Watcher {
             let confirm = Confirm { session, transcript, from, queued_before, since, submitted };
             let echo = pending::echo(placeholders.len(), raw);
             let drawn = pending::Drawn { images: paths.len(), pastes };
-            self.pend_enter(pending::Pending { to: to.clone(), proven, started, expected, confirm, echo, left, config, queued_at: now_millis(), drawn });
+            self.pend_enter(pending::Pending { to: to.clone(), proven, started, expected, confirm, echo, left, config, queued_at: self.clock().unix_millis(), drawn });
             return Ok(Turn::During);
         }
         self.mark_told(to.id);

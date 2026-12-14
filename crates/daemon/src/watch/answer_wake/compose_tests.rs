@@ -64,19 +64,6 @@ fn refused(result: Result<Turn>) -> &'static str {
     refused_with(result)
 }
 
-/// Three lines, idle: pasted once, read back as typed, submitted, and Sent
-/// once claude's hook names the prompt.
-#[tokio::test]
-async fn multi_line_text_is_sent_once_the_hook_names_it() {
-    let b = board().await;
-    let (agent, si) = idle_claude(&b).await;
-    let _hook = hook_on_submit(&b, &si);
-    let turn = b.watcher.compose_into(agent.id, "fix the flaky test\r\nin tests.rs\n\nthen land it\n", &[]).await;
-    assert_eq!(turn.expect("sent"), Turn::Between);
-    assert_eq!(si.log().matches("PASTE ").count(), 1, "one paste: {}", si.log());
-    assert_eq!(si.submitted(), ["fix the flaky test\\nin tests.rs\\n\\nthen land it"], "{}", si.log());
-}
-
 /// A process read that misses its deadline before anything is typed (a busy
 /// runner's slow `ps`, ov-1540) holds the send rather than refuse it: the
 /// send returns while the read is stalled, nothing is typed, the stuck `ps`
@@ -153,53 +140,6 @@ async fn a_task_answer_waits_through_a_slow_process_read_then_is_delivered() {
     assert_eq!(si.submitted().len(), 1, "{}", si.log());
 }
 
-/// The same, with no hook ever saying claude took it: no Sent.
-#[tokio::test]
-async fn a_send_no_hook_confirms_is_unconfirmed() {
-    let b = board().await;
-    let (agent, si) = idle_claude(&b).await;
-    // No hook is coming: a window that ends sooner says the same.
-    b.watcher.with_timing(|t| t.compose_confirm = crate::watch::Timing::SHORT);
-    assert_eq!(refused(b.watcher.compose_into(agent.id, "one\ntwo", &[]).await), "unconfirmed");
-    si.submits(1).await;
-    assert_eq!(si.submitted(), ["one\\ntwo"], "it was typed: {}", si.log());
-}
-
-/// A paste past claude's threshold shows as `[Pasted text #N +K lines]`:
-/// read back as that, submitted whole, and confirmed by the whole text.
-#[tokio::test]
-async fn a_long_paste_is_read_back_as_its_placeholder() {
-    let b = board().await;
-    let (agent, si) = idle_claude(&b).await;
-    b.watcher.with_timing(|t| t.told_spacing = crate::watch::Timing::SHORT);
-    let _hook = hook_on_submit(&b, &si);
-    let five = "step 1\nstep 2\nstep 3\nstep 4\nstep 5";
-    assert_eq!(b.watcher.compose_into(agent.id, five, &[]).await.expect("sent"), Turn::Between);
-    si.submits(1).await;
-    let long = "word ".repeat(200);
-    assert_eq!(b.watcher.compose_into(agent.id, &long, &[]).await.expect("sent"), Turn::Between);
-    si.submits(2).await;
-    assert_eq!(si.submitted(), [five.replace('\n', "\\n"), long.trim_end().to_string()], "{}", si.log());
-}
-
-/// An image: written to the runner's paste directory, its path pasted on its
-/// own and read back as `[Image #N]`, then the text; claude's prompt names
-/// the image by that placeholder.
-#[tokio::test]
-async fn an_image_goes_in_first_as_its_placeholder() {
-    let b = board().await;
-    let (agent, si) = idle_claude(&b).await;
-    let _hook = hook_on_submit(&b, &si);
-    let image = ("image/png".to_string(), PNG.to_vec());
-    let turn = b.watcher.compose_into(agent.id, "what color is it", &[image]).await;
-    assert_eq!(turn.expect("sent"), Turn::Between);
-    assert_eq!(si.submitted(), ["[Image #1] what color is it"], "{}", si.log());
-    let pastes = crate::paths::pastes_dir_in(b.svc.root_dir()).unwrap();
-    let written: Vec<_> = std::fs::read_dir(pastes).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_file()).collect();
-    assert_eq!(written.len(), 1, "{written:?}");
-    assert_eq!(std::fs::read(written[0].path()).unwrap(), PNG);
-}
-
 /// A prompt command: its name alone first, and on only when claude's popup
 /// highlights exactly it; then its arguments. Alone, Enter runs the
 /// highlighted command.
@@ -227,20 +167,6 @@ async fn a_command_the_popup_reads_as_another_is_not_entered() {
     assert_eq!(refused(b.watcher.compose_into(agent.id, "/i", &[]).await), "paste_left");
     assert!(si.log().contains("PASTE /i"), "{}", si.log());
     assert!(!si.log().contains("ENTER"), "{}", si.log());
-}
-
-/// A panel command, or one of claude's own that acts at once, is the
-/// terminal's: nothing typed. So is a command mid-turn, and a shell escape.
-#[tokio::test]
-async fn a_panel_command_is_handed_off_untyped() {
-    let b = board().await;
-    let (agent, si) = idle_claude(&b).await;
-    for panel in ["/model", "/usage", "/config", "/resume", "/agents", "/status", "/cost", "/clear", "/compact now"] {
-        assert_eq!(refused(b.watcher.compose_into(agent.id, panel, &[]).await), "handoff", "{panel}");
-    }
-    assert_eq!(refused(b.watcher.compose_into(agent.id, "!ls", &[]).await), "command");
-    assert_eq!(refused(b.watcher.compose_into(agent.id, "/fixture/x is full", &[]).await), "command");
-    nothing_typed(&si);
 }
 
 /// A draft in the box is refused (R-28); so is a dialog, and a picker the
@@ -310,18 +236,6 @@ async fn busy_with_only_the_hook_is_queued_and_with_nothing_unconfirmed() {
     assert_eq!(b.watcher.compose_into(agent.id, "c\nd", &[]).await.expect("queued"), Turn::During);
 }
 
-/// A backslash before Enter is a line break to claude, never a send: refused
-/// untyped, a command's arguments too. codex sends it as typed
-/// (`compose_codex_tests`).
-#[tokio::test]
-async fn a_backslash_at_the_end_is_refused_for_claude() {
-    let b = board().await;
-    let (agent, si) = idle_claude(&b).await;
-    assert_eq!(refused(b.watcher.compose_into(agent.id, "see C:\\ \n", &[]).await), "backslash");
-    assert_eq!(refused(b.watcher.compose_into(agent.id, "/init the docs\\", &[]).await), "backslash");
-    nothing_typed(&si);
-}
-
 /// What's typed: line breaks as LF, other controls written out, trailing
 /// whitespace and leading blank lines gone; a command split from its
 /// arguments; images sniffed.
@@ -343,7 +257,7 @@ fn a_composition_is_checked_before_anything_is_typed() {
     assert_eq!(composition("/init", std::slice::from_ref(&png)).unwrap_err().what(), "images");
     assert_eq!(composition("", &[png]).unwrap().images.len(), 1, "an image alone is a message");
     assert_eq!(composition(&"x".repeat(100_001), &[]).unwrap_err().what(), "too_long");
-    // A backslash at the end is the agent's to judge (`a_backslash_at_the_end_…`).
+    // A backslash at the end is the agent's to judge (`a_backslash_at_the_end_is_claude_s_…`).
     assert!(composition("see C:\\ \n", &[]).is_ok());
     assert!(composition("a \\ in the middle", &[]).is_ok());
     // Every image together, past what one compose takes, uploaded first

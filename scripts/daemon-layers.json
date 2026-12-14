@@ -32,7 +32,8 @@
    "git",
    "agents",
    "board",
-   "delivery"
+   "delivery",
+   "process"
   ],
   "process": []
  },

@@ -34,7 +34,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use farcooler_core::{DomainError, Result};
 use farcooler_store::ComposeHold;
@@ -153,6 +155,13 @@ impl Watcher {
     async fn compose_slot(&self, id: Uuid) -> tokio::sync::OwnedMutexGuard<()> {
         let slot = Arc::clone(self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).slots.entry(id).or_default());
         slot.lock_owned().await
+    }
+
+    /// Whether a send or a try waits for `id`'s slot, which another holds.
+    #[cfg(test)]
+    pub(in crate::watch) fn compose_slot_wanted(&self, id: Uuid) -> bool {
+        // The map's, the holder's, and one per waiter.
+        self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).slots.get(&id).is_some_and(|slot| Arc::strong_count(slot) > 2)
     }
 
     /// `compose_slot`, for a test that holds it to wait out a try in flight.
@@ -291,7 +300,8 @@ impl Watcher {
             tellers.torn_since.remove(&id);
             return Duration::ZERO;
         }
-        tellers.torn_since.entry(id).or_insert_with(Instant::now).elapsed()
+        let now = self.clock().now();
+        now.duration_since(*tellers.torn_since.entry(id).or_insert(now))
     }
 
     /// Give `hold` up, for `what`: gone from the line, and the pane's rows
@@ -314,7 +324,10 @@ impl Watcher {
 /// until none is left.
 async fn tell_held(me: Arc<Watcher>, id: Uuid) {
     loop {
-        tokio::time::sleep(me.timing().held_retry).await;
+        let retry = me.clock().sleep(me.timing().held_retry);
+        #[cfg(test)]
+        napped(Teller(id));
+        retry.await;
         if !me.tell_held_once(id).await {
             return;
         }
@@ -380,6 +393,34 @@ pub(crate) fn why_not_sent(agent: &str, text: &str, what: &str) -> String {
         "queued_unseen" => format!("{agent} took “{quoted}” into its queue but never showed it ran. Check the terminal before sending it again."),
         _ => format!("Not sent: “{quoted}”. The runner couldn’t type it."),
     }
+}
+
+/// Who has gone to sleep on the watcher's clock, for a test to know a try is
+/// over and the next one booked before it moves the clock.
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Napper {
+    /// A pane's teller, between tries of its held messages.
+    Teller(Uuid),
+    /// A wait for a composed message's Enter (`pending`).
+    Wait(Uuid),
+}
+
+#[cfg(test)]
+pub(crate) use Napper::{Teller, Wait};
+
+#[cfg(test)]
+static NAPS: std::sync::Mutex<Option<HashMap<Napper, usize>>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn napped(who: Napper) {
+    *NAPS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).entry(who).or_default() += 1;
+}
+
+/// How many times `who` has gone to sleep.
+#[cfg(test)]
+pub(crate) fn naps(who: Napper) -> usize {
+    NAPS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&who).copied()).unwrap_or(0)
 }
 
 /// How many times each pane's teller tried its oldest held message, for a

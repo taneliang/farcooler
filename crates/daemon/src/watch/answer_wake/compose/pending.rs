@@ -99,6 +99,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tokio::time::Instant as ClockInstant;
+
 use farcooler_core::activity::Background;
 use farcooler_core::composer::{self, Composer, drawn::Expected};
 use farcooler_store::models::Terminal;
@@ -325,11 +327,12 @@ impl Watcher {
         // The message is in the box: a busy runner's slow `ps` is tried
         // again, every `held::RETRY`, for the wait's own time (ov-1540).
         let left_kept = i64::try_from(self.timing().left_kept.as_millis()).unwrap_or(i64::MAX);
-        let more_time = || now_millis() - kept.queued_at < left_kept;
+        let clock = self.clock();
+        let more_time = || clock.unix_millis() - kept.queued_at < left_kept;
         let (preset, tty, pid) = loop {
             match self.proven_agent(&to).await {
                 Ok(proven) => break proven,
-                Err(super::super::Held::ProcessUnreadable) if more_time() => tokio::time::sleep(held::RETRY).await,
+                Err(super::super::Held::ProcessUnreadable) if more_time() => clock.sleep(held::RETRY).await,
                 Err(super::super::Held::ProcessUnreadable) => return Err(gone(super::super::PROCESS_UNREADABLE)),
                 Err(_) => return Err(gone("not_running")),
             }
@@ -345,7 +348,7 @@ impl Watcher {
         let config = loop {
             match registry_turn::config_of(pid).await {
                 Ok(config) => break config.ok_or_else(|| gone("not_running"))?,
-                Err(_) if more_time() => tokio::time::sleep(held::RETRY).await,
+                Err(_) if more_time() => clock.sleep(held::RETRY).await,
                 Err(_) => return Err(gone(super::super::PROCESS_UNREADABLE)),
             }
         };
@@ -451,39 +454,54 @@ impl Watcher {
         }
     }
 
+    /// How many waits have a task still, or had one aborted that hasn't been
+    /// dropped yet.
+    #[cfg(test)]
+    pub(in crate::watch) fn waits_running(&self) -> usize {
+        self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).pending.len()
+    }
+
     /// Try `p`'s Enter until it goes or must be given up (this module's
     /// docs): the word it's given up with (`held::why_not_sent`).
     async fn enter_when_it_can(&self, p: &Pending, token: Uuid) -> Result<Instant, &'static str> {
         let registry = self.service.registry();
-        let waited = || Duration::from_millis(u64::try_from(now_millis() - p.queued_at).unwrap_or(0));
+        let clock = self.clock();
+        let waited = || Duration::from_millis(u64::try_from(clock.unix_millis() - p.queued_at).unwrap_or(0));
         // Past `carry_agents_for`, only the screen says agents run.
         let uncarried = Proven { tty: p.proven.tty.clone(), background: Background::None, ..p.proven };
-        let mut idle_since: Option<Instant> = None;
+        let mut idle_since: Option<ClockInstant> = None;
         // Keys typed since the paste, as far as they've been read: each
         // holds the Enter back until nobody has typed for `TYPED_WITHIN_MS`.
         let mut typed_since = p.started;
         let mut typed = false;
         // When the run of bad reads now going began.
-        let mut unread_since: Option<Instant> = None;
+        let mut unread_since: Option<ClockInstant> = None;
         let mut last = Left { check: p.left.check, screen: p.left.screen.clone(), turn: true, dialog: p.left.dialog };
         let mut parked = false;
         loop {
             let timing = self.timing();
-            if waited() < timing.wait_slows_after {
-                tokio::time::sleep(PASTE_POLL).await;
-            } else if waited() < timing.turn_begun_wait || idle_since.is_some() || unread_since.is_some() {
+            if waited() < timing.turn_begun_wait || waited() < timing.wait_slows_after || idle_since.is_some() || unread_since.is_some() {
                 // Parked too, a read between turns is followed by its second
                 // soon, and a bad read by the next good one: two bad reads a
                 // parked poll apart would outlast `torn_cap` (ov-827 review, S2).
-                tokio::time::sleep(timing.wait_poll).await;
+                let nap = clock.sleep(if waited() < timing.wait_slows_after { PASTE_POLL } else { timing.wait_poll });
+                #[cfg(test)]
+                held::napped(held::Wait(p.to.id));
+                nap.await;
             } else {
                 // Parked: until the watcher sees the pane's activity move,
                 // or `parked_poll` (this module's docs, "Parked").
                 if !std::mem::replace(&mut parked, true) {
                     tracing::info!(terminal = %p.to.id, check = last.check, "a waiting message parked in the box until the turn ends");
                 }
-                let moved = self.turn_signal(p.to.id);
-                let _ = tokio::time::timeout(timing.parked_poll, moved.notified()).await;
+                let turn = self.turn_signal(p.to.id);
+                let (moved, nap) = (turn.notified(), clock.sleep(timing.parked_poll));
+                #[cfg(test)]
+                held::napped(held::Wait(p.to.id));
+                tokio::select! {
+                    _ = moved => {}
+                    _ = nap => {}
+                }
             }
             #[cfg(test)]
             tried(p.to.id);
@@ -516,8 +534,8 @@ impl Watcher {
             // ends the wait (this module's docs, "A bad read").
             match &read {
                 Err(e) => {
-                    let first = *unread_since.get_or_insert_with(Instant::now);
-                    if first.elapsed() >= timing.torn_cap {
+                    let first = *unread_since.get_or_insert_with(|| clock.now());
+                    if clock.now().duration_since(first) >= timing.torn_cap {
                         tracing::warn!(terminal = %p.to.id, error = %e, "a waiting message gave up: the pane stayed unreadable");
                         return Err("not_running");
                     }
@@ -525,8 +543,8 @@ impl Watcher {
                     continue;
                 }
                 Ok(Some(left)) if left.check == "registry_torn" => {
-                    let first = *unread_since.get_or_insert_with(Instant::now);
-                    if first.elapsed() >= timing.torn_cap {
+                    let first = *unread_since.get_or_insert_with(|| clock.now());
+                    if clock.now().duration_since(first) >= timing.torn_cap {
                         left.logged(&registry, &p.to, &p.proven);
                         return Err(given_up_for(left, p.proven.preset, typed));
                     }
@@ -543,7 +561,7 @@ impl Watcher {
                 left_in_box(&registry, &p.to, "session_changed", p.proven.background, None);
                 return Err("session_changed");
             }
-            let quiet = last_input(self.service.root_dir(), p.to.id).is_none_or(|at| now_millis() - at >= interrupt::TYPED_WITHIN_MS);
+            let quiet = last_input(self.service.root_dir(), p.to.id).is_none_or(|at| clock.unix_millis() - at >= interrupt::TYPED_WITHIN_MS);
             match read {
                 Err(_) => return Err("not_running"),
                 // A key typed: a dialog's answer, one that changed nothing,
@@ -562,8 +580,8 @@ impl Watcher {
                     return Err("interrupted");
                 }
                 Ok(None) => {
-                    let first = *idle_since.get_or_insert_with(Instant::now);
-                    if first.elapsed() >= timing.idle_twice {
+                    let first = *idle_since.get_or_insert_with(|| clock.now());
+                    if clock.now().duration_since(first) >= timing.idle_twice {
                         let runtime = Runtime { marks: None, ..self.service.runtime() };
                         let pressed = Instant::now();
                         #[cfg(test)]

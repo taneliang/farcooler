@@ -7,43 +7,35 @@ use farcooler_core::session_log::projector::{NoticeKind, QueuedState, Row, RowKi
 
 use super::compose_tests::{hook_on_submit, idle_claude};
 use super::*;
+use crate::clock::TestClock;
+
+#[path = "compose_clock.rs"]
+pub(super) mod compose_clock;
+use compose_clock::{on_clock, retry, run_until, until};
 
 /// The session every claude stand-in names in its registry.
 const SESSION: &str = "stand-in";
 
-/// Held messages retried, and sends spaced, sooner than the daemon does:
-/// each retry still runs the whole gate, so what's held stays held.
-fn quick(b: &Board) {
-    b.watcher.with_timing(|t| (t.held_retry, t.told_spacing) = (RETRY, crate::watch::Timing::SHORT));
-}
+/// How often the daemon retries a held message, spelled out so a change to it
+/// fails here.
+const RETRY: Duration = Duration::from_millis(500);
 
-/// How often a held message retries here (`quick`).
-const RETRY: Duration = Duration::from_millis(100);
-
-/// Long enough for a held message to have retried several times, and been
-/// typed if the gate had let it.
-const SEVERAL_RETRIES: Duration = Duration::from_millis(600);
-
-/// Wait, up to 15 seconds, for the stand-in to log `line`.
+/// Wait for the stand-in to log `line`.
 pub(super) async fn logs(si: &StandIn, line: &str) {
-    for _ in 0..750 {
-        if si.log().contains(line) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the stand-in never logged {line}: {}", si.log());
+    until(|| format!("logged {line}: {}", si.log()), || si.log().contains(line)).await;
 }
 
-/// Wait, up to 15 seconds, until nothing is held for `terminal`.
-async fn nothing_held(b: &Board, terminal: Uuid) {
-    for _ in 0..750 {
-        if !b.svc.store.holds_compose(terminal).unwrap() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+/// Retry `terminal`'s held messages `n` times, enough to have typed one the
+/// gate would let through.
+async fn retries(b: &Board, clock: &TestClock, terminal: Uuid, n: usize) {
+    for _ in 0..n {
+        retry(b, clock, terminal, RETRY).await;
     }
-    panic!("still held");
+}
+
+/// Retry until nothing is held for `terminal`.
+async fn nothing_held(b: &Board, clock: &TestClock, terminal: Uuid) {
+    run_until(clock, RETRY, || "rid of the held message".into(), || !b.svc.store.holds_compose(terminal).unwrap()).await;
 }
 
 /// A projector open on `terminal`, so its rows can be read.
@@ -99,7 +91,7 @@ async fn working_with_a_call(b: &Board) -> (Terminal, StandIn) {
 #[tokio::test]
 async fn a_claude_waiting_on_background_agents_takes_a_message_as_its_next_turn() {
     let b = board().await;
-    quick(&b);
+    on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     si.show("background").await;
     let screen = b.screen_with(agent.id, "↓ to manage").await;
@@ -123,7 +115,7 @@ async fn a_claude_waiting_on_background_agents_takes_a_message_as_its_next_turn(
 #[tokio::test]
 async fn a_claude_beside_background_shells_takes_a_message_as_its_next_turn() {
     let b = board().await;
-    quick(&b);
+    on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     si.show("shells").await;
     b.screen_with(agent.id, "2 shells · ↓ to manage").await;
@@ -144,7 +136,7 @@ async fn a_claude_beside_background_shells_takes_a_message_as_its_next_turn() {
 #[tokio::test]
 async fn a_box_holding_more_than_the_message_beside_background_shells_still_refuses() {
     let b = board().await;
-    quick(&b);
+    on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     si.show("shells").await;
     b.screen_with(agent.id, "2 shells · ↓ to manage").await;
@@ -158,13 +150,12 @@ async fn a_box_holding_more_than_the_message_beside_background_shells_still_refu
                 rt.block_on(async {
                     let unmarked = crate::runtime::Runtime { marks: None, ..svc.runtime() };
                     unmarked.send_bytes_hex(id, &" and mine".bytes().map(|c| format!("{c:02x}")).collect::<String>()).await.unwrap();
-                    for _ in 0..750 {
-                        if svc.screen(id).await.is_ok_and(|(screen, _, _)| screen.contains("find and mine")) {
-                            return;
+                    let shown = async {
+                        while !svc.screen(id).await.is_ok_and(|(screen, _, _)| screen.contains("find and mine")) {
+                            compose_clock::pause().await;
                         }
-                        tokio::time::sleep(Duration::from_millis(20)).await;
-                    }
-                    panic!("the typing never showed");
+                    };
+                    tokio::time::timeout(Duration::from_secs(30), shown).await.expect("the typing shows");
                 });
             });
         });
@@ -188,14 +179,14 @@ async fn a_box_holding_more_than_the_message_beside_background_shells_still_refu
 #[tokio::test]
 async fn a_busy_registry_beside_background_shells_holds_the_message() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     si.show("shells-busy").await;
     b.screen_with(agent.id, "2 shells · ↓ to manage").await;
     b.doing(agent.id, AgentActivity::Working).await;
     b.svc.hooks().asks().mark_tool_starting(SESSION, Some("toolu_main"));
     assert_eq!(b.watcher.compose_into(agent.id, "after this", &[]).await.expect("held"), Turn::During);
-    tokio::time::sleep(SEVERAL_RETRIES).await;
+    retries(&b, &clock, agent.id, 4).await;
     nothing_typed(&si);
     assert!(b.svc.store.holds_compose(agent.id).unwrap());
 }
@@ -228,14 +219,14 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Sink {
 #[tokio::test]
 async fn a_turn_running_beside_background_agents_is_mid_turn() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     si.show("working-background").await;
     b.screen_with(agent.id, "◯ general-purpose").await;
     b.doing(agent.id, AgentActivity::Working).await;
     b.svc.hooks().asks().mark_tool_starting(SESSION, Some("toolu_main"));
     assert_eq!(b.watcher.compose_into(agent.id, "after this", &[]).await.expect("held"), Turn::During);
-    tokio::time::sleep(SEVERAL_RETRIES).await;
+    retries(&b, &clock, agent.id, 4).await;
     nothing_typed(&si);
     assert!(b.svc.store.holds_compose(agent.id).unwrap());
 }
@@ -246,20 +237,20 @@ async fn a_turn_running_beside_background_agents_is_mid_turn() {
 #[tokio::test]
 async fn sends_claude_cant_take_yet_are_held_shown_and_queued_in_order() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = working_with_a_call(&b).await;
     rows_open(&b, agent.id);
     let _hook = hook_on_submit(&b, &si);
     assert_eq!(b.watcher.compose_into(agent.id, "first", &[]).await.expect("held"), Turn::During);
     assert_eq!(b.watcher.compose_into(agent.id, "second", &[]).await.expect("held"), Turn::During);
     assert_eq!(held_rows(agent.id), [("first".into(), QueuedState::Waiting), ("second".into(), QueuedState::Waiting)]);
-    tokio::time::sleep(SEVERAL_RETRIES).await;
+    retries(&b, &clock, agent.id, 4).await;
     nothing_typed(&si);
     b.svc.hooks().asks().tool_ended(SESSION, Some("toolu_1"));
+    nothing_held(&b, &clock, agent.id).await;
     logs(&si, "QUEUED second").await;
     let log = si.log();
     assert!(log.find("QUEUED first").unwrap() < log.find("QUEUED second").unwrap(), "{log}");
-    nothing_held(&b, agent.id).await;
     assert!(held_rows(agent.id).is_empty(), "{:?}", rows(agent.id));
     si.show("idle").await;
     si.submits(2).await;
@@ -271,7 +262,7 @@ async fn sends_claude_cant_take_yet_are_held_shown_and_queued_in_order() {
 #[tokio::test]
 async fn a_send_racing_one_being_held_goes_after_it() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = working_with_a_call(&b).await;
     let _hook = hook_on_submit(&b, &si);
     let (said, heard) = tokio::sync::oneshot::channel();
@@ -283,10 +274,13 @@ async fn a_send_racing_one_being_held_goes_after_it() {
     b.svc.hooks().asks().tool_ended(SESSION, Some("toolu_1"));
     let watcher = b.watcher.clone();
     let second = tokio::spawn(async move { watcher.compose_into(agent.id, "second", &[]).await });
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    // The second is at the pane's slot, which the first holds, or has gone
+    // ahead without it.
+    until(|| "a second send".into(), || b.watcher.compose_slot_wanted(agent.id) || second.is_finished()).await;
     go.send(()).unwrap();
     assert_eq!(first.await.unwrap().expect("held"), Turn::During);
     second.await.unwrap().expect("queued");
+    nothing_held(&b, &clock, agent.id).await;
     logs(&si, "QUEUED first").await;
     logs(&si, "QUEUED second").await;
     let log = si.log();
@@ -322,7 +316,7 @@ async fn a_command_is_held_through_a_registry_being_written() {
 #[tokio::test]
 async fn a_command_is_held_through_a_registry_written_in_place() {
     let b = board().await;
-    b.watcher.with_timing(|t| t.held_retry = Duration::from_secs(3600));
+    on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     si.show("working").await;
     b.screen_with(agent.id, "esc to interrupt").await;
@@ -349,7 +343,7 @@ async fn a_command_is_held_through_a_registry_written_in_place() {
 #[tokio::test]
 async fn a_command_is_held_through_a_process_read_that_misses_its_deadline() {
     let b = board().await;
-    b.watcher.with_timing(|t| t.held_retry = Duration::from_secs(3600));
+    on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     rows_open(&b, agent.id);
     si.show("working").await;
@@ -380,7 +374,9 @@ async fn a_command_is_held_through_a_process_read_that_misses_its_deadline() {
 #[tokio::test]
 async fn a_process_read_that_keeps_missing_keeps_the_message_held() {
     let b = board().await;
-    b.watcher.with_timing(|t| (t.held_retry, t.torn_cap) = (Duration::from_secs(3600), Duration::from_millis(900)));
+    let clock = on_clock(&b);
+    // The teller stays out of it: the test makes each try itself.
+    b.watcher.with_timing(|t| t.held_retry = Duration::from_secs(3600));
     let (agent, si) = idle_claude(&b).await;
     rows_open(&b, agent.id);
     si.show("working").await;
@@ -391,10 +387,11 @@ async fn a_process_read_that_keeps_missing_keeps_the_message_held() {
     si.show("idle").await;
     b.doing(agent.id, AgentActivity::Idle).await;
     let pid_file = si.control.with_extension("ps-pid");
-    // Each miss is the 2 s deadline: two of them run past `torn_cap`.
+    // The second miss is past the cap a torn registry is given up at.
     let stalled = async {
         for _ in 0..2 {
             assert!(b.watcher.tell_held_once_for_test(agent.id).await, "given up: {:?}", not_sent(agent.id));
+            clock.advance(Duration::from_secs(11));
         }
     };
     tokio::time::timeout(Duration::from_secs(30), super::STALLED_PS.scope(("args=", pid_file), stalled))
@@ -413,22 +410,32 @@ fn registry_of(si: &StandIn) -> PathBuf {
     std::fs::read_dir(sessions).unwrap().next().unwrap().unwrap().path()
 }
 
-/// A registry that stays torn is held only for `torn_cap` (10 s in the
-/// daemon; here 1 s, which `Timing` lets a test set), then given up as
-/// unconfirmable, so a format the runner doesn't know can't hold a message
-/// for the 4 hours: still held at half the cap, gone after it, never typed.
+/// The daemon's board with its teller retrying every millisecond of a test
+/// clock, so a torn registry's cap can be met to the millisecond.
+fn retrying_each_ms(b: &Board) -> TestClock {
+    let clock = on_clock(b);
+    b.watcher.with_timing(|t| t.held_retry = Duration::from_millis(1));
+    clock
+}
+
+/// A registry that stays torn is held only for `torn_cap` (10 s), then given
+/// up as unconfirmable, so a format the runner doesn't know can't hold a
+/// message for the 4 hours: still held a millisecond short of the cap, gone
+/// at it, never typed.
 #[tokio::test]
 async fn a_registry_that_stays_torn_is_given_up_after_its_cap() {
     let b = board().await;
-    quick(&b);
-    b.watcher.with_timing(|t| t.torn_cap = Duration::from_secs(1));
+    let clock = retrying_each_ms(&b);
+    let ms = Duration::from_millis;
     let (agent, si) = idle_claude(&b).await;
     rows_open(&b, agent.id);
     std::fs::write(registry_of(&si), "{\"pid\":").unwrap();
     assert_eq!(b.watcher.compose_into(agent.id, "stuck", &[]).await.expect("held"), Turn::During);
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    retry(&b, &clock, agent.id, ms(1)).await;
+    retry(&b, &clock, agent.id, ms(9_999)).await;
     assert!(b.svc.store.holds_compose(agent.id).unwrap(), "given up before the cap");
-    nothing_held(&b, agent.id).await;
+    retry(&b, &clock, agent.id, ms(1)).await;
+    assert!(!b.svc.store.holds_compose(agent.id).unwrap(), "held past the cap");
     assert_eq!(held_rows(agent.id), [("stuck".into(), QueuedState::Withdrawn)]);
     assert_eq!(not_sent(agent.id), ["Not sent: “stuck”. The runner couldn’t type it."]);
     nothing_typed(&si);
@@ -440,31 +447,34 @@ async fn a_registry_that_stays_torn_is_given_up_after_its_cap() {
 #[tokio::test]
 async fn a_given_up_run_does_not_shorten_the_next() {
     let b = board().await;
-    quick(&b);
-    b.watcher.with_timing(|t| t.torn_cap = Duration::from_secs(1));
+    let clock = retrying_each_ms(&b);
+    let ms = Duration::from_millis;
     let (agent, si) = idle_claude(&b).await;
     let _hook = hook_on_submit(&b, &si);
     let file = registry_of(&si);
     let whole = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, "{\"pid\":").unwrap();
     assert_eq!(b.watcher.compose_into(agent.id, "first", &[]).await.expect("held"), Turn::During);
-    nothing_held(&b, agent.id).await;
+    retry(&b, &clock, agent.id, ms(1)).await;
+    retry(&b, &clock, agent.id, ms(10_000)).await;
+    assert!(!b.svc.store.holds_compose(agent.id).unwrap(), "held past the cap");
     std::fs::write(&file, &whole).unwrap();
     assert_eq!(b.watcher.compose_into(agent.id, "direct", &[]).await.expect("sent"), Turn::Between);
     std::fs::write(&file, "{\"pid\":").unwrap();
     assert_eq!(b.watcher.compose_into(agent.id, "second", &[]).await.expect("held"), Turn::During);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(b.svc.store.holds_compose(agent.id).unwrap(), "given up on its first torn read");
+    retry(&b, &clock, agent.id, ms(1)).await;
+    retry(&b, &clock, agent.id, ms(9_999)).await;
+    assert!(b.svc.store.holds_compose(agent.id).unwrap(), "given up short of a cap of its own");
 }
 
 /// A try that reads the registry whole ends the run: tears split by a
-/// healthy stretch don't add up to the cap (cap 2 s; torn 1.2 s, whole
-/// 0.3 s, torn 1.2 s is 2.4 s of tearing but never 2 s in a row).
+/// healthy read don't add up to the cap (6 s torn either side of it is 12 s
+/// of tearing but never 10 s in a row).
 #[tokio::test]
 async fn a_whole_read_between_tears_restarts_the_cap() {
     let b = board().await;
-    quick(&b);
-    b.watcher.with_timing(|t| t.torn_cap = Duration::from_millis(2000));
+    let clock = retrying_each_ms(&b);
+    let ms = Duration::from_millis;
     let (agent, si) = idle_claude(&b).await;
     si.show("working").await;
     b.screen_with(agent.id, "esc to interrupt").await;
@@ -472,13 +482,10 @@ async fn a_whole_read_between_tears_restarts_the_cap() {
     let file = registry_of(&si);
     let whole = std::fs::read_to_string(&file).unwrap();
     assert_eq!(b.watcher.compose_into(agent.id, "/init", &[]).await.expect("held"), Turn::During);
-    let ms = Duration::from_millis;
-    std::fs::write(&file, "{\"pid\":").unwrap();
-    tokio::time::sleep(ms(1200)).await;
-    std::fs::write(&file, &whole).unwrap();
-    tokio::time::sleep(ms(300)).await;
-    std::fs::write(&file, "{\"pid\":").unwrap();
-    tokio::time::sleep(ms(1200)).await;
+    for (registry, by) in [("{\"pid\":", 1), ("{\"pid\":", 6_000), (whole.as_str(), 1), ("{\"pid\":", 1), ("{\"pid\":", 6_000)] {
+        std::fs::write(&file, registry).unwrap();
+        retry(&b, &clock, agent.id, ms(by)).await;
+    }
     assert!(b.svc.store.holds_compose(agent.id).unwrap(), "the cap ran across a whole read");
 }
 
@@ -500,51 +507,51 @@ async fn a_registry_torn_at_the_last_check_gets_no_enter() {
 #[tokio::test]
 async fn a_torn_registry_that_heals_is_typed_and_a_missing_one_is_refused() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     let _hook = hook_on_submit(&b, &si);
     let file = registry_of(&si);
     let whole = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, &whole[..whole.len() / 2]).unwrap();
     assert_eq!(b.watcher.compose_into(agent.id, "patient", &[]).await.expect("held"), Turn::During);
-    tokio::time::sleep(SEVERAL_RETRIES).await;
+    retries(&b, &clock, agent.id, 4).await;
     nothing_typed(&si);
     std::fs::write(&file, whole).unwrap();
+    nothing_held(&b, &clock, agent.id).await;
     si.submits(1).await;
     assert_eq!(si.submitted(), ["patient"], "{}", si.log());
-    nothing_held(&b, agent.id).await;
     std::fs::remove_file(&file).unwrap();
     let gone = b.watcher.compose_into(agent.id, "nobody", &[]).await;
     assert!(matches!(gone, Err(DomainError::Conflict { what: "unconfirmable" })), "{gone:?}");
 }
 
 async fn a_command_is_held_until_the_turn_ends(b: &Board, agent: &Terminal, si: &StandIn) {
-    quick(b);
+    let clock = on_clock(b);
     rows_open(b, agent.id);
     si.show("working").await;
     b.screen_with(agent.id, "esc to interrupt").await;
     b.doing(agent.id, AgentActivity::Working).await;
     let _hook = hook_on_submit(b, si);
     assert_eq!(b.watcher.compose_into(agent.id, "/init", &[]).await.expect("held"), Turn::During);
-    tokio::time::sleep(SEVERAL_RETRIES).await;
+    retries(b, &clock, agent.id, 4).await;
     nothing_typed(si);
-    si.show("idle").await;
+    // Retried while the stand-in changes its mode and its registry.
+    tokio::join!(si.show("idle"), retries(b, &clock, agent.id, 3));
     b.doing(agent.id, AgentActivity::Idle).await;
-    // Until it's typed, bounded; a hold the gate gave up leaves the wait at
-    // once, and the panic says so, with its words (ov-1576, run 46180652734).
-    for _ in 0..750 {
-        if si.log().contains("COMMAND /init") || !b.svc.store.holds_compose(agent.id).unwrap() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    // Until it's typed; a hold the gate gave up ends the wait at once, and
+    // the panic says so, with its words (ov-1576, run 46180652734).
+    let typed_or_gone = || si.log().contains("COMMAND /init") || !b.svc.store.holds_compose(agent.id).unwrap();
+    run_until(&clock, RETRY, || format!("typed: {}", si.log()), typed_or_gone).await;
+    logs_or_not_sent(b, agent, si).await;
+}
+
+/// The command reached the stand-in, or say what became of it.
+async fn logs_or_not_sent(b: &Board, agent: &Terminal, si: &StandIn) {
+    let held = b.svc.store.holds_compose(agent.id).unwrap();
+    if !held && !not_sent(agent.id).is_empty() {
+        panic!("never typed; not sent: {:?}\n{}", not_sent(agent.id), si.log());
     }
-    assert!(
-        si.log().contains("COMMAND /init"),
-        "never typed; still held: {}; not sent: {:?}\n{}",
-        b.svc.store.holds_compose(agent.id).unwrap(),
-        not_sent(agent.id),
-        si.log()
-    );
+    logs(si, "COMMAND /init").await;
 }
 
 /// A draft left in the box, or someone typing, keeps a held message held:
@@ -552,14 +559,14 @@ async fn a_command_is_held_until_the_turn_ends(b: &Board, agent: &Terminal, si: 
 #[tokio::test]
 async fn a_held_message_waits_out_a_draft() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = working_with_a_call(&b).await;
     let _hook = hook_on_submit(&b, &si);
     assert_eq!(b.watcher.compose_into(agent.id, "kept", &[]).await.expect("held"), Turn::During);
     // The draft is on the screen before the call ends, so from the first
     // retry the call no longer holds it, only the draft does. Ended first,
     // a retry could find the box empty before the draft was drawn and type
-    // into it (a slow CI runner did, at a 100 ms retry).
+    // into it (a slow CI runner did).
     //
     // And no retry may straddle the two: one that read the box before the
     // draft was drawn, and asked about the call only after it ended, found
@@ -571,7 +578,7 @@ async fn a_held_message_waits_out_a_draft() {
     let slot = b.watcher.compose_slot_for_test(agent.id).await;
     b.svc.hooks().asks().tool_ended(SESSION, Some("toolu_1"));
     drop(slot);
-    tokio::time::sleep(SEVERAL_RETRIES).await;
+    retries(&b, &clock, agent.id, 4).await;
     nothing_typed(&si);
     assert!(b.svc.store.holds_compose(agent.id).unwrap(), "dropped over a draft");
     let next = b.watcher.compose_into(agent.id, "next", &[]).await;
@@ -579,6 +586,7 @@ async fn a_held_message_waits_out_a_draft() {
     // The person clears it, the turn still running: each goes into claude's
     // queue, in order.
     si.show("working-cleared").await;
+    nothing_held(&b, &clock, agent.id).await;
     logs(&si, "QUEUED kept").await;
     logs(&si, "QUEUED next").await;
     let log = si.log();
@@ -590,12 +598,12 @@ async fn a_held_message_waits_out_a_draft() {
 #[tokio::test]
 async fn a_message_held_too_long_says_it_wasnt_sent() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = working_with_a_call(&b).await;
     rows_open(&b, agent.id);
     assert_eq!(b.watcher.compose_into(agent.id, "too late", &[]).await.expect("held"), Turn::During);
-    farcooler_store::testing::backdate_compose_holds(&b.svc.store, super::compose::held::GIVE_UP_MS);
-    nothing_held(&b, agent.id).await;
+    farcooler_store::testing::backdate_compose_holds(&b.svc.store, 4 * 60 * 60 * 1_000);
+    nothing_held(&b, &clock, agent.id).await;
     assert_eq!(held_rows(agent.id), [("too late".into(), QueuedState::Withdrawn)]);
     assert_eq!(not_sent(agent.id), ["Not sent: “too late”. Claude didn’t take it within 4 hours."]);
     nothing_typed(&si);
@@ -607,7 +615,7 @@ async fn a_message_held_too_long_says_it_wasnt_sent() {
 #[tokio::test]
 async fn held_messages_survive_a_restart() {
     let b = board().await;
-    quick(&b);
+    let clock = on_clock(&b);
     let (agent, si) = idle_claude(&b).await;
     rows_open(&b, agent.id);
     let _hook = hook_on_submit(&b, &si);
@@ -617,9 +625,9 @@ async fn held_messages_survive_a_restart() {
     b.svc.store.hold_compose(agent.id, "one", &[], &[]).unwrap();
     b.svc.store.hold_compose(agent.id, "two", &[], &[]).unwrap();
     b.watcher.spawn_pumps();
+    nothing_held(&b, &clock, agent.id).await;
     si.submits(2).await;
     assert_eq!(si.submitted(), ["one", "two"], "{}", si.log());
-    nothing_held(&b, agent.id).await;
     assert_eq!(
         not_sent(agent.id),
         ["“typed before” may not have reached Claude: the runner restarted as it was typed. Check the terminal before sending it again."]
