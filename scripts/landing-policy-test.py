@@ -1156,5 +1156,92 @@ chmod +x "$root/bin/wasm-bindgen"
             print("plant proof: affected selected gate FAIL; unaffected selected PASS; CI full workspace FAIL")
 
 
+class LandingNarrowingTests(unittest.TestCase):
+    """ov-1862: a landing check's web vitest files and apple-check.sh follow the change."""
+
+    def web(self, *paths, status="M"):
+        return policy.web_test_selection(ROOT, [(status, p) for p in paths], lane.load_module)[0]
+
+    def test_a_web_source_change_hands_vitest_only_that_path(self):
+        self.assertEqual(self.web("services/web/src/client/plan.ts"),
+                         {"related": ["services/web/src/client/plan.ts"], "needs": False})
+        self.assertEqual(self.web("docs/a.md", "README.md", "services/relay/src/index.ts",
+                                  "scripts/copy-lint.py"), {"related": [], "needs": False})
+
+    def test_shared_config_setup_removals_and_unknown_paths_run_the_whole_suite(self):
+        for path in policy.WEB_TESTS_ALL:
+            with self.subTest(path=path):
+                self.assertIsNone(self.web(path + "x.mjs" if path.endswith("/") else path))
+        self.assertIsNone(self.web("services/web/src/client/plan.ts", status="D"))
+        self.assertIsNone(self.web("test/fixtures/plan.json", status="D"))
+        for path in ("Makefile", "services/web/new.config.js", "scripts/lane-gate.py"):
+            with self.subTest(path=path):
+                self.assertIsNone(self.web(path))
+        self.assertIsNone(self.web(), "no changed file is unsure")
+
+    def test_the_needs_tests_all_run_for_rust_the_presenter_is_built_from(self):
+        for path in ("crates/client/src/lib.rs", "crates/core/src/lib.rs", "Cargo.lock"):
+            with self.subTest(path=path):
+                self.assertTrue(self.web(path)["needs"])
+        # The daemon is a dev-dependency of the client crate: plan_view_bin links none of it.
+        self.assertFalse(self.web("crates/daemon/src/lib.rs")["needs"])
+        self.assertTrue(self.web("services/web/src/client/needs-present.ts")["needs"], "setup imports it")
+
+    def test_raw_imports_add_the_importing_test(self):
+        self.assertIn("services/web/test/reconnect.test.ts", self.web("services/web/src/client/app.ts")["related"])
+        self.assertEqual(self.web("services/site/wrangler.toml")["related"], ["services/web/test/config.test.ts"])
+
+    def test_only_the_landing_plan_web_npm_test_carries_the_selection(self):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1862-plan"), "HEAD")
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        steps = lane.steps_for("web", workflows, ctx)
+        self.assertFalse(any(policy.WEB_TESTS_ENV in s.env for s in steps), "CI's steps set nothing")
+        policy.select_web_tests(steps, ROOT, [("M", "services/web/src/client/plan.ts")], lane.load_module)
+        carried = [s for s in steps if policy.WEB_TESTS_ENV in s.env]
+        self.assertEqual([s.cwd for s in carried], ["services/web"])
+        self.assertIn("--suite web -- npm test", carried[0].run)
+
+    def test_apple_check_runs_for_apple_facing_files_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def git(*args):
+                subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t",
+                                "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+            files = {"a/src/plain.rs": "pub fn a() {}\n",
+                     "a/src/unix.rs": "#[cfg(unix)]\npub fn u() {}\n",
+                     "a/src/gated.rs": "#[cfg(target_os = \"linux\")]\npub fn g() {}\n",
+                     "a/src/lib.rs": "#[cfg(target_os = \"macos\")]\nmod events;\nmod plain;\n",
+                     "a/src/events.rs": "pub fn e() {}\n"}
+            git("init", "-q")
+            for name, text in files.items():
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).write_text(text)
+            git("add", "-A")
+            git("commit", "-qm", "base")
+            def facing(path, status="M"):
+                return policy.apple_facing(repo, [(status, path)], "HEAD")
+            self.assertIsNone(facing("a/src/plain.rs"))
+            self.assertIsNone(facing("a/src/unix.rs"), "Linux and macOS both take cfg(unix)")
+            self.assertIsNone(facing("services/web/src/client/plan.ts"))
+            for path in ("a/src/gated.rs", "a/src/events.rs", "a/Cargo.toml", "Cargo.lock", "rust-toolchain",
+                         "a/build.rs", "scripts/apple-check.sh", ".github/workflows/ci.yml",
+                         "a/src/macos/new.rs"):
+                with self.subTest(path=path):
+                    self.assertEqual(facing(path), path)
+            (repo / "a/src/plain.rs").write_text("pub fn a() { unsafe { libc::prctl(1) }; }\n")
+            self.assertEqual(facing("a/src/plain.rs"), "a/src/plain.rs", "the text after the change")
+            (repo / "a/src/gated.rs").write_text("pub fn g() {}\n")
+            self.assertEqual(facing("a/src/gated.rs"), "a/src/gated.rs", "the text before it")
+            (repo / "a/src/gated.rs").unlink()
+            self.assertEqual(facing("a/src/gated.rs", "D"), "a/src/gated.rs")
+            self.assertEqual(policy.apple_facing(repo, [], "HEAD"), "", "no changed file is unsure")
+            def step():
+                return lane.Step("rust", "apple", "./scripts/apple-check.sh\n")
+            kept, skipped = step(), step()
+            policy.select_apple_check([kept], repo, [("M", "Cargo.lock")], "HEAD")
+            policy.select_apple_check([skipped], repo, [("M", "a/src/unix.rs")], "HEAD")
+            self.assertEqual((kept.skip, skipped.skip), (None, policy.APPLE_SKIP))
+
+
 if __name__ == "__main__":
     unittest.main()

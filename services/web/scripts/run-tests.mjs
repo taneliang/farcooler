@@ -9,26 +9,51 @@
 // scripts/gate-flaky.py can rerun each failing test alone 3 times, then on the landing base, and
 // pass the ones the change did not cause. A lint or build failure stops here, before any run: the
 // gate never forgives a failure it was not shown as a failing test.
+//
+// A landing check narrows the runs to the change (ov-1862): FARCOOLER_WEB_TESTS, set by
+// scripts/landing_policy.py, is `{"related": [repo paths], "needs": bool}`. Each run then takes only the test
+// files whose imports reach a related path (`vitest related`'s graph), and the host run takes all of its files
+// when `needs` is true (Rust that plan_view_bin is built from changed). plan_view_bin is built only when the
+// host run has a file to run: that build, not vitest, was most of the step's time. Unset, everything runs, as
+// in CI.
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { FACTS_REPORTER, gateRecord } from '../../../scripts/gate-vitest-record.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const RUNS = [[], ['--config', 'vitest.needs.config.ts']]
+const NEEDS = 'vitest.needs.config.ts'
+const RUNS = [[], ['--config', NEEDS]]
+const selection = JSON.parse(process.env.FARCOOLER_WEB_TESTS || 'null')
 
-function vitest(args) {
+// The test files of one run that the selection reaches, or null for all of them.
+async function filesFor(args) {
+  const config = args[1] ?? 'vitest.config.ts'
+  if (!selection || (config === NEEDS && selection.needs)) return null
+  const related = selection.related.map((path) => resolve(ROOT, '../..', path))
+  if (!related.length) return []
+  const { createVitest } = await import('vitest/node')
+  const v = await createVitest('test', { root: ROOT, config: join(ROOT, config), watch: false, related })
+  try {
+    const specs = await v.getRelevantTestSpecifications()
+    return [...new Set(specs.map((s) => relative(ROOT, s.moduleId)))].sort()
+  } finally {
+    await v.close()
+  }
+}
+
+function vitest(args, files = []) {
   const bin = fileURLToPath(new URL('../node_modules/.bin/vitest', import.meta.url))
   if (!process.env.GATE_VITEST_DIR) {
-    return { code: spawnSync(bin, ['run', ...args], { stdio: 'inherit', cwd: ROOT }).status ?? 1 }
+    return { code: spawnSync(bin, ['run', ...args, ...files], { stdio: 'inherit', cwd: ROOT }).status ?? 1 }
   }
   const dir = mkdtempSync(join(tmpdir(), 'web-vitest-'))
   const out = join(dir, 'report.json')
   try {
-    const r = spawnSync(bin, ['run', ...args, '--reporter=default', '--reporter=json', `--reporter=${FACTS_REPORTER}`, `--outputFile.json=${out}`], {
+    const r = spawnSync(bin, ['run', ...args, ...files, '--reporter=default', '--reporter=json', `--reporter=${FACTS_REPORTER}`, `--outputFile.json=${out}`], {
       stdio: 'inherit',
       cwd: ROOT,
     })
@@ -47,11 +72,19 @@ function vitest(args) {
 
 const lint = spawnSync('npm', ['run', 'lint:tokens'], { stdio: 'inherit', cwd: ROOT })
 if (lint.status !== 0) process.exit(lint.status ?? 1)
-const build = spawnSync('npm', ['run', 'pretest:needs'], { stdio: 'inherit', cwd: ROOT })
-if (build.status !== 0) process.exit(build.status ?? 1)
+const picked = []
+for (const args of RUNS) picked.push({ args, files: await filesFor(args) })
+if (picked.some(({ args, files }) => args[1] === NEEDS && files?.length !== 0)) {
+  const build = spawnSync('npm', ['run', 'pretest:needs'], { stdio: 'inherit', cwd: ROOT })
+  if (build.status !== 0) process.exit(build.status ?? 1)
+}
 let code = 0
-for (const args of RUNS) {
-  const r = vitest(args)
+for (const { args, files } of picked) {
+  const config = args[1] ?? 'vitest.config.ts'
+  if (files) console.log(`web tests: ${config}: ${files.length ? `${files.length} related file(s): ${files.join(' ')}` : 'no test file is related to the change'}`)
+  if (files?.length === 0) continue
+  // A rerun names one file itself (scripts/gate-flaky.py), so the record keeps only the run's own flags.
+  const r = vitest(args, files ?? [])
   gateRecord(ROOT, args, r)
   code ||= r.code
 }

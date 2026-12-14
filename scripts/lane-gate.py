@@ -6,7 +6,8 @@ selector cannot map, and --full-rust, run the whole suite. --landing runs less (
 build, Clippy and the lints, and only the changed area's crates' tests (rust-select.py changed_area: no test archive,
 no reverse closure), and never the browser walks. The full suite and the walks run in CI after landing, so a wrong
 skip turns main red and its red-main fix jumps the queue. rust-selection.json in the log directory names the test
-binaries run and skipped. --landing is also the local engine policy (ov-1185): bounded parallel families, release
+binaries run and skipped. It also runs only the web vitest files the change can affect, and apple-check.sh only for
+an Apple-facing file (ov-1862). --landing is also the local engine policy (ov-1185): bounded parallel families, release
 bundle proof left to CI, and warm target kept. CI on main remains full proof. Each selection is saved with step logs.
 
 FARCOOLER_GATE_SCCACHE=1 opts into the gate-owned compiler cache (ov-1333).
@@ -1230,6 +1231,11 @@ def gate(args):
 
     # --only (or --skip) leaves out jobs the diff reaches. Say so here, and again in the summary, which is
     # what gets pasted into a report: a summary that reads "all steps passed" must not stand for a gate it skipped.
+    if args.landing and not args.quick_only:  # ov-1862
+        landing_policy.select_apple_check(plans["rust"], repo, inputs, args.base)
+        if "web" in chosen:
+            print("lane-gate: " + landing_policy.select_web_tests(plans["web"], repo, inputs, load_module))
+
     left_out = [j for j in JOBS if j in reach and j not in chosen]
     partial = bool(left_out) and bool(only or skip)
     if not args.quick_only:

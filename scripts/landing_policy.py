@@ -293,6 +293,8 @@ _LANE_READS = _GATE_TEST_READS + (
     "scripts/process_guard_test.py", "scripts/tmux-leak-check.py", "scripts/test-leak-check.py",
     "scripts/web-gate-inputs.py", "scripts/gate-test-fixture.py", "scripts/gate-test-fixture-test.py",
     "scripts/lane-gate-lifetime-test.py", ".github/actionlint.yaml", "services/web/test/browser/", "crates/protocol/build.rs",
+    # What LandingNarrowingTests reads of the web tests (ov-1862).
+    "services/web/test/needs-core-setup.ts", "services/web/test/config.test.ts", "services/web/test/reconnect.test.ts",
 ) + tuple(f".github/workflows/{name}.yml" for name in (
     # Every workflow the lane tests read or reach through, not all of .github/ (ov-1793):
     # the web, site, relay and price workflows are leaves none of them open (NO_SELF_TEST_READS).
@@ -421,6 +423,177 @@ def select_self_tests(steps, changes):
         command = step.run.strip()
         if not step.skip and command in SELF_TESTS and command not in run:
             step.skip = SELF_TEST_SKIP
+
+
+# A landing check runs apple-check.sh only for a change that can break the macOS compile alone (ov-1862).
+# It costs about 160 s. CI runs it on every push, so a miss turns main red and no more. Apple-facing: the
+# check's own scripts, what decides the build (manifests, build scripts, the toolchain, ci.yml), and Rust
+# that names a platform: in its path, in its text before or after the change, or on the `mod` that declares
+# it. `cfg(unix)` is not one: Linux and macOS both take it. Not seen: a change to an item that only an
+# unchanged macOS-only file uses.
+APPLE_CHECK = "./scripts/apple-check.sh"
+APPLE_INPUTS = re.compile(
+    r"(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain(\.toml)?)$|(^|/)\.cargo/"
+    r"|^scripts/apple-[^/]+$|^\.github/workflows/ci\.yml$")
+APPLE_PATH = re.compile(r"(^|[/_.-])(macos|darwin|apple|ios|mac|linux)([/_.-]|$)")
+APPLE_TEXT = re.compile(r"target_os|target_vendor|\blibc::|\bnix::|std::os::(linux|macos|darwin|ios)")
+APPLE_SKIP = "no Apple-facing file changed (scripts/landing_policy.py APPLE_INPUTS); CI runs it on every push"
+
+
+def _platform_gated_module(repo, path):
+    """Whether the `mod` that declares this file is under a cfg naming a platform."""
+    file = Path(path)
+    name, folder = (file.parent.name, file.parent.parent) if file.name == "mod.rs" else (file.stem, file.parent)
+    parents = [folder / "mod.rs", folder / "lib.rs", folder / "main.rs", folder.parent / f"{folder.name}.rs"]
+    gated = re.compile(r"#\[cfg[^\n]*target_(os|vendor)[^\n]*\]\s*(#\[[^\n]*\]\s*)*"
+                       rf"(pub(\([^)]*\))?\s+)?mod\s+{re.escape(name)}\s*;")
+    return any((repo / p).is_file() and gated.search((repo / p).read_text(errors="replace")) for p in parents)
+
+
+def apple_facing(repo, changes, base):
+    """The first changed path that can break the macOS compile alone, or None. "" when unsure."""
+    if not changes:
+        return ""
+    for status, path in changes:
+        if APPLE_INPUTS.search(path):
+            return path
+        if not path.endswith(".rs"):
+            continue
+        if APPLE_PATH.search(path) or _platform_gated_module(repo, path):
+            return path
+        texts = []
+        if status != "D":
+            try:
+                texts.append((repo / path).read_text(errors="replace"))
+            except OSError:
+                return path
+        if status != "A":
+            before = subprocess.run(["git", "-C", str(repo), "show", f"{base}:{path}"],
+                                    capture_output=True, text=True, errors="replace")
+            if before.returncode:
+                return path
+            texts.append(before.stdout)
+        if any(APPLE_TEXT.search(text) for text in texts):
+            return path
+    return None
+
+
+def select_apple_check(steps, repo, changes, base):
+    """Skip the landing plan's apple-check.sh when nothing Apple-facing changed."""
+    if apple_facing(repo, changes, base) is not None:
+        return
+    for step in steps:
+        if not step.skip and step.run.strip() == APPLE_CHECK:
+            step.skip = APPLE_SKIP
+
+
+# A landing check runs only the web vitest files its change can affect (ov-1862): services/web/scripts/run-tests.mjs
+# reads WEB_TESTS_ENV and asks vitest which test files import a related path. CI sets nothing and runs them all.
+WEB_TESTS_ENV = "FARCOOLER_WEB_TESTS"
+# Shared config and test setup: the whole suite. A folder ends in "/".
+WEB_TESTS_ALL = (
+    "services/web/package.json", "services/web/package-lock.json", "services/web/scripts/",
+    "services/web/vitest.config.ts", "services/web/vitest.needs.config.ts",
+    "services/web/tsconfig.json", "services/web/tsconfig.client.json", "services/web/wrangler.toml",
+    "services/web/test/helpers.ts", "services/web/test/needs-core-setup.ts",
+    "services/relay/scripts/run-facts-reporter.mjs", "scripts/gate-vitest-record.mjs",
+    ".nvmrc", ".github/workflows/ci.yml",
+)
+# Files vitest's import graph can relate to a test.
+WEB_TESTS_GRAPH = ("services/web/src/", "services/web/test/", "services/common/", "test/fixtures/",
+                   "services/relay/test/fixtures/", "crates/client/src/testdata/")
+# No web test imports or runs these, `?raw` imports aside (web_raw_importers).
+WEB_TESTS_NEVER = ("docs/", "reports/", ".claude/", ".config/", ".github/", "services/relay/",
+                   "services/site/", "services/web/README.md", "services/web/.gitignore")
+# The host run execs plan_view_bin, farcooler-client's example: Rust it is built from runs all of that run.
+WEB_NEEDS_CRATE = "farcooler-client"
+WEB_NEEDS_SETUP = "services/web/test/needs-core-setup.ts"
+
+
+def web_raw_importers(repo):
+    """{imported path: {importing path}} for `?raw` imports, which vitest's graph does not follow."""
+    found = {}
+    for folder in ("services/web/src", "services/web/test"):
+        for file in sorted((repo / folder).rglob("*.ts*")):
+            for target in re.findall(r"""['"](\.[^'"\n]*)\?raw['"]""", file.read_text(errors="replace")):
+                imported = os.path.normpath(os.path.join(file.parent.relative_to(repo), target))
+                found.setdefault(imported, set()).add(file.relative_to(repo).as_posix())
+    return found
+
+
+def _setup_imports(repo):
+    """What the host run's setup file imports: setup, though vitest's graph does not count it."""
+    text = (repo / WEB_NEEDS_SETUP).read_text()
+    return {os.path.normpath(f"services/web/test/{target}") + ".ts"
+            for target in re.findall(r"""from ['"](\.[^'"\n]*)['"]""", text)}
+
+
+def _client_closure(metadata):
+    """farcooler-client and every workspace crate it is linked from, by name.
+
+    Not its dev-dependencies, the daemon among them: Cargo builds them with the example, which links none.
+    """
+    members = {p["name"]: p for p in metadata["packages"] if p["id"] in set(metadata["workspace_members"])}
+    seen, queue = set(), [WEB_NEEDS_CRATE]
+    while queue:
+        name = queue.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        queue += [d["name"] for d in members[name]["dependencies"]
+                  if d["name"] in members and d.get("kind") != "dev"]
+    return seen
+
+
+def web_test_selection(repo, changes, load_module):
+    """(selection, why): selection is None for the whole suite, else what WEB_TESTS_ENV carries."""
+    if not changes:
+        return None, "no changed file is known"
+    try:
+        raw, setup = web_raw_importers(repo), _setup_imports(repo)
+    except OSError as error:
+        return None, f"the web tests could not be read ({error})"
+    related, rust, needs = set(), [], False
+    for status, path in changes:
+        related |= raw.get(path, set())
+        if _listed(path, WEB_TESTS_ALL):
+            return None, f"{path} is shared config or test setup"
+        rusty = path.startswith(("crates/", "proto/", ".cargo/", "test/")) \
+            or path.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock") or path.startswith("rust-toolchain")
+        if rusty:
+            rust.append((status, path))
+        if _listed(path, WEB_TESTS_GRAPH):
+            # The graph of the tree as it is has no edge to a file that is gone.
+            if status == "D":
+                return None, f"{path} was removed"
+            related.add(path)
+            needs = needs or path in setup
+        elif not (rusty or path in raw or _listed(path, WEB_TESTS_NEVER) or ("/" not in path and path.endswith(".md"))
+                  or (SCRIPT_USERS.get(path) is not None and "web" not in SCRIPT_USERS[path])):
+            return None, f"{path} is not known to leave the web tests alone"
+    if rust:
+        shadow = load_module("landing_rust_select", repo / "scripts/rust-select.py")
+        try:
+            metadata = json.loads(shadow.capture(repo, "cargo", "metadata", "--locked", "--offline",
+                                                 "--format-version", "1", "--all-features", "--no-deps"))
+            names, unplaced = shadow.changed_area(repo, metadata, rust)
+            needs = needs or bool(set(names) & _client_closure(metadata)) or any(
+                not path.startswith(("test/", "crates/")) for path in unplaced)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            return None, f"the workspace could not be read ({error})"
+    return {"related": sorted(related), "needs": needs}, (
+        f"{len(related)} related file(s); the needs tests "
+        + ("all run" if needs else "run only if related"))
+
+
+def select_web_tests(steps, repo, changes, load_module):
+    """Hand the landing plan's web `npm test` the change to narrow its vitest runs by; says what it chose."""
+    selection, why = web_test_selection(repo, changes, load_module)
+    for step in steps:
+        if not step.skip and step.cwd and step.cwd.rstrip("/") == "services/web" and is_web_npm_test(step.run):
+            if selection is not None:
+                step.env = {**step.env, WEB_TESTS_ENV: json.dumps(selection)}
+    return f"web vitest: {'the whole suite: ' if selection is None else ''}{why} (ov-1862)"
 
 
 # What the csp-check walks and sleep-check cover (ov-1508, ov-1530): a change under one of these
