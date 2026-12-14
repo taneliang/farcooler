@@ -214,4 +214,4 @@ as_user bash "$work/linux-runner-push-test.sh" "$home/.local/bin/farcooler-canar
 }
 
 echo
-echo "The Linux standalone runner installs, survives logout, updates, refuses bad feeds and rolls back with no sshd, then pushes over ssh with the user's agent."
+echo "The Linux standalone runner installs, survives logout, updates, refuses bad feeds and rolls back with no sshd. The installed daemon's push over ssh is NOT checked (ov-1855)."
