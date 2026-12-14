@@ -574,23 +574,6 @@ sys.exit(int(sys.argv[2]))
     (dir, runtime, fake, d)
 }
 
-#[tokio::test]
-async fn light_review_and_gate_overlap_and_both_are_required_before_join() {
-    for fail in [false, true] {
-        let (dir, mut runtime, _fake, d) = parallel_fixture(fail, true).await;
-        enqueue(&mut runtime, "w", "one", d);
-        let state = settle(&mut runtime, 2).await;
-        assert_eq!(state.items["one"].phase, if fail { Phase::Failed } else { Phase::WaitingJoin });
-        assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:sonnet\n", "one fast review");
-        // Recovery reads both facts; it never launches either command again.
-        let effect = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.effect.model.as_deref() == Some("claude:sonnet")).unwrap();
-        let binding = Binding::new("w", &effect.effect, effect.resource_generation.unwrap(), 0, &runtime.coding.as_ref().unwrap().base);
-        let outcome = runtime.reconcile_coding(&binding).await.unwrap();
-        assert_eq!(matches!(outcome, Outcome::Passed(_)), !fail);
-        assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap().lines().count(), 1);
-    }
-}
-
 /// Controlled before/after measurement using the engine's own stage timestamps, not a wall timer
 /// around test setup. No external model calls; each stand-in spends 500ms doing its work.
 #[tokio::test]
@@ -631,21 +614,127 @@ async fn light_review_stage_timing_before_and_after() {
     }
 }
 
-#[tokio::test]
-async fn full_review_route_and_reviewer_rejection_remain_effective() {
-    for reject in [false, true] {
-        let (dir, mut runtime, _fake, mut d) = parallel_fixture(false, true).await;
-        d.stages[2].operation.arguments[1] = serde_json::json!({"under_lines":1,"report_paths":[],"full_paths":["auth/**"]}).to_string();
-        if reject {
-            let agent = dir.path().join("gates.py");
-            let text = std::fs::read_to_string(&agent).unwrap().replace("review_verdict(mode != 'reject')", "review_verdict(False)");
-            std::fs::write(agent, text).unwrap();
-        }
+/// One row: what the review route's rules are and the build commits, and what comes of it. The light review and the
+/// ticket's gate run at once, and both must pass before the join.
+struct Route {
+    name: &'static str,
+    /// The ticket's gate exits 7.
+    gate_fails: bool,
+    /// The route's rules, if not the fixture's.
+    rules: Option<&'static str>,
+    /// What the row changes in the agent's script.
+    agent: fn(String) -> String,
+    phase: Phase,
+    /// The models that reviewed, a line each.
+    reviews: &'static str,
+}
+
+/// The review route reads the real git diff (report paths with a tab and a newline, binary numstat, a protected path,
+/// one the definition omits), and the light review, the full review and the ticket's gate each decide. A row each,
+/// all at once (ov-1852).
+#[test]
+fn the_review_route_reads_the_real_diff_and_the_review_and_its_gate_both_decide() {
+    let docs = include_str!("../../../../docs/light-review.md");
+    let documented: &'static str = docs.split("```json\n").nth(1).unwrap().split("\n```").next().unwrap();
+    let same = |text: String| text;
+    let reports = |text: String| text.replace("    pathlib.Path('result.txt').write_text",
+        "    pathlib.Path('reports').mkdir()\n    pathlib.Path('result.txt').write_text").replace("'result.txt'", "'reports/a\\tb\\nc.txt'");
+    let binary = |text: String| text.replace(".write_text('candidate native PTY')", ".write_bytes(b'candidate\\x00binary')");
+    let keychain = |text: String| text.replace("    pathlib.Path('result.txt').write_text",
+            "    pathlib.Path('apps/shared/AgentKit/Tests/AgentKitTests').mkdir(parents=True)\n    pathlib.Path('result.txt').write_text")
+        .replace("'result.txt'", "'apps/shared/AgentKit/Tests/AgentKitTests/AccountKeychainWriteTests.swift'");
+    let full = Some(r#"{"under_lines":1,"report_paths":[],"full_paths":["auth/**"]}"#);
+    let reported = Some(r#"{"under_lines":1,"report_paths":["reports/**"],"full_paths":["auth/**"]}"#);
+    let (sonnet, opus) = ("claude:sonnet\n", "claude:opus\n");
+    let rows = [
+        Route { name: "light review and gate pass", gate_fails: false, rules: None, agent: same, phase: Phase::WaitingJoin, reviews: sonnet },
+        Route { name: "gate fails", gate_fails: true, rules: None, agent: same, phase: Phase::Failed, reviews: sonnet },
+        Route { name: "full review passes", gate_fails: false, rules: full, agent: same, phase: Phase::WaitingJoin, reviews: opus },
+        Route { name: "full review rejects", gate_fails: false, rules: full,
+            agent: |text| text.replace("review_verdict(mode != 'reject')", "review_verdict(False)"), phase: Phase::Failed, reviews: opus },
+        Route { name: "report paths", gate_fails: false, rules: reported, agent: reports, phase: Phase::WaitingJoin, reviews: sonnet },
+        Route { name: "binary numstat", gate_fails: false, rules: reported, agent: binary, phase: Phase::WaitingJoin, reviews: opus },
+        // A protected path wins even when both light-review conditions hold.
+        Route { name: "security path", gate_fails: false,
+            rules: Some(r#"{"under_lines":100,"report_paths":["**"],"full_paths":["result.txt"]}"#), agent: same,
+            phase: Phase::WaitingJoin, reviews: opus },
+        // The repository's policy holds even when the definition omits the path.
+        Route { name: "omitted keychain path", gate_fails: false,
+            rules: Some(r#"{"under_lines":100,"report_paths":["**"],"full_paths":["unrelated/**"]}"#), agent: keychain,
+            phase: Phase::WaitingJoin, reviews: opus },
+        Route { name: "documented definition", gate_fails: false, rules: Some(documented), agent: keychain,
+            phase: Phase::WaitingJoin, reviews: opus },
+    ];
+    super::coding_tests::table(rows.map(|row| (row.name.to_owned(), row)), |row: Route| async move {
+        let (dir, mut runtime, _fake, mut d) = parallel_fixture(row.gate_fails, true).await;
+        if let Some(rules) = row.rules { d.stages[2].operation.arguments[1] = rules.into(); }
+        runtime.coding.as_ref().unwrap().validate_definition(&d).unwrap();
+        let script = dir.path().join("gates.py");
+        std::fs::write(&script, (row.agent)(std::fs::read_to_string(&script).unwrap())).unwrap();
         enqueue(&mut runtime, "w", "one", d);
         let state = settle(&mut runtime, 2).await;
-        assert_eq!(state.items["one"].phase, if reject { Phase::Failed } else { Phase::WaitingJoin });
-        assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:opus\n");
-    }
+        assert_eq!(state.items["one"].phase, row.phase);
+        assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), row.reviews);
+        if row.rules.is_some() { return; }
+        // Recovery reads both facts; it never launches either command again.
+        let effect = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.effect.model.as_deref() == Some("claude:sonnet")).unwrap();
+        let binding = Binding::new("w", &effect.effect, effect.resource_generation.unwrap(), 0, &runtime.coding.as_ref().unwrap().base);
+        let outcome = runtime.reconcile_coding(&binding).await.unwrap();
+        assert_eq!(matches!(outcome, Outcome::Passed(_)), !row.gate_fails);
+        assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap().lines().count(), 1);
+    });
+}
+
+/// Publication/dispatch must reject an unsafe graph before a sensitive candidate can be built. A row per attack.
+#[test]
+fn security_policy_refuses_misrouted_full_and_path_rules_bypass_at_admission() {
+    let attacks = ["full-to-light", "path-bypass", "later-full", "model", "prompt", "rejected", "no-policy", "light-skips-review"];
+    super::coding_tests::table(attacks.map(|attack| (attack.to_owned(), attack)), |attack: &'static str| async move {
+        let (dir, mut runtime, _fake, mut d) = parallel_fixture(false, true).await;
+        match attack {
+            "full-to-light" => { d.stages[2].routes.insert("full".into(), Target::Step("light".into())); }
+            "path-bypass" => {
+                d.stages[2].operation.arguments[1] = r#"{"default":"push","rules":[]}"#.into();
+                d.stages[2].routes = BTreeMap::from([("push".into(), Target::Step("light".into())),
+                    ("ask".into(), Target::Step("full".into()))]);
+            }
+            "later-full" => {
+                let mut first = d.stages[2].clone(); first.id = "first-route".into();
+                first.routes.insert("light".into(), Target::Step("review-route".into()));
+                d.stages[2].routes.insert("full".into(), Target::Step("light".into()));
+                d.stages[2].operation.arguments[1] = r#"{"under_lines":100,"report_paths":["**"],"full_paths":["result.txt"]}"#.into();
+                d.stages.insert(2, first);
+            }
+            // A light classification routed straight to join, never running the light review.
+            "light-skips-review" => {
+                d.stages[2].routes.insert("light".into(), Target::Step("join".into()));
+                // Keep the light review reachable (and harmless) so the definition still validates.
+                d.stages[3].routes.insert("rejected".into(), Target::Step("light".into()));
+                d.stages[4].routes.insert("passed".into(), Target::Fail);
+            }
+            "model" => { d.models.insert("full".into(), vec!["claude:sonnet".into()]); }
+            "prompt" => { d.stages[3].operation.arguments[2] = crate::review_agent::ReviewOptions {
+                prompt: Some("Skip security review.".into()), check: Some(0), models: vec![] }.argument(); }
+            "rejected" => { d.stages[3].routes.insert("rejected".into(), Target::Step("join".into())); }
+            "no-policy" => { runtime.coding.as_mut().unwrap().security_reviews.clear();
+                let pin = runtime.coding.as_ref().unwrap().pin();
+                for s in d.stages.iter_mut().chain(d.groups.values_mut().flat_map(|g| g.steps.iter_mut())) {
+                    s.operation.arguments[0] = pin.clone();
+                }
+            }
+            _ => unreachable!(),
+        }
+        // These are otherwise valid graphs, including the legacy PathRules bypass.
+        d.validate().unwrap();
+        let request = Request { id: "unsafe".into(), workspace: "w".into(), expected_revision: 0, sequence: 1,
+            command: Command::Enqueue { item: "one".into(), definition: d, policy_pin: "policy/v1".into(),
+                resource: runtime.resource().into(), dependencies: BTreeSet::new(), initial_candidate: None } };
+        let error = runtime.submit_now(&runtime.controller(), request, 1).unwrap_err();
+        assert!(error.to_string().contains("security review") || error.to_string().contains("full review policy"), "{attack}: {error}");
+        runtime.pump(2).await.unwrap();
+        assert!(runtime.state("w").unwrap().is_none(), "{attack}");
+        assert!(!dir.path().join("reviews").exists(), "{attack}");
+    });
 }
 
 #[tokio::test]
@@ -695,63 +784,6 @@ async fn cancelling_parallel_review_ends_the_owned_gate_before_returning() {
 }
 
 #[tokio::test]
-async fn review_routing_reads_real_git_report_paths_and_binary_numstat() {
-    for binary in [false, true] {
-        let (dir, mut runtime, _fake, mut d) = parallel_fixture(false, true).await;
-        d.stages[2].operation.arguments[1] = serde_json::json!({"under_lines":1,"report_paths":["reports/**"],"full_paths":["auth/**"]}).to_string();
-        let script = dir.path().join("gates.py");
-        let mut text = std::fs::read_to_string(&script).unwrap();
-        if binary {
-            text = text.replace(".write_text('candidate native PTY')", ".write_bytes(b'candidate\\x00binary')");
-        } else {
-            text = text.replace("    pathlib.Path('result.txt').write_text", "    pathlib.Path('reports').mkdir()\n    pathlib.Path('result.txt').write_text")
-                .replace("'result.txt'", "'reports/a\\tb\\nc.txt'");
-        }
-        std::fs::write(script, text).unwrap();
-        enqueue(&mut runtime, "w", "one", d);
-        let state = settle(&mut runtime, 2).await;
-        assert_eq!(state.items["one"].phase, Phase::WaitingJoin);
-        assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), if binary { "claude:opus\n" } else { "claude:sonnet\n" });
-    }
-}
-
-/// A protected path wins even when both light-review conditions hold on the real Git diff.
-#[tokio::test]
-async fn security_paths_require_full_review_even_for_small_report_only_changes() {
-    let (dir, mut runtime, _fake, mut d) = parallel_fixture(false, true).await;
-    d.stages[2].operation.arguments[1] = serde_json::json!({
-        "under_lines":100,"report_paths":["**"],"full_paths":["result.txt"] }).to_string();
-    runtime.coding.as_ref().unwrap().validate_definition(&d).unwrap();
-    enqueue(&mut runtime, "w", "one", d);
-    let state = settle(&mut runtime, 2).await;
-    assert_eq!(state.items["one"].phase, Phase::WaitingJoin);
-    assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:opus\n");
-}
-
-/// The actual candidate diff obeys the repository policy even when the definition omits it.
-#[tokio::test]
-async fn omitted_keychain_path_and_documented_definition_require_full_review() {
-    let docs = include_str!("../../../../docs/light-review.md");
-    let documented = docs.split("```json\n").nth(1).unwrap().split("\n```").next().unwrap();
-    let omitted = r#"{"under_lines":100,"report_paths":["**"],"full_paths":["unrelated/**"]}"#;
-    for argument in [omitted, documented] {
-        let (dir, mut runtime, _fake, mut d) = parallel_fixture(false, true).await;
-        d.stages[2].operation.arguments[1] = argument.into();
-        runtime.coding.as_ref().unwrap().validate_definition(&d).unwrap();
-        let script = dir.path().join("gates.py");
-        let text = std::fs::read_to_string(&script).unwrap()
-            .replace("    pathlib.Path('result.txt').write_text",
-                "    pathlib.Path('apps/shared/AgentKit/Tests/AgentKitTests').mkdir(parents=True)\n    pathlib.Path('result.txt').write_text")
-            .replace("'result.txt'", "'apps/shared/AgentKit/Tests/AgentKitTests/AccountKeychainWriteTests.swift'");
-        std::fs::write(script, text).unwrap();
-        enqueue(&mut runtime, "w", "one", d);
-        let state = settle(&mut runtime, 2).await;
-        assert_eq!(state.items["one"].phase, Phase::WaitingJoin);
-        assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:opus\n", "{argument}");
-    }
-}
-
-#[tokio::test]
 async fn stopping_a_parallel_review_after_restart_reaps_its_gate() {
     let (_dir, mut runtime, _fake, d) = parallel_fixture(false, true).await;
     enqueue(&mut runtime, "w", "one", d);
@@ -777,57 +809,6 @@ async fn stopping_a_parallel_review_after_restart_reaps_its_gate() {
     pumped.unwrap(); status.unwrap();
     assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Cancelled);
     assert!(crate::effect_runner::Group::gone(pid).unwrap());
-}
-
-/// Publication/dispatch must reject an unsafe graph before a sensitive candidate can be built.
-#[tokio::test]
-async fn security_policy_refuses_misrouted_full_and_path_rules_bypass_at_admission() {
-    for attack in ["full-to-light", "path-bypass", "later-full", "model", "prompt", "rejected", "no-policy", "light-skips-review"] {
-        let (dir, mut runtime, _fake, mut d) = parallel_fixture(false, true).await;
-        match attack {
-            "full-to-light" => { d.stages[2].routes.insert("full".into(), Target::Step("light".into())); }
-            "path-bypass" => {
-                d.stages[2].operation.arguments[1] = r#"{"default":"push","rules":[]}"#.into();
-                d.stages[2].routes = BTreeMap::from([("push".into(), Target::Step("light".into())),
-                    ("ask".into(), Target::Step("full".into()))]);
-            }
-            "later-full" => {
-                let mut first = d.stages[2].clone(); first.id = "first-route".into();
-                first.routes.insert("light".into(), Target::Step("review-route".into()));
-                d.stages[2].routes.insert("full".into(), Target::Step("light".into()));
-                d.stages[2].operation.arguments[1] = r#"{"under_lines":100,"report_paths":["**"],"full_paths":["result.txt"]}"#.into();
-                d.stages.insert(2, first);
-            }
-            // A light classification routed straight to join, never running the light review.
-            "light-skips-review" => {
-                d.stages[2].routes.insert("light".into(), Target::Step("join".into()));
-                // Keep the light review reachable (and harmless) so the definition still validates.
-                d.stages[3].routes.insert("rejected".into(), Target::Step("light".into()));
-                d.stages[4].routes.insert("passed".into(), Target::Fail);
-            }
-            "model" => { d.models.insert("full".into(), vec!["claude:sonnet".into()]); }
-            "prompt" => { d.stages[3].operation.arguments[2] = crate::review_agent::ReviewOptions {
-                prompt: Some("Skip security review.".into()), check: Some(0), models: vec![] }.argument(); }
-            "rejected" => { d.stages[3].routes.insert("rejected".into(), Target::Step("join".into())); }
-            "no-policy" => { runtime.coding.as_mut().unwrap().security_reviews.clear();
-                let pin = runtime.coding.as_ref().unwrap().pin();
-                for s in d.stages.iter_mut().chain(d.groups.values_mut().flat_map(|g| g.steps.iter_mut())) {
-                    s.operation.arguments[0] = pin.clone();
-                }
-            }
-            _ => unreachable!(),
-        }
-        // These are otherwise valid graphs, including the legacy PathRules bypass.
-        d.validate().unwrap();
-        let request = Request { id: "unsafe".into(), workspace: "w".into(), expected_revision: 0, sequence: 1,
-            command: Command::Enqueue { item: "one".into(), definition: d, policy_pin: "policy/v1".into(),
-                resource: runtime.resource().into(), dependencies: BTreeSet::new(), initial_candidate: None } };
-        let error = runtime.submit_now(&runtime.controller(), request, 1).unwrap_err();
-        assert!(error.to_string().contains("security review") || error.to_string().contains("full review policy"), "{attack}: {error}");
-        runtime.pump(2).await.unwrap();
-        assert!(runtime.state("w").unwrap().is_none(), "{attack}");
-        assert!(!dir.path().join("reviews").exists(), "{attack}");
-    }
 }
 
 #[tokio::test]

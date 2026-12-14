@@ -1436,6 +1436,8 @@ mod tests;
 #[cfg(test)]
 mod coding_tests;
 #[cfg(test)]
+mod template_repo;
+#[cfg(test)]
 mod concurrency_tests;
 #[cfg(test)]
 mod start_time_tests;

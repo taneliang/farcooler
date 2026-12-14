@@ -1,7 +1,9 @@
 use super::*;
 use super::tests::{enqueue, finish};
+pub(super) use super::template_repo::table;
+use super::template_repo::{fast_checks, seed, template, copy_tree};
 
-fn main_workflow_draft() -> (Definition, CodingConfig) {
+pub(super) fn main_workflow_draft() -> (Definition, CodingConfig) {
     let bundle: serde_json::Value = serde_json::from_str(include_str!("../../../../reports/ov-1341/workflow-main-draft.json")).unwrap();
     (serde_json::from_value(bundle["definition"].clone()).unwrap(),
         serde_json::from_value(bundle["adapter"]["config"].clone()).unwrap())
@@ -19,46 +21,10 @@ pub(super) async fn no_background_git(repo: &Path) {
 
 pub(super) async fn configured(review: bool, mode: &str) -> (tempfile::TempDir, Runtime) {
     let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("selected"); std::fs::create_dir(&repo).unwrap();
-    adapters::git(&repo, &["init", "--quiet"]).await.unwrap();
-    adapters::git(&repo, &["config", "commit.gpgsign", "false"]).await.unwrap();
-    no_background_git(&repo).await;
-    let fast_checks = if mode == "fast-checks" {
-        let (definition, config) = main_workflow_draft();
-        definition.validate().unwrap();
-        let pin = config.pin();
-        assert!(definition.stages.iter().chain(definition.groups.values().flat_map(|g| &g.steps))
-            .all(|s| s.operation.arguments[0] == pin));
-        let checks: Vec<_> = definition.stages.iter().skip(2).take_while(|s| s.id != "lint")
-            .map(|s| config.checks[s.operation.arguments[1].parse::<usize>().unwrap()].clone()).collect();
-        assert_eq!(checks.iter().map(|c| c.argv[2].as_str()).collect::<Vec<_>>(),
-            ["scripts/daemon-layers.py", "scripts/file-size-budget.py"]);
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        std::fs::create_dir(repo.join("scripts")).unwrap();
-        for file in checks.iter().map(|c| c.argv[2].as_str()).chain(["scripts/daemon-layers.json"]) {
-            std::fs::copy(source.join(file), repo.join(file)).unwrap();
-        }
-        for file in ["scripts/daemon-layers-counts.txt", "scripts/file-size-budget.txt"] {
-            std::fs::write(repo.join(file), "").unwrap();
-        }
-        std::fs::create_dir_all(repo.join("crates/daemon/src")).unwrap();
-        std::fs::write(repo.join("crates/daemon/src/lib.rs"), "mod workflow_runtime;\nmod rpc;\n").unwrap();
-        std::fs::write(repo.join("crates/daemon/src/workflow_runtime.rs"), "").unwrap();
-        std::fs::write(repo.join("crates/daemon/src/rpc.rs"), "pub fn serve() {}\n").unwrap();
-        adapters::git(&repo, &["add", "--", "scripts", "crates"]).await.unwrap();
-        Some(checks)
-    } else { None };
-    if mode == "layers-conflict" {
-        std::fs::create_dir_all(repo.join("scripts")).unwrap();
-        std::fs::write(repo.join("scripts/daemon-layers.json"), r#"{"about": "t", "allowed": {"engine": []}, "composition": ["main"],
- "modules": {"engine": ["base"]}}
-"#).unwrap();
-        adapters::git(&repo, &["add", "--", "scripts"]).await.unwrap();
-    }
-    adapters::git(&repo, &["-c", "user.name=Test", "-c", "user.email=test@localhost",
-        "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base"]).await.unwrap();
+    let repo = dir.path().join("selected");
+    copy_tree(template(seed(mode)).await, &repo);
+    let fast_checks = (mode == "fast-checks").then(fast_checks);
     let base = adapters::git(&repo, &["rev-parse", "HEAD"]).await.unwrap();
-    adapters::git(&repo, &["update-ref", "refs/heads/workflow-target", &base]).await.unwrap();
     let script = dir.path().join("adapter.py");
     std::fs::write(&script, r#"import json, os, pathlib, subprocess, sys, time
 stage = sys.argv[1]
@@ -378,32 +344,26 @@ async fn workflow_coding_real_git_commands_rework_multiple_checks_and_repeated_b
     assert!(runtime.store.workflow_outbox("w").unwrap().iter().all(|s| s.effect.operation.arguments[0] == pin));
 }
 
-/// A mode whose stage exits 0 without a real result: Uncertain, and it stays so.
-async fn not_success_is_uncertain(mode: &str) {
-    let (_dir, mut runtime) = configured(false, mode).await;
-    let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
-    for time in 2..15 { runtime.pump(time).await.unwrap(); }
-    let state = runtime.state("w").unwrap().unwrap();
-    assert_eq!(state.items["one"].phase, Phase::Uncertain, "{mode}: {state:?}");
-    let before = state.clone();
-    assert_eq!(runtime.pump(100).await.unwrap(), 0);
-    assert_eq!(runtime.state("w").unwrap().unwrap(), before);
-}
-/// A mode whose build, check or CI says it failed: Failed.
-async fn a_failure_fails(mode: &str) {
-    let (_dir, mut runtime) = configured(false, mode).await;
-    let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
-    assert_eq!(finish(&mut runtime, "w").await.items["one"].phase, Phase::Failed, "{mode}");
-}
-/// A test per mode (ov-993): six runtimes in one test took 12 s.
-mod workflow_coding_exit_prose_dirty_checks_and_ci_provenance_are_not_success {
-    // A build that says it's done and commits nothing has answered: no candidate (ov-1090).
-    #[tokio::test] async fn prose() { super::a_failure_fails("prose").await; }
-    #[tokio::test] async fn mutate() { super::not_success_is_uncertain("mutate").await; }
-    #[tokio::test] async fn ci_wrong() { super::not_success_is_uncertain("ci-wrong").await; }
-    #[tokio::test] async fn ci_missing() { super::not_success_is_uncertain("ci-missing").await; }
-    #[tokio::test] async fn check_fail() { super::a_failure_fails("check-fail").await; }
-    #[tokio::test] async fn ci_fail() { super::a_failure_fails("ci-fail").await; }
+/// A stage that exits 0 without a real result is Uncertain, and stays so; one that says it failed is Failed. A build
+/// that says it's done and commits nothing has answered: no candidate, so Failed (ov-1090).
+#[test]
+fn workflow_coding_exit_prose_dirty_checks_and_ci_provenance_are_not_success() {
+    let rows = [("prose", Phase::Failed), ("mutate", Phase::Uncertain), ("ci-wrong", Phase::Uncertain),
+        ("ci-missing", Phase::Uncertain), ("check-fail", Phase::Failed), ("ci-fail", Phase::Failed)];
+    table(rows.map(|(mode, phase)| (mode.to_owned(), (mode, phase))), |(mode, phase)| async move {
+        let (_dir, mut runtime) = configured(false, mode).await;
+        let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
+        if phase == Phase::Failed {
+            assert_eq!(finish(&mut runtime, "w").await.items["one"].phase, Phase::Failed);
+            return;
+        }
+        for time in 2..15 { runtime.pump(time).await.unwrap(); }
+        let state = runtime.state("w").unwrap().unwrap();
+        assert_eq!(state.items["one"].phase, Phase::Uncertain, "{state:?}");
+        let before = state.clone();
+        assert_eq!(runtime.pump(100).await.unwrap(), 0);
+        assert_eq!(runtime.state("w").unwrap().unwrap(), before);
+    });
 }
 
 pub(super) async fn admitted(runtime: &Runtime) -> Binding {
@@ -421,35 +381,30 @@ pub(super) async fn admitted_in(runtime: &Runtime, workspace: &str) -> Binding {
     Binding::new(workspace, &stored.effect, claim.resource_generation, state.items[&stored.effect.item].iteration, &base)
 }
 
-/// A crash after stage `index` settled outside, before its journal: the
-/// restart reconciles the fact and never runs the stage again.
-async fn a_crash_after_stage(index: i64, review: bool) {
-    let (_dir, mut runtime) = configured(review, "pass").await;
-    let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
-    for time in 0..index { runtime.pump(time + 2).await.unwrap(); }
-    let binding = admitted(&runtime).await;
-    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
-    let outcome = runtime.execute_coding("w", &binding, cancelled).await.unwrap();
-    let root = runtime.root.clone();
-    let log = runtime.root.join("receipts").join(format!("{}.output", digest(&binding.effect)));
-    let before = std::fs::read(&log).ok();
-    // Crash after external settlement, before durable journal/Observe.
-    drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
-    runtime.pump(200).await.unwrap();
-    assert_eq!(std::fs::read(&log).ok(), before);
-    let state = runtime.state("w").unwrap().unwrap();
-    assert_ne!(state.items["one"].phase, Phase::Uncertain, "{index}: {outcome:?}");
-}
-/// A test per stage (ov-993): seven runtimes in one test took 10 s.
-mod workflow_coding_crash_each_stage_reconciles_facts_without_reexecution {
-    #[tokio::test] async fn stage_0() { super::a_crash_after_stage(0, false).await; }
-    #[tokio::test] async fn stage_1() { super::a_crash_after_stage(1, false).await; }
-    #[tokio::test] async fn stage_2() { super::a_crash_after_stage(2, false).await; }
-    #[tokio::test] async fn stage_3() { super::a_crash_after_stage(3, false).await; }
-    #[tokio::test] async fn stage_4() { super::a_crash_after_stage(4, false).await; }
-    #[tokio::test] async fn stage_5() { super::a_crash_after_stage(5, false).await; }
-    #[tokio::test] async fn stage_4_with_review() { super::a_crash_after_stage(4, true).await; }
+/// A crash after a stage settled outside, before its journal: the restart reconciles the fact and never runs the
+/// stage again. A row per stage, and the review stage's.
+#[test]
+fn workflow_coding_crash_each_stage_reconciles_facts_without_reexecution() {
+    let rows = [(0, false), (1, false), (2, false), (3, false), (4, false), (5, false), (4, true)];
+    table(rows.map(|(index, review)| (format!("stage {index}{}", if review { " with review" } else { "" }), (index, review))),
+        |(index, review): (i64, bool)| async move {
+        let (_dir, mut runtime) = configured(review, "pass").await;
+        let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
+        for time in 0..index { runtime.pump(time + 2).await.unwrap(); }
+        let binding = admitted(&runtime).await;
+        let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+        let outcome = runtime.execute_coding("w", &binding, cancelled).await.unwrap();
+        let root = runtime.root.clone();
+        let log = runtime.root.join("receipts").join(format!("{}.output", digest(&binding.effect)));
+        let before = std::fs::read(&log).ok();
+        // Crash after external settlement, before durable journal/Observe.
+        drop(runtime);
+        let mut runtime = Runtime::open(&root).unwrap();
+        runtime.pump(200).await.unwrap();
+        assert_eq!(std::fs::read(&log).ok(), before);
+        let state = runtime.state("w").unwrap().unwrap();
+        assert_ne!(state.items["one"].phase, Phase::Uncertain, "{outcome:?}");
+    });
 }
 
 #[tokio::test]
