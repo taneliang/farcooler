@@ -6,14 +6,14 @@
 #
 # BIN_DIR holds a canary-channel farcooler, farcoolerd and farcooler-lfs-filter.
 # Needs passwordless sudo, and changes the machine: it adds the account
-# `fcrunner`. Run it on a CI runner or a scratch VM, never on a computer someone
+# `fcrunner`, and stops sshd until it exits. Run it on a CI runner or a scratch VM, never on a computer someone
 # uses.
 #
 # The feed is a fixture: the shipped installer with its pinned key, feed URL and
 # protocol swapped for a test signer's and a file:// copy, the way
 # mac-runner-package-test.py tests the Mac one. Everything else is what a person
-# runs. sshd is here only to give the account a real login session to sign out
-# of; the installer never uses it.
+# runs. sshd is stopped for the whole run, so installing and updating are shown
+# to need none (ov-1715); the login session to sign out of comes from PAM.
 set -euo pipefail
 
 bin="$(cd "$1" && pwd)"
@@ -28,6 +28,23 @@ esac
 step() { printf '\n==> %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# --- no sshd: stopped for the whole run, put back as it was on the way out ---
+ssh_units=()
+for u in ssh.socket ssh.service; do
+    if systemctl is-active --quiet "$u"; then ssh_units+=("$u"); fi
+done
+restore_sshd() {
+    [[ ${#ssh_units[@]} == 0 ]] || sudo systemctl start "${ssh_units[@]}" || echo "could not restart sshd" >&2
+}
+trap restore_sshd EXIT
+[[ ${#ssh_units[@]} == 0 ]] || sudo systemctl stop "${ssh_units[@]}"
+no_sshd() {
+    ! systemctl is-active --quiet ssh.socket && ! systemctl is-active --quiet ssh.service \
+        || fail "sshd is running"
+    [[ -z "$(ss -Hltn 'sport = :22')" ]] || fail "something listens on port 22: $(ss -Hltn 'sport = :22')"
+}
+no_sshd
+
 # --- the account: fresh, no lingering, reached by a login like a person's ---
 if id "$user" >/dev/null 2>&1; then
     fail "$user exists already; run this on a fresh machine"
@@ -35,14 +52,11 @@ fi
 sudo useradd --create-home --shell /bin/bash "$user"
 uid="$(id -u "$user")"
 home="$(getent passwd "$user" | cut -d: -f6)"
-ssh-keygen -q -t ed25519 -N '' -C login -f "$work/login"
-sudo install -d -m 700 -o "$user" -g "$user" "$home/.ssh"
-sudo install -m 600 -o "$user" -g "$user" "$work/login.pub" "$home/.ssh/authorized_keys"
-sudo systemctl start ssh
-# One ssh call is one login session, ended when the call returns.
+# One call is one login session, ended when the call returns: PAM and logind, as
+# a console login gets them.
 login() {
-    ssh -i "$work/login" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
-        -o UserKnownHostsFile="$work/known_hosts" "$user@localhost" "$@"
+    sudo systemd-run --quiet --pipe --wait --collect --property=User="$user" \
+        --property=PAMName=login --property=WorkingDirectory="$home" /bin/bash -lc '"$@"' bash "$@"
 }
 # A command as the account with no login session, as a cron job or a phone's
 # request would reach it: sudo starts no session here.
@@ -88,10 +102,13 @@ publish() {
     echo "$sum"
 }
 
-# --- install from a login session, with no sshd involved in the install ---
+# --- install from a login session ---
 step "Install build 1 from a login session"
 publish 1 >/dev/null
-login "bash $work/install-linux-runner.sh"
+# It is a session logind knows, or signing out below would show nothing.
+login sh -c 'loginctl show-session "$XDG_SESSION_ID" --property=Name --value' | grep -qx "$user" \
+    || fail "login() opens no logind session"
+login bash "$work/install-linux-runner.sh"
 [[ "$(as_user readlink "$home/.local/share/farcooler-runner-canary/current")" == releases/1-* ]] || fail "current is not build 1"
 as_user systemctl --user is-active --quiet "$unit" || fail "$unit is not active"
 as_user systemctl --user is-enabled --quiet "$unit" || fail "$unit is not enabled for boot"
@@ -100,7 +117,7 @@ first="$(main_pid)"
 [[ "$(sudo readlink "/proc/$first/exe")" == "$home/.local/share/farcooler-runner-canary/releases/1-"*/farcoolerd-canary ]] \
     || fail "the unit runs $(sudo readlink "/proc/$first/exe"), not build 1's daemon"
 [[ "$(lingering)" == yes ]] || fail "the installer did not turn lingering on"
-login "$home/.local/bin/farcooler-canary status" || fail "status from a login session"
+login "$home/.local/bin/farcooler-canary" status || fail "status from a login session"
 
 step "Sign out: the runner keeps running and answers status"
 wait_logged_out
@@ -176,5 +193,6 @@ grep -q "Previous release restored" <<< "$out" || fail "the broken build said: $
 as_user systemctl --user is-active --quiet "$unit" || fail "the rollback left $unit stopped"
 as_user "$home/.local/bin/farcooler-canary" status >/dev/null || fail "no status after the rollback"
 
+no_sshd
 echo
-echo "The Linux standalone runner installs, survives logout, updates, refuses bad feeds and rolls back."
+echo "The Linux standalone runner installs, survives logout, updates, refuses bad feeds and rolls back, with no sshd."
