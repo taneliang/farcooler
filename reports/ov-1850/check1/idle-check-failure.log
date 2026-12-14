@@ -1,0 +1,24 @@
+invalid runtime root: operation failed
+node:internal/errors:986
+  const err = new Error(message);
+              ^
+
+Error: Command failed: /home/e-liang/.cache/farcooler-builds/farcooler-build-1039c49b96dac127/target/web-walks/debug/farcooler --json workspace list
+invalid runtime root: operation failed
+
+    at genericNodeError (node:internal/errors:986:15)
+    at wrappedFn (node:internal/errors:540:14)
+    at checkExecSyncError (node:child_process:1010:11)
+    at execFileSync (node:child_process:1046:15)
+    at farcooler (file:///home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1850-wasm-off-path/services/web/test/browser/idle-check.mjs:116:34)
+    at file:///home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1850-wasm-off-path/services/web/test/browser/idle-check.mjs:117:29
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  status: 1,
+  signal: null,
+  output: [ null, '', 'invalid runtime root: operation failed\n' ],
+  pid: 409611,
+  stdout: '',
+  stderr: 'invalid runtime root: operation failed\n'
+}
+
+Node.js v24.23.0

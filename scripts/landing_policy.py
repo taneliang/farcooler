@@ -783,6 +783,20 @@ def beside_tests(steps):
     return lints, features
 
 
+def wasm_checks(steps):
+    """The web job's `cargo check --target wasm32-unknown-unknown` steps (ov-1850).
+
+    The client core's browser build is checked, not built: nothing after it in
+    the web job reads what it compiles. At the head of the web job it took 404 s
+    (median, cold every gate: no seeded wasm32 dependencies) and made the web
+    job the critical path of every full landing check (reports/ov-1849.md). It
+    runs as a family of its own, `web-wasm`, beside the others; a failure still
+    fails the gate, and under --fail-fast stops the others as any family does.
+    """
+    return [s for s in steps if not s.skip and s.run.lstrip().startswith("cargo check ")
+            and "--target wasm32-unknown-unknown" in s.run]
+
+
 # Lints run at this niceness: they are off the Rust plan's critical path (the
 # archive build, then its test run), and at full priority they took the CPU
 # those needed. The tests are timing-heavy: with Clippy and the other families
@@ -849,6 +863,20 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
                     step.nice = LINT_NICE
             beside.append(job)
         plans["rust"] = [s for s in plans["rust"] if s not in lints + features]
+    if "web" in chosen:
+        # Its own target: in the web job's it would hold that target's Cargo
+        # lock while the web steps after it wait to build. Niced like the
+        # lints: once it leaves the web job, the Rust job's archive and test
+        # run are the critical path (ov-1850).
+        wasm = wasm_checks(plans["web"])
+        if wasm:
+            plans["web-wasm"] = [copy.copy(step) for step in wasm]
+            for step in plans["web-wasm"]:
+                step.job = "web-wasm"
+                step.env = {**step.env, "CARGO_TARGET_DIR": beside_target(repo, "web-wasm")}
+                step.nice = LINT_NICE
+            beside.append("web-wasm")
+            plans["web"] = [s for s in plans["web"] if s not in wasm]
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \
             ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:

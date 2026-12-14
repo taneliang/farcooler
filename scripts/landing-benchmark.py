@@ -117,7 +117,7 @@ def report(trials, before):
         occurrences = {}
         result = {}
         for row in rows:
-            job = "rust" if row["job"] == "rust-lints" else row["job"]
+            job = {"rust-lints": "rust", "web-wasm": "web"}.get(row["job"], row["job"])
             command = row["command"]
             if ("cargo nextest run --profile ci --workspace" in command
                     or "cargo nextest run --profile ci --no-fail-fast --archive-file" in command

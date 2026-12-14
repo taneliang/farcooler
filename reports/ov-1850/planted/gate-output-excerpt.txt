@@ -1,0 +1,30 @@
+lane-gate: fold base unavailable (missing fold context); falling back to given base a5def667105d7c919d52d0dd93d9a614fd50b3d3
+lane-gate: disk admission: free 382.27 GB; needed 61.00 GB (36 GB gate budget + 25 GB daemon reserve)
+lane-gate: disk admission: /tmp has 12.10 GB free
+lane-gate: 5 changed file(s) against a5def667105d7c919d52d0dd93d9a614fd50b3d3; jobs: wire, doc-comments, relay, site, rust, web
+  wire: crates/client/src/lib.rs, scripts/landing-benchmark.py, scripts/landing-policy-test.py and 1 more
+  doc-comments: crates/client/src/lib.rs, scripts/landing-benchmark.py, scripts/landing_policy.py
+  relay: crates/client/src/lib.rs, scripts/landing-benchmark.py, scripts/landing_policy.py
+  site: crates/client/src/lib.rs, crates/web/test-module.sh, scripts/landing-benchmark.py and 1 more
+  rust: crates/client/src/lib.rs, crates/web/test-module.sh, scripts/landing-benchmark.py and 1 more
+  web: crates/client/src/lib.rs, crates/web/test-module.sh, scripts/landing-benchmark.py and 1 more
+lane-gate: rustc 1.100.1 (20ddd0171 2026-11-25)
+
+...
+  run  npm ci
+  run  npx tsc --noEmit -p tsconfig.json
+  run  python3 ../../scripts/gate-flaky.py vitest --suite web -- npm test
+  run  npx wrangler deploy --dry-run --outdir /tmp/relay-build
+  run  envs=$(sed -n 's/^\[env\.\([A-Za-z0-9_-]*\)\]$/\1/p' wrangler.toml) ...
+  FAILED, log /tmp/farcooler-scratch-81f36dc443aa81a8/lane-gate-logs-e6tbvlev/web-wasm-44962517.log
+    
+    warning: `farcooler-core` (lib) generated 1 warning (run `cargo fix --lib -p farcooler-core` to apply 1 suggestion)
+        Checking farcooler-transport v0.1.0 (/home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1850-wasm-off-path/crates/transport)
+        Checking russh v0.62.4
+        Checking farcooler-client v0.1.0 (/home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1850-wasm-off-path/crates/client)
+Branch HEAD c34c00ab9 against a5def667105d7c919d52d0dd93d9a614fd50b3d3; logs in /tmp/farcooler-scratch-81f36dc443aa81a8/lane-gate-logs-e6tbvlev
+...
+| web-wasm | cargo check --locked -p farcooler-client --no-default-features --features web --target wasm32-unknown-unknown | FAIL (exit 101) | 95 |  |
+| landing | parallel families wall time | FAIL | 403.53 |  |
+landing-gate: FAIL (exit 1)
+exit 1

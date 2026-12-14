@@ -658,6 +658,85 @@ class LandingTests(unittest.TestCase):
         self.assertEqual([s.nice for s in plan], [0] * 5, "the caller's steps are not reniced")
         self.assertEqual(sorted(r[0] for r in rows), ["landing", "rust", "rust-features", "rust-lints"])
 
+    def test_the_wasm_check_leaves_the_head_of_the_web_job_for_a_family_of_its_own(self):
+        """ov-1850: CI's wasm32 `cargo check` runs beside the web job, in its own target, niced;
+        the web job no longer waits for it, and its failure still fails the gate."""
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1850-plan"), "HEAD")
+        web = lane.steps_for("web", workflows, ctx)
+        wasm = policy.wasm_checks(web)
+        self.assertEqual([s.label() for s in wasm],
+                         ["cargo check --locked -p farcooler-client --no-default-features --features web "
+                          "--target wasm32-unknown-unknown"])
+        for failing in (False, True):
+            with self.subTest(failing=failing):
+                started = {}
+                wasm_running = threading.Event()
+                def job(j, plans, rows, repo, tmp, ctx, logdir, args):
+                    started[j] = plans[j]
+                    if j == "web-wasm":
+                        wasm_running.set()
+                    if j == "web":
+                        # The web job starts while the wasm check is still running.
+                        self.assertTrue(wasm_running.wait(10))
+                    rows.append((j, "steps", "FAIL" if failing and j == "web-wasm" else "pass", "0", ""))
+                    return failing and j == "web-wasm"
+                with tempfile.TemporaryDirectory() as t, patch.dict(os.environ, {"CARGO_TARGET_DIR": ""}):
+                    rows = []
+                    got = policy.run(["web"], {"web": web}, rows, ROOT, Path(t), {}, Path(t),
+                                     argparse.Namespace(workers=1), job)
+                self.assertEqual(got, failing, "a broken wasm build fails the gate")
+                self.assertEqual(sorted(r[0] for r in rows), ["landing", "web", "web-wasm"])
+                self.assertFalse(any("wasm32-unknown-unknown" in s.run and s.run.startswith("cargo check")
+                                     for s in started["web"]), "the web job no longer runs it")
+                moved, = started["web-wasm"]
+                self.assertEqual(moved.job, "web-wasm")
+                self.assertEqual(moved.env["CARGO_TARGET_DIR"], str(ROOT / "target/web-wasm"))
+                self.assertEqual(moved.nice, policy.LINT_NICE)
+                self.assertEqual(len(started["web"]), len(web) - 1)
+                self.assertEqual(wasm[0].job, "web", "the caller's plan is not rewritten")
+                self.assertTrue(any(s is wasm[0] for s in web))
+
+    def test_wasm_bindgen_cli_comes_from_a_cache_keyed_by_its_version(self):
+        """ov-1850: test-module.sh builds wasm-bindgen-cli once per version and host, not once per gate."""
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            crate = t / "crates/web"
+            crate.mkdir(parents=True)
+            shutil.copy(ROOT / "crates/web/test-module.sh", crate)
+            (crate / "build.sh").write_text('#!/bin/sh\nmkdir -p "$5"\n"$WASM_BINDGEN" --version > "$5/used"\n')
+            (crate / "build.sh").chmod(0o755)
+            log = t / "installs"
+            cargo = t / "cargo"
+            # A stand-in `cargo install`: writes a wasm-bindgen that prints its version.
+            cargo.write_text(f'''#!/bin/sh
+echo "$@" >> {log}
+root=; version=
+while [ $# -gt 0 ]; do case "$1" in --root) root=$2; shift;; --version) version=$2; shift;; esac; shift; done
+mkdir -p "$root/bin"
+printf '#!/bin/sh\\necho "wasm-bindgen %s"\\n' "$version" > "$root/bin/wasm-bindgen"
+chmod +x "$root/bin/wasm-bindgen"
+''')
+            cargo.chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k != "WASM_BINDGEN"}
+            env.update(CARGO=str(cargo), FARCOOLER_TOOL_CACHE=str(t / "cache"),
+                       CARGO_TARGET_DIR=str(t / "target"))
+            def build(version, gate):
+                (crate / "Cargo.lock").write_text(f'[[package]]\nname = "wasm-bindgen"\nversion = "{version}"\n')
+                out = t / f"out-{gate}"
+                done = subprocess.run(["bash", str(crate / "test-module.sh"), str(out)], env=env,
+                                      capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                return (out / "used").read_text().split()[1]
+            self.assertEqual(build("0.2.129", 1), "0.2.129")
+            self.assertEqual(build("0.2.129", 2), "0.2.129")  # a second gate, in a fresh target
+            self.assertEqual(len(log.read_text().splitlines()), 1, "built once for one version")
+            self.assertEqual(build("0.2.130", 3), "0.2.130")
+            self.assertEqual(len(log.read_text().splitlines()), 2, "a new version is a new key")
+            self.assertEqual(build("0.2.129", 4), "0.2.129")
+            self.assertEqual(len(log.read_text().splitlines()), 2, "the old version stays cached")
+            self.assertEqual(list((t / "target/tools").iterdir()), [], "the build folder is removed")
+
     def test_a_niced_step_runs_at_that_niceness(self):
         """ov-1656: run_step starts a step with Step.nice under nice(1); others inherit the gate's."""
         own = os.getpriority(os.PRIO_PROCESS, 0)
