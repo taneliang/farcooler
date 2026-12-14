@@ -181,7 +181,18 @@ jobs:
         # the mutated crate, which is what incremental builds are for.
         env:
           CARGO_INCREMENTAL: "1"
-        run: python3 tool/scripts/test-proof.py mutants --request "$RUNNER_TEMP/request/request.json" --shard ${{ matrix.shard }} --src src --out "$RUNNER_TEMP/out"
+          TEST_PROOF_JOBS: ${{ fromJSON('[0,2,2,3,3,4,4]')[matrix.shard] }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/load"
+          (while :; do echo "$(date -u +%T) $(cat /proc/loadavg) $(free -m | awk '/Mem:/{print $3"/"$2"MB"}') $(df -m / | awk 'NR==2{print $4"MB free"}')"; sleep 15; done) > "$RUNNER_TEMP/load/load.txt" &
+          vmstat -t 15 > "$RUNNER_TEMP/load/vmstat.txt" &
+          python3 tool/scripts/test-proof.py mutants --request "$RUNNER_TEMP/request/request.json" --shard ${{ matrix.shard }} --src src --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-${{ matrix.shard }}
+          path: ${{ runner.temp }}/load
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:

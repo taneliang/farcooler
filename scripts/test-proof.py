@@ -145,81 +145,120 @@ def plan(request, repo):
 
 # --- runner steps --------------------------------------------------------------
 
-RUNNING = re.compile(r"^\s*Running (?:unittests )?\S+ \((\S+)\)\s*$")
-DOC_TESTS = re.compile(r"^\s*Doc-tests \S+\s*$")
-RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured;")
-KIND_FLAG = {"lib": "--lib", "rlib": "--lib", "cdylib": "--lib", "staticlib": "--lib", "dylib": "--lib",
-             "proc-macro": "--lib", "bin": "--bin", "test": "--test", "bench": "--bench", "example": "--example"}
+KIND_FLAG = {"lib": "--lib", "proc-macro": "--lib", "bin": "--bin", "test": "--test", "bench": "--bench",
+             "example": "--example"}
+# What nextest takes after `--` and means as libtest does: test names, and these (`cargo nextest run
+# --help`, "Filter options"). Any other libtest flag (--nocapture, --test-threads, --show-output, …)
+# nextest rejects or reads differently, so those arguments run under cargo test, as they always did.
+NEXTEST_TAKES = {"--exact", "--ignored", "--include-ignored"}
+NEXTEST_TAKES_VALUED = {"--skip"}
 
 
-def test_counts(output):
-    """{test binary's file name, or "doc": tests it ran} from `cargo test` output (stderr merged in)."""
-    counts, current = {}, None
-    for line in output.splitlines():
-        m = RUNNING.match(line)
-        if m:
-            current = Path(m.group(1)).name
-            continue
-        if DOC_TESTS.match(line):
-            current = "doc"
-            continue
-        m = RESULT.match(line)
-        if m and current is not None:
-            counts[current] = counts.get(current, 0) + sum(int(x) for x in m.groups())
-            current = None
-    return counts
+def nextest_takes(test_args):
+    """True when `cargo nextest run <test_args>` runs the same Rust tests as `cargo test <test_args>`.
 
-
-def target_flags(artifacts, counts):
-    """The cargo target flags that select exactly the test binaries that ran a test, or None for all.
-
-    artifacts: (kind, name, executable) of each test binary the build made. None when doc-tests ran
-    a test (cargo can't select them beside other targets), when nothing ran, or when a binary that
-    ran a test isn't one the build reported.
+    Options before `--` (features, targets, profiles) go to cargo test, whose flags nextest's
+    don't all match, so they keep cargo test. Doc-tests are the other difference: see doc_tests.
     """
-    if counts.get("doc") or not any(counts.values()):
+    if "--" not in test_args:
+        return not test_args  # canonical_test_args put every name after `--`: these are options
+    if test_args[:test_args.index("--")]:
+        return False
+    names = test_args[test_args.index("--") + 1:]
+    i = 0
+    while i < len(names):
+        a = names[i]
+        if a in NEXTEST_TAKES_VALUED:
+            i += 2
+            continue
+        if a.startswith("-") and a not in NEXTEST_TAKES and not a.startswith("--skip="):
+            return False
+        i += 1
+    return True
+
+
+def doc_tests(package, test_args, src):
+    """How many doc-tests test_args select in package, or None when that can't be read.
+
+    nextest runs no doc-tests, so a request that selects one stays on cargo test.
+    `--list` collects them without compiling each: seconds, against minutes to run them.
+    """
+    names = test_args[test_args.index("--") + 1:] if "--" in test_args else []
+    r = subprocess.run(["cargo", "test", "--doc", "--package", package, "--", "--list", *names], cwd=src,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if r.returncode:
+        return 0 if "no library targets found" in r.stdout else None
+    m = re.search(r"^(\d+) tests?, \d+ benchmarks?$", r.stdout, re.M)
+    return int(m.group(1)) if m else None
+
+
+def target_flags(suites, bins):
+    """The cargo target flags for exactly the test binaries where the filter selects a test, or None for all.
+
+    suites: (kind, name, tests the filter selects, binary size) per test binary, from `nextest list`.
+    bins: whether the package has bin targets. Tests find the package's bins in the target
+    directory (test/daemon_binary.rs: daemon tests spawn farcoolerd), and cargo builds them for an
+    integration test target only, so a selection without one adds the smallest: each mutant's
+    bins are then built from the mutated source, as when every target was built.
+    """
+    if not any(n for _, _, n, _ in suites):
         return None
-    by_file = {Path(exe).name: (kind, name) for kind, name, exe in artifacts}
     flags = []
-    for file, n in sorted(counts.items()):
+    for kind, name, n, _ in sorted(suites, key=lambda s: (s[0] != "lib", s[0], s[1])):
         if not n:
             continue
-        if file not in by_file:
-            return None
-        kind, name = by_file[file]
         flag = KIND_FLAG.get(kind)
         if flag is None:
             return None
         flags += [flag] if flag == "--lib" else [flag, name]
+    if bins and "--test" not in flags:
+        tests = sorted((size, name) for kind, name, _, size in suites if kind == "test")
+        if tests:
+            flags += ["--test", tests[0][1]]
     return flags
 
 
-def select_targets(package, test_args, src):
-    """Build and run package's tests once, unmutated; return the targets where test_args select a test.
+def nextest_suites(listing):
+    """(kind, name, tests selected, binary size) per binary, from `cargo nextest list --message-format json`."""
+    out = []
+    for suite in json.loads(listing)["rust-suites"].values():
+        n = sum(t["filter-match"]["status"] == "matches" for t in suite["testcases"].values())
+        path = Path(suite.get("binary-path", ""))
+        out.append((suite["kind"], suite["binary-name"], n, path.stat().st_size if path.is_file() else 0))
+    return out
 
-    Each mutant rebuilds every test target of the package, and a daemon mutant spent most of its build
-    compiling and linking integration tests whose filtered run executes nothing (ov-1853). A target
-    whose baseline run executes no test executes none under a mutant either: which tests a filter
-    selects is fixed by their names, and cargo-mutants never mutates test code. None means test them all.
+
+def has_bins(package, src):
+    meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=src,
+                                     stdout=subprocess.PIPE, text=True, check=True).stdout)
+    return any("bin" in t["kind"] for p in meta["packages"] if p["name"] == package for t in p["targets"])
+
+
+def select_tests(packages, test_args, src):
+    """("nextest" or "cargo", target flags or None for all) for every mutant of this side.
+
+    nextest with --fail-fast stops a mutant at its first failing test (ov-1853), and runs a
+    test per process, as CI does; cargo test stays for what nextest would run differently
+    (nextest_takes, doc_tests). With one package, only the test binaries where the filter
+    selects a test are built: a daemon mutant spent most of its build compiling and linking
+    integration tests whose filtered run executes nothing. Which tests a filter selects is fixed
+    by their names, and cargo-mutants never mutates test code, so the same tests run.
     """
-    build = subprocess.run(["cargo", "test", "--no-run", "--package", package, "--message-format=json-render-diagnostics"],
-                           cwd=src, stdout=subprocess.PIPE, text=True)
-    if build.returncode:
-        return None
-    artifacts = []
-    for line in build.stdout.splitlines():
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        if msg.get("reason") == "compiler-artifact" and msg.get("executable") and msg["profile"].get("test"):
-            artifacts.append((msg["target"]["kind"][0], msg["target"]["name"], msg["executable"]))
-    ran = subprocess.run(["cargo", "test", "--package", package, *test_args], cwd=src,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    print(ran.stdout, flush=True)
-    if ran.returncode:
-        return None
-    return target_flags(artifacts, test_counts(ran.stdout))
+    if not nextest_takes(test_args):
+        return "cargo", None
+    for p in packages:
+        n = doc_tests(p, test_args, src)
+        print(f"doc-tests selected in {p}: {'unknown' if n is None else n}", flush=True)
+        if n != 0:
+            return "cargo", None
+    if len(packages) != 1:
+        return "nextest", None
+    names = test_args[test_args.index("--") + 1:] if "--" in test_args else []
+    listed = subprocess.run(["cargo", "nextest", "list", "--package", packages[0], "--message-format", "json",
+                             "--", *names], cwd=src, stdout=subprocess.PIPE, text=True)
+    if listed.returncode:
+        return "nextest", None
+    return "nextest", target_flags(nextest_suites(listed.stdout), has_bins(packages[0], src))
 
 
 def checkout(src, sha):
@@ -272,32 +311,34 @@ def both_sides(step, request, sides, src, out, *args):
 def run_mutants(request, side, shard, src, out):
     """Shard 1 to n of the matrix is cargo-mutants' --shard 0/n to n-1/n.
 
-    Tests run under nextest with --fail-fast, as CI runs them: a mutant is caught when any
-    test fails, and the run stops there. Under cargo test every caught mutant ran the whole
-    filter; in ov-1851's proof most caught mutants failed the first test to finish and then
-    waited 40-120 s for the other 123 (ov-1853). The verdict is the same: any failure kills.
+    Tests run under nextest with --fail-fast where nextest runs the same tests (select_tests):
+    a mutant is caught when any test fails, and the run stops there. Under cargo test every
+    caught mutant ran the whole filter; in ov-1851's proof most caught mutants failed the first
+    test to finish and then waited 40-120 s for the other 123 (ov-1853). The verdict is the
+    same: any failure kills.
+
+    TEST_PROOF_JOBS mutants build and test at once, each in its own copy of the tree with its
+    target directory: one mutant's build keeps under two of a runner's four cores busy, and its
+    tests mostly wait.
     """
     of = request["shards"]
-    cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--sharding=round-robin",
-           "--shard", f"{shard - 1}/{of}",
-           "--test-tool=nextest", "--output", str(out)]
+    jobs = int(os.environ.get("TEST_PROOF_JOBS") or 1)
+    tool, flags = select_tests(request.get("packages") or [], request["test_args"], src)
+    print(f"test tool: {tool}; test targets: {' '.join(flags) if flags else 'all'}; jobs: {jobs}", flush=True)
+    cmd = ["cargo", "mutants", "--workspace", "--no-shuffle", "--sharding=round-robin",
+           "--shard", f"{shard - 1}/{of}", f"--test-tool={tool}", "--output", str(out)]
+    cmd += ["--in-place"] if jobs == 1 else [f"--jobs={jobs}", "--copy-target=true"]
     for f in request["files"]:
         cmd += ["--file", f]
-    flags = None
-    packages = request.get("packages") or []
-    options = request["test_args"][:request["test_args"].index("--")] if "--" in request["test_args"] \
-        else request["test_args"]
-    if len(packages) == 1 and not options:
-        flags = select_targets(packages[0], request["test_args"], src)
-        print(f"test targets: {' '.join(flags) if flags else 'all'}", flush=True)
     cmd += [f"--cargo-arg={f}" for f in flags or []]
-    cmd += ["--", "--fail-fast", *request["test_args"]]
+    cmd += ["--", "--fail-fast", *request["test_args"]] if tool == "nextest" else ["--", *request["test_args"]]
     print("+", shlex.join(cmd), flush=True)
     code = subprocess.run(cmd, cwd=src).returncode
     status = "ok" if code in MUTANTS_OK else MUTANTS_EXIT.get(code, f"exit {code}")
     Path(out).mkdir(parents=True, exist_ok=True)
-    Path(out, "shard.json").write_text(json.dumps({"side": side, "shard": shard, "of": of,
-                                                   "exit": code, "status": status, "targets": flags}))
+    Path(out, "shard.json").write_text(json.dumps({"side": side, "shard": shard, "of": of, "exit": code,
+                                                   "status": status, "tool": tool, "targets": flags,
+                                                   "jobs": jobs}))
     if code not in MUTANTS_OK:
         print(f"::error::{side} shard {shard}/{of}: {status}")
         return 1
@@ -884,27 +925,39 @@ def self_test():
             self.assertEqual(canonical_test_args(["--lib"]), ["--lib"])
             self.assertEqual(canonical_test_args([]), [])
 
-        def test_only_targets_that_ran_a_test_are_built_for_a_mutant(self):
-            out = ("   Compiling d v0.1.0\n"
-                   "     Running unittests src/lib.rs (target/debug/deps/d-1a)\n\nrunning 3 tests\n"
-                   "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out; finished in 1s\n"
-                   "     Running unittests src/main.rs (target/debug/deps/dd-2b)\n"
-                   "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0s\n"
-                   "     Running tests/spawns.rs (target/debug/deps/spawns-3c)\n"
-                   "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0s\n"
-                   "     Running tests/idle.rs (target/debug/deps/idle-4d)\n"
-                   "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0s\n"
-                   "   Doc-tests d\n"
-                   "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0s\n")
-            counts = test_counts(out)
-            self.assertEqual(counts, {"d-1a": 3, "dd-2b": 0, "spawns-3c": 2, "idle-4d": 0, "doc": 0})
-            built = [("lib", "d", "/w/target/debug/deps/d-1a"), ("bin", "dd", "/w/target/debug/deps/dd-2b"),
-                     ("test", "spawns", "/w/target/debug/deps/spawns-3c"), ("test", "idle", "/w/target/debug/deps/idle-4d")]
-            self.assertEqual(target_flags(built, counts), ["--lib", "--test", "spawns"])
-            # Doc-tests that ran, nothing run, or a binary the build didn't name: test every target.
-            self.assertIsNone(target_flags(built, {**counts, "doc": 1}))
-            self.assertIsNone(target_flags(built, {k: 0 for k in counts}))
-            self.assertIsNone(target_flags(built[1:], counts))
+        def test_only_targets_where_the_filter_selects_a_test_are_built_for_a_mutant(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                def suite(kind, name, selected, size):
+                    exe = Path(tmp, name)
+                    exe.write_bytes(b"x" * size)
+                    cases = {f"t{i}": {"kind": "test", "ignored": False,
+                                       "filter-match": {"status": "matches" if i < selected else "mismatch"}}
+                             for i in range(3)}
+                    return {"binary-name": name, "kind": kind, "binary-path": str(exe), "testcases": cases}
+                listing = json.dumps({"rust-suites": {
+                    "d": suite("lib", "d", 3, 10), "d::bin/dd": suite("bin", "dd", 0, 10),
+                    "d::spawns": suite("test", "spawns", 2, 50), "d::idle": suite("test", "idle", 0, 5),
+                    "d::big": suite("test", "big", 0, 90)}})
+                suites = nextest_suites(listing)
+            self.assertEqual(sorted(suites), [("bin", "dd", 0, 10), ("lib", "d", 3, 10), ("test", "big", 0, 90),
+                                              ("test", "idle", 0, 5), ("test", "spawns", 2, 50)])
+            self.assertEqual(target_flags(suites, bins=True), ["--lib", "--test", "spawns"])
+            # Lib tests alone: the smallest integration test comes along so cargo builds the bins
+            # (from the mutated source) that the tests find beside them.
+            lib_only = [s if s[1] != "spawns" else (*s[:2], 0, s[3]) for s in suites]
+            self.assertEqual(target_flags(lib_only, bins=True), ["--lib", "--test", "idle"])
+            self.assertEqual(target_flags(lib_only, bins=False), ["--lib"])
+            # Nothing selected: test every target.
+            self.assertIsNone(target_flags([(*s[:2], 0, s[3]) for s in suites], bins=True))
+            self.assertIsNone(target_flags([("custom", "x", 1, 0)], bins=False))
+
+        def test_nextest_runs_only_what_it_runs_as_cargo_test_does(self):
+            for args in ([], ["--", "yielding::"], ["--", "a::", "b::", "--exact"], ["--", "a", "--skip", "a::slow"],
+                         ["--", "--skip=x", "--ignored"], ["--", "--include-ignored"]):
+                self.assertTrue(nextest_takes(canonical_test_args(args)), args)
+            for args in (["--lib", "yielding::"], ["--features", "x"], ["--", "a", "--nocapture"],
+                         ["--", "--test-threads", "1"], ["--", "a", "--show-output"], ["--test", "it", "a::b"]):
+                self.assertFalse(nextest_takes(canonical_test_args(args)), args)
 
         def test_line_map_follows_unchanged_lines(self):
             self.assertEqual(line_map("a\nb\nc\nd\n", "a\nNEW\nb\nd\n"), {1: 1, 2: 3, 4: 4})
