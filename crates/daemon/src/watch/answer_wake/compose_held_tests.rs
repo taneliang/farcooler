@@ -312,7 +312,7 @@ async fn a_command_is_held_through_a_registry_being_written() {
 
 /// A retry during an in-place write sees a torn file, not a missing claude
 /// (ov-645). Drive the retry while the file is empty, then finish the write
-/// before another retry: a delayed writer cannot exhaust the real-time cap.
+/// before another retry, the test's clock standing still throughout.
 #[tokio::test]
 async fn a_command_is_held_through_a_registry_written_in_place() {
     let b = board().await;
