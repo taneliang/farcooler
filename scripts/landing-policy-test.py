@@ -2,6 +2,7 @@
 """ov-1185: exercise local scheduling and real Cargo failure propagation offline."""
 import argparse
 import contextlib
+import copy
 import hashlib
 import importlib.util
 import io
@@ -437,6 +438,61 @@ class LandingTests(unittest.TestCase):
                       shadow.select(ROOT, metadata, [("M", ".claude/agent/reports/ov-1071/workflow-main.json")])[0])
 
 
+    def test_landing_runs_the_changed_area_and_leaves_the_suite_and_walks_to_ci(self):
+        """ov-1856: no test archive, the area's crates by -p, no browser walks; ci.yml keeps all of them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = lane.make_ctx(ROOT, Path(tmp), "HEAD")
+            wf = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+            steps = lane.steps_for("rust", wf, ctx)
+            web = lane.steps_for("web", wf, ctx)
+        area = {"full": False, "area": True, "packages": ["farcooler-vt", "farcooler-tmux"]}
+        for step in steps:
+            if not step.skip:
+                policy.apply_rust("rust", step, area)
+        archive = next(s for s in steps if s.name == "Rust test archive (local)")
+        self.assertEqual(archive.skip, policy.AREA_ARCHIVE)
+        run = next(s for s in steps if s.name == "Full Rust workspace (local)").run
+        self.assertTrue(run.startswith("cargo build --workspace --bins\nfor name in farcooler-local"), run)
+        last = run.rstrip().split("\n")[-1]
+        self.assertTrue(last.startswith("./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- "
+                                        "python3 scripts/gate-flaky.py run -- python3 scripts/quarantine.py run -- "
+                                        "cargo nextest run --profile gate --no-fail-fast"), last)
+        self.assertTrue(last.endswith(" --no-tests=warn -p farcooler-vt -p farcooler-tmux"), last)
+        self.assertNotIn("--archive-file", last)
+        empty = next(s for s in lane.steps_for("rust", wf, ctx) if s.name == "Full Rust workspace (local)")
+        policy.apply_rust("rust", empty, {**area, "packages": []})
+        self.assertEqual(empty.skip, policy.AREA_NONE)
+        # The walks: a web change still runs them in the plain lane gate, never in a landing check.
+        self.assertTrue(any(s.walk for s in web))
+        plain = [copy.copy(s) for s in web]
+        policy.web_walks(plain, ["services/web/src/a.ts"])
+        self.assertTrue(any(s.walk and not s.skip for s in plain))
+        landing = [copy.copy(s) for s in web]
+        policy.web_walks(landing, ["services/web/src/a.ts"], landing=True)
+        self.assertEqual({s.skip for s in landing if s.walk}, {policy.LANDING_WALK})
+        self.assertFalse(any("--bundle" in s.run for s in landing))
+        # CI still runs the whole suite and the walks on every push to main (and landing/**).
+        self.assertIn("branches: [main, 'landing/**'", wf["ci"])
+        self.assertIn("--partition hash:${{ matrix.shard }}/4", wf["ci"])
+        for job in ("web-walks", "web-workday", "rust-tests"):
+            self.assertIsNotNone(lane.job_block(wf["ci"], job), job)
+
+    def test_changed_area_is_the_owning_crates_without_their_consumers(self):
+        """ov-1856: a file selects its crate, its includers and READERS readers; a path in no crate selects nothing."""
+        shadow = lane.load_module("area_rust_select", ROOT / "scripts/rust-select.py")
+        metadata = json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--offline", "--format-version", "1", "--all-features", "--no-deps"],
+            cwd=ROOT, text=True))
+        def area(*paths):
+            return shadow.changed_area(ROOT, metadata, [("M", p) for p in paths])
+        self.assertEqual(area("crates/vt/src/lib.rs"), (["farcooler-vt"], []))
+        self.assertEqual(area("crates/vt/Cargo.toml", "Cargo.lock"), (["farcooler-vt"], ["Cargo.lock"]))
+        names, unplaced = area("crates/core/fixtures/x.json", "scripts/lane-gate.py")
+        self.assertEqual(set(names), {"farcooler-core", "farcooler-daemon", "farcooler-store"})
+        self.assertEqual(unplaced, ["scripts/lane-gate.py"])
+        # The reverse closure is CI's: protocol selects only itself here.
+        self.assertEqual(area("crates/protocol/src/lib.rs")[0], ["farcooler-protocol"])
+
     def test_full_rust_forces_the_whole_suite_in_both_modes(self):
         """ov-1278: selection is the default in both modes; --full-rust beats it in both, and the evidence says so."""
         # A private clone with its own last commit touching Rust: the real HEAD may be any ticket's commit.
@@ -816,8 +872,9 @@ chmod +x "$root/bin/wasm-bindgen"
             out = subprocess.run(["bash", "scripts/landing-gate", "--dry-run"], cwd=repo, env=env, capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
             self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, rust, web\n", out.stdout)
-            self.assertIn("Rust coverage: nextest runs only consumer, leaf; 1 test binaries skipped", out.stdout)
-            self.assertNotIn("nextest runs only consumer, leaf, unrelated", out.stdout)
+            # ov-1856: a landing check runs the changed area (leaf), not its reverse closure (consumer).
+            self.assertIn("Rust coverage: the changed area only (leaf); 2 test binaries and the walks left to CI", out.stdout)
+            self.assertIn("SKIP ./scripts/rust-archive.sh target/rust-tests.tar.zst  -- test archive:", out.stdout)
             # ov-1318: the installed daemon still supplies its startup base.
             # Use the daemon's exact fold-index encoding, including workspace/item.
             env.update(FARCOOLER_WORKSPACE="fixture-workspace", FARCOOLER_WORKFLOW_ITEM="group-1",

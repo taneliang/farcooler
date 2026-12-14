@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Run the CI jobs a lane's change reaches, and print what ran (ov-799).
 
-Rust tests are narrowed by default to the crates the Cargo graph says a change reaches, plain or --landing (ov-1278);
-anything the selector cannot map, and --full-rust, run the whole suite. rust-selection.json in the log directory names
-the test binaries run and skipped. CI on main runs the full suite on every push, so a wrong skip turns main red. --landing is also the local engine policy (ov-1185): bounded parallel families, conservative Rust selection against a
-verified green ancestor, release bundle proof left to CI, and warm target kept.
-CI on main remains full proof. Each selection/fallback is saved with step logs.
+Rust tests are narrowed by default to the crates the Cargo graph says a change reaches (ov-1278); anything the
+selector cannot map, and --full-rust, run the whole suite. --landing runs less (ov-1856, docs/landing-check.md):
+build, Clippy and the lints, and only the changed area's crates' tests (rust-select.py changed_area: no test archive,
+no reverse closure), and never the browser walks. The full suite and the walks run in CI after landing, so a wrong
+skip turns main red and its red-main fix jumps the queue. rust-selection.json in the log directory names the test
+binaries run and skipped. --landing is also the local engine policy (ov-1185): bounded parallel families, release
+bundle proof left to CI, and warm target kept. CI on main remains full proof. Each selection is saved with step logs.
 
 FARCOOLER_GATE_SCCACHE=1 opts into the gate-owned compiler cache (ov-1333).
 Provision it with `python3 scripts/gate_sccache.py --install` from the trusted
@@ -50,13 +52,14 @@ Wire and doc-comments always run; docs and reports need no builds. Tunnel and
 site retain CI coverage for every non-doc change. Wire's slow self-tests of this tooling run only when something they read changed (ov-1721,
 landing_policy.SELF_TESTS); an unlisted script runs them all. --dry-run shows each skip. Cross-cutting
 inputs (Cargo.lock, the protocol crate, workflows, unknown paths) run everything.
-The ov-1116 reverse crate closure narrows the default-host nextest run (ov-1268). Doctests, feature checks and
-clippy stay full, and CI on main still runs the whole Rust suite, so a miss is caught within one CI run.
+The ov-1116 reverse crate closure narrows the plain gate's default-host nextest run (ov-1268); a landing check runs
+the changed area alone. Doctests, feature checks and clippy stay full, and CI on main still runs the whole Rust suite,
+so a miss is caught within one CI run.
 
 The local gate skips the Linux-only Web downloads. A heavy job waits while the 1-minute load average
 is 20 or more.
 
-A change under services/web, crates/web or crates/client also runs CI's
+Without --landing (ov-1856), a change under services/web, crates/web or crates/client also runs CI's
 csp-check walks (ov-1508): the fake daemon one, the join walk and the two-runner
 workday, its sleep-check (ov-1530) and the local core workday (ov-1642). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
 Chromium and a committed tree, and their canary daemon builds in target/web-walks.
@@ -534,12 +537,17 @@ def jobs_for(files, commands, families):
     return reach
 
 
-def rust_proposal(repo, args, chosen, landing_policy):
-    """The Rust selection for this gate run: on by default (ov-1278), full when --full-rust says so or the selector cannot map a change."""
+def rust_proposal(repo, args, chosen, landing_policy, inputs=()):
+    """The Rust selection for this gate run: on by default (ov-1278), full when --full-rust says so or the selector cannot map a change.
+
+    A landing check runs only the changed area's crates (ov-1856); the full suite runs in CI after landing.
+    """
     if "rust" not in chosen:
         return {"full": True, "packages": [], "reasons": ["Rust not reached"], "selected_binaries": [], "skipped_binaries": []}
     if args.full_rust:
         return landing_policy.forced_full(repo, load_module, "--full-rust")
+    if getattr(args, "landing", False):
+        return landing_policy.area_selection(repo, inputs, load_module)
     return landing_policy.rust_selection(repo, args.base, load_module)
 
 
@@ -1083,7 +1091,7 @@ def check_clippy(args):
 def main(argv):
     ap = argparse.ArgumentParser(description="Run the CI jobs a change reaches.")
     ap.add_argument("--full-rust", action="store_true", help="run the whole Rust suite even when the change only reaches some crates, plain or --landing (ov-1268)")
-    ap.add_argument("--landing", action="store_true", help="local landing: parallel families, CI retains release bundle proof")
+    ap.add_argument("--landing", action="store_true", help="local landing: parallel families; the changed area's Rust tests, no walks; CI runs the full suite, walks and release bundle proof after landing (ov-1856)")
     ap.add_argument("--workers", type=int, default=4, choices=range(1, 5), help="maximum concurrent landing families (default 4)")
     ap.add_argument("--base", default=os.environ.get("FARCOOLER_BASE") or "origin/main",
                     help="combined diff base (default: engine FARCOOLER_BASE, else origin/main)")
@@ -1152,7 +1160,7 @@ def gate(args):
 
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
     import landing_policy
-    landing_policy.workflow_checks(plans, files, Step)
+    landing_policy.workflow_checks(plans, files, Step, args.landing)
     commands = {j: "\n".join(s.run for s in plans[j] if not s.skip) for j in JOBS}
     reach = jobs_for(files, commands, changes.families)
     only = {j for j in args.only.split(",") if j}
@@ -1174,7 +1182,7 @@ def gate(args):
     ctx = make_ctx(repo, tmp, args.base)
     expiring = quarantine_scope(repo, files, tmp, ctx)
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
-    landing_policy.workflow_checks(plans, files, Step)
+    landing_policy.workflow_checks(plans, files, Step, args.landing)
     landing_policy.select_self_tests(plans["wire"], inputs)  # ov-1721
     landing_policy.select_quarantine_test(plans["rust"], inputs)  # ov-1793
 
@@ -1296,7 +1304,7 @@ def prepare_build_plan(repo, args, chosen, plans, inputs):
     if not args.dry_run:
         args.toolchain_env = toolchain_preflight(chosen, repo, os.environ)
     import landing_policy
-    proposal = rust_proposal(repo, args, chosen, landing_policy)
+    proposal = rust_proposal(repo, args, chosen, landing_policy, inputs)
     for step in plans["rust"] if "rust" in chosen else ():
         if not step.skip:
             landing_policy.apply_rust("rust", step, proposal)
@@ -1310,6 +1318,9 @@ def prepare_build_plan(repo, args, chosen, plans, inputs):
             print("lane-gate: Rust coverage: full suite (selection unavailable)")
         elif proposal["full"]:
             print("lane-gate: Rust coverage: full suite (" + "; ".join(proposal["reasons"]) + ")")
+        elif proposal.get("area"):
+            print(f"lane-gate: Rust coverage: the changed area only ({', '.join(proposal['packages']) or 'no crate'}); "
+                  f"{len(proposal['skipped_binaries'])} test binaries and the walks left to CI after landing (ov-1856)")
         elif not proposal["packages"]:
             print(f"lane-gate: Rust coverage: no tests selected ({'; '.join(proposal['reasons'])}); "
                   f"{len(proposal['skipped_binaries'])} test binaries skipped; CI on main runs the full suite")

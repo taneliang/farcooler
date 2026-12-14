@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Local landing gate: quick checks first, then parallel affected families.
 # scripts/lane-gate.py reads checks from CI and uses the engine's pinned fold
-# base. Build jobs wait for load and take the machine lock. CI on main retains
-# full Rust suites and release bundle checks.
+# base. Build jobs wait for load and take the machine lock. Rust tests are the
+# changed area's only, and the browser walks never run here: CI runs the full
+# Rust suite, the walks and release bundle checks after landing
+# (ov-1856, docs/landing-check.md).
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gate=("$here/lane-gate.py" --fail-fast --landing --keep-target --wait-for-load)

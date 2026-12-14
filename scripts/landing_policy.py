@@ -426,14 +426,20 @@ def select_self_tests(steps, changes):
 # gate, landed together, and broke the workday walk only on main.
 WALK_PATHS = ("services/web/", "crates/web/", "crates/client/")
 NO_WALK = "browser walks: nothing under " + ", ".join(WALK_PATHS) + " changed; left to CI"
+# The landing check never runs them (ov-1856): CI runs them on the landing branch and on every push
+# to main, and a red main gets a red-main fix that jumps the queue (docs/landing-check.md).
+LANDING_WALK = "browser walks: CI runs them after landing (ov-1856, docs/landing-check.md)"
 
 
-def web_walks(steps, files):
-    """Run the web job's browser walks for a change they cover, else leave them to CI."""
-    if not any(path.startswith(WALK_PATHS) for path in files):
+def web_walks(steps, files, landing=False):
+    """Run the web job's browser walks for a change they cover, else leave them to CI.
+
+    A landing check leaves them to CI whatever the change (ov-1856); the plain lane gate still runs them.
+    """
+    if landing or not any(path.startswith(WALK_PATHS) for path in files):
         for step in steps:
             if step.walk:
-                step.skip = NO_WALK
+                step.skip = LANDING_WALK if landing else NO_WALK
             elif not step.skip and "wrangler deploy --dry-run --env canary" in step.run:
                 step.skip = "canary web asset build skipped (a browser walk step); dry-run left to CI"
         return
@@ -457,11 +463,11 @@ def web_walks(steps, files):
                         + step.run)
 
 
-def workflow_checks(plans, files, step_type):
+def workflow_checks(plans, files, step_type, landing=False):
     """Keep workflow validation without selecting a platform build for it,
-    and the web job's browser walks to the changes they cover."""
+    and the web job's browser walks to the changes they cover (none, for a landing check)."""
     if "web" in plans:
-        web_walks(plans["web"], files)
+        web_walks(plans["web"], files, landing)
     if any(path.startswith(".github/workflows/") for path in files):
         plans["wire"].append(step_type("wire", "Workflow lint", "./scripts/actionlint.sh\n"))
 
@@ -692,6 +698,31 @@ def rust_selection(repo, base, load_module):
                 "binaries_note": "unavailable: selection failed before the workspace was read"}
 
 
+def area_selection(repo, changes, load_module):
+    """The landing check's Rust tests: the changed area's crates only (ov-1856).
+
+    `changes` is the gate's combined diff against the fold base (branch, index, worktree, untracked).
+    The full suite, the reverse closure and the browser walks run in CI after landing: on the landing
+    branch and on every push to main. A crate this selection misses turns main red, and the red-main
+    fix jumps the queue (docs/landing-check.md).
+    """
+    shadow = load_module("landing_rust_select", repo / "scripts/rust-select.py")
+    try:
+        metadata = json.loads(shadow.capture(repo, "cargo", "metadata", "--locked", "--offline",
+                                             "--format-version", "1", "--all-features", "--no-deps"))
+        names, unplaced = shadow.changed_area(repo, metadata, changes)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        return {"full": False, "area": True, "packages": [], "selected_binaries": [], "skipped_binaries": [],
+                "reasons": [f"changed area unavailable ({exc}); no Rust tests here, CI runs the full suite after landing"],
+                "binaries_note": "unavailable: workspace metadata could not be read"}
+    reasons = [f"changed area (ov-1856): {', '.join(names) if names else 'no crate'}; "
+               "the full suite runs in CI after landing"]
+    if unplaced:
+        shown = ", ".join(unplaced[:5]) + (f" and {len(unplaced) - 5} more" if len(unplaced) > 5 else "")
+        reasons.append(f"in no crate, left to CI: {shown}")
+    return with_binaries(shadow, metadata, {"full": False, "area": True, "packages": names, "reasons": reasons})
+
+
 def with_binaries(shadow, metadata, proposal):
     """Name the test binaries the proposal runs and skips, for the gate's evidence (ov-1278).
 
@@ -724,12 +755,23 @@ def apply(plans, proposal):
             apply_rust("rust", step, proposal)
 
 
+AREA_ARCHIVE = "test archive: a landing check builds only the changed area's tests; CI runs the full suite after landing (ov-1856)"
+AREA_NONE = "no crate in the changed area; the build and Clippy still run, and CI runs the full suite after landing (ov-1856)"
+
+
 def apply_rust(job, step, proposal):
     """Narrow the default-host nextest step to the selected packages (ov-1268).
 
     Shared by the landing gate and the plain lane gate. Features, lints and
     doctests stay full, and CI on main always runs the whole suite.
+
+    A landing check's proposal is the changed area (area_selection, ov-1856): no test archive,
+    which compiled every test binary in the workspace (360 s median, reports/ov-1849.md); the
+    runtime binaries are built, then nextest builds and runs only the selected crates' tests.
     """
+    if job == "rust" and proposal.get("area") and step.name == "Rust test archive (local)":
+        step.skip = AREA_ARCHIVE
+        return
     if job == "rust" and step.name == "Full Rust workspace (local)":
         wrappers = "./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- "
         tail = "cargo nextest run --profile gate --no-fail-fast --archive-file "
@@ -744,6 +786,18 @@ def apply_rust(job, step, proposal):
                 or command.startswith(wrappers + "python3 scripts/quarantine.py run -- " + tail)
                 or command.startswith(wrappers + rerun + "python3 scripts/quarantine.py run -- " + tail)):
             raise ValueError("Rust CI command changed; refusing to narrow an unknown shape")
+        if proposal.get("area"):
+            if not proposal["packages"]:
+                step.skip = AREA_NONE
+                return
+            head, _sep, _archive = command.partition(" --archive-file ")
+            packages = " ".join(f"-p {shlex.quote(p)}" for p in proposal["packages"])
+            # CI's step builds the binaries before its aliases point at them; the archive did that here (ov-1724).
+            lines[:-1] = ["cargo build --workspace --bins"] + lines[:-1]
+            # A crate in the area may have no tests of its own; that is not a failure here.
+            lines[-1] = f"{head} --no-tests=warn {packages}"
+            step.run = "\n".join(lines) + "\n"
+            return
         if not proposal["full"]:
             expression = " or ".join(f"package(={p})" for p in proposal["packages"])
             if not expression:

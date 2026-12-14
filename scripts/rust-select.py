@@ -312,6 +312,35 @@ def select(repo, metadata, changes, workflow_texts=None):
     return sorted(packages[p]["name"] for p in reached), notes, reached == set(packages)
 
 
+def changed_area(repo, metadata, changes):
+    """The crates a change's own files sit in or feed, with no reverse closure: (names, unplaced paths) (ov-1856).
+
+    The landing check runs these crates' tests and leaves the rest to CI after landing. A file under a
+    crate's folder (any file: source, manifest, build script, fixture) selects that crate; a file another
+    crate includes, or that READERS names a reader for, selects those readers too. A path in no crate
+    (Cargo.lock, the toolchain, a script, a deleted crate) selects nothing here: CI's full suite covers it.
+    """
+    packages, _reverse = graph(metadata)
+    roots = {p: Path(v["manifest_path"]).parent.relative_to(repo).as_posix() + "/"
+             for p, v in packages.items()}
+    by_folder = {Path(root).name: p for p, root in roots.items()}
+    consumers = includes(repo, roots)
+    seeds, unplaced = set(), []
+    for _status, path in dict.fromkeys(changes):
+        found = set(consumers.get((repo / path).resolve(), set()))
+        owners = [p for p, root in roots.items() if path.startswith(root)]
+        if owners:
+            found.add(max(owners, key=lambda p: len(roots[p])))
+        for entry in listed(path, READERS):
+            if READERS[entry] is not EVERY:
+                found.update(by_folder[n] for n in READERS[entry].split() if n in by_folder)
+        if found:
+            seeds.update(found)
+        else:
+            unplaced.append(path)
+    return sorted(packages[p]["name"] for p in seeds), unplaced
+
+
 def test_binaries(metadata, selected):
     """Split the workspace's test binaries into (run, skipped) by selected package name.
 

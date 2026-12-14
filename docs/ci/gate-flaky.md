@@ -1,6 +1,7 @@
 # A test that fails only by flake, or on main too, does not fail a landing (ov-1285, ov-1807)
 
-The local lane gate and the landing gate run the Rust suite (nextest's `gate` profile) and the vitest suites of
+The local lane gate and the landing gate run the Rust suite (nextest's `gate` profile; the landing gate only the
+changed area's crates, docs/landing-check.md) and the vitest suites of
 `services/relay` and `services/web` (`npm test`) through `scripts/gate-flaky.py`. CI on main is unchanged:
 profile `ci`, no reruns, so a real flake still shows there.
 
