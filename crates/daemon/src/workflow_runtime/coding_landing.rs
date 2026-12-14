@@ -185,9 +185,7 @@ impl Exec {
         environment.entry("PATH".into()).or_insert_with(|| crate::landing_templates::GATE_PATH.into());
         // The login session's agent when the runner has none of its own: the standalone runner is a launchd job
         // outside the session, and the app's runner pushed with the keys that agent holds (ov-1633).
-        let agent = crate::session_agent::socket().await;
-        tracing::info!(?agent, "the landing remote's SSH agent");
-        if let Some(socket) = agent { environment.insert("SSH_AUTH_SOCK".into(), socket); }
+        if let Some(socket) = crate::session_agent::socket().await { environment.insert("SSH_AUTH_SOCK".into(), socket); }
         let program = git.program.to_string_lossy().into_owned();
         let output = tokio::process::Command::new(&program).current_dir(&private).env_clear().envs(&environment)
             .args(["config", "--list", "--show-scope", "--includes"]).stdin(std::process::Stdio::null()).output().await?;
