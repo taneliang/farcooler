@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/yielding.rs b/crates/daemon/src/yielding.rs
+index 84dae59a0..bead2508c 100644
+--- a/crates/daemon/src/yielding.rs
++++ b/crates/daemon/src/yielding.rs
+@@ -56,7 +56,7 @@ impl Builder {
+     }
+ 
+     fn count_hold(&mut self, held: bool, clock: &dyn Clock) {
+-        match (held && !self.manual, self.held_since) {
++        match (held, self.held_since) {
+             (true, None) => self.held_since = Some(clock.now()),
+             (false, Some(at)) => { self.held_for += clock.now().duration_since(at); self.held_since = None; }
+             _ => {}

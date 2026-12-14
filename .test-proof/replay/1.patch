@@ -1,0 +1,17 @@
+diff --git a/crates/daemon/src/yielding.rs b/crates/daemon/src/yielding.rs
+index 84dae59a0..2343d2b37 100644
+--- a/crates/daemon/src/yielding.rs
++++ b/crates/daemon/src/yielding.rs
+@@ -391,12 +391,6 @@ impl Yielding {
+         // no record that a restarted daemon could resume it from.
+         if let Err(e) = self.write(state) {
+             tracing::warn!(error = %e, "could not record the builders to pause");
+-            for b in state.builders.values_mut().filter(|b| !b.manual) {
+-                b.continue_from_gate(&*self.0.clock);
+-            }
+-            state.paused = false;
+-            state.queue_latch = None;
+-            return;
+         }
+         // Also covers a builder that is new, and children a native agent forked before it stopped.
+         self.0.refresh_mark(state);
