@@ -45,6 +45,9 @@ daemon="$(systemctl --user show --property=MainPID --value "$unit")"
 environ="$(tr '\0' '\n' < "/proc/$daemon/environ")"
 grep -q '^HOME=' <<< "$environ" || fail "could not read the daemon's environment"
 ! grep -q '^SSH_AUTH_SOCK=' <<< "$environ" || fail "the daemon was started with an SSH_AUTH_SOCK of its own"
+# A hosted runner's /etc/environment names its runner account's XDG_RUNTIME_DIR, and the user manager hands
+# it on, so the daemon must find this account's manager without trusting it (ov-1855).
+echo "The daemon's XDG_RUNTIME_DIR: $(sed -n 's/^XDG_RUNTIME_DIR=//p' <<< "$environ"); this account's: /run/user/$(id -u)"
 
 # --- a key that only an agent holds ---
 step "Put the key in an agent and name the agent to the user manager"

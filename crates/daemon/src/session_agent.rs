@@ -77,7 +77,14 @@ pub const RUNTIME_AGENTS: [&str; 4] = ["openssh_agent", "ssh-agent.socket", "gcr
 fn linux_session() -> Option<String> {
     // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
+    let runtime = runtime_directory(std::env::var("XDG_RUNTIME_DIR").ok().as_deref(), uid);
+    // systemctl finds the user manager by `XDG_RUNTIME_DIR` (its `systemd/private` socket, then the bus there or at
+    // `DBUS_SESSION_BUS_ADDRESS`), and the unit's own copy of either can be another account's: a user manager hands
+    // its services what PAM gave it, and pam_env reads /etc/environment, which a GitHub runner's image fills with its
+    // `runner` account's `XDG_RUNTIME_DIR=/run/user/1001`. Asked there, systemctl answered "Failed to connect to bus:
+    // Permission denied", so the daemon found no agent and its push was refused (ov-1855). So it asks this account's.
     let shown = std::process::Command::new("systemctl").args(["--user", "show-environment"])
+        .env("XDG_RUNTIME_DIR", &runtime).env_remove("DBUS_SESSION_BUS_ADDRESS")
         .stdin(std::process::Stdio::null()).output();
     match &shown {
         Ok(output) if output.status.success() => {}
@@ -87,11 +94,19 @@ fn linux_session() -> Option<String> {
     }
     let manager = shown.ok().filter(|output| output.status.success())
         .and_then(|output| from_manager_environment(&String::from_utf8_lossy(&output.stdout)));
-    let runtime = std::env::var("XDG_RUNTIME_DIR").ok().filter(|dir| dir.starts_with('/'))
-        .unwrap_or_else(|| format!("/run/user/{uid}"));
     manager.into_iter()
         .chain(RUNTIME_AGENTS.iter().map(|name| format!("{runtime}/{name}")))
         .find(|path| owned_socket(Path::new(path), uid))
+}
+
+/// This account's runtime directory: `XDG_RUNTIME_DIR` when it names a directory `uid` owns, else logind's
+/// `/run/user/<uid>`. An inherited one can be another account's (`linux_session`).
+#[cfg(target_os = "linux")]
+fn runtime_directory(inherited: Option<&str>, uid: u32) -> String {
+    use std::os::unix::fs::MetadataExt;
+    inherited.filter(|dir| dir.starts_with('/'))
+        .filter(|dir| std::fs::metadata(dir).is_ok_and(|m| m.is_dir() && m.uid() == uid))
+        .map_or_else(|| format!("/run/user/{uid}"), str::to_string)
 }
 
 /// `SSH_AUTH_SOCK` from `systemctl --user show-environment`: one `KEY=value` a line, an absolute
@@ -174,6 +189,23 @@ mod tests {
         let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         assert!(super::owned_socket(&path, uid));
         assert!(!super::owned_socket(&path, uid + 1), "another account's socket is not this one's agent");
+    }
+
+    /// An inherited `XDG_RUNTIME_DIR` is this account's only when it owns that directory: CI's user manager handed
+    /// the runner the image's `runner` account's, where systemctl can't reach this account's manager (ov-1855).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn another_accounts_runtime_directory_is_not_this_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().to_str().unwrap();
+        let uid = unsafe { libc::getuid() };
+        assert_eq!(super::runtime_directory(Some(own), uid), own);
+        assert_eq!(super::runtime_directory(Some(own), uid + 1), format!("/run/user/{}", uid + 1), "not this account's");
+        assert_eq!(super::runtime_directory(None, uid), format!("/run/user/{uid}"));
+        assert_eq!(super::runtime_directory(Some("relative"), uid), format!("/run/user/{uid}"));
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(super::runtime_directory(file.to_str(), uid), format!("/run/user/{uid}"), "a file is no directory");
     }
 
     /// The live check: on a Mac with a login session that has an agent, a runner whose own
