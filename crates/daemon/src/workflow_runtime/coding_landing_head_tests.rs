@@ -4,6 +4,7 @@ use super::coding_verbs_tests::{
     at_join, batched_push, candidate_of, command, lander, outbox, phase_of, remote_head,
     resolve_fixture_conflicts, settled, until,
 };
+use super::scripted_adapter::{self as scripted, Adapter};
 use farcooler_protocol::workflow_commands::{Action, Mutation};
 use farcooler_workflow::{step, Command, Definition, EffectKind, Phase, Refusal, Reviewer, StageKind, State, Target};
 use farcooler_workflow::scheduling::{Budget, StartPolicy};
@@ -114,11 +115,9 @@ async fn automatic_queue_sends_two_conflicts_back_and_leaves_the_join_limit_for_
     let definition = waiting_definition(&runtime, true);
     at_join(&mut runtime, "ticket", &definition).await;
     let tree = runtime.item_tree("w", "ticket");
-    let script = dir.path().join("adapter.py");
     let remote = &runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository;
-    resolve_fixture_conflicts(&script, remote);
-    let source = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, source.replace("elif stage == 'gate':", "elif stage == 'gate':\n    sys.exit(1)")).unwrap();
+    resolve_fixture_conflicts(dir.path(), remote);
+    Adapter::of(dir.path()).before("gate", scripted::step(|_| async { Some(1) }));
     for (n, change) in ["first change to shared.txt", "second change to shared.txt"].into_iter().enumerate() {
         let before = runtime.state("w").unwrap().unwrap();
         let candidate = before.items["ticket"].candidate.as_deref().unwrap();
@@ -177,7 +176,6 @@ async fn waiting_ticket_queue_checks_main_before_admitting_a_conflict() {
 #[tokio::test]
 async fn review_after_a_landing_send_back_only_sees_the_rebased_ticket() {
     let (dir, mut runtime) = lander("conflict").await;
-    let script = dir.path().join("adapter.py");
     let seen = dir.path().join("review-range");
     let mut config = runtime.coding.clone().unwrap();
     let mut review = config.checks[0].clone();
@@ -190,13 +188,18 @@ async fn review_after_a_landing_send_back_only_sees_the_rebased_ticket() {
     runtime = Runtime::open(&root).unwrap();
     let mut definition = waiting_definition(&runtime, false);
     definition.stages.insert(3, config.stage("review", StageKind::Review(Reviewer::Dispatch), "coding-review/v1", "reviewer"));
-    let source = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, source.replace("elif stage == 'review':\n", r#"elif stage == 'review':
-    base = os.environ['FARCOOLER_BASE']
-    g = lambda *args: subprocess.check_output(['/usr/bin/git', *args], text=True).strip()
-    pathlib.Path(os.environ['REVIEW_RANGE']).write_text(json.dumps([
-        base, g('log', '--format=%s', base + '..' + candidate), g('diff', '--name-only', base, candidate)]))
-"#).replace("passed=iteration != '0' and mode != 'review-reject'", "passed=True")).unwrap();
+    // The review writes down the range it was given, and passes.
+    Adapter::of(dir.path()).before("review", scripted::step(|call| async move {
+        let var = |key: &str| call.var(key).unwrap();
+        let (base, candidate) = (var("FARCOOLER_BASE"), var("FARCOOLER_CANDIDATE"));
+        let git = async |args: &[&str]| String::from_utf8(call.tool_output("/usr/bin/git", args).await.unwrap().stdout).unwrap().trim().to_owned();
+        let range = [base.clone(), git(&["log", "--format=%s", &format!("{base}..{candidate}")]).await,
+            git(&["diff", "--name-only", &base, &candidate]).await];
+        std::fs::write(var("REVIEW_RANGE"), serde_json::to_string(&range).unwrap()).unwrap();
+        std::fs::write(var("FARCOOLER_RECEIPT"), serde_json::json!({"binding": var("FARCOOLER_OPERATION_BINDING"),
+            "identity": "reviewer", "candidate": candidate, "passed": true, "summary": null}).to_string()).unwrap();
+        Some(0)
+    }));
     at_join(&mut runtime, "ticket", &definition).await;
     let original = remote_head(&runtime).await;
     assert_eq!(serde_json::from_slice::<Vec<String>>(&std::fs::read(&seen).unwrap()).unwrap(),
@@ -232,7 +235,14 @@ pathlib.Path(__file__).with_name(sys.argv[1]).write_text(json.dumps([
     ));
     std::fs::write(&agent, format!("{review}{}", r#"
 else:
-    subprocess.check_call([sys.executable, pathlib.Path(__file__).with_name('adapter.py'), 'build'])
+    # The lander's build in its `conflict` mode, onto the commit a send-back named.
+    onto = pathlib.Path(__file__).with_name('rebase-onto')
+    if onto.exists():
+        subprocess.check_call(['/usr/bin/git', 'rebase', '--no-autostash', '-X', 'theirs', onto.read_text()])
+    iteration = os.environ['FARCOOLER_ITERATION']
+    pathlib.Path('shared.txt').write_text('candidate iteration ' + iteration + ' run ' + os.environ['FARCOOLER_WORKFLOW_RUN'])
+    subprocess.check_call(['/usr/bin/git', 'add', '--', 'shared.txt'])
+    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'build ' + iteration])
 hook('Stop')
 time.sleep(30)
 "#)).unwrap();
@@ -263,7 +273,6 @@ time.sleep(30)
 }
 
 async fn rebase_after_queue_send_back(dir: &tempfile::TempDir, runtime: &mut Runtime) -> String {
-    let script = dir.path().join("adapter.py");
     let before = runtime.state("w").unwrap().unwrap();
     move_waiting_ticket_main(dir, runtime, "independent.txt", "landed elsewhere").await;
     let rebased_onto = move_waiting_ticket_main(dir, runtime, "shared.txt", "conflicting landing").await;
@@ -274,9 +283,13 @@ async fn rebase_after_queue_send_back(dir: &tempfile::TempDir, runtime: &mut Run
     assert_eq!(receipt.result, Err(Refusal::Stale));
     // Advance main again after the rebase target was named. Build onto the named SHA,
     // so the review needs the common ancestor rather than the latest target tip.
-    let source = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, source.replace("if stage == 'build':",
-        &format!("if stage == 'build':\n    subprocess.check_call(['/usr/bin/git', 'rebase', '--no-autostash', '-X', 'theirs', {rebased_onto:?}])"))).unwrap();
+    // The native agent's build reads the same file (`agent_review_and_parallel_check_see_the_same_rebased_ticket`).
+    std::fs::write(dir.path().join("rebase-onto"), &rebased_onto).unwrap();
+    let onto = rebased_onto.clone();
+    Adapter::of(dir.path()).before("build", scripted::step(move |call| {
+        let onto = onto.clone();
+        async move { call.git(&["rebase", "--no-autostash", "-X", "theirs", &onto]).await.err() }
+    }));
     move_waiting_ticket_main(dir, runtime, "later.txt", "landed after the send-back").await;
     until(runtime, |s| phase_of(s, "ticket") == Some(Phase::WaitingJoin)).await;
     rebased_onto
@@ -291,14 +304,9 @@ async fn waiting_ticket_queues_a_signed_candidate_unchanged_after_main_moves() {
     let repository = runtime.repository();
     adapters::git(&repository, &["config", "gpg.format", "ssh"]).await.unwrap();
     adapters::git(&repository, &["config", "user.signingkey", key.to_str().unwrap()]).await.unwrap();
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
     // Git writes what it signs to TMPDIR, which the adapter doesn't get: without one it uses the machine's
     // /tmp, and the test fails when that is over its quota.
-    let signed = text.replace("'commit', '--quiet', '-m', 'build '+iteration])",
-        "'commit', '-S', '--quiet', '-m', 'build '+iteration], env={**os.environ, 'TMPDIR': os.path.dirname(__file__)})");
-    assert_ne!(signed, text);
-    std::fs::write(&script, signed).unwrap();
+    Adapter::of(dir.path()).signed(dir.path());
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "ticket", &definition).await;
     let before = runtime.state("w").unwrap().unwrap();

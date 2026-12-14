@@ -202,7 +202,8 @@ async fn board_read_latency_with_engine_work() {
     let (_dir, svc, repo) = crate::test_support::fixture().await;
     let board = svc.store.ensure_main_workspace(repo).unwrap().id;
     let ws = board.to_string();
-    let (load_dir, mut runtime) = super::coding_tests::configured(false, "pass").await;
+    // The load is five busy processes beside the daemon's own threads, so the steps run `adapter.py` (ov-1860).
+    let (load_dir, mut runtime) = super::coding_tests::configured_process(false, "pass").await;
     runtime.exec.store = svc.store.clone();
     runtime.set_effect_cap(4);
     runtime.places().work = 5;

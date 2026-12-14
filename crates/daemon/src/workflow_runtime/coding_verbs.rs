@@ -679,7 +679,7 @@ impl Exec {
         command.environment.insert("FARCOOLER_CI_WORKFLOW".into(), workflow.into());
         if index != 0 || binding.effect.candidate.as_deref() != Some(sha) { command.environment.remove("FARCOOLER_CI_RUN"); }
         durable(&log, b"")?;
-        let exit = crate::effect_runner::configured(&self.repository(), &command.argv, &command.environment, &log,
+        let exit = super::command_runner::configured(&self.repository(), &command.argv, &command.environment, &log,
             Duration::from_millis(command.timeout_ms), cancel.clone()).await?;
         if exit != Some(0) {
             return Ok(Some(CiObservation { status: CiStatus::Unknown, run: None, retry_pending: false, required: Vec::new(), failure_conclusion: false }));

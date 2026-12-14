@@ -24,14 +24,31 @@ fn candidate_push(runtime: &Runtime, patience_ms: u64) -> Definition {
 /// `landing/` branch on the remote then. `ci-fail` names a failing job.
 async fn watched(mode: &str) -> (tempfile::TempDir, Runtime, PathBuf) {
     let (dir, runtime) = lander(mode).await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    let seen = "elif stage == 'ci':\n    if os.environ.get('CI_SEEN'):\n        refs = subprocess.run(['/usr/bin/git', '--git-dir', os.environ['REMOTE'], 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/landing/'], capture_output=True, text=True).stdout.split()\n        main = subprocess.run(['/usr/bin/git', '--git-dir', os.environ['REMOTE'], 'rev-parse', 'refs/heads/main'], capture_output=True, text=True).stdout.strip()\n        with open(os.environ['CI_SEEN'], 'a') as f: f.write(json.dumps(dict(candidate=candidate, main=main, branches=dict(zip(refs[0::2], refs[1::2])))) + '\\n')\n";
-    let text = text.replacen("elif stage == 'ci':\n", seen, 1)
-        .replace("created_at='2026-01-01T00:00:00Z', event='push'))))",
-            "created_at='2026-01-01T00:00:00Z', event='push'), failure=dict(job='Rust tests (Linux, shard 2)', firstLine='assertion failed') if mode == 'ci-fail' else None)))");
-    assert!(text.contains("CI_SEEN") && text.contains("shard 2"));
-    std::fs::write(&script, text).unwrap();
+    use super::scripted_adapter::{step, Adapter};
+    let adapter = Adapter::of(dir.path());
+    adapter.before("ci", step(|call| async move {
+        let Some(log) = call.var("CI_SEEN").filter(|l| !l.is_empty()) else { return None };
+        let remote = call.var("REMOTE").unwrap();
+        let git = async |args: &[&str]| String::from_utf8(call.tool_output("/usr/bin/git", args).await.unwrap().stdout).unwrap();
+        let refs = git(&["--git-dir", &remote, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/landing/"]).await;
+        let main = git(&["--git-dir", &remote, "rev-parse", "refs/heads/main"]).await.trim().to_owned();
+        let branches: serde_json::Map<String, serde_json::Value> = refs.lines()
+            .filter_map(|line| line.split_once(' ')).map(|(name, sha)| (name.into(), sha.into())).collect();
+        use std::io::Write;
+        writeln!(std::fs::OpenOptions::new().append(true).create(true).open(log).unwrap(), "{}", serde_json::json!({
+            "candidate": call.var("FARCOOLER_CANDIDATE"), "main": main, "branches": branches})).unwrap();
+        None
+    }));
+    // A red CI names the job that failed and its first line.
+    adapter.after("ci", step(|call| async move {
+        let path = call.var("FARCOOLER_RECEIPT").unwrap();
+        let mut receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        receipt["failure"] = if call.var("MODE").as_deref() == Some("ci-fail") {
+            serde_json::json!({"job": "Rust tests (Linux, shard 2)", "firstLine": "assertion failed"})
+        } else { serde_json::Value::Null };
+        std::fs::write(&path, receipt.to_string()).unwrap();
+        None
+    }));
     let root = runtime.root.clone();
     let log = dir.path().join("ci-seen.jsonl");
     let mut config = runtime.coding.clone().unwrap();

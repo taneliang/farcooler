@@ -62,12 +62,15 @@ fn swiftpm_fixture(dir: &Path, runtime: &Runtime) -> PathBuf {
 
 fn cache_during_gate(dir: &Path, runtime: &Runtime) {
     let fixture = swiftpm_fixture(dir, runtime);
-    let adapter = dir.join("adapter.py");
-    let script = std::fs::read_to_string(&adapter).unwrap();
-    let gate = format!("elif stage == 'gate':\n    subprocess.check_call(['/usr/bin/python3', {:?}, str(pathlib.Path.cwd())])\n",
-        fixture.to_str().unwrap());
-    assert!(script.contains("elif stage == 'gate':\n"));
-    std::fs::write(adapter, script.replace("elif stage == 'gate':\n", &gate)).unwrap();
+    let fixture = fixture.to_string_lossy().into_owned();
+    use super::scripted_adapter::{step, Adapter};
+    Adapter::of(dir).before("gate", step(move |call| {
+        let fixture = fixture.clone();
+        async move {
+            let tree = call.tree.to_string_lossy().into_owned();
+            match call.tool("/usr/bin/python3", &[&fixture, &tree]).await { Ok(Some(0)) => None, _ => Some(1) }
+        }
+    }));
 }
 
 fn seed_swiftpm_cache(dir: &Path, runtime: &Runtime, tree: &Path) {

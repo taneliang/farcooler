@@ -123,11 +123,14 @@ mod tests {
         let (dir, mut runtime) = super::super::coding_tests::configured(false, "pass").await;
         let CodingHarness::Command(command) = &mut runtime.coding.as_mut().unwrap().harness else { panic!("a command harness") };
         command.environment.extend([("CARGO_BUILD_JOBS".into(), "4".into()), ("HEAVY_LOAD_LIMIT".into(), "20".into())]);
-        let script = dir.path().join("adapter.py");
-        let text = std::fs::read_to_string(&script).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
-            pathlib.Path(os.environ['STARTED']).with_name('limits').write_text(' '.join(os.environ.get(k, '-') for k in \
-            ['CARGO_BUILD_JOBS', 'HEAVY_LOAD_LIMIT', 'FARCOOLER_TARGET_MAX_GB']))\n", 1);
-        std::fs::write(&script, text).unwrap();
+        let limits = dir.path().join("limits");
+        use super::super::scripted_adapter::{step, Adapter};
+        Adapter::of(dir.path()).before("build", step(move |call| {
+            let seen: Vec<String> = ["CARGO_BUILD_JOBS", "HEAVY_LOAD_LIMIT", "FARCOOLER_TARGET_MAX_GB"].iter()
+                .map(|key| call.var(key).unwrap_or_else(|| "-".into())).collect();
+            std::fs::write(&limits, seen.join(" ")).unwrap();
+            async { None }
+        }));
         let mut definition = runtime.configured_definition().unwrap();
         definition.machine = Some(Machine { build_jobs: Some(9), target_cap_gb: Some(33), ..Default::default() });
         definition.validate().unwrap();

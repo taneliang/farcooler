@@ -360,13 +360,14 @@ async fn target_gains_a_path_the_ticket_takes_in(dir: &tempfile::TempDir, runtim
     git(&other, &["add", "--", "site/other.html"]).await;
     git(&other, &["commit", "--quiet", "-m", "another ticket lands"]).await;
     git(&other, &["push", "--quiet", "origin", "HEAD:refs/heads/main"]).await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    let write = "    pathlib.Path(name).write_text('candidate iteration";
-    assert!(text.contains(write));
-    let take = format!("    subprocess.check_call(['/usr/bin/git', 'fetch', '--quiet', {0:?}, 'main'])\n    subprocess.check_call(['/usr/bin/git', 'merge', '--quiet', '--ff-only', 'FETCH_HEAD'])\n{write}",
-        bare.to_str().unwrap());
-    std::fs::write(&script, text.replacen(write, &take, 1)).unwrap();
+    let bare = bare.to_string_lossy().into_owned();
+    super::scripted_adapter::Adapter::of(dir.path()).before("build", super::scripted_adapter::step(move |call| {
+        let bare = bare.clone();
+        async move {
+            if let Err(code) = call.git(&["fetch", "--quiet", &bare, "main"]).await { return Some(code); }
+            call.git(&["merge", "--quiet", "--ff-only", "FETCH_HEAD"]).await.err()
+        }
+    }));
     remote_head(runtime).await
 }
 

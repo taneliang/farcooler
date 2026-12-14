@@ -62,10 +62,11 @@ async fn workflow_coding_security_push_conserves_submodule_destination() {
     let unpublished = git(&nested, &["rev-parse", "HEAD"]).await;
     // The newly built candidate must introduce the unpublished gitlink; an
     // unchanged gitlink in the base never exercises push's on-demand path.
-    let script = dir.path().join("adapter.py");
-    let source = std::fs::read_to_string(&script).unwrap().replace("if stage == 'build':",
-        &format!("if stage == 'build':\n    subprocess.check_call(['/usr/bin/git', 'update-index', '--cacheinfo', '160000,{unpublished},nested'])"));
-    std::fs::write(script, source).unwrap();
+    let gitlink = format!("160000,{unpublished},nested");
+    super::super::scripted_adapter::Adapter::of(dir.path()).before("build", super::super::scripted_adapter::step(move |call| {
+        let gitlink = gitlink.clone();
+        async move { call.git(&["update-index", "--cacheinfo", &gitlink]).await.err() }
+    }));
     git(&repo, &["remote", "add", "selected", remote.to_str().unwrap()]).await;
     git(&repo, &["config", "push.recurseSubmodules", "on-demand"]).await;
     let before = git(&secondary, &["for-each-ref", "--format=%(refname) %(objectname)"]).await;

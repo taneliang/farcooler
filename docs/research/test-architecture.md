@@ -301,6 +301,10 @@ fixture on fixtures that do the real thing:
   mode)` adds a Python `adapter.py` agent driven by `MODE`. One mode is a
   30 s `time.sleep`. 39 files and about 100 calls use it;
   `configured(false, "pass")` alone appears 73 times.
+  Since ov-1860 its stages run in-process through the command-runner seam
+  (`command_runner.rs`, `scripted_adapter.rs`); only the modes in
+  `PROCESS_MODES` and `LANDER_PROCESS_MODES`, which test the owned
+  process itself, still run `adapter.py`.
 - `coding_native_tests.rs:13`: `native_in` adds real tmux and an
   `interactive.py` PTY agent on a real Unix socket. Line 16 refuses to run
   without tmux.

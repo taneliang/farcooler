@@ -26,6 +26,7 @@ pub(crate) mod coding;
 mod coding_review_policy;
 mod service_owner;
 mod coding_execute;
+mod command_runner;
 mod ticket_brief;
 #[cfg(test)]
 macro_rules! wait_until_async {
@@ -1435,6 +1436,8 @@ mod tests;
 
 #[cfg(test)]
 mod coding_tests;
+#[cfg(test)]
+mod scripted_adapter;
 #[cfg(test)]
 mod template_repo;
 #[cfg(test)]

@@ -108,21 +108,31 @@ async fn a_shared_layer_table_conflict_reaches_the_group_gate_without_rebuilds()
     let (dir, mut runtime) = lander("layers-conflict").await;
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "ahead", &definition).await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    let edits = r#"if stage == 'build':
-    item = os.environ['FARCOOLER_WORKFLOW_ITEM']
-    if item in ('first', 'second'):
-        table = pathlib.Path('scripts/daemon-layers.json')
-        table.write_text(table.read_text().replace('["base"]', '["base", "' + item + '"]'))
-        subprocess.check_call(['/usr/bin/git', 'add', '--', str(table)])"#;
-    let gate = r#"elif stage == 'gate':
-    table = json.loads(pathlib.Path('scripts/daemon-layers.json').read_text())
-    if 'first' in table['modules']['engine']:
-        assert sorted(table['modules']['engine']) == ['base', 'first', 'second'], table
-        assert table['composition'] == ['main'], table
-        pathlib.Path(os.environ['MARKER']).touch()"#;
-    std::fs::write(&script, text.replace("if stage == 'build':", edits).replace("elif stage == 'gate':", gate)).unwrap();
+    use super::scripted_adapter::{step, Adapter};
+    const TABLE: &str = "scripts/daemon-layers.json";
+    let adapter = Adapter::of(dir.path());
+    // `first` and `second` each add themselves to the same line of the layer table.
+    adapter.before("build", step(|call| async move {
+        let item = call.var("FARCOOLER_WORKFLOW_ITEM").unwrap();
+        if !["first", "second"].contains(&item.as_str()) { return None; }
+        let table = std::fs::read_to_string(call.path(TABLE)).unwrap();
+        std::fs::write(call.path(TABLE), table.replace(r#"["base"]"#, &format!(r#"["base", "{item}"]"#))).unwrap();
+        call.git(&["add", "--", TABLE]).await.err()
+    }));
+    // The group gate sees both members' entries, settled on main's composition.
+    adapter.before("gate", step(|call| async move {
+        let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(call.path(TABLE)).unwrap()).unwrap();
+        let engine = table["modules"]["engine"].as_array().unwrap();
+        if !engine.contains(&"first".into()) { return None; }
+        let mut engine: Vec<&str> = engine.iter().map(|m| m.as_str().unwrap()).collect();
+        engine.sort();
+        if engine != ["base", "first", "second"] || table["composition"] != serde_json::json!(["main"]) {
+            call.print(&format!("AssertionError: {table}"));
+            return Some(1);
+        }
+        std::fs::write(call.var("MARKER").unwrap(), "").unwrap();
+        None
+    }));
     for item in ["first", "second"] { at_join(&mut runtime, item, &definition).await; }
     for item in ["ahead", "first", "second"] {
         assert!(command(&runtime, Command::Queue { item: item.into() }).result.is_ok());

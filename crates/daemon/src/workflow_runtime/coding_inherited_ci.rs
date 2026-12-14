@@ -252,6 +252,18 @@ mod tests {
     use crate::workflow_runtime::coding_verbs_tests::{at_join, batched_push, command, lander, phase_of, remote_head, settled, until};
     use std::os::unix::fs::PermissionsExt;
 
+    /// Each build leaves a second commit on its own, so a push carries one below its head.
+    fn second_commit(dir: &Path) {
+        use crate::workflow_runtime::scripted_adapter::{step, Adapter};
+        Adapter::of(dir).after("build", step(|call| async move {
+            let run = call.var("FARCOOLER_WORKFLOW_RUN").unwrap();
+            let name = format!("second-result-{}.txt", run.get(..8).unwrap_or(&run));
+            std::fs::write(call.path(&name), "more").unwrap();
+            if let Err(code) = call.git(&["add", "--", &name]).await { return Some(code); }
+            call.git(&["-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "second"]).await.err()
+        }));
+    }
+
     // As GitHub does, only a commit that was the head of a push gets a run.
     const PROVIDER: &str = r#"import json, os, pathlib, subprocess, sys
 candidate = os.environ['FARCOOLER_CANDIDATE']
@@ -319,12 +331,7 @@ else:
     async fn exercise_with(overlap: bool, new_failure_step: Option<&str>, job: &str, steps: &[TestStep]) {
         let (dir, runtime) = lander("pass").await;
         // Each build leaves two commits, so each push has one below its head that CI never ran on.
-        let adapter = dir.path().join("adapter.py");
-        let script = std::fs::read_to_string(&adapter).unwrap();
-        let one = "'-m', 'build '+iteration])";
-        assert!(script.contains(one));
-        let two = format!("{one}\n    pathlib.Path('second-' + name).write_text('more')\n    subprocess.check_call(['/usr/bin/git', 'add', '--', 'second-' + name])\n    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'second'])");
-        std::fs::write(&adapter, script.replace(one, &two)).unwrap();
+        second_commit(dir.path());
         let provider = dir.path().join("provider.py");
         let gh = dir.path().join("gh");
         std::fs::write(&provider, PROVIDER).unwrap();
@@ -430,12 +437,7 @@ pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(
     #[tokio::test]
     async fn a_completed_red_settles_when_the_parents_ci_cannot_be_read() {
         let (dir, runtime) = lander("pass").await;
-        let adapter = dir.path().join("adapter.py");
-        let script = std::fs::read_to_string(&adapter).unwrap();
-        let one = "'-m', 'build '+iteration])";
-        assert!(script.contains(one));
-        let two = format!("{one}\n    pathlib.Path('second-' + name).write_text('more')\n    subprocess.check_call(['/usr/bin/git', 'add', '--', 'second-' + name])\n    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'second'])");
-        std::fs::write(&adapter, script.replace(one, &two)).unwrap();
+        second_commit(dir.path());
         let provider = dir.path().join("provider.py");
         std::fs::write(&provider, PINNED_BEFORE_CI_LOOK).unwrap();
         let root = runtime.root.clone();

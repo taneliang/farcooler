@@ -321,10 +321,10 @@ async fn ov1425_restarts_reviewed_tickets_in_place_with_one_notice() {
     use farcooler_store::workflow_publication::configuration_pin;
 
     let (dir, fixture) = configured(false, "pass").await;
-    let script = dir.path().join("adapter.py");
-    let build = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, build.replace("if stage == 'build':",
-        "if stage == 'build' and pathlib.Path('result.txt').exists():\n    sys.exit(0)\nif stage == 'build':")).unwrap();
+    // A build whose tree already has its candidate passes without building again.
+    super::super::scripted_adapter::Adapter::of(dir.path()).before("build", super::super::scripted_adapter::step(|call| async move {
+        call.path("result.txt").exists().then_some(0)
+    }));
     let service = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
     let repository_root = service.store.create_repository_root(service.host_id, dir.path().to_str().unwrap(), 0).unwrap();
     let config = fixture.coding.clone().unwrap();

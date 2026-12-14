@@ -62,14 +62,17 @@ async fn a_landing_seeds_the_next_builds_scratch_and_retires_the_old_seed() {
     assert!(runtime.refresh_seed(&base).is_none(), "a commit with a seed is not built again");
 
     // The build stage records what its build folder held when the agent started.
-    let adapter = dir.path().join("adapter.py");
     let seen = dir.path().join("seen");
-    let script = std::fs::read_to_string(&adapter).unwrap().replace("if stage == 'build':\n", &format!(concat!(
-        "if stage == 'build':\n",
-        "    unit = pathlib.Path(os.environ['FARCOOLER_BUILD_DIR']) / '{unit}'\n",
-        "    with open('{seen}', 'a') as f: f.write(unit.read_text() if unit.exists() else 'cold\\n')\n",
-        "    if unit.exists(): unit.write_text('written by the builder')\n"), unit = UNIT, seen = seen.display()));
-    std::fs::write(&adapter, script).unwrap();
+    let noted = seen.clone();
+    use crate::workflow_runtime::scripted_adapter::{step, Adapter};
+    Adapter::of(dir.path()).before("build", step(move |call| {
+        let unit = PathBuf::from(call.var("FARCOOLER_BUILD_DIR").unwrap()).join(UNIT);
+        let held = std::fs::read_to_string(&unit).unwrap_or_else(|_| "cold\n".into());
+        use std::io::Write;
+        std::fs::OpenOptions::new().append(true).create(true).open(&noted).unwrap().write_all(held.as_bytes()).unwrap();
+        if unit.exists() { std::fs::write(&unit, "written by the builder").unwrap(); }
+        async { None }
+    }));
 
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "one", &definition).await;

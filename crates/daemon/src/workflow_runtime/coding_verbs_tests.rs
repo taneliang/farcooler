@@ -5,6 +5,7 @@ use super::coding_tests::{admitted, configured};
 use super::concurrency_tests::{enqueue_item, hold_builds, watch};
 use super::coding_verbs::{classify_push, PushVerdict};
 use std::collections::BTreeMap;
+use super::scripted_adapter::{self as scripted, Adapter};
 
 mod heavy_lock;
 mod automatic_settle;
@@ -78,27 +79,24 @@ pub(super) async fn lander(mode: &str) -> (tempfile::TempDir, Runtime) {
     lander_with(mode, |_| {}).await
 }
 
+/// Gate modes whose rows test the gate's owned process: a gate the cancel kills mid-write, the environment the
+/// process is launched with, and a `PATH` its shell searches. These run `adapter.py`; the others run the scripted
+/// adapter (`scripted_adapter`, ov-1860).
+pub(super) const LANDER_PROCESS_MODES: &[&str] = &["gate-slow", "lane-env", "path-join"];
+
 pub(super) async fn lander_with(mode: &str, configure: impl FnOnce(&mut CodingConfig)) -> (tempfile::TempDir, Runtime) {
-    let (dir, runtime) = configured(false, mode).await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    let text = text
-        .replace("    pathlib.Path('result.txt').write_text('candidate iteration", "    name = 'shared.txt' if mode == 'conflict' else 'result-' + os.environ['FARCOOLER_WORKFLOW_RUN'][:8] + '.txt'\n    pathlib.Path(name).write_text('candidate iteration")
-        .replace("['/usr/bin/git', 'add', '--', 'result.txt']", "['/usr/bin/git', 'add', '--', name]")
-        .replace("    assert pathlib.Path('result.txt').read_text().startswith('candidate')", "    assert any(p.read_text().startswith('candidate') for p in pathlib.Path('.').glob('*.txt'))")
-        .replace("elif stage == 'review':\n", &format!("{GATE}elif stage == 'review':\n"))
-        .replace("conclusion='failure' if mode == 'ci-fail' else 'success',", "conclusion='failure' if mode == 'ci-fail' else ('cancelled' if mode == 'ci-cancel' else 'success'),")
-        // `UNRUN_SUBJECT`: a commit with this subject on the remote gets no CI run, as a push GitHub's path filter skips.
-        .replace("    if mode == 'ci-missing': sys.exit(0)", "    if mode == 'ci-missing': sys.exit(0)\n    if os.environ.get('UNRUN_SUBJECT') and subprocess.run(['/usr/bin/git', '--git-dir', os.environ['REMOTE'], 'log', '-1', '--format=%s', candidate], capture_output=True, text=True).stdout.strip() == os.environ['UNRUN_SUBJECT']: sys.exit(0)")
-        // `base-red`: CI failed on the base the remote starts at, and passes on anything pushed after it.
-        .replace("conclusion='failure' if mode == 'ci-fail'", "conclusion='failure' if mode == 'ci-fail' or (mode == 'base-red' and candidate == os.environ['RED'])")
-        // `base-pending`: CI on that base never finishes.
-        .replace("status='in_progress' if mode == 'ci-pending'", "status='in_progress' if mode == 'ci-pending' or (mode == 'base-pending' and candidate == os.environ['RED'])");
-    let text = text.replace("    pathlib.Path(name).write_text('candidate iteration",
-        "    if mode == 'named-breaker' and os.environ['FARCOOLER_WORKFLOW_ITEM'] == 'breaker':\n        bad = pathlib.Path('services/web/src/client/saved-copies.ts')\n        bad.parent.mkdir(parents=True, exist_ok=True)\n        bad.write_text('extra copy')\n        subprocess.check_call(['/usr/bin/git', 'add', '--', str(bad)])\n    pathlib.Path(name).write_text('candidate iteration");
-    assert!(text.contains("elif stage == 'gate'") && text.contains("name = 'shared.txt'") && text.contains("'cancelled'")
-        && text.contains("UNRUN_SUBJECT") && text.contains("mode == 'base-red'") && text.contains("mode == 'base-pending'"));
-    std::fs::write(&script, text).unwrap();
+    let process = LANDER_PROCESS_MODES.contains(&mode) || super::coding_tests::PROCESS_MODES.contains(&mode);
+    lander_as(mode, process, configure).await
+}
+
+/// A lander whose stages all run `adapter.py` as owned processes, for a row that tests the process.
+pub(super) async fn lander_process(mode: &str) -> (tempfile::TempDir, Runtime) {
+    lander_as(mode, true, |_| {}).await
+}
+
+async fn lander_as(mode: &str, process: bool, configure: impl FnOnce(&mut CodingConfig)) -> (tempfile::TempDir, Runtime) {
+    let (dir, runtime) = if process { super::coding_tests::configured_process(false, mode).await } else { configured(false, mode).await };
+    if process { lander_script(dir.path()); } else { super::scripted_adapter::Adapter::of(dir.path()).landing(); }
     let bare = dir.path().join("private-remote.git"); std::fs::create_dir(&bare).unwrap();
     adapters::git(&bare, &["init", "--bare", "--quiet"]).await.unwrap();
     super::coding_tests::no_background_git(&bare).await;
@@ -121,6 +119,29 @@ pub(super) async fn lander_with(mode: &str, configure: impl FnOnce(&mut CodingCo
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     drop(runtime);
     (dir, Runtime::open(&root).unwrap())
+}
+
+/// `configured`'s `adapter.py` made the lander's: a file per run, the landing gate, and its CI modes.
+fn lander_script(dir: &Path) {
+    let script = dir.join("adapter.py");
+    let text = std::fs::read_to_string(&script).unwrap();
+    let text = text
+        .replace("    pathlib.Path('result.txt').write_text('candidate iteration", "    name = 'shared.txt' if mode == 'conflict' else 'result-' + os.environ['FARCOOLER_WORKFLOW_RUN'][:8] + '.txt'\n    pathlib.Path(name).write_text('candidate iteration")
+        .replace("['/usr/bin/git', 'add', '--', 'result.txt']", "['/usr/bin/git', 'add', '--', name]")
+        .replace("    assert pathlib.Path('result.txt').read_text().startswith('candidate')", "    assert any(p.read_text().startswith('candidate') for p in pathlib.Path('.').glob('*.txt'))")
+        .replace("elif stage == 'review':\n", &format!("{GATE}elif stage == 'review':\n"))
+        .replace("conclusion='failure' if mode == 'ci-fail' else 'success',", "conclusion='failure' if mode == 'ci-fail' else ('cancelled' if mode == 'ci-cancel' else 'success'),")
+        // `UNRUN_SUBJECT`: a commit with this subject on the remote gets no CI run, as a push GitHub's path filter skips.
+        .replace("    if mode == 'ci-missing': sys.exit(0)", "    if mode == 'ci-missing': sys.exit(0)\n    if os.environ.get('UNRUN_SUBJECT') and subprocess.run(['/usr/bin/git', '--git-dir', os.environ['REMOTE'], 'log', '-1', '--format=%s', candidate], capture_output=True, text=True).stdout.strip() == os.environ['UNRUN_SUBJECT']: sys.exit(0)")
+        // `base-red`: CI failed on the base the remote starts at, and passes on anything pushed after it.
+        .replace("conclusion='failure' if mode == 'ci-fail'", "conclusion='failure' if mode == 'ci-fail' or (mode == 'base-red' and candidate == os.environ['RED'])")
+        // `base-pending`: CI on that base never finishes.
+        .replace("status='in_progress' if mode == 'ci-pending'", "status='in_progress' if mode == 'ci-pending' or (mode == 'base-pending' and candidate == os.environ['RED'])");
+    let text = text.replace("    pathlib.Path(name).write_text('candidate iteration",
+        "    if mode == 'named-breaker' and os.environ['FARCOOLER_WORKFLOW_ITEM'] == 'breaker':\n        bad = pathlib.Path('services/web/src/client/saved-copies.ts')\n        bad.parent.mkdir(parents=True, exist_ok=True)\n        bad.write_text('extra copy')\n        subprocess.check_call(['/usr/bin/git', 'add', '--', str(bad)])\n    pathlib.Path(name).write_text('candidate iteration");
+    assert!(text.contains("elif stage == 'gate'") && text.contains("name = 'shared.txt'") && text.contains("'cancelled'")
+        && text.contains("UNRUN_SUBJECT") && text.contains("mode == 'base-red'") && text.contains("mode == 'base-pending'"));
+    std::fs::write(&script, text).unwrap();
 }
 
 fn stage(config: &CodingConfig, id: &str, kind: StageKind, version: &str, argument: &str) -> Stage {
@@ -980,17 +1001,22 @@ async fn a_ci_wait_that_names_its_own_workflow_again_or_nothing_sound_is_refused
 async fn two_gated_groups_push_while_the_first_ci_runs() {
     for red in [true, false] {
         let (dir, mut runtime) = lander("pass").await;
-        let script = dir.path().join("adapter.py");
-        let text = std::fs::read_to_string(&script).unwrap();
-        let controlled = r#"elif stage == 'ci':
-    control = pathlib.Path(__file__).parent
-    first = control / 'first-ci'
-    if candidate != os.environ['RED']:
-        if not first.exists(): first.write_text(candidate)
-        if candidate == first.read_text():
-            mode = 'ci-pending' if not (control / 'release-ci').exists() else ('ci-fail' if (control / 'red-ci').exists() else 'pass')
-"#;
-        std::fs::write(&script, text.replace("elif stage == 'ci':\n", controlled)).unwrap();
+        let control = dir.path().to_owned();
+        Adapter::of(dir.path()).before("ci", scripted::step(move |call| {
+            let control = control.clone();
+            async move {
+                let (first, candidate) = (control.join("first-ci"), call.var("FARCOOLER_CANDIDATE").unwrap_or_default());
+                if call.var("RED") != Some(candidate.clone()) {
+                    if !first.exists() { std::fs::write(&first, &candidate).unwrap(); }
+                    if std::fs::read_to_string(&first).unwrap() == candidate {
+                        let mode = if !control.join("release-ci").exists() { "ci-pending" }
+                            else if control.join("red-ci").exists() { "ci-fail" } else { "pass" };
+                        call.set_var("MODE", mode);
+                    }
+                }
+                None
+            }
+        }));
         if red { std::fs::write(dir.path().join("red-ci"), "red").unwrap(); }
         let definition = batched_push(&runtime, "green", 30_000);
         at_join(&mut runtime, "one", &definition).await;
@@ -1088,13 +1114,20 @@ async fn a_reviewed_ticket_joins_automatically_and_a_landing_gate_leaves_build_c
     let group = group_id(&state);
     until(&mut runtime, |s| s.items.get(&group).is_some_and(|g| g.definition.stages[g.stage].kind == StageKind::Run)).await;
     // Both pools admit work even with one build slot. The builder may yield its CPU to the gate (ov-1214).
-    let script = dir.path().join("adapter.py");
-    let source = std::fs::read_to_string(&script).unwrap();
     let marker = dir.path().join("build-alongside-gate");
     let admitted = dir.path().join("build-admitted-alongside-gate");
-    let gate = format!("elif stage == 'gate':\n    import time\n    marker = pathlib.Path({:?})\n    until = time.time() + 4\n    while not marker.exists() and time.time() < until: time.sleep(0.02)\n    if not marker.exists(): sys.exit(8)\n", admitted.to_str().unwrap());
-    let build = format!("if stage == 'build':\n    pathlib.Path({:?}).write_text('started')\n", marker.to_str().unwrap());
-    std::fs::write(script, source.replace("elif stage == 'gate':\n", &gate).replace("if stage == 'build':\n", &build)).unwrap();
+    let adapter = Adapter::of(dir.path());
+    let seen = admitted.clone();
+    adapter.before("gate", scripted::step(move |_| {
+        let admitted = seen.clone();
+        async move {
+            let until = tokio::time::Instant::now() + Duration::from_secs(4);
+            while !admitted.exists() && tokio::time::Instant::now() < until { tokio::time::sleep(Duration::from_millis(20)).await; }
+            (!admitted.exists()).then_some(8)
+        }
+    }));
+    let started = marker.clone();
+    adapter.before("build", scripted::step(move |_| { std::fs::write(&started, "started").unwrap(); async { None } }));
     runtime.continuous = true;
     enqueue_item(&mut runtime, "w", "two", definition);
     let places = runtime.places.clone();
@@ -1127,11 +1160,10 @@ async fn a_fold_conflict_isolates_all_bad_tickets_and_keeps_the_healthy_batch_to
     let mut definition = batched_push(&runtime, "any", 5000);
     definition.groups.get_mut("landing").unwrap().limit = None;
     at_join(&mut runtime, "ahead", &definition).await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, text.replace("name = 'shared.txt' if mode == 'conflict' else 'result-' + os.environ['FARCOOLER_WORKFLOW_RUN'][:8] + '.txt'", "name = 'shared.txt'")).unwrap();
+    let adapter = Adapter::of(dir.path());
+    adapter.name(Some("shared.txt"));
     for item in ["good-one", "bad-pair"] { at_join(&mut runtime, item, &definition).await; }
-    std::fs::write(&script, text).unwrap();
+    adapter.name(None);
     for item in ["bad-one", "good-two", "bad-two"] {
         at_join(&mut runtime, item, &definition).await;
     }
@@ -1155,7 +1187,7 @@ async fn a_fold_conflict_isolates_all_bad_tickets_and_keeps_the_healthy_batch_to
     for item in ["ahead", "good-one", "bad-one", "good-two", "bad-two", "bad-pair"] {
         assert!(command(&runtime, Command::Queue { item: item.into() }).result.is_ok());
     }
-    resolve_fixture_conflicts(&script, &remote);
+    resolve_fixture_conflicts(dir.path(), &remote);
     let state = until(&mut runtime, |s| ["ahead", "good-one", "good-two"].iter().all(|t| phase_of(s, t) == Some(Phase::Done))
         && ["bad-one", "bad-two", "bad-pair"].iter().all(|t| phase_of(s, t) == Some(Phase::WaitingJoin))).await;
     assert_eq!(fold_rebuilds(&runtime), ["bad-one", "bad-pair", "bad-two"]);
@@ -1187,24 +1219,26 @@ async fn tickets_that_apply_alone_but_conflict_together_return_the_conflicting_m
     let (dir, mut runtime) = lander("pass").await;
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "ahead", &definition).await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    std::fs::write(&script, text.replace("name = 'shared.txt' if mode == 'conflict' else 'result-' + os.environ['FARCOOLER_WORKFLOW_RUN'][:8] + '.txt'", "name = 'shared.txt'")).unwrap();
+    let adapter = Adapter::of(dir.path());
+    adapter.name(Some("shared.txt"));
     at_join(&mut runtime, "first", &definition).await;
-    let shared = std::fs::read_to_string(&script).unwrap();
     // The conflicting member has a clean first commit: diagnosis must roll back the whole member.
-    std::fs::write(&script, shared.replace("    name = 'shared.txt'", "    pathlib.Path('partial.txt').write_text('must not land')\n    subprocess.check_call(['/usr/bin/git', 'add', 'partial.txt'])\n    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'partial member'])\n    name = 'shared.txt'")).unwrap();
+    adapter.before("build", scripted::step(|call| async move {
+        std::fs::write(call.path("partial.txt"), "must not land").unwrap();
+        if let Err(code) = call.git(&["add", "partial.txt"]).await { return Some(code); }
+        call.git(&["-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "partial member"]).await.err()
+    }));
     at_join(&mut runtime, "second", &definition).await;
-    std::fs::write(&script, &shared).unwrap();
+    adapter.clear();
     at_join(&mut runtime, "third", &definition).await;
-    std::fs::write(&script, shared.replace("name = 'shared.txt'", "name = 'partial.txt'")).unwrap();
+    adapter.name(Some("partial.txt"));
     at_join(&mut runtime, "tail", &definition).await;
     let tail = runtime.state("w").unwrap().unwrap().items["tail"].candidate.clone().unwrap();
     for item in ["ahead", "first", "second", "third", "tail"] {
         assert!(command(&runtime, Command::Queue { item: item.into() }).result.is_ok());
     }
     let remote = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.clone();
-    resolve_fixture_conflicts(&script, &remote);
+    resolve_fixture_conflicts(dir.path(), &remote);
     until(&mut runtime, |s| ["first", "tail"].iter().all(|t| phase_of(s, t) == Some(Phase::Done))
         && ["second", "third"].iter().all(|t| phase_of(s, t) == Some(Phase::WaitingJoin))).await;
     assert_eq!(fold_rebuilds(&runtime), ["second", "third"]);
@@ -1218,11 +1252,17 @@ async fn tickets_that_apply_alone_but_conflict_together_return_the_conflicting_m
 
 /// Once the original candidates are queued, the fixture builder handles its brief by replaying
 /// its edits over main and resolving overlapping lines in favor of its own work.
-pub(super) fn resolve_fixture_conflicts(script: &Path, remote: &Path) {
-    let source = std::fs::read_to_string(script).unwrap();
-    let remote = serde_json::to_string(remote.to_str().unwrap()).unwrap();
-    let rebuild = format!("if stage == 'build':\n    main = subprocess.check_output(['/usr/bin/git', '--git-dir', {remote}, 'rev-parse', 'refs/heads/main']).decode().strip()\n    subprocess.check_call(['/usr/bin/git', 'rebase', '--no-autostash', '-X', 'theirs', main])");
-    std::fs::write(script, source.replace("if stage == 'build':", &rebuild)).unwrap();
+/// From now on each build first rebases its tree onto the remote's main, taking its own side of a conflict.
+pub(super) fn resolve_fixture_conflicts(dir: &Path, remote: &Path) {
+    let remote = remote.to_string_lossy().into_owned();
+    Adapter::of(dir).before("build", scripted::step(move |call| {
+        let remote = remote.clone();
+        async move {
+            let main = call.tool_output("/usr/bin/git", &["--git-dir", &remote, "rev-parse", "refs/heads/main"]).await.unwrap();
+            let main = String::from_utf8_lossy(&main.stdout).trim().to_owned();
+            call.git(&["rebase", "--no-autostash", "-X", "theirs", &main]).await.err()
+        }
+    }));
 }
 
 fn fold_rebuilds(runtime: &Runtime) -> Vec<String> {
@@ -1257,11 +1297,12 @@ async fn interrupted_ci_later_green_finishes_on_the_pushed_sha() {
     let root = runtime.root.clone(); drop(runtime);
     // CI is pending on the first resumed poll, then green. The original, accurately
     // stamped CI deadline still has patience left: a restart never refunds it.
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
     let marker = dir.path().join("resumed-ci");
-    let text = text.replace("elif stage == 'ci':", &format!("elif stage == 'ci':\n    marker = pathlib.Path({:?})\n    if marker.exists(): mode = 'pass'\n    marker.write_text('poll')", marker.to_str().unwrap()));
-    std::fs::write(script, text).unwrap();
+    Adapter::of(dir.path()).before("ci", scripted::step(move |call| {
+        if marker.exists() { call.set_var("MODE", "pass"); }
+        std::fs::write(&marker, "poll").unwrap();
+        async { None }
+    }));
     let mut runtime = Runtime::open(&root).unwrap();
     runtime.pump(resume_at).await.unwrap();
     runtime.pump(resume_at + 1).await.unwrap();
@@ -1318,11 +1359,21 @@ os.execv('/usr/bin/git', ['/usr/bin/git', *args])
 #[tokio::test]
 async fn a_fold_tree_deleted_mid_gate_retries_the_gate_without_split() {
     let (dir, mut runtime) = lander("pass").await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
     let marker = dir.path().join("deleted-once");
-    let text = text.replace("elif stage == 'gate':", &format!("elif stage == 'gate':\n    marker = pathlib.Path({:?})\n    if not marker.exists() and len(list(pathlib.Path('.').glob('result-*.txt'))) > 1:\n        marker.write_text('deleted')\n        __import__('shutil').rmtree(pathlib.Path.cwd())\n        sys.exit(5)\n    if marker.exists() and marker.read_text() == 'deleted':\n        marker.write_text('disk-full')\n        print('OSError: [Errno 28] No space left on device', file=sys.stderr)\n        sys.exit(5)", marker.to_str().unwrap()));
-    std::fs::write(script, text).unwrap();
+    Adapter::of(dir.path()).before("gate", scripted::step(move |call| {
+        let results = std::fs::read_dir(&call.tree).unwrap().flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("result-") && e.file_name().to_string_lossy().ends_with(".txt")).count();
+        let code = if !marker.exists() && results > 1 {
+            std::fs::write(&marker, "deleted").unwrap();
+            std::fs::remove_dir_all(&call.tree).unwrap();
+            Some(5)
+        } else if std::fs::read_to_string(&marker).is_ok_and(|m| m == "deleted") {
+            std::fs::write(&marker, "disk-full").unwrap();
+            call.print("OSError: [Errno 28] No space left on device");
+            Some(5)
+        } else { None };
+        async move { code }
+    }));
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "ahead", &definition).await;
     at_join(&mut runtime, "one", &definition).await;

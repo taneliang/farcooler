@@ -19,14 +19,14 @@ pub(super) async fn no_background_git(repo: &Path) {
     }
 }
 
-pub(super) async fn configured(review: bool, mode: &str) -> (tempfile::TempDir, Runtime) {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("selected");
-    copy_tree(template(seed(mode)).await, &repo);
-    let fast_checks = (mode == "fast-checks").then(fast_checks);
-    let base = adapters::git(&repo, &["rev-parse", "HEAD"]).await.unwrap();
-    let script = dir.path().join("adapter.py");
-    std::fs::write(&script, r#"import json, os, pathlib, subprocess, sys, time
+/// Modes whose rows test the owned process itself (`effect_runner::owned`): its deadline, its kill on cancel, the
+/// tail of its output, a restart that finds it still running, and a receipt it leaves as a FIFO. These run
+/// `adapter.py` as a process; every other mode runs the same stages in-process (`scripted_adapter`, ov-1860).
+pub(super) const PROCESS_MODES: &[&str] = &["build-timeout", "cancel", "build-crash", "build-wide", "build-restart",
+    "review-restart", "review-fifo", "ci-fifo"];
+
+/// The adapter the configured runtime runs, as a process. Only `configured_process` writes it.
+pub(super) const ADAPTER_PY: &str = r#"import json, os, pathlib, subprocess, sys, time
 stage = sys.argv[1]
 mode = os.environ['MODE']
 candidate = os.environ['FARCOOLER_CANDIDATE']
@@ -99,8 +99,36 @@ elif stage == 'ci':
         id=73, name='configured-check', head_sha=candidate, status='in_progress' if mode == 'ci-pending' else 'completed',
         conclusion='failure' if mode == 'ci-fail' else 'success', html_url='fixture://ci/73',
         created_at='2026-01-01T00:00:00Z', event='push'))))
-"#).unwrap();
-    let command = |stage: &str| CodingCommand { argv: vec!["/usr/bin/python3".into(), script.to_string_lossy().into_owned(), stage.into()],
+"#;
+
+/// A configured runtime on the template repository. Its stages run the scripted adapter in-process, unless `mode`
+/// is one of `PROCESS_MODES`.
+pub(super) async fn configured(review: bool, mode: &str) -> (tempfile::TempDir, Runtime) {
+    configured_as(review, mode, PROCESS_MODES.contains(&mode)).await
+}
+
+/// A configured runtime whose stages run `adapter.py` as owned processes, for a row that tests the process.
+pub(super) async fn configured_process(review: bool, mode: &str) -> (tempfile::TempDir, Runtime) {
+    configured_as(review, mode, true).await
+}
+
+async fn configured_as(review: bool, mode: &str, process: bool) -> (tempfile::TempDir, Runtime) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("selected");
+    copy_tree(template(seed(mode)).await, &repo);
+    let fast_checks = (mode == "fast-checks").then(fast_checks);
+    let base = adapters::git(&repo, &["rev-parse", "HEAD"]).await.unwrap();
+    let argv = |stage: &str| -> Vec<String> {
+        if process {
+            vec!["/usr/bin/python3".into(), dir.path().join("adapter.py").to_string_lossy().into_owned(), stage.into()]
+        } else {
+            // The same shape as python3's: the stage is argv[2], so a test that edits argv edits the same slots.
+            vec![super::scripted_adapter::executable(dir.path()).to_string_lossy().into_owned(), "adapter".into(), stage.into()]
+        }
+    };
+    if process { std::fs::write(dir.path().join("adapter.py"), ADAPTER_PY).unwrap(); }
+    else { super::scripted_adapter::Adapter::install(dir.path()); }
+    let command = |stage: &str| CodingCommand { argv: argv(stage),
         environment: [("PATH", "/usr/bin:/bin"), ("MODE", mode), ("GIT_AUTHOR_NAME", "Test"),
             ("GIT_AUTHOR_EMAIL", "test@localhost"), ("GIT_COMMITTER_NAME", "Test"), ("GIT_COMMITTER_EMAIL", "test@localhost")]
             .into_iter().map(|(k,v)| (k.into(), v.into())).collect(), timeout_ms: 5000 };
