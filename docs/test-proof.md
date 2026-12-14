@@ -43,7 +43,8 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding
   coverage, then the replay, run at once, and one proof at a time (others
   queue), so a landing's CI still finds its runners on GitHub. A seventh shard
   waits for a runner and pays its own build, so more shards rarely help; a
-  shard must finish within 340 minutes.
+  shard must finish within 180 minutes (about 230 mutants a shard at
+  ov-1853's 47 s a mutant).
 - `--base` defaults to the merge base with `origin/main`, `--head` to `HEAD`.
 
 The command pushes one commit to `proof/<branch>-<hash>`, waits for the run

@@ -136,10 +136,13 @@ jobs:
     name: Mutants (${{ matrix.shard }}/${{ matrix.of }})
     needs: plan
     runs-on: ubuntu-24.04
-    # GitHub's ceiling is 360. A shard is, on base and then head, a baseline
-    # run plus one incremental build and test run per mutant: raise `shards`
-    # rather than this.
-    timeout-minutes: 340
+    # A shard is, on base and then head, a baseline run plus one incremental
+    # build and test run per mutant, about 47 s a mutant (ov-1853). The target
+    # is by proof size: under 45 min up to about 250 mutants, about 2 h 30 min
+    # for ov-1851's 834, whose slowest shard is expected at about 151 min.
+    # 180 leaves that margin and stops a hung shard two hours sooner than 340
+    # did. A larger proof raises `shards`, not this.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 6
