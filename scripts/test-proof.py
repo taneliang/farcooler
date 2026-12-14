@@ -2,9 +2,10 @@
 """The test-refactor proof on GitHub, not in a build slot (ov-1844).
 
 A test-refactor ticket shows the new suite keeps confidence (section 6 of
-docs/research/test-architecture.md): cargo-mutants kill rate before and
-after, cargo llvm-cov file by file, and past fixes replayed. Run on carson,
-that held a build slot for hours. This runs it in .github/workflows/
+docs/research/test-architecture.md): every cargo-mutants mutant in the lines
+the change touches caught on head, cargo llvm-cov of those lines not lower,
+no unchanged covered line lost, and past fixes replayed. Run on carson, that
+held a build slot for hours. This runs it in .github/workflows/
 test-proof.yml instead, sharded across runners, and prints the comparison.
 
 From a builder's worktree, on its branch:
@@ -23,13 +24,17 @@ The pushed commit's tree is the tree of the checkout holding this script
 parents are the head and base, so their history goes up with it. The
 branch under test need not contain the workflow.
 
-Both sides run the same cargo-mutants (pinned in the workflow) on the same
-files with the same `cargo test` arguments; a shard's baseline must pass.
-Kill rate is (caught + timeout) / (caught + missed + timeout), as cargo
-mutants counts a timeout as caught. A mutant missed on head whose file and
-description were caught on base is listed: section 6 says it blocks. A
-coverage line is lost when a covered line of base maps to an unchanged line
-of head that isn't covered.
+Mutants (owner's bar, ov-1853, Dec 14): cargo-mutants (pinned in the
+workflow) runs on head only, on the named files' lines that `git diff base
+head` touches (`--in-diff`), and every viable one must be caught; a timeout
+counts as caught, as cargo mutants counts it. A shard's baseline must pass.
+The whole-file kill-rate comparison of base and head is gone: on ov-1851's
+proof it was 834 mutants against 40 in its changed lines.
+
+Coverage runs on both sides. Of the named files' lines the diff changes, head's
+covered share of its changed lines must be at least base's of its own; and a
+line is lost when a covered line of base maps to an unchanged line of head
+that isn't covered.
 
 Subcommands the workflow runs: plan, mutants, coverage, replay, table.
     scripts/test-proof.py --self-test
@@ -298,8 +303,9 @@ def toolchains(request, src, components=()):
 def both_sides(step, request, sides, src, out, *args):
     """Run step for each side in one job, base first; out/<side> holds each side's result.
 
-    One job per shard proves both sides (ov-1853): the head's build after the base's is
+    Coverage proves both sides in one job (ov-1853): the head's build after the base's is
     incremental, where a job per side paid a whole cold build, 7-9 minutes, for each.
+    Mutants run on head alone.
     """
     code = 0
     Path(out).mkdir(parents=True, exist_ok=True)  # cargo mutants makes only the last part of --output
@@ -309,8 +315,17 @@ def both_sides(step, request, sides, src, out, *args):
     return code
 
 
+def change_diff(request, src):
+    """`git diff base head` of the named files: the lines whose mutants a proof runs."""
+    return git("diff", "--no-ext-diff", "--no-color", request["base"], request["head"], "--", *request["files"],
+               cwd=src, text=False)
+
+
 def run_mutants(request, side, shard, src, out):
-    """Shard 1 to n of the matrix is cargo-mutants' --shard 0/n to n-1/n.
+    """Shard 1 to n of the matrix is cargo-mutants' --shard 0/n to n-1/n, on head's changed lines.
+
+    `--in-diff` keeps the mutants on the lines the change touches in the named files (the owner's
+    bar, ov-1853): ov-1851's change has 40 there, of 419 in the whole files on head.
 
     Tests run under nextest with --fail-fast where nextest runs the same tests (select_tests):
     a mutant is caught when any test fails, and the run stops there. Under cargo test every
@@ -321,8 +336,10 @@ def run_mutants(request, side, shard, src, out):
     of = request["shards"]
     tool, flags = select_tests(request.get("packages") or [], request["test_args"], src)
     print(f"test tool: {tool}; test targets: {' '.join(flags) if flags else 'all'}", flush=True)
+    diff = Path(out).parent / "change.diff"
+    diff.write_bytes(change_diff(request, src))
     cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--sharding=round-robin",
-           "--shard", f"{shard - 1}/{of}", f"--test-tool={tool}", "--output", str(out)]
+           "--shard", f"{shard - 1}/{of}", f"--test-tool={tool}", "--in-diff", str(diff), "--output", str(out)]
     for f in request["files"]:
         cmd += ["--file", f]
     cmd += [f"--cargo-arg={f}" for f in flags or []]
@@ -464,23 +481,22 @@ def mutant_lines(text):
 def collect(artifacts, request):
     """Read every shard's and package's results under artifacts/."""
     n = request["shards"]
-    mutants = {s: {"caught": [], "missed": [], "timeout": [], "unviable": []} for s in SIDES}
+    mutants = {"caught": [], "missed": [], "timeout": [], "unviable": []}
     missing = []
-    for s in SIDES:
-        for k in range(1, n + 1):
-            d = Path(artifacts, f"mutants-{s}-{k}")
-            meta = d / "shard.json"
-            if not meta.exists():
-                missing.append(f"mutants {s} shard {k}/{n}: no result")
-                continue
-            info = json.loads(meta.read_text())
-            if info["status"] != "ok":
-                missing.append(f"mutants {s} shard {k}/{n}: {info['status']}")
-                continue
-            for kind in mutants[s]:
-                f = d / "mutants.out" / f"{kind}.txt"
-                if f.exists():
-                    mutants[s][kind] += mutant_lines(f.read_text())
+    for k in range(1, n + 1):
+        d = Path(artifacts, f"mutants-head-{k}")
+        meta = d / "shard.json"
+        if not meta.exists():
+            missing.append(f"mutants shard {k}/{n}: no result")
+            continue
+        info = json.loads(meta.read_text())
+        if info["status"] != "ok":
+            missing.append(f"mutants shard {k}/{n}: {info['status']}")
+            continue
+        for kind in mutants:
+            f = d / "mutants.out" / f"{kind}.txt"
+            if f.exists():
+                mutants[kind] += mutant_lines(f.read_text())
     coverage = {s: {} for s in SIDES}
     for s in SIDES:
         for p in plan_packages(request):
@@ -521,51 +537,52 @@ def line_map(old, new):
     return out
 
 
-def kill_rate(m):
-    viable = len(m["caught"]) + len(m["missed"]) + len(m["timeout"])
-    killed = len(m["caught"]) + len(m["timeout"])
-    return killed, viable
+def changed_lines(old, new):
+    """(base lines, head lines) that diff does not leave unchanged, 1-based."""
+    mapping = line_map(old, new)
+    return ({n for n in range(1, len(old.splitlines()) + 1) if n not in mapping},
+            {n for n in range(1, len(new.splitlines()) + 1) if n not in set(mapping.values())})
 
 
 def compare(request, mutants, coverage, source):
-    """The comparison as data. source(side, path) gives a file's text or None."""
+    """The comparison as data. source(side, path) gives a file's text or None.
+
+    Mutants: head's, in the named files' changed lines; every viable one must be caught (a
+    timeout counts as caught). Coverage: of the named files' changed lines, head's covered
+    share is at least base's; and no covered line of base that head leaves unchanged goes
+    uncovered.
+    """
     files = request["files"]
     rows = []
     for f in files:
-        per = {}
-        for s in SIDES:
-            m = {k: [x for x in v if x[0] == f] for k, v in mutants[s].items()}
-            killed, viable = kill_rate(m)
-            per[s] = {"caught": len(m["caught"]), "missed": len(m["missed"]), "timeout": len(m["timeout"]),
-                      "unviable": len(m["unviable"]), "killed": killed, "viable": viable}
-        caught_base = {}
-        for x in mutants["base"]["caught"] + mutants["base"]["timeout"]:
-            if x[0] == f:
-                caught_base[x[1]] = caught_base.get(x[1], 0) + 1
-        newly_missed = []
-        for x in sorted((x for x in mutants["head"]["missed"] if x[0] == f), key=lambda x: x[2]):
-            if caught_base.get(x[1], 0) > 0:
-                caught_base[x[1]] -= 1
-                newly_missed.append(f"{x[0]}:{x[2]}: {x[1]}")
-        b, h = per["base"], per["head"]
-        holds = not newly_missed and h["killed"] * max(b["viable"], 1) >= b["killed"] * max(h["viable"], 1) \
-            if b["viable"] and h["viable"] else not newly_missed
-        rows.append({"file": f, "base": b, "head": h, "newly_missed": newly_missed, "holds": holds})
+        m = {k: sorted((x for x in v if x[0] == f), key=lambda x: x[2]) for k, v in mutants.items()}
+        rows.append({"file": f, "caught": len(m["caught"]), "timeout": len(m["timeout"]),
+                     "missed": [f"{x[0]}:{x[2]}: {x[1]}" for x in m["missed"]], "unviable": len(m["unviable"]),
+                     "holds": not m["missed"]})
     cov_rows = []
     for path in sorted(set(coverage["base"]) | set(coverage["head"]) | set(files)):
         b, h = coverage["base"].get(path), coverage["head"].get(path)
         row = {"file": path, "base": len(b["covered"]) if b else None, "head": len(h["covered"]) if h else None,
                "lost": [], "named": path in files}
+        old, new = (source("base", path), source("head", path)) if row["named"] or (b and b["covered"]) else (None, None)
+        if row["named"]:
+            gone, added = changed_lines(old or "", new or "")
+            per = {}
+            for side, cov, lines in (("base", b, gone), ("head", h, added)):
+                measured = lines & set(cov["lines"]) if cov else set()
+                per[side] = {"covered": len(measured & set(cov["covered"])) if cov else 0, "lines": len(measured)}
+            bc, hc = per["base"], per["head"]
+            row["changed"] = per
+            row["changed_holds"] = not bc["lines"] or hc["covered"] * bc["lines"] >= bc["covered"] * hc["lines"]
         if b and b["covered"]:
-            old, new = source("base", path), source("head", path)
             if new is None:
                 row["deleted"] = True
             else:
                 mapping = line_map(old or "", new)
-                hc = h["covered"] if h else set()
+                hcov = h["covered"] if h else set()
                 newtext = new.splitlines()
                 row["lost"] = [{"base_line": n, "head_line": mapping[n], "text": newtext[mapping[n] - 1].strip()}
-                               for n in sorted(b["covered"]) if n in mapping and mapping[n] not in hc]
+                               for n in sorted(b["covered"]) if n in mapping and mapping[n] not in hcov]
         cov_rows.append(row)
     return rows, cov_rows
 
@@ -575,41 +592,45 @@ def render(request, rows, cov_rows, replay, missing, run_url=""):
     out = [f"# Test proof: {r['label']}", "",
            f"Base `{r['base'][:9]}`, head `{r['head'][:9]}`. `cargo test` arguments: "
            f"`{shlex.join(r['test_args']) or '(none: every test of the package)'}`. "
-           f"{r['shards']} mutant shards per side." + (f" Run: {run_url}" if run_url else ""), ""]
+           f"{r['shards']} mutant shards." + (f" Run: {run_url}" if run_url else ""), ""]
     if missing:
         out += ["**INCOMPLETE.** These parts have no result, so the table below is not the proof:", ""]
         out += [f"- {m}" for m in missing] + [""]
-    out += ["## Mutants", "",
-            "Killed is caught plus timed out, of caught + missed + timed out. "
-            "cargo-mutants: `--in-place --sharding=round-robin --shard k/n`, nextest `--fail-fast`, the same files, test targets and arguments on both sides.", "",
-            "| File | Base killed / viable | Base missed, timeout, unviable | Head killed / viable "
-            "| Head missed, timeout, unviable | Holds |", "|---|---|---|---|---|---|"]
+    out += ["## Mutants in the changed lines", "",
+            "Head only, every mutant of the lines `git diff base head` touches in each file, and each must be "
+            "caught; a timeout counts as caught. cargo-mutants: `--in-diff --in-place --sharding=round-robin "
+            "--shard k/n`, nextest `--fail-fast`.", "",
+            "| File | Caught | Timed out | Missed | Unviable | Holds |", "|---|---|---|---|---|---|"]
     for x in rows:
-        b, h = x["base"], x["head"]
-        pct = lambda s: f" ({100 * s['killed'] / s['viable']:.1f}%)" if s["viable"] else ""
-        out.append(f"| `{x['file']}` | {b['killed']}/{b['viable']}{pct(b)} | {b['missed']}, {b['timeout']}, "
-                   f"{b['unviable']} | {h['killed']}/{h['viable']}{pct(h)} | {h['missed']}, {h['timeout']}, "
-                   f"{h['unviable']} | {'yes' if x['holds'] else '**no**'} |")
+        out.append(f"| `{x['file']}` | {x['caught']} | {x['timeout']} | {len(x['missed'])} | {x['unviable']} "
+                   f"| {'yes' if x['holds'] else '**no**'} |")
     for x in rows:
-        if x["newly_missed"]:
-            out += ["", f"Missed on head, caught on base, in `{x['file']}`:", ""]
-            out += [f"- `{m}`" for m in x["newly_missed"]]
+        if x["missed"]:
+            out += ["", f"Missed in `{x['file']}`:", ""]
+            out += [f"- `{m}`" for m in x["missed"]]
     out += ["", "## Coverage", "",
-            "Covered lines per file, `cargo llvm-cov` over the same packages and arguments. "
-            "Lost: a covered line of base that is unchanged on head and not covered there.", "",
-            "| File | Base covered | Head covered | Unchanged lines lost |", "|---|---|---|---|"]
+            "`cargo llvm-cov` over the same packages and arguments. Changed lines: of the lines the diff changes "
+            "in a named file, those llvm-cov measures, covered on base (the lines it removes) and on head (the "
+            "lines it adds); head's share must not be lower. Lost: a covered line of base that is unchanged on "
+            "head and not covered there.", "",
+            "| File | Changed lines covered, base | Changed lines covered, head | Base covered | Head covered "
+            "| Unchanged lines lost |", "|---|---|---|---|---|---|"]
     same = 0
     for c in cov_rows:
         if not (c["named"] or c["lost"] or c["base"] != c["head"]):
             same += 1
             continue
-        fmt = lambda v, other: "absent" if v is None else str(v)
+        fmt = lambda v: "absent" if v is None else str(v)
+        ch = lambda side: f"{c['changed'][side]['covered']}/{c['changed'][side]['lines']}" if "changed" in c else "-"
+        mark = "" if c.get("changed_holds", True) else " **lower**"
         lost = "deleted" if c.get("deleted") else str(len(c["lost"])) + (
             " (lines " + ", ".join(str(l["head_line"]) for l in c["lost"][:12])
             + (", …" if len(c["lost"]) > 12 else "") + " on head)" if c["lost"] else "")
-        out.append(f"| `{c['file']}` | {fmt(c['base'], c['head'])} | {fmt(c['head'], c['base'])} | {lost} |")
+        out.append(f"| `{c['file']}` | {ch('base')} | {ch('head')}{mark} | {fmt(c['base'])} | {fmt(c['head'])} "
+                   f"| {lost} |")
     out += ["", f"{same} other files have the same covered-line count and lose no line."]
     lost_files = [c for c in cov_rows if c["lost"]]
+    lower = [c for c in cov_rows if not c.get("changed_holds", True)]
     for c in lost_files:
         out += ["", f"Lost in `{c['file']}`:", ""]
         out += [f"- head line {l['head_line']} (base {l['base_line']}): `{l['text'][:100]}`" for l in c["lost"][:40]]
@@ -621,12 +642,13 @@ def render(request, rows, cov_rows, replay, missing, run_url=""):
             note = " (the diff touches in-file tests too)" if x.get("in_file_tests") else ""
             how, name = ("removal patch", x["commit"]) if x.get("kind") == "patch" else ("revert", x["commit"][:9])
             out.append(f"| `{name}` | {how} | {len(x['reverted'])} | {x['result']}{note} |")
-    held = (not missing and all(x["holds"] for x in rows) and not lost_files
+    held = (not missing and all(x["holds"] for x in rows) and not lost_files and not lower
             and all(x["result"] == "red" for x in replay or []))
     out += ["", "## Verdict", "",
-            "**Holds**: no kill rate fell, no mutant base caught is missed, no covered line is lost"
-            + (", every replayed fix goes red." if replay else ".") if held else
-            "**Does not hold, or not shown**: see the rows above marked no, lost or not red, and any missing part."]
+            "**Holds**: every mutant in the changed lines is caught, changed-line coverage is not lower, no "
+            "covered line is lost" + (", every replayed fix goes red." if replay else ".") if held else
+            "**Does not hold, or not shown**: see the rows above marked no, lower, lost or not red, and any "
+            "missing part."]
     return "\n".join(out) + "\n", held
 
 
@@ -786,8 +808,8 @@ def main(argv):
     r.add_argument("--test-args", default="", help="arguments for cargo test on both sides, e.g. 'yielding::' (see docs/test-proof.md)")
     r.add_argument("--head", default="HEAD")
     r.add_argument("--base", help="default: merge base with origin/main")
-    r.add_argument("--shards", type=int, default=6,
-                   help="mutant shards, each a job proving both sides (default 6, as many as run at once)")
+    r.add_argument("--shards", type=int, default=5,
+                   help="mutant shards on head (default 5, as many as run at once)")
     r.add_argument("--replay", action="append", default=[],
                    help="a fix commit to revert on head; 'SHA args…' gives it its own cargo test arguments")
     r.add_argument("--replay-patch", action="append", default=[],
@@ -807,7 +829,7 @@ def main(argv):
         s.add_argument("--request", required=True)
         s.add_argument("--src", required=True)
         s.add_argument("--out", required=True)
-        if name != "replay":
+        if name == "coverage":
             s.add_argument("--side", choices=SIDES, action="append",
                            help="one side only (default: base, then head, in --out/<side>)")
         if name == "mutants":
@@ -851,7 +873,7 @@ def main(argv):
         checkout(a.src, load(a.request)["head"])
         return warm(a.src)
     if a.cmd == "mutants":
-        return both_sides(run_mutants, load(a.request), a.side or SIDES, a.src, a.out, a.shard)
+        return both_sides(run_mutants, load(a.request), ("head",), a.src, a.out, a.shard)
     if a.cmd == "coverage":
         return both_sides(run_coverage, load(a.request), a.side or SIDES, a.src, a.out, a.package)
     if a.cmd == "replay":
@@ -875,7 +897,7 @@ def dispatch_request(out):
         git("merge-base", head, "origin/main")
     label = re.sub(r"[^A-Za-z0-9._-]+", "-", e["TP_HEAD"]).strip("-")
     req = make_request(label, head, base, e["TP_FILES"].split(), shlex.split(e.get("TP_TEST_ARGS", "")),
-                       int(e.get("TP_SHARDS") or 6), [x for x in e.get("TP_REPLAY", "").split(",") if x.strip()])
+                       int(e.get("TP_SHARDS") or 5), [x for x in e.get("TP_REPLAY", "").split(",") if x.strip()])
     req["replay"] = [x.strip() for x in req["replay"]]
     req["packages"] = plan(req, ".")["packages"]
     Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -966,8 +988,6 @@ def self_test():
                 Path(d.parent, "shard.json").write_text(json.dumps({"status": "ok"}))
                 with open(d / f"{kind}.txt", "a") as f:
                     f.write("".join(f"crates/a/src/x.rs:{n}:1: {m}\n" for n, m in lines))
-            put("base", 1, "caught", [(1, "replace f with 0"), (2, "replace g with 1")])
-            put("base", 2, "missed", [(5, "replace h with ()")])
             put("head", 1, "caught", list(head_caught))
             put("head", 2, "missed", list(head_missed))
             for side, cov in (("base", (1, 2, 3)), ("head", cover_head)):
@@ -988,17 +1008,49 @@ def self_test():
                                                      (5, "replace h with ()")])
                 md, held = self.table(req, tmp, {"base": "a\nb\nc\nd\n", "head": "a\nb\nc\nd\n"})
                 self.assertTrue(held, md)
-                self.assertIn("| `crates/a/src/x.rs` | 2/3 (66.7%) | 1, 0, 0 | 3/3 (100.0%) | 0, 0, 0 | yes |", md)
-                self.assertIn("| `crates/a/src/x.rs` | 3 | 3 | 0 |", md)
+                self.assertIn("| `crates/a/src/x.rs` | 3 | 0 | 0 | 0 | yes |", md)
+                self.assertIn("| `crates/a/src/x.rs` | 0/0 | 0/0 | 3 | 3 | 0 |", md)
 
-        def test_a_survivor_base_caught_blocks_even_at_equal_rate(self):
+        def test_any_missed_mutant_in_the_changed_lines_blocks(self):
             with tempfile.TemporaryDirectory() as tmp:
                 req = self.fixture(tmp, head_caught=[(1, "replace f with 0"), (5, "replace h with ()")],
                                    head_missed=[(7, "replace g with 1")])
                 md, held = self.table(req, tmp, {"base": "a\nb\nc\nd\n", "head": "a\nb\nc\nd\n"})
                 self.assertFalse(held)
-                self.assertIn("crates/a/src/x.rs:7: replace g with 1", md)
-                self.assertIn("| **no** |", md)
+                self.assertIn("- `crates/a/src/x.rs:7: replace g with 1`", md)
+                self.assertIn("| `crates/a/src/x.rs` | 2 | 0 | 1 | 0 | **no** |", md)
+
+        def test_changed_lines_coverage_must_not_fall(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                # Base line 2 (b, covered) becomes head line 2 (X): uncovered on head is lower.
+                req = self.fixture(tmp, head_caught=[(2, "replace f with 0")], cover_head=(1, 3))
+                md, held = self.table(req, tmp, {"base": "a\nb\nc\nd\n", "head": "a\nX\nc\nd\n"})
+                self.assertFalse(held)
+                self.assertIn("| `crates/a/src/x.rs` | 1/1 | 0/1 **lower** | 3 | 2 | 0 |", md)
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=[(2, "replace f with 0")], cover_head=(1, 2, 3))
+                md, held = self.table(req, tmp, {"base": "a\nb\nc\nd\n", "head": "a\nX\nc\nd\n"})
+                self.assertTrue(held, md)
+                self.assertIn("| `crates/a/src/x.rs` | 1/1 | 1/1 | 3 | 3 | 0 |", md)
+
+        def test_changed_lines_are_the_diff_of_the_named_files(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+                    git(*c, cwd=tmp)
+                for name, text in (("x.rs", "a\n"), ("y.rs", "a\n")):
+                    Path(tmp, name).write_text(text)
+                git("add", ".", cwd=tmp)
+                git("commit", "-qm", "base", cwd=tmp)
+                base = git("rev-parse", "HEAD", cwd=tmp)
+                for name in ("x.rs", "y.rs"):
+                    Path(tmp, name).write_text("a\nb\n")
+                git("commit", "-qam", "head", cwd=tmp)
+                req = make_request("t", git("rev-parse", "HEAD", cwd=tmp), base, ["x.rs"], [], 1, [])
+                diff = change_diff(req, tmp).decode()
+                self.assertIn("+++ b/x.rs", diff)
+                self.assertIn("+b", diff)
+                self.assertNotIn("y.rs", diff)
+            self.assertEqual(changed_lines("a\nb\nc\n", "a\nX\nY\nc\n"), ({2}, {2, 3}))
 
         def test_a_lost_unchanged_line_is_named_after_an_insertion(self):
             with tempfile.TemporaryDirectory() as tmp:
@@ -1015,7 +1067,7 @@ def self_test():
                 Path(tmp, "mutants-head-2", "shard.json").write_text(json.dumps({"status": "the baseline tests failed"}))
                 md, held = self.table(req, tmp, {"base": "a\n", "head": "a\n"})
                 self.assertFalse(held)
-                self.assertIn("mutants head shard 2/2: the baseline tests failed", md)
+                self.assertIn("mutants shard 2/2: the baseline tests failed", md)
 
         def test_a_patch_only_replay_shows_in_the_table(self):
             with tempfile.TemporaryDirectory() as tmp:

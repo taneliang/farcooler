@@ -1,7 +1,9 @@
 # The proof a test-refactor ticket owes (ov-1844), run here instead of in a
 # build slot on carson. Section 6 of docs/research/test-architecture.md sets
-# the bar: cargo mutants on the files the ticket rewrites, kill rate before
-# and after; cargo llvm-cov file by file; past fixes reverted on the new suite.
+# the bar, as the owner set it on Dec 14 (ov-1853): every cargo mutants mutant
+# in the lines the change touches caught on head; cargo llvm-cov of those
+# lines not lower, and no unchanged covered line lost; past fixes reverted on
+# the new suite.
 # On Dec 13 that proof held build slots for 3 and 4 hours and queued behind
 # scripts/heavy's machine-wide lock.
 #
@@ -15,10 +17,11 @@
 #   schedule           → nightly, on main: build the workspace's tests once and
 #                        save the dependency cache the proofs restore.
 #
-# Base and head each run every mutant of the named files, split into `shards`
-# jobs (cargo mutants --shard k/n), and cargo llvm-cov once per package that
-# holds them. One job proves both sides, base then head, so the head's build
-# is incremental. The table job compares them file by file and uploads
+# Head runs every mutant of the named files' changed lines (cargo mutants
+# --in-diff of `git diff base head`), split into `shards` jobs (--shard k/n).
+# cargo llvm-cov runs once per package that holds the files, both sides in one
+# job, base then head, so the head's build is incremental; the replay runs
+# beside it. The table job compares them file by file and uploads
 # `test-proof-table` (table.md, table.json); it is also the run's summary.
 # A missing or failed part makes the table say INCOMPLETE rather than pass.
 #
@@ -43,6 +46,10 @@
 #   tests the named files' packages.
 # - A job per side per shard, four at a time: 16 jobs ran in four waves, each
 #   paying the cold build.
+# - Every mutant of four whole files on both sides, 834 in all. With the fixes
+#   above a mutant still costs about 47 s, and the daemon's rebuilds alone
+#   took longer than 45 minutes on seven runners. The owner set the bar to the
+#   changed lines on head: 40 mutants for the same change.
 name: Test proof
 
 on:
@@ -63,9 +70,9 @@ on:
         description: "cargo test arguments for both sides, e.g. yielding:: (see docs/test-proof.md)"
         required: false
       shards:
-        description: Mutant shards; each job proves both sides of one
+        description: Mutant shards, on head
         required: false
-        default: '6'
+        default: '5'
       replay:
         description: "Fix commits to revert on head, comma-separated ('SHA args…' gives one its own cargo test arguments)"
         required: false
@@ -75,11 +82,11 @@ on:
 permissions:
   contents: read
 
-# One proof at a time, each at most seven runners wide (six mutant shards, and
-# one runner for coverage, one package at a time, then the replay), so a
+# One proof at a time, each at most seven runners wide (five mutant shards, one
+# runner for coverage, one package at a time, and one for the replay), so a
 # landing's CI still finds its runners: scripts/ci-macos-capacity.py holds
 # proof plus landing to 20 jobs. ov-1794's run held 19 runners for 25 minutes
-# uncapped. The default six shards start at once; a seventh waits for a runner
+# uncapped. The default five shards start at once; a sixth waits for a runner
 # and pays its own build.
 concurrency:
   group: test-proof
@@ -136,23 +143,22 @@ jobs:
     name: Mutants (${{ matrix.shard }}/${{ matrix.of }})
     needs: plan
     runs-on: ubuntu-24.04
-    # A shard is, on base and then head, a baseline run plus one incremental
-    # build and test run per mutant, about 47 s a mutant (ov-1853). The target
-    # is by proof size: under 45 min up to about 250 mutants, about 2 h 30 min
-    # for ov-1851's 834, whose slowest shard is expected at about 151 min.
-    # 180 leaves that margin and stops a hung shard two hours sooner than 340
-    # did. A larger proof raises `shards`, not this.
-    timeout-minutes: 180
+    # A shard is a cold baseline build and run on head, 8-11 minutes, plus one
+    # incremental build and test run per mutant, about 47 s (ov-1853). A whole
+    # proof's target is 45 minutes, so a shard gets as long: about 40 mutants
+    # a shard. ov-1851's change has 40 in all, 8 a shard. A larger change
+    # raises `shards`, not this.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 5
       matrix: ${{ fromJSON(needs.plan.outputs.mutants) }}
     steps:
       - uses: actions/checkout@v4
         with:
           path: tool
-      # Both sides: the head and base are parents of the pushed commit, or
-      # pushed commits for a dispatch.
+      # The head and base are parents of the pushed commit, or pushed commits
+      # for a dispatch; the base gives the diff whose lines are mutated.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -188,12 +194,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mutants-base-${{ matrix.shard }}
-          path: ${{ runner.temp }}/out/base
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
           name: mutants-head-${{ matrix.shard }}
           path: ${{ runner.temp }}/out/head
           if-no-files-found: ignore
@@ -203,9 +203,9 @@ jobs:
     needs: plan
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    # Both sides of one package, cold: about as long as a mutant shard's
-    # first build and baseline, so it keeps no cache.
-    timeout-minutes: 120
+    # Both sides of one package, cold: 14-16 minutes for the daemon, so it
+    # keeps no cache.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -246,14 +246,14 @@ jobs:
           path: ${{ runner.temp }}/out/head
           if-no-files-found: ignore
 
-  # After coverage, on its runner: the two take about 35 minutes together, less
-  # than a mutant shard, and the seventh runner goes to a mutant shard.
+  # Beside coverage, on the seventh runner: about 21 minutes for ov-1851's five
+  # fixes. Run after coverage, the two took 35 minutes, most of the 45.
   replay:
     name: Fix replay
-    needs: [plan, coverage]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.replay == 'true' }}
+    needs: plan
+    if: needs.plan.outputs.replay == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
