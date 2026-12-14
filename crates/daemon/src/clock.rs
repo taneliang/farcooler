@@ -102,4 +102,13 @@ mod test {
             });
         }
     }
+
+    /// The time a restart reads back is the host's, not this process's own (ov-1851).
+    #[test]
+    fn the_system_clocks_unix_millis_is_the_hosts_time() {
+        let host = || std::time::UNIX_EPOCH.elapsed().expect("after 1970").as_millis() as i64;
+        let before = host();
+        let at = super::system().unix_millis();
+        assert!(before <= at && at <= host(), "{at} from {before}");
+    }
 }
