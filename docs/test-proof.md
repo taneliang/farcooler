@@ -38,11 +38,12 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding
   ride in the pushed commit; keep them in your report folder.
   There is no partial-revert fallback: reverting only the hunks that still
   apply is a different change, whose green proves nothing.
-- `--shards N` (default 8) splits each side's mutants into N jobs. Raise it
-  for a file with hundreds of mutants: a shard must finish within 340 minutes.
-  At most four mutant shards, two coverage jobs and the replay run at once,
-  and one proof at a time (others queue), so a landing's CI still finds its
-  runners on GitHub; the rest start as shards finish.
+- `--shards N` (default 6) splits the mutants into N jobs, each proving both
+  sides of its shard, base then head. Six mutant shards and one runner for
+  coverage, then the replay, run at once, and one proof at a time (others
+  queue), so a landing's CI still finds its runners on GitHub. A seventh shard
+  waits for a runner and pays its own build, so more shards rarely help; a
+  shard must finish within 340 minutes.
 - `--base` defaults to the merge base with `origin/main`, `--head` to `HEAD`.
 
 The command pushes one commit to `proof/<branch>-<hash>`, waits for the run
@@ -56,12 +57,47 @@ the workflow landed: run the script from a checkout of main.
 By hand: run the **Test proof** workflow from the Actions tab with a pushed
 branch, the files and the test arguments.
 
+## Where the time goes
+
+ov-1851's daemon proof (four files, 834 mutants across both sides, 124 tests
+in the filter, five replayed fixes) ran for hours. In its first run every shard
+took over 60 minutes. These were the causes, each now fixed in the workflow
+(ov-1853, `reports/ov-1853.md`):
+
+- **No cache.** GitHub lets a branch read only its own caches and main's; every
+  proof is a new `proof/**` branch, so every job built all dependencies cold.
+  A nightly run on main (the workflow's `schedule`) builds the workspace's tests
+  and saves the dependency cache; proofs restore it and save nothing.
+- **Every test target, every mutant.** A daemon mutant rebuilt the lib, both
+  bins and 81 integration-test crates. Before cargo mutants starts, the shard
+  runs the package's tests once, unmutated, and passes cargo mutants only the
+  targets that ran a test (`--cargo-arg=--lib`, `--test NAME`). A target that
+  ran none under the filter runs none under a mutant, so the same tests run.
+  Doc-tests that ran, or options of your own before `--`, keep every target.
+  The shard's log says `test targets: …`.
+- **Replay built the workspace twice per fix.** It now tests the named files'
+  packages, and `FARCOOLER_BUILD_STAMP` is pinned so a `git apply` no longer
+  recompiles protocol and everything after it.
+- **Every test, every mutant.** Under `cargo test` a caught mutant still ran
+  all 124 tests, 80 to 90 s, though in most of them the first test to finish
+  had already failed. Mutants now run under nextest (CI's runner) with
+  `--fail-fast`: any failure still kills, and the run stops there.
+- **A job per side.** Sixteen jobs ran four at a time, each paying a cold
+  build; a job now proves both sides and the head's build is incremental.
+  Shards are round-robin (`--sharding=round-robin`), so a run of slow mutants
+  in one function is spread over the shards instead of landing in one.
+
+A mutant now costs about 44 s on a runner, down from 150-180 s: 22 s to
+build and 16-46 s to test. A one-file proof (ov-1794's `yielding.rs`, about
+190 mutants) takes about half an hour. ov-1851's 834 mutants still take about
+1 h 50 min on the proof's seven runners.
+
 ## What the table says
 
 - **Mutants.** Killed / viable per file on each side: caught plus timed out, of
   caught, missed and timed out. Both sides run cargo-mutants 27.1.0 `--in-place`
-  on the same files with the same arguments, and every shard's baseline must
-  pass. A mutant missed on the head whose description base caught is listed by
+  with nextest `--fail-fast` on the same files with the same arguments, and
+  every shard's baseline must pass. A mutant missed on the head whose description base caught is listed by
   name: it blocks the ticket even if the rate held.
 - **Coverage.** Covered lines per file on each side, for every package that
   holds a named file, and the lines lost: a covered line of base that is
