@@ -1,7 +1,7 @@
 # ov-1744: one compile for the binaries and the tests
 
-State on Dec 14, branch head after the merge of main at 276f39547 (with ov-1850).
-This replaces the Dec 8 report.
+State on Dec 14. **The current result is the last section, "Landing checks on
+the current head"**. The sections before it record earlier gate shapes.
 
 ## Ruling this follows
 
@@ -199,16 +199,101 @@ and compiled 56 units again. Net, the web builds take **−47 s** against main. 
 check: I ran no landing check after the rebase. The figure is the web lane's builds, measured
 alone.
 
-### What this means for the acceptance items
+### What this meant before the end-to-end checks
 
-- **"Each crate compiled once"**: holds for gates that build the archive (check 4 above). In a landing
-  check, the web builds now reuse the area's build except for the fixture's lib test harnesses.
-- **"≥2 min off the gate"**: met only on the archive-plus-walks shape (−259 s), which landing checks no
-  longer run. On today's landing check, this ticket saves about 47 s of web builds, and only when the
-  area has a crate. That is below 2 minutes, and no landing check has measured it end to end.
-- **CI's archive time**: this ticket changes only the local gate, so CI's archive job is unchanged.
+The −47 s above is the web builds measured alone. The last section replaces it with
+whole landing checks.
 
 Tests after this fix: `landing-policy-test.py` (44) and `lane-gate.py --self-test` pass.
 
 The timings in the sections above were measured before ov-1856. They apply to gates that still build
 the archive.
+
+## Landing checks on the current head (Dec 14, after the second send-back)
+
+### Ruling
+
+Manager, Dec 14, answering my question with the numbers below: **"land at −91 s. The bar is faster
+on today's landing shape, and that's met. Skip --full-rust: the full suite runs in CI now. If head2
+confirms within ~30 s, put base, head and head2 in the report and finish for review."** This replaces
+the ticket's "≥2 min" item for today's landing shape, as the Dec 14 owner ruling replaced "median of 3".
+So no `--full-rust` check was run. Earlier that day the manager had asked for the before and after
+checks to run one at a time on a quiet machine (load was 33 against a limit of 20).
+
+### Method
+
+- **Same change on both sides.** One comment line appended to `crates/daemon/src/lib.rs`, committed
+  on top of base `ee92d7dcd` (main with ov-1856) and on top of this branch at `c09683ce6`. The commits
+  after that are report-only, so the gate code is the same. Each gate's `FARCOOLER_BASE` is the
+  change's parent, so both gates see one changed file. Their plans are the same: the wire,
+  doc-comments, relay, site, rust and web families, and the area is `farcooler-daemon`.
+- **Run the engine's way.** `run-check.sh` starts `scripts/landing-gate` as a `systemd-run --user`
+  unit, with no `CARGO_TARGET_DIR`, so each check starts from an empty `target/` and
+  `crates/web/target`. `FARCOOLER_SCRATCH` is not set, and `CARGO_BUILD_JOBS` is left to the gate's
+  rule, which main and this branch share (3317011e4).
+- **One at a time.** Each check started only after the 1-minute load had stayed under 8 for a
+  minute. It then sampled the load every 30 s.
+- **Cargo's timings.** Every cargo build, check, clippy, test and `nextest run` added `--timings`.
+  lane-gate puts `~/.cargo/bin` first on PATH, so the cargo that adds the flag sits in a
+  symlinked copy of the pinned toolchain that `RUSTUP_TOOLCHAIN` names. `timings.py` reads the
+  reports. Its output for each run is in `landing-base2.txt`, `landing-head1.txt` and
+  `landing-head2.txt`.
+
+### Time
+
+| Run | Gate | Result | Families wall | Whole check | Rust lane end | Web lane end | Median 1-min load |
+|---|---|---|---:|---:|---:|---:|---:|
+| base1 | ee92d7dcd | PASS | 980 s | 1,058 s | | | (not sampled; it ran beside other builds, no timings) |
+| base2 | ee92d7dcd | PASS | 979 s | 1,051 s | 1,049 s | 956 s | 20.9 |
+| **head1** | this branch | **PASS** | **888 s** | **960 s** | 959 s | 887 s | 19.2 |
+| **head2** | this branch | **PASS** | **820 s** | **890 s** | 889 s | 815 s | 14.0 |
+
+**−91 s** families wall, head1 against base2 at about the same load. (base1 came in at the same
+980 s.) head2 is 68 s faster again, more than the ~30 s band the manager set. It compiled exactly
+the same units as head1 (below), on a quieter machine (median load 14 against 19-21). I take the
+68 s as machine load, not this change, and report −91 s. The median of the two head runs, 854 s,
+would be −125 s.
+
+The Rust lane is the critical path on both sides. The change shortens it because the web job's
+early `plan_view_bin` build compiles 19 units instead of 71. That build runs beside the area build
+and the nextest build, so they share the machine with less work. The nextest build for
+`-p farcooler-daemon` took 243 s on base2, against 169 s on head1 and 154 s on head2.
+
+### Each crate compiled once: units per target (cargo's timings)
+
+| Target | base2 | head1 | head2 |
+|---|---:|---:|---:|
+| `target/`: units compiled | 707 | 661 | 661 |
+| `target/`: compiled again with the same features | **60** | **18** | **18** |
+| web: `plan_view_bin` (beside the area build) | 71 units, 259 cpu-s | 19, 96 | 19, 103 |
+| web: engine fixture `cargo test --lib` | 0 (`-p farcooler-daemon`, which nextest had built) | 16, 122 | 16, 93 |
+| web: `work_view_bin` | 1 | 1 | 1 |
+| all targets: units / compile cpu-s | 2,997 / 4,454 | 2,951 / 4,379 | 2,951 / 3,785 |
+
+What the repeats in `target/` come from (`timings.py` keys a unit by name, version, mode, target
+kind and features):
+
+- **base2:** 58 units of `cargo build --workspace --bins` built again by `plan_view_bin`
+  (`-p farcooler-client`). The narrow selection resolved other features for the crates they
+  depend on. Also the 2 daemon binaries that nextest builds again under the test profile.
+- **head:** 15 units built again by `plan_view_bin`. The units themselves have the same features,
+  but a dependency below them doesn't. An example's build turns on dev-dependencies, which brings
+  tokio `test-util`, `farcooler-store/testing` and russh `default`, and a `--bins` build has none
+  of these. Also the same 2 test-profile daemon binaries, and one build script listed twice within
+  one command.
+
+So, on a landing check, every unit with the same features compiles once, except two kinds:
+
+- the dev-dependency unification above. Removing it would need the area build to take the test
+  features, which changes what ships, so it is outside this ticket.
+- the test-profile rebuild of `farcoolerd` and `farcooler-lfs-filter`, which main does too.
+
+`target/rust-lints`, `target/apple-check`, `target/web-wasm` and `crates/web/target` are the same
+on both sides. They are other compiles (Clippy, Apple targets, wasm32, another workspace), as
+described in "Not done" above.
+
+### Tests
+
+After these runs, all pass: `landing-policy-test.py` (43), `lane-gate.py --self-test` and
+`landing-gate-test.py` (30). Each landing check's wire lane also ran and passed
+`landing-gate-test.py`, `rust-select-test.py` and the gate's other self-tests.
