@@ -1,0 +1,24 @@
+{
+  "label": "ov-1860-command-runner-seam",
+  "head": "dab0cc2859098ad5285edc0ce551cee71eb909ee",
+  "base": "4f9cd12e26935acb2d946067e484acc4a567a0ef",
+  "files": [
+    "crates/daemon/src/workflow_runtime/command_runner.rs",
+    "crates/daemon/src/workflow_runtime/coding_execute.rs",
+    "crates/daemon/src/workflow_runtime/coding_verbs.rs"
+  ],
+  "test_args": [
+    "--",
+    "workflow_runtime::",
+    "--skip",
+    "workflow_runtime::coding_native",
+    "--skip",
+    "workflow_runtime::build_cap::tests::a_target_in_use_with_its_lock_free_is_not_cleared"
+  ],
+  "shards": 2,
+  "replay": [],
+  "replay_patches": [],
+  "packages": [
+    "farcooler-daemon"
+  ]
+}
