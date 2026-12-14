@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/watch/answer_wake/compose/pending.rs b/crates/daemon/src/watch/answer_wake/compose/pending.rs
+index 268b73a36..47666efea 100644
+--- a/crates/daemon/src/watch/answer_wake/compose/pending.rs
++++ b/crates/daemon/src/watch/answer_wake/compose/pending.rs
+@@ -509,7 +509,7 @@ impl Watcher {
+                 left_in_box(&registry, &p.to, "stopped", p.proven.background, None);
+                 return Err("stopped");
+             }
+-            if waited() >= timing.left_kept {
++            if waited() >= timing.turn_begun_wait {
+                 last.logged(&registry, &p.to, &p.proven);
+                 // Not left in the box for good: taken back out while it
+                 // holds exactly the message (ov-827 review, S4).
