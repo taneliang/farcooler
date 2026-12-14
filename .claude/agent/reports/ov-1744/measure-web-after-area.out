@@ -8,3 +8,8 @@ pre area-nextest rc=0 compiling=29 seconds=12.9
 pre web-fixture rc=0 compiling=39 seconds=120.0
 pre web-work-view rc=0 compiling=1 seconds=1.8
 pre web-plan-view rc=0 compiling=1 seconds=0.7
+wide area-build rc=0 compiling=417 seconds=140.8
+wide area-nextest rc=0 compiling=29 seconds=12.1
+wide web-fixture rc=0 compiling=39 seconds=116.4
+wide web-work-view rc=0 compiling=1 seconds=1.1
+wide web-plan-view rc=0 compiling=1 seconds=0.5

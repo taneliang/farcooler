@@ -170,6 +170,8 @@ step's `CARGO_PROFILE_*` is the same:
 
 ### Measured: the web builds after the area's build, on carson
 
+Script: `measure-web-after-area.sh <head|pre|wide>` in this folder. Its output is in `measure-web-after-area.out`, where the `wide` rows are "now".
+
 Each shape starts from an empty target, run the way a landing check orders them:
 
 1. `cargo build --workspace --bins`
