@@ -177,7 +177,7 @@ export function runnerStopped(runner: string): string {
 }
 
 export function runnerDeferred(runner: string): string {
-  return `${runner} is not connected yet. Try again, then touch your passkey when your browser asks.`
+  return `${runner} is not connected yet. Select Connect, then touch your passkey when your browser asks.`
 }
 
 /// Why a sealed reply was not used, by the ceremony's word.
