@@ -1,4 +1,4 @@
-# ov-1852: template repository and table folds (the scripted agent is not done)
+# ov-1852: template repository and table folds (the scripted agent waits on an owner re-scope)
 
 Rebased on `dff87d736` (ov-1853). After the rebase, the 62 tests in the two
 files pass locally, and the proof below ran on that head.
@@ -76,7 +76,52 @@ change: 720 of 727 passed. Six of the seven failures were tests that need the
 `farcooler` CLI binary, which wasn't built yet. The seventh was `build_cap`
 (disk sizes). All seven passed on a rerun after `cargo build -p farcooler-cli`.
 
-## Why the scripted agent on FakeRunner is not here
+## Owner decision needed: re-scope or split ov-1852
+
+The first review (range `dff87d736..4a2b8dd21`) sent this back with two ways to
+pass: (a) build the production seam and the scripted agent here, or (b) the
+owner re-scopes or splits the ticket. I looked again at what (a) would take, and
+I'm asking for (b). A builder can't narrow the acceptance itself, so this
+ticket waits on the owner.
+
+What (a) involves, counted on this head:
+
+- **The native seam is plan item 7, in full.** `run_native`
+  (`coding_native.rs:676`) runs on `TmuxServer` throughout. It opens the window
+  under the hold, attaches the fanout, and publishes the pane to `watch_view`.
+  It runs `follow_bracketing`, `engine_stuck::watch` and
+  `native_control::controlled`. Recovery uses `pane_life` and `capture_pane`.
+  That is 38 `tmux`/`TmuxServer` sites across `coding_native.rs`,
+  `native_control.rs`, `native_messages.rs`, `coding_native_quiesce.rs` and
+  `engine_stuck.rs`. Every builder this runner starts goes through this launch.
+  Moving it in a test ticket would change it before the tests that guard it
+  have moved.
+- **The command harness has no seam.** `adapter.py` is written by
+  `coding_tests::configured`. 23 test files use it, and 29 call
+  `configured(`. Several rows test the owned process itself: `build-timeout`,
+  `cancel`, `build-crash`, `build-wide`, and the fifo receipts. On a fake those
+  rows would stop covering `effect_runner::owned`.
+- **`interactive.py`** is used by 3 `coding_native*` test files.
+  **gate_tests' `AGENT`** is also used by 5 more.
+- **`stand_in.pl`** belongs to `watch::answer_wake`, and 10 files use it.
+  Neither of this ticket's two files does.
+
+Proposed re-scope:
+
+1. **ov-1852** (this branch): the template repository, the three table folds,
+   the nextest numbers and the section 6 proof. All of it is done, and the
+   first review found it sound.
+2. **7a, new:** `run_native` and its watchers take `PaneRunner`, with
+   `TmuxRunner` in production. Add a non-blocking hook channel for `FakeRunner`
+   programs. This has its own section 6 proof for the non-test lines.
+3. **5b, after 7a:** one scripted `Program` agent replaces `interactive.py` and
+   gate_tests' `AGENT`. gate_tests and the `coding_native*` files move onto it.
+4. **5c:** a command-runner seam, then `adapter.py` is retired. Alternatively,
+   the owner can decide that the command harness stays on real processes,
+   which take about 1 s each.
+5. `stand_in.pl` moves with item 7's `answer_wake` work.
+
+### Why the scripted agent on FakeRunner is not here
 
 `FakeRunner` has no production caller (docs/pane-runner.md: "No module uses
 it yet"), and the two files run their agents on paths that don't go through
