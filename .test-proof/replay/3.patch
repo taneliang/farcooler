@@ -1,0 +1,14 @@
+diff --git a/crates/daemon/src/watch/answer_wake/compose/held.rs b/crates/daemon/src/watch/answer_wake/compose/held.rs
+index 4c183d59a..fb75b2c28 100644
+--- a/crates/daemon/src/watch/answer_wake/compose/held.rs
++++ b/crates/daemon/src/watch/answer_wake/compose/held.rs
+@@ -213,9 +213,6 @@ impl Watcher {
+             // own reads, which never wait for the box (`pending`). On a loaded
+             // runner it never read the turn's end twice and was never entered
+             // (CI, Oct 27, `a_second_send_during_the_wait_is_held_behind_it`).
+-            if self.enter_pending(id) {
+-                return true;
+-            }
+             #[cfg(test)]
+             told_try(id);
+             let hold = match self.service.store.first_compose_hold(id) {

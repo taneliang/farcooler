@@ -1,0 +1,47 @@
+{
+  "label": "ov-1853-threads",
+  "head": "96d85482dd8789da257f26d87dd28504eb79c5e4",
+  "base": "e21f6bc665f23d045882c2e0ff2a163d08d5e827",
+  "files": [
+    "crates/daemon/src/watch/answer_wake/compose.rs",
+    "crates/daemon/src/watch/answer_wake/compose/held.rs",
+    "crates/daemon/src/watch/answer_wake/compose/pending.rs",
+    "crates/daemon/src/watch/answer_wake/compose/codex.rs"
+  ],
+  "test_args": [
+    "--",
+    "answer_wake::tests::compose"
+  ],
+  "shards": 6,
+  "replay": [],
+  "replay_patches": [
+    {
+      "name": "ov-1540-slow-read-held.patch",
+      "file": ".test-proof/replay/1.patch",
+      "test_args": []
+    },
+    {
+      "name": "ov-645-torn-registry-held.patch",
+      "file": ".test-proof/replay/2.patch",
+      "test_args": []
+    },
+    {
+      "name": "ov-827-teller-leaves-the-box.patch",
+      "file": ".test-proof/replay/3.patch",
+      "test_args": []
+    },
+    {
+      "name": "ov-827-parks-past-the-window.patch",
+      "file": ".test-proof/replay/4.patch",
+      "test_args": []
+    },
+    {
+      "name": "ov-816-stopped-turn-gives-up.patch",
+      "file": ".test-proof/replay/5.patch",
+      "test_args": []
+    }
+  ],
+  "packages": [
+    "farcooler-daemon"
+  ]
+}
